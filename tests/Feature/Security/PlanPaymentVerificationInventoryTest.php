@@ -91,7 +91,28 @@ class PlanPaymentVerificationInventoryTest extends TestCase
         return [
             'Tap: provider charge status'       => ['TapPaymnetController', 'CAPTURED'],
             'Cashfree: provider order status'   => ['CashfreeController', 'payment_status == "SUCCESS"'],
-            'Benefit: outbound charges lookup'  => ['BenefitPaymentController', "\$data->gateway->response->code"],
+            /*
+             * BENEFIT'S MARKER MOVED ON 2026-12-02 BY OWNER DECISION `J4`, and the OLD marker is
+             * the reason this entry carries a comment at all.
+             *
+             * `J4`: *"adopt the provider's documented captured-payment state as the shared capture
+             * predicate."* `BenefitPaymentController::call_back()` gated on the ACQUIRER's approval
+             * code, which an authorised-but-uncaptured charge also carries; it now shares
+             * `App\Support\Payments\TapChargeCapture` with the storefront Benefit branch and the
+             * Tap plan rail. The marker is the shared predicate, so this inventory keeps asserting
+             * that the rail verifies — against the control it verifies with NOW.
+             *
+             * **AND THE CHANGEOVER EXPOSED A HOLE IN THIS INVENTORY ITSELF.** `source()` does not
+             * strip comments (only `codeOnly()`, used by the price scan, does), so when the gate
+             * was replaced this case stayed GREEN off the docblock sentence that described the old
+             * field path. The controller's comment was reworded so it no longer spells that path as
+             * one expression — but the hole is still here for every other marker in this list, and
+             * it is recorded rather than quietly worked around: a marker that is also a natural
+             * thing to write ABOUT a handler can be satisfied by prose. Moving `source()` onto
+             * `codeOnly()` would re-point every entry at once and is a change to a verification
+             * inventory's instrument, which is not this slice's to make.
+             */
+            'Benefit: outbound charges lookup'  => ['BenefitPaymentController', 'TapChargeCapture::isCapturedStatus'],
             'Paynow: provider status helper'    => ['PaynowController', 'paynowgetstatus('],
             'Paytm: SDK transaction check'      => ['PaytmPaymentController', 'isSuccessful()'],
             'Xendit: invoice status lookup'     => ['XenditPaymentController', "'PAID'"],

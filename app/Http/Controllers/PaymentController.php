@@ -3691,7 +3691,7 @@ public function handlePaymeraTrigger00($orderId)
                     } else {
                         $benefitStatus = (string) $benefitCharge->status;
 
-                        if ($benefitStatus !== 'CAPTURED') {
+                        if (! \App\Support\Payments\TapChargeCapture::isCapturedStatus($benefitStatus)) {
                             $benefitRefusal = 'the charge is not CAPTURED';
                         } elseif (! $this->claimBenefitCharge($benefitChargeId, $requests_data['store_id'] ?? null)) {
                             $benefitRefusal = 'this charge has already paid for an order';

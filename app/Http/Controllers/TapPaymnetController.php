@@ -202,7 +202,21 @@ class TapPaymnetController extends Controller
                 $tapPay       = new Payment(['tap_secret_key' => $tapSecretKey]);
                 $tapPayStatus = $tapPay->getCharge($tapChargeId);
 
-                if (is_object($tapPayStatus) && isset($tapPayStatus->status) && $tapPayStatus->status == "CAPTURED") {
+                /*
+                 * THE SHARED CAPTURE PREDICATE — owner decision `J4`.
+                 *
+                 * This was `is_object(...) && isset(...->status) && $tapPayStatus->status ==
+                 * "CAPTURED"`, which is the same decision spelled a third way. `J4` adopts tap's
+                 * own `CAPTURED` state as the ONE predicate for every tap-backed rail; the three
+                 * defensive clauses are now inside `TapChargeCapture`, which is default-deny for
+                 * `false` (`getCharge()`'s answer for a null id), for a body with no `status`, and
+                 * for a non-string `status`.
+                 *
+                 * The loose `==` is gone with them. It is a no-op between two strings and a hazard
+                 * the moment a provider answers a non-string, and a money decision should not rest
+                 * on the corners of PHP's loose comparison.
+                 */
+                if (\App\Support\Payments\TapChargeCapture::isCaptured($tapPayStatus)) {
                     $verified = true;
                 }
             }

@@ -111,7 +111,15 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 330 lines
+### `warning` — 331 lines
+> **[2026-12-02] 330 -> 331 (owner decision `J4`).** One `warning` line on the Benefit SaaS plan
+> return, for a tap charge that did not capture. The gate there used to be the ACQUIRER's approval
+> code and it recorded NOTHING, so a merchant's "I paid and the plan did not activate" left an
+> operator with no reason to read; `J4` adopts tap's own `CAPTURED` state as the shared predicate
+> for every tap-backed rail, and this line says which state refused. Its destination and reader are
+> in their own section below. `resync-observability-inventory.py` would REFUSE to write it, as it
+> should: the line is NEW, not moved.
+>
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -238,6 +246,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Auth/RegisteredUserController.php` | Registration refused: no Role named |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
+| `app/Http/Controllers/BenefitPaymentController.php` | Benefit plan activation refused: the charge did not capture. |
 | `app/Http/Controllers/CartController.php` | abandoned-cart e-mail nudge failed |
 | `app/Http/Controllers/CartController.php` | abandoned-cart WhatsApp nudge failed |
 | `app/Http/Controllers/CartController.php` | product_cart: refused a non-positive or non-integer quantity |
@@ -705,6 +714,41 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The row added 2026-12-02 (owner decision `J4`, the shared tap capture predicate), with its destination and reader
+
+`app/Http/Controllers/BenefitPaymentController.php` — *Benefit plan activation refused: the charge
+did not capture.*
+
+**Why it exists.** `call_back()` is the SaaS plan return for Benefit, and until `J4` it gated on the
+ACQUIRER's approval code rather than on tap's own charge state. Two consequences, and the second is
+why this row exists: an authorised-but-uncaptured charge carries that approval, so the rail could
+activate a subscription from which no money had moved; and **a refusal recorded nothing at all**, so
+a merchant reporting "I paid and the plan did not activate" left an operator with no reason to read
+and no reference to reconcile. The gate is now
+`App\Support\Payments\TapChargeCapture::isCapturedStatus()`, shared with the storefront Benefit
+branch and the Tap plan rail, and this line names the state that refused.
+
+**What it carries, and what it deliberately does not** — `J63`'s rule applied to a sibling rail:
+*"keep necessary sanitized diagnostic information in authorized operator logs. Never expose
+credentials, sensitive provider payloads or customer payment data."* The context is the charge's
+state name, which comes from tap's own fixed vocabulary (`App\Package\Reference::$CHARGE_STATUS`),
+the plan id, the purchaser's user id, and the charge reference. No secret key, no gateway free text,
+no payment instrument. The MERCHANT-facing sentence is unchanged and stays generic.
+
+**Expected to be rare and to mean a real payment problem:** a declined, abandoned, voided or
+timed-out charge arriving at the return, or a body this rail cannot read. Note that paid activations
+on Benefit are refused ABOVE this by `RefusesDeferredGateway` (owner decision `D-33`), so the
+reachable population here is the zero-price branch and any payment that was in flight when that
+deferral landed — which is exactly the population an operator would otherwise never hear about.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). It is read
+when a merchant asks why a Benefit plan purchase activated nothing, alongside
+`tests/Unit/Payments/SharedCapturePredicateTest`, which pins the predicate in both directions and
+the three rails that share it.
+
 
 ### The row added 2026-12-01 (`P01-B1`/`P01-B2`, the status-change webhook sink), with its destination and reader
 
