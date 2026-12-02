@@ -216,6 +216,10 @@ class OrderObserver
             \Log::error('Order Observer - Updated Error: ' . $e->getMessage());
         }
 
+        if ($this->reverseReferralRewardIfNoLongerPaid($order)) {
+            return;
+        }
+
         $this->grantReferralRewardIfPaid($order);
     }
 
@@ -240,13 +244,23 @@ class OrderObserver
      * `OrderFinancialService::syncFromOrder()` in the same `payment_status` branch.
      *
      * THE OBSERVER REALLY SEES EVERY TRANSITION, measured rather than assumed, because a mass
-     * update fires no Eloquent event: a census of every `payment_status` write under `app/` returns
-     * 63 sites and every one is `$order->payment_status = …` on a model. `Order::where()->update()`
-     * and `DB::table('orders')->update()` touch the column nowhere.
+     * update fires no Eloquent event: every write of `payment_status` under `app/` is
+     * `$order->payment_status = …` on a model, and `Order::where()->update()` and
+     * `DB::table('orders')->update()` touch the column nowhere. The CLAIM is what this hook depends
+     * on, and it is asserted rather than stated:
      * `ReferralCheckoutPaymentPredicateTest::test_no_builder_update_writes_the_order_payment_status`
-     * asserts it -- with a detector that is itself driven against four builder shapes it must catch
-     * and four it must not, because the first version of that census was line-keyed and blind to
-     * multi-line payloads, i.e. to the very shape it hunted.
+     * -- with a detector that is itself driven against four builder shapes it must catch and four
+     * it must not, because the first version of that census was line-keyed and blind to multi-line
+     * payloads, i.e. to the very shape it hunted.
+     *
+     * **THE SITE COUNT THAT STOOD HERE IS GONE DELIBERATELY, AND IT WAS NOT ONE COPY** (`GAP-1147`).
+     * This paragraph said *"a census of every `payment_status` write under `app/` returns 63 sites"*
+     * and nothing asserted 63 -- and sweeping it found the same unchecked number in four more
+     * places: `ReferralRewards`' `SETTLED_PAYMENT_STATUSES` docblock, two referral test file
+     * docblocks, and §1 of `PHASE-05-J37-REVIEW-DISPOSITIONS.md`. Five live statements, none
+     * checked by anything. CLAUDE.md §4 is explicit that a duplicated figure is only safe if
+     * something checks it, and the eleven stale model-caching docblocks are what that rule was
+     * written from; this family had simply not been swept yet.
      *
      * THE BUYER COMES FROM THE ORDER'S OWN `customer_id`, WITHIN THE ORDER'S OWN STORE, and never
      * from a session: this runs on a merchant's status change, a courier webhook and a console
@@ -331,6 +345,10 @@ class OrderObserver
             return;
         }
 
+        if ($this->reverseOnALineLevelReturn($order)) {
+            return;
+        }
+
         if (! $order->wasChanged('delivered_status')) {
             return;
         }
@@ -392,6 +410,221 @@ class OrderObserver
         }
 
         \App\Support\Referrals\ReferralRewards::reverseFor($order, 'returned');
+
+        return true;
+    }
+
+    /**
+     * `MKT-006` — THE **LINE-LEVEL** RETURN, WHICH IS THE ONE THAT MOVES THE MONEY.
+     * =============================================================================================
+     *
+     * THE DEFECT, found by an independent review of the two hooks above. There were exactly three
+     * reversal call sites in `app/` and every one keyed on a column `Order::product_return()` does
+     * not write: `delivered_status`, `return_status`, `order_refunds.refund_status`.
+     * `Order::performProductReturn()`'s final write is a transaction over `product_json`,
+     * `return_price`, `final_price` and `save()` — `return_status` appears in it **zero** times and
+     * `delivered_status` only as the `!= 1` precondition, measured with the tokeniser by
+     * `ReferralReversalCoversTheLineReturnAndTheUnsettledPaymentTest`. So the goods went back on
+     * the shelf, `orders.final_price` fell to as little as zero, and the full commission —
+     * computed from the PRE-RETURN `final_price` recorded in `affiliate_transactions` — stayed on
+     * the referrer's balance and was payable through the vendored payout screen.
+     *
+     * THE ASYMMETRY WAS WRITTEN DOWN IN THE REMEDIATION'S OWN TEXT, which is what makes it worth
+     * recording rather than just fixing. `ReferralRewards::grant()`'s settled-order guard says of
+     * `SettledOrderRule` that it *"covers both readings of 'returned' for free: `delivered_status`
+     * in {2, 3} AND `return_price > 0`, the LINE-level return that leaves `delivered_status` at 1
+     * and is the one that moves the money."* The GRANT covered both readings; the REVERSAL covered
+     * one. This limb is the other, and it reads the same column the shared predicate does.
+     *
+     * REACHABLE BY THE OWNING SHOPPER with the token self-registration mints —
+     * `POST api/{slug}/product-return`, whose `GAP-277` docblock records that the buyer's own
+     * return journey is deliberately open there — and by a `Manage Order` holder and the operator
+     * on the same route.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * TWO THINGS THIS LIMB REFUSES, AND EACH IS A DEFECT IT WOULD OTHERWISE CREATE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * 1. **A SAVE THAT ALSO MOVED `return_status` IS NOT THIS LIMB'S.**
+     *    `OrderController::order_return_request()` writes `return_price = final_price` on approve
+     *    **AND on reject**, both in ONE save together with `return_status` — measured from the
+     *    Eloquent event, not quoted. A limb keyed on `return_price` alone would therefore take a
+     *    commission back for a return the merchant REFUSED, while the shopper keeps the goods and
+     *    the merchant keeps the money. That is exactly the defect {@see self::reverseOnAnApprovedReturn()}
+     *    exists to avoid, and its own docblock already names this column as the wrong key. Handing
+     *    the whole approve/reject decision to the limb that owns it is the only form that keeps one
+     *    answer: it returns `false` here rather than reversing, so an `order_status_change()`
+     *    `return` arm — which moves `return_status` AND `delivered_status` in one save — still
+     *    falls through to the `delivered_status` limb and reverses there, as it always has.
+     *
+     * 2. **THE TRANSITION INTO A RETURN, NOT ANY MOVEMENT OF THE COLUMN**, and the case that makes
+     *    this load-bearing is the REFUSED return rather than a second real one. A rejection leaves
+     *    a POSITIVE `return_price` with the commission correctly intact and no reversal behind it,
+     *    so a LATER save that moved the column again — on a row in exactly that state — would take
+     *    the commission back for a return the merchant declined, and `reverse()`'s own idempotence
+     *    could not mask it because nothing had been reversed yet. Keying on the transition (the
+     *    original was not a return, the new value is) closes that, and it is the same shape as the
+     *    unpaid limb below for the same reason.
+     *
+     *    THE THIRD WRITER OF THE COLUMN IS WHY THIS IS NOT MERELY THEORETICAL, AND ITS REACH IS
+     *    STATED NARROWLY RATHER THAN OVERSOLD. A census of `return_price` across `app/` with
+     *    comments stripped finds three writers: this method's two siblings and
+     *    `StoreCurrencyConversionService`, which rewrites `$order->return_price` for every order of
+     *    a store when a merchant changes currency, with no `return_status` anywhere near the save.
+     *    **Measured: that writer cannot reach the hazard today**, because its own query selects
+     *    `payment_type = 'cod'` AND `delivered_status = 0`, and a line return requires
+     *    `delivered_status == 1` — so every order it touches carries `return_price` 0.00 and
+     *    converting zero changes nothing (`orders.return_price` is cast `float`, so `wasChanged`
+     *    is false). It is named because it is the shape a future writer will have, not because it
+     *    is a live trigger.
+     *
+     * `> 0` IS `SettledOrderRule`'s OWN READING and not a new one: a NEGATIVE `return_price` is not
+     * a return (`GAP-261` records that such rows exist and that reading one as a return would
+     * settle an order on the strength of a defect), and a line whose whole value a flat coupon
+     * absorbs writes `0.00` through `performProductReturn()`'s own floor — which leaves
+     * `final_price` unchanged, so nothing was returned in the sense that moves money. The two
+     * answers agree because they read the same column the same way.
+     *
+     * `getRawOriginal()` AND NOT `getOriginal()`, for the reason {@see self::created()} records
+     * having hit for real: Eloquent's accessor pipeline falls through to the RELATIONSHIP resolver
+     * for a name that is not a loaded column and throws `LogicException`, which `??` cannot
+     * suppress. The raw bag is `Arr::get` over the original attributes and has no such fallback.
+     * Both readings are asserted to agree inside the observer, so the choice cannot silently become
+     * load-bearing in the other direction.
+     *
+     * IT CANNOT FAIL THE RETURN. `reverseFor()` swallows and reports everything, and this runs
+     * inside `Order::product_return()`'s own transaction — so the reversal's boundary is a
+     * savepoint there, which is the nesting {@see \App\Support\Referrals\ReferralRewards::reverse()}
+     * is written for.
+     */
+    private function reverseOnALineLevelReturn(Order $order): bool
+    {
+        if ($order->wasChanged('return_status')) {
+            return false;
+        }
+
+        if (! $order->wasChanged('return_price')) {
+            return false;
+        }
+
+        if (! $this->isAReturn($order->getAttributes()['return_price'] ?? null)) {
+            return false;
+        }
+
+        if ($this->isAReturn($order->getRawOriginal('return_price'))) {
+            return false;
+        }
+
+        \App\Support\Referrals\ReferralRewards::reverseFor($order, 'returned');
+
+        return true;
+    }
+
+    /**
+     * Does this `orders.return_price` value mean goods came back?
+     *
+     * ONE COPY, because the limb above asks it of two values and asking the same question two ways
+     * is this codebase's own recorded defect class. The reading is `SettledOrderRule::isSettled()`'s
+     * own second arm, which is why it is `is_numeric` AND `> 0` rather than a cast: a non-numeric
+     * value is not a positive one, and a negative one is a `GAP-261` row rather than a return.
+     *
+     * @param  mixed  $returnPrice  the column as the attribute bag holds it — free of casts, so a
+     *                              raw engine string reaches here unchanged
+     */
+    private function isAReturn($returnPrice): bool
+    {
+        return is_numeric($returnPrice) && (float) $returnPrice > 0;
+    }
+
+    /**
+     * `MKT-006` — THE ORDER STOPPED BEING PAID, AND NOTHING TOOK THE COMMISSION BACK.
+     * =============================================================================================
+     *
+     * THE DEFECT, found by an independent review of the `J37` remediation. `OrderFinancialService`
+     * has BOTH arms — `markFinancialAsPaid()` and `markFinancialAsUnpaid()` — so the MERCHANT's own
+     * wallet credit is walked back when an order stops being paid. The referral path had only the
+     * first shape: {@see self::updated()} granted after `wasChanged('payment_status')` and nothing
+     * reversed. `ReferralRewards::grant()`'s `$already` predicate means a re-`Paid` cannot
+     * re-grant, so the asymmetry was one-way — **granted once, never taken back.**
+     *
+     * THIS IS THE COST OF MOVING THE EARN ONTO THE PAYMENT TRANSITION, not an inherited defect. The
+     * old code granted at order creation, where there was no transition to reverse; `GAP-1140` put
+     * the grant on the one event that means the money arrived and left the opposite event
+     * unhandled.
+     *
+     * REACHABLE BY A `Manage Order` HOLDER OR THE OPERATOR, in two requests on the door merchants
+     * already use: `OrderController::order_payment_status()` (and its admin-API twin
+     * `Api\DashboardController::updateStatus()`), whose vocabulary is exactly `['Paid','Unpaid']`.
+     * Mark a cash-on-delivery order Paid — the commission is credited; the cash turns out never to
+     * have been collected, set it back to Unpaid — `markFinancialAsUnpaid()` walks the merchant's
+     * credit back and the referrer keeps the money. The abusive reading is the same two requests
+     * with a referrer account the actor controls: registration is open, `customers.email` is unique
+     * per store only, and the self-referral check compares the BUYER ROW's own `affiliate_code`,
+     * which is row identity rather than person identity.
+     *
+     * NOT REACHABLE BY THE ASSIGNED COURIER, measured rather than assumed, so the case is not
+     * re-raised: `Api\DashboardController::statusChange()` writes `delivered_status` only, and
+     * `updateStatus()` requires `$actor instanceof \App\Models\User` plus
+     * `Gate::allows('updateStatus', $order)`.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * IT IS THE TRANSITION OUT OF SETTLED, AND BOTH ENDS READ THE SAME PREDICATE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `ReferralRewards::paymentHasSettled()` is the project's one answer to *"has the money for this
+     * order arrived?"*, held in agreement with `OrderFinancialService::normalizePaymentStatus()` by
+     * a test rather than by hope. Asking it of the ORIGINAL and of the NEW value is what makes this
+     * a transition rather than a state: `Paid -> Completed` is two settled spellings and must move
+     * nothing, and a `Pending -> Unpaid` correction on an order that never earned anything must
+     * move nothing either. Keying on `wasChanged('payment_status')` alone would reverse on both.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHAT THIS DECIDES AND DOES NOT DECIDE — THE OWNER QUESTION `J382`
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * A `Paid -> Unpaid -> Paid` sequence now reverses and does **not** re-grant, because `$already`
+     * keys on the `affiliate_transactions` row and `MKT-005`'s «سجل حركات» deliberately keeps a
+     * reversed row rather than deleting it. So a merchant who corrects a mis-click costs the
+     * referrer their commission permanently. That is a monetary policy the recovered plan does not
+     * give — it names the mechanism and leaves every value open — and `J37` says *"Do not invent
+     * monetary reward policies."*, so it is lodged as `J382` with the measurement rather than
+     * decided here.
+     *
+     * **THE OTHER READING WAS BUILT AND REFUSED, AND THE REASON IS THE POINT.** Keying `$already` on
+     * *"a grant exists that has not been reversed"* keeps that sequence paying and looks strictly
+     * better — and it opens a NEW money-out door one case along: `SettledOrderRule` reads
+     * `delivered_status` and `return_price`, and a REFUNDED order moves NEITHER (the settlement in
+     * `OrderRefundController` writes `product_price` and `final_price`), so a refunded order later
+     * marked Paid would re-grant a commission on money that had already gone back. Creating this
+     * file's own defect class inside the fix for it is not a trade worth making, so the conservative
+     * direction is taken: paying too rarely can be corrected by a decision, paying too often is
+     * money already gone — the same asymmetry `J380` records one question along.
+     *
+     * IT RETURNS A BOOLEAN SO THE CALLER CAN STOP. The grant immediately below cannot fire on an
+     * unsettled order anyway, so the stop is readability rather than a control — stated so nobody
+     * later reads it as one.
+     *
+     * IT CANNOT FAIL THE SAVE. `reverseFor()` swallows and reports everything it throws.
+     */
+    private function reverseReferralRewardIfNoLongerPaid(Order $order): bool
+    {
+        /*
+         * THE CLASS IS NAMED IN FULL AT EACH CALL AND NOT HELD IN A VARIABLE, which is not style.
+         * `grep -rn 'ReferralRewards::' app/` is how the independent review enumerated the reversal
+         * call sites in the first place — and a variable-class static call (`$rewards::reverseFor`)
+         * is invisible to it, so the next reviewer counting the triggers would have found three
+         * where there are five. A spelling that hides a money-path call site from the census that
+         * exists to find them is the hazard CLAUDE.md records one level in.
+         */
+        if (! \App\Support\Referrals\ReferralRewards::paymentHasSettled($order->getRawOriginal('payment_status'))) {
+            return false;
+        }
+
+        if (\App\Support\Referrals\ReferralRewards::paymentHasSettled($order->getAttributes()['payment_status'] ?? null)) {
+            return false;
+        }
+
+        \App\Support\Referrals\ReferralRewards::reverseFor($order, 'unpaid');
 
         return true;
     }

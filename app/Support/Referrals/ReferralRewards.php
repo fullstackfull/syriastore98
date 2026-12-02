@@ -209,8 +209,13 @@ final class ReferralRewards
      *
      * NOT INVENTED AND NOT GUESSED: these are exactly the arms that
      * `OrderFinancialService::normalizePaymentStatus()` maps to its `'paid'` state, which is the
-     * answer the merchant's own wallet credit is driven by. That column is free text written by 63
-     * sites, and the list was measured once already --
+     * answer the merchant's own wallet credit is driven by. That column is free text written by many
+     * sites across `app/` -- the COUNT is deliberately not restated here, because nothing asserted
+     * the one that used to be, and three copies of it had drifted into this surface alone
+     * (`GAP-1147`); what IS asserted is the only half this class depends on, that none of those
+     * writers is a BUILDER update, by
+     * `ReferralCheckoutPaymentPredicateTest::test_no_builder_update_writes_the_order_payment_status`.
+     * The list of SPELLINGS was measured once already --
      * `Feature\Commerce\PaymentStatusNormalizationTest` carries the census of every literal this
      * codebase writes to it, and records that `'succeeded'` was MISSING from the normaliser for 20
      * gateways and cost every one of them its merchant wallet credit.
@@ -726,43 +731,52 @@ final class ReferralRewards
 
         if ($referrer === null) {
             /*
-             * THE REFERRER IS GONE AND THE REVERSAL STILL HAPPENED, as a record. A deleted or moved
-             * customer must not make a reversal silently succeed at zero with nothing to show: that
-             * is a reward that was granted, could not be taken back, and left no trace of either
-             * fact. The shortfall row is the whole amount.
+             * BOTH ROWS OR NEITHER, for the reason the boundary further down records at length: the
+             * `REVERSED` row is this method's idempotence predicate and it is written LAST, so a
+             * throw between the two would leave a SHORTFALL that no settlement answers and let the
+             * next of five triggers write a second one — which is the `J310` over-statement the
+             * second row exists to prevent, arriving by another route.
              */
-            self::trail(self::SHORTFALL, $orderId, [
-                'store_id' => $storeId,
-                'reason' => $reason,
-                'granted' => $granted,
-                'recovered' => 0.0,
-                'shortfall' => $granted,
-                'cause' => 'the referrer could not be found in this store',
-            ]);
+            DB::transaction(function () use ($orderId, $storeId, $reason, $granted): void {
+                /*
+                 * THE REFERRER IS GONE AND THE REVERSAL STILL HAPPENED, as a record. A deleted or moved
+                 * customer must not make a reversal silently succeed at zero with nothing to show: that
+                 * is a reward that was granted, could not be taken back, and left no trace of either
+                 * fact. The shortfall row is the whole amount.
+                 */
+                self::trail(self::SHORTFALL, $orderId, [
+                    'store_id' => $storeId,
+                    'reason' => $reason,
+                    'granted' => $granted,
+                    'recovered' => 0.0,
+                    'shortfall' => $granted,
+                    'cause' => 'the referrer could not be found in this store',
+                ]);
 
-            /*
-             * AND A `REVERSED` ROW TOO, SO A SECOND SETTLEMENT DOES NOT DUPLICATE THE SHORTFALL.
-             *
-             * Found by an independent review. This branch used to return having written only the
-             * SHORTFALL row -- and the idempotence check above reads the `REVERSED` trail, so a
-             * cancellation followed by a refund of the same order re-ran the whole method and wrote
-             * a SECOND shortfall for one commission. `test_a_cancellation_and_a_refund_reverse_once`
-             * exists because that sequence really happens here, so the `J310` ledger would have
-             * over-stated the policy gap by a whole commission per extra event.
-             *
-             * `recovered` IS 0.00 AND THE ROW SAYS SO, which is the honest record: the reversal
-             * HAPPENED (and must not happen again) and it recovered nothing. A reader totalling
-             * `recovered` across `REVERSED` rows still gets the money, and a reader counting rows
-             * gets one settlement per order.
-             */
-            self::trail(self::REVERSED, $orderId, [
-                'store_id' => $storeId,
-                'reason' => $reason,
-                'referrer_customer_id' => 0,
-                'granted' => $granted,
-                'recovered' => 0.0,
-                'cause' => 'the referrer could not be found in this store, so nothing could be taken back',
-            ]);
+                /*
+                 * AND A `REVERSED` ROW TOO, SO A SECOND SETTLEMENT DOES NOT DUPLICATE THE SHORTFALL.
+                 *
+                 * Found by an independent review. This branch used to return having written only the
+                 * SHORTFALL row -- and the idempotence check above reads the `REVERSED` trail, so a
+                 * cancellation followed by a refund of the same order re-ran the whole method and wrote
+                 * a SECOND shortfall for one commission. `test_a_cancellation_and_a_refund_reverse_once`
+                 * exists because that sequence really happens here, so the `J310` ledger would have
+                 * over-stated the policy gap by a whole commission per extra event.
+                 *
+                 * `recovered` IS 0.00 AND THE ROW SAYS SO, which is the honest record: the reversal
+                 * HAPPENED (and must not happen again) and it recovered nothing. A reader totalling
+                 * `recovered` across `REVERSED` rows still gets the money, and a reader counting rows
+                 * gets one settlement per order.
+                 */
+                self::trail(self::REVERSED, $orderId, [
+                    'store_id' => $storeId,
+                    'reason' => $reason,
+                    'referrer_customer_id' => 0,
+                    'granted' => $granted,
+                    'recovered' => 0.0,
+                    'cause' => 'the referrer could not be found in this store, so nothing could be taken back',
+                ]);
+            });
 
             return 0.0;
         }
@@ -804,48 +818,89 @@ final class ReferralRewards
          */
         $recovered = self::negativeBalanceAllowed() ? $granted : min($granted, max(0.0, $entitlement));
 
-        if ($recovered > 0) {
-            self::credit((int) $referrer->id, -$recovered);
-        }
-
-        self::trail(self::REVERSED, $orderId, [
-            'store_id' => $storeId,
-            'reason' => $reason,
-            'referrer_customer_id' => (int) $referrer->id,
-            'granted' => $granted,
-            'recovered' => $recovered,
-            /*
-             * BOTH FIGURES, because they answer different questions and reading one as the other is
-             * the defect this records. `balance_before` is the gross counter the vendored screens
-             * print as "Total Earned"; `entitlement_before` is money owed.
-             */
-            'balance_before' => $balance,
-            'paid_out' => $paidOut,
-            'entitlement_before' => $entitlement,
-        ]);
-
         $shortfall = round($granted - $recovered, 2);
 
-        if ($shortfall > 0) {
-            /*
-             * RECORDED AND NOT DROPPED. `J37` forbids inventing a monetary policy, so the clamped
-             * amount is not quietly forgiven and not quietly chased: it is written down, which is
-             * what makes `J310` answerable with a figure instead of a guess.
-             */
-            self::trail(self::SHORTFALL, $orderId, [
+        /*
+         * THE DEBIT AND ITS RECORD, OR NEITHER — the same argument {@see self::grant()} makes one
+         * method up, which this method did not have.
+         * =============================================================================================
+         *
+         * FOUND BY AN INDEPENDENT REVIEW OF THE `J37` REMEDIATION rather than by a failure, and the
+         * ASYMMETRY was the finding: `grant()` wraps insert + credit + trail in `DB::transaction()`
+         * and argues it explicitly (*"ALL THREE WRITES OR NONE… the IDEMPOTENCE PREDICATE IS KEYED
+         * ON THE FIRST OF THEM"*), while this ran `credit(-$recovered)` and then `trail(REVERSED)`
+         * with no boundary at all.
+         *
+         * AND HERE THE PREDICATE IS THE **LAST** WRITE, WHICH IS THE WORSE ORDER OF THE TWO. The
+         * idempotence check at the top of this method reads the `REVERSED` trail row. So a throw
+         * inside `trail()` — swallowed by `reverseFor()`, which `report()`s and returns `0.0` —
+         * left the balance debited with nothing recording that it had happened, and the NEXT
+         * trigger debited the same commission again. There are now **five** triggers for one
+         * order: a `delivered_status` transition into a terminal state, the merchant's return
+         * approval, the LINE-level return, a refund paid out, and an order that stops being paid.
+         *
+         * NO LIKELY THROW WAS NAMED and that is said plainly: this is a real asymmetry with no
+         * named trigger, closed because the boundary costs three lines and the clamp only bounds
+         * the loss at the referrer's own entitlement — which is their money, not the platform's.
+         *
+         * THE SHORTFALL ROW IS INSIDE IT TOO, because it is the sole evidence behind the owner
+         * question `J310`: a debit whose shortfall row was lost would under-state the policy gap by
+         * the whole clamped amount, which is the same reading error `GAP-1142` records in the other
+         * direction.
+         *
+         * IT NESTS, AND IN PRODUCTION IT ALWAYS DOES. Every caller is already inside a transaction
+         * of its own — `Order::product_return()` wraps its whole workflow, `OrderRefundController::
+         * RefundAmonut()` wraps the settlement the refund observer fires from, and
+         * `OrderController::order_return_request()` wraps the approval — so the framework opens a
+         * SAVEPOINT here rather than a transaction. A throw then rolls back only this reversal and
+         * propagates to `reverseFor()`'s catch, leaving the caller's own work intact, which is
+         * exactly the trade the class docblock sets out: a reward bookkeeping failure must never
+         * roll back a shopper's refund or a merchant's status change.
+         */
+        DB::transaction(function () use (
+            $referrer, $orderId, $storeId, $reason, $granted, $recovered, $shortfall, $balance, $paidOut, $entitlement
+        ): void {
+            if ($recovered > 0) {
+                self::credit((int) $referrer->id, -$recovered);
+            }
+
+            self::trail(self::REVERSED, $orderId, [
                 'store_id' => $storeId,
                 'reason' => $reason,
                 'referrer_customer_id' => (int) $referrer->id,
                 'granted' => $granted,
                 'recovered' => $recovered,
-                'shortfall' => $shortfall,
+                /*
+                 * BOTH FIGURES, because they answer different questions and reading one as the other is
+                 * the defect this records. `balance_before` is the gross counter the vendored screens
+                 * print as "Total Earned"; `entitlement_before` is money owed.
+                 */
+                'balance_before' => $balance,
                 'paid_out' => $paidOut,
                 'entitlement_before' => $entitlement,
-                'cause' => $paidOut > 0
-                    ? 'the referrer had already been paid out, so the commission could not be taken back in full'
-                    : 'what the referrer was still owed was smaller than the commission',
             ]);
-        }
+
+            if ($shortfall > 0) {
+                /*
+                 * RECORDED AND NOT DROPPED. `J37` forbids inventing a monetary policy, so the clamped
+                 * amount is not quietly forgiven and not quietly chased: it is written down, which is
+                 * what makes `J310` answerable with a figure instead of a guess.
+                 */
+                self::trail(self::SHORTFALL, $orderId, [
+                    'store_id' => $storeId,
+                    'reason' => $reason,
+                    'referrer_customer_id' => (int) $referrer->id,
+                    'granted' => $granted,
+                    'recovered' => $recovered,
+                    'shortfall' => $shortfall,
+                    'paid_out' => $paidOut,
+                    'entitlement_before' => $entitlement,
+                    'cause' => $paidOut > 0
+                        ? 'the referrer had already been paid out, so the commission could not be taken back in full'
+                        : 'what the referrer was still owed was smaller than the commission',
+                ]);
+            }
+        });
 
         return $recovered;
     }
@@ -992,6 +1047,36 @@ final class ReferralRewards
      * (it is the payout half of the substrate, not the earn half), so a partially-migrated
      * environment degrades to the previous reading rather than failing a reversal inside an order
      * save. Stated rather than implied, because the degradation is silent.
+     *
+     * **WHAT WRITES THE ROWS THIS SUM READS, AND WHICH OF THE TWO HANDLERS IS GUARDED — BECAUSE
+     * THE UNGUARDED-LOOKING ONE IS THE GUARDED ONE, AND THAT HAS NOW BEEN MIS-READ TWICE.**
+     * `GAP-1143`. The vendored module declares its payout routes in a group carrying **`['web']`
+     * alone** — no `auth`, no `PlanModuleCheck` — which makes both of these look open, and they are
+     * not equally open:
+     *
+     *   `GET request-amount/{id}/{status}` → `ProductAffiliateController::requestedAmount()` is the
+     *   only writer of `status = 2`, and its handler really does resolve the row with a bare
+     *   `TransactionOrder::find($id)` with no tenant predicate. **IT IS GUARDED HOST-SIDE AND
+     *   DRIVEN:** `App\Support\ModuleRouteManifest` carries
+     *   `'GET request-amount/{id}/{status}' => 'store-row:transaction_orders:id'`, enforced by
+     *   `App\Http\Middleware\ModuleAdministrativeRouteGuard`, which `bootstrap/app.php` appends to
+     *   the `web` group (so it survives `route:cache` and a module route re-declaration), and
+     *   `Feature\Security\AnonymousAdministrativeModuleRoutesTest` drives it in both directions
+     *   including the route-versus-query-id trap. So a stranger cannot forge a payout into this
+     *   sum. Two successive reviews have raised the handler's shape as a live hole; both had to be
+     *   withdrawn on measurement, and it is written here so a third does not.
+     *
+     *   `GET request-amount-cancel/{id}` → `requestCancel()` is the one that still reaches this
+     *   sum. It needs a `customers` session and states the store from the principal, but `{id}` is
+     *   the URL's `req_user_id` and the lookup carries **no status predicate** before `->delete()`,
+     *   so a signed-in shopper can destroy the newest `transaction_orders` row of any shopper of
+     *   their own store — an APPROVED payout included. That makes this sum smaller, the entitlement
+     *   larger, and a later reversal recover more than the referrer still owes, with no
+     *   {@see self::SHORTFALL} row recording the gap.
+     *
+     * **SO THIS SUM IS ARITHMETIC OVER A RECORD, NOT A CONTROL.** It is read as evidence of what
+     * the merchant approved, and one handler can still delete that evidence. The fix is host-side
+     * and not this class's: the module is vendored and must not be edited.
      */
     private static function paidOutTo(int $storeId, int $customerId): float
     {

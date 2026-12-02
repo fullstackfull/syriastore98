@@ -417,6 +417,54 @@ final class ReferralRewardsTest extends TestCase
     }
 
     /**
+     * AND THE SAME ORDER IS REWARDED ONCE **WHEN THE FREQUENCY ALLOWS A SECOND ORDER**, which is
+     * the only reading in which the per-order guard can fail at all.
+     *
+     * ADDED BECAUSE A MUTATION SURVIVED — and because of *which* mutation. Deleting the
+     * `$already` guard entirely passed the case above, and for a reason CLAUDE.md's own trap list
+     * names: *"a check that can never disagree with the one before it is a trap, not depth: it
+     * cannot fail a test."* At the shipped frequency of ONE, `$rewardedAlready >= 1` refuses the
+     * replay whether or not `$already` exists, so the two questions are indistinguishable and the
+     * case above measures the `J380` limb rather than the idempotence guard it names.
+     *
+     * THE TWO SEPARATE AT A FREQUENCY OF TWO, which is a configuration the owner's own `J380`
+     * options include and `test_the_owners_other_answers_are_reachable_by_configuration` already
+     * drives: the buyer's SECOND ORDER is then payable, so only a PER-ORDER question can refuse a
+     * replay of the FIRST one. Without it, one gateway return arriving twice pays the commission
+     * twice and writes two log rows for one order — and seven call sites reach that path.
+     */
+    public function test_the_same_order_is_rewarded_once_even_when_the_frequency_allows_a_second(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        /* `J380`'s "first N orders" reading, N = 2, so a second ORDER would legitimately pay. */
+        config(['referrals.rewarded_orders_per_referred_customer' => 2]);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 100.0);
+
+        $this->assertSame(10.0, ReferralRewards::grantFor($order, $buyer));
+
+        $this->assertSame(
+            0.0,
+            ReferralRewards::grantFor($order, $buyer),
+            'the same order paid a commission twice. The frequency limb cannot refuse this — the '
+            . 'buyer is allowed a second ORDER — so the per-(store, order) `$already` predicate is '
+            . 'the only thing standing between one gateway return arriving twice and two payments '
+            . 'for one order.'
+        );
+
+        $this->assertSame(10.0, $this->balanceOf($referrer));
+
+        $this->assertSame(
+            1,
+            (int) DB::table('affiliate_transactions')->where('order_id', $order->id)->count(),
+            'and `MKT-005`s «سجل حركات» still records ONE row per rewarded order'
+        );
+    }
+
+    /**
      * DEFECT 2, THE OTHER HALF: ANOTHER STORE'S LOG ROW MUST NOT BLOCK THIS STORE'S REWARD.
      *
      * ADDED BECAUSE A MUTATION SURVIVED. Dropping the store predicate from the "already rewarded"
@@ -788,7 +836,21 @@ final class ReferralRewardsTest extends TestCase
         $this->assertSame(0, (int) DB::table('affiliate_transactions')->count());
     }
 
-    /** AN ORDER WHOSE STORE DISAGREES WITH THE BUYER'S REWARDS NOBODY, rather than picking a side. */
+    /**
+     * AN ORDER WHOSE STORE DISAGREES WITH THE BUYER'S REWARDS NOBODY, rather than picking a side.
+     *
+     * THE SECOND REFERRER IS WHAT MAKES THIS CASE MEASURE WHAT IT NAMES, and it was added after the
+     * mutation that drops the buyer/order store comparison SURVIVED — a mutation that had never
+     * been measured at all, because its anchor had been stale since the group was written.
+     *
+     * With only ONE store holding the code, `referrerFor()`'s own store predicate refuses second
+     * and the comparison above it can be deleted without changing any answer: two checks that
+     * cannot disagree, which CLAUDE.md names as a trap rather than as depth. The shape that
+     * separates them is a referrer holding the SAME SIX DIGITS in the OTHER store — which needs no
+     * privilege, since `affiliate_code` carries no unique index and the vendored backfill rolls
+     * `rand(100000, 999999)` with only a cross-tenant existence check. Without the comparison, a
+     * buyer of this store placing an order in that one credits THAT store's holder of the code.
+     */
     public function test_an_order_from_another_store_rewards_nobody(): void
     {
         $this->rule(self::STORE, percentage: 10);
@@ -797,6 +859,9 @@ final class ReferralRewardsTest extends TestCase
         $referrer = $this->customer(self::STORE, code: 111111);
         $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
 
+        /* The same six digits in the other store, which is a collision and not a privilege. */
+        $foreignHolder = $this->customer(self::OTHER_STORE, code: 111111);
+
         $this->assertSame(
             0.0,
             ReferralRewards::grantFor($this->order(self::OTHER_STORE, 250.0), $buyer),
@@ -804,6 +869,21 @@ final class ReferralRewardsTest extends TestCase
         );
 
         $this->assertSame(0.0, $this->balanceOf($referrer));
+
+        $this->assertSame(
+            0.0,
+            $this->balanceOf($foreignHolder),
+            'the order was priced in the OTHER store, so dropping the buyer/order comparison '
+            . "resolved that store's holder of the code and credited them for an order placed by a "
+            . 'shopper of this one. The buyer and the order must belong to one store, because a '
+            . 'referral is a relationship between two shoppers of one store.'
+        );
+
+        $this->assertSame(
+            0,
+            (int) DB::table('affiliate_transactions')->count(),
+            'and no log row records a commission across the boundary'
+        );
     }
 
     /** A code nobody holds rewards nobody, and leaves no half-written state. */
