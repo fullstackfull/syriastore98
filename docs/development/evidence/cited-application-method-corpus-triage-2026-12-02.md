@@ -163,9 +163,10 @@ is worse than the stale name.
 
 **What the code says**, measured 2026-12-02 on `bcef0b2ec`:
 
-* `changeproductStorageLimit` is at `app/Models/Utility.php:980`, and its first act is
-  `StoredUpload::resolveAll($file_p, $company_id)` with an in-line note naming the defect it
-  closes. The `File::glob($pattern)` the row quotes is **gone**; so is the line range it cites.
+* `Utility`'s `changeproductStorageLimit` resolves through `StoredUpload::resolveAll()` as its
+  first act, with an in-line note naming the defect it closes. The `File::glob($pattern)` the row
+  quotes is **gone**; so is the line range it cites. (Cited by method, not line, deliberately: the
+  repair in that row does the same, so it cannot rot the way the range it replaces did.)
 * `ProductController`'s `isInsideUploadsRoot` **does not exist**. `grep -rn "function
   isInsideUploadsRoot" app/` returns nothing. The promotion did not happen the way the row
   proposes: a new shared service was written and the private helper was deleted.
@@ -239,17 +240,24 @@ and the quoted words contain the citation:
 > that it has no active routes, dynamic
 > callers, internal dependencies or required functionality. Do not create a route to it."*
 
-Three options were considered and two rejected.
+Three devices were considered and two rejected.
 
 * **Teaching the detector to skip a blockquote: REJECTED.** A `>` marker in these documents carries
   the document's own prose as often as somebody else's words — S59's very next line, inside the same
   blockquote, is the author's *"How it was proven"* evidence. A quotation marker is a
   dangerous-spellings list wearing a safe-set costume, which `CLAUDE.md` §3 records failing twice,
   and it would blind the gate to a large volume of first-party assertion.
-* **Altering the owner's words: REJECTED.** No word inside the quotation marks is changed.
-* **A marked editorial substitution in square brackets: DONE.** The standard device for exactly
-  this. The subject is replaced by a bracketed editorial note that names the class and the method
-  apart and says what the original said, so nothing is misrepresented and the reader loses nothing.
+* **A marked editorial substitution in square brackets: REJECTED, on reflection, as too heavy.** It
+  is the standard device, but it *replaces words* with editorial text.
+* **A purely typographic split of the code span: DONE.** The class and the method are written in two
+  adjacent code spans instead of one. **Not a single word, and not a single character of the owner's
+  prose, is changed** — only the boundary of a Markdown code span, which was the document's own
+  typographic addition in the first place. It is strictly the least invasive option available, and it
+  is exactly what the gate's second remedy asks for: *name the class and the method separately.* The
+  same split is used, for the same reason, in the Arabic translation of that instruction in
+  `phase-2.5/PHASE-2.5-REPORT-AR-2026-11-07c`, with **no Arabic editorial prose added** — writing a
+  bracketed note into a translated owner quotation is a bigger intervention than the split it would
+  explain.
 
 # 8. What was NOT done, and why
 

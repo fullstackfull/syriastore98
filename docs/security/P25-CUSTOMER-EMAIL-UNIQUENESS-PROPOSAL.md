@@ -604,7 +604,7 @@ lose. The rollback still forces a second `COPY` rebuild.
 - **Three storefront authentication paths** still disagree with the policy (Step 2 table). Two are
   looser than it (`AuthController`'s rule is global; the registration check is soft-delete-blind,
   producing a dead end), one is stricter (`AccountProfileController`). Each is an owner decision.
-- **`Api\DashboardController::store()` (line ~6283) is a second, UNROUTED copy of `addCustomer()`**
+- **`Api\DashboardController`'s `store()` (line ~6283) is a second, UNROUTED copy of `addCustomer()`**
   carrying the same ownership-after-validation ordering that was the e-mail oracle. **It is not
   reachable** — 115 `DashboardController` routes and none maps to `store` — so it is a trap for
   whoever routes it, not a live hole. My earlier commit said the oracle was "fixed"; that was true

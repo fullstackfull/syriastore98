@@ -4470,12 +4470,12 @@ PROBE staticsdata    200
 needed a fixture to tell the truth.
 
 Two changes followed. Every "is served" assertion is now `assertSame(200, ...)`, so a crash cannot
-read as success. And `SecurityTestCase::requireCurrencyRatesStandIn()` supplies the **test-local
+read as success. And `SecurityTestCase`'s `requireCurrencyRatesStandIn()` supplied the **test-local
 minimum** — copied verbatim from `WebSettingsSecretsTest::setUp()` and `ChatgptKeyDisclosureTest`,
-the two tests that already face this, so the suite has one shape rather than three. That is **not**
+the two tests that already faced this, so the suite had one shape rather than three. That is **not**
 inventing the production schema, which `GateFSchemaContainmentTest` forbids outright and which is
 why the parked draft keeps its columns commented out; the measured production columns live in
-`docs/GATE-F-VERIFIED-SCHEMA.md`.
+`docs/GATE-F-VERIFIED-SCHEMA.md`. **SUPERSEDED 2026-11-02, AND THE DEFENCE IN THE TWO SENTENCES ABOVE IS REFUTED — recorded 2026-12-02: GATE F wave 5 DELETED that stand-in *because* it DID invent a money schema (columns only, none of production's unique or foreign keys), and renamed it `assertCurrencyRatesIsMigrated()`, which creates nothing, asserts the migration, and says in its own message "Do NOT answer this by creating the table here".**
 
 **The rule:** `assertNotSame($bad, $actual)` is a weak assertion wherever the endpoint can fail in
 a third way. On a surface with an unmanaged table under it, there is always a third way.
