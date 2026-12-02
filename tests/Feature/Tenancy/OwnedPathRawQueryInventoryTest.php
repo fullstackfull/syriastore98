@@ -234,13 +234,17 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // line quoted back.
             'app/Http/Middleware/ModuleResourceOwnershipGuard.php' => 'tenant',
             'app/Http/Middleware/Concerns/ComparesRowOwnership.php' => 'comparison',
-            // P1-SEC-04's ModuleAdministrativeRouteGuard. 'comparison', for the same reason as the sibling guards: its SIX raw reads
-            // (campaigns, helpdesk_tickets, email_templates, user_email_templates, the caller's own store for the Duo rule, and -- added by
-            // P1-SEC-69 b -- the `stores` row a POST body names for the `tenant-store:` rule) fetch the OWNER of the row the request NAMES
+            // P1-SEC-04's ModuleAdministrativeRouteGuard. 'comparison', for the same reason as the sibling guards: its SEVEN raw reads
+            // (campaigns, helpdesk_tickets, email_templates, user_email_templates, the caller's own store for the Duo rule, -- added by
+            // P1-SEC-69 b -- the `stores` row a POST body names for the `tenant-store:` rule, and -- added by P1-SEC-95 -- the EXISTENCE of
+            // the `stores` row a ROUTE parameter names for the new `store-row:stores:` rule) fetch the OWNER of the row the request NAMES
             // - created_by / user_id - so that the caller's tenant (UserPolicy::merchantTenantRoot(), User::creatorId()) can be compared with
             // it and the request REFUSED. A store_id predicate would collapse "another tenant's row" into "no such row" and these module
             // tables (campaigns, helpdesk_tickets) have no store_id to put one on. The tenant compared against is never read from the request.
-            // (This comment said FIVE until the sixth was added; the count is part of the claim, so it moves with the code.)
+            // The seventh is the one read here that fetches no owner: a `stores` row IS its own store, so what it asks is only whether the row
+            // exists, and the comparison that follows is `getCurrentStore($user->id)` -- again never from the request.
+            // (This comment said FIVE until the sixth was added, and SIX until the seventh; the count is part of the claim, so it moves with
+            // the code.)
             'app/Http/Middleware/ModuleAdministrativeRouteGuard.php' => 'comparison',
             // P1-SEC-69 (c)'s CampaignIntentOwnershipGuard, the same shape again. Its three raw reads answer "may this caller name this store
             // and these products" for the Campaigns gateway-return handler, which takes both from a caller-supplied JSON blob: one `stores`
@@ -603,7 +607,18 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            its discriminator, and the tenant compared against comes from
            UserPolicy::merchantTenantRoot(). The count is raised because the site is real and
            accounted for, not to make this pass. */
-        $this->assertCount(46, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 46 -> 47 [2026-12-02, P1-SEC-95]: ONE site, in ModuleAdministrativeRouteGuard, already classified
+           'comparison' above. The new `store-row:stores:` rule asks whether the `stores` row a ROUTE
+           parameter names exists, because `ComparesRowOwnership::readRowStore()` selects a `store_id`
+           column that `stores` does not have -- its read would throw, read back as 'unreadable table'
+           and refuse every caller but the operator, which is a lockout rather than a tightening. It
+           takes no STORE_LESS_BY_DESIGN exemption for the reason the sixth did not: the row IS the
+           store, so a `store_id` predicate on it would compare the column with itself. What makes it
+           safe is the comparison that follows, against `getCurrentStore($user->id)`, never the
+           request. Raw rather than Eloquent because `Store` is not in `config/tenancy.php`
+           `scoped_models`, so no model read would be the engine's own answer. The count is raised
+           because the site is real and accounted for, not to make this pass. */
+        $this->assertCount(47, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry

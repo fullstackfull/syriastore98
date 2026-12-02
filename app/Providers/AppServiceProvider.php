@@ -67,6 +67,11 @@ class AppServiceProvider extends ServiceProvider
         // the same reason as the three above: nothing here loads either class, so this costs nothing while the module is off.
         $this->app->bind(\Workdo\Campaigns\DataTables\AllCampaignsData::class, \App\DataTables\TenantScopedCampaignsData::class);
 
+        // P1-SEC-96. The Marketing module's appointment list declares `name` in `rawColumns()` and fills it with `ucfirst($row->name)` -- and that column is written by the module's
+        // PUBLIC booking form, which validates nothing, so a visitor with no account chose the markup the merchant's own screen rendered. The controller type-hints the module's
+        // DataTable, so the subclass that escapes that one cell is what it is handed. Bound by NAME, for the same reason as the four above.
+        $this->app->bind(\Workdo\Marketing\DataTables\AppointmentDataTable::class, \App\DataTables\SafeMarketingAppointmentData::class);
+
         /*
          * GAP-138 / P04-P5-04. Three VENDORED payment services ask Tap to POST the Benefit charge --
          * amount, currency, the payer's name and email, and the charge id the return paths treat as

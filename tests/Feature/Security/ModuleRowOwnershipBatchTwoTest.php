@@ -371,7 +371,7 @@ final class ModuleRowOwnershipBatchTwoTest extends SecurityTestCase
          * my first explanation of it was WRONG. Pointing this key at
          * `store-row:landing_page_settings:join_u` -- a table with no `store_id` and a parameter
          * this route does not have -- survives both halves of this case, and NOT because the test
-         * is weak. `ModuleAdministrativeRouteGuard:117` is
+         * is weak. `ModuleAdministrativeRouteGuard::handle()` contains
          *
          *     if ($rule === 'auth' || $this->isOperator($user)) { return $next($request); }
          *
