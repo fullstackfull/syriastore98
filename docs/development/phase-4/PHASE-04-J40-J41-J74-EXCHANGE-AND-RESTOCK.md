@@ -252,6 +252,18 @@ instead of destroying it.
 
 ## 3. What was deliberately not done
 
+* **The ~40 display readers of `stock_order_status` are not moved** (`GAP-1008`, raised by the
+  independent tenancy review). Both of `Cart`'s builders, `CartController`, ~30 sites in
+  `Api\ApiController` and `ProductController` still compare against the literal, so a NULL-choice
+  product is shown as available and the checkout now refuses it — and `Cart:1104` /
+  `ApiController:2221` still let a shopper raise its quantity past stock. Those readers decide what a
+  shopper SEES, which is a Phase 03 storefront change, and most of the divergence disappears on its
+  own if the owner rules `GAP-1006` the other way. Sequence: `GAP-1006` first.
+* **The inspection switch can stick ON** (`GAP-1009`, same review). `RefundPolicy::allows()` reads
+  per store with the highest id winning; the Refund tab writes one row per USER. The shape is
+  pre-existing and shared with the other three toggles; what `J40` changed is that this is the first
+  value in that table that withholds inventory. The remedy is the writer's and changes the other
+  three toggles too.
 * **No merchant UI for the exchange** (`GAP-1003`). The operation is reachable and returns its
   figures; a replacement-product picker and a quoted-price field is a Phase 02 UI slice with the
   four-combination bilingual and contrast obligations every UI change here carries, and shipping a
