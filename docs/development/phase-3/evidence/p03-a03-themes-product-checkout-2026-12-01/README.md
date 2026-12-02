@@ -141,9 +141,14 @@ answer — which is the control that showed the probe rather than the product wa
 ## 4. Reproducing it
 
 ```
-php artisan migrate:fresh --seed --force
-php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
-php docs/development/phase-3/tools/seed-storefront-fixture.php
+APP_ENV=local php artisan migrate:fresh --seed --force
+APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+APP_ENV=local php docs/development/phase-3/tools/seed-storefront-fixture.php
+#   ^^^^^^^^^^^^^^ NOT OPTIONAL, and its absence is why this recipe used to produce only three of
+#   the five declared stores while all three commands exited 0. There is no `.env`, so APP_ENV
+#   defaults to `production`; `seed-p2dev.php:15` refuses outside local/testing and it is the only
+#   creator of `damascus-textiles` and `aleppo-soap`; and `tinker --execute` prints the exception
+#   and exits 0. Measured 2026-12-01. The fixture tool now refuses an incomplete set and says so.
 ln -s ../themes public/themes ; ln -s ../uploads public/uploads     # both gitignored
 touch storage/installed                                             # or every route 302s to /install
 PORT=<a port no other worktree is using> docs/development/phase-2.5/tools/serve-dev.sh

@@ -1,0 +1,76 @@
+### ARM B — the documented sequence, 2026-12-01, this container
+### APP_DEBUG=false  CACHE_STORE=file  SESSION_DRIVER=file  DB=database/p2dev.sqlite
+
+$ APP_ENV=local php artisan cache:clear
+   INFO  Application cache cleared successfully.  
+
+
+$ APP_ENV=local php artisan migrate:fresh --seed --force
+   INFO  Seeding database.  
+
+exit=0
+
+$ APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+seeded: merchant=4 store=3 categories=4 tags=3 products=32 orders=7 refunds=1 billing=7 notes=56 attrs=2 attrOptions=6 variants=8 images=6
+seeded: plan_coupons=1 (so plan-coupon/edit.blade.php is reachable as a Tier C surface)
+seeded: plan_user_coupons=1 (so the coupon-detail grid renders a data row)
+exit=0
+
+$ APP_ENV=local php docs/development/phase-3/tools/seed-storefront-fixture.php
+stores in this fixture:
+  id=1   slug=my-store             theme_id='stylique'
+  id=2   slug=stylique             theme_id='stylique'
+  id=3   slug=damascus-textiles    theme_id='stylique'
+  id=4   slug=aleppo-soap          theme_id='stylique'
+
+  CREATED       themeless store id=5 slug=p3fixt-no-theme theme_id=''
+  themeless store ready: id=5 slug=p3fixt-no-theme theme_id=''
+
+  theme store ready: p3fixt-homs-tech       theme=techzonix  lang=en
+  theme store ready: p3fixt-latakia-green   theme=greentic   lang=ar
+
+fixture media staged into uploads/: 0 copied, 44 already current
+  committed source: docs/development/phase-3/fixtures/media/
+  catalogue tiles are keyed by STORE SLUG under by-slug/ and staged at uploads/<resolved id>/,
+  so the committed tree does not encode an id a rebuilt database will not reissue
+  the destinations are GITIGNORED, so this set cannot grow the tracked uploads/ tree that
+  the webserver serves directly -- P1-OWN-10 / owner decision 11
+  CREATED       store=1   p3-shopper@my-store.test
+  CREATED       store=2   p3-shopper@stylique.test
+  password set  store=3   layla.haddad@example.test
+  password set  store=3   omar.khalil@example.test
+  password set  store=3   nour.saleh@example.test
+  CREATED       store=4   p3-shopper@aleppo-soap.test
+  CREATED       store=5   p3-shopper@p3fixt-no-theme.test
+  CREATED       store=6   p3-shopper@p3fixt-homs-tech.test
+  CREATED       store=7   p3-shopper@p3fixt-latakia-green.test
+
+3 password(s) set, 6 customer(s) created.
+
+catalogues:
+  store 4   aleppo-soap            3 categories, 2 brands, 8 products (8 new)
+  store 6   p3fixt-homs-tech       3 categories, 2 brands, 8 products (8 new)
+  store 7   p3fixt-latakia-green   3 categories, 2 brands, 8 products (8 new)
+  store 1   (my-store            ) can sign in as p3-shopper@my-store.test
+  store 2   (stylique            ) can sign in as p3-shopper@stylique.test
+  store 3   (damascus-textiles   ) can sign in as layla.haddad@example.test
+  store 4   (aleppo-soap         ) can sign in as p3-shopper@aleppo-soap.test
+  store 5   (p3fixt-no-theme     ) can sign in as p3-shopper@p3fixt-no-theme.test
+  store 6   (p3fixt-homs-tech    ) can sign in as p3-shopper@p3fixt-homs-tech.test
+  store 7   (p3fixt-latakia-green) can sign in as p3-shopper@p3fixt-latakia-green.test
+
+  theme_customizes: 53 row(s) written, 53 total now
+  damascus-textiles    reads its own logo: uploads/p3fixt/logo-damascus-textiles.png
+  aleppo-soap          reads its own logo: uploads/p3fixt/logo-aleppo-soap.png
+  p3fixt-homs-tech     reads its own logo: uploads/p3fixt/p3fixt-homs-tech/logo.png
+  p3fixt-latakia-green reads its own logo: uploads/p3fixt/p3fixt-latakia-green/logo.png
+  p3fixt-no-theme      reads its own logo: uploads/p3fixt/logo-p3fixt-no-theme.png
+  declared store OK   damascus-textiles      id=3   (database/seed-p2dev.php)
+  declared store OK   aleppo-soap            id=4   (database/seed-p2dev.php)
+  declared store OK   p3fixt-no-theme        id=5   (this tool)
+  declared store OK   p3fixt-homs-tech       id=6   (this tool)
+  declared store OK   p3fixt-latakia-green   id=7   (this tool)
+
+storefront sign-in fixture ready. The password is storefront-fixture-placeholder and it is not a secret.
+VERIFY, do not assume: a storefront route that answers 200 may still be the LOGIN page.
+exit=0
