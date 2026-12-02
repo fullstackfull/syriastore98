@@ -79,11 +79,13 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
      * THE REFUSAL NAMES NOTHING INTERNAL — and this test replaced an obsolete premise.
      *
      * What used to stand here asserted that an unconfigured install reaches
-     * `CoingateController:144` and raises `Undefined array key "coingate_mode"`. That was the
-     * right premise for the UNFIXED code — it proved the negative cases below were measuring the
-     * gateway branch rather than some unrelated early refusal. **The fix deliberately makes it
-     * false**: the request is now refused above the `try` and never reaches `:200`, so the premise
-     * had to go rather than be propped up.
+     * `coingatePaymentPrepare()`'s `try` and raises `Undefined array key "coingate_mode"` at its
+     * `'environment' => $admin_payment_setting['coingate_mode']`. That was the right premise for
+     * the UNFIXED code — it proved the negative cases below were measuring the gateway branch
+     * rather than some unrelated early refusal. **The fix deliberately makes it false**: the
+     * request is now refused above the `try` and never reaches that subscript, so the premise had
+     * to go rather than be propped up. (Cited by LINE until 2026-12-02 and already stale by then;
+     * a one-line deletion in that method moved every number again. CLAUDE.md: cite the symbol.)
      *
      * The negative cases are still protected, by `test_a_configured_install_still_records_the_coupon_use`:
      * if the coupon lookup or the fixture were broken, "no usage persisted" would be true
@@ -423,9 +425,10 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             0,
             DB::table('plan_user_coupons')->where('coupon_id', $coupon->id)->count(),
             'an install with both CoinGate rows but no CURRENCY_NAME still burned a coupon use. '
-            . 'CoingateController:211-212 reads that key as a bare subscript, inside the try and '
-            . 'after the usage is persisted, so leaving it out of the required-key list reproduces '
-            . 'F234 one setting over.'
+            . 'CoingateController::coingatePaymentPrepare() reads that key as a bare subscript in '
+            . 'its `price_currency` and `receive_currency` order fields, inside the try and after '
+            . 'the usage is persisted, so leaving it out of the required-key list reproduces F234 '
+            . 'one setting over.'
         );
 
         $this->assertSame(

@@ -162,8 +162,8 @@ class SSLCommerzPaymentController extends Controller
      * plan_orders row then records the cheap plan's price against the expensive entitlement, so
      * the books look internally consistent and the discrepancy is invisible.
      *
-     * assignPlan() is also called TWICE (:157 and :175), the second time discarding the
-     * duration, user_module and counter arguments the first call passed.
+     * assignPlan() USED TO BE CALLED TWICE in the try below, and after owner ruling J28 the second
+     * call granted a second period: see Tests\Unit\Saas\AssignPlanCallSiteCensusTest. Deleted.
      *
      * Activation is refused until SSLCommerz's transaction is validated server-side (its
      * validator API, or at minimum requiring that the order found by tran_id belongs to the
@@ -203,7 +203,6 @@ class SSLCommerzPaymentController extends Controller
                         }
                     }
 
-                    $assignPlan = $user->assignPlan($plan->id);
                     if ($assignPlan['is_success']) {
                         return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                     } else {

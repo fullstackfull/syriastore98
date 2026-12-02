@@ -109,6 +109,38 @@ use Carbon\CarbonInterface;
  * with `App\Support\Saas\PaidPeriod::endsAt()` as the independent second copy that
  * `PaidPeriodAgreesWithAssignPlanTest` holds to the same answer. Moving the arithmetic here would
  * have collapsed those two expressions into one and made that agreement test tautological.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * AND IT REFUSES TO ACCUMULATE ONTO AN EXPIRY THE SAME REQUEST WROTE — the `J28` DOUBLE GRANT
+ * -------------------------------------------------------------------------------------------------
+ *
+ * **THE RULING WAS BEING APPLIED TWICE, and the shape that did it had been harmless for years.**
+ * Ten handlers called `assignPlan()` TWICE in one basic block, on the same subject and the same
+ * plan, for ONE purchase: `assignPlan()`, then `PlanOrder::create(...)`, then `assignPlan()` again.
+ * Before `J28` both calls wrote `now() + 1 period` and the second was a no-op. After it, the second
+ * call finds a same-plan assignment whose expiry is in the future — the one the FIRST call just
+ * wrote — and anchors on it. **A merchant completing a first, legitimate activation received two
+ * periods**, with no attacker, no replay and no symptom but a generous date.
+ *
+ * The censuses that guard `J28` could not see it. The question asked was *"can a caller FORGE the
+ * same-plan test?"* — `RenewalAnchorPremiseTest::test_no_caller_writes_the_subjects_plan_id_before_assigning`
+ * looks for a `->plan_id =` write BEFORE the call. A second call needs no such write: the first
+ * call does it, legitimately, as `assignPlan()`'s own first statement. Nobody asked *"does a caller
+ * call twice?"*.
+ *
+ * So `$alreadyGrantedInThisScope` is honoured here, and `App\Support\Saas\GrantedPeriodLedger` is
+ * where the answer comes from — a container-**scoped** object, never a `static` and never the cache,
+ * for reasons that are a money decision in both directions and are set out in that class. The rule
+ * is NARROW on purpose: the refusal fires only when the held expiry is **exactly a value this scope
+ * wrote for this same (subject, plan) pair**. A renewal onto an expiry somebody else moved still
+ * accumulates in full, because widening this into "never accumulate twice" would silently reverse
+ * an owner ruling.
+ *
+ * **IT IS A VALUE, NOT A CONTAINER LOOKUP, and that is the same decision as `$heldPlanId`.** This
+ * class reads no principal, resolves nothing and boots nothing; `RenewalAnchorPremiseTest` is a
+ * plain `TestCase` with no application, and `Container::getInstance()` inside here would hand it
+ * whichever app an earlier booted test left behind — a `static` that survives between tests,
+ * arriving by the back door in the very guard built to avoid one.
  */
 final class RenewalAnchor
 {
@@ -120,13 +152,16 @@ final class RenewalAnchor
      * @param  mixed      $heldExpiry  the subject's `plan_expire_date` BEFORE this assignment
      * @param  mixed      $measureFrom an explicit anchor; honoured only as a `CarbonInterface`
      * @param  CarbonImmutable  $now   passed in, never read from the clock — see `explicitAnchor()`
+     * @param  bool  $alreadyGrantedInThisScope  did THIS request already write `$heldExpiry` for
+     *                                           this subject and plan? From `GrantedPeriodLedger`
      */
     public static function forAssignment(
         ?Plan $plan,
         mixed $heldPlanId,
         mixed $heldExpiry,
         mixed $measureFrom,
-        CarbonImmutable $now
+        CarbonImmutable $now,
+        bool $alreadyGrantedInThisScope = false
     ): CarbonImmutable {
         $explicit = self::explicitAnchor($measureFrom);
 
@@ -134,7 +169,8 @@ final class RenewalAnchor
             return $explicit;
         }
 
-        return self::preservedPaidThrough($plan, $heldPlanId, $heldExpiry, $now) ?? $now;
+        return self::preservedPaidThrough($plan, $heldPlanId, $heldExpiry, $now, $alreadyGrantedInThisScope)
+            ?? $now;
     }
 
     /**
@@ -167,13 +203,25 @@ final class RenewalAnchor
      * IT CAN NEVER RETURN A MOMENT BEFORE `$now`, which is the property that makes `J28` safe to
      * apply unconditionally on the same-plan path: a preserved expiry has not passed, so
      * `expiry + period >= now + period` and a renewal can only ever move the expiry outward.
+     *
+     * **"UNCONDITIONALLY" WAS TOO STRONG BY EXACTLY ONE CONDITION, and it cost a live money
+     * regression.** That property is what makes a renewal safe; it says nothing about a SECOND
+     * renewal of the same purchase, which moves the expiry outward twice. `$alreadyGrantedInThisScope`
+     * is that one condition, and it is tested FIRST because the three tests below are all about the
+     * state this assignment is replacing, while this one is about what this request has already
+     * done. See the class docblock.
      */
     public static function preservedPaidThrough(
         ?Plan $plan,
         mixed $heldPlanId,
         mixed $heldExpiry,
-        CarbonImmutable $now
+        CarbonImmutable $now,
+        bool $alreadyGrantedInThisScope = false
     ): ?CarbonImmutable {
+        if ($alreadyGrantedInThisScope) {
+            return null;
+        }
+
         if (! $plan instanceof Plan) {
             return null;
         }
