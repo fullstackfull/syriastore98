@@ -20,13 +20,13 @@ named by tests that PIN the defect deliberately while an owner decision waits.
 anywhere, and that set is precisely what `P04-GOV-01` records as missing. It is the first table
 below, deliberately, because a reader who stops after one table should stop on that one.
 
-Measured 2026-12-01 against the register's own confirmed sections.
+Measured 2026-12-02 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
 | **undisposed** | **0** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 45 | at least one file under `tests/` names the id |
-| written disposition | 46 | named in the traceability matrix |
+| driven by a test | 46 | at least one file under `tests/` names the id |
+| written disposition | 45 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
@@ -45,7 +45,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F032` | order-write | test | 2 files: `tests/Feature/Journeys/MerchantJourneyTest.php`, `tests/Support/Security/bin/verify-store-wallet-provisioning-on-mysql.php` |
 | `P4-F034` | order-lifecycle | test | 1 file: `tests/Feature/Commerce/MerchantCancelRestockTest.php` |
 | `P4-F037` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F044` | payments-core | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F044` | payments-core | test | 2 files: `tests/Feature/Commerce/GatewayCancelReturnWritesNoOrderTest.php`, `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` |
 | `P4-F046` | payments-core | test | 1 file: `tests/Feature/Commerce/GatewayCallbackDestinationTest.php` |
 | `P4-F056` | inventory-stock | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F062` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
@@ -96,8 +96,8 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F112` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F113` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F114` | flutter-contract | test | 2 files: `tests/Contract/FlutterOrderJourneyContractTest.php`, `tests/Unit/Security/Gap125LogoutStatusCensusTest.php` |
-| `P4-F115` | flutter-contract | register only | **named nowhere but the register itself** |
-| `P4-F116` | flutter-contract | register only | **named nowhere but the register itself** |
+| `P4-F115` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F116` | flutter-contract | test | 1 file: `tests/Feature/Commerce/ManualOrderPickerStockFieldsTest.php` |
 | `P4-F003` | cart | test | 4 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p01-g3-journey-sweep.py`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` +1 more |
 | `P4-F005` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F006` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
