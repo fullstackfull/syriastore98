@@ -108,9 +108,9 @@
             font-weight: 500;
             text-transform: capitalize;
             padding: 10px 15px;
-            background-color: #54C7C3;
+            background-color: #287B78;
             color: #ffffff;
-            border: 1px solid #54C7C3;
+            border: 1px solid #287B78;
             border-radius: 5px;
             -webkit-border-radius: 5px;
             -moz-border-radius: 5px;
@@ -123,8 +123,8 @@
             -o-transition: all 500ms ease-in-out 0s;
         }
         .payment-form .btn:hover{
-            border-color: #54C7C3;
-            color: #54C7C3;
+            border-color: #287B78;
+            color: #287B78;
             background-color: #ffffff;
         }
         .Payment-amount span{
@@ -134,7 +134,7 @@
         }
 
         .payment-form .form-control:focus {
-            border-color: #54C7C3;
+            border-color: #287B78;
         }
         .user-name h3{
             text-transform: capitalize;
