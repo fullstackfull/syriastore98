@@ -61,6 +61,11 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 ### 3. Commercial and product policy
 
+| | the question in one line | measured |
+|---|---|---|
+| `J230` | **Should fifteen machine-translated locales ship at all, and will you commission translations?** The switcher offers 16 languages; Arabic and English are maintained and the other fourteen are not. | 72 labels in 15 files named a DIFFERENT action and are fixed; **the central noun `Order` still reads as a sequence, a military command or tidiness in 12 of the 15**, and 251 first-party strings render English on the Arabic page. Related: `D3` the Arabic catalogue, `H5` the storefront chrome. |
+| `J231` | **Which Spanish does the product speak — `Guardar` or `Salvar`?** Both are real Spanish for Save; the answer follows from the market, not from a dictionary. | `es.json` contradicts itself: `Save` = `Salvar`, `Save Changes` = `Guardar cambios`. Blocks nothing. |
+
 ~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · `J35` must the platform dashboard carry operator decision queues · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `J170` what does an authorised warehouse override MEAN once a sale has already sourced the units · `H1` `H2` `H4` `D1` `D2`.
 
 ### 4. Text only the owner can write
@@ -4785,3 +4790,108 @@ inverted gate added the same day doing its job on its second real case.
 | **The alternative, measured** | Keeping `#54C7C3` exactly and darkening the **ink** instead: `#174544` on the brand teal reads **5.24:1**. One line, same clearance, brand fill preserved. |
 | **Recommended** | **Keep the darkened fill unless DPO's guidelines mandate the fill colour**, in which case switch to the dark-teal ink. Either clears the floor; only one of them is a question about somebody else's trademark, and that is why this entry exists. |
 | **Blocks** | **NOTHING.** Both options ship today. |
+## U. Decisions raised by the 2026-12-02 translation-quality lane
+
+> **RENUMBERED S -> U AT INTEGRATION, 2026-12-02.** Two lanes appended a section `S` on the same
+> day, in disjoint worktrees, and git merged both without a conflict in the heading itself — the
+> same hazard `OwnerDecisionPackageIntegrityTest` was built for one level up, where two lanes
+> numbered an ENTRY `J16`. The decision ids inside are untouched: this is `J230` and `J231`, and
+> the commits behind them call this section `S`.
+
+
+### J230 — should fifteen machine-translated locales ship at all, and will you commission translations for them?
+
+**THIS EXISTS BECAUSE A PASS OVER THE ACTION LABELS MEASURED WHAT THE OTHER FIFTEEN LANGUAGES ACTUALLY
+SAY, AND THE ANSWER IS NOT "A FEW ROUGH EDGES".** 72 labels in 15 of the 16 shipped locale files named a
+**different action** from the control they sit on. Fixed and ratcheted; the evidence is
+`docs/development/evidence/i18n-action-label-pass-2026-12-02.md`. What that pass could not do is decide
+whether these locales should be offered in the first place.
+
+**The measurement, so you can decide without re-deriving it.** `resources/lang/language.json` offers
+**16** languages in the switcher. Arabic and English are first-class and maintained. The other
+**fourteen** carry 2,817 keys each and show a consistent machine-translation signature:
+
+- A **sign-out** control read `Iscriviti` ("sign up") in Italian, `Uitsluiten` ("exclude") in Dutch,
+  `Desligar` ("switch off") in Portuguese, `Wycofać się` ("retreat") in Polish, and
+  `Выход из строя` — the fixed Russian idiom for a piece of **equipment breaking down**. In all three
+  storefront themes that string is the `aria-label` of an icon-only link, so for an Italian
+  screen-reader user the **only** name of the sign-out control was "Subscribe".
+- The **Enable/Disable** pair on the operator's module screen was the **same word** in Turkish
+  (`Etkinleştir`, "enable"), on both the action that disables a module and the badge that says one is
+  disabled.
+- **Pay** buttons read `le salaire`, `給料`, `loon`, `remuneração`, `løn` — the *noun* pay, as in wages.
+- The shopping **cart** became a vehicle, a different one per language: a car (`tr`, `fr`), a
+  horse-drawn carriage (`nl`), a **railway track** (`he`), a luggage trolley (`es`), a rail freight
+  wagon (`de`).
+- `Yes` and `No` on **60 confirm dialogs** are film-subtitle lines, complete with leading hyphens:
+  `- Ja, det er jeg.` ("- Yes, I am."), `Nein , nein .`, `- Sì , sì .`, and French `Yes` =
+  `Je suis d' accord .` ("I agree .").
+- **The central noun of an e-commerce product is wrong in 12 of the 15.** `Order` reads as a sequence,
+  a military command or tidiness: French `Le commandement` ("the commandment"), German `Ordnung`,
+  Japanese `順番` ("one's turn in a queue"), Russian `Порядок`, Chinese `顺序`. **Arabic, Danish and
+  Italian are correct**, which is what makes it a defect rather than a limitation of the languages.
+- Separately, **251** first-party strings have no entry in `en.json` or `ar.json` at all, so they render
+  **English on the Arabic page** (`GAP-642`).
+
+**What has already been fixed without you.** Every label that named a different *action* — 72 values —
+because a control whose word tells a user to do the opposite of what it does is a defect with one
+correct answer, not a choice. Each is pinned in
+`TranslationFileIntegrityTest::test_the_repaired_action_labels_hold_their_corrected_values` with what
+the shipped value meant in English, and
+`TranslationFileIntegrityTest::test_no_action_label_carries_the_translation_of_a_different_action`
+fails if any future edit puts one action's label on another's control.
+
+**Why this is yours and not engineering's.** Fixing the rest is not a matter of judgement about words —
+the standard commercial term exists in all twelve languages — it is a matter of **how much translation
+this product buys, for which languages**. That is a market decision. Engineering will not quietly
+delete locales from the switcher, and will not sweep twelve languages on one reader's judgement: the
+standing rule is that a plausible-looking wrong word is worse than a known gap.
+
+**The options.**
+
+1. **Commission a native-speaker review per locale** for the ~60 remaining control labels
+   (`GAP-640`, `GAP-641`, `GAP-643`, `GAP-644`, `GAP-647`, `GAP-648`) and the 251 untranslated strings
+   (`GAP-642`). Highest cost, keeps all 16 languages, and is the only option that makes the switcher's
+   offer true.
+2. **Ship fewer languages well.** Reduce `language.json` to Arabic and English — both maintained and
+   both verified — plus any locale you have a real market for, and commission only those. The removed
+   files can stay on disk; a locale absent from `language.json` is simply not offered.
+3. **Keep all 16 and fix only the control labels**, locale by locale as a native speaker becomes
+   available, accepting that informational strings stay machine-translated. This is the current
+   trajectory by default, and the default is what this entry exists to stop being chosen silently.
+4. **Mark the fourteen explicitly as community/beta quality in the product**, so the offer is honest
+   without buying translations. Needs a string and a place to put it, which is engineering's once you
+   choose the wording policy.
+
+**What this does NOT block.** Nothing today. Arabic and English are complete and verified, and the 72
+inversions are already fixed. This decides what happens to the other fourteen, and it determines whether
+seven gap rows are closed by purchase or by sweep.
+
+**What is NOT being asked.** Not whether to fix the 72 — done. Not which word is right in any language —
+that is engineering's with a speaker. Not Arabic (`J231` is a separate and much smaller question about
+Spanish).
+
+### J231 — which Spanish does this product speak: `Guardar` or `Salvar`?
+
+**A SMALL QUESTION, RAISED ONLY BECAUSE `es.json` CONTRADICTS ITSELF AND ENGINEERING TAKING IT WOULD BE
+INVENTING A PRODUCT RULE.** Measured 2026-12-02: `es.json` gives `Save` as **`Salvar`** and
+`Save Changes` as **`Guardar cambios`**. `Save` renders on 13 first-party controls.
+
+**Why it is not simply a defect.** `Salvar` is the *rescue* sense of save — the reason it reads oddly on
+a button — but it is live usage for saving files in parts of Latin America. `Guardar` is the software
+sense in peninsular Spanish and the more common choice in most Latin American style guides. **Both are
+real Spanish for the action**, so unlike `GAP-640`'s twelve locales there is no single correct word to
+look up; the answer follows from **which market the product addresses**, and it recurs across `es.json`
+rather than at this one key.
+
+**The options.**
+
+1. **`Guardar` throughout** — the broader convention, and it makes the file self-consistent with the
+   `Save Changes` value already shipped.
+2. **`Salvar` throughout**, if the target market is one where that is the idiom.
+3. **Name the Spanish variant once** (`es-ES` vs `es-419`) and let engineering apply it to this and
+   every future Spanish string. This is the answer that stops the question recurring, and it is the one
+   engineering would most like.
+
+**What it blocks:** nothing. The shipped value is understood either way. `GAP-646` stays open against
+this entry rather than being closed on engineering's taste.

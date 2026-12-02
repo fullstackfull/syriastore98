@@ -410,6 +410,20 @@ that store a catalogue is the next fixture task.
   in one non-storefront view and two vendor stubs. Several other locales have worse: `it.json` gives
   `Log Out` as `Iscriviti`, which means "Sign up". A 16-locale translation-quality pass is its own
   work and is not in this package.
+  **DISCHARGED 2026-12-02 FOR ACTION LABELS ONLY — not closed.** That pass ran: 72 values in 15 of
+  the 16 locale files named a *different action*, and all 72 are fixed and ratcheted by
+  `TranslationFileIntegrityTest::test_no_action_label_carries_the_translation_of_a_different_action`
+  and `::test_the_repaired_action_labels_hold_their_corrected_values`. Evidence:
+  `docs/development/evidence/i18n-action-label-pass-2026-12-02.md`. What remains is `GAP-640`…`GAP-648`,
+  two of them the owner's (`OWNER-DECISION-PACKAGE.md` `J230`, `OWNER-DECISION-PACKAGE.md` `J231`).
+  **AND THE WORKAROUND ABOVE WAS SAFE FOR ARABIC ONLY, WHICH IS THE PART WORTH CARRYING OUT OF THIS
+  PACKAGE.** Reaching for `Log Out` rather than `Logout` is correct in `ar` and wrong in five other
+  locales — `Log Out` is the key that held `Iscriviti` ("sign up"), `תצא מהקבוצה` ("leave the
+  group"), `Uitsluiten` ("exclude"), `Desligar` ("switch off") and `Wycofać się` ("retreat") — and
+  it is precisely the key **this package put into all three theme headers** as the `aria-label` of
+  the icon-only sign-out link, so for an Italian screen-reader user the only name of that control
+  was "Subscribe". Choosing between two spellings of a key is not a substitute for reading the value
+  in every locale that renders it.
 - **The `auto` state's rendering is swept; its *transition* is not.** `verify-appearance.cjs` proves
   `auto` re-themes on a live device change without a reload; no capture exists of mid-transition
   paint.

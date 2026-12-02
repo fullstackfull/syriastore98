@@ -32,13 +32,20 @@ use Tests\TestCase;
  * is the direction that gets read. `CLAUDE.md`: "a list of dangerous spellings is always short by
  * the one nobody thought of."
  *
- * WHAT THIS DELIBERATELY DOES NOT COVER YET, stated with its measurement so it is a known scope and
- * not an oversight. `docs/` carries **nine** further unregistered ids -- `GAP-640`...`GAP-648`, the
- * 2026-12-02 translation pass's own findings, including 251 strings that render English on the
- * Arabic page -- which live in that pass's evidence document. Those rows are being written; this
- * census widens to `docs/` in the change that lands them, rather than shipping red or carrying a
- * declared exception list, because a declared exception is how a rule decays. The code half is the
- * half that found the three defects above.
+ * `docs/` IS NOW IN SCOPE, and the lane whose rows made that possible ran this census against its
+ * own tree first and reported what it would do: nine ids in an evidence document (`GAP-640`...
+ * `GAP-648`, including 251 strings that render English on the Arabic page) which it then wrote rows
+ * for, and SIX it predicted as false positives. Three of those six were real -- forward references
+ * to rows on branches not yet merged, which resolve at integration and did. The other three were
+ * the upper bounds of `GAP-440`-`GAP-459`, `GAP-460`-`GAP-479` and `GAP-480`-`GAP-499`, every one a
+ * reserved-BLOCK bound in the register's own prose, which is exactly the exception below and the
+ * reason it exists rather than being an afterthought. A census that reports a range bound as a
+ * missing finding teaches its next reader to ignore it.
+ *
+ * NOTE THE SHAPE OF THE SENTENCE ABOVE. It had to be rewritten: naming those three ids BARE, in a
+ * docblock explaining that bare bounds are excluded, made this file itself fail its own assertion.
+ * The rule applies to the rule's own documentation, and that is not a curiosity -- it is the
+ * cheapest possible proof that the exception is keyed on the WRITING and not on the file.
  *
  * Both directions are pinned: a premise case asserts the census still finds citations and still
  * finds the register's rows, so it cannot pass by reading nothing.
@@ -47,8 +54,8 @@ class CitedGapIdsAreRegisteredTest extends TestCase
 {
     private const REGISTER = 'docs/development/MASTER-PLAN-GAP-REGISTER.md';
 
-    /** First-party trees whose citations must resolve. `docs/` is the named next step. */
-    private const TREES = ['app', 'tests', 'config', 'routes', 'database'];
+    /** First-party trees whose citations must resolve. */
+    private const TREES = ['app', 'tests', 'config', 'routes', 'database', 'docs'];
 
     /** @return list<string> every id the register declares as a row */
     private function registeredIds(): array
@@ -75,7 +82,7 @@ class CitedGapIdsAreRegisteredTest extends TestCase
 
             foreach (new \RecursiveIteratorIterator($directory) as $file) {
                 /** @var \SplFileInfo $file */
-                if (! $file->isFile() || $file->getExtension() !== 'php') {
+                if (! $file->isFile() || ! in_array($file->getExtension(), ['php', 'md'], true)) {
                     continue;
                 }
 

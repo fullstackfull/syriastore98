@@ -68,10 +68,10 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **146** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **148** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **124** |
-| of those, carrying a recommendation | **124** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
+| **genuinely open** | **126** |
+| of those, carrying a recommendation | **126** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
 | of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
@@ -241,6 +241,23 @@ are on record; this is the eighth.
 | **`J196`** | **Eight VENDORED payment views restrict pinch-zoom and there is no first-party layout to fix them from** — none `@extends` anything, each being a standalone document with its own `<head>`. The nine first-party ones are fixed. **Recommended: override all eight** through `resources/views/vendor/…`, a mechanism already in use here three times; the edit is one attribute per file. **Cost: eight more vendored documents this project owns and must re-reconcile on every vendor update, on a payment path.** |
 | **`J197`** | **Four payment documents render in QUIRKS MODE and the Arabic payment form comes out left-aligned**, although it loads the RTL stylesheet, because no element carries `dir`. Measured against a standards-mode twin: the first label moves `left` 240 → 911 at 1280px. **Recommended: add `dir` now, add the doctype when a payment-surface capture round is scheduled** — `dir` alone mirrors the Arabic form and does not touch box sizing, while the doctype moves every input's computed box model on nine money surfaces and nothing has looked at that. |
 | **`J198`** | **A DISCLOSURE, not a question left open.** A payment form's submit button measured **2.03:1** and its `:hover` failed by the same number where a DOM walk cannot see it. The accent was darkened on engineering's own authority at **equal hue and saturation** (5.01:1 rest and hover), and the gateway **logo keeps the exact brand teal**, asserted. **You are told rather than asked because it is a third party's brand colour on a page carrying their name.** If DPO's guidelines mandate the fill, the alternative that keeps `#54C7C3` exactly is dark-teal ink on it: `#174544`, measured at **5.24:1**. |
+
+### 4.6 · `J230` and `J231` — raised 2026-12-02 by the translation-quality pass
+
+| | |
+|---|---|
+| **`J230`** | **Should fifteen machine-translated locales ship at all, and will you commission translations?** The pass fixed **72 values across 15 of 16 locale files** where the shipped string named a *different real thing* — but it fixed only the class where the right answer is readable without a native speaker, and the measurement of what remains is the question. Measured: the sign-out control's Russian string was `Выход из строя`, **the fixed idiom for equipment BREAKING DOWN**; Turkish `Disable` was `Etkinleştir` — **the same word as that locale's own `Enable`**, so clicking it on an enabled module disabled it under a label reading the opposite; pay buttons read *wages* in six locales; the cart became a **railway track** in Hebrew and a horse-drawn carriage in Dutch; 60 confirm dialogs carry film-subtitle lines (`Je ne sais pas .` for `No`); and the product's **central noun** — `Order` — reads as a sequence, a military command or tidiness in **12 of 15** locales (`ar`, `da`, `it` are correct). |
+| **Recommended** | **Ship fewer languages well.** Arabic and English are the product's declared pair and both are in good shape; a locale whose sign-out button says "subscribe" and whose module toggle says the opposite of what it does is worse for that market than no localisation at all, because a shopper or merchant cannot tell a translation error from a product error. **Cost:** withdrawing a language is visible, and some merchants may already rely on one. Commissioning fifteen reviews is the alternative and it is a budget decision, which is why it is yours. |
+| **`J231`** | **Which Spanish — `Guardar` or `Salvar`?** `es.json` contradicts itself today. Both are real Spanish; the answer follows from the market. |
+| **Recommended** | **`Guardar`, and name the variant once** (`es-ES` or `es-419`) so the question stops recurring per key. Blocks nothing. |
+
+**What engineering did NOT escalate, and the lane corrected itself on it.** Two of its own "owner
+question" labels were withdrawn after review: `es` `Approve` = *"approve the project"*, on three
+controls including a **merchant withdrawal approval**, is a mistranslation with a correct answer and
+is engineering's; and `Order` across twelve locales needs a native speaker rather than a ruling,
+since the standard commercial term is established in every one of them. Raising either would have
+been the mirror image of the defect this brief's §0 records — putting a decision to the owner that
+is not theirs.
 
 ---
 
