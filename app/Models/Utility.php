@@ -279,7 +279,7 @@ class Utility extends Model
     }
 
     /**
-     * The merchant's own TIME format, in the merchant's own language. `J183` / `GAP-984`.
+     * The merchant's own TIME format, in the merchant's own language. `J183` / `GAP-531`.
      *
      * THIS METHOD DID NOT EXIST, AND THAT WAS THE WHOLE DEFECT. `setting/system_setting.blade.php`
      * offers three time formats, `SettingController::SystemSettings()` stores the choice and
@@ -309,7 +309,7 @@ class Utility extends Model
     }
 
     /**
-     * A date and a time, each with its OWN stored pattern. `J183` / `GAP-984`.
+     * A date and a time, each with its OWN stored pattern. `J183` / `GAP-531`.
      *
      * WHY THIS EXISTS RATHER THAN A VIEW JOINING THE TWO CALLS: two panel views printed
      * `->format('Y-m-d H:i')` whole, so the DATE half was ignoring `site_date_format` as well --

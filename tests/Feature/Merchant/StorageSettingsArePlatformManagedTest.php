@@ -13,7 +13,7 @@ use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\StripsSourceComments;
 
 /**
- * GAP-980 / J182 — THE STORAGE TAB IS THE PLATFORM'S, AND A MERCHANT'S COPY OF IT DID NOTHING.
+ * GAP-530 / J182 — THE STORAGE TAB IS THE PLATFORM'S, AND A MERCHANT'S COPY OF IT DID NOTHING.
  * =================================================================================================
  *
  * THE OWNER'S RULING, VERBATIM (`J182`): "Storage infrastructure is platform-managed under the

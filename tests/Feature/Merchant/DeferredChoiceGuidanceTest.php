@@ -110,7 +110,7 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         'Sidebar Settings', 'Layout Settings', 'Send an email when', 'Notifications',
         // GAP-526 — instructed once its switches saved; see SETTINGS_GROUP_INSTRUCTIONS.
         'Send a WhatsApp message when',
-        /* J183 — instructed once `Utility::timeFormat()` existed (GAP-984). It was open because
+        /* J183 — instructed once `Utility::timeFormat()` existed (GAP-531). It was open because
            NOTHING formatted a time with the value; the owner ruled it be implemented, three panel
            sites that printed a literal clock now call the formatter, and `MerchantTimeFormatTest`
            is the measurement. */
@@ -213,7 +213,7 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         // index.blade.php:423 rebuilds the fields on `change`; email_fields.blade.php's preset table
         // makes host/port/encryption readonly for every driver but custom and smtp.
         'email_setting' => ['email_setting', 'cannot be edited'],
-        /* J183 / GAP-984. `Utility::timeFormat()` exists now and reaches the three panel sites that
+        /* J183 / GAP-531. `Utility::timeFormat()` exists now and reaches the three panel sites that
            printed a literal clock. The phrase is `AM or PM marker`, not the "translated" wording
            its date sibling uses, because the invisible fact here is the MARKER: a plain
            `date('g:i A')` emits a Latin `PM` inside a right-to-left line. */

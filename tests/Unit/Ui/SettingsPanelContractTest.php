@@ -85,8 +85,17 @@ class SettingsPanelContractTest extends TestCase
             'low_stock_threshold', 'notification', 'out_of_stock_threshold', 'stock_management',
         ]],
         'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'shiping_deduct']],
+        /* `display_tax_option` LEFT THIS LIST BECAUSE IT LEFT THE PRODUCT (`J183`, 2026-12-02).
+           The owner ruled the control redundant: `TaxOptionController::taxSettings()`'s assignment
+           was the only occurrence of the name anywhere under `app/`, so the value was written and
+           read by nothing. Both the select and the assignment are gone, which is why dropping the
+           name here does NOT risk what this test's message warns about -- the handler no longer
+           reads it, so there is nothing to write an empty string over.
+           `Tests\Feature\Merchant\TaxOptionSaveKeepsPriceBehaviourTest` asserts the absence from
+           the panel, the absence of the write, and that the `price_type` rewrite beside it is
+           intact in all four combinations. */
         'tax_opt_setting' => ['tax-option.settings', [
-            'checkout_price', 'display_tax_option', 'price_suffix', 'price_type', 'shop_price',
+            'checkout_price', 'price_suffix', 'price_type', 'shop_price',
             'tax_id',
         ]],
         'loyality_pro_setting' => ['loyality.program.settings', [

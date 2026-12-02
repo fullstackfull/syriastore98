@@ -113,6 +113,21 @@ class PublicAssetPathDoublingTest extends TestCase
         'resources/views/plans/',
         'resources/views/DPO/',
         'resources/views/layouts/theme_layout.blade.php',
+        /* ADDED 2026-12-02 BY `J196`, AND THE REASON IS STRONGER THAN "PAYMENTS ARE OUT OF SCOPE".
+           These three directories hold the eight authorized HOST OVERRIDES of vendored payment
+           documents. An override in this repository is a VERBATIM copy with exactly the changed
+           expressions, and a test pins it equal to its module view so that an upstream update
+           fails the build instead of silently serving the old markup
+           (`PaymentDocumentModeTest::test_each_vendored_payment_override_is_its_module_view_with_
+           only_the_viewport_changed`). Sweeping the doubled `public/` segment INSIDE one of them
+           would break that equality and turn a one-attribute fork into a divergent copy -- so the
+           occurrences are the MODULE's, they arrived with the fork rather than being written here,
+           and the right place to fix them is `GAP-762`'s sweep of the first-party originals, which
+           is a different change with a different blast radius. Declared with their count rather
+           than quietly allowed, exactly as the six prefixes above are. */
+        'resources/views/vendor/campaigns/payment/',
+        'resources/views/vendor/donation/payment/',
+        'resources/views/vendor/lottery-prizes/payment/',
     ];
 
     /**
@@ -132,8 +147,34 @@ class PublicAssetPathDoublingTest extends TestCase
      * the same stated reason. The count went DOWN, which this test's own message says to record
      * here; nothing new was introduced.
      */
-    private const OUT_OF_SCOPE_OCCURRENCES = 80;
-    private const OUT_OF_SCOPE_FILES = 17;
+    /**
+     * **RE-MEASURED 2026-12-02 AFTER `J196`: 109 occurrences in 23 files, and every one of the 29
+     * new occurrences and 6 new files is a COPY rather than a new mistake.**
+     *
+     * `J196` forked eight vendored payment documents into `resources/views/vendor/` to change one
+     * viewport attribute in each; six of the eight carry the module's own doubled `public/`
+     * segments, which the fork brought with them:
+     *
+     *   vendor/campaigns/payment/authorizenet       7   (the module's copy of the same file as
+     *   vendor/donation/payment/authorizenet        7    `payment/authorizenet`, which carries 7)
+     *   vendor/lottery-prizes/payment/authorizenet  7
+     *   vendor/campaigns/payment/Braintree          5
+     *   vendor/campaigns/payment/dpo_pay            2
+     *   vendor/campaigns/payment/Powertranz         1
+     *                                              --
+     *                                              29   in 6 files;  80 + 29 = 109, 17 + 6 = 23
+     *
+     * `vendor/campaigns/payment/cybersource` and `vendor/campaigns/payment/nmi` carry none, which
+     * is why it is 6 new files and not 8.
+     *
+     * THEY ARE NOT SWEPT HERE, and the reason is the override contract rather than scope: an
+     * override is a verbatim copy whose equality with its module view is ASSERTED, so that an
+     * upstream update reddens the build instead of silently serving the old markup. Editing a path
+     * inside one breaks that equality and turns a one-attribute fork into a divergent copy. The
+     * fix belongs with `GAP-762`'s sweep of the first-party originals.
+     */
+    private const OUT_OF_SCOPE_OCCURRENCES = 109;
+    private const OUT_OF_SCOPE_FILES = 23;
 
     private static function isOutOfScope(string $rel): bool
     {

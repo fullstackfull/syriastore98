@@ -118,7 +118,7 @@
 
                 <div class="col-md-6 col-12">
                     <div class="ss-field">
-                    {{-- J183 / GAP-984. THIS SELECT WAS SILENT BECAUSE `Utility::timeFormat()` DID
+                    {{-- J183 / GAP-531. THIS SELECT WAS SILENT BECAUSE `Utility::timeFormat()` DID
                          NOT EXIST: the value was stored, re-rendered into this select, and no code
                          anywhere formatted a time with it. The owner ruled "Implement the declared
                          time-format preference correctly", so the formatter exists now and this

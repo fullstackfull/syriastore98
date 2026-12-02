@@ -13,7 +13,7 @@ use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\StripsSourceComments;
 
 /**
- * GAP-984 / J183 — THE TIME FORMAT PREFERENCE NOW DOES SOMETHING.
+ * GAP-531 / J183 — THE TIME FORMAT PREFERENCE NOW DOES SOMETHING.
  * =================================================================================================
  *
  * THE OWNER'S RULING, VERBATIM (`J183`): "Remove the redundant nonfunctional tax display control

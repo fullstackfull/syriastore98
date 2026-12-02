@@ -165,7 +165,7 @@
                 </div>
             </div>
 
-            {{-- J183 / GAP-983 -- THE `display_tax_option` SELECT WAS REMOVED FROM HERE.
+            {{-- J183 / GAP-531 -- THE `display_tax_option` SELECT WAS REMOVED FROM HERE.
                  It offered "As a single total" and "Itemized", stored the choice in `tax_options`,
                  and NOTHING read it back: the only occurrence of `['display_tax_option']` anywhere
                  under `app/` was the assignment in `TaxOptionController::taxSettings()`, which went

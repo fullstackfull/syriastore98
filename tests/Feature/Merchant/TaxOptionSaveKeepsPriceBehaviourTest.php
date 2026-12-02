@@ -12,7 +12,7 @@ use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\StripsSourceComments;
 
 /**
- * GAP-983 / J183 — THE TAX PANEL KEEPS ITS WORKING BEHAVIOUR WHILE ONE DEAD CONTROL LEAVES IT.
+ * GAP-531 / J183 — THE TAX PANEL KEEPS ITS WORKING BEHAVIOUR WHILE ONE DEAD CONTROL LEAVES IT.
  * =================================================================================================
  *
  * THE OWNER'S RULING, VERBATIM (`J183`): "Remove the redundant nonfunctional tax display control
