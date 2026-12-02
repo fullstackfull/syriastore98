@@ -134,18 +134,40 @@ class WhatsappUrlStockTest extends TestCase
     }
 
     /**
-     * BACKORDERS ARE PRESERVED, exactly as in ProductStockService: a product
-     * that permits ordering below stock is never refused by this guard.
+     * BACKORDERS ARE PRESERVED, exactly as in `ProductStockService` — **AND `null` IS NO LONGER A
+     * BACKORDER CONFIGURATION, BY THE OWNER'S `J74` OF 2026-12-02.** The case read:
+     *
+     *     foreach ([null, 'notify_customer'] as $status) { ... assertNull(...); }
+     *
+     * under the note *"a product that permits ordering below stock is never refused by this
+     * guard"*. That note is unchanged and still true; what changed is which rows permit it. The
+     * ruling is *"Overselling must require explicit permission"*, so `notify_customer` and `allow`
+     * still pass and silence refuses. **The clause "exactly as in ProductStockService" is why this
+     * case had to move with it** — the two readers are a declared pair and now ask one predicate,
+     * `BackorderPolicy::permitsOversell()`.
+     *
+     * The WhatsApp order path shares the guard, so this is the same change arriving on a second
+     * surface rather than a second decision.
      */
     public function test_the_guard_never_refuses_a_backorder_product(): void
     {
-        foreach ([null, 'notify_customer'] as $status) {
+        foreach (['notify_customer', 'allow'] as $status) {
             $product = (new Product())->forceFill([
                 'id' => 1, 'product_stock' => 0, 'stock_order_status' => $status,
             ]);
 
             $this->assertNull($this->invoke('assertStockAvailable', ['product', $product, 99]));
         }
+
+        $unchosen = (new Product())->forceFill([
+            'id' => 1, 'product_stock' => 0, 'stock_order_status' => null,
+        ]);
+
+        $this->assertNotNull(
+            $this->invoke('assertStockAvailable', ['product', $unchosen, 99]),
+            'a product nobody recorded a choice for was permitted 99 units below its stock on the '
+            . 'WhatsApp order path. Under J74 only an explicit permission may oversell.'
+        );
     }
 
     /** The variant limb reads the variant's own `stock` column. */

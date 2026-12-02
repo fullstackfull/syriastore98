@@ -473,10 +473,33 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
          * the settlement door and the restock door are both in that file -- so its entry carries
          * two constants and the sort order is the one `sort()` gives.
          */
+        /*
+         * **AND THE FOURTH ARRIVED WITH THE OWNER'S `J40` OF THE SAME DAY**, which is this census
+         * firing in the same direction for the same good reason: *"Implement return inspection and
+         * explicit restock eligibility. Support optional inspection policies without silently
+         * blocking existing merchants."*
+         *
+         * `REQUIRE_INSPECTION` is consulted in `App\Services\ReturnInspection` and NOT in a
+         * controller, and that placement is the substantive part rather than an accident: the gate
+         * is read by THREE restock doors (`OrderRefundController::RefundStock()`,
+         * `Order::performProductReturn()`, `OrderController::restoreReturnedStock()`), one of whose
+         * callers is vendored and may not be edited. A toggle consulted per door would be three
+         * reads that can disagree about one line; consulted in the service it is one.
+         *
+         * **IT IS THE ONLY ENTRY HERE THAT DECIDES THE GATE'S FAILURE DIRECTION as well as its
+         * answer.** `ReturnInspection` fails OPEN on an unreadable verdict table — it blocks an
+         * action rather than refusing one — and for a store that has switched this ON the direction
+         * inverts, because *"I could not read whether anybody looked"* is not somebody having
+         * looked. An unreadable SETTINGS table leaves the policy off, so `RefundPolicy::allows()`'s
+         * own fail-closed posture degrades the gate to exactly its pre-ruling behaviour rather than
+         * to a platform-wide block. `GAP-1000` carries it and `J40RestockEligibilityTest` drives
+         * both directions.
+         */
         $this->assertSame(
             [
                 'app/Http/Controllers/AccountProfileController.php' => ['ATTACHMENT'],
                 'app/Http/Controllers/OrderRefundController.php' => ['MANAGE_STOCK', 'SHIPPING_DEDUCT'],
+                'app/Services/ReturnInspection.php' => ['REQUIRE_INSPECTION'],
             ],
             $resolved,
             'The set of doors that decide on the store refund policy has changed. GAP-140 enforces '

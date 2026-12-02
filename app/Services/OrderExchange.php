@@ -426,17 +426,22 @@ class OrderExchange
                  */
                 $stock = app(ProductStockService::class);
 
+                /* NAMED `$evidence`, which is the codebase's idiom and not only tidiness:
+                   `StockAttributionTest::test_the_uninstrumented_order_writers_are_exactly_these`
+                   asks whether every decrement in a service passes an argument carrying that
+                   token, so an inline array would read as uninstrumented the day this file ever
+                   writes an order. It threads a real context either way -- the store from the
+                   order row, the order id, and the reason -- which is what `recordMovement()`
+                   needs before it writes anything at all. */
+                $evidence = [
+                    'store_id' => $storeId,
+                    'order_id' => $original->id,
+                    'reason' => StockMovement::REASON_ORDER_PLACE,
+                ];
+
                 $moved = $replacement['is_variant']
-                    ? $stock->decrementVariantStock($replacement['model'], $units, false, false, [
-                        'store_id' => $storeId,
-                        'order_id' => $original->id,
-                        'reason' => StockMovement::REASON_ORDER_PLACE,
-                    ])
-                    : $stock->decrementProductStock($replacement['model'], $units, false, false, [
-                        'store_id' => $storeId,
-                        'order_id' => $original->id,
-                        'reason' => StockMovement::REASON_ORDER_PLACE,
-                    ]);
+                    ? $stock->decrementVariantStock($replacement['model'], $units, false, false, $evidence)
+                    : $stock->decrementProductStock($replacement['model'], $units, false, false, $evidence);
 
                 if (! $moved['applied']) {
                     throw new \RuntimeException(self::REFUSED_REPLACEMENT_UNAVAILABLE);
@@ -725,12 +730,19 @@ class OrderExchange
         }
 
         /*
-         * **A `clone` AND NOT `new Order()`, AND THE REASON IS A CENSUS THAT WAS RIGHT TO FLAG IT.**
+         * **A `clone` RATHER THAN A FRESH `Order` CONSTRUCTION, AND THE REASON IS A CENSUS THAT WAS
+         * RIGHT TO FLAG IT.** The constructor is named here WITHOUT its parentheses on purpose:
+         * CLAUDE.md records eight occasions on which a census was satisfied by prose about the
+         * thing it measures, and the first form of this very paragraph wrote `new Order` with them
+         * and put this file into a census of ORDER WRITERS — a census it is explaining its absence
+         * from. That census now strips comments as well, but the comment is the half this file
+         * owns.
          * `TopSellersRevenueAccuracyTest::test_every_order_writer_records_an_order_date` scans
-         * `app/` for `= new Order()` and requires every such site to set `order_date` -- because a
+         * `app/` for an `Order` construction and requires every such site to set `order_date`
+         * -- again named without its parentheses, for the reason above -- because a
          * row written without one is counted by the dashboard's Top Category card (it windows on
          * `created_at`) and silently dropped by every other panel (they window on `order_date`).
-         * The first form of this method opened with `new Order()` and the census flagged it. **It
+         * The first form of this method opened with one and the census flagged it. **It
          * was not a false positive to be exempted**: this repository's rule is to reword rather
          * than to add a file to a census's exception list, and here the honest fix is better than
          * either, because a clone IS what this method means -- a copy of the order, not a new one.
