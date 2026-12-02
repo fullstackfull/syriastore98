@@ -67,8 +67,21 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 155, `price` = 74, `final_price` = 56, `variant_id` = 58,
+ *     `product_id` = 163, `price` = 74, `final_price` = 57, `variant_id` = 63,
  *     **`quantity` = 57 and `qty` = 35**, in 26 and 16 distinct files respectively.
+ *
+ * (THREE MOVED AGAIN LATER ON 2026-12-02, AND UNLIKE THE BATCH BELOW SOME OF THESE *ARE*
+ * ORDER-LINE WRITERS, so do not reuse that reassurance: `product_id` 155 → 163,
+ * `final_price` 56 → 57, `variant_id` 58 → 63, while `price`, `quantity` and `qty` held.
+ * Measured with the census's own `census()` rather than a grep, and ALL SIX were re-measured
+ * rather than only the one the test reported — it stops at its first failure, so correcting
+ * just `product_id` would have gone red again on the next run. Tokenised per file, the new
+ * code sites are `OrderExchange` 9 (`product_id` x6, `variant_id` x3) and `ReturnInspection`
+ * +2, both genuine order-line writers from the exchange and inspection work, plus
+ * `ReferralRewards` 1 (`final_price`). **A GREP SAID +17 AND THE CENSUS SAYS +14, AND THE
+ * CENSUS IS RIGHT:** `ProductBundle` holds 0 of these keys in CODE and 2 in COMMENTS, so a
+ * comment-reading probe over-counts — the census-reads-comments trap arriving inside the
+ * probe written to check it, which is this repository's most repeated lesson.)
  *
  * (Three of the six moved on 2026-12-02 — `product_id` 152 → 155, `price` 70 → 74, `variant_id`
  * 57 → 58 — and **not one of the eight new sites is an order-line writer.** They are

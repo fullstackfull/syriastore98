@@ -839,8 +839,17 @@ final class UnescapedOutputCensusTest extends TestCase
            `test_every_raw_print_is_safe_by_shape_or_named_in_the_inventory`, which is green in both
            directions -- so no site arrived without a disposition. Measured: `sites` 2354 -> 2356,
            which is exactly those two `Form::close()` prints, and the 377 needing a disposition did
-           NOT move, so both new sites are safe BY SHAPE and safe-by-shape goes 1977 -> 1979. */
-        $this->assertSame(1370, count(Census::bladeFiles($this->root())),
+           NOT move, so both new sites are safe BY SHAPE and safe-by-shape goes 1977 -> 1979.
+           FOUR MORE BLADE FILES ARRIVED LATER ON 2026-12-02 AND NONE HOLDS A RAW PRINT, so
+           `bladeFiles` goes 1370 -> 1374 and `scannableFiles` does NOT move: they are
+           `components/ss/announcement-audience-field`, `features/index`,
+           `platform/release_notes` and `release_notes/index`. I measured ALL SIX figures this
+           file asserts, not just the one it reported -- it fails on the first assertion, so
+           the other five were unverified, and the note above records the integrator making
+           exactly that mistake once already. Measured: scannableFiles 500, sites 2356,
+           unsafe 377, safe-by-shape 1979, Form::/Html:: 1883, inventory 377 -- all unchanged,
+           so the four new files are clean rather than merely undisposed. */
+        $this->assertSame(1374, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
