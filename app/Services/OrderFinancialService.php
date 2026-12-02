@@ -114,9 +114,9 @@ class OrderFinancialService
              * again one guard below. A third creation door (the COD-statement importer named in
              * `DECISION-ID-REGISTER.md` §04-D bullet 8) would inherit nothing.
              *
-             * THE ROW IS WRITTEN `unpaid` RATHER THAN `paid`, AND THAT IS NOT A WIDER CHANGE THAN
-             * THE GUARD -- IT IS WHAT MAKES THE GUARD SAFE. Two measured consequences of leaving it
-             * `paid`:
+             * THE ROW IS WRITTEN NOT-`paid` RATHER THAN `paid`, AND THAT IS NOT A WIDER CHANGE
+             * THAN THE GUARD -- IT IS WHAT MAKES THE GUARD SAFE. Two measured consequences of
+             * leaving it `paid`:
              *
              *   1. `markFinancialAsUnpaid()` and `OrderEntitlementReversal::amountToReverse()` both
              *      fall back to `paid_amount`, so a row reading `paid` with an unfunded
@@ -125,20 +125,76 @@ class OrderFinancialService
              *      and say so in terms.
              *   2. It would foreclose the credit FOR EVER. `syncFromOrder()` calls
              *      `markFinancialAsPaid()` only when the row is NOT already `paid`, so a merchant
-             *      who afterwards records a genuine collection could never be paid for it.
-             *      Written `unpaid`, the existing path completes itself the moment a verified
-             *      collection exists -- which is the self-completing staging `CodSettlementRule`
-             *      describes for the doors, and
-             *      `CodSettlementWorkflowTest::test_the_withheld_creation_credit_completes_once_a_collection_is_recorded`
-             *      drives it end to end.
+             *      who afterwards records a genuine collection could never be paid for it. Written
+             *      not-`paid`, the existing credit path is still REACHABLE -- which is the
+             *      self-completing staging `CodSettlementRule` describes for the doors.
+             *
+             * **AND THE VALUE IS `pending`, NOT `unpaid`. THE FIRST FORM OF THIS GUARD WROTE
+             * `unpaid` AND THAT PUT THE ROW IN THE WRONG SUB-METRIC** -- found by an independent
+             * review of this change, and the sentence that stood here (*"it keeps the row inside
+             * `Support\Metrics\UnpaidOrders`, which is the truthful place for an uncollected
+             * parcel"*) was true of the CLASS and false of the FIGURE. That class splits three
+             * facts on purpose: `AWAITING_COD_COLLECTION` is `pending` **and** a COD payment type,
+             * `GENUINELY_UNPAID` is `unpaid`. So the one row this guard exists to describe was
+             * reported as an order nobody intends to pay for -- *"a merchant's receivables are at
+             * risk when most of it is cash in a bag"*, which is that class's own docblock naming
+             * the collapse it exists to prevent.
+             *
+             * `pending` IS CONSISTENCY, NOT A NEW VALUE: it is what the SAME order gets when its
+             * creator writes the honest status, because a COD checkout records
+             * `orders.payment_status` as `Pending` (owner decision `D-06`) and
+             * `normalizePaymentStatus()` maps that to `pending`. It satisfies the credit path's
+             * only precondition identically -- `markFinancialAsPaid()` returns early on **exactly**
+             * `paid` -- and every other reader of this column was read before the change: the
+             * terminal guards and `OrderEntitlementReversal` key on `paid`/`cancelled`/`refunded`,
+             * `RefundIntegrityService::LEDGER_STATES_THAT_RECORD_A_PAYMENT` is
+             * `paid`/`partially_paid`, `Support\Marketing\RecoveryCandidates::UNPAID_STATUSES`
+             * holds both spellings, and `Support\Finance\EntitlementStateLabel` labels `pending`
+             * *Pending* where it labelled `unpaid` *Not Received*. `CodSettlementWorkflowTest::
+             * test_the_withheld_creation_row_is_reported_as_awaiting_collection` measures the
+             * bucket in both directions.
              *
              * NOTHING IS REFUSED AT THE DOOR, which is `J20` standing: `orders.payment_status`
              * keeps whatever the caller wrote and no creation request fails. What is withheld is
-             * the WALLET CREDIT. The disclosed consequence is that `orders.payment_status` reads
-             * `Paid` while `store_order_financials.payment_status` reads `unpaid` -- deliberate,
-             * identical to what the `markFinancialAsPaid()` refusal already produces, and it keeps
-             * the row inside `Support\Metrics\UnpaidOrders`, which is the truthful place for an
-             * uncollected parcel.
+             * the WALLET CREDIT.
+             *
+             * -----------------------------------------------------------------------------------
+             *  THE DISAGREEMENT THIS LEAVES HAS **THREE** READERS, AND THE THIRD READS IT THE
+             *  OTHER WAY ROUND
+             * -----------------------------------------------------------------------------------
+             * The disclosed consequence is that `orders.payment_status` reads `Paid` while this
+             * row reads `pending` with `paid_amount` 0 -- deliberate, and identical to what the
+             * `markFinancialAsPaid()` refusal already produces. The two consumers above read that
+             * disagreement as *"the assertion is not money"*. **A THIRD READS IT AS
+             * *"the assertion IS money and the ledger is merely behind"*,** and it was not named
+             * here until an independent review found it:
+             * `RefundIntegrityService::amountActuallyPaid()`'s last arm before
+             * `BOUND_NOTHING_PAID` asks the ORDER's own status and, when it normalises to `paid`,
+             * bounds a refund by `BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT` -- the whole order
+             * total -- logging *"That is a recording gap in the writer, not evidence that nothing
+             * was collected"*.
+             *
+             * FOR THE CHAIN THAT ARM WAS WRITTEN FOR (`J20`/`isSettled`: a line returned, the
+             * written-down remainder genuinely collected) THAT PREMISE IS TRUE. For this guard it
+             * is INVERTED -- the writer refused *because* there is no collection evidence -- so a
+             * merchant who asserts `Paid` on an uncollected COD parcel and then settles a refund
+             * is told to hand back cash this row says never arrived. No wallet is debited
+             * (`OrderEntitlementReversal::reverse()` returns on a row that was not `paid`), so no
+             * balance goes negative; what moves is the PAYOUT INSTRUCTION, because for an offline
+             * type *"Refunded"* means cash over the counter.
+             *
+             * **THAT ARM IS DELIBERATELY NOT TOUCHED.** While `cod_collection_events` has no table
+             * no COD order can carry evidence at all, so it is the only thing keeping a COD refund
+             * payable -- its own docblock records that refusing it *"turned a payable refund into a
+             * permanent refusal"*. Today the two premises are indistinguishable BECAUSE there is no
+             * mechanism.
+             *
+             * **GATE F PROMOTION MUST RE-DECIDE IT FOR COD.** The moment the draft is promoted,
+             * *"the ledger says it is not paid"* stops meaning *"there was no mechanism"* and
+             * starts meaning *"there is no evidence"* -- and the same arm then funds refunds from
+             * unevidenced assertions. Recorded in `MASTER-PLAN-GAP-REGISTER.md` (`GAP-1260`) and in
+             * `OWNER-DECISION-PACKAGE.md`'s `J271`, which is the entry the owner reads at
+             * promotion.
              *
              * THE TWO DOOR VALIDATORS ARE DELIBERATELY NOT TOUCHED. They are `P4-F126`'s and they
              * refuse the request; this withholds the money for the callers that do not go through
@@ -157,7 +213,7 @@ class OrderFinancialService
                     'mechanism_available' => CodSettlementRule::mechanismIsAvailable(),
                 ]);
 
-                $paymentStatus = 'unpaid';
+                $paymentStatus = 'pending';
             }
 
             $paidAmount = $paymentStatus === 'paid'

@@ -8,6 +8,9 @@ use App\Models\Order;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\CodCollectionService;
+use App\Support\Metrics\MetricScope;
+use App\Support\Metrics\MetricWindow;
+use App\Support\Metrics\UnpaidOrders;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -863,18 +866,75 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
      * DRIVEN THROUGH THE REAL DOOR, because the rule was never the broken half:
      * `CodCollectionEventRulesTest::test_the_collector_id_parse_refuses_what_a_cast_would_coerce`
      * is the service-level control and passes either way. Only the door can show the cast.
+     *
+     * ---------------------------------------------------------------------------------------------
+     *  THE FIRST FORM OF THIS CASE COULD NOT TELL WHICH RULE REFUSED, AND ITS ONE WORKING LEG
+     *  WORKED BY AN ACCIDENT OF IDS
+     * ---------------------------------------------------------------------------------------------
+     * An independent review of this change refused it, and the refusal was right twice over. The
+     * case posted the literals `['99']`, `'7abc'` and `'7.5'` and asserted only: not 404, `status`
+     * false, the message contains `collector_id`, no event row.
+     *
+     *   1. **BOTH RULES SAY `collector_id`.** With the cast restored, `(int) '7abc'` is `7`,
+     *      `rejectionReason()` passes it, and `collectorDoesNotBelongToThisStore()` refuses it as
+     *      *"collector_id 7 is not a courier of the store this order belongs to"* -- which contains
+     *      `collector_id` just as the parse refusal does. So two of the three legs PASSED with the
+     *      defect restored, which is CLAUDE.md's fourteenth way a test passes for the wrong reason
+     *      (a refusal asserted without its reason) and the ninth (a mutant that changes WHICH rule
+     *      refuses is invisible to a test that asks only whether).
+     *   2. **AND THE LEG THAT DID FAIL FAILED BY AN ID ACCIDENT.** `(int) ['99']` is `1` -- one,
+     *      whatever the array holds -- and `aCourierOf()` creates the first `delivery_boys` row of
+     *      the run, so under `RefreshDatabase` that courier IS id 1. The leg therefore depended on
+     *      a fixture id, which is exactly what
+     *      `test_a_merchant_collector_must_name_a_user_of_the_orders_store` refuses to do twelve
+     *      methods below -- in this same file, for this same finding.
+     *
+     * SO THE CASE IS BUILT RATHER THAN WRITTEN. Every posted value is DERIVED from a courier the
+     * order's own store really employs, so the value `(int)` would produce names a real collector
+     * of the right store and the restored cast makes the door **succeed** rather than refuse for
+     * the neighbouring reason; the premise that the collision really is built is asserted; and the
+     * refusal's own SENTENCE is asserted to be the parse rule's and not the ownership rule's, in
+     * both directions. Measured by restoring the cast: all three legs red on the status assertion.
      */
     #[Test]
     public function test_a_posted_collector_id_is_judged_and_not_coerced(): void
     {
         $this->promoteTheDraftForThisTestOnly();
 
+        /*
+         * `(int)` OF A NON-EMPTY ARRAY IS `1`, WHATEVER IT CONTAINS, so the array shape can only
+         * collide with a real courier when that courier's id is 1. That is why this shape is FIRST:
+         * `delivery_boys` is empty at the start of a `RefreshDatabase` method and `aCourierOf()` is
+         * the only thing in this file that writes it, so the first courier created here is id 1.
+         * The premise below asserts that rather than trusting it, and names what to do if it ever
+         * stops holding -- an unasserted id accident is what this case is being rebuilt to remove.
+         */
         foreach ([
-            'a posted array' => ['99'],
-            'trailing garbage' => '7abc',
-            'a decimal' => '7.5',
-        ] as $label => $posted) {
+            'a posted array' => static fn (int $id): array => [(string) $id],
+            'trailing garbage' => static fn (int $id): string => $id . 'abc',
+            'a decimal' => static fn (int $id): string => $id . '.5',
+        ] as $label => $shape) {
             [$merchant, , $order] = $this->codOrder();
+            $ownCourier = $this->aCourierOf($order);
+
+            $posted = $shape((int) $ownCourier->id);
+            $coerced = (int) $posted;
+
+            $this->assertTrue(
+                DeliveryBoy::withoutGlobalScopes()
+                    ->whereKey($coerced)
+                    ->where('store_id', $order->store_id)
+                    ->exists(),
+                sprintf(
+                    'PREMISE NOT BUILT for %s: `(int)` of the posted value is %d, and no courier '
+                    . 'with that id belongs to this order\'s store -- so a restored `(int)` cast '
+                    . 'would be refused by `collectorDoesNotBelongToThisStore()` and this leg '
+                    . 'would measure the NEIGHBOURING rule instead of the cast. Give this shape a '
+                    . 'fixture whose courier id really is %d (for the array shape that means id 1, '
+                    . 'because `(int)` of any non-empty array is 1).',
+                    $label, $coerced, $coerced
+                )
+            );
 
             $response = $this->actingAs($merchant)->post('/cod-collection', array_merge(
                 ['order_id' => $order->id],
@@ -885,14 +945,37 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
                 'the recording route does not exist, so this refusal is a missing route.');
 
             $this->assertFalse((bool) $response->json('status'), sprintf(
-                'a `collector_id` posted as %s was accepted. A `(int)` cast in the handler turns '
-                . 'that into a real-looking collector id and the service never sees the value it '
-                . 'is documented to refuse.', $label
+                'a `collector_id` posted as %s was accepted, naming courier %d -- which this '
+                . 'store really employs, so the value LOOKS legitimate once a `(int)` cast has '
+                . 'coerced it. That is the finding: the cast turns an unparseable value into a '
+                . 'real collector id and the service never sees what it is documented to refuse.',
+                $label, $coerced
             ));
 
-            $this->assertStringContainsString('collector_id', (string) $response->json('message'),
+            $message = (string) $response->json('message');
+
+            $this->assertStringContainsString('collector_id', $message,
                 sprintf('the refusal for %s does not name `collector_id`, so it cannot be told '
                     . 'from its neighbours.', $label));
+
+            /*
+             * THE SENTENCE, NOT JUST THE FIELD. These are the two rules' own words, and both
+             * contain `collector_id`: `rejectionReason()` answers "collector_id must identify
+             * WHICH <type> collected the cash" and `collectorDoesNotBelongToThisStore()` answers
+             * "collector_id <n> is not a courier of the store this order belongs to". Only the
+             * first one means the posted value never reached a cast.
+             */
+            $this->assertStringContainsString('must identify WHICH', $message, sprintf(
+                'the refusal for %s is not the strict-parse rule\'s sentence. Got: "%s". A '
+                . 'refusal from the ownership rule means the value WAS coerced to an integer '
+                . 'first and then judged -- the defect, wearing a refusal.', $label, $message
+            ));
+
+            $this->assertStringNotContainsString('is not a courier of the store', $message, sprintf(
+                'the refusal for %s came from `collectorDoesNotBelongToThisStore()`, i.e. the '
+                . 'posted value was coerced to an integer and then failed the ownership check. '
+                . 'That is the neighbouring rule answering for this one.', $label
+            ));
 
             $this->assertSame(0, (int) DB::table(CodCollectionService::TABLE)
                 ->where('order_id', $order->id)->count(),
@@ -948,13 +1031,30 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
             'no financial record was written at all, so this case cannot tell a refused credit '
             . 'from a lost one -- `P4-F032` is the defect where the record went missing entirely.');
 
-        $this->assertSame('unpaid', (string) $financial->payment_status,
-            'the financial row reads `' . $financial->payment_status . '` while no money entered '
-            . 'the wallet. A row reading `paid` with an unfunded `paid_amount` would make '
-            . '`markFinancialAsUnpaid()` and `OrderEntitlementReversal::amountToReverse()` later '
-            . 'DEBIT a credit that was never made -- both fall back to `paid_amount` -- and it '
-            . 'would also foreclose the credit for ever, because `syncFromOrder()` only calls '
-            . '`markFinancialAsPaid()` when the row is NOT already `paid`.');
+        /*
+         * TWO ASSERTIONS AND NOT ONE, because they pin two independent claims and an exact-value
+         * assertion alone would let the money one be weakened by a spelling change. The first is
+         * the MONEY claim -- whatever the row says, it must not say `paid`. The second is the
+         * REPORTING claim, which an independent review of this change found false when the row
+         * read `unpaid`; see
+         * `test_the_withheld_creation_row_is_reported_as_awaiting_collection` for the whole
+         * argument and for the both-directions bucket measurement.
+         */
+        $this->assertNotSame('paid', (string) $financial->payment_status,
+            'the financial row reads `paid` while no money entered the wallet. A row reading '
+            . '`paid` with an unfunded `paid_amount` would make `markFinancialAsUnpaid()` and '
+            . '`OrderEntitlementReversal::amountToReverse()` later DEBIT a credit that was never '
+            . 'made -- both fall back to `paid_amount` -- and it would also foreclose the credit '
+            . 'for ever, because `syncFromOrder()` only calls `markFinancialAsPaid()` when the '
+            . 'row is NOT already `paid`.');
+
+        $this->assertSame('pending', (string) $financial->payment_status,
+            'the financial row reads `' . $financial->payment_status . '`. `pending` is what the '
+            . 'ordinary COD creation path writes (`D-06`: COD checkout records the order '
+            . '`Pending`), it is what `Support\\Metrics\\UnpaidOrders`\' '
+            . '`awaiting_cod_collection` sub-metric reads, and it satisfies the credit path\'s '
+            . 'only precondition identically -- `markFinancialAsPaid()` returns early on exactly '
+            . '`paid`. `unpaid` reported this parcel as an order nobody intends to pay for.');
 
         $this->assertSame(0.0, (float) $financial->paid_amount);
         $this->assertSame(
@@ -967,6 +1067,89 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
         $this->assertSame(0, (int) DB::table('store_wallet_transactions')
             ->where('store_id', $store->id)->where('type', 'order_paid')->count(),
             'an `order_paid` ledger entry was written for an unevidenced COD collection.');
+    }
+
+    /**
+     * AND THE WITHHELD ROW LANDS IN THE SUB-METRIC FOR AN UNCOLLECTED PARCEL, NOT IN THE ONE FOR
+     * BAD DEBT.
+     * =============================================================================================
+     *
+     * FOUND BY AN INDEPENDENT REVIEW OF THIS CHANGE. `createForOrder()`'s own disclosure said the
+     * withheld row *"keeps the row inside `Support\Metrics\UnpaidOrders`, which is the truthful
+     * place for an uncollected parcel"* -- true of the CLASS and false of the SUB-METRIC. §3 splits
+     * three facts on purpose and that class's own docblock says why: *"A COD order waiting on a
+     * courier, a bank transfer waiting on a human, and an order nobody intends to pay for are three
+     * different business facts with three different responses. One number over the three tells a
+     * merchant their receivables are at risk when most of it is cash in a bag."*
+     *
+     * `AWAITING_COD_COLLECTION` is `payment_status = 'pending'` AND a COD payment type;
+     * `GENUINELY_UNPAID` is `payment_status = 'unpaid'`. The refusal wrote `unpaid`, so the one row
+     * the guard exists to describe was reported as the thing the metric exists to keep it out of.
+     *
+     * `pending` IS NOT A NEW VALUE AND NOT A WIDER CHANGE. It is what the SAME order gets when its
+     * creator writes the honest status: COD checkout records `orders.payment_status` as `Pending`
+     * (owner decision `D-06`), `normalizePaymentStatus()` maps that to `pending`, and the row lands
+     * in `AWAITING_COD_COLLECTION`. Writing `pending` here makes the withheld-credit row agree with
+     * the ordinary COD creation path instead of disagreeing with it.
+     *
+     * AND IT SATISFIES THE ONLY PRECONDITION THE CREDIT PATH HAS, which is the half that must not
+     * regress: `markFinancialAsPaid()` returns early only when the row is **exactly** `paid`, and
+     * `syncFromOrder()` calls it only when the row is NOT `paid` -- so the self-completing staging
+     * the method above drives is reached from `pending` exactly as it is from `unpaid`.
+     * `test_the_withheld_creation_credit_completes_once_a_collection_is_recorded` is the control
+     * for that and runs on the same value.
+     *
+     * THE BUCKET IS ASSERTED IN BOTH DIRECTIONS, because an assertion on the COD bucket alone is
+     * satisfied by a metric that counts everything, and one on the unpaid bucket alone by a row
+     * that fell out of all three.
+     */
+    #[Test]
+    public function test_the_withheld_creation_row_is_reported_as_awaiting_collection(): void
+    {
+        [, $store, $order] = $this->codOrder(['payment_status' => 'Paid']);
+
+        $financial = DB::table('store_order_financials')->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($financial,
+            'premise: no financial row at all, so every figure below is vacuous.');
+        $this->assertSame(0.00, $this->walletBalance($store),
+            'premise: the credit really was withheld, so this is the row under discussion.');
+        $this->assertSame(250.00, round((float) $financial->remaining_amount, 2),
+            'premise: the whole order total is outstanding, so a sub-metric summing '
+            . '`remaining_amount` has 250.00 to report and a zero would be ambiguous.');
+
+        $results = (new UnpaidOrders())->all(
+            MetricScope::store((int) $store->id),
+            MetricWindow::allTime()
+        );
+
+        $this->assertEqualsWithDelta(
+            250.00,
+            $results[UnpaidOrders::AWAITING_COD_COLLECTION]->total(),
+            0.001,
+            'an uncollected COD parcel is reported as `' . $financial->payment_status . '` and so '
+            . 'appears nowhere in `awaiting_cod_collection`. §3 exists to stop a merchant reading '
+            . 'cash in a courier\'s bag as receivables at risk, and this is the one row the `J57` '
+            . 'guard creates.'
+        );
+
+        $this->assertEqualsWithDelta(
+            0.00,
+            $results[UnpaidOrders::GENUINELY_UNPAID]->total(),
+            0.001,
+            'the withheld COD row is reported as `genuinely_unpaid`, i.e. as an order nobody '
+            . 'intends to pay for. The cash is uncollected, not refused.'
+        );
+
+        $this->assertSame(
+            0,
+            (int) $results[UnpaidOrders::AWAITING_COD_COLLECTION]
+                ->notes()['pending_with_unclassified_payment_type'],
+            'the row is at `pending` with a payment type the metric cannot classify, so it is in '
+            . 'none of the three and only the disclosure count can see it. `isCashOnDelivery()` '
+            . 'and this metric read the SAME constant under the same lower-and-trim, so a row the '
+            . 'refusal fired on must classify.'
+        );
     }
 
     /**
@@ -999,14 +1182,34 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     /**
      * AND THE WITHHELD CREDIT IS STILL REACHABLE ONCE THE COLLECTION IS RECORDED.
      *
-     * THIS IS THE ARGUMENT FOR WRITING THE ROW `unpaid` RATHER THAN `paid`, and it is a measurement
-     * rather than an argument. `syncFromOrder()` calls `markFinancialAsPaid()` only when the
-     * financial row is NOT already `paid`, so a row written `paid` with no credit behind it is a
-     * dead end the merchant can never recover from. Written `unpaid`, the existing credit path
-     * completes itself the moment a verified collection exists — which is exactly the self-
-     * completing staging `CodSettlementRule`'s docblock describes for the doors.
+     * THIS IS THE ARGUMENT FOR WRITING THE ROW NOT-`paid` RATHER THAN `paid`, and it is a
+     * measurement rather than an argument. `syncFromOrder()` calls `markFinancialAsPaid()` only
+     * when the financial row is NOT already `paid`, so a row written `paid` with no credit behind
+     * it is a dead end the merchant can never recover from. Written not-`paid` the credit stays
+     * REACHABLE, which is what this case measures and all it measures.
      *
-     * NO CREDIT IS LOST BY THE GUARD, THEREFORE. What is lost is an unevidenced one.
+     * ---------------------------------------------------------------------------------------------
+     *  TWO CLAIMS THAT STOOD HERE WERE TOO STRONG, AND AN INDEPENDENT REVIEW REFUSED BOTH
+     * ---------------------------------------------------------------------------------------------
+     * **"THE EXISTING PATH COMPLETES ITSELF THE MOMENT A VERIFIED COLLECTION EXISTS" IS FALSE FOR
+     * THE STATE THE CREATION GUARD CREATES.** `OrderObserver::updated()` returns unless
+     * `wasChanged('payment_status')`, and `CodCollectionController::store()` writes **no order
+     * column at all** -- and in the only state this guard fires in, `orders.payment_status` is
+     * already `Paid`. So recording a collection fires nothing: the merchant must post `Unpaid` and
+     * then `Paid` again for `markFinancialAsPaid()` to be reached. Reachable, not self-completing.
+     *
+     * **AND "DRIVES IT END TO END" WAS FALSE OF THIS CASE.** The line below calls `syncFromOrder()`
+     * from the TEST BODY, so what is measured is that the SERVICE completes -- which is the claim
+     * worth making, and is not the claim that the product does. The call is deliberately left in
+     * place and labelled, because removing it would leave the case asserting 0.00 and passing
+     * whether or not the credit is reachable at all.
+     *
+     * **WHAT CLOSING THE GAP WOULD TAKE, recorded rather than taken:** a write of an ORDER column
+     * from the recording door, so the observer fires -- i.e. a new order-column write on a money
+     * path, which is not this lane's and is why this case says what it measures instead.
+     *
+     * NO CREDIT IS LOST BY THE GUARD, THEREFORE. What is lost is an unevidenced one, and what is
+     * added is a two-request detour this docblock now states.
      */
     #[Test]
     public function test_the_withheld_creation_credit_completes_once_a_collection_is_recorded(): void
@@ -1022,6 +1225,19 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
             $this->approvedEvent($order)
         ))->assertJson(['status' => true], 'premise: the collection was recorded.');
 
+        $this->assertSame(0.00, $this->walletBalance($store),
+            'recording the collection credited the wallet by itself. If that is now true the '
+            . 'docblock above is stale and this case should drive the product instead of the '
+            . 'service -- which would be the better case, so invert this rather than delete it.');
+
+        /*
+         * CALLED FROM THE TEST BODY, AND THAT IS THE WHOLE LIMIT OF WHAT THIS CASE CLAIMS. The
+         * product reaches this method only through `OrderObserver::updated()`, which returns
+         * unless `payment_status` changed -- and the recording door writes no order column, while
+         * the order is already `Paid` in the state this guard fires in. So this measures that the
+         * SERVICE completes once an event exists, not that a merchant recording a collection sets
+         * it off. See the docblock.
+         */
         app(\App\Services\OrderFinancialService::class)->syncFromOrder(Order::find($order->id));
 
         $this->assertSame(250.00, $this->walletBalance($store),

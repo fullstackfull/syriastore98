@@ -66,6 +66,53 @@ final class CodCollectionEventRulesTest extends TestCase
     }
 
     /**
+     * THE BOUNDARY STRINGS ARE BUILT FROM THE CONSTANTS, AND A FIXED LITERAL WAS A DATE-DEPENDENT
+     * HARNESS OF THE KIND `CLAUDE.md` §3 RECORDS.
+     * =============================================================================================
+     *
+     * `rejectionReason()` judges `strtotime($collected_at)` against {@see
+     * CodCollectionService::COLLECTED_AT_EARLIEST} and `::COLLECTED_AT_LATEST`, and `strtotime()`
+     * parses a bare wall-clock string in **the application's timezone** — `config('app.timezone')`
+     * is `env('APP_TIMEZONE', 'UTC')`, i.e. a SETTING whose default happens to be UTC. A literal
+     * `'1970-01-01 00:00:01'` is therefore the first representable second only while that setting
+     * is UTC. MEASURED on this tree against the literals that stood here, same commit, three
+     * timezones (counts deliberately not quoted -- this file's own case count moved in the same
+     * change):
+     *
+     *     APP_TIMEZONE=UTC               every case green
+     *     APP_TIMEZONE=Asia/Damascus     the first-second case REFUSED  (strtotime -> -7199)
+     *     APP_TIMEZONE=America/New_York  the last-second case REFUSED, and the epoch-second case
+     *                                    ACCEPTED (strtotime -> +18000, i.e. inside the range)
+     *
+     * — three red assertions against *correct* behaviour, which is exactly the shape of
+     * `verify-ana005-sales-collection-on-mysql`'s 22 checks / 4 failed on the 1st of the month.
+     * Rendering each boundary with `date()` closes it: `date()` and `strtotime()` read the SAME
+     * timezone, so the pair round-trips to the constant whatever that timezone is, and the premise
+     * below asserts the round-trip rather than assuming it.
+     *
+     * The three values that are not boundary-adjacent keep their literals on purpose: 1900, 2039
+     * and 9999 are outside the range by years, so no offset can move them across it, and a derived
+     * value there would say less than the literal does.
+     */
+    #[Test]
+    public function test_premise_the_boundary_strings_round_trip_through_the_apps_timezone(): void
+    {
+        foreach ([
+            'COLLECTED_AT_EARLIEST' => CodCollectionService::COLLECTED_AT_EARLIEST,
+            'COLLECTED_AT_LATEST' => CodCollectionService::COLLECTED_AT_LATEST,
+        ] as $name => $timestamp) {
+            $rendered = date('Y-m-d H:i:s', $timestamp);
+
+            $this->assertSame($timestamp, strtotime($rendered), sprintf(
+                '`date()` and `strtotime()` disagree about %s ("%s") under timezone "%s", so every '
+                . 'boundary case below is measuring the round-trip rather than the rule. That is '
+                . 'the premise to fix first; it is not a defect in `rejectionReason()`.',
+                $name, $rendered, date_default_timezone_get()
+            ));
+        }
+    }
+
+    /**
      * A TIME THE COLUMN CANNOT HOLD IS NOT A TIME. Both ends, and the refusal names the field.
      */
     #[Test]
@@ -73,7 +120,10 @@ final class CodCollectionEventRulesTest extends TestCase
     {
         foreach ([
             'before the epoch' => '1900-01-01 00:00:00',
-            'the epoch second itself' => '1970-01-01 00:00:00',
+            'one second before the first the column can hold'
+                => date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_EARLIEST - 1),
+            'one second after the last the column can hold'
+                => date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_LATEST + 1),
             'after 2038' => '2039-06-01 12:00:00',
             'absurdly far future' => '9999-01-01 00:00:00',
         ] as $label => $value) {
@@ -106,9 +156,11 @@ final class CodCollectionEventRulesTest extends TestCase
     public function test_a_collected_at_inside_the_columns_range_is_accepted(): void
     {
         foreach ([
-            'the first second the column can hold' => '1970-01-01 00:00:01',
+            'the first second the column can hold'
+                => date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_EARLIEST),
             'a historical but representable collection' => '2019-03-04 17:45:00',
-            'the last second the column can hold' => '2038-01-19 03:14:07',
+            'the last second the column can hold'
+                => date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_LATEST),
         ] as $label => $value) {
             $this->assertNull(
                 $this->service()->rejectionReason($this->event(['collected_at' => $value])),
