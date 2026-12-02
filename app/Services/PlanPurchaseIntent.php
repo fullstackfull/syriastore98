@@ -184,6 +184,146 @@ class PlanPurchaseIntent
         return ($negative && $digits !== '0' ? '-' : '') . $digits;
     }
 
+    /**
+     * WHAT A CAPTURED AMOUNT IS, AGAINST THE SERVER-OWNED PAYABLE — owner decision `J23`.
+     * ============================================================================================
+     *
+     * > *"Bind provider-confirmed payments to the intended plan, merchant, currency and server-owned
+     * > payable amount. **Underpayments must never activate a higher entitlement. Unexpected
+     * > overpayments must be recorded and reconciled rather than silently activating an unmatched
+     * > entitlement.** Use provider-correct currency precision. **Do not invent an arbitrary
+     * > tolerance.**"*
+     *
+     * THE RULING ASKS FOR TWO DIFFERENT HANDLINGS OF A MISMATCH, so `compare()`'s equal/not-equal
+     * answer cannot carry it. These four verdicts are the directions, and the CALLER maps them onto
+     * this class's existing terminal/recoverable split — which is the rule `REFUSED_RECOVERABLE`
+     * above already states: terminal is right *"for a refusal whose cause cannot change -- a cheaper
+     * amount, a stranger's reference -- and wrong for one whose cause is a platform setting."*
+     *
+     * NO TOLERANCE AND NO ROUNDING. `scaledInteger()` is reused rather than copied: same scale,
+     * same string arithmetic, same refusal of any value carrying non-zero precision beyond the
+     * scale. `CapturedAmountVerdictTest::test_the_verdict_and_the_rails_own_comparator_agree_about_equality`
+     * asserts, over every case in its table, that this and `compare()` cannot disagree about
+     * equality — two comparators that could is how a purchase gets refused by one and called a
+     * match by the other.
+     *
+     * AND `AMOUNT_SCALE_UNRESOLVED` IS WHERE `J5` STOPS THIS, as a value rather than a guess:
+     *
+     * > `J5`: *"Obtain the required schema and amount-unit facts through an authorized operator. **Do
+     * > not guess BHD precision or stored amount units.**"*
+     *
+     * A provider reporting in MINOR UNITS reports `payable × 10^exponent`, and the exponent is a
+     * per-currency fact this repository cannot establish for this provider: BHD, KWD, OMR and JOD
+     * carry THREE decimals and are all on the platform's own supported list for the tap rail, while
+     * most carry two. So a figure that is exactly 100 or 1000 times the payable is neither accepted
+     * as a match nor filed as an overpayment. **The ambiguity is real and is named rather than
+     * hidden:** a genuine 100× overpayment is indistinguishable from a minor-unit report of the
+     * right amount. Both refuse and neither activates, so nothing turns on which it is — and the
+     * reason text gives the reader both readings instead of a guess.
+     *
+     * @return array{0:string,1:string} [verdict, reason] — the reason is '' only for a match.
+     */
+    public const AMOUNT_MATCHES = 'amount_matches';
+    public const AMOUNT_UNDERPAID = 'amount_underpaid';
+    public const AMOUNT_OVERPAID = 'amount_overpaid';
+    public const AMOUNT_SCALE_UNRESOLVED = 'amount_scale_unresolved';
+    public const AMOUNT_UNREADABLE = 'amount_unreadable';
+
+    /**
+     * The exponents a minor-unit report could be using, which is why they are the only ones tested.
+     *
+     * 2 for the currencies that carry two decimals and 3 for BHD, KWD, OMR and JOD. An exponent of
+     * 0 is the equal case and is answered before this is consulted. This is deliberately NOT a
+     * currency-to-exponent table: building one would be asserting the very fact `J5` reserves.
+     */
+    private const MINOR_UNIT_EXPONENTS = [2, 3];
+
+    public static function amountVerdict(string $payable, string $reported): array
+    {
+        $expected = self::scaledInteger($payable, self::MONEY_SCALE);
+        $actual = self::scaledInteger(trim($reported), self::MONEY_SCALE);
+
+        if ($expected === null || $actual === null) {
+            return [
+                self::AMOUNT_UNREADABLE,
+                'an amount could not be compared exactly: payable ' . $payable
+                . ', reported ' . $reported
+                . '. Nothing is concluded about whether the money moved.',
+            ];
+        }
+
+        if ($expected === $actual) {
+            return [self::AMOUNT_MATCHES, ''];
+        }
+
+        /* THE `J5` BRANCH IS TESTED BEFORE THE DIRECTION, because a minor-unit report is always
+           also "more than the payable" and filing it as an overpayment would bury the real
+           question under a payment anomaly. */
+        foreach (self::MINOR_UNIT_EXPONENTS as $exponent) {
+            if ($expected !== '0' && $actual === $expected . str_repeat('0', $exponent)) {
+                return [
+                    self::AMOUNT_SCALE_UNRESOLVED,
+                    /*
+                     * `J5` IS NAMED IN THE FIRST CLAUSE, NOT THE LAST, AND THAT IS NOT COSMETIC.
+                     * `failure_reason` is a 255-character column and `recordRefusal()` /
+                     * `recordRecoverableRefusal()` cut the reason with `mb_substr(..., 0, 255)`.
+                     * The first form of this sentence put the owner question at the END and the
+                     * cut removed it, so the stored reason read as a plain amount mismatch --
+                     * measured by `TapPlanChargeBindingTest`, which asserts on the STORED row
+                     * rather than on this string.
+                     */
+                    'J5 (minor unit exponent not established): the reported amount is exactly 10^'
+                    . $exponent . ' times the server-owned payable (payable ' . $payable
+                    . ', reported ' . $reported . '). Either a minor unit report of the correct '
+                    . 'amount or a genuine overpayment of that multiple; this repository must not '
+                    . 'guess which. Nothing was activated.',
+                ];
+            }
+        }
+
+        if (self::scaledIsLess($actual, $expected)) {
+            return [
+                self::AMOUNT_UNDERPAID,
+                'the captured amount is LESS than the server-owned payable (payable ' . $payable
+                . ', reported ' . $reported . '). No entitlement is granted for a short payment.',
+            ];
+        }
+
+        return [
+            self::AMOUNT_OVERPAID,
+            'the captured amount is MORE than the server-owned payable (payable ' . $payable
+            . ', reported ' . $reported . '). Recorded for reconciliation; no entitlement is '
+            . 'granted on an amount that matches no purchase.',
+        ];
+    }
+
+    /**
+     * Is one scaled-integer STRING less than another? Magnitude by length, then lexically.
+     *
+     * No cast to int: a scaled amount can exceed PHP's integer range on a currency with a large
+     * unit, and `(int)` would silently saturate — which on this path would turn an underpayment
+     * into a match. The sign is handled first because `-` sorts before every digit.
+     */
+    private static function scaledIsLess(string $a, string $b): bool
+    {
+        $negativeA = str_starts_with($a, '-');
+        $negativeB = str_starts_with($b, '-');
+
+        if ($negativeA !== $negativeB) {
+            return $negativeA;
+        }
+
+        $magnitudeA = ltrim($a, '-');
+        $magnitudeB = ltrim($b, '-');
+
+        $smaller = strlen($magnitudeA) !== strlen($magnitudeB)
+            ? strlen($magnitudeA) < strlen($magnitudeB)
+            : strcmp($magnitudeA, $magnitudeB) < 0;
+
+        /* Both negative: the LARGER magnitude is the smaller number. */
+        return $negativeA ? ! $smaller && $magnitudeA !== $magnitudeB : $smaller;
+    }
+
     private const TABLE = 'plan_purchase_intents';
 
     /**

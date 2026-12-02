@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Schema;
  * with the reason that it *"means editing the five `app/Http/Controllers/*PaymentController` return
  * points — the highest-risk area in this codebase"*. It does not: `PaymentFailure::redirectBack()`
  * was already extracted under P1-SEC-22 (b) and is the single answer to a payment that could not be
- * started, called from EIGHT sites in five classes. One call inside that funnel reaches all eight,
+ * started, called from TEN sites in five classes (EIGHT until `J63`). One call inside that funnel reaches all ten,
  * touches no payment controller, changes no response, and cannot alter a price, a status or a
  * redirect target.
  *
@@ -104,7 +104,7 @@ final class PlatformIntegrationFailureLog
      *
      * WHY IT MATTERS, IN THE REVIEW'S OWN TERMS: *"a swallowed `insert` failure is not inert inside
      * a transaction: a deadlock aborts the ENCLOSING transaction and your catch would hide the cause
-     * while the caller's money write silently failed."* LATENT, not live — none of the eight call
+     * while the caller's money write silently failed."* LATENT, not live — none of the funnel's call
      * sites of `PaymentFailure::redirectBack()` is inside a transaction, measured (`PaymentService`'s
      * only two transaction statements are ~700 lines below its lowest funnel site, in another
      * method) — but `record()` is a public static a future lane will reach for.

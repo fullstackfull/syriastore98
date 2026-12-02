@@ -28,7 +28,8 @@ use Tests\Support\StripsSourceComments;
  * says the work *"means editing the five `app/Http/Controllers/*PaymentController` return points —
  * the highest-risk area in this codebase"*. It does not: `PaymentFailure::redirectBack()` was
  * already extracted under P1-SEC-22 (b) and is the single answer to a payment that could not be
- * started, called from **eight** sites across five classes. Recording the failure inside that one
+ * started, called from **ten** sites across five classes (eight until owner decision `J63` routed
+ * both Paymera arms in on 2026-12-02; the figure is asserted below, not counted by hand). Recording the failure inside that one
  * funnel touches no payment controller, changes no response, and cannot alter a price, a status or
  * a redirect target. The census below pins the funnel so a tenth site cannot appear unrecorded.
  *
@@ -50,7 +51,7 @@ use Tests\Support\StripsSourceComments;
  * WHY THE RAIL AND THE USER ARE DRIVEN THROUGH REAL ROUTES
  * ──────────────────────────────────────────────────────────────────────────────────────────────────
  *
- * The eight call sites are two different rails: the merchant paying the PLATFORM for a plan (panel
+ * The ten call sites are two different rails: the merchant paying the PLATFORM for a plan (panel
  * routes, `Route::middleware(['auth', …])` in `routes/web.php`) and a shopper paying a MERCHANT
  * (`PaymentService::process*`, storefront). `CLAUDE.md` records that a `web` login is not a role —
  * registration is open and the `web` and `customers` guards are separate sessions, so a visitor
@@ -123,16 +124,36 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
 
     /**
      * THE RESPONSE IS UNCHANGED, which is the half that makes this safe to put on a payment path.
+     *
+     * **REWRITTEN 2026-12-02 FOR OWNER DECISION `J63`, AND THE REWRITE IS THE POINT RATHER THAN A
+     * CONCESSION.** This case used to pin the flash as an EXACT STRING EQUAL to the generic
+     * sentence, and `J63` — *"use generic safe shopper-facing payment refusals with a correlation
+     * reference"* — appends a reference to it, so the old form turned red. CLAUDE.md's rule for
+     * exactly this situation is to rewrite the pin to the PROPERTY it was written for rather than
+     * to the literal it happened to hold, and the property here is *"recording the failure did not
+     * change what the payer is told"*: still a 302, still the generic sentence, still nothing out
+     * of the provider's message.
+     *
+     * The reference's own behaviour is NOT asserted here — `PaymentRefusalCorrelationTest` owns
+     * that, including the half this case could never see (that the reference in the flash is the
+     * same string as the one in the log). Two files asserting one rule is how one of them goes
+     * stale; this one keeps the question it was written to answer.
      */
     public function test_recording_the_failure_changes_nothing_about_the_answer(): void
     {
         $response = PaymentFailure::redirectBack(new RuntimeException('provider refused'), 'aamarpay');
+        $flash = (string) $response->getSession()?->get('error');
 
         $this->assertSame(302, $response->getStatusCode());
-        $this->assertSame(
+        $this->assertStringContainsString(
             __('The payment could not be started. Please try again or choose another payment method.'),
-            $response->getSession()?->get('error'),
+            $flash,
             'the shopper sentence changed, so the record is not free'
+        );
+        $this->assertStringNotContainsString(
+            'provider refused',
+            $flash,
+            'the provider\'s own message reached the payer, which is what `J63` forbids'
         );
     }
 
@@ -611,15 +632,18 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
             'app/Http/Controllers/BenefitPaymentController.php' => ['catches' => 4, 'funnelled' => 2],
             'app/Http/Controllers/CashfreeController.php' => ['catches' => 4, 'funnelled' => 1],
             'app/Http/Controllers/YookassaController.php' => ['catches' => 5, 'funnelled' => 1],
-            'app/Services/PaymentService.php' => ['catches' => 46, 'funnelled' => 3],
+            'app/Services/PaymentService.php' => ['catches' => 46, 'funnelled' => 5],
         ];
 
         $this->assertSame(
-            8,
+            10,
             array_sum(array_column($declared, 'funnelled')),
-            'the funnel\'s call-site total moved. THIS FIGURE WAS WRONG IN THE FIRST DRAFT OF THIS '
-            . 'SLICE — every docblock said NINE against a real EIGHT, the figure having been '
-            . 'counted by eye from a grep whose output included three prose mentions. It is '
+            'the funnel\'s call-site total moved. It was EIGHT until owner decision `J63` routed '
+            . 'both Paymera arms in on 2026-12-02 (this assertion is what said so, and the five '
+            . 'docblocks quoting the figure were re-pointed with it). THIS FIGURE WAS ALSO WRONG IN '
+            . 'THE FIRST DRAFT OF THIS SLICE — every docblock said NINE against a real EIGHT, the '
+            . 'figure having been counted by eye from a grep whose output included three prose '
+            . 'mentions. It is '
             . 'asserted here so that the number quoted in `PaymentFailure`, '
             . '`PlatformIntegrationFailureLog`, `SaasOperationsProbe`, `SaasPlatformOperations` and '
             . 'this file\'s own header cannot be the stale one: CLAUDE.md\'s rule is that a '

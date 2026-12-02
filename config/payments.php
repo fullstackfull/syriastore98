@@ -609,9 +609,17 @@ return [
         // this file rather than as silence". Nothing caught it: the posture test asserts only that
         // the key is present and non-empty, and the inventory test greps the controller for the
         // bare needle 'CAPTURED', which both spellings satisfy.
-        'TapPaymnetController'          => '== "CAPTURED"',
+        // CORRECTED AGAIN 2026-12-02 (owner decision `J4`): the shared capture predicate replaced
+        // the inline comparison, so '== "CAPTURED"' named code that no longer exists -- the SECOND
+        // time this one value has gone stale, which is the argument for naming a SYMBOL rather than
+        // a spelling of an expression. `TapChargeCapture::isCaptured` is greppable and cannot be
+        // satisfied by prose once the inventory that reads it strips comments, which it now does.
+        'TapPaymnetController'          => 'TapChargeCapture::isCaptured',
         'CashfreeController'            => '$info->payment_status == "SUCCESS"',
-        'BenefitPaymentController'      => 'outbound GET api.tap.company/v2/charges/{tap_id}, gates on $data->gateway->response->code',
+        // CORRECTED 2026-12-02 (owner decision `J4`): the ACQUIRER response code no longer decides
+        // this rail. It gates on the same shared predicate as the storefront Benefit branch and the
+        // Tap plan rail, which is what `J4` asked for -- one predicate, tap's own CAPTURED state.
+        'BenefitPaymentController'      => 'TapChargeCapture::isCapturedStatus',
         'PaynowController'              => '$this->paynowgetstatus()',
         'PaytmPaymentController'        => '$transaction->isSuccessful()',
         'XenditPaymentController'       => "\$getInvoice['status'] == 'PAID'",

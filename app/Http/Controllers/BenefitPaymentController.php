@@ -221,8 +221,8 @@ class BenefitPaymentController extends Controller
         $plan = Plan::find($request->plan_id);
         $couponCode = $request->coupon;
         // Server-owned: was `$request->amount`. Benefit IS verified on this path -- an outbound
-        // GET to api.tap.company/v2/charges/{tap_id} gated on
-        // $data->gateway->response->code == '00' -- so only the RECORDED price changes.
+        // GET to api.tap.company/v2/charges/{tap_id} gated, since owner decision `J4`, on
+        // App\Support\Payments\TapChargeCapture -- so only the RECORDED price changes.
         $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $couponCode) : 0;
         $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
 
@@ -236,9 +236,9 @@ class BenefitPaymentController extends Controller
         /*
          * ONE TAP CHARGE, ONE PLAN ACTIVATION -- and it has to be decided HERE, above the try.
          *
-         * `plan_id` on this route is a RAW query-string integer (:148), published in the return
-         * URL by the initiator at :108, and the gate below is `$data->gateway->response->code ==
-         * '00'` -- a property of the tap CHARGE, which says nothing about which plan the charge
+         * `plan_id` on this route is a RAW query-string integer read by `initiatePayment()`'s own
+         * return URL, and the gate below is the tap CHARGE's own capture state -- a property of
+         * the CHARGE, which says nothing about which plan the charge
          * paid for. So before this guard, one real tap payment re-opened as
          * `?tap_id=<mine>&plan_id=<any>` activated any plan, any number of times, and
          * `txn_id` was recorded as '' so the replay left nothing to find afterwards.
@@ -279,9 +279,51 @@ class BenefitPaymentController extends Controller
 
             $json = $response->getBody();
             $data = json_decode($json);
-            $status_code = $data->gateway->response->code;
+            /*
+             * THE SHARED CAPTURE PREDICATE — owner decision `J4`.
+             *
+             * This read the ACQUIRER's approval code — the `code` field nested under `gateway` then
+             * `response` on the charge body — and gated on it being `'00'`. Two things were wrong
+             * with it and the owner has now ruled on both.
+             *
+             * THAT FIELD PATH IS DELIBERATELY NOT SPELLED OUT AS ONE EXPRESSION ANYWHERE IN THIS
+             * COMMENT, and the reason is a measured one rather than style.
+             * `PlanPaymentVerificationInventoryTest` declares each verified rail's proof as a
+             * SOURCE MARKER and reads the controller **without stripping comments**. The first form
+             * of this docblock wrote the old path verbatim, and that inventory went on passing —
+             * satisfied by prose describing a predicate the file no longer has. CLAUDE.md records
+             * this class ("a census that reads comments can be satisfied by prose about the thing
+             * it measures") and it arrived here in the paragraph announcing the replacement. The
+             * inventory's Benefit marker now names `TapChargeCapture`, and this sentence must not
+             * re-create the old one.
+             *
+             *   1. **An approval is not a capture.** An authorised-but-uncaptured charge carries
+             *      `'00'`, so this rail activated subscriptions on charges from which no money had
+             *      moved. `J4`: *"adopt the provider's documented captured-payment state as the
+             *      shared capture predicate."* `App\Package\Reference::$CHARGE_STATUS` is this
+             *      repository's own list of the states tap reports, and exactly one of them --
+             *      `CAPTURED` -- says the money is taken.
+             *   2. **It was the SECOND predicate for one provider object.** The storefront twin
+             *      (`PaymentController::getProductStatus()`) and the sibling Tap plan rail both
+             *      read `status` off the same `GET /v2/charges/{id}` body. `PaymentController`'s
+             *      docblock recorded the divergence and left it for the owner, which is what `J4`
+             *      answers.
+             *
+             * AND IT NO LONGER RAISES ON A BODY IT DOES NOT RECOGNISE. `$data->gateway->response
+             * ->code` is a three-deep property chain on whatever `json_decode()` produced: on a
+             * body with no `gateway` key -- which is what tap answers when it reports `errors[]`,
+             * and what `json_decode()` yields for a non-JSON body -- it raises, lands in this
+             * method's own `catch (Exception)`, and reaches the merchant as the exception's
+             * message rather than as a refusal. `TapChargeCapture` is default-deny for every
+             * shape: a non-object, a missing `status`, a non-string `status` and `false` all
+             * refuse.
+             *
+             * `statusOf()` is read into a local FIRST so the refusal below can name which state
+             * refused in the operator log without asking the body twice.
+             */
+            $benefitChargeStatus = \App\Support\Payments\TapChargeCapture::statusOf($data);
 
-            if ($status_code == '00') {
+            if (\App\Support\Payments\TapChargeCapture::isCapturedStatus($benefitChargeStatus)) {
                 $order = new PlanOrder();
                 $order->order_id = $orderID;
                 $order->name = $user->name;
@@ -326,6 +368,30 @@ class BenefitPaymentController extends Controller
                     return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
                 }
             } else {
+                /*
+                 * THE REFUSAL IS RECORDED, naming the state that refused — the same shape
+                 * `PaymentController`'s storefront benefit branch already uses, and the one `J63`
+                 * asks for: *"keep necessary sanitized diagnostic information in authorized
+                 * operator logs."*
+                 *
+                 * Before this, an approval code that was not `'00'` and a body this rail could not
+                 * read were both a bare redirect, so an operator reconciling a merchant's
+                 * "I paid and got nothing" had nothing at all to read. `statusOf()` returns a
+                 * value from tap's own fixed state vocabulary — never a credential, never a
+                 * payment instrument, never a free-text gateway message — which is exactly why it
+                 * is the useful thing to log.
+                 *
+                 * The MERCHANT-facing sentence is unchanged and still generic.
+                 */
+                \Illuminate\Support\Facades\Log::warning('Benefit plan activation refused: the charge did not capture.', [
+                    'charge_status' => $benefitChargeStatus,
+                    'plan_id' => $plan->id ?? null,
+                    'user_id' => $user->id ?? null,
+                    /* The reference says which charge to reconcile; it is an identifier, not a
+                       secret, and the storefront twin logs the same field. */
+                    'provider_reference' => is_scalar($benefitReference) ? (string) $benefitReference : null,
+                ]);
+
                 return redirect()->route('plan.index')->with('error', __('Your Transaction is fail please try again'));
             }
         } catch (Exception $e) {

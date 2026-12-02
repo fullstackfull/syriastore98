@@ -89,9 +89,36 @@ class PlanPaymentVerificationInventoryTest extends TestCase
     public static function verifiedHandlers(): array
     {
         return [
-            'Tap: provider charge status'       => ['TapPaymnetController', 'CAPTURED'],
+            /*
+             * TAP'S MARKER MOVED ON 2026-12-02 BY OWNER DECISION `J4`, and the old one `'CAPTURED'`
+             * is why the case above is now comment-stripped: after the swap that literal occurred
+             * ZERO times in the controller's code and seven times in its comments, so the entry had
+             * silently stopped measuring anything while reading green.
+             */
+            'Tap: provider charge status'       => ['TapPaymnetController', 'TapChargeCapture::isCaptured'],
             'Cashfree: provider order status'   => ['CashfreeController', 'payment_status == "SUCCESS"'],
-            'Benefit: outbound charges lookup'  => ['BenefitPaymentController', "\$data->gateway->response->code"],
+            /*
+             * BENEFIT'S MARKER MOVED ON 2026-12-02 BY OWNER DECISION `J4`, and the OLD marker is
+             * the reason this entry carries a comment at all.
+             *
+             * `J4`: *"adopt the provider's documented captured-payment state as the shared capture
+             * predicate."* `BenefitPaymentController::call_back()` gated on the ACQUIRER's approval
+             * code, which an authorised-but-uncaptured charge also carries; it now shares
+             * `App\Support\Payments\TapChargeCapture` with the storefront Benefit branch and the
+             * Tap plan rail. The marker is the shared predicate, so this inventory keeps asserting
+             * that the rail verifies — against the control it verifies with NOW.
+             *
+             * **AND THE CHANGEOVER EXPOSED A HOLE IN THIS INVENTORY ITSELF.** `source()` does not
+             * strip comments (only `codeOnly()`, used by the price scan, does), so when the gate
+             * was replaced this case stayed GREEN off the docblock sentence that described the old
+             * field path. The controller's comment was reworded so it no longer spells that path as
+             * one expression — but the hole is still here for every other marker in this list, and
+             * it is recorded rather than quietly worked around: a marker that is also a natural
+             * thing to write ABOUT a handler can be satisfied by prose. Moving `source()` onto
+             * `codeOnly()` would re-point every entry at once and is a change to a verification
+             * inventory's instrument, which is not this slice's to make.
+             */
+            'Benefit: outbound charges lookup'  => ['BenefitPaymentController', 'TapChargeCapture::isCapturedStatus'],
             'Paynow: provider status helper'    => ['PaynowController', 'paynowgetstatus('],
             'Paytm: SDK transaction check'      => ['PaytmPaymentController', 'isSuccessful()'],
             'Xendit: invoice status lookup'     => ['XenditPaymentController', "'PAID'"],
@@ -463,9 +490,34 @@ class PlanPaymentVerificationInventoryTest extends TestCase
         string $controller,
         string $marker
     ): void {
+        /*
+         * ══════════════════════════════════════════════════════════════════════════════════════
+         * COMMENT-STRIPPED SINCE 2026-12-02, AND IT WAS MEASURED TWICE BEFORE IT WAS FIXED.
+         * ══════════════════════════════════════════════════════════════════════════════════════
+         *
+         * This read the RAW file. A marker is, by construction, the most natural thing to write
+         * ABOUT a handler's verification — so a docblock explaining the verification satisfied the
+         * assertion that the verification exists, and this census passed on prose.
+         *
+         * **Both halves of that were live on this very file's own population, hours apart**, when
+         * owner decision `J4` replaced the two Benefit/Tap capture gates with one shared predicate:
+         *
+         *   * `BenefitPaymentController` — the gate was replaced, the old field path was named in
+         *     the new docblock, and this case stayed GREEN off that sentence;
+         *   * `TapPaymnetController` — after the swap, `CAPTURED` occurred **0 times in the code**
+         *     and **7 times in the comments** (`token_get_all()`), and the entry `'CAPTURED'` was
+         *     satisfied entirely by prose.
+         *
+         * The second one is the worse reading, because nothing had changed in the entry: it had
+         * simply stopped measuring anything. CLAUDE.md records this class — *"a census that reads
+         * comments can be satisfied by prose about the thing it measures"* — and the file's own
+         * `codeOnly()` already existed for the price scan beside this one. It is now used here too,
+         * which re-points every marker in the list at once rather than fixing the two that were
+         * caught.
+         */
         $this->assertStringContainsString(
             $marker,
-            $this->source($controller),
+            $this->codeOnly($this->source($controller)),
             $controller . ' no longer carries its provider verification marker (' . $marker
             . '). Losing it would put this handler into the same class as the fifteen that had to '
             . 'be disabled -- and unlike those, this one is NOT on the config/payments.php map, '

@@ -511,7 +511,7 @@ class SaasOperationsProbe
      * reason instead.
      *
      * AND ZERO IS NOT "COMPLETE". The only writer today is the payment-start funnel
-     * (`PaymentFailure::redirectBack()`, eight sites), so mail, SMS and every provider call that
+     * (`PaymentFailure::redirectBack()`, ten sites since `J63`), so mail, SMS and every provider call that
      * answers its own failure still record nothing, and a provider that failed *after* the payment
      * started is not here either. The screen says so in its own words; a reading that implied
      * otherwise would be worse than the absence it replaced.
