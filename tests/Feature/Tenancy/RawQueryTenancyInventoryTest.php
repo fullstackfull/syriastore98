@@ -888,6 +888,18 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            so two censuses agree the delta is scoped -- which is more than either says alone.
            MEASURED ON THE MERGED TREE and not added up from the branches: it moved on the merge of
            `0fbb04754`, and neither branch's own figure predicted it. */
+        /* 287 -> 288 on 2026-12-02 [`P04-P4-02` gap (c), `9ffd20226`]: ONE new entry point,
+           `WarehouseController::variantBreakdowns()`'s `DB::table('product_variants')` read of a
+           variant product's rows for the warehouse breakdown screen. It is SCOPED --
+           `->where('store_id', $storeId)->where('product_id', $productId)` -- and the id is the
+           controller's own `resolveStore()`, not request input, so the store-less half is unchanged
+           and `WarehouseScreenTest::test_another_stores_product_is_not_on_the_breakdown_screen`
+           drives that screen's tenancy.
+           THE ASSERTION WAS MOVED TO 288 IN `2c9cf7423` AND THIS NOTE WAS NOT WRITTEN THEN, which
+           is the half worth recording: a figure repaired WITHOUT its delta line is indistinguishable
+           from a figure adjusted to match, so the next reader cannot tell a measurement from an
+           evasion. The same commit also missed `BuilderRawQueryVisibilityTest`'s premise, which
+           states this figure a SECOND time, and that premise reddened on the next lane's merge. */
         $this->assertSame(['app' => 288, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '

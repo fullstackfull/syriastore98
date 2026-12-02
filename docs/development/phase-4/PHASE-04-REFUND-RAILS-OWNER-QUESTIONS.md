@@ -1,5 +1,11 @@
 # Refund rails — the two questions this lane could not take (`J260`, `J261`)
 
+> **AUTHORITATIVE TEXT MOVED TO `docs/development/OWNER-DECISION-PACKAGE.md` §V (2026-12-02).**
+> That is where the owner reads these two decisions and where the declared/decided/open counters are
+> derived from. What follows is this lane's own evidence record, kept because it carries the
+> measurements behind both questions. If the two ever disagree, the package wins — and the fix is to
+> edit the package, not this file.
+
 **Opened 2026-12-02 by the refund-rails lane, under the owner's `I6`, `J1`, `J7` and `J49` rulings.**
 
 **WHY THEY ARE HERE AND NOT IN `OWNER-DECISION-PACKAGE.md`.** That file's declared-decision and

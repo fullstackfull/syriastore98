@@ -68,10 +68,10 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **148** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **150** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **126** |
-| of those, carrying a recommendation | **126** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
+| **genuinely open** | **128** |
+| of those, carrying a recommendation | **128** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
 | of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
@@ -258,6 +258,23 @@ is engineering's; and `Order` across twelve locales needs a native speaker rathe
 since the standard commercial term is established in every one of them. Raising either would have
 been the mirror image of the defect this brief's §0 records — putting a decision to the owner that
 is not theirs.
+
+### 4.7 · `J260` and `J261` — raised 2026-12-02 by the refund-rails lane
+
+| | |
+|---|---|
+| **`J260`** | **An order with NO recorded payment is capped at its written-down total after a whole return. Should the merchant be told so?** This is a **wording** question with a money consequence, not a money question — the figure is already settled by your `J39` and `J7` and is not re-opened. `J49`(B) is built: a whole return through the line-return door now carries shipping and tax, measured on the canonical 500 goods / 20 shipping / 20 tax order as a ceiling of **40.00 → 540.00** where a ledger row records the 540.00 paid. Where there is **no** financial row the ceiling stays **40.00**, deliberately: the only stand-in would be the order's stored total, which the return itself wrote down, and nothing on an `orders` row distinguishes a COD order (whose driver collects what is still owed, so the written-down figure *is* what arrived) from a card order (collected in full, up front). Raising it was the first form of the fix and an existing COD test refused it — the bound became 540.00 against 240.00 actually taken. So today the merchant hits a silent dead end on an order whose goods all came back. |
+| **Recommended** | **Tell them, and name the remedy** — *"this order records no payment, so the refund is limited to the amount still outstanding; record the payment against the order to refund what was paid."* The ceiling does not move, recording the payment is a route they already have, and it is what lifts the ceiling to 540.00. **Programming after approval:** one translated sentence on an existing refusal arm, both directions. **Blocks:** nothing. |
+| **`J261`** | **Which gateways are in contractual use, so a refund rail can name the original captured payment?** This is the single input that unblocks your `I6` ruling, and it may need **no migration at all**. The rail is built and is **empty for a measured reason with two axes whose intersection is empty**: **ten** gateways have a refund contract available here (the provider's own SDK is an installed dependency), and **three** rails record the provider's own capture identifier — every other rail records `checkout:<nonce>`, this server's own nonce, which names no payment at any provider. A Stripe driver written today has nothing to pass as `payment_intent`; a Tap driver has an identifier and no contract here. Asserted as a set relation so it cannot decay. **No gateway was contacted and none may be.** |
+| **Recommended** | **Name the live gateways.** For each named one its own integration document supplies the refund endpoint, field names, amount unit, idempotency semantics and partial-refund support, and the capture identifier can be read at the return **without a schema change** — most returns already carry it and the platform simply does not read it, because reading an unused rail's field would be guessing at a contract. The alternative, persisting a capture identifier for every rail, is a persistent migration and therefore yours. **Programming after approval:** one driver per named gateway plus its registry row. **Blocks:** `P04-P6-05` / `GAP-141` implementation and its verification. |
+
+**Settled either way and needing no ruling:** nothing is ever labelled refunded without the
+provider's own reference. `RefundOutcome` cannot be constructed as settled without one, and the
+status writer additionally requires a live driver at the moment it writes. The lane's own
+independent-review pass caught the opposite error in its own work first — a driver merely *existing*
+had been enough to report `Refunded` — which is exactly what `I6` prohibits, and it is fixed.
+
+---
 
 ---
 
