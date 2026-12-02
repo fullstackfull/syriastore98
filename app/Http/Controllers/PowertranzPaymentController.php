@@ -45,7 +45,24 @@ class PowertranzPaymentController extends Controller
     {
         $response = $request->all();
         if ($request->plan_id) {
-            return view('plans.Powertranz-planpayment', compact('response'));
+            /*
+             * GAP-663. `plans/Powertranz-planpayment` picks its stylesheet from
+             * `$setting['cust_darklayout']` and `$setting['SITE_RTL']`, and this handler passed
+             * neither. Every read in the view is `isset`-guarded, so nothing errored and nothing
+             * logged: the light, left-to-right branch rendered for every merchant on every render,
+             * including an Arabic merchant with dark mode on paying for their plan.
+             *
+             * A hand-off page extends no layout, so the handler is the only thing that can supply
+             * them. `PanelAppearance` is the panel layout's own derivation, named once instead of
+             * copied: the merchant's settings bag, `'off'` where the host's setting reader is
+             * empty, and right-to-left forced for `ar` and `he` whatever the setting says.
+             *
+             * NOTHING ABOUT THE POSTED FORM CHANGES. This adds one view variable; no field name,
+             * no value, no route and no receiving handler is touched.
+             */
+            $setting = \App\Support\Appearance\PanelAppearance::forHandoffPage();
+
+            return view('plans.Powertranz-planpayment', compact('response', 'setting'));
         } elseif ($request->slug) {
 
             $currentTheme = $request->currentTheme;

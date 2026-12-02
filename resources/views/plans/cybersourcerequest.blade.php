@@ -14,6 +14,30 @@
     <link rel="icon" href="{{ asset('assets/images/cybersource_payment_images/favicon.png') }}">
     <link rel="stylesheet" href="{{ asset('assets/css/style.css')}}">
     <style>
+        /* GAP-664 (b). SC 1.4.11, NON-TEXT CONTRAST: the visual boundary of an input needs 3:1
+           against its adjacent colour, and the inherited field border measured 1.49:1 (the
+           Bootstrap grey, white on either side of it) in Chromium across this page in both
+           languages and both appearances.
+
+           THE REPLACEMENT IS THE USER AGENT'S OWN BORDER COLOUR, measured at 4.54:1 on white.
+           Four of the nine payment hand-off surfaces already paint exactly that, because their
+           stylesheets never style the input border at all -- so matching it makes the set
+           consistent rather than introducing a fifth border colour, and it removes the oddity
+           where styling the border made the field HARDER to find than not styling it.
+
+           It is declared HERE, in this view's own style block, rather than in
+           public/assets/css/style.css: that sheet is the whole merchant panel and carries this
+           grey at 22 sites, so editing it is a panel-wide change with a different blast radius.
+           The block is after the <link>, so it wins on source order at equal specificity.
+
+           NOTHING THE FORM POSTS CHANGES. A border-color is the one thing on a payment surface
+           that is not money. */
+        .payment-form .form-control {
+            border-color: #767676;
+        }
+
+        /* The composite expiry field: the WRAPPER is the `.form-control`, so it carries the
+           boundary and the two inner inputs must not draw a second one inside it. */
         .expiration input {
             border: 0;
         }

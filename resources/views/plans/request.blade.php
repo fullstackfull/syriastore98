@@ -16,6 +16,33 @@
     <link rel="stylesheet" href="{{ asset('public/authorizenet/assets/css/responsive.css') }}">
     <link rel="stylesheet" href="{{ asset('public/authorizenet/assets/css/daterangepicker.css') }}">
     <style>
+        /* GAP-664 (b). SC 1.4.11, NON-TEXT CONTRAST -- AND THE ONLY STYLESHEET ON THIS PAGE
+           THAT ACTUALLY LOADS IS THIS ONE.
+
+           Measured in Chromium: the composite expiry field had NO border on any side and none
+           within three ancestors, so nothing at all marked where the field was. The cause is not
+           this rule on its own -- the wrapper is a `.expiration form-control` and the external
+           sheet is what gives `.form-control` its border -- but all four of this page's
+           stylesheet links double the `public/` segment, so every one of them answers 404 and
+           Chromium computes `border: none / 0px` for the wrapper. `document.styleSheets` still
+           LISTS a failed sheet (with zero rules), which is why a stylesheet count is not a load
+           check.
+
+           SO THE BOUNDARY IS DECLARED HERE, in the one block that cannot 404. That is correct in
+           both worlds: while the links 404 this is the only border the field has, and if the
+           doubled paths are ever swept it still wins on source order at equal specificity. The
+           path sweep itself is NOT done here -- it is 7 occurrences in this file alone, declared
+           with its count in Tests\Unit\Ui\PublicAssetPathDoublingTest, and restyling a payment
+           page from unstyled to styled is a different change with a different blast radius.
+
+           NOTHING THE FORM POSTS CHANGES. */
+        .expiration {
+            border: 1px solid #767676;
+            border-radius: 4px;
+        }
+
+        /* The WRAPPER carries the boundary, so the two inner inputs must not draw a second one
+           inside it. */
         .expiration input {
             border: 0;
         }

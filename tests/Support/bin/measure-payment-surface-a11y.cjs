@@ -97,6 +97,9 @@ function floorFor(size, weight) {
     return (size >= 24 || (bold && size >= 18.66)) ? 3.0 : 4.5;
 }
 
+/** WCAG 2.1 AA 1.4.11. The visual boundary of a user-interface component. */
+const NON_TEXT_FLOOR = 3.0;
+
 const MIME = {
     '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
     '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg',
@@ -242,6 +245,27 @@ window.__pay = (function () {
                 htmlDir: document.documentElement.getAttribute('dir'),
                 computedDirection: getComputedStyle(document.documentElement).direction,
                 stylesheets: Array.from(document.styleSheets).length,
+
+                /* A STYLESHEET COUNT IS NOT A LOAD CHECK, which is why the rule count is here
+                   too: Chromium LISTS a <link> whose request 404'd, with zero rules. Two payment
+                   documents load four sheets that all 404 on a doubled path segment, and the
+                   count alone reads as six healthy stylesheets. */
+                stylesheetRules: Array.from(document.styleSheets).reduce(function (n, sheet) {
+                    try { return n + sheet.cssRules.length; } catch (e) { return n; }
+                }, 0),
+
+                /* What the page actually PAINTS, for the light-vs-dark comparison. */
+                palette: (function () {
+                    var body = document.body ? getComputedStyle(document.body) : null;
+                    var root = getComputedStyle(document.documentElement);
+
+                    return {
+                        rootBackground: root.backgroundColor,
+                        bodyBackground: body ? body.backgroundColor : null,
+                        bodyColor: body ? body.color : null,
+                        colorScheme: root.colorScheme,
+                    };
+                })(),
             };
         },
 
@@ -285,6 +309,105 @@ window.__pay = (function () {
                     title: el.getAttribute('title'),
                     placeholder: el.getAttribute('placeholder'),
                     disabled: el.disabled,
+                });
+            }
+
+            return out;
+        },
+
+        /*
+         * SC 1.4.11 (NON-TEXT CONTRAST): THE VISUAL BOUNDARY OF EVERY VISIBLE INPUT.
+         *
+         * A 3:1 floor, and a DIFFERENT question from 1.4.3 above: not "can I read the value" but
+         * "can I see where the field is". The two can disagree in either direction, which is why
+         * this is a separate walk rather than a column added to the text one.
+         *
+         * BOTH ADJACENT COLOURS ARE MEASURED AND THE BETTER ONE DECIDES. A border sits between the
+         * control's own fill and whatever is outside it, and the criterion asks whether the
+         * boundary is perceivable -- so an edge that clears 3:1 against EITHER side is
+         * perceivable and must not be reported. Taking only the outside would have invented
+         * findings on any field whose fill differs from the page.
+         *
+         * A CONTROL WITH NO BORDER OF ITS OWN BORROWS ITS OWNER'S, up to three ancestors. That is
+         * not a convenience: plans/cybersourcerequest builds its expiry field as a
+         * "div.expiration.form-control" wrapper -- which carries the border -- holding two bare
+         * inputs with "border: 0". Measuring those two inputs alone would report two failures where the
+         * composite field has one perfectly good boundary. The row says which control was measured
+         * and whose edge it used.
+         *
+         * Every colour is composited, including the border's own alpha over what is behind it on
+         * that side, for the same reason the text walk composites: CLAUDE.md records an
+         * un-composited 15% tint reading as a failure that was not there.
+         */
+        boundaries: function () {
+            function edgesOf(cs) {
+                var out = [];
+
+                ['Top', 'Right', 'Bottom', 'Left'].forEach(function (side) {
+                    var style = cs['border' + side + 'Style'];
+                    var width = parseFloat(cs['border' + side + 'Width']);
+
+                    if (style === 'none' || style === 'hidden' || !(width >= 0.5)) { return; }
+
+                    out.push({
+                        side: side.toLowerCase(),
+                        width: width,
+                        color: cs['border' + side + 'Color'],
+                    });
+                });
+
+                return out;
+            }
+
+            var out = [];
+            var nodes = document.querySelectorAll('input, select, textarea');
+
+            for (var i = 0; i < nodes.length; i++) {
+                var el = nodes[i];
+                var type = (el.getAttribute('type') || '').toLowerCase();
+
+                if (['hidden', 'submit', 'button', 'reset', 'image'].indexOf(type) !== -1) {
+                    continue;
+                }
+
+                if (!rendered(el)) { continue; }
+                if (el.closest('.phpdebugbar')) { continue; }
+
+                var owner = el;
+                var edges = edgesOf(getComputedStyle(el));
+                var hops = 0;
+
+                while (edges.length === 0 && owner.parentElement && hops < 3) {
+                    owner = owner.parentElement;
+                    hops++;
+                    edges = edgesOf(getComputedStyle(owner));
+                }
+
+                /* INSIDE is the control's own fill over its backdrop; OUTSIDE is the backdrop of
+                   whatever encloses the element that actually carries the edge. */
+                var ownCs = getComputedStyle(el);
+                var ownFill = parse(ownCs.backgroundColor);
+                var inside = backdrop(el);
+
+                if (ownFill && ownFill.a > 0) { inside = over(ownFill, backdrop(el.parentElement || el)); }
+
+                var outside = backdrop(owner.parentElement || document.documentElement);
+
+                out.push({
+                    tag: el.tagName.toLowerCase(),
+                    type: type || null,
+                    name: el.getAttribute('name'),
+                    id: el.id || null,
+                    cls: String(el.className || '').slice(0, 40),
+                    disabled: el.disabled,
+                    borrowedFrom: hops > 0
+                        ? owner.tagName.toLowerCase()
+                            + (owner.className ? '.' + String(owner.className).slice(0, 30) : '')
+                        : null,
+                    edges: edges,
+                    inside: [inside.r, inside.g, inside.b],
+                    outside: [outside.r, outside.g, outside.b],
+                    fillDiffersFromSurround: !!(ownFill && ownFill.a > 0),
                 });
             }
 
@@ -350,6 +473,28 @@ window.__pay = (function () {
                 + 'z-index:2147483646';
             document.body.appendChild(input);
 
+            /*
+             * THE BOUNDARY DETECTOR GETS BOTH DIRECTIONS, because a detector that reports
+             * everything is as blind as one that reports nothing -- and this one has a real way to
+             * do that: take the OUTSIDE colour only and any field whose fill differs from the page
+             * fails. So one planted edge must be caught and one must NOT be.
+             */
+            var weak = document.createElement('input');
+
+            weak.type = 'text';
+            weak.setAttribute('name', 'pay_boundary_probe_weak');
+            weak.style.cssText = 'position:fixed;right:0;bottom:0;width:200px;height:24px;'
+                + 'background:#ffffff;border:1px solid #f4f4f4;z-index:2147483646';
+            document.body.appendChild(weak);
+
+            var firm = document.createElement('input');
+
+            firm.type = 'text';
+            firm.setAttribute('name', 'pay_boundary_probe_firm');
+            firm.style.cssText = 'position:fixed;right:0;top:0;width:200px;height:24px;'
+                + 'background:#ffffff;border:1px solid #767676;z-index:2147483646';
+            document.body.appendChild(firm);
+
             var p = document.createElement('p');
 
             p.textContent = 'payment a11y positive control - this must be reported';
@@ -373,7 +518,10 @@ async function measure(browser, captureDir, manifest, plant) {
     const nameless = [];
     const zoomBlocked = [];
     const lowContrast = [];
+    const lowBoundary = [];
+    const boundaryOk = [];
     const undecidable = [];
+    const palettes = [];
     const rows = [];
     const documents = [];
 
@@ -397,6 +545,7 @@ async function measure(browser, captureDir, manifest, plant) {
             const doc = await page.evaluate(() => window.__pay.document());
             const controls = await page.evaluate(() => window.__pay.controls());
             const text = await page.evaluate(() => window.__pay.text());
+            const boundaries = await page.evaluate(() => window.__pay.boundaries());
 
             /* ---- 1: the computed accessible name of every visible control ------------------- */
             for (const control of controls) {
@@ -447,6 +596,59 @@ async function measure(browser, captureDir, manifest, plant) {
                 }
             }
 
+            /* ---- 3b: SC 1.4.11, the boundary of every visible input ------------------------- */
+            for (const field of boundaries) {
+                const where = `<${field.tag}${field.type ? ' type=' + field.type : ''}`
+                    + `${field.cls ? ' class="' + field.cls + '"' : ''}> `
+                    + `name=${field.name || '(none)'} id=${field.id || '(none)'}`
+                    + (field.borrowedFrom ? ` [edge from ${field.borrowedFrom}]` : '');
+
+                if (field.edges.length === 0) {
+                    lowBoundary.push(`${label}: ${where} has NO border on any side and none within `
+                        + `three ancestors, so nothing marks where the field is. SC 1.4.11.`);
+                    continue;
+                }
+
+                const inside = rgba(`rgb(${field.inside.join(',')})`);
+                const outside = rgba(`rgb(${field.outside.join(',')})`);
+
+                /* The worst side decides, and both adjacent colours are offered to each side: an
+                   edge perceivable against EITHER neighbour is perceivable. */
+                let worst = null;
+
+                for (const edge of field.edges) {
+                    const ink = rgba(edge.color);
+
+                    if (!ink || !inside || !outside) { continue; }
+
+                    const best = Math.max(
+                        contrast(ink.slice(0, 3), inside.slice(0, 3)),
+                        contrast(ink.slice(0, 3), outside.slice(0, 3)));
+
+                    if (worst === null || best < worst.ratio) {
+                        worst = { ratio: best, edge: edge };
+                    }
+                }
+
+                if (worst === null) { continue; }
+
+                const line = `${label}: ${where} boundary reads ${worst.ratio.toFixed(2)}:1 `
+                    + `against a floor of ${NON_TEXT_FLOOR} `
+                    + `(${worst.edge.width}px ${worst.edge.color} between `
+                    + `rgb(${field.inside.map(Math.round).join(',')}) and `
+                    + `rgb(${field.outside.map(Math.round).join(',')}))`;
+
+                if (worst.ratio + 0.005 < NON_TEXT_FLOOR) {
+                    lowBoundary.push(line);
+                } else {
+                    boundaryOk.push(line);
+                }
+            }
+
+            /* ---- 3c: does the document answer prefers-color-scheme at all? ----------------- */
+            palettes.push({ key: entry.key, lang: entry.lang, appearance: appearance.name,
+                palette: doc.palette });
+
             /* ---- 4: direction and language, reported --------------------------------------- */
             if (appearance.name === 'light') {
                 documents.push({
@@ -457,13 +659,16 @@ async function measure(browser, captureDir, manifest, plant) {
             }
 
             rows.push(`  ${label.padEnd(44)} ${String(controls.length).padStart(2)} controls, `
-                + `${String(measured).padStart(3)} text nodes, ${doc.stylesheets} stylesheets`);
+                + `${String(measured).padStart(3)} text nodes, `
+                + `${String(boundaries.length).padStart(2)} boundaries, `
+                + `${doc.stylesheets} stylesheets`);
 
             await ctx.close();
         }
     }
 
-    return { nameless, zoomBlocked, lowContrast, undecidable, rows, documents };
+    return { nameless, zoomBlocked, lowContrast, lowBoundary, boundaryOk, undecidable, palettes,
+        rows, documents };
 }
 
 (async () => {
@@ -500,16 +705,42 @@ async function measure(browser, captureDir, manifest, plant) {
             blind.push('the contrast detector did NOT catch the planted sub-floor text pair');
         }
 
+        const plantedWeakEdge = control.lowBoundary.find(
+            (f) => f.includes('pay_boundary_probe_weak'));
+
+        if (!plantedWeakEdge) {
+            blind.push('the SC 1.4.11 boundary detector did NOT catch a planted 1px #f4f4f4 edge '
+                + 'on white');
+        }
+
+        /* THE OTHER DIRECTION. A detector that reports every bordered field would also "catch" the
+           planted failure, so the firm edge must be measured and NOT reported. */
+        if (control.lowBoundary.some((f) => f.includes('pay_boundary_probe_firm'))) {
+            blind.push('the boundary detector reported a planted 1px #767676 edge on white, which '
+                + 'is 4.54:1 and passes -- it is reporting everything, not measuring');
+        }
+
+        const plantedFirmEdge = control.boundaryOk.find(
+            (f) => f.includes('pay_boundary_probe_firm'));
+
+        if (!plantedFirmEdge) {
+            blind.push('the boundary detector never measured the planted passing edge at all, so '
+                + 'its silence about it means nothing');
+        }
+
         if (blind.length > 0) {
             console.error('FAIL: the instrument is blind, so a clean run would prove nothing:');
             blind.forEach((b) => console.error('  - ' + b));
             process.exit(1);
         }
 
-        console.log('  both detectors caught their planted failure');
+        console.log('  every detector caught its planted failure, and the boundary detector left '
+            + 'the planted PASSING edge alone');
         console.log('  planted nameless control: '
             + control.nameless.find((f) => f.includes('pay_control_probe')));
         console.log('  planted contrast pair:    ' + plantedContrast);
+        console.log('  planted weak edge:        ' + plantedWeakEdge);
+        console.log('  planted firm edge (must NOT be a finding): ' + plantedFirmEdge);
 
         if (SELF_TEST) {
             console.log('\n--self-test only: the detectors work. Exiting without measuring.');
@@ -542,16 +773,61 @@ async function measure(browser, captureDir, manifest, plant) {
         console.log(`\n-- REPORTED: contrast below the WCAG 1.4.3 floor (${r.lowContrast.length}) --`);
         r.lowContrast.forEach((f) => console.log('  ~ ' + f));
 
+        console.log(`\n-- ASSERTED: input boundaries below the WCAG 1.4.11 floor `
+            + `(${r.lowBoundary.length} of ${r.lowBoundary.length + r.boundaryOk.length} measured) --`);
+        r.lowBoundary.forEach((f) => console.log('  ! ' + f));
+
+        /*
+         * GAP-664, THE OPEN HALF, MEASURED RATHER THAN ASSERTED IN PROSE.
+         *
+         * The row records that no payment surface responds to `prefers-color-scheme`. That is a
+         * claim about nine documents, and a claim nothing re-measures decays -- so the comparison
+         * is printed here, per surface, from the two runs the harness already makes. It is
+         * REPORTED and does not fail the run: giving nine gateway hand-off documents a dark
+         * appearance is a design slice, not a defect to patch, and four of them have no <html>
+         * element to hang a theme on (GAP-662 / J197).
+         */
+        console.log('\n-- REPORTED: does the document answer prefers-color-scheme? --');
+
+        const byDocument = new Map();
+
+        for (const p of r.palettes) {
+            const id = `${p.key}/${p.lang}`;
+
+            if (!byDocument.has(id)) { byDocument.set(id, {}); }
+
+            byDocument.get(id)[p.appearance] = p.palette;
+        }
+
+        let responders = 0;
+
+        for (const [id, both] of byDocument) {
+            const light = both.light || {};
+            const dark = both.dark || {};
+            const moved = ['rootBackground', 'bodyBackground', 'bodyColor']
+                .filter((k) => light[k] !== dark[k]);
+
+            if (moved.length > 0) { responders++; }
+
+            console.log(`  ${id.padEnd(30)} ${moved.length === 0 ? 'IDENTICAL' : 'differs: ' + moved.join(', ')}`
+                + `   light body ${light.bodyBackground} / ${light.bodyColor}`
+                + `   declared color-scheme ${light.colorScheme}`);
+        }
+
+        console.log(`  -> ${responders} of ${byDocument.size} documents paint anything differently `
+            + `under prefers-color-scheme: dark.`);
+
         console.log(`\n-- REPORTED: undecidable readings (${r.undecidable.length}) --`);
         r.undecidable.forEach((f) => console.log('  ? ' + f));
 
-        const failed = r.nameless.length + r.zoomBlocked.length;
+        const failed = r.nameless.length + r.zoomBlocked.length + r.lowBoundary.length;
 
         console.log(`\nAPP_DEBUG=false (forced by the render half, which refuses to run otherwise)`);
         console.log(failed === 0
             ? `PASS: every visible control on every payment surface has a computed accessible name, `
-              + `and every document permits zoom. ${r.lowContrast.length} contrast finding(s) `
-              + `reported above.`
+              + `every document permits zoom, and every input boundary clears `
+              + `${NON_TEXT_FLOOR}:1. ${r.lowContrast.length} text-contrast finding(s) reported `
+              + `above.`
             : `FAIL: ${failed} asserted finding(s).`);
 
         process.exit(failed === 0 ? 0 : 1);
