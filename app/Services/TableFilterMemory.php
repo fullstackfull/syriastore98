@@ -121,6 +121,29 @@ final class TableFilterMemory
            groups by `carts.customer_id` and counts rows, so a WHERE on the count is not expressible.
            `one` / `several` rather than a numeric band, because a band is a policy choice. */
         'abandon-cart' => ['ss_items', 'ss_from', 'ss_to'],
+        /*
+         * ANA-002 clause (e) -- SAVED PERIODS ON THE FIVE REPORT SCREENS `GAP-221` FILTERED.
+         *
+         * THE SAME THREE KEYS AS `analytics` AND NOT THE LEGACY `chart_data` PAIR. These five post
+         * `ss_period` / `ss_from` / `ss_to` through `AnalyticsPeriod`, which is what
+         * `<x-ss.analytics-period-filter>`'s own docblock records as convergence on the newer
+         * vocabulary; the other six report screens still post `chart_data` + a `Date` range parsed
+         * on `' to '`, and they are the ones that should migrate. Naming `chart_data` here would
+         * store a key none of these five reads.
+         *
+         * SESSION MEMORY IS NOT TURNED ON BY THIS, for the reason the `analytics` entry gives: the
+         * remember/recall legs are called explicitly by `ProductController` and `OrderController`,
+         * and `ReportController` calls neither. A period lives in the URL or in a saved view.
+         *
+         * EVERY NAME HERE NEEDS A PERMISSION IN `SavedViewPolicy::SCREEN_PERMISSION` and a route in
+         * `SavedViewController::apply()`; `ReportSavedPeriod::SCREENS` is the one list of the five
+         * and `ReportSavedPeriodTest` asserts all four lists agree.
+         */
+        'report-order-status' => ['ss_period', 'ss_from', 'ss_to'],
+        'report-order-country' => ['ss_period', 'ss_from', 'ss_to'],
+        'report-top-five' => ['ss_period', 'ss_from', 'ss_to'],
+        'report-downloadable' => ['ss_period', 'ss_from', 'ss_to'],
+        'report-finance' => ['ss_period', 'ss_from', 'ss_to'],
     ];
 
     /**

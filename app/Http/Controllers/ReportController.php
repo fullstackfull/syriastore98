@@ -897,9 +897,9 @@ class ReportController extends Controller
          * `AnalyticsPeriod::fromRequest([])` falls through to `last_30_days`, so resolving one
          * unconditionally would narrow every existing reader's figure without being asked.
          */
-        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
-            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->all())
-            : null;
+        $period = \App\Support\Analytics\ReportSavedPeriod::periodFor(
+            \App\Support\Analytics\ReportSavedPeriod::FINANCE, $request
+        );
 
         return view('reports.finance_report', [
             /*
@@ -931,7 +931,7 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
-        ]);
+        ] + \App\Support\Analytics\ReportSavedPeriod::viewData(\App\Support\Analytics\ReportSavedPeriod::FINANCE));
     }
 
     public function OrderReport(Request $request)
@@ -2959,9 +2959,9 @@ class ReportController extends Controller
          * makes the draw carry the same query string. A client-side fill would have left the draw
          * requesting the UNFILTERED url -- the page would look filtered and the rows would not be.
          */
-        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
-            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->all())
-            : null;
+        $period = \App\Support\Analytics\ReportSavedPeriod::periodFor(
+            \App\Support\Analytics\ReportSavedPeriod::DOWNLOADABLE, $request
+        );
 
         return $dataTable->forPeriod($period)->render('reports.downloadable_product_report', [
             'periodOptions' => \App\Support\Analytics\AnalyticsPeriod::options(),
@@ -2970,7 +2970,7 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
-        ]);
+        ] + \App\Support\Analytics\ReportSavedPeriod::viewData(\App\Support\Analytics\ReportSavedPeriod::DOWNLOADABLE));
     }
 
     public function OrderSaleBrandReport(Request $request)
@@ -3589,9 +3589,9 @@ class ReportController extends Controller
          * existing reader's figure to thirty days without anyone asking. With no `ss_period` this
          * screen answers byte-for-byte as before, and a test pins it.
          */
-        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
-            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->all())
-            : null;
+        $period = \App\Support\Analytics\ReportSavedPeriod::periodFor(
+            \App\Support\Analytics\ReportSavedPeriod::TOP_FIVE, $request
+        );
 
         $productQuery = Product::where('store_id', OperatorStoreSelection::reportStoreId());
 
@@ -3717,7 +3717,7 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
-        ]);
+        ] + \App\Support\Analytics\ReportSavedPeriod::viewData(\App\Support\Analytics\ReportSavedPeriod::TOP_FIVE));
     }
 
     /**
@@ -3851,9 +3851,9 @@ class ReportController extends Controller
          * the building block and it is the one with tests and a clamp, so this converges on the
          * newer vocabulary rather than inventing a third. The legacy six are what should migrate.
          */
-        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
-            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->all())
-            : null;
+        $period = \App\Support\Analytics\ReportSavedPeriod::periodFor(
+            \App\Support\Analytics\ReportSavedPeriod::ORDER_STATUS, $request
+        );
 
         $labels = [
             \App\Http\Controllers\HomeController::ORDER_STATUS_PENDING        => __('Pending'),
@@ -3900,7 +3900,7 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
-        ]);
+        ] + \App\Support\Analytics\ReportSavedPeriod::viewData(\App\Support\Analytics\ReportSavedPeriod::ORDER_STATUS));
     }
 
     public function showCountryOrderReport(Request $request)
@@ -4125,9 +4125,9 @@ class ReportController extends Controller
            reasoning, and why this converges on `AnalyticsPeriod` rather than the legacy
            `chart_data` vocabulary the six already-filtered report screens use, is on
            showOrderStatusReport(). */
-        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
-            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->all())
-            : null;
+        $period = \App\Support\Analytics\ReportSavedPeriod::periodFor(
+            \App\Support\Analytics\ReportSavedPeriod::ORDER_COUNTRY, $request
+        );
 
         $billingData = \DB::table('order_billing_details')
             ->join('countries', 'order_billing_details.country', '=', 'countries.id')
@@ -4189,7 +4189,7 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
-        ]);
+        ] + \App\Support\Analytics\ReportSavedPeriod::viewData(\App\Support\Analytics\ReportSavedPeriod::ORDER_COUNTRY));
     }
 
     /*

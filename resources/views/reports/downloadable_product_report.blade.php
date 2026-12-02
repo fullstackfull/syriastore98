@@ -26,7 +26,7 @@
         :period-from="$periodFrom"
         :period-to="$periodTo"
         :period-today="$periodToday"
-        :period-clamped="$periodClamped" />
+        :period-clamped="$periodClamped" :screen="$periodScreen" :saved-periods="$savedPeriods" />
 
     <div class="row">
         <div class="col-xl-12">

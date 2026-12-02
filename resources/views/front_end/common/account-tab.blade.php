@@ -70,6 +70,32 @@
                 </a>
             </li>
             @endif
+            {{--
+                MKT-009(d). The only page a shopper can record a marketing GRANT on was linked
+                from nowhere in the repository and was reachable only by typing its URL.
+
+                NOT BEHIND A THEME SETTING, unlike every sibling above, and that is the decision.
+                Those are gated on an `account_tab_<x>_status` flag with the label in
+                `account_tab_<x>_title`; a new flag would be ABSENT from every store created
+                before this change and would read as off, so the link would still be unreachable
+                for all of them -- the defect re-created by the mechanism meant to fix it. The
+                label is the same string the page's own title uses and is already translated.
+
+                SIGNED-IN ONLY, because the route sits behind EnsureCustomerAuthenticated: a
+                visitor clicking it would be sent to a login page instead. The logout control
+                below reads the same guard for the same reason.
+            --}}
+            @if (auth('customers')->user())
+            <li>
+                <a href="{{ route('marketing.preferences.show', $store->slug) }}"
+                    class="block py-2 px-3 rounded-md hover:bg-primary/10 transition-all duration-300">
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-bell text-gray-500"></i>
+                        <span>{{ __('Communication preferences') }}</span>
+                    </div>
+                </a>
+            </li>
+            @endif
             @if (isset($themeSettings['account_tab_logout_status']) && $themeSettings['account_tab_logout_status'] == '1' && auth('customers')->user())
             <li>
                 <form method="POST" action="{{ route('customer.logout',$slug) }}" id="form_logout">
