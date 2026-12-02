@@ -57,6 +57,16 @@
     .payment-info-form .payment-inner .form-control{
         background-color: #ffffff;
         color: #000000;
+        /* GAP-664 (b). SC 1.4.11, NON-TEXT CONTRAST. The inherited field border measured 1.49:1
+           in Chromium -- the Bootstrap grey, white on both sides of it -- against a 3:1 floor,
+           on the four fields of a card-entry form. The replacement is the USER AGENT'S OWN
+           border colour at 4.54:1 on white, which four of the nine payment hand-off surfaces
+           already paint because their stylesheets never style the border at all: matching it
+           makes the set consistent instead of adding a fifth border colour, and it removes the
+           oddity where styling the border made the field harder to find than leaving it alone.
+           Declared here rather than in public/assets/css/style.css, which is the whole merchant
+           panel and carries that grey at 22 sites. Nothing the form posts changes. */
+        border-color: #767676;
     }
 </style>
 <div class="container">

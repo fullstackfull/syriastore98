@@ -88,7 +88,16 @@
             border: 1px solid transparent;
             box-shadow: 0px 5px 20px rgb(0 0 0 / 13%);
             font-weight: 400;
-            border: 1px solid  #e7e7e7;
+            /* GAP-664 (b). SC 1.4.11, NON-TEXT CONTRAST. This border measured 1.24:1 in Chromium
+               -- the LOWEST of the nine payment surfaces -- white on both sides of a near-white
+               line, against a 3:1 floor, on the five fields of a card-entry form. The
+               replacement is the user agent's own border colour at 4.54:1 on white, the same
+               value the other repaired payment surfaces now carry.
+
+               THE GATEWAY'S TEAL IS UNTOUCHED. #287B78 remains the focus border and the button,
+               and #54C7C3 remains the logo; a neutral resting border keeps the focused state
+               distinguishable by hue as well as by contrast. Nothing the form posts changes. */
+            border: 1px solid #767676;
             line-height: 1;
             color: #46545C;
             border-radius: 5px;

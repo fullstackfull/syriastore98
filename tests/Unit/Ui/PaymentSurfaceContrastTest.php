@@ -151,6 +151,135 @@ class PaymentSurfaceContrastTest extends TestCase
             . 'WCAG exempts logos. Changing it is a brand decision, not an accessibility one.');
     }
 
+    /**
+     * GAP-664 (b) — SC 1.4.11 ON INPUT BOUNDARIES, ON THE FIVE SURFACES THAT STYLED THEM WRONG.
+     * =============================================================================================
+     *
+     * A DIFFERENT CRITERION FROM EVERYTHING ABOVE, and a different question: not "can I read the
+     * value" but "can I see where the field is". The browser harness grew a boundary walk for it —
+     * every visible input, the composited colour on BOTH sides of every border, the worse side
+     * deciding, `.phpdebugbar` excluded by ancestor, `APP_DEBUG=false` — and measured, across the
+     * same 36 page loads:
+     *
+     *     108 of 188 input boundaries below 3:1   BEFORE
+     *       0 of 188                              AFTER
+     *
+     * WHAT THE 108 WERE, by surface and by cause:
+     *
+     *     plan-cybersource   56   1.49:1   rgb(206,212,218), white on both sides
+     *     dpo                20   1.24:1   rgb(231,231,231), the lowest of the nine
+     *     plan-powertranz    16   1.49:1   rgb(206,212,218)
+     *     storefront-authorizenet  8   NO BORDER ON ANY SIDE, and none within three ancestors
+     *     plan-authorizenet        8   the same
+     *
+     * THE LAST TWO WERE NOT IN THE ROW AND THE INSTRUMENT FOUND THEM. Their expiry field is a
+     * `div.expiration.form-control` wrapper holding two bare inputs, and all four of their
+     * stylesheet links double the `public/` segment — so every sheet 404s, the wrapper computes
+     * `border: none / 0px`, and `.expiration input { border: 0 }` in the inline block removes the
+     * user agent's border from the only elements that still had one. Nothing marked the field at
+     * all. Worth carrying: `document.styleSheets` still LISTS a failed sheet, with zero rules, so a
+     * stylesheet COUNT is not a load check.
+     *
+     * THE REPLACEMENT IS THE USER AGENT'S OWN BORDER COLOUR, `#767676`, at 4.54:1 on white. It was
+     * chosen rather than invented: four of the nine payment surfaces already paint exactly that,
+     * because their stylesheets never style the input border, and the row records it at 4.54:1.
+     * Matching it makes the whole set consistent instead of adding a fifth border colour, and it
+     * removes the oddity where styling the border made a field HARDER to find than not styling it.
+     *
+     * EACH FIX IS IN ITS OWN VIEW'S `<style>` BLOCK, not in `public/assets/css/style.css`: that
+     * sheet is the entire merchant panel and carries the Bootstrap grey at 22 sites, so editing it
+     * is a panel-wide change with a different blast radius and different callers to verify.
+     *
+     * WHY A SOURCE TEST FOR THIS TOO. The browser harness is the authority and is in no CI gate.
+     * This is the ratchet that is. Keyed on SELECTORS, never on lines.
+     *
+     * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+     */
+    public static function inputBoundaryProvider(): array
+    {
+        /* view => [selector, property, the colour behind the border, what it measured before] */
+        return [
+            'plan-cybersource' => [
+                'resources/views/plans/cybersourcerequest.blade.php',
+                '.payment-form .form-control {', 'border-color', '#ffffff',
+            ],
+            'plan-powertranz' => [
+                'resources/views/plans/Powertranz-planpayment.blade.php',
+                '.payment-info-form .payment-inner .form-control{', 'border-color', '#ffffff',
+            ],
+            'dpo' => [
+                self::DPO, 'select, textarea {', 'border', '#ffffff',
+            ],
+            'storefront-authorizenet' => [
+                'resources/views/payment/authorizenet.blade.php',
+                '.expiration {', 'border', '#ffffff',
+            ],
+            'plan-authorizenet' => [
+                'resources/views/plans/request.blade.php',
+                '.expiration {', 'border', '#ffffff',
+            ],
+        ];
+    }
+
+    /**
+     * PREMISE. Each rule is still declared, and still declared ONCE. The base `rule()` reader takes
+     * the first match and would silently measure the wrong block if a selector were duplicated.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('inputBoundaryProvider')]
+    public function test_premise_each_repaired_boundary_rule_is_declared_exactly_once(
+        string $view, string $selector, string $property, string $behind): void
+    {
+        $css = (string) preg_replace('#/\*.*?\*/#s', '', $this->read($view));
+        $css = (string) preg_replace('/\s+/', ' ', $css);
+
+        $this->assertSame(1, substr_count($css, (string) preg_replace('/\s+/', ' ', $selector)),
+            $view . ': `' . $selector . '` is not declared exactly once, so the reader below is '
+            . 'measuring an arbitrary one of them. Re-point this provider.');
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('inputBoundaryProvider')]
+    public function test_the_input_boundary_clears_the_non_text_contrast_floor(
+        string $view, string $selector, string $property, string $behind): void
+    {
+        $rule = $this->rule($view, $selector);
+        $declared = $this->effectiveDeclaration($rule, $property);
+
+        $this->assertNotNull($declared,
+            $view . ': `' . $selector . '` declares no `' . $property . '`, so the field has no '
+            . 'boundary this test can measure. SC 1.4.11.');
+
+        $colour = $this->colourIn($declared);
+
+        $this->assertNotNull($colour,
+            $view . ': `' . $property . ': ' . $declared . '` names no hex colour. If it moved to '
+            . 'a token or a named colour, measure it in the browser harness instead.');
+
+        $ratio = $this->contrast($colour, $behind);
+
+        $this->assertGreaterThanOrEqual(self::NON_TEXT_FLOOR, $ratio, sprintf(
+            '%s: the input boundary reads %.2f:1 (%s against %s) below SC 1.4.11\'s %s. This is '
+            . 'the visual boundary of a card-entry field on a payment form — the thing that says '
+            . 'where to type. Re-measure with tests/Support/bin/measure-payment-surface-a11y.cjs, '
+            . 'whose boundary walk reported 108 of 188 below the floor before this was fixed.',
+            $view, $ratio, $colour, $behind, self::NON_TEXT_FLOOR));
+    }
+
+    /**
+     * THE BRAND TEAL IS STILL THE FOCUS COLOUR AND THE LOGO. The resting border went neutral; the
+     * focused state must stay distinguishable by hue as well as by contrast, and a palette sweep
+     * must not quietly turn DPO's whole form grey.
+     */
+    public function test_the_dpo_focus_border_keeps_the_gateway_accent(): void
+    {
+        $rule = $this->rule(self::DPO, '.payment-form .form-control:focus {');
+
+        $this->assertSame('#287B78', (string) $this->colourIn(
+            (string) $this->effectiveDeclaration($rule, 'border-color')),
+            self::DPO . ': the focused field no longer carries the gateway accent. The RESTING '
+            . 'border was made neutral for SC 1.4.11; the focused one is what tells a payer which '
+            . 'field they are in, and hue is half of that signal.');
+    }
+
     /* ======================================================== the instrument's self-test ======= */
 
     /**
@@ -202,6 +331,29 @@ class PaymentSurfaceContrastTest extends TestCase
         }
 
         return null;
+    }
+
+    /**
+     * THE LAST declaration of a property in a block, which is the one the browser uses.
+     *
+     * NOT the first, and that is a real trap rather than pedantry: `DPO/pay`'s field rule declares
+     * `border` TWICE — `1px solid transparent` and then the real one — so a reader that took the
+     * first would assert against a declaration the cascade discards and pass on a broken value.
+     */
+    private function effectiveDeclaration(string $rule, string $property): ?string
+    {
+        if (preg_match_all('/(?:^|;)\s*' . preg_quote($property, '/') . '\s*:\s*([^;]+)/i',
+            $rule, $matches) < 1) {
+            return null;
+        }
+
+        return trim((string) end($matches[1]));
+    }
+
+    /** The first hex colour in a declaration value, so a shorthand can be measured. */
+    private function colourIn(string $value): ?string
+    {
+        return preg_match('/#([0-9a-f]{3}|[0-9a-f]{6})\b/i', $value, $m) ? $m[0] : null;
     }
 
     private function contrast(string $a, string $b): float
