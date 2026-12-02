@@ -68,13 +68,22 @@
         ]) !!}
     </div>
 
+        {{-- GAP-525 -- THESE TWO FIELDS GOVERN A SERVER RULE AND SAID NOTHING ABOUT IT.
+             `CouponController` refuses `discount_amount >= minimum_spend` and
+             `maximum_spend <= discount_amount`, and -- because `ConvertEmptyStringsToNull` makes a
+             blank field `null`, and `null <= $discount` is TRUE in PHP 8 -- a BLANK maximum spend
+             with a minimum spend set is refused outright. Measured by driving the route
+             (`CouponSpendGuardAgreesWithTheServerTest`). A merchant could not have guessed that,
+             and the form told them only after it had thrown their input away. --}}
     <div class="form-group col-md-6">
         {{ Form::label('minimum_spend', __('Minimum spend'), ['class' => 'form-label']) }}
-        {{ Form::number('minimum_spend', old('minimum_spend'), ['class' => 'form-control']) }}
+        {{ Form::number('minimum_spend', old('minimum_spend'), ['class' => 'form-control', 'aria-describedby' => 'minimum_spend-help']) }}
+        <x-ss.field-help for="minimum_spend">{{ __('The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
         {{ Form::label('maximum_spend', __('Maximum spend'), ['class' => 'form-label']) }}
-        {{ Form::number('maximum_spend', old('maximum_spend'), ['class' => 'form-control']) }}
+        {{ Form::number('maximum_spend', old('maximum_spend'), ['class' => 'form-control', 'aria-describedby' => 'maximum_spend-help']) }}
+        <x-ss.field-help for="maximum_spend">{{ __('The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
         {{-- P02-D9 / P02-I2 -- THE HELP STATES THE SERVER'S RULE, AND THE SERVER AND THIS VIEW'S
@@ -203,6 +212,7 @@
         <input type="submit" value="{{__('Create')}}" class="btn btn-primary btn-badge mx-1">
     </div>
 </div>
+@include('coupon.partials.spend-rule-guard')
 {!! Form::close() !!}
 
 
@@ -217,28 +227,9 @@
             }
         });
 
-        // On form submit
-        $('form').on('submit', function(e) {
-            // Remove any existing error message
-            $('.error-message').remove();
-
-            // Get the selected coupon type
-            var couponType = $('#category').val();
-
-            // Get the minimum spend amount and discount amount
-            var minimumSpend = parseFloat($('input[name="minimum_spend"]').val());
-            var discountAmount = parseFloat($('input[name="discount_amount"]').val());
-
-            // Check if the coupon type is "Flat" and if the discount amount is greater than the minimum spend
-            if (couponType !== 'percentage' && discountAmount > minimumSpend) {
-                // Prevent form submission
-                e.preventDefault();
-
-                // Show error message
-                var errorMessage = '<div class="alert alert-danger error-message">{{__('Discount amount cannot be greater than the minimum spend amount for flat type coupons.')}}</div>';
-                $(this).prepend(errorMessage);
-            }
-        });
+        // GAP-525. The submit guard that used to be spelled here -- and in coupon/edit.blade.php,
+        // differently -- is `coupon/partials/spend-rule-guard.blade.php`, included inside the form
+        // above. It applies CouponSpendRule's contract instead of restating its own boundary.
     });
 
     $(document).ready(function() {

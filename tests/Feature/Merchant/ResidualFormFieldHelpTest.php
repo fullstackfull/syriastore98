@@ -83,15 +83,24 @@ class ResidualFormFieldHelpTest extends SecurityTestCase
     private const HELPED = [
         'category create' => ['parent_id' => 'under itself'],
         'category edit' => ['parent_id' => 'under itself'],
+        /* GAP-525 added `minimum_spend` and `maximum_spend` to both coupon forms. Registered
+           HERE rather than only in the new file, so they are held to this census's four
+           questions -- the `aria-describedby` on the control's own tag, the id existing, the
+           help not being an orphan, and both languages -- which is the bar the other five were
+           brought up to and the reason this list has one home. */
         'coupon create' => [
             'discount_amount' => 'below both',
             'coupon_limit' => 'by everyone together',
             'coupon_expiry_date' => 'last day',
+            'minimum_spend' => 'no spend limits at all',
+            'maximum_spend' => 'required once you set a minimum spend',
         ],
         'coupon edit' => [
             'discount_amount' => 'below both',
             'coupon_limit' => 'by everyone together',
             'coupon_expiry_date' => 'last day',
+            'minimum_spend' => 'no spend limits at all',
+            'maximum_spend' => 'required once you set a minimum spend',
         ],
         'attribute create' => ['name' => 'Size or Color'],
         'attribute edit' => ['name' => 'Size or Color'],
@@ -107,6 +116,9 @@ class ResidualFormFieldHelpTest extends SecurityTestCase
         'The last day the coupon works. Customers cannot use it after this date.',
         'What the customer chooses between, such as Size or Color. You add the values themselves as options afterwards.',
         'One value a customer can choose for this attribute, such as Medium or Red. Add one option for each value you sell.',
+        // GAP-525.
+        'The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.',
+        'The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.',
     ];
 
     /** The merchant, their store, and every permission these eight handlers ask for. */
