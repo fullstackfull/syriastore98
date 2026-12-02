@@ -422,6 +422,31 @@ class ReportController extends Controller
             }
         }
 
+        /* ANA-007(g). THE ROWS THE `New customer sign-ups` TILE LEAVES OUT, COUNTED.
+           =========================================================================================
+
+           That tile is `$customer_total`, built in every arm as
+           `Customer::where('regiester_date', '!=', NULL)` -- which Laravel compiles to
+           `whereNotNull` -- so a customer whose nullable `regiester_date` is NULL is dropped from
+           the figure, silently. This is the count of exactly those, for exactly this window.
+
+           ONE EXPRESSION, HERE, FOR THE SAME REASON THE PERIOD LABEL IS: five per-branch
+           assignments are five places for the count and the window to drift apart, which is the
+           defect GAP-223(a) already found in this method (a window and a loop bound disagreeing by
+           three days and silently dropping orders).
+
+           IT IS THE COLLECTION AND NOT THE CHART'S SERIES, and that distinction is load-bearing.
+           `array_sum($newguestTotal)` is the free-looking answer and is WRONG in the custom-range
+           arm, whose buckets come from ORDER dates (`array_unique($data)` over a query on `orders`)
+           and whose series loop therefore never reads the key of an undated customer last active on
+           a day with no order. Four arms fetch `$new_guest` as a collection over their own window,
+           so counting it adds no query and no second window expression. `seven-day` is the one arm
+           that builds no collection; its loop visits all seven days unconditionally, so summing its
+           series is exact there. */
+        $undatedCustomerTotal = isset($new_guest)
+            ? $new_guest->count()
+            : array_sum($newguestTotal ?? []);
+
         /* PRD-001. A figure with no period is the commonest way a report misleads: the same
            card reads "412 orders" for the year and for last week, and nothing on it says which.
            The window is decided by exactly the input this method already dispatched on, so it is
@@ -436,7 +461,7 @@ class ReportController extends Controller
         $html = '';
         $html = view('reports.chart_data', compact(
             'customer', 'guest', 'totaluser', 'customer_total',
-            'periodLabel', 'columnLabel', 'monthList'
+            'periodLabel', 'columnLabel', 'monthList', 'undatedCustomerTotal'
         ) + [
             'userTotal' => $userTotal ?? [],
             'guestTotal' => $guestTotal ?? [],

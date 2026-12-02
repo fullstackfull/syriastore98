@@ -264,6 +264,80 @@ final class ReportFigureNote
     }
 
     /**
+     * ANA-007(g). WHAT `From registered customers` / `From guests` REALLY SPLIT ON.
+     * =============================================================================================
+     *
+     * The customer report's two middle tiles are `Order::where('is_guest', 0|1)`, and the labels
+     * invite the reading that one means "a customer we know" and the other "a stranger". MEASURED
+     * against every first-party writer of that column, and it does not:
+     *
+     *   `PaymentService` (the storefront checkout) sets `is_guest = 1` unless
+     *     `auth('customers')->check()` -- AND keeps `$request->customer_id` on that branch, the id
+     *     of the Customer the handler found or created from the billing info. So a `1` can name a
+     *     real account.
+     *   `OrderController::store` (a merchant typing an order in the admin) writes
+     *     `'is_guest' => 0` UNCONDITIONALLY, whatever `customer_id` was posted.
+     *   `Api\DashboardController::createOrderViaApi` (the same thing from the Flutter admin app)
+     *     writes `'is_guest' => 0` unconditionally too.
+     *   `OrderReplacement` copies the original order's flag.
+     *
+     * So `From registered customers` includes every merchant-recorded order on both surfaces, and
+     * `From guests` can include an order attached to an account. The figures are NOT changed -- the
+     * basis is stated, which is this requirement -- and `P05-12` records the same column failing
+     * the same way for retention, where an `is_guest` predicate silently dropped identified repeat
+     * buyers and a mutation caught it.
+     */
+    public static function guestFlagSplit(): string
+    {
+        return __('Split by the flag the order carries from checkout, not by whether a customer account exists: a guest order can still name an account, and an order a merchant records in the admin or the app is always counted as from a registered customer.');
+    }
+
+    /**
+     * ANA-007(g). WHAT `New customer sign-ups` COUNTS -- and the rows it does not.
+     * =============================================================================================
+     *
+     * THIS IS THE TILE THE CLAUSE MEANS BY "one silently omits rows". Every arm of
+     * `ReportController::reports_chart` builds it as
+     * `Customer::where('regiester_date', '!=', NULL)->where...`, and Laravel turns
+     * `where($column, '!=', null)` into `whereNotNull`, so a customer whose `regiester_date` is
+     * NULL -- the column is `$table->date('regiester_date')->nullable()`, so that is an ordinary
+     * value and not a broken row -- is excluded from the figure with nothing saying so.
+     *
+     * THE CLAUSE'S OWN REMEDY WOULD HAVE MADE IT WORSE, and that is why this sentence is the
+     * tile's own rather than the chart's. (g) says to reuse "the sentences the sibling charts
+     * already carry". The `New sign-ups` chart's note is *"Counts accounts registered, and guests
+     * seen for the first time, in the period"* because that chart draws TWO series -- the excluded
+     * undated customers are its second one. Lending that sentence to this tile would state that the
+     * figure includes exactly the rows it drops.
+     */
+    public static function signUpsCounted(): string
+    {
+        return __('Counts customer accounts whose registration date falls in this period. A customer with no recorded registration date is not counted here.');
+    }
+
+    /**
+     * ANA-007(g). HOW MANY ROWS THE SIGN-UPS TILE LEFT OUT, said in the shape this product already
+     * uses for an omission -- `MerchantAnalyticsFigures`' *"Orders with no customer account,
+     * excluded: :count."* -- so a merchant meets one phrasing for one kind of statement.
+     *
+     * THE CALLER MUST ONLY ASK WHEN THERE IS SOMETHING TO SAY. The guarded shape is the house one:
+     * every omission line in `MerchantAnalyticsFigures` sits behind `if ((int) $n > 0)`, because an
+     * "excluded: 0" on a clean store reads as a defect report about nothing.
+     *
+     * NO BIDI ISOLATE, deliberately and consistently with this surface. The three `ltr()` helpers
+     * in `app/Support/Metrics/` are private to their classes, and every number already on the
+     * customer report and the sales card is a bare `number_format()`. Wrapping this one would
+     * isolate a single sentence's number on a screen whose tile VALUES are not isolated, which is
+     * a surface-wide decision and not a one-sentence one.
+     */
+    public static function undatedCustomersExcluded(int $count): string
+    {
+        return __('Customers with no recorded registration date, excluded: :count.', [
+            'count' => number_format($count),
+        ]);
+    }
+
+    /**
      * P05-15 (1) AND (4) — WHAT EACH COLUMN OF THE SALES ROW IS, LABELLED.
      * =============================================================================================
      *
