@@ -147,7 +147,7 @@ final class SitemapController extends Controller
             ];
         }
 
-        return response($this->toXml($entries), 200)
+        return response($this->toXml($entries, $store), 200)
             ->header('Content-Type', 'application/xml; charset=UTF-8');
     }
 
@@ -309,43 +309,41 @@ final class SitemapController extends Controller
     }
 
     /**
-     * XML, built with an escaper rather than string concatenation.
+     * XML, through the one shared writer.
      *
-     * A `<loc>` is character data, so `&`, `<` and `>` must be entity-encoded or the document is
-     * not well-formed. THIS IS LOAD-BEARING, NOT DEFENSIVE, and the difference was measured rather
-     * than reasoned — the first draft of this comment claimed `route()` encodes everything:
+     * THE ESCAPING RULE THAT USED TO LIVE HERE IS NOW `App\Support\Seo\SitemapXml`, verbatim and
+     * with its measurement, because the platform sitemap index and the official site's own sitemap
+     * needed the same rule and a second copy of it is the hazard CLAUDE.md records twice over (a
+     * duplicated figure is only safe if something checks it; the second copy of a brace walk was
+     * wrong AND passing). The short version, for a reader who stops here: `route()` percent-encodes
+     * `<` and `>` and does NOT encode `&`, and one product slug with an ampersand made the WHOLE
+     * document unparseable. The full measurement is in that class.
      *
-     *     route('page.product', ['amp-store', 'a&b<c>d'])
-     *       => http://localhost/amp-store/product/a&b%3Cc%3Ed
+     * EACH ENTRY NOW CARRIES ITS LANGUAGE VERSIONS.  `P03-MP-01(a)`, the owner's ruling. The
+     * `<loc>` values are UNCHANGED — still the bare URLs a crawler may already hold from a
+     * submitted sitemap — and the locale appears only in the `xhtml:link` annotations beside them.
+     * That ordering is the backward-compatible one: had the `<loc>` moved, a merchant's submitted
+     * sitemap would have re-declared its whole catalogue under new addresses, which is the outcome
+     * the ruling's "preserve existing shared URLs" forbids.
      *
-     * `<` and `>` come back percent-encoded. **`&` DOES NOT.** A bare `&` in XML character data is
-     * not an entity reference, so one product slug containing an ampersand made the WHOLE document
-     * malformed and a crawler rejects the whole file, not the one URL. `products.slug` is a plain
-     * `string` column with no constraint and more than one writer, so that is a reachable state.
-     *
-     * `ENT_XML1` is the flag that matters: it is XML's entity set, not HTML's — `&apos;` exists in
-     * XML and `&nbsp;` does not. Pinned by
-     * `StorefrontSitemapTest::test_an_ampersand_in_a_slug_does_not_break_the_document`, and every
-     * case in that file parses the response with `loadXML()` and fails on a malformed document.
+     * The annotation is how the Arabic set is DISCOVERABLE at all. A page reached as `?lang=ar` goes
+     * on emitting the bare internal links it emits today — rewriting them is precisely the moving of
+     * published links the ruling refuses — so a crawler reaches the Arabic versions through these
+     * annotations and through each page's own `<head>`, and through nothing else.
      *
      * @param array<int,array{loc:string,lastmod:?string}> $entries
      */
-    private function toXml(array $entries): string
+    private function toXml(array $entries, Store $store): string
     {
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
-            . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        $default = \App\Support\Seo\PublicLocales::effectiveDefault($store->default_language);
 
-        foreach ($entries as $entry) {
-            $xml .= '  <url>' . "\n"
-                . '    <loc>' . htmlspecialchars($entry['loc'], ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</loc>' . "\n";
-
-            if ($entry['lastmod'] !== null) {
-                $xml .= '    <lastmod>' . htmlspecialchars($entry['lastmod'], ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</lastmod>' . "\n";
-            }
-
-            $xml .= '  </url>' . "\n";
-        }
-
-        return $xml . '</urlset>' . "\n";
+        return \App\Support\Seo\SitemapXml::urlset(array_map(
+            static fn (array $entry) => [
+                'loc' => $entry['loc'],
+                'lastmod' => $entry['lastmod'],
+                'alternates' => \App\Support\Seo\PublicLocales::alternates($entry['loc'], $default),
+            ],
+            $entries
+        ));
     }
 }

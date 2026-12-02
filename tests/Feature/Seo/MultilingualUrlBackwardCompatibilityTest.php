@@ -13,7 +13,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * THE BACKWARD-COMPATIBILITY PROOF.  GAP-942 / `P03-MP-01(a)` / the owner's ruling on `J112`.
+ * THE BACKWARD-COMPATIBILITY PROOF.  `P03-MP-01(a)` / `GAP-117` / the owner's ruling on `J112`.
  * =================================================================================================
  *
  * THE CONSTRAINT THE RULING NAMED, verbatim: *"**Preserve existing shared URLs and use a

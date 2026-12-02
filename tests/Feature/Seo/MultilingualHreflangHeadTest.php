@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * `hreflang` IN THE RENDERED HEAD, FOR ARABIC AND ENGLISH.  GAP-943 / `P03-MP-01(a)`.
+ * `hreflang` IN THE RENDERED HEAD, FOR ARABIC AND ENGLISH.  `P03-MP-01(a)` / `GAP-117`.
  * =================================================================================================
  *
  * THE TRAP THIS FILE EXISTS TO AVOID, and it is the reason the limb was thought unbuildable: an
@@ -327,6 +327,85 @@ class MultilingualHreflangHeadTest extends TestCase
         }
 
         return null;
+    }
+
+    /**
+     * A STORE WHOSE `default_language` IS NOT A LANGUAGE TAG PUBLISHES NO ALTERNATES, and this is a
+     * defect found in this change by reading its own input source rather than by a failing test.
+     *
+     * MEASURED: `SettingController`'s settings writer is
+     * `$default_language = $request->has('default_language') ? $request->default_language : 'en';`
+     * and assigns it straight to `stores.default_language`, a plain nullable `string` column. There
+     * is **no validation and no allowlist anywhere on that path**, so a merchant can store any
+     * bytes they can post.
+     *
+     * The alternate set names the store's own language on the bare URL, so without this that value
+     * would have been published verbatim as an `hreflang` attribute. An `hreflang` that is not a
+     * well-formed language tag makes a crawler discard the WHOLE annotation — so one merchant's
+     * junk setting would have silently cost that store both language versions, in the quiet
+     * direction where nothing fails.
+     *
+     * FAIL CLOSED, which is the same rule `robotsDirectiveFor()` already follows: when the bare
+     * URL's language cannot be stated truthfully, nothing is claimed about it. The canonical still
+     * renders, because the page's address is a fact that does not depend on its language.
+     *
+     * The writer is deliberately NOT changed here — it is another lane's surface and other writers
+     * reach the same column — so the judgement is made where the value is READ, which is the rule
+     * CLAUDE.md records for a stored setting that a page prints.
+     *
+     * THE FIXTURE VALUE IS `'english'` AND NOT `'not a language!!'`, WHICH IS WHERE THIS CASE
+     * STARTED — because that second value does not reach the assertion. Probed, five values
+     * against a rendered storefront:
+     *
+     *     'en'               200      'english'   200      'fr'   200      'xx-YY-zz'   200
+     *     'not a language!!' **500**
+     *
+     * So a `default_language` carrying a space or a `!` makes the store's whole storefront answer
+     * HTTP 500, and the settings writer above accepts it. That is a PRE-EXISTING defect, not one
+     * this change introduces — the view composer has always called
+     * `App::setLocale($store->default_language)` with the raw column value — and it is reported
+     * rather than fixed here, because every candidate fix changes which language some store serves
+     * on every request and none of it is asked for by this requirement. `'english'` is refused by
+     * `isLanguageTag()` for the same reason (seven letters, so not a primary subtag) and renders,
+     * which is what lets this case measure the annotation instead of the crash.
+     */
+    #[Test]
+    public function test_a_store_whose_language_is_not_a_language_tag_publishes_no_alternates(): void
+    {
+        $this->english->default_language = 'english';
+        $this->english->save();
+
+        $html = $this->body('/' . $this->english->slug . '/home');
+
+        $this->assertSame(
+            [],
+            $this->alternatesOf($html),
+            'a junk setting was published as an hreflang value, which makes a crawler discard the whole set'
+        );
+        $this->assertSame(
+            route('landing_page', $this->english->slug),
+            $this->canonicalOf($html),
+            'the canonical must still render: the address is a fact that does not depend on the language'
+        );
+    }
+
+    /** A third language the product has no content for is still a VALID tag, so it is annotated. */
+    #[Test]
+    public function test_a_store_whose_language_is_a_valid_third_tag_is_still_annotated(): void
+    {
+        $this->english->default_language = 'fr';
+        $this->english->save();
+
+        $alternates = $this->alternatesOf($this->body('/' . $this->english->slug . '/home'));
+
+        $bare = route('landing_page', $this->english->slug);
+
+        $this->assertSame([
+            'fr' => $bare,
+            'ar' => $bare . '?lang=ar',
+            'en' => $bare . '?lang=en',
+            'x-default' => $bare,
+        ], $alternates);
     }
 
     // ---------------------------------------------------------------------------------------------

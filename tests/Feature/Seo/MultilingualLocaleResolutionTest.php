@@ -15,7 +15,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * THE LOCALE URL IS HONOURED BY ALL THREE RESOLVERS.  GAP-941 / `P03-MP-01(a)`.
+ * THE LOCALE URL IS HONOURED BY ALL THREE RESOLVERS.  `P03-MP-01(a)` / `GAP-117`.
  * =================================================================================================
  *
  * `J112`'s second objection to the query-parameter option was that it "adds a second source of

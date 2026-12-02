@@ -5,7 +5,7 @@ namespace App\Support\Seo;
 use Illuminate\Http\Request;
 
 /**
- * THE OFFICIAL SITE'S CANONICAL URL AND LANGUAGE VERSIONS.  GAP-944 / `P03-MP-01(a)`.
+ * THE OFFICIAL SITE'S CANONICAL URL AND LANGUAGE VERSIONS.  `P03-MP-01(a)` / `GAP-117`.
  * =================================================================================================
  *
  * The owner's ruling names both halves of the public surface — *"using the existing storefront and

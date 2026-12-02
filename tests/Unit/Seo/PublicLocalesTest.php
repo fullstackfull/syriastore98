@@ -12,7 +12,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * THE LOCALE-ADDRESSABLE URL, UNIT LEVEL.  GAP-940 / `P03-MP-01(a)` / owner ruling `J112`.
+ * THE LOCALE-ADDRESSABLE URL, UNIT LEVEL.  `P03-MP-01(a)` / `GAP-117` / owner ruling `J112`.
  * =================================================================================================
  *
  * THE OWNER REFUSED THE CLOSE. Verbatim: *"Do not accept permanent single-language search

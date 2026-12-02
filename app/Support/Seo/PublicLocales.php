@@ -6,7 +6,7 @@ use App\Support\Storefront\StorefrontSeo;
 use Illuminate\Http\Request;
 
 /**
- * THE LOCALE-ADDRESSABLE PUBLIC URL.  GAP-940 / `P03-MP-01(a)` / owner ruling on `J112`.
+ * THE LOCALE-ADDRESSABLE PUBLIC URL.  `P03-MP-01(a)` / `GAP-117` / owner ruling on `J112`.
  * =================================================================================================
  *
  * THE OWNER REFUSED THE CLOSE, verbatim:
@@ -158,6 +158,29 @@ final class PublicLocales
         $code = strtolower(trim($raw));
 
         return in_array($code, self::LOCALES, true) ? $code : null;
+    }
+
+    /**
+     * Is this a value that may be published as an `hreflang` attribute?
+     *
+     * A conservative reading of a language tag: a 2-3 letter primary subtag, then any number of
+     * short alphanumeric subtags (`ar`, `en`, `fr`, `ar-sy`, `zh-hans`). Narrower than BCP 47,
+     * which also admits 4-8 letter registered primary subtags — none of which this product ships a
+     * `resources/lang` directory for, and a tag nobody can serve is not one worth announcing.
+     *
+     * The direction of the error matters and is chosen: a REFUSED tag costs that store its
+     * annotation, which is the state it was in before this work; an ACCEPTED junk tag costs it the
+     * whole annotation anyway AND tells a crawler something false. So the conservative pattern is
+     * the safe one in both directions.
+     *
+     * Note that language tags are case-insensitive in both `hreflang` and HTML's `lang`, so the
+     * lowercasing `effectiveDefault()` performs cannot disagree with the page's own `<html lang>`
+     * in any way a crawler can see — which is why a store whose column holds `AR` is annotated as
+     * `ar` without that being a mismatch.
+     */
+    public static function isLanguageTag(string $code): bool
+    {
+        return preg_match('/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/', $code) === 1;
     }
 
     /** Is this route one whose URL may carry a locale? See the class docblock's GATE paragraph. */
@@ -313,6 +336,34 @@ final class PublicLocales
      */
     public static function alternates(string $url, string $default): array
     {
+        /*
+         * FAIL CLOSED ON A DEFAULT THAT IS NOT A LANGUAGE TAG, and this is a defect found in this
+         * change by reading its own input source rather than by a failing test.
+         *
+         * MEASURED: `SettingController`'s settings writer is
+         * `$default_language = $request->has('default_language') ? $request->default_language : 'en';`
+         * assigned straight to `stores.default_language`, a plain nullable `string` column with no
+         * validation and no allowlist anywhere on that path — so a merchant can store any bytes
+         * they can post. `officialSiteDefault()` reads `users.language`, which is no stricter.
+         *
+         * The default locale is published as an `hreflang` ATTRIBUTE VALUE, and an `hreflang` that
+         * is not a well-formed language tag makes a crawler discard the WHOLE annotation. So one
+         * merchant's junk setting would have silently cost that store both of its language
+         * versions, in the quiet direction where nothing fails and nobody is told.
+         *
+         * Returning the empty set is the same rule `StorefrontSeo::robotsDirectiveFor()` already
+         * follows: when the truth cannot be stated, nothing is claimed. The CANONICAL still
+         * renders, because a page's address is a fact that does not depend on its language.
+         *
+         * THE WRITER IS DELIBERATELY NOT CHANGED. It is another surface, more than one writer
+         * reaches that column, and rows written before any rule would still exist — which is
+         * CLAUDE.md's rule for a stored setting a page prints: validate where it is PRINTED, not
+         * only where it is written.
+         */
+        if (! self::isLanguageTag($default)) {
+            return [];
+        }
+
         $bare = self::withLocale($url, $default, $default);
 
         $alternates = [$default => $bare];

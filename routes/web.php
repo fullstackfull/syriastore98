@@ -458,6 +458,28 @@ Route::middleware(['web'])->group(function () {
       Route::get('docs/search', [PlatformDocsController::class, 'search'])->name('docs.search');
       Route::get('docs/{category}', [PlatformDocsController::class, 'category'])->name('docs.category');
       Route::get('docs/{category}/{article}', [PlatformDocsController::class, 'article'])->name('docs.article');
+
+      /*
+       * `P03-MP-01(b)` — THE OFFICIAL SITE'S OWN SITEMAP, with each entry's Arabic and English
+       * versions. One member of the platform sitemap index declared at the foot of this file; see
+       * `App\Http\Controllers\Seo\PlatformSitemapController`.
+       *
+       * IT IS IN THIS GROUP FOR THE REASON THIS GROUP'S HEADER GIVES, measured the hard way: as a
+       * two-segment declaration at the foot of the file it was SWALLOWED by
+       * `{storeSlug}/sitemap.xml`, which matches it with `storeSlug = 'platform'` and aborts 404
+       * for the store that does not exist. Declared here it is registered before `customer.php`,
+       * exactly as `/platform/faq` must be.
+       *
+       * `withoutMiddleware('setlocate')`: this document renders no view and emits no translated
+       * string, and its contents must not depend on the reader's locale — the language versions are
+       * in the annotations, not in the choice of URLs. Throttled for the reason
+       * `StorefrontSitemapRoute` records: an anonymous GET that enumerates rows is a cheap
+       * amplifier.
+       */
+      Route::get('sitemap.xml', [\App\Http\Controllers\Seo\PlatformSitemapController::class, 'official'])
+          ->middleware('throttle:30,1')
+          ->withoutMiddleware('setlocate')
+          ->name('sitemap');
   });
   Route::get('pricing', [HomeController::class, 'Pricing'])->name('apps.pricing');
 
@@ -2858,6 +2880,51 @@ Route::get(
  *     Neither middleware is a security control and this route renders no view, so nothing is lost.
  */
 \App\Support\Storefront\StorefrontSitemapRoute::declare();
+
+/*
+ * `P03-MP-01(b)` — THE HOST ROOT'S `robots.txt`, THE PLATFORM SITEMAP INDEX AND THE OFFICIAL
+ * SITE'S OWN SITEMAP.  The owner refused the close of this limb and named "tenant-aware sitemaps",
+ * which selects `J113`'s option 1: a `Sitemap:` directive takes ONE absolute URL, so a shared root
+ * file can only speak for many tenants through a sitemap INDEX whose members are the per-tenant
+ * documents. See `App\Http\Controllers\Seo\PlatformSitemapController`.
+ *
+ * `robots.txt` CARRIES NO MIDDLEWARE, and that is the one decision here that is not cosmetic. A
+ * crawler reads a 5xx `robots.txt` as "disallow everything" for a period, so the file that governs
+ * every tenant AND the platform's own marketing site must not be able to fail with the application.
+ * `withoutMiddleware('web')` also excludes `SetLocate`, which is appended to that group and whose
+ * anonymous path reads the operator row; the handler then composes a constant and `url()`.
+ * `PlatformSitemapIndexAndRobotsTest::test_robots_txt_runs_no_database_query` counts the queries.
+ * The same spelling is already used four times at the foot of this file, so it is not a new shape.
+ *
+ * `public/robots.txt` IS DELETED IN THE SAME CHANGE and that is a precondition, not a tidy-up: the
+ * standard `try_files` serves `public/` before the application, so the file would shadow this route
+ * silently and the only symptom would be a missing `Sitemap:` directive.
+ *
+ * ONE SEGMENT EACH, so nothing can take these two slots: every storefront route carries a literal
+ * segment after `{storeSlug?}` and there is no one-parameter route at the host root (the commented
+ * `Route::get('{storeSlug?}', ...)` in `customer.php` is the one that would have conflicted).
+ *
+ * THE OFFICIAL SITE'S OWN SITEMAP IS **NOT** DECLARED HERE, AND THE FIRST DRAFT PUT IT HERE AND
+ * MEASURED A 404. `platform/sitemap.xml` is two segments, and `StorefrontSitemapRoute`'s
+ * `{storeSlug}/sitemap.xml` is declared above it and MATCHES IT with `storeSlug = 'platform'` —
+ * Laravel matches in declaration order, so the storefront pattern won the request, found no store
+ * with that slug and aborted 404. Probed through the real router:
+ * `match('/platform/sitemap.xml')` answered `storefront.sitemap`. So it is declared inside the
+ * `platform` prefix group instead, which is registered BEFORE `customer.php` is required — the
+ * identical ordering that group's own header pins for `/platform/faq`, and the reason that header
+ * exists.
+ *
+ * BOTH XML ROUTES ARE THROTTLED, for the reason `StorefrontSitemapRoute` records for the per-store
+ * one: an anonymous GET that enumerates rows is a cheap amplifier, and the index enumerates every
+ * store on the platform. `throttle:30,1` is far above any crawler's real sitemap rate.
+ */
+Route::get('robots.txt', [\App\Http\Controllers\Seo\PlatformSitemapController::class, 'robots'])
+    ->withoutMiddleware('web')
+    ->name(\App\Http\Controllers\Seo\PlatformSitemapController::ROBOTS_NAME);
+
+Route::get('sitemap.xml', [\App\Http\Controllers\Seo\PlatformSitemapController::class, 'index'])
+    ->middleware('throttle:30,1')
+    ->name(\App\Http\Controllers\Seo\PlatformSitemapController::INDEX_NAME);
 
 
 
