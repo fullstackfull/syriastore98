@@ -63,7 +63,22 @@ use Illuminate\Support\Facades\DB;
  * **AND SINCE `GAP-1102` THE MERCHANT'S REFUND SCREEN NO LONGER ASKS THIS QUESTION TWICE.** The
  * shipping box is rendered from `refundEntitlementLimit()`'s own `shipping_offered`, so the box,
  * the ceiling and the 422 are ONE answer and the direction that matters -- the screen renders the
- * box and the server refuses it -- is unexpressible rather than unlikely. The three view reads of
+ * box and the server refuses it -- is unexpressible rather than unlikely.
+ *
+ * **"ONE ANSWER" WAS TOO STRONG, AND `GAP-1221` IS THE DIFFERENCE -- THE SENTENCE ABOVE IS KEPT
+ * VERBATIM BECAUSE IT IS TRUE OF THE AXIS IT NAMES.** The LITERAL property holds: the 422 fires
+ * only when this toggle is off, the box rendered only when it was on, so no refusal ever
+ * contradicted a rendered box. What did not hold is the stronger reading. The ceiling's shipping
+ * ARM is `$wholeOrderReturned ? $this->toAmount($order->delivery_price ?? null) : 0.0` -- TWO
+ * conditions -- and the box asked about this toggle and the plan's shipping method, looking at the
+ * RETURN STATE not at all. So the box was on the screen of a PARTIALLY returned order, where the
+ * ceiling grants no shipping whatever this setting says: ticking it added a delivery charge the
+ * ceiling then clamped away, and the tick was recorded in `audit_logs` as a `shipping_zeroed`
+ * column write that never happened. `refund_details.blade.php` now reads the entitlement's
+ * `whole_order_returned` as well, so the box and the payout take BOTH of the ceiling's own answers
+ * -- which is what the sentence above claimed and did not yet do.
+ *
+ * The three view reads of
  * this table are now `orderBy('id')` as well, so none of them inherits an engine's row order.
  * Measured on SQLite with two rows for one store, the unordered read and this gate both took the
  * higher id and AGREED, so the divergence is an engine-dependent possibility and not something

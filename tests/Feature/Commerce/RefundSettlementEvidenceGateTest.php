@@ -292,6 +292,78 @@ class RefundSettlementEvidenceGateTest extends SecurityTestCase
         );
     }
 
+    /**
+     * `GAP-1226` — AN EXPECTATION THAT **COULD NOT BE STATED** IS NOT THE SAME AS NO EXPECTATION.
+     * =============================================================================================
+     *
+     * `settlementDisagreement()`'s currency arms are both guarded by `$expected !== ''`, and
+     * `RefundAmonut()` passes `(string) ($order->currency_code ?? '')`. So a NULL
+     * `orders.currency_code` collapses to `''` and the gate `RefundDriver` rule 3 exists to impose
+     * — *"refuse a currency disagreement rather than converting"* — was not applied at all, while
+     * the AMOUNT arm still was.
+     *
+     * THAT POPULATION IS REAL AND THE SERVICE ITSELF SAYS SO: `amountActuallyPaid()`'s own note
+     * reads *"Either column may be NULL on a historical row, and 'unknown' is not 'different'"* —
+     * a sentence about two STORED records of one payment, where reading an absence as a
+     * disagreement would loosen a bound. Here the absence is in the EXPECTATION handed to a gate,
+     * and reading it as agreement is the loose direction: a provider's `EUR` settlement labelled a
+     * refund whose own currency nobody can state.
+     *
+     * MEASURED through the service: `settlementStatusFor('cod', RefundOutcome::settled('ref-1',
+     * 54000, 'EUR'), …, 54000, '')` answered **Refunded**, while the same call with `'USD'`
+     * answered **Accept**.
+     *
+     * INERT TODAY, and stated as such rather than as a live payout: `RefundDriverRegistry::DRIVERS`
+     * is empty, so the live caller always passes a `null` outcome and `settlementDisagreement()` is
+     * never reached. This is the gate being made to mean what it says before the first driver
+     * lands, which is the same reason `GAP-1109` wired it at all.
+     *
+     * `null` STILL MEANS "NOTHING WAS ASKED", which is the distinction that keeps the case below
+     * true: a caller that has no expectation passes `null` and gets the pre-`GAP-1108` answer. A
+     * caller that TRIED to state one and had nothing to state is refused.
+     */
+    public function test_an_expectation_that_cannot_be_stated_is_not_read_as_agreement(): void
+    {
+        $this->bindADriverFor('paypal');
+        $service = app(RefundIntegrityService::class);
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            $service->settlementStatusFor(
+                'paypal', RefundOutcome::settled('re_live_1', 54000, 'EUR'), __METHOD__, 54000, ''
+            ),
+            'GAP-1226: the caller stated a currency expectation and it was EMPTY — an order whose '
+            . 'currency_code is NULL, which amountActuallyPaid() establishes as a real historical '
+            . 'shape. Settling a EUR answer against a refund whose currency cannot be named is '
+            . 'exactly what RefundDriver rule 3 forbids, and absence must not read as agreement.'
+        );
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            $service->settlementStatusFor(
+                'paypal', RefundOutcome::settled('re_live_1', 54000, 'EUR'), __METHOD__, null, '  '
+            ),
+            'and whitespace is the same absence: the comparison trims, so a blank code states no '
+            . 'expectation either. The amount is unstated here too, so the refusal is attributable '
+            . 'to the currency alone.'
+        );
+
+        /*
+         * THE CONTROL, and it is what stops the arm above being a blanket refusal of every empty
+         * string: the OFFLINE arm is reached for a type with no driver, so an offline refund with
+         * no outcome at all still settles. Asserted next to the refusal because
+         * `settlementStatusFor()`'s condition 1 and condition 2 are tested in that order and a
+         * refusal that fired for every empty currency would take the whole offline product down.
+         */
+        $this->assertSame(
+            RefundIntegrityService::STATUS_SETTLED,
+            $service->settlementStatusFor('cod', null, __METHOD__, 54000, ''),
+            'THE CONTROL: no outcome means no provider was asked, so there is nothing to disagree '
+            . 'with and an offline type settles as it always did. GAP-1226 is about an OUTCOME '
+            . 'whose currency cannot be checked, not about an empty string.'
+        );
+    }
+
     /** AN UNSTATED EXPECTATION DOES NOT SILENTLY PASS THE CHECK, AND DOES NOT SILENTLY FAIL IT. */
     public function test_the_amount_and_currency_checks_are_skipped_only_when_nothing_was_asked(): void
     {

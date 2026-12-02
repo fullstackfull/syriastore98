@@ -1300,6 +1300,28 @@ if ($order_status == 'cancel') {
         }
 
         $coupon_price = 0.0;
+        /*
+         * `GAP-1228` -- WHY THIS UNSCOPED READ IS SAFE, STATED RATHER THAN LEFT TO BE ASKED.
+         *
+         * `OrderCouponDetail` carries NO global scope at all -- it does not use `BelongsToStore`
+         * and it is not in `config/tenancy.php`'s `scoped_models`, so this is the stronger of the
+         * two absences CLAUDE.md distinguishes and it adds no `store_id` predicate for ANY
+         * principal. Since `J49`(B) its answer feeds a MONEY CEILING:
+         * `RefundIntegrityService::refundEntitlementLimit()` reads
+         * `Order::originalRecordedTotalFor()`, which is this method plus the stored total.
+         *
+         * Three facts make it safe, each checkable rather than assumed. (1) The predicate is an
+         * `orders.id`, which is globally unique -- not a per-tenant number -- so there is no
+         * foreign row for it to match by collision. (2) No door lets a tenant plant a row against
+         * another tenant's order: the table is written from the coupon application on the order the
+         * writer owns. (3) The direction of a wrong answer is a LARGER coupon, which SUBTRACTS from
+         * the reconstruction and therefore from the ceiling -- it withholds money rather than
+         * paying it out, and `max(0.0, ...)` floors it.
+         *
+         * So this is a note, not a finding -- and it is written because "the direction is safe" and
+         * "nobody can reach it" are two different reasons and a reader should be able to check
+         * both. If a door ever writes this table from request input, (2) is the one that goes.
+         */
         $detail = OrderCouponDetail::where('order_id', $order_id)->first();
         if (!empty($detail)) {
             $coupon_price = (float) $detail->coupon_discount_number;

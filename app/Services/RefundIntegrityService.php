@@ -510,10 +510,18 @@ class RefundIntegrityService
      * amount"* and *"the provider settled in another currency"* send a reader to different places.
      *
      * THE CURRENCY COMPARISON IS CASE-INSENSITIVE AND TRIMMED. ISO 4217 is a code, not a spelling,
-     * and a provider answering `usd` has not disagreed with `USD` about anything. An EMPTY expected
-     * currency states no expectation -- see the note on {@see settlementStatusFor()} -- and so does
-     * an empty one on the outcome -- **and that last arm is now UNREACHABLE BY CONSTRUCTION, which
-     * is worth saying so nobody writes a test expecting to reach it.** `GAP-1110` made
+     * and a provider answering `usd` has not disagreed with `USD` about anything.
+     *
+     * **"AN EMPTY EXPECTED CURRENCY STATES NO EXPECTATION" WAS THIS DOCBLOCK'S OWN SENTENCE AND IT
+     * WAS WRONG -- `GAP-1226`.** It is kept here because the distinction it missed is the whole
+     * point: `null` states no expectation (the caller has none, and that contract is pinned), while
+     * an EMPTY STRING is a caller that tried to state one and had nothing to state. The live caller
+     * passes `(string) ($order->currency_code ?? '')`, so a NULL `orders.currency_code` -- which
+     * {@see amountActuallyPaid()} establishes as a real historical shape -- turned the gate off. The
+     * arm at the end of this method now refuses it; the reasoning is there.
+     *
+     * An empty code on the OUTCOME is a different arm -- **and that one is UNREACHABLE BY
+     * CONSTRUCTION, which is worth saying so nobody writes a test expecting to reach it.** `GAP-1110` made
      * `RefundOutcome::settled()` refuse an empty currency, and this method is only ever handed an
      * outcome that has already passed `isGenuineSettlement()`, so `$settled` cannot be empty. The
      * arm is kept because the alternative is reading an absence as AGREEMENT, which is the
@@ -541,6 +549,52 @@ class RefundIntegrityService
 
         if ($expected !== '' && $settled === '') {
             return 'the provider named no currency and this refund is in ' . $expected;
+        }
+
+        /*
+         * `GAP-1226` -- AN EXPECTATION THAT COULD NOT BE STATED IS NOT THE SAME AS NO EXPECTATION,
+         * AND BOTH ARMS ABOVE READ IT AS AGREEMENT.
+         *
+         * `$expectedCurrency === null` means the CALLER has no expectation: that is the documented
+         * contract above and `RefundSettlementEvidenceGateTest::
+         * test_the_amount_and_currency_checks_are_skipped_only_when_nothing_was_asked` pins it. An
+         * EMPTY STRING is a different fact -- the caller tried to state one and had nothing to
+         * state. `OrderRefundController::RefundAmonut()` passes `(string) ($order->currency_code ??
+         * '')`, and `amountActuallyPaid()`'s own note establishes a NULL `orders.currency_code` as a
+         * real historical shape, so for that population the gate built to stop *"a provider settling
+         * one minor unit in the wrong currency"* compared the amount and not the currency.
+         *
+         * MEASURED through the service: `settlementStatusFor('paypal', RefundOutcome::settled(
+         * 'ref', 54000, 'EUR'), …, 54000, '')` answered **Refunded**, and the same call with
+         * `'USD'` answered **Accept**.
+         *
+         * REFUSING IS `RefundDriver` RULE 3's OWN DIRECTION. That rule refuses a currency
+         * disagreement rather than converting; reading an absence as agreement is the one direction
+         * it forbids. The opposite reading -- *"unknown is not different"* -- is the right one for
+         * `amountActuallyPaid()`, where the absence is in a STORED record and treating it as a
+         * disagreement would loosen a bound. Here the absence is in the EXPECTATION handed to a
+         * gate, and treating it as agreement is the loose direction. The two notes are not in
+         * conflict; they are the same principle applied to opposite positions.
+         *
+         * INERT TODAY: `DRIVERS` is empty, so the live caller always passes `null` as the outcome
+         * and this method is never reached. It is written now for the same reason `GAP-1109` wired
+         * the gate at all -- the day a driver lands, THIS line refuses rather than settles.
+         *
+         * **AND IT IS A DEPENDENCY FOR THAT DRIVER, WHICH IS WORTH STATING RATHER THAN DISCOVERING.**
+         * On the day one lands, an order whose `currency_code` is NULL can no longer reach
+         * `STATUS_SETTLED` through this door at all -- the conservative answer, and `I6`'s own
+         * (*"Missing credentials or provider capabilities are genuine dependencies, not
+         * authorization to fabricate functionality"*) -- but the merchant's message is then chosen
+         * by `$targetStatus` and would read *"no gateway refund was issued"* about one that was. The
+         * POPULATION IS BOUNDED AND MEASURED: `Order`'s `creating` hook stamps `currency_code` from
+         * `OrderCurrencyStamp::codeFor()` whenever it is empty, so only rows written before that
+         * hook can be NULL. The driver's dependencies are recorded on `GAP-1116`; this is one of
+         * them, and the remedy is to populate the column rather than to loosen the gate.
+         */
+        if ($expected === '' && $expectedCurrency !== null) {
+            return 'this refund\'s own currency cannot be stated, so the provider\'s '
+                . ($settled !== '' ? $settled : 'unnamed')
+                . ' settlement cannot be checked against it';
         }
 
         return null;
@@ -1553,6 +1607,54 @@ class RefundIntegrityService
      * becomes creatable, this re-check belongs inside `RefundAmonut()`'s transaction and
      * `GAP-1103`'s premise case is what will say so.
      *
+     * **`GAP-1227` -- THAT SINGLE-WRITER PREMISE IS ACCURATE ONLY WHILE THE FIRST ROW EXISTS, AND
+     * THE PARAGRAPH ABOVE RESTED THE WHOLE ARGUMENT ON "NO SHIPPED DOOR CREATES ONE".** Three
+     * qualifications, none of which changes the premise's direction and all three of which a reader
+     * building on it needs:
+     *
+     *   1. **A SHIPPED DOOR DELETES ONE, WHICH IS THE SAME HOLE FROM THE OTHER END.** The vendored
+     *      `BulkDelete` module's controller maps `'order-refunds' => OrderRefund::class` and runs
+     *      `$model::whereIn('id', $request->ids)->delete()`. Deleting the row satisfies the
+     *      storefront creator's `exists()` guard AND removes this subtraction's subtrahend, so the
+     *      full ceiling re-opens -- the state `GAP-1103` measured at 1080.00 against 540.00
+     *      collected, reached in two steps rather than one. The row is `Cachable` and deleted
+     *      through Eloquent, so this aggregate does invalidate; it is the RECORD that is gone, not
+     *      a stale read. Contained today by the module being off unless an `add_on_managers` row
+     *      exists, and the module is vendored, so the containment is not an edit here.
+     *   2. **THE STOREFRONT GUARD IS A TOCTOU AND THE SCHEMA DOES NOT BACK IT.** That `exists()`
+     *      and the `new OrderRefund()` that follows it are about two hundred lines apart with no
+     *      lock between them, and `order_refunds` carries **no unique index on `order_id`** --
+     *      `2024_02_07_071800_create_order_refunds_table.php` indexes `store_id` and declares a
+     *      foreign key on `order_id`, and nothing else. `OrderReplacement` is the contrast worth
+     *      drawing: its own docblock calls its `exists()` *"an early answer, not a guard"* and says
+     *      *"this arm is where the guarantee actually lives"*, because
+     *      `orders_replaced_order_id_unique` makes the second concurrent INSERT fail. There is no
+     *      such key here, so "one row per order" is a property of one unlocked read.
+     *   3. **THE COMPARISON IS STRICTER IN THE TESTS THAN IN PRODUCTION.** The subtraction matches
+     *      the exact string `Refunded`; MySQL's default collation also matches `REFUNDED` and
+     *      `refunded`, and SQLite's BINARY collation does not. A note rather than a defect -- the
+     *      only writers of that column are this application's own, which write the canonical
+     *      spelling -- but a test asserting that some other spelling is NOT subtracted would be
+     *      measuring SQLite.
+     *
+     * Adding the unique key is a persistent migration on a live table and is therefore an owner
+     * item rather than this method's; the qualifications are recorded so the premise is not read as
+     * stronger than it is.
+     *
+     * **IT SUMS THROUGH A `Cachable` MODEL, AND THAT IS SAFE FOR A REASON WORTH WRITING DOWN
+     * (`GAP-1227`).** `OrderRefund` is cached, so an aggregate read here can serve a figure from
+     * before a write that did not go through the model layer. MEASURED, both directions, with the
+     * aggregate warmed by an Eloquent read of 0.00: a raw `DB::table('order_refunds')->insert()`
+     * left the Eloquent sum at **0.00** against a table reading **100.00**, and
+     * `(new OrderRefund)->flushCache()` corrected it; a cold read answered 100.00 correctly. The
+     * direction of a stale read is the dangerous one -- a bound that is too LOOSE -- and it is not
+     * reachable in production because every writer of that table is Eloquent
+     * (`AccountProfileController` creates, `RefundAmonut()` updates, `BulkDelete` deletes), each of
+     * which invalidates. **A FUTURE RAW WRITER WOULD BREAK THIS BOUND SILENTLY**, and a TEST that
+     * plants a row raw after warming the cache measures the cache rather than the predicate --
+     * `RefundCumulativeCapTest::test_a_prior_settlement_does_not_replace_the_nothing_was_paid_cause`
+     * flushes for exactly that reason, and its own comment carries the figures.
+     *
      * FAILS OPEN ON A QUERY ERROR AND SAYS SO AT `warning`, which is the one direction worth
      * arguing about. The alternative — refusing every refund when the table cannot be read — takes
      * a merchant's whole refund surface down over a schema problem, and the same failure direction
@@ -1595,6 +1697,43 @@ class RefundIntegrityService
 
         if ($this->cents($alreadyRefunded) <= 0) {
             return [$bound, $boundSource, 0.0, $boundSource];
+        }
+
+        /*
+         * `GAP-1225` -- THE *"NOTHING WAS PAID"* CAUSE IS NOT OVERWRITTEN, AND NO FIGURE CHANGES.
+         *
+         * `boundedByWhatWasPaid()`'s FIRST arm tests `$boundSource === BOUND_NOTHING_PAID` -- the
+         * fail-closed half of `J39`-b, whose refusal tells the merchant to RECORD THE PAYMENT. This
+         * method runs before it, so a settled refund row on such an order rewrote the source and
+         * the merchant was told instead that the order *"has already been refunded in full"*. Both
+         * answers refuse at 0.00, so no money is at stake; what was lost is the remedy, which is
+         * `GAP-316` exactly -- and it is the one remedy the merchant has.
+         *
+         * THE SUBTRACTION IS A NO-OP ON THIS BOUND BY CONSTRUCTION: `max(0.0, centAligned(0.00 -
+         * anything))` is 0.00. So this returns early rather than computing a figure it would then
+         * have to explain, and `already_refunded` is still REPORTED to the caller -- the same
+         * posture `boundedByWhatWasPaid()` takes for the components it clamps but does not rewrite.
+         *
+         * STATED AT `warning` ANYWAY, because the shape is a disagreement between two records of
+         * one order: a settled payout against a ledger that says nothing was ever collected. No
+         * shipped chain produces it in that order (the cumulative bound would have refused the
+         * settlement), which is why it is logged rather than refused.
+         */
+        if ($boundSource === self::BOUND_NOTHING_PAID) {
+            Log::warning('Refund entitlement found settled refunds on an order that records no payment', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'store_id' => $order->store_id ?? null,
+                'already_refunded' => (string) $alreadyRefunded,
+                'bound' => $boundSource,
+                'reason' => 'GAP-1225. store_order_financials records nothing collected on this '
+                    . 'order and order_refunds records a settled payout against it, which is a '
+                    . 'disagreement between two records of one order. The nil-payment cause is '
+                    . 'kept because its refusal names the remedy (record the payment) and the '
+                    . 'subtraction changes no figure: the bound is already 0.00.',
+            ]);
+
+            return [$bound, $boundSource, $alreadyRefunded, $boundSource];
         }
 
         $reduced = max(0.0, $this->centAligned($bound - $alreadyRefunded));

@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 359 lines
+### `warning` — 360 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -520,6 +520,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: no recorded amount bounds this refund |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order charge does not decompose into its own components |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement found settled refunds on an order that records no payment |
 | `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report failed |

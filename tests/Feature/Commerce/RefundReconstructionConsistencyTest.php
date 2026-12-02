@@ -227,6 +227,126 @@ class RefundReconstructionConsistencyTest extends SecurityTestCase
         );
     }
 
+    /**
+     * `J400` / `GAP-1106` — THE TWO RETURN DOORS WRITE A FULLY REFUNDED ORDER'S TOTAL 500.00 APART,
+     * AND THE `J39-c` INVARIANT WAS ASSERTED ON ONE OF THEM.
+     * =============================================================================================
+     *
+     * THE MISSING ASSERTION, AND IT IS THE REASON THE DIVERGENCE SURVIVED. `J39-c`'s own comment
+     * states the intended figure in terms — *"a fully refunded order's total is its delivery charge
+     * minus its coupon"* — and `RefundSettlementCarriesTheTaxTest::
+     * test_the_shipping_half_of_the_residual_is_left_exactly_as_it_was` asserts **20.00** for the
+     * canonical order. That case drives the STOREFRONT REQUEST door, which scales a line's
+     * `final_price` down and banks `refunded_value`, so a full refund leaves the lines at 0.00 and
+     * the recompute lands on 20.00 by itself.
+     *
+     * `Order::performProductReturn()` — the LINE-RETURN door — stamps `return: 1` and leaves `qty`
+     * and `final_price` exactly as they were, and `RefundAmonut()`'s settled branch sums every line
+     * with no `return` check. `RefundCumulativeCapTest` drives that door in five cases and asserts
+     * `delivery_price`, `limit`, `already_refunded`, `bound` and the refund sums — never
+     * `orders.final_price`. So the one invariant that distinguishes the two doors was asserted on
+     * the door that satisfies it.
+     *
+     * MEASURED 2026-12-02 on the canonical 500 goods / 20 shipping / 20 tax order, `final_price`
+     * 540.00, every line back through the line-return door, 540.00 settled:
+     *
+     *     orders.final_price     **520.00**   (J39-c's stated figure: 20.00)
+     *     orders.product_price   **500.00**   (the request door writes 0.00)
+     *     originalRecordedTotalFor()  **1020.00** against a true 540.00
+     *
+     * The platform has refunded 540.00 of this order and raised its recorded total by 480.00.
+     *
+     * **PINNED, NOT FIXED, AND THE REASON IS `GAP-1106`'S OWN DISPOSITION.** `orders.final_price`
+     * is a recorded revenue figure — `CodCollectionService`'s driver cash among its readers — and
+     * changing what a settled refund writes there changes recorded revenue on a live population,
+     * which is reserved to the owner. The 520.00-versus-20.00 pair, the options and their
+     * consequences are written up for the owner in
+     * `docs/development/phase-4/PHASE-04-J400-SETTLED-RECOMPUTE-DOOR-DIVERGENCE.md`.
+     *
+     * The existing `GAP-1106` pin above covers an INCLUSIVE-tax order charged 520.00. This one is
+     * the canonical exclusive-tax order, which is the fixture every other figure in this family is
+     * quoted on, and it adds `product_price` — the half no case asserted at all. If either fails,
+     * read `J400` before changing it: a green test here and a green 20.00 in
+     * `RefundSettlementCarriesTheTaxTest` are the two halves of the question.
+     */
+    public function test_the_line_return_door_records_the_full_charge_as_the_settled_total(): void
+    {
+        [$operator, $store] = $this->tenant();
+        $order = $this->canonicalOrder($store, finalPrice: 540, paid: 540);
+        $this->returnEveryLine($order);
+
+        $this->assertSame(
+            40.0,
+            (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'PREMISE: the line-return door wrote the total DOWN by what came back, so what is '
+            . 'stored before the settlement is the amount still owed'
+        );
+
+        $settled = $this->settle($operator, $order->fresh(), $this->acceptedRefund($store, $order), '540');
+
+        $this->assertSame(540.0, (float) ($settled['amount'] ?? 0),
+            'PREMISE: the whole 540.00 is paid out. Response: ' . json_encode($settled));
+
+        $row = DB::table('orders')->where('id', $order->id)->first();
+
+        $this->assertSame(520.0, (float) $row->final_price,
+            'J400 / GAP-1106, PINNED: the settled branch sums the FLAGGED lines at full value, so '
+            . 'the order the platform has just refunded 540.00 of records 520.00 of revenue where '
+            . 'J39-c\'s own comment states 20.00 — and the request door produces exactly that '
+            . '20.00. If this reads 20.00, somebody has taken option 2 of J400: that moves a '
+            . 'recorded revenue figure and CodCollectionService\'s driver cash with it, so read '
+            . 'the owner question first.');
+        $this->assertSame(500.0, (float) $row->product_price,
+            'and the goods half of the same rewrite: 500.00 of product revenue on an order with '
+            . 'no goods left. The request door writes 0.00.');
+        $this->assertSame(1020.0, Order::originalRecordedTotalFor($row),
+            'and the reconstruction then adds the flagged lines a second time — the figure '
+            . 'GAP-1104\'s docblock measured and hardened the charge-shape question against '
+            . 'rather than fixing the writer');
+    }
+
+    /**
+     * `J400` — THE OTHER DOOR, SIDE BY SIDE, SO THE DIVERGENCE IS ONE ASSERTION RATHER THAN TWO
+     * FILES.
+     *
+     * The same economic event — every unit of the canonical order returned and 540.00 refunded —
+     * through the storefront request door's line shape. `RefundSettlementCarriesTheTaxTest` asserts
+     * the 20.00 through the real HTTP door; this reproduces its LINE SHAPE directly so that both
+     * figures are measured by one method on one fixture, which is what makes the 500.00 gap a fact
+     * rather than an inference across two test files.
+     */
+    public function test_the_request_doors_line_shape_records_the_figure_j39c_states(): void
+    {
+        [$operator, $store] = $this->tenant();
+
+        /* The request door's shape: `final_price` scaled DOWN to 0.00, the refunded part banked. */
+        $order = $this->canonicalOrder($store, finalPrice: 540, paid: 540, lines: [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 0, 'final_price' => 0, 'refunded_qty' => 3, 'refunded_value' => 300],
+            ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 0, 'final_price' => 0, 'refunded_qty' => 2, 'refunded_value' => 200],
+        ]);
+
+        $entitlement = $this->entitlementFor($order);
+
+        $this->assertTrue((bool) $entitlement['whole_order_returned'],
+            'PREMISE: the counters say every unit came back, so this is the same event as the case '
+            . 'above');
+        $this->assertSame(540.0, (float) $entitlement['limit'], 'PREMISE: and the same ceiling');
+
+        $settled = $this->settle($operator, $order->fresh(), $this->acceptedRefund($store, $order), '540');
+
+        $this->assertSame(540.0, (float) ($settled['amount'] ?? 0),
+            'PREMISE: and the same payout. Response: ' . json_encode($settled));
+
+        $row = DB::table('orders')->where('id', $order->id)->first();
+
+        $this->assertSame(20.0, (float) $row->final_price,
+            'J400: THE SAME EVENT, 500.00 APART. This door leaves the delivery charge and nothing '
+            . 'else, which is exactly what J39-c\'s comment states — and the line-return door '
+            . 'records 520.00. Only one of the two can be the figure the owner wants.');
+        $this->assertSame(0.0, (float) $row->product_price,
+            'and 0.00 of product revenue on an order with no goods left');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | §B — GAP-1105, one coercion

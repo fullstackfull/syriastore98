@@ -184,6 +184,92 @@ class RefundShippingEntitlementPolicyTest extends SecurityTestCase
             . 'Zeroing it as well would be the second deduction J1 forbids.');
     }
 
+    /**
+     * `GAP-1222` — AND THE SENTENCE THE MERCHANT READS NAMES THE CEILING THAT APPLIED.
+     * =============================================================================================
+     *
+     * The case above asserts `capped === true` and not the MESSAGE, and that is exactly where this
+     * defect lived. `GAP-1100` introduced `BASIS_GOODS_AND_TAX` at `refundEntitlementLimit()`'s
+     * `elseif ($tax > 0)` arm — the ceiling of a whole-order return in a store whose disclosed
+     * policy withholds the shipping — and the capped-message `match` at the end of
+     * `RefundAmonut()` grew no arm for it. The constant was written at one site and read nowhere.
+     *
+     * MEASURED at the parent commit on exactly this state (policy OFF, whole order back, 540.00
+     * posted): `basis = returned_goods_and_tax`, `limit = 520.00`, `capped = true`, and the
+     * merchant was told *"The amount was reduced to the order total."* — the `default` arm. The
+     * order total is **540.00** and the amount was reduced to **520.00**, because their own
+     * disclosed policy withheld the shipping. That is `GAP-316`: the sentence names a figure that
+     * is not the ceiling, so the merchant retries against the wrong number and is refused
+     * identically.
+     *
+     * REACHABLE WITHOUT A CRAFTED POST, which is why it is not cosmetic: the figure the screen
+     * posts is the shopper's own `product_refund_price` cell, and a request whose returned goods
+     * are worth more than the policy-narrowed ceiling caps on the ordinary path.
+     */
+    public function test_the_capped_sentence_names_the_goods_and_tax_ceiling_rather_than_the_order_total(): void
+    {
+        [$operator, $store] = $this->tenant(shippingOffered: false);
+        $order = $this->canonicalOrder($store);
+        $refundId = $this->acceptedWholeOrderRefund($store, $order);
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertSame(
+            RefundIntegrityService::BASIS_GOODS_AND_TAX,
+            (string) $entitlement['basis'],
+            'PREMISE: this is the basis with no arm. If the basis has changed, the sentence this '
+            . 'case is about is no longer the one the merchant reads.'
+        );
+        $this->assertSame(520.0, (float) $entitlement['limit'], 'PREMISE: goods 500 + tax 20');
+
+        $settled = $this->settle($operator, $order->fresh(), $refundId, '540', false);
+
+        $this->assertTrue((bool) ($settled['capped'] ?? false),
+            'PREMISE: the cap must have bitten, or there is no sentence to check. Response: '
+            . json_encode($settled));
+
+        $message = (string) ($settled['message'] ?? '');
+
+        $this->assertStringContainsString(
+            'the value of the returned goods plus the tax paid',
+            $message,
+            'GAP-1222 / GAP-316: the sentence must name the ceiling that applied. Message: ' . $message
+        );
+        $this->assertStringNotContainsString(
+            'reduced to the order total',
+            $message,
+            'and must NOT name the order total, which is 540.00 while the ceiling is 520.00. A '
+            . 'merchant told the wrong ceiling retries against the wrong number.'
+        );
+    }
+
+    /**
+     * `GAP-1222` — THE CONTROL, and it is what stops the arm above being satisfied by a sentence
+     * that is wrong somewhere else: the FIVE existing bases keep their own sentences.
+     *
+     * The shipping-bearing ceiling of the same order in a store that offers the refund is
+     * `returned_goods_shipping_and_tax`, and it must still say so.
+     */
+    public function test_the_shipping_bearing_ceiling_keeps_its_own_capped_sentence(): void
+    {
+        [$operator, $store] = $this->tenant(shippingOffered: true);
+        $order = $this->canonicalOrder($store);
+        $refundId = $this->acceptedWholeOrderRefund($store, $order);
+
+        /* 600.00 is above the 540.00 ceiling, so the cap bites on the shipping-bearing basis. */
+        $settled = $this->settle($operator, $order->fresh(), $refundId, '600', false);
+
+        $this->assertTrue((bool) ($settled['capped'] ?? false),
+            'PREMISE: the cap must have bitten. Response: ' . json_encode($settled));
+        $this->assertStringContainsString(
+            'the shipping charged and the tax paid',
+            (string) ($settled['message'] ?? ''),
+            'THE CONTROL: the existing arm is untouched. Message: ' . json_encode($settled)
+        );
+    }
+
     /** THE CONTROL on the payout: the same request in a store that offers it pays the shipping. */
     public function test_an_unflagged_request_in_a_store_that_offers_it_still_reaches_the_ceiling(): void
     {
