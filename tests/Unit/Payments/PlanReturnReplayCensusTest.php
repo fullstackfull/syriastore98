@@ -80,7 +80,7 @@ use Tests\TestCase;
  *
  * ONE HOP OF INDIRECTION IS WHY THE DECLARATION NAMES THE CALL AND NOT JUST THE TRAIT.
  * `PaystackPaymentController::getPaymentStatus` reaches the replay guard through a private wrapper,
- * `paystackExistingPlanOrder()`. A census keyed on the four trait method names reads it as
+ * `paystackReplayAnswer()`. A census keyed on the four trait method names reads it as
  * **UNGUARDED** — measured, and it was the first thing this census got wrong. The declaration below
  * therefore carries the symbol each rail actually calls, so a wrapper is named rather than guessed
  * at, and `test_every_guarded_rail_really_calls_the_control_it_declares` can check the real one.
@@ -429,10 +429,17 @@ class PlanReturnReplayCensusTest extends TestCase
             . 'one order is PayPal\'s own duplicate refusal, not a silent second activation.'],
 
         'PaystackPaymentController.php::planPayWithPaystack' => [self::INITIATOR, null, 'The checkout opener.'],
-        'PaystackPaymentController.php::getPaymentStatus' => [self::REPLAY_GUARDED, 'paystackExistingPlanOrder',
-            'D-12/F87. THE CONTROL IS REACHED THROUGH A PRIVATE WRAPPER, which is why this table '
-            . 'names the symbol each rail calls: a census keyed on the four trait method names '
-            . 'reads this rail as unguarded, measured.'],
+        'PaystackPaymentController.php::getPaymentStatus' => [self::REPLAY_GUARDED, 'paystackReplayAnswer',
+            'D-12/F87, re-pointed under `GAP-442`. THE CONTROL IS REACHED THROUGH A PRIVATE SEAM, '
+            . 'which is why this table names the symbol each rail calls: a census keyed on the four '
+            . 'trait method names reads this rail as unguarded, measured. AND THE SEAM CHANGED WHAT '
+            . 'IT DELEGATES: it was `paystackExistingPlanOrder()`, a LOOKUP, with the decision '
+            . 'written out inline in the handler -- an unconditional `assignPlan()` on same '
+            . 'buyer + same plan, i.e. the free unbounded renewal `GAP-1180` removed from the four '
+            . 'sibling rails and did not remove from this one. It is now '
+            . '`refusePlanActivationReplay()`. A census cell that reads REPLAY_GUARDED either way '
+            . 'is the reason this row says which: `declaring one guarded is only evidence if it '
+            . 'really does` has to mean the control, not a lookup beside it.'],
 
         'PaytabsController.php::PaytabsPaymentPrepare' => [self::INITIATOR, null,
             'The checkout opener; PlanPaymentFailClosedTest drives its zero-price arm.'],
@@ -549,7 +556,9 @@ class PlanReturnReplayCensusTest extends TestCase
         'refusePlanActivationReplay',
         'existingPlanOrderForProviderTxn',
         'existingPlanOrderForProviderReference',
-        'paystackExistingPlanOrder',
+        // Paystack's private seam; `paystackExistingPlanOrder` until `GAP-442` converted it from a
+        // lookup wrapper into a delegation to `refusePlanActivationReplay()`.
+        'paystackReplayAnswer',
         // `RefusesDeferredGateway`'s, omitted from the first version of this list — which is the
         // whole reason Flutterwave sat in the replayable family while this file was green.
         'refuseDeferredGatewayPaidActivation',
@@ -803,7 +812,7 @@ class PlanReturnReplayCensusTest extends TestCase
          * THIS REPOSITORY HAS ALREADY WALKED INTO IT ONCE.
          *
          * `PaystackPaymentController::getPaymentStatus` reaches its control through a private
-         * wrapper (`paystackExistingPlanOrder()`), so the per-method loop above reads it as
+         * seam (`paystackReplayAnswer()`), so the per-method loop above reads it as
          * unguarded — measured, and it is why the declaration table names the symbol each rail
          * calls. The same wrapper placed in one of these five files would leave the loop above
          * green while the rail had in fact been guarded, and the family assertion would go on

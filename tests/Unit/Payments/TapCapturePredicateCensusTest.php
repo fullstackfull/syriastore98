@@ -78,14 +78,14 @@ final class TapCapturePredicateCensusTest extends TestCase
      * that turned four citations into one cell elsewhere in this repository.
      */
     private const RAILS = [
-        'app/Http/Controllers/BenefitPaymentController.php' =>
+        'app/Http/Controllers/BenefitPaymentController.php' => [1,
             'call_back() — the Benefit SaaS plan rail. Read $data->gateway->response->code == \'00\' '
-            . 'before J4, which is an ACQUIRER APPROVAL and not a capture.',
-        'app/Http/Controllers/PaymentController.php' =>
+            . 'before J4, which is an ACQUIRER APPROVAL and not a capture.'],
+        'app/Http/Controllers/PaymentController.php' => [2,
             'getProductStatus() — TWO rails in one method: the `benefit` arm (GAP-138) and the `Tap` '
-            . 'arm (GAP-1182, the one the three-rail table omitted).',
-        'app/Http/Controllers/TapPaymnetController.php' =>
-            'planGetTapStatus() via tapChargeStatus() — the Tap SaaS plan rail.',
+            . 'arm (GAP-1182, the one the three-rail table omitted).'],
+        'app/Http/Controllers/TapPaymnetController.php' => [1,
+            'planGetTapStatus() via tapChargeStatus() — the Tap SaaS plan rail.'],
     ];
 
     /**
@@ -216,16 +216,39 @@ final class TapCapturePredicateCensusTest extends TestCase
         );
     }
 
+    /**
+     * EVERY DECLARED RAIL, NOT EVERY DECLARED FILE — and the difference is one file wide.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * THIS ASSERTED `preg_match(...) === 1` PER FILE, WHICH ONE MATCH SATISFIES. 2026-12-02.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The table is keyed on FILES, for the reason it states — `PaymentController::getProductStatus()`
+     * holds TWO rails and a method key would collapse them. But `preg_match()` stops at the first
+     * hit and answers 1, so **deleting one of those two rails' `TapChargeCapture` call left this
+     * case green**: the other arm's match satisfied the file. The class docblock's claim is *"every
+     * rail that asks the question uses it"*, and for the two-rail file the census was answering a
+     * narrower question than the sentence it was written to defend.
+     *
+     * So the declaration now carries a COUNT per file and this asserts it with `preg_match_all`.
+     * The counts are measured, not inferred: 1, 2, 1, comment-stripped. The neighbours caught the
+     * omission behaviourally (`TapStorefrontCaptureVerificationTest` drives the storefront arm and
+     * `GAP-1182` is why it exists), so there was no hole in the product — what was missing was the
+     * COMPLETENESS claim this file exists to make, which is the thing a census is for. Raised by an
+     * independent review, found by reading the assertion rather than by anything going red. `GAP-445`.
+     */
     public function test_every_declared_rail_decides_through_the_shared_predicate(): void
     {
-        foreach (self::RAILS as $relative => $why) {
+        foreach (self::RAILS as $relative => [$expected, $why]) {
             $code = $this->codeOf($relative);
 
             $this->assertSame(
-                1,
-                preg_match('/TapChargeCapture::(isCaptured|isCapturedStatus)\s*\(/', $code),
-                $relative . ' asks Tap about a charge and does not decide through '
-                . 'TapChargeCapture. ' . $why
+                $expected,
+                preg_match_all('/TapChargeCapture::(isCaptured|isCapturedStatus)\s*\(/', $code),
+                $relative . ' decides through TapChargeCapture ' . $expected . ' time(s) in the '
+                . 'declaration and a different number in the source. A rail that asks Tap about a '
+                . 'charge and does NOT decide through the shared predicate is the defect; a count '
+                . 'that has GROWN is a new rail nobody declared. ' . $why
             );
         }
     }

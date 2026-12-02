@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 372 lines
+### `warning` — 371 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -366,7 +366,6 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php` | Paymera callback signature NOT verified and not enforced |
 | `app/Http/Controllers/PaymentController.php` | Tap storefront return refused: the capture was not established |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the transaction is not a matching success. |
-| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: this reference is already recorded against a different buyer or plan. |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
 | `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan return refused: no merchant key is configured, so the checksum proves nothing. |

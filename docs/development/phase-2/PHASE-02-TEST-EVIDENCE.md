@@ -9925,7 +9925,7 @@ and the activation is refused permanently with no order, no entitlement and no r
 plan purchase, every time**, the moment the migration ran.
 
 **The repository had already decided this exact question, in the opposite direction.**
-`PaystackPaymentController:436-441`:
+`PaystackPaymentController::getPaymentStatus()`:
 
 > *"Both non-empty and different is a real mismatch; an empty one means the platform has not
 > configured a currency, and refusing every purchase over a missing setting would be the wrong
