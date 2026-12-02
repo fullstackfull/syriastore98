@@ -1104,6 +1104,13 @@ class AdminApiPiiAndCatalogueRouteGateTest extends SecurityTestCase
      * `1 -> 0 -> 4/5/6` still reaches a state the one-step rule refuses. Reported to the machine's
      * owner; not closed here, because a second local predicate is exactly the drift the shared one
      * exists to prevent.
+     *
+     * **THAT RESIDUAL IS CLOSED AS OF OWNER DECISION `H4` (2026-12-02), AND NOT BY A LOCAL
+     * PREDICATE.** `FulfilmentStateMachine::UNWRITABLE_TARGETS` makes PENDING a target no door may
+     * write, so `1 -> 0` is refused at the first hop and the whole family of `X -> 0 -> Y` walks
+     * closes with it -- including `6 -> 0 -> 2`, which restocked goods in transit. The composition
+     * below gained a third call and the expectation moved on its own, exactly as this file's
+     * docblock predicted it would.
      */
     public function test_the_door_refuses_a_move_to_pending_exactly_when_the_machine_does(): void
     {
@@ -1146,8 +1153,18 @@ class AdminApiPiiAndCatalogueRouteGateTest extends SecurityTestCase
              * target, so `refusalForLeaving()` alone was the right expectation. H2 added
              * `FORWARD_ONLY`, which `refusalFor()` enforces -- so asking only the row-level question
              * would now expect 200 for `1 -> 0` and disagree with a door that correctly refuses it.
+             *
+             * **OWNER DECISION `H4`, 2026-12-02, ADDED THE THIRD, AND THIS IS THIS TEST WORKING AS
+             * DESIGNED RATHER THAN A PIN BEING BROKEN.** The docblock above says in terms that
+             * asserting the COUPLING means "the day that predicate is widened ... this test starts
+             * demanding the new behaviour from the door instead of defending the old" -- and that
+             * day arrived: `refusalForTargetState()` makes PENDING a target no door may write, so
+             * the five in-flight states (4, 5, 6, 7, 8) now expect a refusal where they expected
+             * 200. The expectation moved because the machine moved, which is the whole point of
+             * reading it off the machine. `InTransitCancelWaypointTest` is the measurement.
              */
             $machineRefuses = (FulfilmentStateMachine::refusalForLeaving($from)
+                ?? FulfilmentStateMachine::refusalForTargetState($from, self::PENDING)
                 ?? FulfilmentStateMachine::refusalFor($from, null)) !== null;
 
             if ($landed === $machineRefuses) {

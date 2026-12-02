@@ -316,7 +316,47 @@ class DeliverySyriaOrderController extends Controller
         | them identically rather than carrying a second local rule. A local rule disagreeing with the
         | single definition is the defect this whole door was fixing.
         */
+        /*
+        | 8c. `H4` -- PENDING IS A TARGET NO DOOR MAY WRITE. OWNER DECISION, 2026-12-02.
+        |
+        |     "Refuse invalid status targets and preserve backward-compatible legitimate
+        |      integrations. Verify state-transition integrity and independent financial/security
+        |      review."
+        |
+        | THE THIRD PREDICATE, AND IT IS THE ONE NEITHER OF THE OTHER TWO CAN ASK.
+        | `refusalForLeaving()` says the row may move (it is not terminal) and `refusalFor()` says
+        | nothing at all, because `governs()` lists no `pending` word so `status = 0` maps to
+        | `$statusWord === null`. The comment above records that as deliberate -- "an ungoverned
+        | push falls through untouched instead of being refused by a door that invented a rule the
+        | single definition does not contain" -- and it was right about the DOOR. The rule belongs
+        | in the single definition, and now it is there.
+        |
+        | WHAT IT COST, measured and recorded in `FulfilmentStateMachine::FORWARD_ONLY`'s docblock
+        | before it was closable: `6 (SHIPPED) -> 0 -> 2 (CANCELLED)` LANDED, and the same from 4,
+        | 5, 7 and 8. Hop 2 reaches `case 2` below, whose stock credit and entitlement reversal are
+        | guarded on `$oldStatus === 0` -- which the waypoint satisfies honestly. So a caller
+        | refused the one-step `6 -> 2` by `MESSAGE_CANCEL_REFUSED` got the identical row state,
+        | plus the stock of goods in transit, for one extra request.
+        |
+        | **AND ON THIS ENDPOINT THE PRINCIPAL IS A THIRD PARTY.** Whoever holds a merchant's
+        | `users.deliverysyria_secret` could cancel any shipped order of that merchant's stores and
+        | be credited the inventory their own company was carrying. That is why this door is staged
+        | first; the admin twin's exposure is to a crafted request rather than a mis-click.
+        |
+        | THE VALIDATOR IS NOT THE PLACE, and it was the other candidate. `in:0,1,2,3,4,5,6` above
+        | advertises `0`, and dropping it there would also refuse a courier's RETRY of a pending
+        | order -- :213-224 is this endpoint's only idempotency and Delivery Syria retries
+        | deliveries -- answering 422 with an `errors` bag where it used to answer 200. A validator
+        | cannot tell a retry from a transition because it does not know the stored value. Asked
+        | here, after the same-status early return, the retry is untouched and only the transition
+        | is refused.
+        |
+        | 409 AND `MESSAGE_NOT_PERMITTED`, both already on this path since `H2`, so no client sees a
+        | status code or a sentence it has not seen since. Decision `H3` keeps each door in its own
+        | client's shape.
+        */
         $refusal = FulfilmentStateMachine::refusalForLeaving($order->delivered_status)
+            ?? FulfilmentStateMachine::refusalForTargetState($order->delivered_status, $newStatus)
             ?? FulfilmentStateMachine::refusalFor($order->delivered_status, $statusWord);
 
         if ($refusal !== null) {

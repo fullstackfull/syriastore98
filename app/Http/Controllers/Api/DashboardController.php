@@ -879,7 +879,43 @@ $storeId = getCurrentStore();
              * otherwise reopen a cancelled order exactly as `-> 0` did. The explicit list gave the
              * same answers and read as though the machine needed correcting here.
              */
+            /*
+             * `H4` -- PENDING IS A TARGET NO DOOR MAY WRITE. OWNER DECISION, 2026-12-02.
+             *
+             *     "Refuse invalid status targets and preserve backward-compatible legitimate
+             *      integrations. Verify state-transition integrity and independent financial/
+             *      security review."
+             *
+             * THE THIRD PREDICATE, composed between the other two. The paragraph above records
+             * that `refusalForLeaving()` closed `2 -> 0 -> 1` by refusing the FIRST hop out of a
+             * terminal row -- and that the same waypoint out of an IN-FLIGHT row was still open,
+             * because an in-flight state is not terminal and `refusalFor()` answers null for a
+             * target it has no word for. `FulfilmentStateMachine::FORWARD_ONLY`'s docblock carries
+             * the measurement: `6 -> 0 -> 2` landed, and so did it from 4, 5, 7 and 8.
+             *
+             * THE HARM IS `case 2` BELOW, whose comment says "The guard above means this only ever
+             * runs from Pending". True -- and the waypoint makes the old status genuinely Pending,
+             * so the restock and `OrderEntitlementReversal` ran for goods in transit.
+             *
+             * ASKED INSIDE `if ($deliveredStatusChanges)`, WHICH IS WHAT KEEPS THE SHIPPED APP
+             * WORKING. The app fills `delivered_status` with the order's own stored value on a
+             * payment-only change (`payment_status_bottom_sheet.dart` -> `order_screen.dart`), so
+             * every payment edit on a PENDING order -- the commonest row there is -- posts
+             * `delivered_status = 0`. `$deliveredStatusChanges` is false for that echo, so it never
+             * reaches here; `refusalForTargetState()` would admit it anyway (`$from === $to`), and
+             * both bounds are deliberate. A rule in the validator could not have either, because a
+             * validator does not know the stored value -- which is why `P4-F145` moved the
+             * `payment_status` vocabulary out of the rule array too.
+             *
+             * THE SHAPE AND THE SENTENCE ARE BOTH ALREADY ON THIS PATH: HTTP 200 with
+             * `success: false`, and `MESSAGE_NOT_PERMITTED`, which `H2` put here. No client sees
+             * anything new. The webhook keeps 409 because that is ITS client's shape -- `H3`.
+             */
             $fulfilmentRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForLeaving($order->delivered_status)
+                ?? \App\Support\Orders\FulfilmentStateMachine::refusalForTargetState(
+                    $order->delivered_status,
+                    $newDeliveredStatus
+                )
                 ?? \App\Support\Orders\FulfilmentStateMachine::refusalFor(
                     $order->delivered_status,
                     self::FULFILMENT_WORD_FOR_STATUS[$newDeliveredStatus] ?? null

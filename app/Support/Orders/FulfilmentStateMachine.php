@@ -186,6 +186,74 @@ final class FulfilmentStateMachine
     public const FORWARD_ONLY = [self::STATE_DELIVERED, self::STATE_CANCELLED, self::STATE_RETURN];
 
     /**
+     * STATES NOTHING MAY BE MOVED *INTO*. OWNER DECISION `H4`, 2026-12-02.
+     *
+     *     "Refuse invalid status targets and preserve backward-compatible legitimate integrations.
+     *      Verify state-transition integrity and independent financial/security review."
+     *
+     * ONE STATE, AND IT IS THE WAYPOINT `FORWARD_ONLY`'s DOCBLOCK NAMES AS STILL OPEN. That
+     * paragraph records the measurement verbatim: *"`6 (SHIPPED) -> 0 -> 2 (CANCELLED)` LANDS. Hop
+     * 1 is permitted -- 6 is not forward-only and `cancel` is not the word asked about -- and hop 2
+     * is permitted because `PERMITTED[PENDING]` holds `cancel`. So a cancel is reachable out of
+     * every in-flight state, restoring stock for goods IN TRANSIT and reversing the merchant's
+     * wallet entitlement, while the one-step `6 -> 2` is refused by `MESSAGE_CANCEL_REFUSED`."*
+     *
+     * WHY `cancel` IS THE WHOLE OF IT, which is what makes one state enough. The established cancel
+     * rule is total and reads `$rawFrom != 0`, so `cancel` is permitted out of EXACTLY the Pending
+     * state and nowhere else -- and `PERMITTED` carries `cancel` in exactly one row, `PENDING`'s.
+     * So the only route from an in-flight row to a cancellation is through Pending, and closing
+     * Pending as a TARGET closes it. The five from-states measured are 4, 5, 6, 7 and 8; `1` was
+     * already closed by `FORWARD_ONLY` and `2`/`3` by `refusalForLeaving()`.
+     *
+     * AND THE HARM IS NOT ONLY THE STATUS. Both integer doors run `restoreCancelledOrderStock()`
+     * and `OrderEntitlementReversal::reverseOrLog()` in their `case 2` arms, each guarded on the
+     * OLD status being Pending -- and the admin door's own comment says *"The guard above means
+     * this only ever runs from Pending"*, which the waypoint defeats by making the old status
+     * genuinely Pending. On the COURIER WEBHOOK the principal is a THIRD PARTY: whoever holds that
+     * merchant's `deliverysyria_secret` could credit stock for goods its own company was carrying.
+     *
+     * THIS IS NOT `FORWARD_ONLY` WIDENED TO 4..8, AND THAT MATTERS BECAUSE IT WAS THE OBVIOUS
+     * SHAPE AND IS WRONG. Adding the in-flight states to `FORWARD_ONLY` would refuse
+     * `delivered_status` **7** and **8** out of an in-flight row -- values `P2-07-12` deliberately
+     * widened the admin endpoint to accept, with
+     * `ApiOrderFilterStatusCoverageTest::test_the_status_write_accepts_every_value_the_column_holds`
+     * existing for them. `FORWARD_ONLY`'s own docblock records that over-reach being drafted and
+     * withdrawn once already. This set speaks about the TARGET instead, and `0` is the only target
+     * in it, so 7 and 8 stay writable from everywhere they were.
+     *
+     * NOR IS IT A VALIDATOR CHANGE, WHICH WAS THE OTHER CANDIDATE. Both doors advertise `0` in
+     * their `in:` rules, and dropping it there would ALSO refuse an ECHO -- the shipped Flutter app
+     * fills `delivered_status` with the order's own stored value on a payment-only change
+     * (`payment_status_bottom_sheet.dart` -> `order_screen.dart`), so every payment edit on a
+     * PENDING order, the commonest row there is, would answer HTTP 422 with an `errors` bag. A
+     * validator cannot tell an echo from a transition because it does not know the stored value;
+     * that is exactly why `P4-F145` moved the `payment_status` vocabulary out of the rule array.
+     * Both doors already drop an echo before they consult this machine, so asking here refuses the
+     * transition and leaves the echo alone.
+     *
+     * WHAT IS DELIBERATELY STILL PERMITTED, so "preserve backward-compatible legitimate
+     * integrations" is enforced rather than asserted:
+     *
+     *   - a PENDING row receiving `0`: an echo, which both doors answer before reaching here, and
+     *     which this predicate would admit anyway (`$from === $to`);
+     *   - every other target out of every in-flight state -- 4, 5, 6, 7, 8 and `1` are untouched,
+     *     so a courier's normal progression and the app's own six write targets all still land;
+     *   - an UNRECOGNISED from-state, which stays as movable as it is today. `Api\ApiController`
+     *     writes the literal `-` into this column and stranding rows that shipped code creates
+     *     would be a new defect in place of a fix -- the same rule `refusalFor()` and
+     *     `refusalForLeaving()` already follow. Such a row casts to `0` at both doors, so a push of
+     *     `0` to one is an echo there and never reaches this predicate in any case.
+     *
+     * NO NEW SENTENCE AND NO NEW STATUS CODE. The refusal is `MESSAGE_NOT_PERMITTED`, which `H2`
+     * already put on both of these paths, so no client sees a string it has not seen since. The
+     * webhook keeps 409 and the admin door keeps HTTP 200 with `success: false`, each matching its
+     * own client -- decision `H3`, until a coordinated Flutter release.
+     *
+     * @var list<int>
+     */
+    public const UNWRITABLE_TARGETS = [self::PENDING];
+
+    /**
      * from `delivered_status` => the status words permitted out of it.
      *
      * The three in-flight states (4, 5, 6) and the two non-fulfilment values that share this
@@ -424,6 +492,53 @@ final class FulfilmentStateMachine
     public static function permits($rawFrom, $word): bool
     {
         return self::refusalFor($rawFrom, $word) === null;
+    }
+
+    /**
+     * WHY THIS ROW MAY NOT BE MOVED INTO THIS *TARGET STATE*, or null when it may. `H4`.
+     *
+     * THE THIRD QUESTION, AND THE TWO THAT EXISTED COULD NOT ASK IT. `refusalFor()` asks about a
+     * target WORD and `governs()` lists no `pending` word, so `0` maps to nothing and answers null
+     * from every state; `refusalForLeaving()` asks whether the ROW may move at all and says yes for
+     * every non-terminal state. Both are right about their own questions, and between them sits the
+     * waypoint `UNWRITABLE_TARGETS` documents: a target this machine has no word for and no rule
+     * against.
+     *
+     * ASKED WITH THE RAW VALUES, BOTH OF THEM, for `refusalFor()`'s own reason: `(int) '-'` is `0`
+     * while `'-' == 0` is false, so a cast would change which rows this governs. `stateOf()` does
+     * the one normalisation the writer does.
+     *
+     * AN ECHO IS ADMITTED (`$from === $to`). Both doors drop an echo before they reach here -- the
+     * webhook by its `$oldStatus === $newStatus` early return, the admin door by
+     * `$deliveredStatusChanges` -- so this cannot be observed through either today. It is written
+     * anyway, because a THIRD door composing these predicates without its own echo check would
+     * otherwise start refusing the shipped app's commonest request, and a predicate that is only
+     * safe because of what its callers happen to do first is a trap rather than a rule.
+     *
+     * COMPOSE ALL THREE AT EVERY DOOR THAT ASSIGNS `delivered_status` ITSELF:
+     *
+     *     FulfilmentStateMachine::refusalForLeaving($order->delivered_status)
+     *         ?? FulfilmentStateMachine::refusalForTargetState($order->delivered_status, $raw)
+     *         ?? FulfilmentStateMachine::refusalFor($order->delivered_status, $word)
+     *
+     * @param  mixed  $rawFrom  the order's `delivered_status`, exactly as stored
+     * @param  mixed  $rawTo    the target, exactly as the request supplied it
+     */
+    public static function refusalForTargetState($rawFrom, $rawTo): ?string
+    {
+        $to = self::stateOf($rawTo);
+
+        if ($to === null || ! in_array($to, self::UNWRITABLE_TARGETS, true)) {
+            return null;
+        }
+
+        $from = self::stateOf($rawFrom);
+
+        if ($from === null || $from === $to) {
+            return null;
+        }
+
+        return (string) __(self::MESSAGE_NOT_PERMITTED);
     }
 
     /**
