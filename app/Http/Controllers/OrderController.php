@@ -2086,7 +2086,6 @@ public function store(Request $request)
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_FOREIGN => __('That replacement item does not belong to this store.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_MISSING => __('That replacement item could not be found.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_UNAVAILABLE => __('There is not enough stock of the replacement item.'),
-            \App\Services\OrderExchange::REFUSED_NO_ENTITLEMENT_LEFT => __('This order has no refundable amount left to exchange against.'),
             \App\Services\OrderExchange::REFUSED_WRITE_FAILED => __('The exchange could not be recorded. Nothing was changed.'),
         };
     }

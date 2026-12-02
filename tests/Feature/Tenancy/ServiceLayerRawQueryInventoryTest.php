@@ -849,7 +849,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * the reference is empty, so a caller with nothing to look up reads nothing rather than
              * reading everything.
              */
-            127,
+            128,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -911,7 +911,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            deliberately: a new file in `app/Models/` fails `ClaudeMdCachableModelClaimTest`, and a
            `Cachable` model would serve a pre-write money row to the screen the writing door
            answers. So nothing supplies a predicate for free, and all seven are written out. */
-                        $this->assertSame(70, $scoped, 'statements naming store_id');
+                        $this->assertSame(71, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

@@ -871,6 +871,148 @@ class J41OrderExchangeTest extends SecurityTestCase
         $this->assertNull($row->settlement_reference);
     }
 
+    // ══════════════════════════════════════════════════════════════════ THE ENTITLEMENT IS A POT
+
+    /**
+     * **ONE RETURNED LINE CANNOT BE PAID TWICE — ONCE AS A REFUND AND AGAIN AS AN EXCHANGE CREDIT.**
+     *
+     * This case exists because the lane's own review of its own diff found the door. The refund
+     * surface knows nothing about `order_exchanges`, and `RefundIntegrityService` reads neither —
+     * so an exchange that credited the line's full value against a replacement, after a refund had
+     * already paid that value in cash, would hand the customer the goods AND the money.
+     *
+     * MEASURED BEFORE THE FIX, on this fixture: a 200.00 line, a 200.00 refund recorded `Refunded`,
+     * then an exchange — credit **200.00**, so the customer received 200.00 in cash and a 130.00
+     * replacement for a 200.00 line. Total given back **330.00** against a 280.00 order.
+     *
+     * THE FIX IS A BOUND AND NOT A REFUSAL, which matters: the order's refundable entitlement is a
+     * POT, and refunds and exchange credits both draw from it. So `creditAlreadyCommitted()` sums
+     * both, and the exchange credits what is LEFT. An exchange after a full refund credits 0.00 and
+     * is still a real operation — the customer owes the whole quoted replacement price, which is
+     * exactly what they should owe when they have already been paid for the goods.
+     *
+     * **IT CAN ONLY EVER REDUCE A CREDIT, NEVER RAISE ONE**, which is what keeps it inside this
+     * lane's authority: no refund figure moves, and no customer is paid more than before.
+     *
+     * **THE OTHER ORDERING IS NOT CLOSED HERE AND IS RECORDED AS `GAP-1004`.** An exchange recorded
+     * FIRST does not reduce what the refund door will then pay, because that would change a refund
+     * amount — reserved to the owner in this project even as a conservative tightening, the same
+     * disposition `GAP-398` records for the same engine.
+     */
+    public function test_a_refund_already_paid_consumes_the_entitlement_an_exchange_could_credit(): void
+    {
+        $f = $this->delivered();
+
+        DB::table('order_refunds')->insert([
+            'order_id' => $f['order']->id,
+            'store_id' => $f['store_id'],
+            'refund_status' => RefundIntegrityService::STATUS_SETTLED,
+            'refund_reason' => 'wrong size',
+            'product_refund_id' => (string) $f['returned']->id,
+            'product_refund_price' => '200',
+            'refund_amount' => 200,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        [$state, , $reason] = OrderExchange::record($f['order'], [
+            'product_id' => $f['returned']->id,
+            'variant_id' => 0,
+            'replacement_product_id' => $f['replacement']->id,
+            'replacement_variant_id' => 0,
+            'replacement_price' => '130.00',
+            'units' => 2,
+        ], $f['merchant']);
+
+        $this->assertSame(OrderExchange::EXCHANGED, $state, 'refused: ' . $reason);
+
+        $row = $this->exchangeRow($f['order']->id);
+
+        $this->assertSame(
+            0.0,
+            round((float) $row->original_refundable, 2),
+            'the exchange credited goods a settled refund had already paid for in cash. Before the '
+            . 'bound this was 200.00, so the customer got 200.00 AND a replacement for the same line.'
+        );
+        $this->assertSame(
+            130.0,
+            round((float) $row->difference, 2),
+            'with the entitlement spent the customer owes the whole quoted replacement price'
+        );
+        $this->assertSame(OrderExchange::DIRECTION_COLLECT, $row->direction);
+    }
+
+    /** A refund that was REJECTED or is still PENDING has paid nothing and consumes nothing. */
+    public function test_a_refund_that_paid_nothing_consumes_no_entitlement(): void
+    {
+        foreach (['Pending', 'Cancel'] as $status) {
+            $f = $this->delivered();
+
+            DB::table('order_refunds')->insert([
+                'order_id' => $f['order']->id,
+                'store_id' => $f['store_id'],
+                'refund_status' => $status,
+                'refund_reason' => 'wrong size',
+                'product_refund_id' => (string) $f['returned']->id,
+                'product_refund_price' => '200',
+                'refund_amount' => 200,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            OrderExchange::record($f['order'], [
+                'product_id' => $f['returned']->id,
+                'variant_id' => 0,
+                'replacement_product_id' => $f['replacement']->id,
+                'replacement_variant_id' => 0,
+                'replacement_price' => '130.00',
+                'units' => 2,
+            ], $f['merchant']);
+
+            $this->assertSame(
+                200.0,
+                round((float) $this->exchangeRow($f['order']->id)->original_refundable, 2),
+                'a refund in state ' . $status . ' has paid the customer nothing, so it must not '
+                . 'reduce the credit. A bound that counted every refund row would short every '
+                . 'customer whose request was refused.'
+            );
+        }
+    }
+
+    /** Another store's refund row cannot reduce this store's exchange credit. */
+    public function test_another_stores_refund_does_not_consume_this_orders_entitlement(): void
+    {
+        $f = $this->delivered();
+
+        DB::table('order_refunds')->insert([
+            'order_id' => $f['order']->id,
+            'store_id' => $f['store_id'] + 991,
+            'refund_status' => RefundIntegrityService::STATUS_SETTLED,
+            'refund_reason' => 'wrong size',
+            'product_refund_id' => (string) $f['returned']->id,
+            'product_refund_price' => '200',
+            'refund_amount' => 200,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        OrderExchange::record($f['order'], [
+            'product_id' => $f['returned']->id,
+            'variant_id' => 0,
+            'replacement_product_id' => $f['replacement']->id,
+            'replacement_variant_id' => 0,
+            'replacement_price' => '130.00',
+            'units' => 2,
+        ], $f['merchant']);
+
+        $this->assertSame(
+            200.0,
+            round((float) $this->exchangeRow($f['order']->id)->original_refundable, 2),
+            'a refund row filed under another store reduced this order\'s credit, so the bound\'s '
+            . 'read is not store-scoped'
+        );
+    }
+
     // ══════════════════════════════════════════════════════════════════════════════ REFUSALS
 
     /** An order that is not delivered has nothing to exchange, and must not be moved to delivered. */

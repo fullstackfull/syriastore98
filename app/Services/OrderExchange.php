@@ -212,9 +212,6 @@ class OrderExchange
     /** The replacement cannot be shipped: not enough stock, and the row forbids overselling. */
     public const REFUSED_REPLACEMENT_UNAVAILABLE = 'replacement_not_available';
 
-    /** The order's entitlement is already fully committed to other exchanges. */
-    public const REFUSED_NO_ENTITLEMENT_LEFT = 'no_entitlement_left';
-
     public const REFUSED_WRITE_FAILED = 'write_failed';
 
     /* ───────────────────────────────────────────────────────────────────── DIRECTIONS */
@@ -383,20 +380,24 @@ class OrderExchange
             __CLASS__
         )['amount'];
 
-        if ($credit <= 0.0 && $remaining <= 0.0 && (float) $wholeOrder['limit'] > 0.0) {
-            /*
-             * THE ORDER'S ENTITLEMENT IS SPENT. Distinguished from "the order was never paid for"
-             * -- where the entitlement is legitimately 0.00 and an exchange is still a real
-             * operation with the whole quoted price owed by the customer -- by asking whether the
-             * ORDER had an entitlement at all. Collapsing the two would refuse every exchange on
-             * every unpaid COD order, which is most of them in this market.
-             */
-            return [
-                self::REFUSED_NO_ENTITLEMENT_LEFT,
-                null,
-                'this order\'s refundable entitlement is already committed to other exchanges',
-            ];
-        }
+        /*
+         * **A SPENT ENTITLEMENT IS A 0.00 CREDIT, NOT A REFUSAL, AND THE FIRST FORM OF THIS METHOD
+         * HAD IT WRONG — removed after the measurement above found the shape it was guarding.**
+         *
+         * There was a `REFUSED_NO_ENTITLEMENT_LEFT` arm here, refusing when the order's entitlement
+         * was fully committed while the order HAD one, and deliberately permitting the case where
+         * the entitlement was legitimately 0.00 (an unpaid COD order). **Those two produce an
+         * identical outcome** — credit 0.00, the customer owes the whole quoted replacement price —
+         * so the arm drew a distinction with no difference in effect, and then refused one of the
+         * two. That is CLAUDE.md's *"a check that can never disagree with the one before it is a
+         * trap, not depth"* with a worse edge: it removed a legitimate operation. A customer whose
+         * refund has already been paid and who now wants the replacement is owed nothing and owes
+         * the full price, which is exactly what a 0.00 credit records — and recording it keeps the
+         * audit link between the return and the replacement, which refusing it destroys.
+         *
+         * Nothing is unsafe about a 0.00 credit: no money moves on it, the difference is the whole
+         * quoted price, and the direction says the customer owes it.
+         */
 
         $difference = round($quoted - $credit, 2);
         $direction = self::directionOf($difference);
@@ -926,14 +927,63 @@ class OrderExchange
         return is_string($code) && trim($code) !== '' ? strtoupper(trim($code)) : null;
     }
 
-    /** The sum of credits already committed to exchanges against this order. */
+    /**
+     * How much of this ORDER's refundable entitlement is already spoken for.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE ENTITLEMENT IS A **POT**, AND REFUNDS DRAW FROM IT TOO — FOUND BY THIS LANE'S REVIEW OF
+     * ITS OWN DIFF, AND MEASURED BEFORE IT WAS BELIEVED
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * The first form of this method summed `order_exchanges` only, which closes the
+     * exchange-then-exchange double but leaves a worse one open: **the refund surface knows nothing
+     * about exchanges and `RefundIntegrityService` reads neither table.** So a line whose value a
+     * settled refund had already paid in cash could be credited AGAIN against a replacement.
+     *
+     * MEASURED on the canonical fixture, which is why this is a bound and not a worry: a 200.00
+     * line, a 200.00 refund recorded `Refunded`, then an exchange → credit **200.00**. The customer
+     * received 200.00 in cash and a 130.00 replacement for a 200.00 line: **330.00 given back
+     * against a 280.00 order.** `J41OrderExchangeTest::test_a_refund_already_paid_consumes_the_entitlement_an_exchange_could_credit`
+     * is that measurement, and it was red before this sum included refunds.
+     *
+     * **ONLY STATES THAT MEAN THE CUSTOMER IS OWED OR PAID COUNT.**
+     * `RefundIntegrityService::STATUS_SETTLED` (the provider confirmed it) and
+     * `STATUS_APPROVED_NOT_SETTLED` (approved, awaiting settlement — the state
+     * `awaitingSettlement()` lists) both do. `Pending` and `Cancel` do not, and that is not a
+     * detail: a bound that counted every refund ROW would short every customer whose request was
+     * refused, which is the opposite defect and invisible unless driven.
+     * `test_a_refund_that_paid_nothing_consumes_no_entitlement` drives both.
+     *
+     * **IT CAN ONLY EVER REDUCE A CREDIT, NEVER RAISE ONE**, which is what keeps it inside this
+     * lane's authority: no refund figure moves and no customer is paid more than before. **The
+     * OTHER ordering is deliberately not closed** — an exchange recorded first does not reduce what
+     * the refund door then pays, because that would change a refund AMOUNT, which this project
+     * reserves to the owner even as a conservative tightening (the disposition `GAP-398` records
+     * for the same engine). It is `GAP-1004`.
+     *
+     * `refund_amount` is a `float` column, so it is read as one; CLAUDE.md's measurement is that
+     * `$table->float()` emits a MySQL `double` and `2500000.49` round-trips exactly, so this is not
+     * `FLOAT_PRECISION`'s basis. Both statements name `store_id`, which is why
+     * `ServiceLayerRawQueryInventoryTest` counts them in `$scoped`.
+     */
     private static function creditAlreadyCommitted(int $storeId, int $orderId): float
     {
         try {
-            return (float) DB::table(self::TABLE)
+            $committed = (float) DB::table(self::TABLE)
                 ->where('store_id', $storeId)
                 ->where('original_order_id', $orderId)
                 ->sum('original_refundable');
+
+            $refunded = (float) DB::table('order_refunds')
+                ->where('store_id', $storeId)
+                ->where('order_id', $orderId)
+                ->whereIn('refund_status', [
+                    RefundIntegrityService::STATUS_SETTLED,
+                    RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+                ])
+                ->sum('refund_amount');
+
+            return round($committed + max(0.0, $refunded), 2);
         } catch (\Throwable $theReadFailed) {
             /*
              * FAILS CLOSED, which is the opposite of `ReturnInspection`'s direction and for the

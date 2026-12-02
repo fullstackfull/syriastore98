@@ -169,6 +169,41 @@ offered**: no production access, and a dev-fixture count would be a number about
 It changes **no behaviour** on the day it runs — the shipped reader already refuses every row it
 would rewrite — so it can wait indefinitely without anything being unsafe.
 
+### The double payout this lane found in its own diff (`GAP-1004`)
+
+Worth its own section because it is the most serious thing in this change and it was not found by a
+test that was written to find it — it was found by asking, of the lane's own work, *"what else pays
+for this line?"*
+
+**Neither the refund surface nor `RefundIntegrityService` reads `order_exchanges`, and the exchange
+did not read `order_refunds`.** So one returned line could be paid twice. Measured on the canonical
+fixture rather than reasoned: a 200.00 line, a 200.00 refund recorded `Refunded`, then an exchange →
+credit **200.00**. The customer received 200.00 in cash **and** a 130.00 replacement for a 200.00
+line: **330.00 given back against a 280.00 order.**
+
+**The framing that makes the fix coherent rather than a patch: the order's refundable entitlement is
+a POT, and both doors draw from it.** `creditAlreadyCommitted()` now sums the order's paid and
+approved refunds as well as its existing exchange credits, and the exchange credits what is left.
+`Pending` and `Cancel` do not count — a bound that counted every refund row would short every
+customer whose request was refused, which is the opposite defect and invisible unless driven. The
+bound can only ever REDUCE a credit, so no refund figure moves and no customer is paid more than
+before, which is what keeps it inside a lane's authority.
+
+**The exchange-then-refund ordering is NOT closed**, because closing it means teaching the
+entitlement engine to subtract exchange credits — a change to a refund amount, reserved to the owner
+even as a conservative tightening. Same disposition as `GAP-398` on the same engine. The exposure
+needs a merchant to record an exchange and then approve a refund for the same line, both of which
+they control, and the exchange is in the audit log with its credit, so the double is visible after
+the fact. The remedy is one read of the same method once authorised.
+
+**And it found a second defect in the same fix.** A `REFUSED_NO_ENTITLEMENT_LEFT` arm refused an
+exchange whose entitlement was spent, while **permitting the identical case** where the entitlement
+was legitimately 0.00 (an unpaid COD order). Both produce credit 0.00 and the whole quoted price
+owed; the arm refused one of them. That is CLAUDE.md's *"a check that can never disagree with the one
+before it is a trap, not depth"* with a worse edge — it removed a legitimate operation. Removed: a
+spent entitlement is a 0.00 credit, which keeps the audit link between the return and the replacement
+instead of destroying it.
+
 ---
 
 ## 3. What was deliberately not done
@@ -249,14 +284,14 @@ behaviour.
 | `tests/Unit/Commerce/J74ReaderSideOversellGuardTest` | 10 passed, 29 assertions |
 | `tests/Feature/Commerce/J74LegacyBackorderNullMeasurementTest` | 8 passed, 39 assertions |
 | `tests/Feature/Commerce/J40RestockEligibilityTest` | 13 passed, 57 assertions |
-| `tests/Feature/Commerce/J41OrderExchangeTest` | 22 passed, 123 assertions |
+| `tests/Feature/Commerce/J41OrderExchangeTest` | 25 passed, 131 assertions |
 | `tests/Feature/Commerce/J41OrderExchangeDoorTest` | 6 passed, 54 assertions |
 | `tests/Feature/Commerce` (whole directory, the J74 blast radius) | 2202 passed, 30337 assertions, 0 failed |
 | `tests/Feature/Tenancy` | 502 passed, 2393 assertions |
 | `tests/Unit/Governance` | 141 passed, 1632 assertions |
 | `tests/Feature/Journeys` | 35 passed, 1284 assertions |
 
-**Mutation results, after the fixes were reverted and confirmed red:**
+**Mutation results, after the fixes were reverted and confirmed red — twelve mutants, all caught:**
 
 | mutant | caught by |
 |---|---|
@@ -269,6 +304,9 @@ behaviour.
 | the replacement's store predicate removed | `J41OrderExchangeTest`, 1 case |
 | a write to the original order's `delivered_status` | `J41OrderExchangeTest`, 1 case |
 | a catalogue-price fallback for an absent quote | `J41OrderExchangeTest`, 1 case |
+| the refund sum dropped from the committed-credit bound | `J41OrderExchangeTest`, 1 case |
+| every refund row counted regardless of state | `J41OrderExchangeTest`, 1 case |
+| the store predicate dropped from the refund read | `J41OrderExchangeTest`, 1 case |
 
 **The fourth is the one worth reading.** On the paid fixture the line's value and the engine's figure
 are both 200.00, so every other money assertion in that file passes for a line-priced

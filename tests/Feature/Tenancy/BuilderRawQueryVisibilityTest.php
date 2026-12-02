@@ -185,7 +185,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
     {
         $census = $this->census();
 
-        /* 288 -> 295 in app/ on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the SEVEN
+        /* 295 -> 296 in app/ on 2026-12-02, LATER THE SAME DAY [`GAP-1004`]: ONE more statement,
+           the `order_refunds` sum in `OrderExchange::creditAlreadyCommitted()`, closing a measured
+           double payout. It names `store_id`.
+
+           288 -> 295 in app/ on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the SEVEN
            `DB::table()` statements of the new `app/Services/OrderExchange.php`. THE CENSUS THAT
            MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, which is what this premise's own message
            asks for. All seven name `store_id` as a predicate or as the first inserted column --
@@ -303,11 +307,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                a per-file diff shows in only one of them, THAT is where to look first.
                The new site is `store_id`-predicated with the id from the controller's own
                `resolveStore()`, so the store-less set is unchanged. */
-            ['app' => 295, 'packages' => 45],
+            ['app' => 296, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 295, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 296, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );
