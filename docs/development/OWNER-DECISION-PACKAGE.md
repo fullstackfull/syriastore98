@@ -2311,6 +2311,19 @@ that workspace layout is device-scoped on some other ground.
 navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
 would corrupt the column's meaning.
 
+**Recommendation.** Authorise *"a small `merchant_workspace_preferences` table on the same footing as your
+2026-10-27 `merchant_favourite_pages` decision (isolated dev and test only, no production migration)"*.
+Grounded in the measurement that refuted the opposite argument: of **38** `.minimenu` rules the only ones
+inside a `@media` block are three at `max-width: 1024px` that **neutralise** the collapsed layout, so *"below
+1024px the class changes nothing a merchant can see"* and the phone the device-local argument protected is
+unaffected either way. **The consequence, with its cost:** one more table and one more write whenever a
+merchant collapses the rail; a persistent migration owed later with its own authorisation, which this answer
+does not grant; and a merchant who deliberately wants a different layout on a second screen can no longer have
+one, because the preference now follows them. The shortcut of reusing the favourites table is correctly
+refused — its `page` column holds a navigation *name* and is 64 characters wide to make that structural.
+`Blocks: IMPLEMENTATION` — the cross-device half only; the session-scoped fix ships and already closes the
+shared-terminal defect.
+
 ### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
 
 Two items were standing separately on this row and **they are one decision** — taken apart, each produces work
@@ -2337,6 +2350,22 @@ switches. The per-tenant `Sitemap:` question follows from whichever is chosen.
 
 **Nothing is being built against either option.** A guess here would be rebuilt by the other answer.
 
+**Recommendation.** Take *"the platform accepts that its public pages are single-locale to crawlers and the
+Arabic half is reached only by a visitor who switches"* — the option that creates nothing new and moves no
+public URL — and record it as a decision so the obligation stops standing open. Grounded in the entry: the
+locale is *"a cookie and session value"* and *"no route carries a locale segment"*, so there is no alternate
+URL for an `hreflang` to point at and *"emitting tags whose `href` does not vary is worse than omitting
+them"*; and the `robots.txt` half is re-verified today — `public/robots.txt` is present, 24 bytes, allow-all,
+with **no `Sitemap:` line** — so the row's missing-file claim is the stale half and the `Sitemap:` claim is the
+live one. **The consequence, with its cost, and it is commercial rather than technical:** the Arabic site stays
+invisible to search — *"a bilingual product's Arabic half being invisible to search"* — which in an Arabic-first
+market is the larger of the two costs on this entry and compounds the longer it stands. Giving locales URL
+segments is the only option that fixes it, and it moves every storefront link a merchant may already have
+published, which is exactly why it is yours and not engineering's. **The per-tenant `Sitemap:` question follows
+from whichever you choose and needs no separate answer.** `Blocks: IMPLEMENTATION` — the `hreflang` and
+indexability limbs of `P03-MP-01`, which agrees with the later `J112`/`J113` entries; **those two restate these
+same halves with four costed options, so answer it once, in one place, not twice.**
+
 ### J55 — `P04-CH-01`: which of section 04-G's five channel obligations are in scope this phase?
 
 **The question is NOT "what does channels mean" — that was answered on 2026-11-16 and the row had not been
@@ -2360,6 +2389,20 @@ are properties of integrations that already exist and can simply be finished. **
 ones that need you**: per-channel pricing changes what a merchant is charged, two-way sync decides what a third
 party may overwrite, and each would need its own table.
 
+**Recommendation.** Take obligations **3** and **5** — *"conflict detection"* and *"isolate a not-ready
+integration"* — into scope now, and leave **1** and **2** — *"per-channel visibility, publication and pricing"*
+and *"governed two-way sync with clear data ownership"* — out of this phase. Grounded in the entry's own
+reading: 3 and 5 *"need no decision from you — they are properties of integrations that already exist and can
+simply be finished"*, and 5 is already partial (per-event catch plus module gating, with no test asserting it),
+while 1 *"changes what a merchant is charged"* and 2 *"decides what a third party may overwrite"*. Re-verified
+2026-12-02: `app/Services/ShopifyAdminApi.php` exposes only `urlFor()`, `get()` and `getWithHeaders()` — **no
+outward write exists at all**, so there is genuinely no ownership rule to govern yet. **The consequence, with
+its cost:** §04-G stays two-fifths unmet and `CHAN-001`…`CHAN-004` stay PARTIAL; a merchant selling on Shopify
+or Woo still cannot price or hide a product per channel, and one-way import means the storefront remains the
+only writer — safe, and also a product limitation you are accepting rather than a defect being fixed.
+**Obligations 1 and 2 remain yours; 1 is a pricing rule and each needs its own table.**
+`Blocks: IMPLEMENTATION` — obligations 1 and 2; 3 and 5 can start the moment you say so.
+
 ### J56 — `P04-P9-01`: name five customer journeys
 
 The requirement names journeys **A–F**. Three end-to-end exercises exist and pass (32 tests, 417 assertions),
@@ -2375,6 +2418,20 @@ plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which
 match nothing — not because the work is absent, which is the four-state distinction this project is required to
 keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
 than leave it reading as though nothing was built; say so and engineering will do that instead.
+
+**Recommendation.** Take *"re-cast the row against the exercises that exist"* rather than supplying five
+names. Grounded in the entry: *"What is unrecoverable is only which letter each covers"*, the obvious guess is
+already refuted (Journey C is concurrent oversell, which is **04-B**'s subject and not 04-C's), and the work is
+present and over-meets the acceptance clause — three exercises, 32 tests, 417 assertions, with self-tests
+proving they would catch a regression (verified present:
+`tests/Feature/Journeys/{Commerce,Customer,Merchant}JourneyTest.php`). Naming five letters nobody wrote would
+be inventing the requirement rather than recovering it, which §4.1 forbids in the same breath as it forbids
+reducing it. **The consequence, with its cost:** `P04-P9-01` stops reading NOT IMPLEMENTED and starts reading
+against three named exercises, so the register gives up the claim that six specific journeys are covered — and
+if the original A–F ever surfaces, the row is reconciled again and any journey it names that nothing exercises
+becomes a new gap. **If you do recall the five names, supplying them is strictly better and engineering will
+take them instead.** `Blocks: NOTHING` — the exercises ship and pass; only the row's wording waits, and
+engineering can re-cast it on your word.
 
 ### J57 — `P04-COD-01` / `GAP-400`: a COD order can be marked Paid with no cash recorded, and it credits the store wallet
 
