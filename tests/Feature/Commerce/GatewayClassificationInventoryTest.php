@@ -582,6 +582,110 @@ class GatewayClassificationInventoryTest extends TestCase
         return [$relative, $body, $offset, $absolute];
     }
 
+    /**
+     * A `test` CELL, PARSED TOTALLY. One or more entries joined by ` + `.
+     *
+     * THE GRAMMAR, and both shapes are live in the table today:
+     *
+     *     `<Class>::<test_case>()`          the particular case that is this row's evidence
+     *     ClassName                         the whole class is the evidence (47 rows)
+     *
+     * Either may carry one parenthetical qualification -- `AuthorizeNetCredentialFailureTest
+     * (refusal only)` -- which is CAPTURED rather than tolerated, so a cell cannot gain or lose one
+     * unnoticed.
+     *
+     * EVERY ENTRY MUST MATCH ONE OF THE TWO SHAPES WHOLE. `preg_match` is anchored at both ends, so
+     * there is no text in a cell that this parser passes over: a leftover line number, a stray
+     * word or a lost backtick fails HERE, by name, with the entry quoted. That is the guarantee
+     * `memberCitations()` gets from rebuilding the cell and comparing it; a full-string match is the
+     * same guarantee without the rebuild. A tolerant regex was the previous shape and it is what let
+     * seven `Class:line` citations sit unread -- a census that quietly ignores what it cannot parse
+     * reads exactly like one that found nothing wrong.
+     *
+     * THE CLASS NAME MUST END IN `Test`, which is a safe-set narrowing and not a convenience: every
+     * evidence class in this repository is a PHPUnit case, so a cell naming something else is a cell
+     * naming something that cannot be run, and it has to be admitted here deliberately.
+     *
+     * @return list<array{class: string, method: ?string, note: string}>
+     */
+    private function testCitations(string $type, string $cell): array
+    {
+        $out = [];
+
+        foreach (explode(' + ', trim($cell)) as $entry) {
+            if (preg_match('/^`([A-Za-z0-9_]+Test)::(test_[A-Za-z0-9_]+)\(\)`(?: \(([^)]+)\))?$/', $entry, $m) === 1) {
+                $out[] = ['class' => $m[1], 'method' => $m[2], 'note' => $m[3] ?? ''];
+
+                continue;
+            }
+
+            if (preg_match('/^`?([A-Za-z0-9_]+Test)`?(?: \(([^)]+)\))?$/', $entry, $m) === 1) {
+                $out[] = ['class' => $m[1], 'method' => null, 'note' => $m[2] ?? ''];
+
+                continue;
+            }
+
+            $this->fail(
+                $type . '\'s test cell holds the entry "' . $entry . '", which this grammar does not '
+                . 'describe. An entry is `<Class>::<test_case>()` -- the case that is this row\'s '
+                . 'evidence -- or a bare ClassName when the whole class is, either one optionally '
+                . 'followed by " (a qualification)", and entries are joined by " + " and NOTHING '
+                . 'ELSE. A LINE NUMBER left in a cell is the specific rot this key shape exists to '
+                . 'end: seven cells carried one until 2026-12-02, the digits were never read by any '
+                . 'assertion, and five of them pointed at an assertion rather than a declaration, so '
+                . 'a reader had to count braces to learn which case to run. Cite the METHOD.'
+            );
+        }
+
+        $this->assertNotEmpty($out,
+            $type . '\'s test cell is "' . $cell . '" and names no evidence at all. A blank cell is '
+            . 'not a disposition; the em dash is, and it is handled by the caller.');
+
+        return $out;
+    }
+
+    /**
+     * The refusal message `testCitations()` produces for one cell, so the grammar's NEGATIVE
+     * direction can be asserted rather than argued for.
+     *
+     * A refusal is a PHPUnit assertion failure, which is the right shape for the production path --
+     * it reports by name inside the verdict -- and has to be caught to be measured. A fixture that
+     * does NOT fail returns the empty string and the caller's `assertStringContainsString` then
+     * fails naming what was accepted, so this helper cannot turn a missed refusal into a pass.
+     */
+    private function refusalFor(string $cell): string
+    {
+        try {
+            $this->testCitations('fixture', $cell);
+        } catch (\PHPUnit\Framework\AssertionFailedError $e) {
+            return $e->getMessage();
+        }
+
+        return '';
+    }
+
+    /**
+     * Every test file under `tests/`, as `basename => list of relative paths`.
+     *
+     * THE LIST IS THE POINT. The previous census kept `basename => path`, so two files of the same
+     * name collapsed into one entry and whichever came last in the walk won -- silently. This
+     * repository really has such a pair (`tests/Unit/ExampleTest.php` and
+     * `tests/Feature/ExampleTest.php`), so the hazard is measured rather than hypothetical, and a
+     * citation resolved to the wrong file is the failure this whole inventory exists to prevent.
+     *
+     * @return array<string, list<string>>
+     */
+    private function testFilesByBasename(): array
+    {
+        $files = [];
+
+        foreach ($this->phpFilesUnder('tests') as $relative) {
+            $files[basename($relative, '.php')][] = $relative;
+        }
+
+        return $files;
+    }
+
     private function gatewayRows(array $rows): array
     {
         return array_filter($rows, static fn (array $r): bool => $r['kind'] === 'gateway');
@@ -1128,53 +1232,196 @@ class GatewayClassificationInventoryTest extends TestCase
     }
 
     // =======================================================================================
-    // 6. THE NAMED TESTS EXIST
+    // 6. THE NAMED TESTS EXIST, AND SO DOES THE CITED CASE
     // =======================================================================================
 
     /**
-     * EVERY TEST THE TABLE NAMES AS ITS EVIDENCE EXISTS ON DISK.
+     * EVERY TEST THE TABLE NAMES AS ITS EVIDENCE EXISTS -- AND THE CITED METHOD EXISTS ON IT.
      *
      * "None marked verified without evidence" needs the evidence to be findable. A row naming a
      * test file that was renamed or deleted is a row whose evidence has evaporated, and that reads
      * exactly like a row whose evidence holds.
+     *
+     * WHAT THIS ASSERTED UNTIL 2026-12-02, AND WHY THAT WAS NOT ENOUGH. It ran
+     * `/([A-Za-z0-9_]*Test)\b/` over the cell and checked the CLASS NAME against a basename map.
+     * So seven citations carried a line number -- `KhaltiAmountBindingTest:207` -- and the `:207`
+     * was simply not read: it could rot to any value, or to none, and this test would stay green.
+     * Nobody found out, because nothing looked. Three further holes in the same shape:
+     *
+     *   - THE BASENAME MAP SILENTLY KEPT THE LAST WINNER. `$files[basename(...)] = $relative`
+     *     collapses two test files of the same name into one entry, and this repository really has
+     *     a pair: `tests/Unit/ExampleTest.php` and `tests/Feature/ExampleTest.php`. No row cites
+     *     `ExampleTest`, so nothing was wrong -- but the resolution was one that CAN be wrong, and
+     *     a citation resolved to the wrong file is the failure this whole file exists to prevent.
+     *     It is now `assertCount(1, ...)` over every match.
+     *   - A TOLERANT REGEX SKIPS WHAT IT CANNOT READ, which reads exactly like finding nothing
+     *     wrong. `preg_match_all` over a cell collects the `*Test` names and discards everything
+     *     else in it, so a cell could hold a stray word, a lost backtick or a leftover line number
+     *     and still pass. The cell is now parsed TOTALLY: it is split on ` + ` and every entry has
+     *     to match one of two anchored shapes WHOLE, so anything the grammar cannot read fails by
+     *     name. That is `memberCitations()`'s reconstruct-and-compare rule, got from a full-string
+     *     match instead of a rebuild.
+     *   - IT NEVER ASKED WHICH TEST TO RUN. Five of the seven line citations pointed at an
+     *     assertion rather than a declaration, so a reader had to count braces to find the case.
+     *
+     * NO ANCHOR HERE, AND THAT IS A DELIBERATE DIFFERENCE FROM SECTION 5. An anchor exists there
+     * because a production method's NAME says nothing about the row's claim -- `getProductStatus()`
+     * outliving the `claimGatewayReturn(` inside it would read as success. A test method's name IS
+     * the claim: `test_a_legitimate_nmi_charge_still_writes_its_order` cannot outlive the behaviour
+     * it names without being renamed, and a rename is exactly what makes this key go red. An
+     * anchor would be a second thing to keep true about one sentence.
+     *
+     * A CLASS-ONLY CELL IS STILL ACCEPTED, because for 47 rows the evidence really is the whole
+     * class: `UnverifiedGatewayStaysPendingTest`'s first case is provider-driven over every
+     * unverified gateway. Those rows are not weaker for it -- sections 4 and 5 derive their
+     * classification from the code census independently -- and their conversion is a separate
+     * slice, not an exemption claimed here.
+     *
+     * `CitedTestMethodsExistTest` DOES NOT COVER THIS DOCUMENT. Its doc corpus is the
+     * non-recursive glob `docs/development/*.md`, which matches no subdirectory, so nothing under
+     * `docs/development/phase-4` is in it. Measured 2026-12-02 by driving that gate's own detector over a recursive corpus:
+     * 388 further files, 396 citations, 55 findings across 20 documents in seven directories,
+     * and ZERO in this one. Widening it would mean parking 55 foreign findings in
+     * its `DECLARED_STALE`, which its own docblock forbids outright, so the widening is left as a
+     * separate decision with the figure attached and this column is ratcheted by the inventory
+     * that owns the document. The figure is in the document's section 7.2.
      */
-    public function test_every_test_named_in_the_table_exists(): void
+    public function test_every_test_named_in_the_table_exists_and_so_does_the_cited_method(): void
     {
         $rows = $this->rowsFromDocument();
-
-        $files = [];
-
-        foreach ($this->phpFilesUnder('tests') as $relative) {
-            $files[basename($relative, '.php')] = $relative;
-        }
+        $files = $this->testFilesByBasename();
 
         $this->assertGreaterThan(200, count($files), 'The test-file census found almost nothing.');
 
         $named = 0;
+        $methods = 0;
 
         foreach ($rows as $type => $row) {
             if ($row['test'] === '—') {
                 continue;
             }
 
-            // "KhaltiAmountBindingTest:207 + GatewayStockBeforeVerificationTest:371"
-            preg_match_all('/([A-Za-z0-9_]*Test)\b/', $row['test'], $m);
-
-            $this->assertNotEmpty($m[1],
-                $type . '\'s test cell is "' . $row['test'] . '" and names no *Test class.');
-
-            foreach ($m[1] as $class) {
+            foreach ($this->testCitations($type, $row['test']) as $citation) {
                 $named++;
 
-                $this->assertArrayHasKey($class, $files,
-                    $type . ' names ' . $class . ' as its evidence and no such test file exists '
-                    . 'under tests/. A row whose evidence has been renamed or deleted is a row '
-                    . 'with no evidence, and it reads exactly like one that has some.');
+                $candidates = $files[$citation['class']] ?? [];
+
+                $this->assertCount(1, $candidates,
+                    $type . ' names ' . $citation['class'] . ' as its evidence and ' . count($candidates)
+                    . ' files under tests/ carry that name' . ($candidates === [] ? '' : ': '
+                    . implode(', ', $candidates)) . '. ZERO means the evidence was renamed, deleted '
+                    . 'or moved out of tests/, and a row whose evidence has evaporated reads exactly '
+                    . 'like one whose evidence holds. MORE THAN ONE means the citation does not say '
+                    . 'which file, so spell more of the path or rename one of them.');
+
+                if ($citation['method'] === null) {
+                    continue;
+                }
+
+                $methods++;
+
+                $declarations = array_values(array_filter(
+                    $this->methodSpansIn($candidates[0]),
+                    static fn (array $span): bool => $span['name'] === $citation['method']
+                ));
+
+                $this->assertCount(1, $declarations,
+                    $type . ' cites ' . $citation['class'] . '::' . $citation['method'] . '() and '
+                    . $candidates[0] . ' declares it ' . count($declarations) . ' times. ZERO is a '
+                    . 'citation of a case that does not exist -- a reader checks this row by RUNNING '
+                    . 'the test it names, and one that names nothing sends them away believing the '
+                    . 'row is unproven. Grep for the BEHAVIOUR the row describes rather than for the '
+                    . 'old name: a renamed test often means the behaviour changed, so the ROW may be '
+                    . 'wrong and not just the citation.');
             }
         }
 
         $this->assertGreaterThan(55, $named,
             'Only ' . $named . ' test references were checked across ' . count($rows) . ' rows.');
+
+        /*
+         * THE METHOD HALF CANNOT GO VACUOUS. Seven cells name a particular case (measured
+         * 2026-12-02); without this floor, re-keying every one of them back to a bare class name
+         * would leave the loop above checking class names only and reporting success.
+         */
+        $this->assertGreaterThanOrEqual(7, $methods,
+            'Only ' . $methods . ' of the table\'s test citations name a method, against the seven '
+            . 'that did on 2026-12-02. A cell that loses its method key loses the only part of this '
+            . 'assertion that says WHICH case is the evidence -- and this check would stay green.');
+    }
+
+    /**
+     * THE GRAMMAR OF A `test` CELL FIRES AND REFUSES, both directions, so the parse cannot be
+     * trusted on argument alone.
+     *
+     * THE NEGATIVE FIXTURES ARE ASSEMBLED FROM FRAGMENTS AT RUN TIME and never written whole.
+     * `CitedTestMethodsExistTest` reads every `.php` under `tests/`, including this file, and a
+     * literal joining a real test class to an absent `test_` case by a double colon would BE a
+     * citation of a test that does not exist -- a finding in that gate, caused by the fixture that
+     * proves this one works. THAT IS NOT HYPOTHETICAL: the first draft of this docblock wrote the
+     * example out and that gate reported it, along with two placeholders in the grammar above,
+     * which is the cheapest possible demonstration that it works. The three are now spelled with
+     * angle brackets or taken apart. The POSITIVE fixtures are written whole on purpose, because
+     * they name real cases and that gate checking them is a second opinion worth having.
+     */
+    public function test_the_test_cell_grammar_refuses_a_line_number_and_reads_both_live_shapes(): void
+    {
+        $classOnly = $this->testCitations('fixture', 'UnverifiedGatewayStaysPendingTest');
+
+        $this->assertSame(
+            [['class' => 'UnverifiedGatewayStaysPendingTest', 'method' => null, 'note' => '']],
+            $classOnly,
+            'a bare class name -- 47 rows of the table -- is no longer read'
+        );
+
+        $withNote = $this->testCitations('fixture', 'AuthorizeNetCredentialFailureTest (refusal only)');
+
+        $this->assertSame('refusal only', $withNote[0]['note'],
+            'the parenthetical qualification on a cell is dropped rather than carried, so a cell '
+            . 'could gain or lose one unnoticed');
+
+        $pair = $this->testCitations(
+            'fixture',
+            '`PaymentStatusDerivationTest::test_offline_and_unseamed_payment_types_keep_their_behaviour()`'
+            . ' + `PaymentStatusDerivationTest::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today()`'
+        );
+
+        $this->assertCount(2, $pair, 'a two-entry cell joined by " + " is not being split');
+        $this->assertSame('test_offline_and_unseamed_payment_types_keep_their_behaviour', $pair[0]['method']);
+
+        /* THE OLD KEY MUST NOT BE READABLE. This is the shape seven cells carried until 2026-12-02. */
+        $lineKey = 'KhaltiAmountBindingTest' . ':' . '207';
+
+        $this->assertStringContainsString('A LINE NUMBER', $this->refusalFor($lineKey),
+            'a `Class:line` citation is still accepted by the grammar, so re-pointing a line number '
+            . 'rather than converting it would pass this inventory -- which is how it rotted');
+
+        /* And a stray word in a cell is not silently discarded either. */
+        $this->assertStringContainsString(
+            'grammar',
+            $this->refusalFor('UnverifiedGatewayStaysPendingTest and probably others'),
+            'text this grammar cannot read is being skipped rather than reported, and a census that '
+            . 'quietly ignores what it cannot parse reads exactly like one that found nothing wrong'
+        );
+
+        /* A method key naming a case nothing declares reaches the verdict above as a finding. */
+        $absent = '`' . 'GatewayClassificationInventoryTest' . '::' . 'test_'
+            . 'a_case_this_class_most_certainly_does_not_declare' . '()`';
+
+        $parsed = $this->testCitations('fixture', $absent);
+
+        $this->assertSame('test_a_case_this_class_most_certainly_does_not_declare', $parsed[0]['method'],
+            'the grammar did not read a well-formed method key, so the existence check above never '
+            . 'runs and every cited case would read as present');
+
+        $declared = array_filter(
+            $this->methodSpansIn('tests/Feature/Commerce/GatewayClassificationInventoryTest.php'),
+            static fn (array $span): bool => $span['name'] === $parsed[0]['method']
+        );
+
+        $this->assertSame([], $declared,
+            'this fixture was supposed to name a case that does not exist, and it now does exist'
+        );
     }
 
     // =======================================================================================
