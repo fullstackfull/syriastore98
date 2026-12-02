@@ -2679,10 +2679,10 @@ accepted with a named root cause, not a list of things currently broken.
 * **`DELETE /profile` is throttled** at `throttle:6,1` — the bound `routes/auth.php` already uses.
 * **`ProfileController::destroy` had a second defect**: `Auth::logout()` ran *before* the delete,
   so a refusal signed the merchant out of an account that still exists. It now runs after.
-* **The childless-user test no longer stands as evidence.** `ProfileTest::test_user_can_delete_
+* **The childless-user test no longer stands as evidence.** `ProfileTest`’s former `test_user_can_delete_
   their_account` was green only because `User::factory()` makes a user with no store, no
   subscription and no orders — the blast radius was empty, so the cascade was invisible rather
-  than absent. Renamed and now asserting its own scope.
+  than absent. Renamed `ProfileTest::test_a_dependency_free_user_can_delete_their_account` and now asserting its own scope.
 
 ---
 

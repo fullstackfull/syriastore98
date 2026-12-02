@@ -483,7 +483,7 @@ authentication policy changes"* and all three decide who may hold a **login cred
 
 ### Step 3 — rewrite the pinning test. **DONE**
 
-`CustomerCreateFormTest::test_another_stores_live_email_is_still_refused_which_is_the_open_question`
+`CustomerCreateFormTest`’s former `test_another_stores_live_email_is_still_refused_which_is_the_open_question`
 said in its own message that if it ever started failing the decision had landed and it was what
 should be rewritten. It did, and it is now
 `test_another_stores_live_email_is_now_accepted_because_the_owner_decided`: another store's live

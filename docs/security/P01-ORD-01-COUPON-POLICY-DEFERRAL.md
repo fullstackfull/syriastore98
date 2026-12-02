@@ -119,7 +119,7 @@ discount the server did not authorise, or (c) make the gateway charge a wrong am
 
 | Item | (a) payment-total integrity | (b) unauthorized discount | (c) incorrect gateway charge | Evidence |
 |---|---|---|---|---|
-| D1 | No. A refusal leaves the server's own total untouched | No. A refused coupon produces no discount anywhere the charge reads | No. The gateway is handed the undiscounted server figure | `CouponAmountSourceTest::test_a_declined_coupon_does_not_break_the_checkout` asserts the stored payable is the full 100.00 and `coupon_info` is `[]`; `OrderTotalCouponTest::test_known_bad_a_flat_coupon_is_refused_and_the_total_is_undiscounted` asserts `orders.coupon_price = 0.0` and `final_price = 200.0` |
+| D1 | No. A refusal leaves the server's own total untouched | No. A refused coupon produces no discount anywhere the charge reads | No. The gateway is handed the undiscounted server figure | `CouponAmountSourceTest::test_a_declined_coupon_does_not_break_the_checkout` asserts the stored payable is the full 100.00 and `coupon_info` is `[]`; `OrderTotalCouponTest` → `test_known_bad_a_flat_coupon_is_refused_and_the_total_is_undiscounted` asserted `orders.coupon_price = 0.0` and `final_price = 200.0`; **SUPERSEDED, re-measured 2026-12-02 — the live case `OrderTotalCouponTest::test_a_flat_coupon_discounts_the_charged_total` asserts `coupon_price = 50.0`, `product_price = 200.0` and `final_price = 150.0`, so this D1 column no longer describes the code** |
 | D2 | No, in the direction that matters: the key is NOT caller-settable | No | Overcharges relative to a discount the shopper may believe applies. See 3.4 | `ApiController.php:7427-7433` records both properties, with `shipping_final_price=-999` leaving `total_final_price` at 100.00 while `total_sub_price` goes to -899.00 |
 | D3 | No | No. `$order->coupon_price` is `apply_coupon()`'s own answer (`:3663`) | No | `OrderTotalCouponTest::test_known_bad_...` drives `place-order` with a 50.00 `coupon_info` and gets `coupon_price 0.0`, `final_price 200.0` |
 | D4 | Not on the checkout: the key is overwritten before `apply_coupon()` sees it | Not today: the value only reaches arithmetic that refuses first (D1) | No: the direct endpoints return JSON, they write nothing | `PaymentController.php:1787-1791`; `apply_coupon()` lines `3963-4833` contain ZERO write constructs, verified by scanning that range for `->save(`, `->update(`, `::create(`, `->insert(`, `->delete(`, `->increment(`, `->decrement(` and `DB::statement`: no matches |
@@ -354,9 +354,9 @@ that was fixed.
 4. **Fixing D1 changes charged amounts.** The ledger's compatibility line says so, and the owner's
    acceptance of that is still required. The first store to notice will be one whose coupons have
    silently never worked.
-5. **Tests that must change when the fix lands, by name.**
-   `OrderTotalCouponTest::test_known_bad_a_flat_coupon_is_refused_and_the_total_is_undiscounted`
-   fails on purpose and carries the instruction in its own failure message.
+5. **Tests that must change when the fix lands, by name — AND THE FIRST OF THEM ALREADY HAS.**
+   `OrderTotalCouponTest` → `test_known_bad_a_flat_coupon_is_refused_and_the_total_is_undiscounted`
+   failed on purpose and carried the instruction in its own message; re-measured 2026-12-02 the live case is `OrderTotalCouponTest::test_a_flat_coupon_discounts_the_charged_total`, which asserts the coupon DOES discount the charged total — so this deferral's premise needs the owner's re-reading, not a renamed citation.
    `CouponAmountSourceTest`'s docblocks at `:174-186` and `:299-320` state which of their assertions
    are expected to survive the fix (the server-is-the-source ones) and which become measurable for
    the first time (the `final_sub_total` pin, currently a source ratchet whose removal check

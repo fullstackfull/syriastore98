@@ -1451,14 +1451,14 @@ class GatewayClassificationInventoryTest extends TestCase
      * classification from the code census independently -- and their conversion is a separate
      * slice, not an exemption claimed here.
      *
-     * `CitedTestMethodsExistTest` DOES NOT COVER THIS DOCUMENT. Its doc corpus is the
-     * non-recursive glob `docs/development/*.md`, which matches no subdirectory, so nothing under
-     * `docs/development/phase-4` is in it. Measured 2026-12-02 by driving that gate's own detector over a recursive corpus:
-     * 388 further files, 396 citations, 55 findings across 20 documents in seven directories,
-     * and ZERO in this one. Widening it would mean parking 55 foreign findings in
-     * its `DECLARED_STALE`, which its own docblock forbids outright, so the widening is left as a
-     * separate decision with the figure attached and this column is ratcheted by the inventory
-     * that owns the document. The figure is in the document's section 7.2.
+     * `CitedTestMethodsExistTest` COVERS THIS DOCUMENT AS OF 2026-12-02, and this paragraph said
+     * the opposite until then. Its doc corpus was the non-recursive glob naming one level of
+     * `docs/development`, which matches no subdirectory, so nothing under the phase folders was in
+     * it: measured by driving that gate's own detector over a recursive corpus, 388 further files
+     * and 55 findings (60 when re-measured on the integration tip), ZERO of them in this one.
+     * Widening was rejected HERE because parking that many foreign findings in its
+     * `DECLARED_STALE` is what its own docblock forbids — and it has since been done the other way
+     * round: the corpus is all 506 documents and every finding was repaired, with no exemption.
      */
     public function test_every_test_named_in_the_table_exists_and_so_does_the_cited_method(): void
     {

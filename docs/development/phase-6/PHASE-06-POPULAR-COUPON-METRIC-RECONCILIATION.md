@@ -404,11 +404,11 @@ chooses. That is the clearest possible statement that this is a decision and not
 > | **Full analysis** | `docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md` |
 
 **One ruling should cover `Popular Plan` too.** The same commit applied the same predicate to
-`Plan::most_purchese_plan()` on the same argument. This document measured the coupon card; the plan
-card's behaviour under rule B is covered by
-`OperatorDashboardRankingsCountSettledOnlyTest::test_a_plan_whose_purchases_all_failed_does_not_win_popular_plan`
-and was not independently measured here. Splitting the ruling would leave two cards side by side
-counting differently.
+`Plan::most_purchese_plan()` on the same argument. This document measured the coupon card and said the
+plan card's behaviour under rule B was covered by `OperatorDashboardRankingsCountSettledOnlyTest` →
+`test_a_plan_whose_purchases_all_failed_does_not_win_popular_plan`. **NO CLASS OF THAT NAME HAS EVER EXISTED — checked 2026-12-02 across `tests/`, `app/` and `database/` — so the plan card is covered by nothing named here.** The nearest live harness asserts the OPPOSITE rule:
+`OperatorRankingsMirrorF257Test::test_a_plan_bought_three_times_unpaid_outranks_one_bought_once_and_paid`.
+So the plan card is unmeasured, and splitting the ruling would still leave two cards counting differently.
 
 ---
 
@@ -434,7 +434,7 @@ counting differently.
 
 **THE THREE THAT ARE NOT MINE, reported and not touched.** `expected_failures` in
 `.github/known-test-outcomes.json` is `{}`, so these are undeclared failures already on
-`int/checkpoint`: `StorelessMerchantDashboardTest::test_the_refus…` and two cases of
+`int/checkpoint`: `StorelessMerchantDashboardTest::test_the_refusal_ends_the_session_itself` and two cases of
 `OperatorPlatformNavigationTest` (the sidebar's `Across the platform` group does not contain
 `platform/verification`; its own message names `ADM-001`). They are outside this question and belong
 to whoever owns that navigation group — but the Feature gate will name all eight, so the integrator

@@ -74,7 +74,33 @@ final class CitedTestMethodsExistTest extends TestCase
     /** The same first-party roots whose comments and strings carry citations. */
     private const CORPUS_DIRS = ['app', 'tests', 'routes', 'database', 'config'];
 
-    private const CORPUS_DOCS = 'docs/development/*.md';
+    /**
+     * THE DOCUMENTARY CORPUS IS THE WHOLE OF `docs/`, READ RECURSIVELY — AND IT WAS NOT.
+     * =============================================================================================
+     *
+     * This was `glob()`ed as a single pattern naming one directory level. **`glob()` is not
+     * recursive.** Measured 2026-12-02: that pattern matched **10** files against **505** Markdown
+     * files under `docs/`, so the gate whose entire purpose is "every cited test method exists" read
+     * **2.0 %** of its own subject and reported clean. Every document under `phase-1`, `phase-2`,
+     * `phase-2.5`, `phase-4`, `phase-5`, `phase-6`, `lynomia-integration`, `security`, `discovery`,
+     * `design-system`, `integrations` and `finance` was invisible to it.
+     *
+     * WHAT THAT HID: **60 findings in 24 documents**, of which **14 were sentences asserting the
+     * OPPOSITE of what the code does** — the exact defect class this file was written for, including
+     * a money path (`GAP-138` / `P5-FIN-6`) recorded as "NOT started" against a shipped branch.
+     *
+     * AND THE PROOF THAT A DECLARED ENTRY IS NOT COVERAGE OF A CLAIM: **two** of the sentences in
+     * `DECLARED_STALE` below had a SECOND site in the invisible 98 %. The gate stood over a named,
+     * understood, owner-assigned defect at that second site the whole time. An exemption is keyed to
+     * one spelling of one line, never to the claim — which is why widening this corpus was paired
+     * with repairing what it then saw, and why NOT ONE entry was added to `DECLARED_STALE` to do it.
+     *
+     * The triage of all 60 is `docs/development/evidence/cited-test-method-corpus-triage-2026-12-02.md`.
+     */
+    private const CORPUS_DOCS = 'docs';
+
+    /** The documentary corpus's file extension, so the walk below states what it collects. */
+    private const CORPUS_DOC_EXTENSION = 'md';
 
     /** Where a class, trait, interface or enum may be declared. */
     private const DECLARATION_DIRS = ['app', 'tests', 'database'];
@@ -214,10 +240,31 @@ final class CitedTestMethodsExistTest extends TestCase
 
     /**
      * A FLOOR, not an exact count, so honest work does not redden the gate — but high enough that a
-     * corpus or universe collapse cannot hide behind it. Measured at the first green run: **548
-     * citations over 2,271 corpus files.**
+     * corpus or universe collapse cannot hide behind it.
+     *
+     * **IT WAS 420 AGAINST A CORPUS THAT READ 2 % OF THE DOCUMENTS, AND THAT IS THE SECOND HALF OF
+     * THE DEFECT.** A floor is only a collapse detector relative to what the corpus should hold:
+     * 420 was 77 % of the 548 then measured, but after the recursive corpus landed it is 39 % of
+     * the real figure — low enough that the documentary half could fall back to TEN files and this
+     * premise would still pass. Re-measured 2026-12-02 on the recursive corpus: **1,070 citations
+     * over 3,266 corpus files (2,760 PHP + 506 Markdown).** The floors below keep the original
+     * ratios against those figures, so a collapse in either half still reddens this file.
      */
-    private const MIN_CITATIONS_CHECKED = 420;
+    private const MIN_CITATIONS_CHECKED = 820;
+
+    /** The same ratio, for the file count. Measured 3,266; a collapse must not hide behind it. */
+    private const MIN_CORPUS_FILES = 2600;
+
+    /**
+     * THE DEFECT'S OWN SIGNATURE, and the one assertion a non-recursive corpus cannot satisfy.
+     *
+     * A Markdown document inside a SUBDIRECTORY of `docs/` — `docs/<area>/<file>` and deeper — is
+     * reachable only by a recursive walk. The one-level pattern this file used to carry produces
+     * **ZERO** of them. Measured 2026-12-02: **501** of the 506, and 412 of those are deeper still.
+     * So this is not a restatement of the count above; it is the SHAPE, which is what rotted, and
+     * the floor is deliberately well under 501 so that moving documents about cannot redden it.
+     */
+    private const MIN_NESTED_CORPUS_DOCS = 300;
 
     /** @var array<string, string>|null */
     private static ?array $declared = null;
@@ -231,9 +278,9 @@ final class CitedTestMethodsExistTest extends TestCase
     {
         $census = $this->census();
 
-        $this->assertGreaterThanOrEqual(1800, $census['files'],
-            'the corpus collapsed to ' . $census['files'] . ' files; this census would pass having '
-            . 'read almost nothing');
+        $this->assertGreaterThanOrEqual(self::MIN_CORPUS_FILES, $census['files'],
+            'the corpus collapsed to ' . $census['files'] . ' files, against a floor of '
+            . self::MIN_CORPUS_FILES . '; this census would pass having read almost nothing');
 
         $this->assertGreaterThanOrEqual(self::MIN_CITATIONS_CHECKED, $census['checked'],
             'only ' . $census['checked'] . ' cited test methods were checked, against a floor '
@@ -243,6 +290,45 @@ final class CitedTestMethodsExistTest extends TestCase
 
         $this->assertGreaterThanOrEqual(2000, count($this->declaredFirstParty()),
             'the class universe collapsed; every citation would then read as unresolvable');
+    }
+
+    /**
+     * THE DOCUMENTARY CORPUS IS READ RECURSIVELY — the premise that the 2026-12-02 defect cannot
+     * come back quietly.
+     *
+     * The count floors above are collapse detectors; this one is keyed on the SHAPE, because the
+     * shape is what was wrong. A one-level pattern over `docs` can match any number of files and
+     * still match **none** that live in a subdirectory of it, which is where every phase, security
+     * and discovery document is. So the assertion is on nesting depth, not on volume: it fails for
+     * a non-recursive corpus however large that corpus happens to be.
+     */
+    public function test_the_premise_that_the_documentary_corpus_is_read_recursively(): void
+    {
+        $docs = array_values(array_filter(
+            $this->corpusFiles(),
+            fn (string $path): bool => str_ends_with($path, '.' . self::CORPUS_DOC_EXTENSION)
+        ));
+
+        $nested = array_values(array_filter($docs, function (string $path): bool {
+            $relative = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $path);
+
+            return substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relative), '/') >= 2;
+        }));
+
+        $this->assertGreaterThanOrEqual(450, count($docs),
+            'the documentary corpus holds ' . count($docs) . ' files; it held 10 until 2026-12-02 '
+            . 'because the pattern was not recursive, and 505 were reachable');
+
+        $this->assertGreaterThanOrEqual(
+            self::MIN_NESTED_CORPUS_DOCS,
+            count($nested),
+            'only ' . count($nested) . ' documentary corpus files lie in a SUBDIRECTORY of '
+            . self::CORPUS_DOCS . '/, against a floor of ' . self::MIN_NESTED_CORPUS_DOCS
+            . '. A one-level pattern produces zero of these, and that is exactly how this gate came '
+            . 'to read 2% of its own subject while reporting clean: every phase, security and '
+            . 'discovery document was invisible to it, hiding 60 findings of which 14 asserted the '
+            . 'OPPOSITE of the code. Do not narrow this corpus; widen the repairs instead.'
+        );
     }
 
     /**
@@ -624,10 +710,8 @@ final class CitedTestMethodsExistTest extends TestCase
             }
         }
 
-        foreach ((array) glob(base_path(self::CORPUS_DOCS)) as $path) {
-            if (is_string($path) && is_file($path)) {
-                $out[] = $path;
-            }
+        foreach ($this->filesIn(base_path(self::CORPUS_DOCS), self::CORPUS_DOC_EXTENSION) as $path) {
+            $out[] = $path;
         }
 
         return $out;
@@ -635,6 +719,21 @@ final class CitedTestMethodsExistTest extends TestCase
 
     /** @return list<string> */
     private function phpFilesIn(string $dir): array
+    {
+        return $this->filesIn($dir, 'php');
+    }
+
+    /**
+     * ONE recursive walk, used for both halves of the corpus.
+     *
+     * The documentary half used to be a `glob()` and the source half this iterator, which is how the
+     * two drifted 50-fold apart without anybody reading the line. A second traversal is the same
+     * hazard as a second figure: `CLAUDE.md` 3 records a duplicated brace walk that was wrong AND
+     * passing. So there is one.
+     *
+     * @return list<string>
+     */
+    private function filesIn(string $dir, string $extension): array
     {
         if (! is_dir($dir)) {
             return [];
@@ -645,7 +744,7 @@ final class CitedTestMethodsExistTest extends TestCase
         foreach (new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
         ) as $file) {
-            if ($file->isFile() && $file->getExtension() === 'php') {
+            if ($file->isFile() && $file->getExtension() === $extension) {
                 $out[] = $file->getPathname();
             }
         }

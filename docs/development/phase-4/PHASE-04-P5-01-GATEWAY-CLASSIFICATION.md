@@ -530,15 +530,15 @@ method renamed or deleted; the method declared twice; a name that is not a `test
 cell this grammar cannot read whole. What it does **not** fail on is an insertion above the cited
 method — the only failure the old key could ever have produced here.
 
-**`CitedTestMethodsExistTest` does not cover this document, and widening it to cover it was
-measured and rejected.** That gate's doc corpus is the non-recursive glob `docs/development/*.md`,
-so nothing under `docs/development/phase-*/` is in it. Measured 2026-12-02 by running that gate's
+**`CitedTestMethodsExistTest` NOW COVERS THIS DOCUMENT — SUPERSEDED 2026-12-02.** It did not when
+this section was written: that gate's doc corpus was the non-recursive glob `docs/development/*.md`,
+so nothing under `docs/development/phase-*/` was in it. Measured here by running that gate's
 own detector over a recursive corpus: **388 further files, 396 citations, 55 findings across 20
 documents in seven directories** (`lynomia-integration`, `phase-1`, `phase-2`, `phase-2.5`,
-`phase-4`, `phase-5`, `phase-6`) — and **zero in this document**. They are other lanes' stale test
-citations and none of them is correctable here. Parking 55 of them in that gate's `DECLARED_STALE` is precisely what its own
-docblock forbids (*"THIS IS NOT A PARKING SPACE"*). So this column is ratcheted by the inventory
-that owns the document, and the widening is left as a separate decision with the figure attached.
+`phase-4`, `phase-5`, `phase-6`) — and **zero in this document**. Widening was rejected *here*
+because parking that many foreign findings in `DECLARED_STALE` is what that gate's own docblock
+forbids (*"THIS IS NOT A PARKING SPACE"*). **It has since been done the other way round:** the
+corpus is all 506 documents, every finding was repaired and NO exemption entry was added.
 
 ### 7.3 The `own check` column, and the four citations that were already wrong
 
