@@ -90,10 +90,30 @@
         };
 
         var refuse = function (message, culprit) {
+            /*
+             * THE DESIGN SYSTEM'S ALERT, LIGHT-SCOPED, AND BOTH HALVES ARE MEASURED RATHER THAN
+             * PREFERRED. The two old guards built `class="alert alert-danger error-message"`, which
+             * is the HOST theme's alert, and the live check measured its text at **2.66:1 on
+             * rgb(255, 216, 226)** -- below the 4.5:1 this work is accepted on -- in all four
+             * leg combinations, light and dark alike, on both forms. So the refusal a merchant was
+             * sent to read was the least readable thing on the dialog.
+             *
+             * `data-ss-theme="light"` is not a preference either: it NAMES the surface. The host's
+             * Bootstrap modal keeps a WHITE `.modal-content` even in dark mode (measured
+             * `rgb(255, 255, 255)` with `data-ss-theme="dark"` on <html>), so without it the DS
+             * would resolve its DARK danger tokens against white -- the same trap
+             * `category/edit.blade.php`'s docblock records at 2.18:1.
+             */
             var box = document.createElement('div');
-            box.className = 'alert alert-danger error-message ss-spend-refusal';
+            box.className = 'ss-scope ss-alert ss-alert--danger ss-spend-refusal';
+            box.setAttribute('data-ss-theme', 'light');
             box.setAttribute('role', 'alert');
-            box.textContent = message;
+
+            var body = document.createElement('p');
+            body.className = 'ss-alert__body';
+            body.textContent = message;
+            box.appendChild(body);
+
             form.insertBefore(box, form.firstChild);
 
             if (culprit) {
