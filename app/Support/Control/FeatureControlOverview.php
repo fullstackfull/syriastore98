@@ -97,6 +97,22 @@ final class FeatureControlOverview
                  * confident "Switched off". The view prints the raw value only when the two differ.
                  */
                 'stored_state' => (string) $flag->getAttribute('state'),
+                /*
+                 * OWNER RULING `J47`. THE MERCHANT-FACING COPY, AND WHETHER THIS FEATURE IS
+                 * DISCLOSED AT ALL.
+                 *
+                 * `disclosed_to_merchants` IS COMPUTED HERE RATHER THAN LEFT TO THE VIEW, because
+                 * it is the same question `MerchantFeatureExplanations::forStore()` asks -- "is
+                 * there a merchant label in EITHER language" -- and two copies of that question
+                 * would drift into an operator screen that says "merchants can see this" about a
+                 * feature they cannot. One rule, asked twice, from one place.
+                 */
+                'merchant_label_en' => (string) ($flag->merchant_label_en ?? ''),
+                'merchant_label_ar' => (string) ($flag->merchant_label_ar ?? ''),
+                'merchant_description_en' => (string) ($flag->merchant_description_en ?? ''),
+                'merchant_description_ar' => (string) ($flag->merchant_description_ar ?? ''),
+                'disclosed_to_merchants' => trim((string) ($flag->merchant_label_en ?? '')) !== ''
+                    || trim((string) ($flag->merchant_label_ar ?? '')) !== '',
             ];
         })->values()->all();
     }

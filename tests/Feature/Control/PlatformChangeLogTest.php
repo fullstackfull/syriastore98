@@ -471,11 +471,31 @@ class PlatformChangeLogTest extends SecurityTestCase
     public function test_the_change_log_vocabulary_is_the_declared_set(): void
     {
         $this->assertSame(
-            ['announcement', 'feature_flag', 'feature_flag_target', 'pilot_group'],
+            ['announcement', 'feature_flag', 'feature_flag_target', 'pilot_group', 'release_note'],
             collect(PlatformChangeLog::SUBJECTS)->sort()->values()->all(),
             'The change log\'s subject vocabulary changed. `announcement` is CTRL-003\'s own '
             . 'second limb logged through its third -- see PlatformChangeLog::SUBJECT_ANNOUNCEMENT.'
         );
+
+        /*
+         * `release_note` ARRIVED 2026-12-02 WITH OWNER RULING `J46`, AND THIS RATCHET IS WHY IT IS
+         * WRITTEN DOWN RATHER THAN NOTICED LATER.
+         *
+         * `J46`: *"Preserve an operator audit-oriented change record AND provide a separate
+         * merchant-readable release-notes surface"*. `platform_release_notes` is that second
+         * surface, and every write to it records an entry HERE through
+         * `PlatformChangeLog::SUBJECT_RELEASE_NOTE` -- one arrow, so the operator's audit record
+         * covers the release notes and the release notes never read the audit record.
+         *
+         * THE SET GREW AND THE TEST'S PREMISE DID NOT CHANGE: the columns are still plain strings
+         * and this list is still the only thing keeping them meaningful. The entry above is kept
+         * verbatim for exactly that reason.
+         *
+         * NO NEW ACTION WAS NEEDED, which is worth stating because it was checked rather than
+         * assumed: a release note is `defined`, `published` and `withdrawn`, the same three verbs
+         * an announcement uses, and they already mean for a note what they mean for an
+         * announcement. A fourth verb would have had to earn its place.
+         */
 
         $this->assertSame(
             [

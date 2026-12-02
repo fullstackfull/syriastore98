@@ -40,7 +40,24 @@ class PlatformFeatureFlag extends Model
      */
     public const STATES = [self::STATE_OFF, self::STATE_LIMITED, self::STATE_ON];
 
-    protected $fillable = ['key', 'label', 'description', 'state', 'rollout_percentage'];
+    /**
+     * `merchant_*` ARE THE FOUR `J47` ADDED, AND THEY ARE NOT `label`/`description` IN ANOTHER
+     * LANGUAGE — THEY ARE A DIFFERENT AUDIENCE.
+     *
+     * `label` and `description` are the OPERATOR's own words and the operator's own screen is the
+     * only thing that prints them. `merchant_label_*` and `merchant_description_*` are the words
+     * the operator chose to show MERCHANTS, and a flag with none is invisible to them — which is
+     * owner ruling `J47`'s *"unless explicitly intended for merchant disclosure"* expressed as
+     * four nullable columns. `App\Support\Control\MerchantFeatureExplanations` is their only
+     * reader and its docblock carries the reasoning, including why building the merchant screen on
+     * `label` would have published an operator's private shorthand ("early-access checkout for
+     * ring 7") to the reader it names.
+     */
+    protected $fillable = [
+        'key', 'label', 'description', 'state', 'rollout_percentage',
+        'merchant_label_en', 'merchant_label_ar',
+        'merchant_description_en', 'merchant_description_ar',
+    ];
 
     protected $casts = [
         'rollout_percentage' => 'integer',

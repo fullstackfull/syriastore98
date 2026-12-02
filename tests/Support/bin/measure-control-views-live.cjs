@@ -77,16 +77,46 @@ const PASSWORD = arg('password', 'password');
 const STORE = arg('store', '1');
 const OUT = arg('out', null);
 
+/* The dev database the preview-state tool writes to. An argument so a run can be pointed at a
+   THROWAWAY COPY: this worktree's `database/p2dev.sqlite` is shared with the read-only historical
+   baseline by symlink (same inode, measured 2026-12-01), so seeding a fixture into it changes what
+   that baseline renders. Default unchanged. */
+const DB_PATH = path.resolve(arg('db', path.join(REPO, 'database/p2dev.sqlite')));
+
 const NOTICE = {
   en: arg('notice-en', null),
   ar: arg('notice-ar', null),
 };
 
-const ROUTES = ['/platform/feature-control', '/platform/maintenance'];
+/*
+ * THE ROUTES ARE AN ARGUMENT, AND THE DEFAULT IS THE TWO THIS FILE WAS WRITTEN FOR.
+ *
+ * Added 2026-12-02 by the J45/J46/J47 lane so that `platform/release-notes`,
+ * `merchant-release-notes` and `my-features` are measured by THIS instrument rather than by a
+ * second copy of its 200-line compositing walk. `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` records
+ * why that matters and is not tidiness: a harness that duplicated `contrast()` and a settler
+ * "measured one of those surfaces three different ways in one browser while the verdict stayed
+ * green -- passed having measured LESS, undetectably". A duplicated helper is a different thing
+ * under test, and the thing most worth keeping here is the per-combination NEGATIVE CONTROL below,
+ * which a copy would have to re-earn.
+ *
+ * EVERY EXISTING INVOCATION IS UNCHANGED: with no `--routes`, this is the list it always had, and
+ * with no `--with-notice 0`, the injected component cell and its two preconditions still run.
+ */
+const ROUTES = arg('routes', '/platform/feature-control,/platform/maintenance')
+  .split(',').map((s) => s.trim()).filter(Boolean);
+
+/* The injected `x-ss.maintenance-notice` cell, and therefore its two file preconditions. A run
+   measuring other routes has no component to inject and must not be refused for lacking one. */
+const WITH_NOTICE = arg('with-notice', '1') !== '0';
 
 /* The component is injected on a surface the operator can always open and which carries
-   `.dash-content`: its own maintenance screen, so one navigation serves both measurements. */
-const NOTICE_HOST = '/platform/maintenance';
+   `.dash-content`: its own maintenance screen, so one navigation serves both measurements. With
+   `--routes` naming other screens and `--with-notice 0`, nothing is injected and the instrument's
+   own negative control is hosted on the FIRST requested route instead -- it needs only a page with
+   a `.dash-content`, and hosting it on a screen the run is not measuring would leave the control
+   proving the walk works somewhere the cells are not. */
+const NOTICE_HOST = WITH_NOTICE ? '/platform/maintenance' : ROUTES[0];
 
 const COMBOS = arg('combos', 'light-en,dark-en,light-ar,dark-ar')
   .split(',').map((s) => s.trim()).filter(Boolean)
@@ -106,7 +136,7 @@ function setState(theme, dir, lang) {
         ...process.env,
         APP_ENV: 'local',
         DB_CONNECTION: 'sqlite',
-        DB_DATABASE: path.join(REPO, 'database/p2dev.sqlite'),
+        DB_DATABASE: DB_PATH,
         CACHE_STORE: 'file',
       },
       encoding: 'utf8',
@@ -262,7 +292,7 @@ const SCAN = (rootSelector) => {
 };
 
 (async () => {
-  for (const locale of ['en', 'ar']) {
+  for (const locale of WITH_NOTICE ? ['en', 'ar'] : []) {
     if (!NOTICE[locale] || !fs.existsSync(NOTICE[locale])) {
       console.error('PRECONDITION: --notice-' + locale + ' must name a file holding the component\'s'
         + ' rendered markup. Produce it with:\n'
@@ -273,7 +303,9 @@ const SCAN = (rootSelector) => {
     }
   }
 
-  const markup = { en: fs.readFileSync(NOTICE.en, 'utf8'), ar: fs.readFileSync(NOTICE.ar, 'utf8') };
+  const markup = WITH_NOTICE
+    ? { en: fs.readFileSync(NOTICE.en, 'utf8'), ar: fs.readFileSync(NOTICE.ar, 'utf8') }
+    : { en: '', ar: '' };
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
 
   const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
@@ -354,7 +386,7 @@ const SCAN = (rootSelector) => {
       if (probe) probe.remove();
     });
 
-    for (const uri of [...ROUTES, '(injected) x-ss.maintenance-notice']) {
+    for (const uri of WITH_NOTICE ? [...ROUTES, '(injected) x-ss.maintenance-notice'] : ROUTES) {
       const injected = uri.startsWith('(injected)');
       const target = injected ? NOTICE_HOST : uri;
 

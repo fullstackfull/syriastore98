@@ -1859,6 +1859,58 @@ Route::get(
         ->withoutMiddleware('xss')
         ->name('platform.maintenance.apply');
 
+    /*
+     * PHASE 06 CTRL-003 / OWNER RULING J46 -- THE MERCHANT-READABLE RELEASE NOTES, OPERATOR SIDE.
+     *
+     * CTRL-003's third limb is «سجل تغييرات», a change log, and it has two defensible readings.
+     * `platform_control_changes` is the operator's audit record -- the first reading, and the one
+     * that was built. J46 ruled for BOTH: "Preserve an operator audit-oriented change record and
+     * provide a separate merchant-readable release-notes surface where required by the original
+     * plan." These two routes are the second reading's write side; `merchant-release-notes` below
+     * is its read side.
+     *
+     * NOT A SECOND CHANGE LOG. Every write here records an entry in `platform_control_changes`
+     * through PlatformChangeLog::SUBJECT_RELEASE_NOTE, so the operator's audit record covers the
+     * release notes, and the release notes never read the audit record. One arrow, so neither
+     * surface can quietly become the other -- App\Support\Control\ReleaseNotes has the full
+     * reasoning, including why a `merchant_visible` column on an APPEND-ONLY table would have been
+     * a contradiction rather than a shortcut.
+     *
+     * SAME GATE AND SAME REASONING AS ITS SIX `platform/*` NEIGHBOURS: PlatformOperatorOnly and
+     * NOT a permission name, because a merchant mints their own roles through the product while the
+     * subject here is what the platform publishes to every tenant at once. The handler repeats the
+     * test in both actions, because a later declaration of the same verb and URI REPLACES this one
+     * and drops its middleware with it (GAP-268 found a real instance in this file).
+     *
+     * TWO ROUTES AND NO `{id}` SEGMENT, and there is deliberately no `destroy` -- withdrawing
+     * unpublishes, because what the platform told its merchants about a release and when is the
+     * record somebody asks for afterwards. The id arrives in the BODY, where SubstituteBindings
+     * cannot answer 404 ahead of the operator check (it is `web`-group middleware and runs BEFORE
+     * route middleware, which is how a refusal test comes to be satisfied by a route that never
+     * reached the guard).
+     *
+     * `platform/release-notes` AND NOT `platform/releases`: the public group earlier in this file
+     * owns `platform/{literal}` for seven page names, and a one-word second segment is the shape
+     * most likely to collide with an eighth.
+     *
+     * THE WRITE DROPS `xss`, AND THIS IS `platform/site-content`'s CASE EXACTLY. The route's whole
+     * purpose is to carry PROSE the operator typed about a release, and XSS deletes
+     * ['&lt;', '&gt;', 'javascript', 'alert'] from every string it handles: "we fixed the javascript
+     * error on the product form" would publish, to every merchant, as "we fixed the  error on the
+     * product form", with nothing anywhere to say it had happened. What stops markup reaching a
+     * reader is Blade's {{ }} on both screens, and ReleaseNotesSurfaceTest drives a hostile title
+     * through this route to the real merchant screen and asserts the escaping. CSRF is in the `web`
+     * GROUP, not in `xss`.
+     */
+    Route::get('platform/release-notes', [\App\Http\Controllers\PlatformReleaseNotesController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.release_notes.index');
+
+    Route::post('platform/release-notes', [\App\Http\Controllers\PlatformReleaseNotesController::class, 'apply'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.release_notes.apply');
+
     // Report
     // GAP-268. MEASURED: ReportController defines index and 36 named report handlers, none of
     // which is a resource action. create / store / show / edit / update / destroy were each an
@@ -2254,6 +2306,70 @@ Route::get(
      */
     Route::get('merchant-announcements', [\App\Http\Controllers\MerchantAnnouncementController::class, 'index'])
         ->name('merchant.announcements');
+
+    /*
+     * PHASE 06 CTRL-003 / OWNER RULING J46 -- THE MERCHANT READS WHAT CHANGED IN THE PRODUCT.
+     *
+     * NOT THE SAME SCREEN AS `merchant-announcements` ABOVE, and the distinction is why this is a
+     * second route rather than a tab. An ANNOUNCEMENT says what is happening to the platform: an
+     * outage tonight, a window, a severity, and since J45 possibly an audience. A RELEASE NOTE says
+     * what the product now does: platform-wide, dated by release rather than by window, no
+     * severity and no audience at all. Folding them would put rows answering to two different
+     * publication rules on one screen -- the same hazard the announcement/notification split one
+     * block above records about two different ISOLATION rules.
+     *
+     * NO AUDIENCE, AND UNDER J47 THAT IS A DECISION RATHER THAN AN OMISSION. A release note shown
+     * to some merchants and not others tells its recipients that a feature exists for a subset,
+     * which is internal operational targeting leaking through a publication channel. A merchant who
+     * does not have a feature is told about it by `my-features`, in terms of their own account.
+     *
+     * GET ONLY. A merchant cannot dismiss, acknowledge or hide a release note, for the reason the
+     * block above gives: what the platform told its merchants, and when, is the record somebody
+     * asks for afterwards.
+     *
+     * `merchant-release-notes`, NOT `release-notes`, for the reason the two blocks above record:
+     * two identically-named declarations in `routes/` are a hazard whether or not today's prefixes
+     * separate them, because a later declaration silently REPLACES an earlier one for the same
+     * method+URI and drops its middleware with it.
+     */
+    Route::get('merchant-release-notes', [\App\Http\Controllers\MerchantReleaseNotesController::class, 'index'])
+        ->name('merchant.release_notes');
+
+    /*
+     * PHASE 06 CTRL-001 / OWNER RULING J47 -- WHAT THIS MERCHANT'S OWN ACCOUNT HAS.
+     *
+     * > J47 -- Keep internal pilot membership details private unless explicitly intended for
+     * > merchant disclosure. Merchants should receive accurate explanations of their available
+     * > features without exposing internal operational targeting.
+     *
+     * The shipped posture was "nothing merchant-facing was built", which left a merchant who
+     * notices their panel differs from a neighbour's with no way to find out why and a support
+     * conversation with nothing the merchant can read. This screen is the explanation; the privacy
+     * is kept by what it is ALLOWED to say, and that is decided in
+     * App\Support\Control\MerchantFeatureExplanations rather than in the view: a name, a
+     * description and ONE OF TWO sentences, with no bucket, percentage, axis, group or target row
+     * anywhere in the payload.
+     *
+     * THE WORDS ARE OPT-IN PER FEATURE. A flag appears here only when the operator has written
+     * MERCHANT-FACING copy for it, in the four columns `2026_12_02_000300` adds -- never from
+     * `label`, which is the operator's own shorthand and would disclose an internal ring's
+     * existence and the reader's membership of it through a name.
+     *
+     * NO REQUEST INPUT AT ALL. The handler takes no arguments: no store id, no key, no filter. The
+     * store comes from getCurrentStore() on the `web` guard, because a merchant who could pass a
+     * store id would read another tenant's availability -- a tenant breach and the targeting
+     * disclosure J47 forbids, in one request.
+     *
+     * `my-features`, NOT `features`: the public group earlier in this file already owns
+     * `platform/features` (the official website's features page), and a bare `features` is the
+     * shape most likely to be declared twice -- a later declaration of the same method+URI
+     * silently REPLACES the earlier one and drops its middleware with it.
+     *
+     * GET ONLY. A merchant cannot opt into or out of a feature here: availability is the
+     * operator's decision, and a control implying otherwise would be a worse answer than none.
+     */
+    Route::get('my-features', [\App\Http\Controllers\MerchantFeatureAvailabilityController::class, 'index'])
+        ->name('merchant.features');
 
     /*
      * PHASE 06 SUPPORT-002 -- «مساعدة سياقية»: the help for the screen the merchant came from.
