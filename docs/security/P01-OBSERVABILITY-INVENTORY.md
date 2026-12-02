@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 372 lines
+### `warning` — 373 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -464,6 +464,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderExchange.php` | An exchange credit was capped at the line value the order records |
 | `app/Services/OrderExchange.php` | Whether a refund on an order is awaiting settlement could not be read; the exchange was refused |
 | `app/Services/OrderExchange.php` | Whether an exchange already paid for a line could not be read; the refund was refused |
+| `app/Services/OrderExchange.php` | An exchange check was asked about an identifier it could not read; the refund was refused |
 | `app/Services/OrderExchange.php` | The exchanges recorded against an order could not be listed |
 | `app/Services/OrderExchange.php` | The gateway capture reference for an exchange refund could not be read |
 | `app/Services/OrderFinancialService.php` | OrderFinancialService: an order line names a product that is not |
@@ -726,22 +727,24 @@ when a merchant reports that a channel they tried to add is missing, alongside
 `tests/Unit/Commerce/ChannelCataloguePerChannelRulesTest`, whose cases pin the registry's refusals
 to their reasons.
 
-### The three rows added 2026-12-02 by the independent financial review of `J41`, with their destination and reader
+### The four rows added 2026-12-02 by the independent financial reviews of `J41`, with their destination and reader
 
-Three more `warning` lines in `App\Services\OrderExchange`, every one of them a line the review's
+**Three, then a fourth when the SECOND review read the guard the first one asked for.** Four
+`warning` lines in `App\Services\OrderExchange`, every one of them a line a review's
 findings made necessary. They are grouped here rather than merged into the section above because
 their reason is different: those three mark a failed read, these mark **a money decision that a
 reader would otherwise have no way to see**.
 
 | | |
 |---|---|
-| **lines** | `app/Services/OrderExchange.php` :: *An exchange credit was capped at the line value the order records* · *Whether a refund on an order is awaiting settlement could not be read; the exchange was refused* · *Whether an exchange already paid for a line could not be read; the refund was refused* |
-| **level** | `warning`, all three |
+| **lines** | `app/Services/OrderExchange.php` :: *An exchange credit was capped at the line value the order records* · *Whether a refund on an order is awaiting settlement could not be read; the exchange was refused* · *Whether an exchange already paid for a line could not be read; the refund was refused* · *An exchange check was asked about an identifier it could not read; the refund was refused* |
+| **level** | `warning`, all four |
 | **destination** | the application log, the same channel and retention as every other row here. No new sink. |
 | **reader** | a reviewer reconciling one exchange, and whoever reads the merchant's log. Each carries `store_id` and `order_id`; the first also carries the engine's figure, the line value and the entitlement basis, which is the whole content of the decision. |
 | **why the FIRST one exists at all** | The review found that the credit was computed by passing the engine's CEILING as the requested amount, so a loose arm of the engine became an automatic payout — measured at **280.00 for a 100.00 line** on an order with an unreadable line, and **230.00 for a 200.00 line** when the other lines sat at `qty 0`. The fix is a ceiling at the value the order's own record carries, and a ceiling that fires silently is the same defect one layer along: the row would carry a figure smaller than the engine's with nothing saying which bound produced it. The `credit_clamped_by` column records THAT a clamp fired; this line records the two figures it chose between. |
 | **why the OTHER two exist** | Both are reads that fail CLOSED on a money path, and a refusal nobody can explain is the trap this document exists for. The second refuses an exchange because it could not be shown that no refund is in flight; the third refuses a REFUND because it could not be shown that no exchange has already paid for the line — the guard that closes the double-payout channel the review's decisive finding measured at **400.00 of value out for 200.00 of goods**. A merchant whose refund is refused with no readable reason would reasonably retry it. |
-| **none can become noise** | The first fires only when the engine's figure genuinely exceeds the line's recorded value, which on a well-formed order it does not; the other two only from a `catch` over a single indexed read. |
+| **why the FOURTH exists** | The SECOND independent review, of the guard the first one's finding 1 produced, found that `productsAlreadyExchanged()` answered `[]` — *"no product of this order has been exchanged"* — for a store or order id that failed `FILTER_VALIDATE_INT`, four lines below its own paragraph declaring that it FAILS CLOSED. It now answers `null`, so the caller refuses, and the refusal says which identifier could not be read. **Not reachable from the shipped writer** (`AccountProfileController::order_refund_request()` sets both ids from rows it has resolved, asserted as a premise), so this is a class removal — and a line on a path that is supposed to be unreachable is exactly the one that must speak if it ever fires. The MISSING-TABLE case deliberately still answers `[]` and logs nothing: with no `order_exchanges` table no exchange can exist, so there is nothing to double-pay, and failing closed on it would refuse every refund on every installation that has not run the migration. |
+| **none can become noise** | The first fires only when the engine's figure genuinely exceeds the line's recorded value, which on a well-formed order it does not; the next two only from a `catch` over a single indexed read; and the fourth only from an identifier no shipped writer produces. |
 
 ### The three rows added 2026-12-02 (the owner's `J41` exchange), with their destination and reader
 

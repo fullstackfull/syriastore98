@@ -53,8 +53,67 @@ class J41ExchangeFinancialReviewTest extends J41OrderExchangeTest
         $m = new \ReflectionMethod(J41OrderExchangeTest::class, 'delivered');
         $m->setAccessible(true);
 
-        return $m->invoke($this, $overrides);
+        $f = $m->invoke($this, $overrides);
+
+        $this->separateTheRefundIdSpaceFromTheOrderIdSpace();
+
+        return $f;
     }
+
+    /**
+     * **THE ONE-NUMBER FIXTURE TRAP, AND IT HID A REAL DEFECT IN THIS FILE'S OWN SUBJECT.**
+     *
+     * This file creates exactly one `orders` row and then its refund rows, so under
+     * `RefreshDatabase` both id sequences started at **1** and `$refund->id` *was* `$order->id`
+     * -- measured, 2026-12-02: `store_id=2 order_id=1 refund_id=1`. The approval door was passing
+     * the REFUND row where the guard reads an ORDER id
+     * (`exchangeAlreadyPaidForALine($order, $order)`, so `where('original_order_id', $refund->id)`),
+     * and on this fixture that landed on the right row by arithmetic coincidence.
+     * `test_a_line_an_exchange_has_paid_for_cannot_also_be_refunded_in_cash` therefore passed
+     * against the defect and against the fix, which is CLAUDE.md's *"the test cannot tell the two
+     * readings apart"* in its most expensive form: the case written to prove the guard exists could
+     * not see that the guard was asking about the wrong table.
+     *
+     * The tenancy skill records the same shape for `PlatformUploaderDoorsTest`, where store 1 owned
+     * by user 1 made four wrong-folder mutants survive, and its remedy is the one copied here:
+     * build the fixture so the numbers are **nobody else's**.
+     *
+     * ONE ROW AT AN EXPLICIT HIGH ID RATHER THAN A HANDFUL OF THROWAWAYS. Both engines continue an
+     * auto-increment from `max(id) + 1`, so every refund this file writes afterwards gets an id
+     * above 500 -- clear of any order id these fixtures can reach, not merely different from the one
+     * they happen to produce today. A test that adds a second or third order cannot re-create the
+     * collision by accident.
+     *
+     * **AND THE ROW IS INERT, DELIBERATELY.** `order_id` is `null` (the column is nullable and its
+     * foreign key permits null), so no `where('order_id', $orderId)` in `OrderExchange` or the
+     * controller can match it; `store_id` is the DECOY store the parent fixture already creates, so
+     * every `where('store_id', $storeId)` excludes it; and `Cancel` is terminal, counted by neither
+     * `creditAlreadyCommitted()` (settled/approved only) nor `aRefundIsAwaitingSettlement()`
+     * (`Accept` only). It moves the id space and nothing else -- asserted by the 45 cases of this
+     * file, whose figures are unchanged.
+     */
+    private function separateTheRefundIdSpaceFromTheOrderIdSpace(): void
+    {
+        if (DB::table('order_refunds')->where('id', self::ID_SPACE_SEPARATOR)->exists()) {
+            return;
+        }
+
+        DB::table('order_refunds')->insert([
+            'id' => self::ID_SPACE_SEPARATOR,
+            'order_id' => null,
+            'store_id' => 1,
+            'refund_status' => 'Cancel',
+            'refund_reason' => 'id-space separator; see separateTheRefundIdSpaceFromTheOrderIdSpace()',
+            'product_refund_id' => null,
+            'product_refund_price' => '0',
+            'refund_amount' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    /** The id the separator row takes, so every real refund id is above it. */
+    private const ID_SPACE_SEPARATOR = 500;
 
     /** @return object|null */
     private function row($orderId)
@@ -65,7 +124,7 @@ class J41ExchangeFinancialReviewTest extends J41OrderExchangeTest
     /** The production shape of `order_refunds.product_refund_id`: a JSON array of entries. */
     private function refundNaming($productId, $amount, string $status, $storeId, $orderId): int
     {
-        return (int) DB::table('order_refunds')->insertGetId([
+        $refundId = (int) DB::table('order_refunds')->insertGetId([
             'order_id' => $orderId,
             'store_id' => $storeId,
             'refund_status' => $status,
@@ -78,6 +137,21 @@ class J41ExchangeFinancialReviewTest extends J41OrderExchangeTest
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        /*
+         * **THE PREMISE, AT THE ONE PLACE THAT CREATES A REFUND IN THIS FILE.** A refund id that is
+         * also an order id cannot tell `where('original_order_id', $refund->order_id)` from
+         * `where('original_order_id', $refund->id)`, which is the defect this file failed to see.
+         * Asserted here rather than in the two door cases so a case added later inherits it.
+         */
+        $this->assertFalse(
+            DB::table('orders')->where('id', $refundId)->exists(),
+            'fixture: refund id ' . $refundId . ' is also an order id, so a guard that reads the '
+            . 'refund id where it means the order id would read the right row by coincidence. See '
+            . 'separateTheRefundIdSpaceFromTheOrderIdSpace().'
+        );
+
+        return $refundId;
     }
 
     private function recordExchange(array $f, array $overrides = []): array

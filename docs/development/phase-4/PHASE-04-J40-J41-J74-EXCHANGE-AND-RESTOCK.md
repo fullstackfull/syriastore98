@@ -248,6 +248,40 @@ before it is a trap, not depth"* with a worse edge — it removed a legitimate o
 spent entitlement is a 0.00 credit, which keeps the audit link between the return and the replacement
 instead of destroying it.
 
+### A SECOND independent review, of the guard the FIRST one asked for (2026-12-02)
+
+Finding 1 above closed the double payout with a guard,
+`OrderRefundController::exchangeAlreadyPaidForALine`. **That guard then merged onto the refund money
+path with nobody having read it**, and a later independent review read it. It returned three
+findings against the guard itself and two observations. All five are addressed here; they are driven
+by `tests/Feature/Commerce/RefundExchangeGuardReadsTheRefundTest` and each was **red before its
+fix**, verified by reverting each fix separately and re-running.
+
+| # | finding | measured | disposition |
+|---|---|---|---|
+| 1 | **The approval door passed the REFUND row where the guard read an ORDER id.** `updateRefundStatus()` resolves one row — an `OrderRefund` from `findRefundInCurrentStore()` — and called the two-parameter guard as `($order, $order)`; the guard derived its question from the first, so the query was `where('original_order_id', $refund->id)`. Different key spaces. | HTTP **200**, `{"status":"Accept"}`, stored status `Accept`, once the fixture's ids were made to differ | **CLOSED.** The guard takes ONE parameter, **type-hinted `OrderRefund`**, and derives `store_id` and `order_id` from it. The type hint is the half that stops the mistake returning: the defect was an `Order`-shaped read of a refund row, and that no longer compiles. **Not a live double payment** — the payout door's call was correct, so the cash was always stopped — but the documented *"refuses at the approval door and again at the payout door"* was false for the first half, and finding 3 is reachable only through it. The **false-refusal** direction is real too and is driven: another order of the same store carrying the refund's id, with an exchange on a product the refund also names, declined a legitimate refund. |
+| 1b | **The only test of it could not tell the correct code from the incorrect code.** `J41ExchangeFinancialReviewTest` creates one `orders` row and then its first `order_refunds` row, so under `RefreshDatabase` both ids were **1** and the wrong read landed on the right row by arithmetic coincidence. | `store_id=2 order_id=1 refund_id=1`; with the ids separated, the approval case went red and the payout case stayed green — **that asymmetry is the finding** | **CLOSED and kept permanently.** `separateTheRefundIdSpaceFromTheOrderIdSpace()` burns one inert `order_refunds` row at an explicit high id, so every refund id in that file is above 500 and clear of any order id those fixtures can reach — different by construction rather than different today. The premise is asserted at `refundNaming()`, the one place that creates a refund there, so a case added later inherits it. Same shape and same remedy as the tenancy skill's `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()`. |
+| 3 | **`CancelRefundStatus()` had no exchange check**, and finding 1 funnelled the merchant into it. That door has no payout, which is why it read as the harmless one; it writes the order's `product_json`, `product_price` and `final_price` **upwards**. | the five-step sequence, every step a merchant click in one tenant on one order: refund `Processing` → exchange recorded at full credit → approval **succeeds** (finding 1) → Refund correctly refused → the refund is now in `Accept`, which blocks every further exchange, **so Cancel is the only door still answering** | **CLOSED** with the same refusal, because it changes nothing in the world. End state before the fix: the order bills the customer in full for goods they returned, the exchange row says they were credited, the merchant owes a difference no rail will pay, and `RefundStock()` refuses because `Cancel` ∉ `RESTOCKABLE_STATES` — so the returned units are never credited to inventory while the replacement units have left. **Widening `aRefundIsAwaitingSettlement()` to include `Processing` was considered and rejected**: it would block an exchange whenever ANY refund request exists on the order, a far larger behaviour change. **What the refusal costs, said plainly:** a refund already in `Accept` against an exchanged line can now be neither paid nor cancelled, so it is frozen — which is the only state in which no wrong figure is written, and it is unreachable going forward now that the approval door refuses the same predicate. |
+| 4 | **A merchant may bulk-delete its own `order_refunds` rows with no permission check**, which removes the one-row-per-order premise the no-double-payment argument rests on. | `GAP-1229`, measured end to end by `tests/Support/Security/bin/measure-bulk-delete-order-refunds-door.php` | **NOT LANDED — owner question `J334` below.** The remedy is one line and fail-closed, and it is still a behaviour change on a shipped surface plus a retention question. |
+| 5 | **"FAILS CLOSED" was declared in a docblock and open two paragraphs below it.** An individual `product_refund_id` entry failing `FILTER_VALIDATE_INT` was `continue`d — the one entry that could not be shown NOT to overlap being the one let through — and `OrderExchange::productsAlreadyExchanged()` answered `[]`, *"nothing has been exchanged"*, for an identifier it had just established it could not read. | not reachable from the shipped writer, asserted as a premise rather than remembered | **CLOSED by tightening, not by correcting the sentences.** Both refuse now. It is a CLASS removal: a refusal changes nothing in the world, which is this project's test for a tightening a lane may make on its own authority. **The missing-table case stays `[]` deliberately** — *"there is no `order_exchanges` table"* is a complete answer, since with no table no exchange can exist, and failing closed on it would refuse every refund on every installation that has not run the migration. That is the lockout direction `FinancePermission` is on record for. |
+
+**ONE THING THE REVIEW REPORTED THAT IS NOT TRUE OF THIS TREE, recorded because the next reader will
+meet the same confusion.** It reported that a shipping gate named `theShippingColumnWillBeZeroed`
+does not exist and that the `delivery_price` zeroing is conditioned only on the client flag. Both
+halves are already closed here: the gate is in `RefundAmonut()` as the full three-term conjunction
+(`isTrendingChecked == 'true' && ($entitlement['shipping'] ?? 0.0) > 0 && $targetStatus ===
+STATE_REFUNDED`, which is `GAP-1220`'s fix), with a separate `shipping_offered` refusal above it. The
+review had been pointed at a worktree holding the returns branch, which predates the refund merges.
+**The loose `== 'true'` comparison beside it is also deliberately left alone**: tightening it to
+`FILTER_VALIDATE_BOOLEAN` would *widen* what the flag accepts on a money path.
+
+**AND ONE FINDING IN THE MEASURING INSTRUMENT, which is the reason to assert rather than print.** The
+first run of the `GAP-1229` script read *"the guard does not narrow `ids`; only the global scope
+protects the other tenant"* — false in both halves. `BulkDeleteTenantGuard::isBulkDeleteRoute()` asks
+`$request->route()`, and a bare `Request::create()` answers null, so the guard was never armed. It
+was caught only because the narrowed list was compared against an EXPECTED value rather than printed
+for a human to read.
+
 ---
 
 ## 3. What was deliberately not done
@@ -283,13 +317,71 @@ instead of destroying it.
 
 ---
 
-## 4. The owner questions this lane raises: `J330`, `J331`, `J332`
+## 4. The owner questions this lane raises: `J330`, `J331`, `J332`, `J334`
 
 **None of the three is written into `docs/development/OWNER-DECISION-PACKAGE.md` by this lane**, and
 none is cited by id in `MASTER-PLAN-GAP-REGISTER.md` either: any `` `J<n>` `` in that register is an escalation by
 default and `OwnerDecisionPackageIntegrityTest` requires a matching heading in the package, which
 moving would also move counters a second gate asserts. The integrator moves the heading and
 re-derives those figures once.
+
+### `J334` — may a merchant delete its own refund records, and under what retention rule?
+
+**Raised 2026-12-02 by the second independent review; measured as `GAP-1229`.** This lane did not
+land the remedy, because it is a behaviour change on a shipped surface and a retention question, both
+of which `CLAUDE.md` §2 reserves.
+
+**THE MEASUREMENT, so the question is not asked in the abstract.**
+`tests/Support/Security/bin/measure-bulk-delete-order-refunds-door.php`, 0 unexpected readings:
+
+* `App\Http\Middleware\BulkDeleteTenantGuard` maps `'order-refunds' => App\Models\OrderRefund`, and
+  `order-refunds` is in **none** of `FINANCIAL_RECORDS` (which holds `'plan-order'` and nothing else),
+  `PLATFORM_GLOBAL`, `PERMISSIONS` (26 entries) or `CUSTOMER_KEYED`.
+* **Reachability needs two rows and neither is a permission.** `POST bulk-delete` does not exist with
+  `add_on_managers` empty, and `BulkDelete` is not in `PackageServiceProvider`'s `$staticAddons`; one
+  row makes the module loadable — and `loadDynamicAddons()` has no `is_enable` predicate, so a
+  **disabled** row still registers the route — while a `userActiveModule` row for the owner carries it
+  past the module's own `['auth','web','PlanModuleCheck:BulkDelete']`.
+* **Driven:** a merchant holding neither `Manage Order Refund Request` nor any `Delete *` name, two
+  tenants, HTTP **200**, the guard narrowed `ids` to the caller's own row, and the caller's own
+  `Refunded` row is **gone**. The other tenant's is intact.
+* **The tenancy half is closed twice** — the guard's narrowing, and `OrderRefund` IS in
+  `scoped_models`, so even the vendored unpredicated `whereIn('id', …)->delete()` carries a `store_id`
+  predicate. **What is open is authorization**, and `order-refunds` is the only merchant-data type on
+  this door that asks for nothing.
+* **What it re-opens:** the storefront creator's raw `exists()` on `order_id` answers **false**
+  afterwards, so a new `Processing` row may be created, approved and paid — while
+  `store_order_financials.paid_amount` survives at **280.00**, because `OrderEntitlementReversal`
+  preserves it by design (`P4-F124`). The ceiling has not shrunk.
+
+**THE QUESTION.** Adding `'order-refunds'` to `FINANCIAL_RECORDS` is one line and is the same family
+as the owner's 2026-11-11 instruction that put `'plan-order'` there — *"treat financial-record
+deletion as prohibited pending an approved retention and correction policy"*. A refund record is a
+record of money paid out, so on the plain words of that instruction it belongs there. **Three things
+make it the owner's and not a lane's:**
+
+1. it **removes a working screen's function** for every merchant with `BulkDelete` active;
+2. that list is checked **ahead of the operator bypass**, deliberately, so it refuses the platform
+   operator too — and there is then **no correction path** for a refund row created in error;
+3. it is a retention rule, and the 2026-11-11 instruction made the prohibition explicitly *pending a
+   policy* rather than permanent.
+
+**A SMALLER ALTERNATIVE, NAMED AND NOT RECOMMENDED AS A SUBSTITUTE.** Adding
+`'order-refunds' => 'Manage Order Refund Request'` to `PERMISSIONS` would make the door ask the
+permission its own single-record siblings ask — strictly smaller, squarely within the existing
+pattern, and it leaves the screen working. It is weaker where it matters: that permission is held by
+the role every merchant owner has, so it narrows **staff** and not the owner, and the owner is the
+party the record is evidence against. It is worth landing **as well** if the first is refused, not
+instead of it if the first is granted.
+
+**INDEPENDENT OF THE ANSWER, `GAP-1227`(2) STILL STANDS.** `order_refunds` carries no unique index on
+`order_id`, so the storefront's creation guard is a TOCTOU whoever may delete — a persistent
+migration on a live table, and the owner's.
+
+**ONE CORRECTION TO `GAP-1227`(1), which registered the deletion path but not this.** Its disposition
+says containment *"is not an edit here"* because the module is vendored. That is wrong about WHERE:
+the containment point is the **first-party host middleware**, so either remedy above is a host edit
+and no `packages/workdo/` change is implied.
 
 ### `J331` — the legacy NULL backorder rows: does the strict reader apply to them, or does the backfill run first?
 
