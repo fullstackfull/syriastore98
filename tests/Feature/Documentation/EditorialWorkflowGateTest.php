@@ -522,9 +522,34 @@ final class EditorialWorkflowGateTest extends SecurityTestCase
      * Asserted against the RESOLVED stack rather than the route file's text, because CLAUDE.md
      * records that a route's declared middleware is not its resolved middleware: `bootstrap/app.php`
      * appends guards to the `web` group that the route declaration never shows.
+     *
+     * -----------------------------------------------------------------------------------------------
+     * **THE MIDDLEWARE THIS PINS CHANGED ON 2026-12-02, AND THE PREMISE ABOVE IS WHY THE CASE STAYS.**
+     *
+     * The paragraphs above are kept verbatim: their argument — *"An unpinned layer is not defence in
+     * depth"* — is exactly as true of the new middleware as of the old one, and it is the reason this
+     * case was not deleted when the gate moved.
+     *
+     * What changed is WHICH middleware belongs here. Owner ruling `I10`/`I19` authorises delegating
+     * documentation review to a non-operator, and `PlatformOperatorOnly` cannot express that: it
+     * `abort(403)`s every non-operator **before any handler runs**, so a delegated reviewer would be
+     * refused before the handler's own gate was reached — and every test in this file would have
+     * agreed, which is the mirror image of the finding that produced this case in the first place.
+     *
+     * **NOTHING IS WIDENED BY THE SWAP, AND THAT IS THE PART A READER MUST BE ABLE TO CHECK HERE.**
+     * `DocumentationEditorialAccessOnly`'s operator limb is `PlatformOperatorOnly`'s own: the same
+     * `UserPolicy::isOperator()` call behind the same `instanceof User` clause in the same order. The
+     * only principal it admits that the old one did not holds `Review Documentation` **and** an
+     * unrevoked row in `documentation_reviewers` — a row only the platform operator can write,
+     * through a screen only the platform operator can reach. So the three cases in this file that
+     * drive a merchant, a `Customer` typed `super admin` and an anonymous caller are unchanged and
+     * still pass, which is the evidence that the swap is a re-gate and not a relaxation.
+     *
+     * `DocumentationDelegationTest` is where the new limb is driven, in all four combinations of
+     * permission and delegation.
      */
     #[Test]
-    public function test_both_editorial_routes_carry_the_operator_middleware_in_their_resolved_stack(): void
+    public function test_both_editorial_routes_carry_the_editorial_middleware_in_their_resolved_stack(): void
     {
         $routes = app('router')->getRoutes();
 
@@ -534,12 +559,36 @@ final class EditorialWorkflowGateTest extends SecurityTestCase
             $this->assertNotNull($route, "The route {$name} does not exist.");
 
             $this->assertContains(
-                \App\Http\Middleware\PlatformOperatorOnly::class,
+                \App\Http\Middleware\DocumentationEditorialAccessOnly::class,
                 $route->gatherMiddleware(),
-                "The route {$name} no longer carries PlatformOperatorOnly. The handler's own "
-                . 'operator check still refuses, so nothing else in this file would have gone '
+                "The route {$name} no longer carries DocumentationEditorialAccessOnly. The "
+                . "handler's own check still refuses, so nothing else in this file would have gone "
                 . 'red — which is exactly why this assertion exists.'
             );
+
+            $this->assertNotContains(
+                \App\Http\Middleware\PlatformOperatorOnly::class,
+                $route->gatherMiddleware(),
+                "The route {$name} carries PlatformOperatorOnly again. That middleware aborts "
+                . 'every non-operator before any handler runs, so a delegated reviewer would be '
+                . 'refused before I19\'s gate is reached -- and no HTTP test in this file would '
+                . 'say so, because a delegate is not among the principals they drive.'
+            );
         }
+
+        /* AND THE DELEGATION WRITE IS THE ONE ROUTE ON THIS SCREEN THAT IS STILL OPERATOR-ONLY,
+           asserted here rather than in the delegation test because this is the file that pins
+           this surface's middleware. A delegate must not be able to delegate onward. */
+        $delegate = $routes->getByName('platform.documentation.delegate');
+
+        $this->assertNotNull($delegate, 'The route platform.documentation.delegate does not exist.');
+
+        $this->assertContains(
+            \App\Http\Middleware\PlatformOperatorOnly::class,
+            $delegate->gatherMiddleware(),
+            'platform.documentation.delegate no longer carries PlatformOperatorOnly, so a '
+            . 'delegated reviewer could delegate onward -- which would make the audit of who may '
+            . 'read unreleased content a chain nobody reviewed.'
+        );
     }
 }

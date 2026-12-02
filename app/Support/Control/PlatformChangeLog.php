@@ -51,11 +51,32 @@ final class PlatformChangeLog
      */
     public const SUBJECT_ANNOUNCEMENT = 'announcement';
 
+    /**
+     * `CTRL-003`'s THIRD limb read the SECOND way, logged through the first reading of itself.
+     *
+     * Owner ruling `J46` keeps this table as *"an operator audit-oriented change record"* AND asks
+     * for *"a separate merchant-readable release-notes surface"*. `platform_release_notes` is that
+     * surface, and every write to it records an entry here — so the operator's audit record covers
+     * the release notes, and the release notes never read the audit record. One arrow, deliberately,
+     * so neither surface becomes the other.
+     *
+     * WHY THE RELEASE NOTES ARE NOT A COLUMN ON THIS TABLE, which is the obvious first draft: a
+     * `merchant_visible` flag here would make an APPEND-ONLY audit table carry editorial copy that
+     * somebody has to be able to rewrite before publishing. `PlatformControlChange` throws on
+     * `updating` precisely so that cannot happen, so the flag would have been a contradiction
+     * rather than a shortcut. The migration's docblock has the full reasoning.
+     *
+     * Its `subject_key` is the note's id as a string, for `SUBJECT_ANNOUNCEMENT`'s reason verbatim:
+     * a release note has no name, and the log must survive the thing it records.
+     */
+    public const SUBJECT_RELEASE_NOTE = 'release_note';
+
     public const SUBJECTS = [
         self::SUBJECT_FEATURE_FLAG,
         self::SUBJECT_FEATURE_TARGET,
         self::SUBJECT_PILOT_GROUP,
         self::SUBJECT_ANNOUNCEMENT,
+        self::SUBJECT_RELEASE_NOTE,
     ];
 
     public const ACTION_DEFINED = 'defined';

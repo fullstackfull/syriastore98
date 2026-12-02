@@ -175,8 +175,22 @@ class RequiredFieldMarkerTest extends TestCase
            of the views this ratchet had to correct. Nothing else on that form is optional: a
            support request with no stated reason is one nobody can agree to, which is why the
            writer's own clause refuses it and the column is NOT NULL. */
-        $this->assertSame(178, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 178 after '
+        /* 178 -> 179 [2026-12-02, OWNER RULING `I10`/`I19`]: ONE new required control, and it is
+           the only one the ruling needed. `resources/views/platform/docs/editorial.blade.php`'s
+           delegation form takes `deleg-user`, the number of an EXISTING user account the operator
+           chose. It is required because a delegation naming nobody grants nothing, and it has no
+           default because the ruling says *"The owner will assign actual people later. Do not
+           invent named personnel"* -- so there is no placeholder id and no example.
+
+           The form's other two controls are NOT required and that is deliberate rather than an
+           omission: the language defaults to both (a `<select>` whose first option is the widest
+           grant, which is the operator's commonest case), and the note is the operator's own words
+           about why -- a MANDATORY note would invite writing a job title into a field the ruling
+           reserves to the owner. */
+        $this->assertSame(179, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 179 after '
+            . '`I19`\'s documentation-delegation form added one (`deleg-user` on '
+            . 'platform/docs/editorial.blade.php) on top of '
             . 'SUPPORT-004/SUPPORT-005\'s operator support-access queue landed on top of '
             . 'P04-P4-02\'s two warehouse forms landed on top of the platform incident log, '
             . 'kyc/index.blade.php\'s upload form and CTRL-001\'s feature-control screen '

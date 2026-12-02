@@ -63,6 +63,16 @@
         'withdrawn' => __('Withdrawn'),
     ];
 
+    /* J45. Each audience is a SINGLE literal, never a concatenation: CLAUDE.md records that a key
+       split across concatenation is satisfied by the English fallback while the real key stays
+       untranslated, so the Arabic operator reads English. */
+    $audienceLabels = [
+        'everyone' => __('Every merchant on the platform'),
+        'plan' => __('Merchants on one plan'),
+        'store' => __('One store'),
+        'pilot_group' => __('One internal group'),
+    ];
+
     /* `datetime-local` wants `Y-m-d\TH:i`; the stored value is a Carbon or null. */
     $forInput = fn ($at) => $at === null ? '' : $at->format('Y-m-d\TH:i');
 @endphp
@@ -72,7 +82,7 @@
 <div class="row">
     <div class="col-12">
         <x-ss.card :title="__('Maintenance announcements')"
-                   :note="__('What the platform tells its merchants, written here rather than in a release. Every announcement reaches every merchant: an announcement is about the platform they share.')">
+                   :note="__('What the platform tells its merchants, written here rather than in a release. An announcement reaches every merchant unless you aim it at one plan, one store or one internal group.')">
             <p class="ss-muted">
                 {{ __('An announcement is written first and published second, so a half-typed notice cannot reach anybody. A published announcement is shown only inside its window; leave a date empty for no bound at that end.') }}
             </p>
@@ -101,6 +111,7 @@
                                 <th scope="col">{{ __('English') }}</th>
                                 <th scope="col">{{ __('Arabic') }}</th>
                                 <th scope="col">{{ __('Importance') }}</th>
+                                <th scope="col">{{ __('Who it is for') }}</th>
                                 <th scope="col">{{ __('Who can see it') }}</th>
                             </tr>
                         </thead>
@@ -132,6 +143,28 @@
                                                            :label="$severityLabels[$announcement['severity']] ?? $announcement['severity']" />
                                     </td>
                                     <td>
+                                        {{-- J45. WHO THE ANNOUNCEMENT IS FOR, ON THE OPERATOR'S
+                                             SCREEN AND NOWHERE ELSE. The merchant's banner carries
+                                             the operator's words and nothing about the targeting --
+                                             J47 -- so this is the only surface in the product that
+                                             prints an audience. --}}
+                                        @if ($announcement['audience_is_recognised'])
+                                            {{ $audienceLabels[$announcement['audience_type']] ?? $announcement['audience_type'] }}
+                                            @if ($announcement['audience_key'] !== '')
+                                                <br><code class="ss-code">{{ $announcement['audience_key'] }}</code>
+                                            @endif
+                                        @else
+                                            {{-- AN UNRECOGNISED STORED VALUE IS PRINTED RAW AND
+                                                 FLAGGED, because such a row reaches NOBODY and this
+                                                 is the one screen where it can be repaired. Reading
+                                                 it as "everyone" here would hide it; reading it as
+                                                 "everyone" in the resolver would broadcast it. --}}
+                                            <x-ss.status-badge tone="warning"
+                                                               :label="__('Reaches nobody — unrecognised')" />
+                                            <br><code class="ss-code">{{ $announcement['audience_type'] }}</code>
+                                        @endif
+                                    </td>
+                                    <td>
                                         <x-ss.status-badge :tone="$stateTones[$announcement['state']] ?? 'neutral'"
                                                            :label="$stateLabels[$announcement['state']] ?? $announcement['state']" />
 
@@ -152,7 +185,7 @@
                                     </td>
                                 </tr>
                                 <tr>
-                                    <td colspan="4">
+                                    <td colspan="5">
                                         {{-- EACH ANNOUNCEMENT'S OWN EDIT FORM, PREFILLED, rather than
                                              a separate edit page. Three fields and two dates do not
                                              need a round trip, and an operator editing a window at
@@ -194,6 +227,14 @@
                                                         @endforeach
                                                     </select>
                                                 </div>
+
+                                                <x-ss.announcement-audience-field
+                                                    :id="'edit-' . $announcement['id']"
+                                                    :audiences="$audiences"
+                                                    :labels="$audienceLabels"
+                                                    :pilotGroups="$pilotGroups"
+                                                    :selectedType="$announcement['audience_type']"
+                                                    :selectedKey="$announcement['audience_key']" />
 
                                                 <div class="ss-field">
                                                     <label class="ss-label" for="from-{{ $announcement['id'] }}">
@@ -303,6 +344,12 @@
                         </select>
                     </div>
 
+                    <x-ss.announcement-audience-field
+                        id="new"
+                        :audiences="$audiences"
+                        :labels="$audienceLabels"
+                        :pilotGroups="$pilotGroups" />
+
                     <div class="ss-field">
                         <label class="ss-label" for="new-from">{{ __('Shown from') }}</label>
                         <input class="ss-input" id="new-from" type="datetime-local" name="starts_at">
@@ -338,7 +385,7 @@
 <div class="row">
     <div class="col-12">
         <x-ss.card :title="__('Announcement history')"
-                   :note="__('What was written, published and withdrawn, and by whom. These entries are kept and cannot be edited or removed.')">
+                   :note="__('What was written, published and withdrawn, and by whom. The platform only ever adds entries here: no screen edits or deletes one. That is a record the platform keeps, not a guarantee the database itself enforces.')">
             @if ($changes->isEmpty())
                 <p class="ss-muted">{{ __('Nothing has been changed yet.') }}</p>
             @else

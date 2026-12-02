@@ -198,6 +198,95 @@
                     <article class="ss-ps-prose" lang="{{ $article['locale'] }}"
                              @if ($isFallback) dir="ltr" @endif>{!! $html !!}</article>
 
+                    {{-- ============ I19: THE REVIEW HISTORY AND THE DECISION FORM ============
+
+                         ONLY ON THE EDITORIAL PREVIEW, NEVER ON THE PUBLIC PAGE. This view serves
+                         both routes -- `platform/docs/{category}/{article}` for a reader and
+                         `platform/documentation/{category}/{article}` for a reviewer -- and the
+                         public controller passes none of these variables. Keyed on
+                         `$reviewHistory` being SET rather than on a flag, for the reason the
+                         editorial notice above is keyed the same way: an unset variable cannot be
+                         true by accident.
+
+                         THE HISTORY IS ABOUT A REVISION, WHICH IS WHY A STALE ENTRY IS LABELLED
+                         RATHER THAN HIDDEN. A decision recorded against wording that has since
+                         changed is still part of the record -- somebody asked for changes and they
+                         were made -- but it must not read as an approval of what is on screen now.
+
+                         THE REVIEWER'S NOTE IS PRINTED THROUGH `{{ }}`. The write route drops
+                         `xss` deliberately, so that "the javascript example in step 3 is wrong"
+                         stores with the word intact; this escaping is therefore the control rather
+                         than a convenience, and `DocumentationDelegationTest` drives a hostile note
+                         to this screen and asserts it.
+                    --}}
+                    @isset($reviewHistory)
+                        <section class="ss-ps-section ss-ps-section--plain">
+                            <h2 class="ss-ps-h3">{{ __('Review history') }}</h2>
+
+                            @if ($reviewHistory === [])
+                                <p>{{ __('No review has been recorded for this article yet.') }}</p>
+                            @else
+                                <ul class="ss-ps-doclist">
+                                    @foreach ($reviewHistory as $entry)
+                                        <li>
+                                            <span class="ss-badge {{ $entry['decision'] === 'approved' ? 'ss-badge--success' : 'ss-badge--warning' }}">
+                                                {{ $entry['decision'] === 'approved' ? __('Approved') : __('Changes requested') }}
+                                            </span>
+
+                                            @unless ($entry['is_current'])
+                                                <span class="ss-badge ss-badge--info">{{ __('Out of date — the text has changed since') }}</span>
+                                            @endunless
+
+                                            <bdi>{{ $entry['reviewer_name'] }}</bdi>
+
+                                            @if ($entry['decided_at'] !== null)
+                                                <time datetime="{{ $entry['decided_at'] }}"><bdi>{{ $entry['decided_at'] }}</bdi></time>
+                                            @endif
+
+                                            <span lang="{{ $entry['locale'] }}">{{ $entry['locale'] === 'ar' ? 'العربية' : 'English' }}</span>
+
+                                            @if ($entry['note'] !== '')
+                                                <span class="d-block">{{ $entry['note'] }}</span>
+                                            @endif
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+
+                            @if ($canApprove ?? false)
+                                <form method="POST" action="{{ route('platform.documentation.review') }}">
+                                    @csrf
+                                    <input type="hidden" name="category" value="{{ $article['category'] }}">
+                                    <input type="hidden" name="article" value="{{ $article['slug'] }}">
+                                    {{-- THE LOCALE OF THE TEXT ON SCREEN, which is the article's own
+                                         and not the reader's preference: with a fallback in play the
+                                         two differ, and a decision must name the language actually
+                                         read. --}}
+                                    <input type="hidden" name="locale" value="{{ $article['locale'] }}">
+
+                                    <div class="ss-field">
+                                        <label class="ss-label" for="review-decision">{{ __('Your decision') }}</label>
+                                        <select class="ss-select" id="review-decision" name="decision">
+                                            @foreach ($reviewDecisions as $decision)
+                                                <option value="{{ $decision }}">
+                                                    {{ $decision === 'approved' ? __('Approved') : __('Changes requested') }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+
+                                    <div class="ss-field">
+                                        <label class="ss-label" for="review-note">{{ __('Why, if you are asking for changes') }}</label>
+                                        <textarea class="ss-textarea" id="review-note" name="note" rows="3" maxlength="20000"></textarea>
+                                    </div>
+
+                                    <button type="submit" class="ss-btn ss-btn--primary">{{ __('Record this decision') }}</button>
+                                </form>
+                            @endif
+                        </section>
+                        <!-- ss-docs-review-history-end -->
+                    @endisset
+
                     @if (count($related) > 0)
                         <section class="ss-ps-section ss-ps-section--plain">
                             <h2 class="ss-ps-h3">{{ __('Related') }}</h2>

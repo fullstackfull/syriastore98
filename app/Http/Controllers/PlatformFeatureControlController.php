@@ -101,7 +101,7 @@ class PlatformFeatureControlController extends Controller
         $this->refuseAnyoneButTheOperator();
 
         $validated = $request->validate([
-            'action' => 'required|string|in:declare,disable,release,release_fully',
+            'action' => 'required|string|in:declare,disable,release,release_fully,disclose',
             /*
              * THE KEY'S CHARACTER SET IS NARROWED, and not for storage safety -- Eloquent binds,
              * and the column is a plain varchar. It is narrowed because the key is an IDENTIFIER
@@ -113,6 +113,21 @@ class PlatformFeatureControlController extends Controller
             'key' => 'required|string|max:64|regex:/^[A-Za-z0-9._-]+$/',
             'label' => 'nullable|string|max:120',
             'description' => 'nullable|string|max:2000',
+            /*
+             * OWNER RULING `J47`. THE WORDS A MERCHANT MAY READ, and they are deliberately NOT
+             * `label` and `description`: those are the operator's own shorthand and the operator's
+             * screen is the only thing that has ever printed them. A merchant screen built on them
+             * would publish a flag named "early-access checkout for ring 7" to the reader it names.
+             * `MerchantFeatureExplanations`' docblock carries the full finding.
+             *
+             * ALL FOUR ARE NULLABLE AND EMPTYING THEM IS A REAL ACTION: a feature with no merchant
+             * label in either language is invisible to merchants, so clearing these UNDISCLOSES it.
+             * `FeatureControl::describeForMerchants()` audits that transition like any other.
+             */
+            'merchant_label_en' => 'nullable|string|max:120',
+            'merchant_label_ar' => 'nullable|string|max:120',
+            'merchant_description_en' => 'nullable|string|max:2000',
+            'merchant_description_ar' => 'nullable|string|max:2000',
             /*
              * `integer` AND `between`, with the service clamping as well. Belt and braces for a
              * measured reason: `unsignedTinyInteger` holds 150 happily, and production runs
@@ -162,6 +177,33 @@ class PlatformFeatureControlController extends Controller
         if (! $this->isDeclared($key)) {
             return redirect()->route('platform.feature_control.index')
                 ->with('error', __('No feature carries that key. Declare it before releasing it.'));
+        }
+
+        if ($action === 'disclose') {
+            /*
+             * OWNER RULING `J47`. WRITING OR CLEARING THE MERCHANT-FACING COPY.
+             *
+             * AFTER the declared check above, deliberately: there is nothing to disclose about a
+             * feature that does not exist, and inventing the flag here would let an operator
+             * publish a name for a key no code ever asks about -- a feature on a merchant's screen
+             * that can never be switched on.
+             *
+             * THE TWO OUTCOMES GET DIFFERENT SENTENCES because they are opposite actions, and a
+             * shared message would tell an operator who has just UNDISCLOSED a feature that
+             * merchants can now read about it. `MerchantPageShortcutController` recorded what
+             * collapsing three outcomes onto one message cost.
+             */
+            FeatureControl::describeForMerchants($key, $validated, $actor);
+
+            $nowDisclosed = trim((string) ($validated['merchant_label_en'] ?? '')) !== ''
+                || trim((string) ($validated['merchant_label_ar'] ?? '')) !== '';
+
+            return redirect()->route('platform.feature_control.index')->with(
+                'success',
+                $nowDisclosed
+                    ? __('Merchants can now read about this feature on their own account page. They are told whether it is on for them and nothing about why.')
+                    : __('This feature is no longer named to merchants. It keeps working exactly as it did; merchants simply are not told about it.')
+            );
         }
 
         if ($action === 'disable') {

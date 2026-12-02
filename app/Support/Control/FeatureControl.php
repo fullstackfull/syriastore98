@@ -240,6 +240,32 @@ final class FeatureControl
             ->all();
     }
 
+    /**
+     * What `CTRL-001`'s three axes resolve to for one store: its id, its plan, its pilot groups.
+     *
+     * PUBLIC SO `J45`'s ANNOUNCEMENT AUDIENCE REUSES THIS RESOLVER RATHER THAN GROWING A SECOND
+     * ONE. `CTRL-003` now has an audience on the same three axes `CTRL-001` names, and a second
+     * chain through `stores.created_by` to `users.plan_id` would be a parallel engine that agrees
+     * with this one only until one of them is changed — which `ARCH-002` forbids and which this
+     * codebase has paid for elsewhere. The memo, the string comparison on the drifting `plan_id`
+     * type, and the fail-without-a-subject behaviour on an unreadable database all come with it.
+     *
+     * NULL FOR "NO SUBJECT AT ALL", which is a different answer from "a subject with no plan".
+     * `AnnouncementAudience::reaches()` reads null as *reaches only the platform-wide
+     * announcements*, so the distinction is load-bearing: a store with no plan must still match a
+     * store-targeted announcement, while a principal with no store must match neither.
+     *
+     * @return array{store: int, plan: ?string, groups: array<int, string>}|null
+     */
+    public static function subjectAxesFor(?int $storeId): ?array
+    {
+        if ($storeId === null || $storeId <= 0) {
+            return null;
+        }
+
+        return self::subject($storeId);
+    }
+
     /** Drop every memoised answer. Called by every write below; public for a test's own fixtures. */
     public static function forget(): void
     {
@@ -300,6 +326,108 @@ final class FeatureControl
         );
 
         return $flag;
+    }
+
+    /**
+     * OWNER RULING `J47` — WRITE (OR CLEAR) THE WORDS A MERCHANT MAY READ ABOUT THIS FEATURE.
+     *
+     * > `J47` — Keep internal pilot membership details private **unless explicitly intended for
+     * > merchant disclosure**.
+     *
+     * A SEPARATE METHOD AND NOT FOUR MORE ARGUMENTS ON `define()`, for two reasons that both matter.
+     *
+     * FIRST, `define()` IS CALLED BY DEPLOY STEPS AND SEEDERS and is deliberately idempotent so
+     * that re-running one cannot switch a live feature off. Adding merchant-facing copy to its
+     * signature would make every such caller a potential DISCLOSER — a seeder that passed its
+     * internal label through would publish it to every merchant, which is precisely the automatic
+     * disclosure `2026_12_02_000300`'s docblock refuses to perform by back-fill.
+     *
+     * SECOND, DISCLOSING A FEATURE TO MERCHANTS IS A PLATFORM-CONTROL CHANGE AND IS AUDITED AS ONE.
+     * `J45`'s *"Preserve … auditability"* is the same principle one surface over: the question asked
+     * after the fact is *"when did merchants start being told about this, and who decided that"*,
+     * and a `fill()` inside `define()` would answer it with a `defined` entry that says only that
+     * the name was refreshed. This records its own entry, and the snapshot carries WHETHER each
+     * language is disclosed rather than the words — the same split `ReleaseNotes::snapshot()` makes,
+     * for the same reason: `platform_control_changes` is append-only and must not become a second
+     * uncorrectable copy of editorial copy.
+     *
+     * CLEARING IS AN EXPLICIT OUTCOME, NOT AN OMISSION. Passing empty strings removes the copy and
+     * therefore UNDISCLOSES the feature — `MerchantFeatureExplanations` skips a flag with no
+     * merchant label in either language — and that transition is audited like any other. An
+     * operator who disclosed a feature by mistake needs it to be one action, not a database edit.
+     *
+     * @param  array<string, mixed>  $copy  `merchant_label_en|_ar`, `merchant_description_en|_ar`
+     */
+    public static function describeForMerchants(
+        string $key,
+        array $copy,
+        mixed $actor = null,
+        ?string $note = null
+    ): ?PlatformFeatureFlag {
+        $key = self::normaliseKey($key);
+
+        self::assertWritable();
+
+        $flag = PlatformFeatureFlag::query()->where('key', $key)->first();
+
+        if (! $flag instanceof PlatformFeatureFlag) {
+            return null;
+        }
+
+        $clean = [
+            'merchant_label_en' => self::copyOrNull($copy['merchant_label_en'] ?? null, 120),
+            'merchant_label_ar' => self::copyOrNull($copy['merchant_label_ar'] ?? null, 120),
+            'merchant_description_en' => self::copyOrNull($copy['merchant_description_en'] ?? null, 2000),
+            'merchant_description_ar' => self::copyOrNull($copy['merchant_description_ar'] ?? null, 2000),
+        ];
+
+        $before = self::disclosureSnapshot($flag);
+
+        $flag->fill($clean)->save();
+        self::forget();
+
+        PlatformChangeLog::record(
+            PlatformChangeLog::SUBJECT_FEATURE_FLAG,
+            $key,
+            PlatformChangeLog::ACTION_DEFINED,
+            $before,
+            self::disclosureSnapshot($flag),
+            $actor,
+            $note
+        );
+
+        return $flag;
+    }
+
+    /**
+     * WHETHER each language is disclosed, and never the words themselves.
+     *
+     * See `describeForMerchants()`: `platform_control_changes` is append-only, so putting a
+     * feature's merchant-facing prose there would make an uncorrectable second copy of editorial
+     * copy. What an audit reader needs is *"English was disclosed on the 3rd and the Arabic was
+     * not"*, and that is what this carries.
+     *
+     * @return array<string, bool>
+     */
+    private static function disclosureSnapshot(PlatformFeatureFlag $flag): array
+    {
+        return [
+            'merchant_label_en_disclosed' => trim((string) ($flag->merchant_label_en ?? '')) !== '',
+            'merchant_label_ar_disclosed' => trim((string) ($flag->merchant_label_ar ?? '')) !== '',
+            'merchant_description_en_disclosed' => trim((string) ($flag->merchant_description_en ?? '')) !== '',
+            'merchant_description_ar_disclosed' => trim((string) ($flag->merchant_description_ar ?? '')) !== '',
+        ];
+    }
+
+    private static function copyOrNull(mixed $value, int $max): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return $value === '' ? null : mb_substr($value, 0, $max);
     }
 
     /** Switch a feature on for every store, except those a `deny` target names. */

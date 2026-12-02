@@ -251,10 +251,27 @@
                                 {{ __('Which features reach which stores: by plan, by one store, or by a pilot group. Widen a release gradually, or switch one off without losing where it had got to.') }}
                             </span>
                         </li>
-                        <li>
+                        <li class="mb-3">
                             <a class="ss-link" href="{{ route('platform.maintenance.index') }}">{{ __('Maintenance announcements and the record of them') }}</a>
                             <span class="ss-field__hint d-block">
-                                {{ __('What the platform tells every merchant: a maintenance window, written in both languages, published and withdrawn on a schedule you set.') }}
+                                {{ __('What the platform tells every merchant, or one plan, one store or one internal group: a maintenance window, written in both languages, published and withdrawn on a schedule you set.') }}
+                            </span>
+                        </li>
+                        {{-- PHASE 06 CTRL-003 / OWNER RULING J46. The second of J46's two surfaces,
+                             linked for the reason the note at the top of this file records: a screen
+                             nothing links to is a screen only somebody who already knows the URL can
+                             reach, and `DeliveredScreenReachabilityTest` names the owner's standard
+                             for it -- "Backend code, an unreachable screen, or a passing isolated
+                             test is not complete product delivery."
+
+                             THE HINT SAYS WHICH SURFACE IS WHICH, because the whole risk with J46 is
+                             a reader taking the release notes for the change history or the other way
+                             round. The `mb-3` moved to the row above for the reason recorded there:
+                             the margin belongs on every item but the last. --}}
+                        <li>
+                            <a class="ss-link" href="{{ route('platform.release_notes.index') }}">{{ __('Release notes for merchants') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What changed in the product, written for merchants to read. Not the change history on these screens, which is the platform\'s own record of what an operator did and which no merchant reads.') }}
                             </span>
                         </li>
                     </ul>

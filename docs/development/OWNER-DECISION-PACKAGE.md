@@ -5952,3 +5952,68 @@ merchants who set them intended, in either direction, and since `J1` that choice
 
 **What it blocks:** nothing today — option 1 is live and no screen-reachable figure moves. It is
 asked because the population is most stores and the decision is monetary.
+
+## AC. Decisions raised by the 2026-12-02 platform and operator build (`J45`-`J47`, `J53`, `I10`/`I19`)
+
+> **MOVED HERE AT INTEGRATION, 2026-12-02.** Seventh section letter allocated here in two days. The
+> lane wrote both entries into `docs/development/phase-6/PHASE-06-PLATFORM-DECISIONS-W6.md` and did
+> not touch this document's headings, as instructed, so moving them and re-deriving the counters is
+> the integrator's. The lane's document keeps them as its evidence record; this is the
+> authoritative text.
+>
+> **Both exist because a LANE chose the shipped answer and the choice was the owner's to make.**
+> `J345`'s shipped behaviour was selected on `J47` reasoning rather than by a ruling, and `J346` is
+> pricing-adjacent. Neither blocks anything.
+
+### `J345` — may a release note be aimed at a subset of merchants, as an announcement now can?
+
+`J45` gave `platform_maintenance_announcements` a plan/store/pilot audience. `platform_release_notes`
+deliberately has **none**, and that was an engineering reading of `J47` rather than an owner
+decision:
+
+- a maintenance announcement says what is **happening to the platform**, so *"only the stores on the
+  affected shard"* is a real audience;
+- a release note says what the **product now does**, and one shown to some merchants and not others
+  tells its recipients that a feature exists for a subset — internal operational targeting leaking
+  through a publication channel.
+
+**The cost of the shipped answer:** an operator who releases a feature to a pilot group cannot write
+a release note for that group, so either every merchant reads about a feature most of them do not
+have, or nobody reads about it at all. `J45`'s own entry records the same shape as *"a staged feature
+rollout has no staged notice to go with it"*.
+
+**Options.** (a) Leave it platform-wide — nothing is foreclosed, adding the axis later is one column
+and a resolver, and the `J47` posture stays simple. (b) Add the same three axes, accepting that a
+targeted release note is a disclosure channel and that `my-features` already tells a merchant what
+they have. (c) Allow a `plan` axis only, which is commercially ordinary (a merchant knows their own
+plan) while keeping store and pilot out.
+
+**Recommendation: (a)**, on the ground that `J47` was ruled nine words after `J46` and the two read
+together favour the conservative publication channel. **It is the owner's, not engineering's**, and
+it is raised rather than deferred because the shipped answer was chosen by a lane.
+
+### `J346` — may the feature screen tell a merchant that a feature is on a higher plan?
+
+`my-features` gives every unavailable feature the same sentence, *"Not available on your account
+yet."* That is deliberate (§4) and it is also **commercially blunt**: when the only thing excluding a
+merchant is their **plan**, that is not internal targeting at all — the merchant already knows their
+plan, and the sentence *"included from the Growth plan"* is an upsell the product currently refuses
+to make.
+
+**Why engineering may not decide this.** It is a pricing-adjacent surface: it changes what the
+product says about what a merchant could buy. It is also not free of risk — a plan-specific sentence
+distinguishes one internal reason from the other three, which is precisely the distinction §4 was
+built to hide, so a merchant comparing notes with a neighbour on the same plan learns that something
+else is separating them.
+
+**Options.** (a) Keep one sentence for everything — simplest, and no inference is possible beyond
+the inherent one. (b) Add a plan sentence **only** when the plan axis is the *sole* reason, leaving
+the uniform sentence for every other case; this needs `decide()` to report which rule refused, which
+is a real change to a control plane and would need its own review. (c) Say nothing on this screen and
+put plan entitlements on the subscription screen instead, where a merchant expects to read about
+their plan.
+
+**Recommendation: (c)**, which gets the commercial benefit without teaching the availability screen
+to distinguish reasons. **Monetary and product; the owner's.**
+
+---

@@ -531,11 +531,21 @@ class ThemeConfigurationService
      * published.
      *
      * AND WHAT IT REFUSES, which is the part that keeps versions meaningful: **only a version whose
-     * status is `draft` can be revised.** A published or archived version is immutable, because the
-     * publication event records its `payload_hash` as evidence of what went live -- editing it
-     * afterwards would make that record a lie, and `hashIsIntact()` would still say the payload
-     * matched, since the hash is rewritten with it. So the refusal is not tidiness; it is what makes
-     * the audit trail worth having.
+     * status is `draft` can be revised.** A published or archived version is unrevisable THROUGH
+     * THIS SERVICE, because the publication event records its `payload_hash` as evidence of what
+     * went live -- editing it afterwards would make that record a lie, and `hashIsIntact()` would
+     * still say the payload matched, since the hash is rewritten with it. So the refusal is not
+     * tidiness; it is what makes the audit trail worth having.
+     *
+     * AND THE SCOPE OF THAT SENTENCE IS THE WHOLE OF IT: THIS IS A SERVICE BOUNDARY, NOT
+     * IMMUTABILITY. It read *"a published or archived version is immutable"* until 2026-12-02, which
+     * is the claim owner ruling `J46` forbids -- *"Do not describe a mutable table as immutable."*
+     * `ThemeVersion` registers no `updating` or `deleting` guard, unlike `PlatformControlChange` and
+     * `LoyaltyPointTransaction` which both throw, so `$version->payload = x; $version->save()`
+     * rewrites a PUBLISHED row and `hashIsIntact()` still answers true afterwards -- measured by
+     * `ImmutabilityIsNotClaimedTest::test_a_published_theme_version_is_mutable_at_the_table_and_the_hash_does_not_notice`,
+     * which also asserts this guard is still here so the correction cannot overshoot into "a
+     * published version is freely editable through the product". It is not.
      *
      * The live pointer is checked too, belt and braces: a version the pointer names must not be
      * editable even if its status column somehow disagrees.
@@ -577,8 +587,8 @@ class ThemeConfigurationService
 
         if ($version->status !== ThemeVersion::STATUS_DRAFT) {
             $this->refusal = sprintf(
-                'version %d is %s, not a draft; a published or archived version is immutable '
-                . 'because a publication event records its hash as evidence of what went live',
+                'version %d is %s, not a draft; this editor revises drafts only, because a '
+                . 'publication event records a published version\'s hash as evidence of what went live',
                 $version->version_no, $version->status);
 
             return null;

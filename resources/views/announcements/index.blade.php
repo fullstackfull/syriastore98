@@ -55,8 +55,31 @@
             <x-ss.card>
                 <h2 class="h5 mb-1">{{ __('Announcements from Store Syria') }}</h2>
 
-                <p class="ss-muted mb-0">
+                <p class="ss-muted mb-2">
                     {{ __('Maintenance windows and platform notices, newest first. Announcements that have ended are kept here so you can read what happened while you were away.') }}
+                </p>
+
+                {{-- OWNER RULING J46's SECOND SURFACE, ENTERED FROM HERE.
+
+                     The two screens answer different questions -- this one is what is HAPPENING to
+                     the platform, that one is what the PRODUCT now does -- and a merchant looking
+                     for one will reasonably look here for the other, so the link is a sentence
+                     rather than a nav item. It is also what makes that screen REACHABLE from
+                     outside its own feature, which `DeliveredScreenReachabilityTest` requires:
+                     the gates once reported `merchant.announcements` itself as a delivered screen
+                     that NO FILE IN THE APPLICATION NAMED, with handler, view, service and tests
+                     all passing and the uri the only way in. --}}
+                <p class="ss-muted mb-0">
+                    {{-- TWO COMPLETE KEYS AND AN ANCHOR BETWEEN THEM, not one key with markup
+                         interpolated into it. The first draft passed an `<a>` through a `:link`
+                         placeholder, which Blade's `{{ }}` escapes -- so the merchant would have
+                         read the tag. The alternative, raw output, is the one thing these screens
+                         must not do. Each sentence here is its own single `__()` literal, which is
+                         also what CLAUDE.md requires: a key split across concatenation "is
+                         satisfied by the English fallback while the real key stays untranslated and
+                         the Arabic merchant reads English". --}}
+                    {{ __('Looking for what changed in the product?') }}
+                    <a class="ss-link" href="{{ route('merchant.release_notes') }}">{{ __("What's new in Store Syria") }}</a>
                 </p>
             </x-ss.card>
         </div>

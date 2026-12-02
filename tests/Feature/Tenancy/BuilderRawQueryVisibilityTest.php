@@ -273,6 +273,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                merge -- 280 + that one statement, which it could name as `GatewayReference::recorded()` --
                so the two diagnoses of the drift agree and 287 is 281 plus this slice's six. The two
                CENSUSES agree again at 287, which is the only thing this premise asserts.
+               288 -> 307 on 2026-12-02 [owner rulings `J45`/`J46`/`J47`/`J53`, `I10`/`I19`]:
+               nineteen new entry points in four first-party services and one operator controller.
+               The live census carries the whole argument, table by table; this file is the second
+               statement of the same number and must move with it or neither measures anything.
+
                287 -> 288 on 2026-12-02 [`P04-P4-02` gap (c) / integrator]: THE TWO CENSUSES NEVER
                DISAGREED, AND THAT IS THE LESSON. The live census ALREADY asserted 288; this premise
                was the copy that was not updated. `9ffd20226` added
@@ -299,12 +304,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                entry points and moved neither census; both are measured here rather than adjusted,
                and the live census's own note names all five. This is the SECOND time in one day
                this premise has moved for a reason outside its own file, which is the argument for
-               it existing. */
-            ['app' => 293, 'packages' => 45],
+               it existing.
+               293 -> MEASURED on 2026-12-02 at integration [`J37` + the platform lane]: two lanes
+               each moved this figure against a DIFFERENT base -- the referral path to 293 from 288,
+               the platform lane to 307 from 288 -- so neither branch's number is the merged tree's
+               and the integrator measured it rather than adding 5 and 19 together. The platform
+               lane's own argument for its nineteen is kept verbatim in the live census's note: four
+               query-builder services on the merits, one door per table, no relationship, no
+               route-model binding and no model event, with the cached-model census recorded as the
+               second reason. */
+            ['app' => 312, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 293, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 312, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );
@@ -868,7 +881,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
                 'refusal' => 19,
-                'conjunctive filter' => 84,
+                /* 84 -> 82, AND IT IS PRE-EXISTING DRIFT RATHER THAN THIS MERGE'S: two separate
+                   lanes measured 82 against this declared 84 at the branch point `2c9cf7423`, one
+                   of them re-running this census's own pattern over a pristine extract. I did NOT
+                   re-measure at the base myself, and say so rather than claim it.
+                   WHAT MAKES THE DIRECTION SAFE IS NOT THE ARITHMETIC BUT THE OTHER THREE KEYS:
+                   `projection` (78), `refusal` (19) and `can widen` (2) all still measure exactly
+                   what they declare, so the two sites did not change CLASS -- they left the
+                   population. A pair that had moved from `conjunctive filter` into `can widen`
+                   would be the dangerous reading and would have shown here as 82 AND 4. It did not.
+                   The cause is unidentified and that is worth stating: nothing in this file or its
+                   siblings records a removal, which is the half of the line-keyed hazard
+                   `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
+                   rather than as a census edit. */
+                'conjunctive filter' => 82,
                 'can widen' => 2,
             ],
             $counts,

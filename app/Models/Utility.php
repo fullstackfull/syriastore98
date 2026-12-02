@@ -3250,6 +3250,42 @@ class Utility extends Model
             'Request Finance Withdrawal',
             'View Finance Withdrawal Requests',
             'Edit Finance Payment Status',
+
+            // =====================================================================================
+            // P03-D-04 / GAP-107 -- OWNER RULING I10 + I19, 2026-12-02.
+            //
+            //   "Implement the documentation editorial workflow, role-based reviewer permissions,
+            //    delegation and version history. The owner will assign actual people later. Do not
+            //    invent named personnel."
+            //
+            // PHASE-03-DOCS-EDITORIAL-WORKFLOW.md shipped with this as its third owner question and
+            // said exactly what it needed: "Doing so needs a permission seeded in `Utility.php`,
+            // which is a decision about who may read unreleased platform content." These are those
+            // two names, and seeding them is what makes them GRANTABLE -- addNewData() is the only
+            // host mechanism that creates a Permission row, so a gate naming an unseeded permission
+            // is a permanent 403 for everybody.
+            //
+            // THIS LIST CREATES THE Permission ROWS ONLY -- it does NOT grant them to any role,
+            // which is why they are here and not in $companyNewPermission or
+            // $superadminNewPermission below, both of which also call givePermission(). That is the
+            // same reasoning the six finance names above carry and it matters more here: the ruling
+            // says the owner assigns the people later, so nobody is handed documentation review by
+            // this change.
+            //
+            // AND NEITHER PERMISSION GRANTS ANYTHING ON ITS OWN, WHICH IS THE PART A READER OF THIS
+            // LIST MUST NOT MISS. A merchant mints their own roles through the product, so a
+            // merchant can tick `Review Documentation` on a role and grant it to themselves. The
+            // gate is therefore a CONJUNCTION: the permission AND an unrevoked row in
+            // `documentation_reviewers`, which only the platform operator can write and which has
+            // no merchant-facing writer anywhere in the application. Seeding these names alone
+            // changes nobody's access. App\Support\Docs\DocumentationEditorialAccess has the full
+            // argument, and its test drives all four combinations.
+            //
+            // SAFE FOR THE LIVE DATABASE: the loop below is additive and idempotent -- it creates a
+            // Permission row only when no row of that name exists, and addNewData() runs on every
+            // login, so this converges without a migration and without touching any existing grant.
+            \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_REVIEW,
+            \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_APPROVE,
         ];
 
         $arrPermissions = array_unique($arrPermissions);

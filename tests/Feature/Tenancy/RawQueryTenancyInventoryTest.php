@@ -909,7 +909,55 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            only the second one moves this census. It was not updated by the lane because
            `tests/Feature/Tenancy` is in no lane's per-slice set, which is the recurring class
            CLAUDE.md §3 records: the red landed on the integrator. */
-        $this->assertSame(['app' => 293, 'packages' => 45], $perDir,
+        /* 288 -> 307 on 2026-12-02 [OWNER RULINGS `J45`/`J46`/`J47`/`J53` AND `I10`/`I19`]:
+           NINETEEN new entry points, MEASURED by running this test rather than counted off the
+           diff -- the arithmetic over four services and a controller came to a different number,
+           and CLAUDE.md records the integrator's own arithmetic over this family being wrong twice.
+
+           ALL NINETEEN ARE IN FOUR FIRST-PARTY SERVICES AND ONE OPERATOR CONTROLLER, and the
+           argument for each is the same shape: the table either has no tenant at all, or every
+           statement over it carries the tenant in its own `where`.
+
+             App\Support\Control\ReleaseNotes            `platform_release_notes`
+             App\Support\Docs\DocumentationEditorialAccess `documentation_reviewers`, `users`
+             App\Support\Docs\DocumentationReviewHistory  `documentation_review_records`
+             App\Services\WorkspacePreferences            `merchant_workspace_preferences`
+             App\Http\Controllers\PlatformMaintenanceController `stores`, `plans`
+
+           THREE OF THE FOUR NEW TABLES HAVE NO `store_id` AND NO TENANT MEANING. A release note is
+           the platform's own editorial copy, published to every merchant with no audience at all
+           (owner ruling `J47`'s reasoning, recorded in `ReleaseNotes`' docblock); a delegation and
+           a review decision are about the PLATFORM's documentation corpus, which is files in this
+           repository and belongs to nobody's tenant. There is no `store_id` to omit.
+
+           THE FOURTH, `merchant_workspace_preferences`, IS TENANT-DISCRIMINATED AND IS HANDLED BY
+           THE CALL SITES. `J53` authorises it, every statement in `WorkspacePreferences` carries
+           BOTH `where('user_id', ...)` AND `where('store_id', ...)`, and neither value comes from a
+           request: the employee is `Auth::id()` and the store is `getCurrentStore()`. Its
+           classification row below says so, and `WorkspacePreferenceFollowsTheEmployeeTest` drives
+           the negative cases -- two employees of one merchant, and one employee in two stores.
+
+           THE TWO ON EXISTING TABLES ARE EXISTENCE QUESTIONS, NOT READS. `PlatformMaintenanceController`
+           asks whether any store, and whether any plan, carries an id the OPERATOR typed into the
+           announcement-audience form, so that a mistyped digit is refused at the form instead of
+           publishing a notice that reaches nobody. Both are `exists()`, both answer a boolean,
+           neither returns a row, and both sit behind `PlatformOperatorOnly` on the route AND the
+           same test again in the handler. **Neither is a tenant check and neither is used as one:**
+           the tenant boundary for a targeted announcement is enforced on the READ side, by
+           `AnnouncementAudience::reaches()` against axes derived from the reader's own store --
+           which is the distinction CLAUDE.md names as the cause of four separate defects when it
+           is got wrong.
+
+           WHETHER THESE NINETEEN SHOULD BE ELOQUENT INSTEAD IS A REAL QUESTION AND IT IS THE
+           INTEGRATOR'S. Four Eloquent models would remove all nineteen from this census at the
+           cost of four files in `app/Models/` and one edit to CLAUDE.md's model-caching paragraph.
+           The services were written with the query builder on the merits -- no relationship, no
+           route-model binding, no model event, and ONE door per table, which removes the
+           raw-write/Eloquent-read divergence CLAUDE.md records as three measured false readings --
+           and with that census noted as the second reason, which is one of the two responses
+           CLAUDE.md names as acceptable. This note records the trade rather than leaving the next
+           reader to infer it. */
+        $this->assertSame(['app' => 312, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1092,7 +1140,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            argument for each site is in the per-directory note above. */
         // 333 -> 338 on 2026-12-02 with `J37`'s five referral entry points; see the per-directory
         // note above. `packages` is unchanged at 45, so the whole delta is in `app`.
-        $this->assertSame(338, array_sum($perDir));
+        /* 333 -> 352 [2026-12-02]: the same nineteen, counted across both trees. The per-directory
+           assertion above carries the argument table by table; this is its sum and must move with
+           it or one of the two is measuring nothing. */
+        $this->assertSame(357, array_sum($perDir));
     }
 
     /**
@@ -1384,6 +1435,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                CLASS, a rail, a time, and a `user_id` on the plan rail only. No message, no
                payload, no amount, no order and no customer -- the provider's message is
                deliberately not stored, because it can carry a merchant's key. */
+        /* `plans` IS NEW ON 2026-12-02 [owner ruling `J45`], AND IT IS AN EXISTENCE QUESTION.
+           `PlatformMaintenanceController::refuseAnAudienceThatNamesNobody()` asks whether ANY plan
+           carries the id the operator typed into the announcement-audience form, so that a
+           mistyped digit is refused at the form instead of publishing a notice that reaches
+           nobody. `exists()`, so it answers a boolean and never a row; `plans` is a platform table
+           with no `store_id`, so there is no predicate to omit; and it sits behind
+           `PlatformOperatorOnly` on the route AND the same test again in the handler. It is NOT a
+           tenant check and is not used as one -- the tenant boundary for a targeted announcement
+           is enforced on the READ side by `AnnouncementAudience::reaches()`. */
+        'plans' => [1, 1],
         'platform_integration_failures' => [5, 5],
         'platform_pilot_group_members' => [1, 0],
         'product_variants' => [3, 0],   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
@@ -1483,7 +1544,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // resolved, never a request value. It is a raw SELECT only because the four SUM()
             // aliases have to be spelled, and it is a READ: no wallet figure writes anything.
             'store_wallets' => [2, 0],
-            'stores' => [27, 26],    // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
+            /* 26 -> 28, UNSCOPED 25 -> 27 [2026-12-02, owner ruling `J45`]: ONE more, and it is
+               the same existence question as `plans` above. The operator's announcement-audience
+               form takes a store number, and this asks whether any store carries it so the
+               operator is told at the form rather than discovering that nobody saw the notice. A
+               predicate would compare the column with itself, exactly as the P1-SEC-69 pair below
+               records; what makes it safe is that it returns a boolean to a `PlatformOperatorOnly`
+               screen and that the READ side, not this, decides who an announcement reaches. */
+            'stores' => [28, 27],    // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
                                      // 20 -> 23 and 20 -> 22 with ModuleStorefrontInputGuard: two slug resolutions (no store_id to predicate on yet) and the thread read's by-id lookup, whose statement names `store_id` because the id comes from the body and is compared, not trusted
             // [1, 0], DOWN FROM [2, 0]. The remaining raw statement is the READ at
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
@@ -1493,7 +1561,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // [6, 6], UP FROM [5, 5], WITH P1-SEC-67b: StoreScope::rootIsAMerchant() reads `users.type` of the principal's own tenant root. No `store_id`
             // exists to predicate on (`users` carries none and is not scoped), and the value is one column of one row the principal already resolves
             // through `creatorId()` -- it carries no tenant data out of the scope.
-            'users' => [7, 7],
+            /* 7 -> 8 [2026-12-02, owner ruling `I10`/`I19`]: `DocumentationEditorialAccess::all()`
+               resolves the NAMES of delegated documentation reviewers in ONE query rather than a
+               `User::find()` per row, which would be this screen's N+1. `users` has no `store_id`
+               -- the paragraph above this array says so and says why counting it as exposure would
+               inflate the finding -- and the query is narrowed by `whereIn('id', ...)` to ids that
+               are already in `documentation_reviewers`, a table only the platform operator can
+               write. It returns `name` keyed by id and nothing else, to an operator-only screen. */
+            'users' => [8, 8],
             /* ---------------------------------------------------------------------------------
                NEW ON 2026-11-26 [PRICE-006, the integration reconciliation], AND UNSCOPED BY
                DESIGN -- the same shape as `auction_product_bids` at the top of this map, and for
@@ -1731,7 +1806,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // All five name their table by a literal, so unlike `GatewayReference`'s and
         // `StockMovement`'s `self::TABLE` statements none of them joins the unattributable
         // remainder, and this subtotal moves by the same five as the overall total.
-        $this->assertSame(239, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 234 -> 237 [2026-12-02]: the THREE of the nineteen that name their table with a
+           LITERAL and so reach this map at all -- `plans` (1), `stores` (+1) and `users` (+1).
+           The other sixteen address their table through a `self::TABLE` constant, so they are
+           unattributable to a literal and are counted by the entry-point total above and not here.
+           That asymmetry is this map's own, recorded for `ModuleTrust`'s pair at PRICE-006; it is
+           why the two figures move by different amounts in one change, which would otherwise look
+           like one of them being wrong. */
+        $this->assertSame(242, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -1868,7 +1950,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            The seventh new entry point on the tree -- `GatewayReference`'s fifth statement, which
            left these ratchets red on the dev tip -- carries a `store_id` predicate and therefore
            does NOT move this number, which is the distinction this total exists to make. */
-        $this->assertSame(109, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 109 -> 112 [2026-12-02], AND THIS IS THE UNSCOPED TOTAL, so the argument is written
+           rather than assumed. All three are the literal-named statements the per-table rows above
+           describe, and none is a new cross-tenant reach:
+
+             `plans`  +1  an `exists()` on a platform table with no `store_id`, asked by the
+                          OPERATOR about an id they typed, behind `PlatformOperatorOnly` twice.
+             `stores` +1  the same question about a store number. A predicate here would compare
+                          the column with itself, which that row's own P1-SEC-69 note records for
+                          its existing pair.
+             `users`  +1  the delegated reviewers' names, in one query, narrowed to ids already in
+                          a table only the operator can write. `users` has no `store_id` at all.
+
+           THE SIXTEEN OTHER NEW STATEMENTS OF THIS CHANGE DO NOT REACH THIS NUMBER, and that is
+           the asymmetry this map has recorded since PRICE-006: they address their table through a
+           `self::TABLE` constant, so they are unattributable to a literal. They are in the
+           entry-point total instead, where that assertion carries the argument for each table.
+
+           What decides who a targeted announcement reaches is NOT any of these: it is
+           `AnnouncementAudience::reaches()` on the READ side, against axes
+           `FeatureControl::subjectAxesFor()` derives from the reader's own store. Keeping those two
+           apart is the distinction CLAUDE.md names as the cause of four separate defects, so it is
+           stated here, where a reader counting unscoped statements will look for it. */
+        $this->assertSame(112, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2440,6 +2544,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'owner_menu_settings',
             'owner_menus',
             'personal_access_tokens',  // platform; tokens belong to a user, not a store
+            /* OWNER RULING `J45` (2026-12-02). `plans` is the SaaS plan catalogue: a platform
+               table with no `store_id`, the same category as `personal_access_tokens` above. Its
+               one raw statement is an `exists()` asked by the operator about a plan number they
+               typed into the announcement-audience form, behind `PlatformOperatorOnly` on the
+               route and the same test again in the handler. It returns a boolean, never a row, and
+               it is NOT the tenant check for a targeted announcement -- that is
+               `AnnouncementAudience::reaches()` on the read side. */
+            'plans',
             /* OPS-001 / `GAP-368` (2026-12-01). A third-party integration has no tenant, so the
                table declares no `store_id` column and its five raw reads are not tenancy findings.
                Read only behind `PlatformOperatorOnly`. */

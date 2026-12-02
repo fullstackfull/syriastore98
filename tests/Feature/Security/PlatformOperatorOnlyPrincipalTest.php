@@ -36,7 +36,7 @@ use PHPUnit\Framework\Attributes\Test;
  * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. It went
  * to 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the 23 standing
  * here. A SIXTH, `SUPPORT-004`/`SUPPORT-005`, added the operator's support-access queue -- five
- * routes, four of them writers -- and IT IS NOW 62, again measured by running this test rather
+ * routes, four of them writers -- and IT IS NOW 63, again measured by running this test rather
  * than added up: the ratchet reddened first and the arithmetic came out of its failure message. The arithmetic would have reached the same number this time; it is still not where the
  * number came from, because four earlier rounds established that arithmetic over two diffs cannot
  * see a branch that did not conflict.
@@ -45,21 +45,25 @@ use PHPUnit\Framework\Attributes\Test;
  * written out so the arithmetic is checkable from the file rather than trusted:
  *
  *     LynomiaChat super-admin group   15
- *     platform/* operator screens     34   (the file said "three", then 9, then 11/12/14/17/23/29)
+ *     platform/* operator screens     35   (the file said "three", then 9, then 11/12/14/17/23/29/34)
  *     plan-coupon                      7
  *     plan.order.refund, plan.disable,
  *       order.approve, order.reject    4
  *     zid/{storeId}/*                  2
  *                                     --
- *                                     62
+ *                                     63
  *
  * The figure grew with the Lynomia group and with the `platform/*` screens that `GAP-192`,
- * `GAP-195`, `GAP-107`, `GAP-232` (Store 360's two), `IAM-003` (three `platform/approvals`),
+ * `GAP-195`, `GAP-232` (Store 360's two), `IAM-003` (three `platform/approvals`),
  * `KYC-002` (three `platform/verification`), `OPS-001`/`OPS-003` (`platform/operations` plus five
  * `platform/incidents`), `CTRL-001`/`002`/`003` (four `platform/feature-control` plus two
- * `platform/maintenance`) and `SUPPORT-004`/`SUPPORT-005` (five `platform/support-access`) added. Nothing behaved wrongly at 14; a reader's threat model was
+ * `platform/maintenance`), `SUPPORT-004`/`SUPPORT-005` (five `platform/support-access`) and
+ * `J46` (two `platform/release-notes`) added -- and, on 2026-12-02, with the two
+ * `platform/documentation` routes `GAP-107` had added LEAVING again for
+ * `DocumentationEditorialAccessOnly`, so that `I19`'s delegated reviewer is not refused before any
+ * handler runs. That is the first subtraction this figure has ever recorded. Nothing behaved wrongly at 14; a reader's threat model was
  * understated by 43 routes, which is why
- * `test_premise_the_measured_blast_radius_is_still_62`
+ * `test_premise_the_measured_blast_radius_is_still_63`
  * asserts the partition instead of leaving the number in prose where it went stale once already.
  *
  * AND THE RATCHET DID ITS JOB AGAIN: the `CTRL` change did not have to remember this file. It
@@ -130,7 +134,19 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         // MEASURED each time, never computed: the integrator's arithmetic was wrong twice.
         // +5 `platform/support-access` (`SUPPORT-004`/`SUPPORT-005`: index, store, approve,
         // decline, revoke) -- the operator's support-access queue, four of them WRITERS.
-        'platform/' => 34,
+        //
+        // 2026-12-02, OWNER RULINGS `J46` AND `I10`/`I19`: 34 -> 35 by THREE separate movements,
+        // which is why the net +1 is written out rather than left as a number.
+        //   +2  `platform/release-notes` index and apply (`J46`'s merchant-readable release notes,
+        //       operator side). Both on this gate for the reason its six neighbours are.
+        //   -2  `platform/documentation` index and preview LEFT this gate for
+        //       `DocumentationEditorialAccessOnly`. `PlatformOperatorOnly` abort(403)s every
+        //       non-operator before any handler runs, so `I19`'s delegated reviewer would have
+        //       been refused before the handler's own gate was reached -- dead code that every
+        //       HTTP test agrees with. The new middleware's operator limb is this one's own.
+        //   +1  `platform/documentation/delegate`, which is deliberately NARROWER than the screen
+        //       it sits on: a delegate must not be able to delegate onward.
+        'platform/' => 35,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -175,7 +191,8 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
     /**
      * THE FIGURE THIS FILE AND THE MIDDLEWARE BOTH GOT WRONG, now asserted instead of stated.
      *
-     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57. IT IS 62, measured by
+     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62. IT IS 63,
+     * measured by
      * running this test against the booted route table -- and this sentence said "It is 39" while
      * the assertion below said 51, which is the drift a figure in prose always has and the reason
      * the number is in the method's NAME as well. A count living only in prose is exactly what
@@ -191,7 +208,20 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * merchant AND against a `Customer` typed `super admin` -- the latter with the route gate
      * removed, which is the only way to see the handler's own clause. The FIVE that took it to 62
      * are likewise driven elsewhere, by `Tests\Feature\Saas\SupportAccessOperatorQueueTest`,
-     * which calls the handler directly for both principals for the same reason. FOUR of the six are WRITES
+     * which calls the handler directly for both principals for the same reason.
+     *
+     * **THE 2026-12-02 MOVEMENT IS THE FIRST TIME ROUTES LEFT THIS GATE RATHER THAN JOINING IT**, and
+     * that direction is worth naming because the assertion is two-sided precisely for it: `I19`'s
+     * delegation needed `platform/documentation` index and preview to admit a non-operator, and this
+     * middleware `abort(403)`s before any handler, so they moved to
+     * `DocumentationEditorialAccessOnly` -- whose operator limb is this one's own
+     * `UserPolicy::isOperator()` call behind the same `instanceof User` clause in the same order.
+     * Two more joined (`J46`'s `platform/release-notes` pair) and one more (`platform/documentation/delegate`),
+     * for a net 34 -> 35 in the `platform/` group. **The release-notes pair is also the half this
+     * test caught that its author had missed**: that commit ran the Control suite and not this one,
+     * so it left a latent failure in a required gate until the editorial change re-ran it.
+     *
+     * FOUR of the six are WRITES
      * -- AND THAT CLAIM ABOUT THE FIVE WAS FALSE FOR THE FIRST DAY IT EXISTED. It is corrected
      * here rather than deleted, because this file is the one a reader trusts most about this gate.
      * When it was written only the READER (`index`) was driven directly; the four WRITING routes
@@ -207,7 +237,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * the platform's operational history and is recorded in the middleware's own docblock.
      */
     #[Test]
-    public function test_premise_the_measured_blast_radius_is_still_62(): void
+    public function test_premise_the_measured_blast_radius_is_still_63(): void
     {
         $measured = $this->measuredGroups();
 
@@ -223,9 +253,9 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            62,
+            63,
             array_sum($measured),
-            'the group counts no longer sum to the 62 this file documents.'
+            'the group counts no longer sum to the 63 this file documents.'
         );
     }
 

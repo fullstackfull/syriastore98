@@ -264,6 +264,88 @@
                                             </form>
                                         </div>
 
+                                        {{-- ==================== OWNER RULING J47 ====================
+
+                                             WHAT MERCHANTS MAY READ ABOUT THIS FEATURE, WRITTEN
+                                             HERE AND NOWHERE ELSE.
+
+                                             NOT the `label` and `description` above. Those are the
+                                             operator's own shorthand, and a merchant screen built
+                                             on them would publish a flag named "early-access
+                                             checkout for ring 7" to the reader it names --
+                                             disclosing that rings exist, that there are several,
+                                             and which one they are in. That is the internal
+                                             operational targeting J47 keeps private, arriving
+                                             through a name rather than a membership list.
+
+                                             EMPTYING BOTH NAMES UNDISCLOSES THE FEATURE, which the
+                                             hint says in as many words: the feature keeps working
+                                             and merchants simply stop being told about it. The
+                                             handler gives the two outcomes different sentences.
+
+                                             ITS OWN FORM, because every other form in this block
+                                             carries exactly the fields its action uses -- see the
+                                             comment above them. --}}
+                                        <form method="POST" action="{{ route('platform.feature_control.state') }}">
+                                            @csrf
+                                            <input type="hidden" name="action" value="disclose">
+                                            <input type="hidden" name="key" value="{{ $feature['key'] }}">
+
+                                            <p class="mb-2">
+                                                @if ($feature['disclosed_to_merchants'])
+                                                    <x-ss.status-badge tone="info" :label="__('Merchants are told about this')" />
+                                                @else
+                                                    <x-ss.status-badge tone="neutral" :label="__('Merchants are not told about this')" />
+                                                @endif
+                                            </p>
+
+                                            <div class="d-flex flex-wrap gap-3 align-items-end mb-3">
+                                                <div class="ss-field">
+                                                    <label class="ss-label" for="ml-en-{{ $loop->index }}" lang="en">
+                                                        {{ __('Name merchants see, in English') }}
+                                                    </label>
+                                                    <input class="ss-input" id="ml-en-{{ $loop->index }}" type="text"
+                                                           name="merchant_label_en" maxlength="120" lang="en"
+                                                           aria-describedby="ml-en-{{ $loop->index }}-help"
+                                                           value="{{ $feature['merchant_label_en'] }}">
+                                                    <x-ss.field-help :for="'ml-en-' . $loop->index">
+                                                        {{ __('Leave both names empty and merchants are not told this feature exists. Write one and they can see whether it is on for them — never why, and never which group or share decided it.') }}
+                                                    </x-ss.field-help>
+                                                </div>
+
+                                                <div class="ss-field">
+                                                    <label class="ss-label" for="ml-ar-{{ $loop->index }}" lang="ar">
+                                                        {{ __('Name merchants see, in Arabic') }}
+                                                    </label>
+                                                    <input class="ss-input" id="ml-ar-{{ $loop->index }}" type="text"
+                                                           name="merchant_label_ar" maxlength="120" lang="ar"
+                                                           value="{{ $feature['merchant_label_ar'] }}">
+                                                </div>
+                                            </div>
+
+                                            <div class="ss-field mb-3">
+                                                <label class="ss-label" for="md-en-{{ $loop->index }}" lang="en">
+                                                    {{ __('What merchants are told it does, in English') }}
+                                                </label>
+                                                <textarea class="ss-textarea" id="md-en-{{ $loop->index }}"
+                                                          name="merchant_description_en" rows="2" maxlength="2000"
+                                                          lang="en">{{ $feature['merchant_description_en'] }}</textarea>
+                                            </div>
+
+                                            <div class="ss-field mb-3">
+                                                <label class="ss-label" for="md-ar-{{ $loop->index }}" lang="ar">
+                                                    {{ __('What merchants are told it does, in Arabic') }}
+                                                </label>
+                                                <textarea class="ss-textarea" id="md-ar-{{ $loop->index }}"
+                                                          name="merchant_description_ar" rows="2" maxlength="2000"
+                                                          lang="ar">{{ $feature['merchant_description_ar'] }}</textarea>
+                                            </div>
+
+                                            <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
+                                                {{ __('Save what merchants are told') }}
+                                            </button>
+                                        </form>
+
                                         {{-- ================ a named exception ================ --}}
                                         <form method="POST" action="{{ route('platform.feature_control.target') }}">
                                             @csrf
@@ -456,7 +538,7 @@
 <div class="row">
     <div class="col-12">
         <x-ss.card :title="__('Change log')"
-                   :note="__('What was switched, when, and by whom. These entries are kept and cannot be edited or removed.')">
+                   :note="__('What was switched, when, and by whom. The platform only ever adds entries here: no screen edits or deletes one. That is a record the platform keeps, not a guarantee the database itself enforces.')">
             @if ($changes === [])
                 <p class="ss-muted">{{ __('Nothing has been changed yet.') }}</p>
             @else

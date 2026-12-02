@@ -42,6 +42,30 @@ use Illuminate\Support\Facades\Schema;
  * empty banner. That is the one case where showing nothing is right: there is nothing to show.
  *
  * -------------------------------------------------------------------------------------------------
+ * `J45` — THE AUDIENCE IS MATCHED IN PHP, AND THAT IS A COLLATION DECISION RATHER THAN A SHORTCUT.
+ *
+ * The window and `is_published` stay in SQL, indexed by `pma_live`. The audience is matched over the
+ * handful of rows that survive them, by `AnnouncementAudience::reaches()`. Two reasons, in order:
+ *
+ *   (a) **IT ADDS NO SCAN.** This class already reads every live row in order to sort urgent-first
+ *       in PHP (see the note inside `live()`), so the rows are in memory either way.
+ *   (b) **A SQL PREDICATE WOULD ANSWER DIFFERENTLY ON THE TWO ENGINES.** CLAUDE.md records that
+ *       MySQL's default collation is case- and accent-insensitive while SQLite's `=` is not, and
+ *       that SQLite's affinity hiding a real MySQL difference *"is how P01-SEC-13 survived"*. A
+ *       `whereIn` over pilot-group slugs is exactly that shape. Matching in PHP with ONE
+ *       normalisation on both sides removes the question instead of answering it twice.
+ *
+ * THE READER'S AXES COME FROM `FeatureControl::subjectAxesFor()`, which derives them from
+ * `stores.created_by` and `users.plan_id`. Nothing here reads a store, plan or group from a request:
+ * CLAUDE.md records a tenant predicate built from caller input as the cause of four defects.
+ *
+ * AND THE PRINCIPAL IS READ FROM THE `web` GUARD EXPLICITLY. `auth()->user()` is the DEFAULT guard,
+ * which `CustomAuth` can leave set to `customers` or `deliveryboy` — so on such a request the
+ * default guard would hand this resolver a `Customer` and `getCurrentStore()` would answer for
+ * whichever store had a `created_by` equal to that customer's id. The banner is panel-only, so the
+ * `web` guard is the right one and is named rather than assumed.
+ *
+ * -------------------------------------------------------------------------------------------------
  * READS FAIL OPEN TO "NOTHING TO SAY", AND WRITES REFUSE.
  *
  * The same asymmetry `FeatureControl` uses and for the same reason: the migration is approved for
@@ -110,15 +134,44 @@ final class MaintenanceAnnouncements
                 => self::severityRank($a) <=> self::severityRank($b)
         );
 
+        /*
+         * `J45`. THE READER'S AXES, RESOLVED ONCE FOR THE WHOLE LIST AND NOT PER ROW.
+         *
+         * `null` means "no subject could be resolved", which `AnnouncementAudience::reaches()` reads
+         * as *only the platform-wide announcements*. It is NOT the same as a subject with no plan.
+         */
+        [$readsEveryAudience, $subject] = AnnouncementAudience::readerContext();
+
         $live = [];
 
         foreach ($rows as $row) {
+            if (! $readsEveryAudience && ! AnnouncementAudience::reaches(
+                $row->resolvedAudienceType(),
+                $row->resolvedAudienceKey(),
+                $subject
+            )) {
+                continue;   // not this reader's announcement
+            }
+
             $title = self::textFor($row, 'title', $locale);
 
             if ($title === '') {
                 continue;   // nothing to show; see the class docblock
             }
 
+            /*
+             * `J47`. THE AUDIENCE IS NOT IN THIS ARRAY, AND ITS ABSENCE IS THE CONTROL.
+             *
+             * A merchant reading a pilot-targeted notice reads the operator's words. The axis, the
+             * group slug and the membership stay internal -- "Keep internal pilot membership
+             * details private unless explicitly intended for merchant disclosure". The only caller
+             * is a Blade component, so a key added here would be printable from the view by
+             * accident. The control IS this absent key, and it is proved by mutation rather than
+             * by a method: adding `audience_type` and `audience_key` here and printing them in the
+             * banner component turns the pilot case red on the slug and on the word "pilot". An
+             * earlier draft also carried an inert `merchantSafeSummary` returning `''`; it was
+             * deleted on review, because nothing called it and so it protected nothing.
+             */
             $live[] = [
                 'id' => (int) $row->getKey(),
                 'title' => $title,
@@ -131,6 +184,19 @@ final class MaintenanceAnnouncements
 
         return $live;
     }
+
+    /*
+     * `readerContext()` USED TO LIVE HERE AND IS NOW `AnnouncementAudience::readerContext()`.
+     *
+     * Moved rather than duplicated, and the move is the fix for a measured defect rather than
+     * tidying: this class is only ONE of three merchant-facing readers of
+     * `platform_maintenance_announcements`. `App\Support\Help\MerchantAnnouncements` is the other,
+     * and it serves both the merchant's durable list and `GET api/admin/announcements` -- the
+     * shipped Flutter admin app. With the predicate private to this file, targeting applied to the
+     * banner and to nothing else, so a notice aimed at one store reached every merchant on the
+     * platform through two other doors. `TargetedAnnouncementReachesOneReaderPerClientTest`
+     * reproduced that and now asserts, in source, that BOTH readers call the shared predicate.
+     */
 
     /**
      * Every announcement, for the operator's screen, newest first — drafts and expired ones too.
@@ -160,6 +226,16 @@ final class MaintenanceAnnouncements
                 'body_en' => (string) ($row->body_en ?? ''),
                 'body_ar' => (string) ($row->body_ar ?? ''),
                 'severity' => $row->resolvedSeverity(),
+                /*
+                 * `J45`. THE OPERATOR'S SCREEN GETS THE AUDIENCE AND THE MERCHANT'S BANNER DOES
+                 * NOT, which is the whole of `J47` expressed as two different projections of one
+                 * row. The RAW stored type is handed over rather than a validated one, so a row
+                 * carrying an unrecognised value shows the operator what it actually says instead
+                 * of quietly reading as `everyone` on the one screen where it could be repaired.
+                 */
+                'audience_type' => $row->resolvedAudienceType(),
+                'audience_key' => (string) ($row->audience_key ?? ''),
+                'audience_is_recognised' => AnnouncementAudience::isChoosable($row->resolvedAudienceType()),
                 'starts_at' => $row->starts_at,
                 'ends_at' => $row->ends_at,
                 'is_published' => (bool) $row->is_published,
@@ -189,7 +265,7 @@ final class MaintenanceAnnouncements
                 : PlatformMaintenanceAnnouncement::SEVERITY_NOTICE,
             'starts_at' => $attributes['starts_at'] ?? null,
             'ends_at' => $attributes['ends_at'] ?? null,
-        ];
+        ] + self::cleanAudience($attributes);
 
         $row = $id === null
             ? null
@@ -339,11 +415,57 @@ final class MaintenanceAnnouncements
         return str_starts_with($locale, 'ar') ? 'ar' : 'en';
     }
 
+    /**
+     * `J45`. The audience an operator chose, normalised, defaulting to the whole platform.
+     *
+     * NORMALISED ON THE WAY IN, which is the half that makes PHP matching safe: `reaches()`
+     * normalises both sides, and the stored form is normalised too, so the question is never asked
+     * of a mixed-case slug under a collation that would answer it differently from PHP.
+     * `FeatureControl::normaliseKey()`'s docblock records the same rule and the reason.
+     *
+     * AN UNRECOGNISED TYPE IS STORED AS `everyone` RATHER THAN AS ITSELF, and this is the one place
+     * the two defaults meet. `reaches()` must read an unrecognised stored value as reaching nobody,
+     * because a row can arrive from an import or a database client. A WRITE is different: the
+     * operator's form offers four choices, so a fifth value here is a programming error, and
+     * storing it would create exactly the unreachable row the read-side rule exists to contain.
+     * The controller refuses it at the form with a message; this is the defence behind that.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array{audience_type: string, audience_key: ?string}
+     */
+    private static function cleanAudience(array $attributes): array
+    {
+        $type = AnnouncementAudience::normalise((string) ($attributes['audience_type'] ?? ''));
+
+        if (! AnnouncementAudience::isChoosable($type)) {
+            $type = AnnouncementAudience::EVERYONE;
+        }
+
+        if (! AnnouncementAudience::needsKey($type)) {
+            return ['audience_type' => $type, 'audience_key' => null];
+        }
+
+        $key = AnnouncementAudience::normalise((string) ($attributes['audience_key'] ?? ''));
+
+        return [
+            'audience_type' => $key === '' ? AnnouncementAudience::EVERYONE : $type,
+            'audience_key' => $key === '' ? null : mb_substr($key, 0, 191),
+        ];
+    }
+
     /** @return array<string, mixed> */
     private static function snapshot(PlatformMaintenanceAnnouncement $row): array
     {
         return [
             'severity' => $row->resolvedSeverity(),
+            /*
+             * `J45`: "Preserve tenant boundaries and auditability." Without these two keys,
+             * narrowing an announcement from the whole platform to one store would leave a
+             * change-log entry whose before and after are IDENTICAL -- a record that something
+             * changed and not what, which is the one thing `CTRL-003`'s change log exists to stop.
+             */
+            'audience_type' => $row->resolvedAudienceType(),
+            'audience_key' => $row->resolvedAudienceKey() === '' ? null : $row->resolvedAudienceKey(),
             'is_published' => (bool) $row->is_published,
             'starts_at' => $row->starts_at?->toDateTimeString(),
             'ends_at' => $row->ends_at?->toDateTimeString(),
