@@ -106,8 +106,10 @@ contains exactly five `recordVerification()` call sites, naming four payment typ
 | `app/Http/Controllers/PaymentController.php:733` | `paymera` |
 | `app/Http/Controllers/PaymentController.php:1689` | `paymera` |
 | `app/Http/Controllers/NMIPayController.php:366` | `nmi` |
-| `app/Http/Controllers/KhaltiPaymnetController.php:1065` | `khalti` |
+| `KhaltiPaymnetController::getOrderPaymentStatus()` → `recordVerification(` | `khalti` |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:1216` | `authorizenet` |
+
+**ONE CELL OF THE TABLE ABOVE IS KEYED ON A METHOD AND THE OTHER FOUR ARE NOT, AND THAT IS DELIBERATE RATHER THAN SLOPPY.** `KhaltiPaymnetController.php:1065` went stale on 2026-12-02 when the plan rail in the same class took `GuardsPlanActivation`'s replay guard (`GAP-440`): the call moved to `:1125`, same file, same call, same payment type. Nothing caught it — `GatewayClassificationInventoryTest` asserts the SITE COUNT (five) and the TYPE SET, never the line numbers in this table — so it would have sent the next reader to the wrong place to verify a true statement, which `CLAUDE.md` names as worse than a wrong statement. It is CONVERTED rather than re-pointed, per that file's convention (*"cite the METHOD, not the line"*); the other four are left alone because converting a cell nobody has broken is wasted risk, and they will be converted by whoever next breaks one.
 
 Everything else resolves to `Pending`. That is a deliberate owner decision (Phase 01 final execution
 directive, quoted at `PaymentVerificationService.php:50-60`), **not** a verification. The order is

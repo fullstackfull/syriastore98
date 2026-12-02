@@ -1497,8 +1497,17 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
         /*
          * PREMISE, so a scanner that finds nothing cannot read as "every handler is correct".
          * The four that were hard-coded here must still be found, and Tap must now be among them.
+         *
+         * CINETPAY, KHALTI AND XENDIT ADDED 2026-12-02 when `GAP-440`'s last three rails took this
+         * guard. They are added to the PREMISE, not to a hard-coded handler set: the discovery walk
+         * above already found them by itself, and the premise is what stops the walk silently
+         * finding nothing. That ordering is the whole point of the 2026-12-01 change recorded
+         * above — the rail arrives already measured, and the premise says which rails a reader may
+         * assume were measured.
          */
-        foreach (['Benefit', 'Cashfree', 'Mollie', 'Paytm', 'Tap'] as $expected) {
+        foreach ([
+            'Benefit', 'Cashfree', 'Mollie', 'Paytm', 'Tap', 'CinetPay', 'Khalti', 'Xendit',
+        ] as $expected) {
             $this->assertContains(
                 $expected,
                 array_values($handlers),

@@ -215,8 +215,14 @@ class Customer extends Authenticatable implements CanResetPasswordContract
          *
          * `where('email', '')` matches every billing row whose e-mail is the empty string, and
          * those rows are produced routinely: `AuthorizeNetPaymnetController:1277`,
-         * `CinetPayController:1137`, `EasebuzzController:1073` and `Api\ApiController` all write
-         * `!empty($billing['email']) ? $billing['email'] : ''`. A NULL e-mail is worse -- Laravel
+         * `CinetPayController::getProductStatus`, `EasebuzzController:1073` and
+         * `Api\ApiController` all write
+         * `!empty($billing['email']) ? $billing['email'] : ''`. (That one citation read
+         * `CinetPayController:1137` and went stale on 2026-12-02 when the SaaS plan rail higher up
+         * the same file took `GuardsPlanActivation`'s replay guard under `GAP-440`: +71 lines, same
+         * write, same claim. It is converted to the METHOD per CLAUDE.md's convention rather than
+         * re-pointed, because re-pointing keeps the key that rotted. Its three neighbours are left
+         * alone -- converting a citation nobody has broken is wasted risk.) A NULL e-mail is worse -- Laravel
          * rewrites a two-argument `where` with a null value to `whereNull`, and
          * `order_billing_details.email` is nullable -- so it matched every billing row that has
          * no address at all.
