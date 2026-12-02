@@ -191,6 +191,8 @@ class WorkspacePreferences
             return null;
         }
 
+        /* One cached model lookup per panel render, for the reason
+           `AnnouncementAudience::readerContext()` states beside the same call. */
         $storeId = getCurrentStore($employee->getKey());
 
         return empty($storeId) ? null : (int) $storeId;

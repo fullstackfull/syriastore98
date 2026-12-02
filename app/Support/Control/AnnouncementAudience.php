@@ -246,7 +246,18 @@ final class AnnouncementAudience
             return [true, null];
         }
 
-        /* THE ID IS PASSED, so the helper reads no guard at all. See the docblock. */
+        /*
+         * THE ID IS PASSED, so the helper reads no guard at all. See the docblock.
+         *
+         * WHAT IT COSTS, RECORDED RATHER THAN LEFT FOR A LATER PERFORMANCE PASS TO FIND: handed an
+         * id the helper looks the user up by key instead of reading the already-authenticated
+         * instance, so this reader -- which the banner component runs on every panel page -- adds
+         * one cached model lookup per render. `User` is `Cachable`, so under the suite's array store
+         * it is memory and under production's `database` store it is a cache-table read. Accepted on
+         * the merits: the alternative is reading `current_store` here and falling back to the
+         * helper, which copies the helper's PRECEDENCE into a second place for one query, and
+         * CLAUDE.md's whole account of this codebase's defects is duplicated decisions drifting.
+         */
         $storeId = getCurrentStore($user->id);
 
         return [false, FeatureControl::subjectAxesFor(empty($storeId) ? null : (int) $storeId)];
