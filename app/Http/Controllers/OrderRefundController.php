@@ -1725,6 +1725,73 @@ class OrderRefundController extends Controller
             return $this->refundDenied('Refund request not found.', 404);
         }
 
+        /*
+         * `J1` -- THE STORE'S DISCLOSED DEDUCT-SHIPPING POLICY IS NOW HONOURED SERVER-SIDE, AND
+         * SHIPPING IS COUNTED EXACTLY ONCE.
+         * =========================================================================================
+         *
+         * OWNER RULING, 2026-12-02, verbatim: *"Honour the merchant's disclosed deduct-shipping
+         * refund policy where applicable. **Never deduct shipping twice.** Do not apply
+         * retrospective financial changes. Preserve statutory and customer refund rights."*
+         *
+         * **THIS IS THE RULING `GAP-140` WAS WAITING FOR.** `RefundPolicy`'s docblock records that
+         * `shiping_deduct` gated MARKUP AND NOTHING ELSE, that enforcing it *"is a money-policy
+         * change reserved to the owner, so it is REPORTED and not implemented"*, and that
+         * `isTrendingChecked` *"itself is applied unconditionally"*.
+         * `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application`
+         * pinned that non-enforcement with the instruction *"If this assertion fails, somebody has
+         * enforced it: read GAP-140's row and get an owner decision first."* The decision is above.
+         * That pin is INVERTED rather than deleted, which is what this repository did with the two
+         * `J39` pins when the owner ruled.
+         *
+         * WHAT WAS ACTUALLY WRONG, measured: `$request->isTrendingChecked` is a CLIENT flag, the
+         * box that sets it renders only when the store has switched `shiping_deduct` ON
+         * (`refund_details.blade.php` reads the same row the settings screen writes), and this
+         * handler never asked. So a hand-crafted POST carrying `isTrendingChecked=true` against a
+         * store whose disclosed policy is *"shipping is not refundable"* zeroed
+         * `orders.delivery_price` and had the shipping added to the payout -- the store's own
+         * disclosed terms bypassed by a field the screen does not offer.
+         *
+         * **REFUSED, NOT IGNORED, AND THE DIFFERENCE IS THE MONEY.** Ignoring the flag would leave
+         * `delivery_price` standing while the posted figure -- which the page computes, and which
+         * on a ticked box ALREADY CONTAINS the shipping -- was paid out anyway: the shipping
+         * refunded to the customer and still recorded as owed on the order, which is the "twice"
+         * the ruling names, in the direction that quietly costs the merchant. A refusal names the
+         * cause and changes nothing.
+         *
+         * **NO RETROSPECTIVE CHANGE**, by the ruling's third sentence: this decides one request at
+         * the door. No stored order, refund, total or `delivery_price` is revisited, and the
+         * direction `RefundPolicy` warned about -- declining to zero `delivery_price` RAISES
+         * `orders.final_price` by the delivery charge -- cannot arise here, because a refused
+         * request writes nothing at all.
+         *
+         * STATUTORY AND CUSTOMER REFUND RIGHTS ARE PRESERVED, by the ruling's fourth sentence: the
+         * refund itself is untouched. The goods and, on a whole-order return, the tax are
+         * refundable exactly as before; it is the SHIPPING COMPONENT ALONE that a store which
+         * discloses a deduct-shipping policy may not be made to pay through a field its own screen
+         * does not render.
+         */
+        if ($request->isTrendingChecked == 'true'
+            && ! \App\Services\RefundPolicy::allows(
+                \App\Services\RefundPolicy::SHIPPING_DEDUCT,
+                $order->store_id
+            )) {
+            \Log::warning('Refund refused the shipping component: the store does not offer a shipping refund', [
+                'refund_id' => $order_refund->id,
+                'order_id' => $order->id,
+                'store_id' => $order->store_id,
+                'reason' => 'J1 / GAP-140. order_refund_settings.shiping_deduct is off for this '
+                    . 'store, so refund_details.blade.php renders no shipping box and this flag '
+                    . 'cannot have come from the screen. Honouring the disclosed policy means the '
+                    . 'shipping component is not paid out and delivery_price is not zeroed.',
+            ]);
+
+            return $this->refundDenied(
+                'This store does not offer a shipping refund, so the shipping amount cannot be included. Switch the refund shipping setting on first, or refund without it.',
+                422
+            );
+        }
+
         $currentStatus = (string) $order_refund->refund_status;
 
         // TERMINAL STATES. A 'Refunded' request paid out already; a 'Cancel'led

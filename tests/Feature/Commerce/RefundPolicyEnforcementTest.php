@@ -462,16 +462,27 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
             }
         }
 
+        /*
+         * THE THIRD TOGGLE ARRIVED WITH THE OWNER'S `J1` RULING OF 2026-12-02, which is exactly
+         * what this census is for: it failed in the "a door has started consulting the policy"
+         * direction, and the change could not be made without reading this file's header and
+         * `GAP-140`'s row. *"Honour the merchant's disclosed deduct-shipping refund policy where
+         * applicable. Never deduct shipping twice."*
+         *
+         * `SHIPPING_DEDUCT` is consulted in `OrderRefundController` alongside `MANAGE_STOCK` --
+         * the settlement door and the restock door are both in that file -- so its entry carries
+         * two constants and the sort order is the one `sort()` gives.
+         */
         $this->assertSame(
             [
                 'app/Http/Controllers/AccountProfileController.php' => ['ATTACHMENT'],
-                'app/Http/Controllers/OrderRefundController.php' => ['MANAGE_STOCK'],
+                'app/Http/Controllers/OrderRefundController.php' => ['MANAGE_STOCK', 'SHIPPING_DEDUCT'],
             ],
             $resolved,
             'The set of doors that decide on the store refund policy has changed. GAP-140 enforces '
-            . 'exactly two toggles and deliberately enforces nothing else -- read its row, and this '
-            . 'file\'s header, before adding to or removing from this set. Found: '
-            . json_encode($resolved)
+            . 'MANAGE_STOCK and ATTACHMENT, and J1 added SHIPPING_DEDUCT; nothing else is enforced '
+            . 'deliberately -- read those rows, and this file\'s header, before adding to or '
+            . 'removing from this set. Found: ' . json_encode($resolved)
         );
 
         $this->assertSame(
@@ -499,6 +510,9 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
         foreach ([
             \App\Services\RefundPolicy::MANAGE_STOCK,
             \App\Services\RefundPolicy::ATTACHMENT,
+            /* `J1`: measured at `refund_setting.blade.php:58-59` -- a hidden `0` and a switch `1`
+               under the same name, which is why "absent is off" and "saved off" are one claim. */
+            \App\Services\RefundPolicy::SHIPPING_DEDUCT,
         ] as $name) {
             $this->assertStringContainsString(
                 'name="' . $name . '"',
@@ -510,43 +524,70 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
     }
 
     /**
-     * THE DELIBERATE NON-ENFORCEMENT, PINNED OVER THE WHOLE OF `app/`.
+     * **INVERTED ON 2026-12-02 BY THE OWNER'S `J1` RULING.** The toggle IS enforced now, at exactly
+     * one place, and this case asserts that rather than its absence.
+     * ============================================================================================
      *
-     * Its first form asked three named files. `shiping_deduct` occurs in NO php file under `app/`
-     * at all -- measured at the parent commit, 0 files of 688 -- so the honest question is the
-     * application-wide one, and asking it of three was failure mode 4 of the skill's census
-     * section: an exemption scoped to what somebody happened to look at.
+     * WHAT THIS CASE USED TO SAY, kept verbatim because the reasoning is the record of why the
+     * question needed an owner and not an engineer: *"THE DELIBERATE NON-ENFORCEMENT, PINNED OVER
+     * THE WHOLE OF `app/`. ... WHY IT IS NOT ENFORCED is a money question and therefore not mine to
+     * settle: `RefundAmonut()` zeroes `orders.delivery_price` on the client's `isTrendingChecked`
+     * flag and then recomputes `orders.final_price` FROM that column in the same transaction, so
+     * honouring a switched-off toggle would raise `final_price` by the delivery charge ... If this
+     * assertion fails, somebody has enforced it: read GAP-140's row and get an owner decision
+     * first."* Its first form asked three named files, and `shiping_deduct` occurred in NO php file
+     * under `app/` at all -- 0 of 688 at that commit -- so the question was widened to the whole
+     * application, which is the form it keeps.
      *
-     * WHY IT IS NOT ENFORCED is a money question and therefore not mine to settle:
-     * `RefundAmonut()` zeroes `orders.delivery_price` on the client's `isTrendingChecked` flag and
-     * then recomputes `orders.final_price` FROM that column in the same transaction, so honouring
-     * a switched-off toggle would raise `final_price` by the delivery charge -- and `final_price`
-     * is what `OrderEntitlementReversal::reverse()` takes back off the merchant's entitlement.
-     * `test_the_shipping_flag_still_reaches_the_order_total` pins that chain.
+     * THE RULING, VERBATIM: *"Honour the merchant's disclosed deduct-shipping refund policy where
+     * applicable. **Never deduct shipping twice.** Do not apply retrospective financial changes.
+     * Preserve statutory and customer refund rights."* So the instruction above was followed: the
+     * owner decision exists, and this is it.
      *
-     * If this assertion fails, somebody has enforced it: read GAP-140's row and get an owner
-     * decision first.
+     * AND THE OLD REASONING'S PREMISE HAD ALREADY BEEN CORRECTED, which matters for reading it:
+     * `RefundPolicy`'s own docblock records that `OrderEntitlementReversal::amountToReverse()` takes
+     * the `order_paid` WALLET TRANSACTION amount and falls back to
+     * `store_order_financials.paid_amount` -- `final_price` appears in that file only inside a
+     * `Log::critical` payload. So the figure the toggle moves is a revenue and metrics one, not a
+     * payout. The enforcement here additionally cannot move it at all, because it REFUSES the
+     * request rather than ignoring the flag: a refused request writes nothing, which is also the
+     * ruling's *"do not apply retrospective financial changes"*.
+     *
+     * STILL APPLICATION-WIDE, AND STILL FAILING IN BOTH DIRECTIONS: the toggle must be read, and
+     * read in exactly one place. A second door consulting it is a second opinion about one
+     * merchant's disclosed terms, which is how the two views that render the box came to disagree
+     * with the handler in the first place.
      */
-    public function test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application(): void
+    public function test_the_shipping_deduction_toggle_is_read_at_exactly_one_door(): void
     {
         $code = $this->applicationCode();
         $this->assertTheCensusCanSeeTheRefundDoors($code);
 
-        $offenders = [];
+        $readers = [];
 
         foreach ($code as $relative => $source) {
-            if (str_contains($source, 'shiping_deduct')) {
-                $offenders[] = $relative;
+            if (str_contains($source, 'shiping_deduct')
+                || str_contains($source, 'RefundPolicy::SHIPPING_DEDUCT')) {
+                $readers[] = $relative;
             }
         }
 
+        sort($readers);
+
         $this->assertSame(
-            [],
-            $offenders,
-            'shiping_deduct decides a refund AMOUNT: zeroing orders.delivery_price moves '
-            . 'orders.final_price, which is what the merchant entitlement reversal reads. Enforcing '
-            . 'it is an owner decision, not an engineering one. See GAP-140. Found in: '
-            . json_encode($offenders)
+            [
+                /* The settlement door that asks about it. */
+                'app/Http/Controllers/OrderRefundController.php',
+                /* And the constant's own declaration -- the one place the column name is spelled. */
+                'app/Services/RefundPolicy.php',
+            ],
+            $readers,
+            'J1 enforces shiping_deduct at the settlement door and nowhere else, so this set fails '
+            . 'in BOTH directions. A MISSING file means the enforcement has been removed -- read '
+            . 'J1 and GAP-140 before restoring the old non-enforcement pin. An EXTRA file is a '
+            . 'second opinion about one merchant\'s disclosed terms, which is how the two views '
+            . 'that render the box came to disagree with the handler in the first place. Found in: '
+            . json_encode($readers)
         );
     }
 

@@ -136,6 +136,23 @@ class RefundPolicy
     public const ATTACHMENT = 'attachment';
 
     /**
+     * Does this store offer to refund the shipping amount at all?
+     *
+     * **ENFORCED SINCE THE OWNER'S `J1` RULING OF 2026-12-02** -- *"Honour the merchant's disclosed
+     * deduct-shipping refund policy where applicable. Never deduct shipping twice."* Before it,
+     * this toggle gated MARKUP AND NOTHING ELSE and the class docblock above records, at length,
+     * why engineering declined to enforce it without a ruling. The ruling is the input that was
+     * missing, so the analysis above stands as the reason the question needed asking rather than as
+     * a live deferral.
+     *
+     * Gates the `isTrendingChecked` arm of `OrderRefundController::RefundAmonut()`, which is what
+     * the "Refund Shipping Amount" box at `resources/views/order/refund_details.blade.php` sets --
+     * a box that RENDERS only when this row is on, which is why a request carrying the flag from a
+     * store with it off did not come from the screen.
+     */
+    public const SHIPPING_DEDUCT = 'shiping_deduct';
+
+    /**
      * Is the named toggle switched on for this store?
      *
      * Default-deny: an unresolvable store, an absent row, a non-numeric value and an explicit 0
