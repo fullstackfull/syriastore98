@@ -1493,7 +1493,7 @@ thinks is finished:
   lines is enough to reach it.
 - **`P1-INV-09` (#50) — the "shared containment helper" was newly written, not promoted.**
   `StoredUpload` exists (and its own docblock calls the original a "Precedent"), but
-  `ProductController::isInsideUploadsRoot()` is **still private and still the only gate** on
+  `ProductController`'s `isInsideUploadsRoot()` is **still private and still the only gate** on
   `file_delete`'s unlink. Five other sites in that same controller do use `StoredUpload::delete()`.
   *(Line numbers drifted in this session: the private helper is now at `:2112` and the unlink at
   `:2197`, moved by P1-INV-10's edits to the same file.)*
@@ -1515,7 +1515,7 @@ follow, and this is the A2 qualification in section I.
 | task | issue | verdict | severity if open | criteria (proven / unproven / owner-gated / n-a) | tests named but absent from disk | adjacent findings the audit raised | the one thing that decides the verdict |
 |---|---|---|---|---|---|---|---|
 | **P1-PLT-02** | [#34](https://github.com/fullstackfull/syriastore98/issues/34) | **BLOCKED** | MEDIUM | 2 / 1 / 1 / 0 | 0 | 5 | **OWNER_GATED:** Existing NULL-store rows are COUNTED and reported (not modified) |
-| **P1-INV-09** | [#50](https://github.com/fullstackfull/syriastore98/issues/50) | **READY** | LOW | 4 / 1 / 0 / 0 | 0 | 3 | **UNPROVEN:** A single shared containment helper -- promoted from ProductController::isInsideUploadsRoot(), added by P1-INV-07 -- is the only thing... |
+| **P1-INV-09** | [#50](https://github.com/fullstackfull/syriastore98/issues/50) | **READY** | LOW | 4 / 1 / 0 / 0 | 0 | 3 | **UNPROVEN:** A single shared containment helper -- promoted from ProductController's isInsideUploadsRoot(), added by P1-INV-07 -- is the only thing... |
 | **P1-INV-13** | [#54](https://github.com/fullstackfull/syriastore98/issues/54) | **READY** | MEDIUM | 6 / 1 / 0 / 0 | 0 | 6 | **UNPROVEN:** F2 (ShopifyProductController::edit) ownership check is exercised at runtime, with a positive control (row's tests[] asks for one per ... |
 | **P1-ORD-10** | [#74](https://github.com/fullstackfull/syriastore98/issues/74) | **READY** | MEDIUM | 3 / 1 / 0 / 0 | 0 | 4 | **UNPROVEN:** The legitimate journey is byte-identical for the order's owner |
 | **P1-ORD-12** | [#81](https://github.com/fullstackfull/syriastore98/issues/81) | **READY** | MEDIUM | 4 / 1 / 0 / 0 | 0 | 4 | **UNPROVEN:** (from the row's `tests` field) Removal check on the new refund-id resolution, and OrderDocumentAccessTest / OrderDocumentRouteResolut... |

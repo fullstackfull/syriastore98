@@ -1247,7 +1247,7 @@ foreach ($defaultCurrencies as $currency) {
          * the placement was wrong: `take()` swallows every exception and returns false, so a row
          * written before it claims support reached a merchant's data when it did not.
          *
-         * It is also this controller's own stated principle, three methods down in `switchStore()`:
+         * It is also this controller's own stated principle, stated earlier in `changeStore()`:
          * "AFTER THE WRITE, DELIBERATELY. A row written before it would claim a tenant was entered
          * when the switch was refused, and a trail that over-reports is worse than one that is
          * silent, because it will be believed." The same applies to the gap counter -- and it
@@ -1270,7 +1270,7 @@ foreach ($defaultCurrencies as $currency) {
         /*
          * ONE `support_access_used` ROW PER GRANT, AND ONLY ONCE THE TAKE SUCCEEDED.
          *
-         * Same reasoning as the `operator_store_switched` row below in `switchStore()`: a row
+         * Same reasoning as the `operator_store_switched` row above in `changeStore()`: a row
          * written before the action would claim access was used when it was refused, and a trail
          * that over-reports is worse than one that is silent, because it will be believed.
          * `take()` returns false on any internal failure, so the boolean above is the only honest

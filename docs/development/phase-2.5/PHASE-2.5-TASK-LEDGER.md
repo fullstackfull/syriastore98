@@ -1972,7 +1972,7 @@ schema change, which needs its own authorisation.
 
 ### A correction to my own earlier commit message
 
-`Api\DashboardController::store()` (~line 6257) is a **second copy** of `addCustomer()` carrying the
+`Api\DashboardController` `store()` (~line 6257) is a **second copy** of `addCustomer()` carrying the
 same ownership-after-validation ordering that was the e-mail oracle. **It is unrouted** — 115
 `DashboardController` routes, none mapping to `store` — so it is a trap for whoever routes it, not a
 live hole. My commit for that fix said the oracle was "fixed"; that was true of `addCustomer()` and

@@ -3705,10 +3705,10 @@ merchant-reachable arbitrary file delete. It is not, on the code in this reposit
 
 So the primitive exists and the containment is missing, but no shipped host write path plants a
 traversing or globbing value in it today. It is queued as **hardening with a latent trigger**, not
-as a live breach, and the fix is cheap: `ProductController::isInsideUploadsRoot()` already exists
-from P1-INV-07 and wants promoting to a shared helper that both `productImageDelete` and
-`changeproductStorageLimit` call. A glob metacharacter in a stored path should additionally be
-refused rather than expanded.
+as a live breach, and the fix was expected to be cheap: `ProductController`'s `isInsideUploadsRoot()` existed from P1-INV-07 and wanted promoting to a shared helper that both `productImageDelete` and `changeproductStorageLimit` call. A glob metacharacter in a stored path should additionally be refused rather than expanded.
+**THIS ROW'S BODY IS REFUTED BY THE CODE — measured 2026-12-02. The `OPEN` label above is a disposition left for its owner to settle and is NOT changed here.** `Utility`'s `changeproductStorageLimit` now resolves
+through `StoredUpload::resolveAll()`; the `File::glob(…)` quoted above is gone; `productImageDelete` goes through `StoredUpload::delete()`; and `ProductController` has no `isInsideUploadsRoot` at all — the promotion did not happen as proposed, because
+`c429c100` wrote a new shared service and DELETED the private helper. `P1-INV-09` in `docs/development/phase-1/12-PHASE-01-TASK-LEDGER.md` records the closure, 2026-10-23, with six mutants and 110 passing tests across two suites.
 
 ### S38-3 — the cluster P1-INV-07 found around it, each verified, none a cross-tenant breach
 
@@ -5632,10 +5632,10 @@ human approval` must not be added to any required-checks list — it runs in `re
 
 ---
 
-## S59 — `Api\DashboardController::store()` was an unrouted customer-creation twin carrying the two defects repaired next door — **CLOSED 2026-11-07, the method is deleted**
+## S59 — `Api\DashboardController`'s `store()` was an unrouted customer-creation twin carrying the two defects repaired next door — **CLOSED 2026-11-07, the method is deleted**
 
 > **REMOVED under the owner's instruction of 2026-11-07:** *"You may remove the unconnected
-> `DashboardController::store()` handler only after proving that it has no active routes, dynamic
+> `DashboardController` `store()` handler only after proving that it has no active routes, dynamic
 > callers, internal dependencies or required functionality. Do not create a route to it."*
 > The proof is below. **No route was created.** `addCustomer()` and its permission gate are
 > untouched.
@@ -8303,7 +8303,7 @@ deployed.**
 | | |
 |---|---|
 | **severity as found** | **S2** on two sites: a stored value a MERCHANT or their STAFF writes, printed as markup to a reader who is not that principal — once to **anybody with no session at all**, once to **every shopper of that store**. No precondition beyond the module being in the plan. |
-| **the two** | **(i)** `Marketing/card/theme2/index.blade.php` prints `{!! $store->industry !!}`, and `GET cards/{slug}` (`StoreController::getcard()`, `storefront` in `App\Support\ModuleRouteManifest`) resolves with **no authentication middleware**. **(ii)** `ProductBarCode/pages/qrcode.blade.php` prints `DNS1D::getBarcodeHTML(…, $barcode_color)`, and `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates `$color` into `style="background-color:…"` **with no escaping**; the view is reached from `front_end/pages/cart-list.blade.php` through `front_end/hooks/cart_table_body.blade.php`, i.e. the **storefront cart**. |
+| **the two** | **(i)** `Marketing/card/theme2/index.blade.php` prints `{!! $store->industry !!}`, and `GET cards/{slug}` (`Workdo\Marketing\app\Http\Controllers\StoreController::getcard()`, `storefront` in `App\Support\ModuleRouteManifest`) resolves with **no authentication middleware**. **(ii)** `ProductBarCode/pages/qrcode.blade.php` prints `DNS1D::getBarcodeHTML(…, $barcode_color)`, and `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates `$color` into `style="background-color:…"` **with no escaping**; the view is reached from `front_end/pages/cart-list.blade.php` through `front_end/hooks/cart_table_body.blade.php`, i.e. the **storefront cart**. |
 | **why each is an omission and not a design choice** | **(i)** **eighteen** of the other twenty card themes print the same column with `{{ }}` and the remaining two do not print it at all (measured per theme as an exact map; this row first said "the other twenty"), and its editor is `Form::text('sub_title', $store->industry, …)` — a plain field. **(ii)** the settings screen offers `barcode_color` as a `<select>` of six colour names; the writer stores `$request->barcode_color` under a bare `required` rule, and a select is not a control. |
 | **who could reach them** | **(i)** writer: a signed-in merchant **or staff member** holding `Update Store Data`, which the module's own `PermissionTableSeeder` grants to the global `admin` role every merchant holds. Reader: **anybody**. **(ii)** writer: the store settings screen (`settings:store`). Reader: every shopper of that store, signed in or not — and on this single-domain platform a session cookie is not store-scoped. |
 | **measured before** | **(i)** `GET cards/{slug}` with no session on any guard: **HTTP 200**, `<img src=x onerror=…>` byte-for-byte in the body. **(ii)** `POST {storeSlug}/cart-list-sidebar` with a guest cart cookie: **HTTP 200**, the stored `barcode_color` breaking out of the `style` attribute with the handler live, judged on the DOM and not on a substring. |

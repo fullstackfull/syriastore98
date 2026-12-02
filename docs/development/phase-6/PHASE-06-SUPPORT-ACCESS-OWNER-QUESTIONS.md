@@ -66,7 +66,7 @@ grep -rl "support_access\|SupportAccess\|EmergencyAccess\|break.glass\|breakGlas
 
 | clause | before | now |
 |---|---|---|
-| audit log | **present** — `App\Support\Audit\RecordImpersonation` writes one row per impersonation take/leave; `StoreController::switchStore()` writes `operator_store_switched` | extended: eight new action names, grant as the subject |
+| audit log | **present** — `App\Support\Audit\RecordImpersonation` writes one row per impersonation take/leave; `StoreController::changeStore()` writes `operator_store_switched` | extended: eight new action names, grant as the subject |
 | temporary | **absent** — an impersonation session ends when the operator clicks "exit", or never | `expires_at` NOT NULL, a configured ceiling enforced at creation, a null expiry reads as EXPIRED |
 | scoped | **absent** — `UserPolicy::impersonate` is all-or-nothing | one store per grant, plus a scope name; only `full` admits impersonation |
 | merchant consent | **absent** — the operator self-authorised | only the merchant the grant took *from the store* may consent |

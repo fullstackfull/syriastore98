@@ -122,7 +122,7 @@ final class SupportAccessGate
      *
      * IMPERSONATING A MERCHANT REACHES EVERY STORE THEY OWN, so authorisation must cover every
      * store they own. Measured rather than assumed: `Impersonate::take()` signs the operator into
-     * the `web` guard as the merchant, and from then on `StoreController::switchStore` lets that
+     * the `web` guard as the merchant, and from then on `StoreController::changeStore` lets that
      * session move between any store with `created_by = <merchant>` — the merchant's own ordinary
      * ability. So a `full` grant for ONE of a merchant's four stores does not authorise becoming
      * the merchant; it would hand over the other three, which the merchant never consented to.
