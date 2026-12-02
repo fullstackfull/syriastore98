@@ -9885,11 +9885,11 @@ was ever written for a real Paytm purchase**.
 `pending` intents but not `consumed` ones whose `plan_order_id` is still null — precisely
 requirement 5's "payment succeeded but entitlement assignment failed" state. Now both.
 
-**F240, recorded and deliberately not fixed.** See the handoff's findings table. A third member of
-the F234 family that F234's own census missed, because the census asked a narrower question than
-the family's name. Its premise is pinned by
-`PlanCouponRefusalPersistsNothingTest::test_premise_f240_the_paytm_free_plan_branch_writes_a_column_that_does_not_exist`,
-so if anyone adds `users.plan` the finding dissolves loudly rather than rotting.
+**F240, recorded and deliberately not fixed AT THE TIME — FIXED SINCE [2026-11-01].** See the
+handoff's findings table. A third member of the F234 family that F234's own census missed, because
+the census asked a narrower question than the family's name. Its premise was pinned by
+`PlanCouponRefusalPersistsNothingTest` → `test_premise_f240_the_paytm_free_plan_branch_writes_a_column_that_does_not_exist`;
+the live case is `PlanCouponRefusalPersistsNothingTest::test_f240_the_free_plan_coupon_is_consumed_only_after_the_plan_activates`, which still asserts `users.plan` is absent.
 
 A probe of that branch through the real route is worth recording for the reason it failed:
 **302, nothing written.** The branch's coupon lookup is `PlanCoupon::whereRaw('BINARY \`code\` = ?')`,

@@ -281,10 +281,10 @@ a production defect: any admin surface that ever resolves a theme inside its own
 render that storefront file and 500. Only `stylique` carries the shadow —
 `ls themes/*/views/layouts/app.blade.php` returns one path.
 
-Pinned by `CustomerJourneyTest::test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme`,
-which asserts both directions: 500 without the reset, 200 with it. If the leak is ever closed that
-test fails and says so, rather than leaving a private helper whose removal produces a message
-pointing at a file neither journey mentions.
+Pinned at the time by `CustomerJourneyTest` → `test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme`,
+which asserted both directions: 500 without the reset, 200 with it, and was written to fail if the leak
+was ever closed. **IT WAS, and the case was renamed: the live one is `CustomerJourneyTest::test_premise_the_admin_panel_layout_is_no_longer_shadowed_by_a_theme`, which asserts the collision is FIXED (re-measured 2026-12-02).** The same inverted sentence is already declared stale
+in the cited-test gate for the gap register's copy, owned by Phase 03 / theme work; this was its second site, and until this corpus was widened nothing could see it.
 
 **Nothing was changed in production code for this.** Both journeys call a private
 `onTheAdminSurface()` that does `Theme::clear()` plus `view()->getFinder()->flush()` before an admin

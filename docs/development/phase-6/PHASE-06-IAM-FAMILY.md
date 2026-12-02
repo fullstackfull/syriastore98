@@ -33,12 +33,12 @@ subset of it. `CLAUDE.md` §1 records the two halves and both were re-measured h
 - **`isAbleTo()` alone REFUSES the platform operator** — there is no super-admin bypass.
 
 `App\Http\Middleware\PlatformOperatorOnly` is therefore the gate on every operator surface, and it
-is binary. **Its blast radius is 57 routes, measured 2026-11-30 by running
-`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_57` against the
-booted route table.** This document said **40** until that run, which is the drift a count in prose
-always has: 40 was true when the three `platform/approvals` routes were added, and five workstreams
-have since added to the same gate independently. The number lives in that test's METHOD NAME and in
-`GROUP_SIZES`, which fail in both directions; this sentence is a copy and is dated for that reason.
+is binary. **Its blast radius is 62 routes, re-measured 2026-12-02 by running
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62` against the
+booted route table (1 passed, 2 assertions).** This document said **40**, then **57**, and both went
+stale, which is the drift a count in prose always has: each was true when it was written, and
+workstreams keep adding to the same gate independently. The number lives in that test's METHOD NAME
+and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and is dated for that reason.
 
 ---
 

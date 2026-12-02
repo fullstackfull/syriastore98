@@ -1,8 +1,8 @@
 # GAP-138 / P04-P5-04 — the three vendored Benefit charges no longer name a public bin
 
 **Date:** 2026-11-26
-**Status:** engineering complete for the *egress* half of the row. The *capture-verification* half
-(`P5-FIN-6`) is **NOT** done and is **NOT** started — see §7.
+**Status:** engineering complete for the *egress* half of the row. This document recorded the
+*capture-verification* half (`P5-FIN-6`) as **NOT** done and **NOT** started — see §7, and the dated note there: the branch it says is absent now EXISTS (re-measured 2026-12-02), so the disposition is the register owner's to re-read.
 **Authorisation:** the owner decision quoted verbatim at `app/Services/PaymentService.php:1818`,
 *"remove webhook.site"*. **Choosing a replacement destination is NOT covered** and was not done; it
 remains the open escalation `P1-SEC-55`.
@@ -269,14 +269,14 @@ method, and a fourth copy — vendored or first-party — fails the build.
 
 **NOT closed, and not started: `P5-FIN-6`, Benefit capture verification.** The same register row
 asks for it and it is a separate defect:
-`PaymentController::getProductStatus` gates its only Tap charge lookup on `payment_type == 'Tap'`
-and has **no `benefit` branch at all**, so a storefront Benefit order is written with no capture
-verification — settlement rests entirely on the payer's browser reaching `redirect.url`. That
-absence is currently *asserted in the direction that is true today* by
-`GatewayCallbackDestinationTest::test_recorded_the_storefront_return_still_has_no_benefit_
-verification_branch`, which is a deliberate tripwire: **adding a `benefit` branch fails that test**,
-and that test is not this work's to edit. Whoever takes `P5-FIN-6` must rewrite it to *require* the
-branch.
+When this was written, `PaymentController::getProductStatus` gated its only Tap charge lookup on
+`payment_type == 'Tap'` and had **no `benefit` branch at all**, so a storefront Benefit order was
+written with no capture verification. That absence was asserted in the direction then true by
+`GatewayCallbackDestinationTest` → `test_recorded_the_storefront_return_still_has_no_benefit_
+verification_branch`, a deliberate tripwire whose instruction was that whoever took `P5-FIN-6` must
+rewrite it to *require* the branch. **THAT HAS HAPPENED — re-measured 2026-12-02.** `getProductStatus`
+now carries `== 'benefit'` and calls `benefitChargeStatus()` then `claimBenefitCharge()` before
+`claimGatewayReturn()`; the tripwire is `GatewayCallbackDestinationTest::test_the_storefront_return_verifies_a_benefit_capture_before_claiming_the_return`, and `BenefitCaptureVerificationTest` adds ten behavioural cases. §7's status and `GAP-138`'s register row are the owner's to re-read.
 
 **NOT covered, by name:**
 
@@ -308,9 +308,9 @@ outside this change's file ownership):
 > not taken**. Ratcheted in both trees by `ModuleBenefitCallbackCensusTest` (a fourth copy fails the
 > build) and proved on the live container by `ModuleBenefitCallbackDestinationTest` (25 tests, the
 > modules loaded through the production loader). **Benefit capture verification — task `P5-FIN-6` —
-> is NOT started:** `PaymentController::getProductStatus` still has no `benefit` branch, and
-> `GatewayCallbackDestinationTest::test_recorded_the_storefront_return_still_has_no_benefit_verification_branch`
-> is the tripwire that must be rewritten when it is. Evidence:
+> was recorded NOT started here:** `PaymentController::getProductStatus` then had no `benefit` branch,
+> and `GatewayCallbackDestinationTest` → `test_recorded_the_storefront_return_still_has_no_benefit_verification_branch`
+> was the tripwire to be rewritten when it was. **It has been (2026-12-02): the live case is `GatewayCallbackDestinationTest::test_the_storefront_return_verifies_a_benefit_capture_before_claiming_the_return`.** Evidence:
 > `docs/development/phase-4/PHASE-04-GAP-138-MODULE-BENEFIT-CALLBACK.md`.
 
 ---
