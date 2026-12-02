@@ -116,10 +116,10 @@ an error, not a survivor. A battery with stale anchors is indistinguishable from
   by a screenshot that does not contain the component.
 - **`p3fixt-no-theme` is not in these 32 rows** — it has no catalogue, so there is no product page
   to measure. Its catalogue is another lane's.
-- **Other brand-coloured borders are not measured.** This instrument reads
-  `.tab-button.active` only. `.thumbnail-slider .swiper-slide-thumb-active .thumb-image` carries
-  `border-color: var(--primary-color)` in all three themes and is the obvious next candidate under
-  the same success criterion; it is named here rather than left for the next sweep to discover.
+- ~~**Other brand-coloured borders are not measured.** This instrument reads
+  `.tab-button.active` only.~~ **MEASURED LATER THE SAME DAY — see §7.** Leaving a named, cheap,
+  in-scope measurement undone while the instrument was running would have been the same mistake
+  this component already produced, so the instrument was widened instead of the note left standing.
 
 ## 6. Reproducing it
 
@@ -140,3 +140,71 @@ python3 tests/Support/bin/mutate-p03-a03-product-tab-strip-ink.py
 `transition: all 0.5s` and techzonix `transition: border-color 0.3s`, so a computed style read in
 the same tick as the load is the *start* of a transition. That artefact produced three different
 figures for the focus-ring instrument on 2026-12-01 (144 → 152 → 104); it is not repeated here.
+
+---
+
+## 7. THE SECOND INDICATOR, measured the same day because §5 named it
+
+`4-BOTH-INDICATORS-BEFORE.txt`, `5-BOTH-INDICATORS-AFTER.txt`,
+`6-mutations-both-indicators.txt`.
+
+§5 recorded `.thumbnail-slider .swiper-slide-thumb-active .thumb-image` as carrying the raw brand
+colour and **not measured by this instrument**. The instrument now takes a declared **set** of
+indicators rather than one selector, and both are measured together: **64 rows** (2 indicators × 4
+themed stores × 2 locales × 4 appearance states), **0 absent selectors**, **0 premise failures**.
+
+**The gallery thumbnail's border is a state indicator and 1.4.11 sets no minimum thickness**, so its
+1px border is in scope exactly as the tab strip's 2px is. It marks which of the product's images is
+showing.
+
+| | before | after |
+|---|---|---|
+| **gallery-thumb** stylique `#f8796c` on `#ffffff` | **2.64** FAIL | `#db1f0a` **4.99** pass |
+| **gallery-thumb** stylique on `#262b33` | 5.38 pass | `#f87668` 5.27 pass |
+| **gallery-thumb** techzonix | 4.53 / **3.14** pass | 5.32 / 5.58 pass |
+| **gallery-thumb** greentic | 4.63 / **3.08** pass | 5.12 / 5.06 pass |
+| **tab-strip**, all three | 0 of 32 below 3:1 | 0 of 32 |
+| **total** | **8 of 64 below 3:1** | **0 of 64** |
+
+All 8 failures were the gallery thumbnail on the two stylique stores in the light arms — the same
+colour, the same cells and the same 2.64:1 as the tab strip's own failure, because it is the same
+declaration pattern. The tab strip reads 0 in this run, which re-confirms the earlier repair **in
+the same run as the new measurement** rather than across two.
+
+### 7a. THE MUTATION BATTERY FOUND A REAL HOLE IN THE FIRST VERSION OF THIS TEST
+
+`6-mutations-both-indicators.txt`. The first battery ran all six border reverts against the 3:1
+arithmetic, and **four of them SURVIVED**: techzonix measured 3.14:1 and greentic 3.08:1, so a
+revert to the raw brand colour leaves the ratio **above** the floor and the arithmetic is blind to it
+**by construction, not by oversight**. Four survivors on a six-change repair, two thirds of which was
+hardening with nothing asserting it.
+
+`test_every_indicator_reads_the_deepened_brand_token` was written in response: the repair's **shape**
+is a property too — one component indicating one state reads one colour, and that colour is the token
+every theme already declares with both appearance arms. With it, **8 mutations, all 8 caught**, and
+each revert is paired with the case that can actually see it: **stylique with the arithmetic** (it
+really was below the floor, so this proves the arithmetic is what catches a sub-floor colour), and
+the two hardening themes **with the token case** (the only one that can). Pairing everything with the
+token case would have hidden which case did the work.
+
+Two further mutations check the two instruments against each other in both directions — the browser
+tool dropping the gallery thumbnail, and the browser tool measuring an indicator the source test does
+not. Both caught. That pair exists because the reason the thumbnail went unmeasured for a day is
+exactly that one instrument knew about it and the other did not.
+
+### 7b. A FALSE POSITIVE IN THIS LANE'S OWN RATCHET, caught on its first run
+
+The set-agreement case read `/active:\s*'([^']+)'/` out of the instrument's list — which also matches
+the tail of `inactive:`, so it reported `.tab-button:not(.active)` as an indicator the source test
+fails to compute and **failed on a correct list**. A false positive shaped exactly like the drift it
+is written to catch. `(?<!in)` fixes it and the lookbehind is commented as load-bearing.
+
+### 7c. Anchoring, which the sibling battery got wrong once
+
+The mutations are anchored on the **selectors**, not the declarations. Both indicators in
+`greentic/main-style.css` now sit three lines apart carrying the **identical**
+`border-color: var(--brand-ink-on-surface, var(--primary-color));` line, so a declaration anchor is
+ambiguous between them: `mutate.py` would rewrite whichever came first and the run would still read
+clean. Injecting a competing declaration at the head of the named rule is unambiguous. The sibling
+ink battery had the mirror-image problem — its anchor *included* the border line, so after this
+repair every one of its mutations would have failed to **apply** rather than failed to be caught.

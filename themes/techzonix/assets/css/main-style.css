@@ -756,7 +756,11 @@ select {
 }
 
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
-    border-color: var(--primary-color)
+    /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11, the gallery thumbnail. WAS `var(--primary-color)`.
+       NOT FAILING: #9952e0 measures 4.53:1 light and 3.14:1 dark, both above the 3:1 non-text
+       floor. HARDENING, for the reason the tab strip's note gives -- 3.14 passes by 0.14 behind a
+       property no axe rule measures. Same token as the tab strip: 5.32:1 / 5.58:1. */
+    border-color: var(--brand-ink-on-surface, var(--primary-color))
 }
 
 /* product-list page css */

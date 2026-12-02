@@ -541,7 +541,11 @@ select {
   background: rgba(0, 0, 0, 0.2);
 }
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
-  border-color: var(--primary-color);
+  /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11, the gallery thumbnail. WAS `var(--primary-color)`.
+     NOT FAILING: #39843c measures 4.63:1 light and 3.08:1 dark. HARDENING, and 3.08 is the
+     narrowest margin of the eight arms measured across both indicators. Same token as the tab
+     strip: 5.12:1 / 5.06:1. */
+  border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 .tab-button.active {
   /* `P03-A-03`, 2026-12-01. WAS `var(--primary-color)`: axe measured greentic's #39843c at

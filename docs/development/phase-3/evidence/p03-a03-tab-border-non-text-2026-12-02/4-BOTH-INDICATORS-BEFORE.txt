@@ -1,0 +1,79 @@
+  base http://127.0.0.1:8921   settle 900ms   floor 3:1 (WCAG 1.4.11)
+
+  32 product page load(s), 64 measured row(s), 0 premise failure(s)
+
+store                 theme      loc state      indicator      rendered border                w    backdrop            ratio   verdict
+--------------------------------------------------------------------------------------------------------------------------------------------
+damascus-textiles     stylique   en  light      tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+damascus-textiles     stylique   en  light      gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique   en  dark       tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+damascus-textiles     stylique   en  dark       gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+damascus-textiles     stylique   en  auto/os-lt tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+damascus-textiles     stylique   en  auto/os-lt gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique   en  auto/os-dk tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+damascus-textiles     stylique   en  auto/os-dk gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+damascus-textiles     stylique   ar  light      tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+damascus-textiles     stylique   ar  light      gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique   ar  dark       tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+damascus-textiles     stylique   ar  dark       gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+damascus-textiles     stylique   ar  auto/os-lt tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+damascus-textiles     stylique   ar  auto/os-lt gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique   ar  auto/os-dk tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+damascus-textiles     stylique   ar  auto/os-dk gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2 en  light      tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+aleppo-soap           stylique-2 en  light      gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2 en  dark       tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+aleppo-soap           stylique-2 en  dark       gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2 en  auto/os-lt tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+aleppo-soap           stylique-2 en  auto/os-lt gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2 en  auto/os-dk tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+aleppo-soap           stylique-2 en  auto/os-dk gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2 ar  light      tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+aleppo-soap           stylique-2 ar  light      gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2 ar  dark       tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+aleppo-soap           stylique-2 ar  dark       gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2 ar  auto/os-lt tab-strip      light    rgb(219, 31, 10)      2px  rgb(255, 255, 255)  4.99    pass
+aleppo-soap           stylique-2 ar  auto/os-lt gallery-thumb  light    rgb(248, 121, 108)    1px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2 ar  auto/os-dk tab-strip      dark     rgb(248, 118, 104)    2px  rgb(38, 43, 51)     5.27    pass
+aleppo-soap           stylique-2 ar  auto/os-dk gallery-thumb  dark     rgb(248, 121, 108)    1px  rgb(38, 43, 51)     5.38    pass
+p3fixt-homs-tech      techzonix  en  light      tab-strip      light    rgb(143, 64, 221)     2px  rgb(255, 255, 255)  5.32    pass
+p3fixt-homs-tech      techzonix  en  light      gallery-thumb  light    rgb(153, 82, 224)     1px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix  en  dark       tab-strip      dark     rgb(189, 142, 235)    2px  rgb(38, 43, 51)     5.58    pass
+p3fixt-homs-tech      techzonix  en  dark       gallery-thumb  dark     rgb(153, 82, 224)     1px  rgb(38, 43, 51)     3.14    pass
+p3fixt-homs-tech      techzonix  en  auto/os-lt tab-strip      light    rgb(143, 64, 221)     2px  rgb(255, 255, 255)  5.32    pass
+p3fixt-homs-tech      techzonix  en  auto/os-lt gallery-thumb  light    rgb(153, 82, 224)     1px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix  en  auto/os-dk tab-strip      dark     rgb(189, 142, 235)    2px  rgb(38, 43, 51)     5.58    pass
+p3fixt-homs-tech      techzonix  en  auto/os-dk gallery-thumb  dark     rgb(153, 82, 224)     1px  rgb(38, 43, 51)     3.14    pass
+p3fixt-homs-tech      techzonix  ar  light      tab-strip      light    rgb(143, 64, 221)     2px  rgb(255, 255, 255)  5.32    pass
+p3fixt-homs-tech      techzonix  ar  light      gallery-thumb  light    rgb(153, 82, 224)     1px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix  ar  dark       tab-strip      dark     rgb(189, 142, 235)    2px  rgb(38, 43, 51)     5.58    pass
+p3fixt-homs-tech      techzonix  ar  dark       gallery-thumb  dark     rgb(153, 82, 224)     1px  rgb(38, 43, 51)     3.14    pass
+p3fixt-homs-tech      techzonix  ar  auto/os-lt tab-strip      light    rgb(143, 64, 221)     2px  rgb(255, 255, 255)  5.32    pass
+p3fixt-homs-tech      techzonix  ar  auto/os-lt gallery-thumb  light    rgb(153, 82, 224)     1px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix  ar  auto/os-dk tab-strip      dark     rgb(189, 142, 235)    2px  rgb(38, 43, 51)     5.58    pass
+p3fixt-homs-tech      techzonix  ar  auto/os-dk gallery-thumb  dark     rgb(153, 82, 224)     1px  rgb(38, 43, 51)     3.14    pass
+p3fixt-latakia-green  greentic   en  light      tab-strip      light    rgb(54, 124, 57)      2px  rgb(255, 255, 255)  5.12    pass
+p3fixt-latakia-green  greentic   en  light      gallery-thumb  light    rgb(57, 132, 60)      1px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic   en  dark       tab-strip      dark     rgb(76, 174, 79)      2px  rgb(38, 43, 51)     5.06    pass
+p3fixt-latakia-green  greentic   en  dark       gallery-thumb  dark     rgb(57, 132, 60)      1px  rgb(38, 43, 51)     3.08    pass
+p3fixt-latakia-green  greentic   en  auto/os-lt tab-strip      light    rgb(54, 124, 57)      2px  rgb(255, 255, 255)  5.12    pass
+p3fixt-latakia-green  greentic   en  auto/os-lt gallery-thumb  light    rgb(57, 132, 60)      1px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic   en  auto/os-dk tab-strip      dark     rgb(76, 174, 79)      2px  rgb(38, 43, 51)     5.06    pass
+p3fixt-latakia-green  greentic   en  auto/os-dk gallery-thumb  dark     rgb(57, 132, 60)      1px  rgb(38, 43, 51)     3.08    pass
+p3fixt-latakia-green  greentic   ar  light      tab-strip      light    rgb(54, 124, 57)      2px  rgb(255, 255, 255)  5.12    pass
+p3fixt-latakia-green  greentic   ar  light      gallery-thumb  light    rgb(57, 132, 60)      1px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic   ar  dark       tab-strip      dark     rgb(76, 174, 79)      2px  rgb(38, 43, 51)     5.06    pass
+p3fixt-latakia-green  greentic   ar  dark       gallery-thumb  dark     rgb(57, 132, 60)      1px  rgb(38, 43, 51)     3.08    pass
+p3fixt-latakia-green  greentic   ar  auto/os-lt tab-strip      light    rgb(54, 124, 57)      2px  rgb(255, 255, 255)  5.12    pass
+p3fixt-latakia-green  greentic   ar  auto/os-lt gallery-thumb  light    rgb(57, 132, 60)      1px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic   ar  auto/os-dk tab-strip      dark     rgb(76, 174, 79)      2px  rgb(38, 43, 51)     5.06    pass
+p3fixt-latakia-green  greentic   ar  auto/os-dk gallery-thumb  dark     rgb(57, 132, 60)      1px  rgb(38, 43, 51)     3.08    pass
+
+  rows measured ........ 64
+  below 3:1 ............ 8
+  transparent border ... 0  (declared, but painted as transparent)
+  selector absent ...... 0  (NOT a pass)
+  premise failures ..... 0
+
+  tab-strip        32 row(s)    0 below 3:1
+  gallery-thumb    32 row(s)    8 below 3:1

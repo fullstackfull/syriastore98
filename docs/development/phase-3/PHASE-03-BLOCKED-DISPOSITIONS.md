@@ -383,9 +383,19 @@ the owner**, which is why they appear in no outstanding list.
 declared manual-by-design.** `grep` of `.github/workflows/ci.yml` finds no reference to
 `storefront-matrix.cjs` or `platform-site-*.cjs`, so today they are manual and undeclared.
 **Recommendation (engineering, not decided):** declare them **manual-by-design**. They need a dev
-server, a seeded fixture, a browser and — as §2.2 shows — an `uploads/` state that is not
-reproducible from a clean database. A CI gate on that foundation would be red for environmental
+server, a seeded fixture and a browser. A CI gate on that foundation would be red for environmental
 reasons and would be switched off within a week.
+
+> **ONE OF THE THREE STATED GROUNDS WAS REMOVED ON 2026-12-02 AND THE RECOMMENDATION IS NOT
+> RESTATED ON IT.** This paragraph read *"a dev server, a seeded fixture, a browser and — as §2.2
+> shows — an `uploads/` state that is not reproducible from a clean database"*. That fourth ground
+> no longer holds: the fixture's media keying was fixed on 2026-12-01 and its **store set** the same
+> day, so `migrate:fresh --seed` + `seed-p2dev.php` + the phase-3 fixture now produces all five
+> declared stores with 0 refusals, and the tool **refuses** an incomplete set rather than reporting
+> success (§2.2, `evidence/p03-fixture-store-set-2026-12-01/`). The recommendation **still stands on
+> the remaining three grounds**, which are unchanged and are real costs. It is recorded this way
+> rather than silently re-worded because the owner is being asked to rule on this (`J78`) and an
+> argument resting on a refuted premise is exactly what a decision package must not carry.
 
 ---
 

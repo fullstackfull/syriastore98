@@ -52,6 +52,41 @@ const SETTLE = Number(process.env.SS_SETTLE_MS || 900);
 const DETAIL = process.argv.includes('--detail');
 const FLOOR = 3.0;
 
+/**
+ * THE NON-TEXT STATE INDICATORS THIS TOOL MEASURES, DECLARED AS DATA.
+ *
+ * It began as one selector, and the `P03-A-03` evidence then had to NAME a second one as "not
+ * measured by this instrument" -- which is the shape of the defect this component already
+ * produced: a repair that stopped at the edge of its measurement. So the set is a list, and adding
+ * a brand-coloured state indicator to a theme means adding a row here.
+ *
+ *   tab-strip      `.tab-button.active` -- the product tab strip's 2px bottom border. Measured and
+ *                  repaired 2026-12-02 (8 of 32 rows failed on stylique at 2.64:1).
+ *   gallery-thumb  `.thumbnail-slider .swiper-slide-thumb-active .thumb-image` -- the 1px border
+ *                  marking WHICH gallery image is showing. **1.4.11 sets no minimum thickness**, so
+ *                  1px is in scope. Its active class is applied by **Swiper at runtime** and a
+ *                  single-image product has no thumbnail strip at all, so a row reporting it absent
+ *                  is a fact about the page rather than a defect -- counted under `absent`, never
+ *                  as a pass.
+ *
+ * `side` is the border edge that carries the colour: the tab strip underlines (`bottom`), the
+ * thumbnail is boxed (`top`, and all four edges are the same declaration).
+ */
+const INDICATORS = [
+  {
+    name: 'tab-strip',
+    active: '.tab-button.active',
+    inactive: '.tab-button:not(.active)',
+    side: 'bottom',
+  },
+  {
+    name: 'gallery-thumb',
+    active: '.thumbnail-slider .swiper-slide-thumb-active .thumb-image',
+    inactive: '.thumbnail-slider .swiper-slide:not(.swiper-slide-thumb-active) .thumb-image',
+    side: 'top',
+  },
+];
+
 const STORES = [
   ['damascus-textiles',    'stylique'],
   ['aleppo-soap',          'stylique-2'],
@@ -90,6 +125,7 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
   const browser = await chromium.launch();
   const rows = [];
   const premiseFailures = [];
+  const absent = [];
   let loads = 0;
 
   const stores = FILTER.length ? STORES.filter(([s]) => FILTER.includes(s)) : STORES;
@@ -148,11 +184,12 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
 
         await page.waitForTimeout(SETTLE);
 
-        const probe = await page.evaluate(() => {
+        const probe = await page.evaluate((inds) => {
           const out = {
             theme: document.documentElement.getAttribute('data-ss-theme'),
             dir: document.documentElement.getAttribute('dir'),
             debugbars: document.querySelectorAll('.phpdebugbar').length,
+            bodyBackground: getComputedStyle(document.body).backgroundColor,
             rules: 0,
           };
           for (const sh of Array.from(document.styleSheets)) {
@@ -173,27 +210,34 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
             return 'rgb(255, 255, 255)';
           };
 
-          const read = (el) => {
+          const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+
+          const read = (el, side) => {
             const cs = getComputedStyle(el);
+            const S = cap(side);
             return {
-              text: (el.textContent || '').trim().slice(0, 28),
-              borderColor: cs.borderBottomColor,
-              borderWidth: cs.borderBottomWidth,
-              borderStyle: cs.borderBottomStyle,
-              ink: cs.color,
+              borderColor: cs['border' + S + 'Color'],
+              borderWidth: cs['border' + S + 'Width'],
+              borderStyle: cs['border' + S + 'Style'],
               backdrop: backdrop(el.parentElement || el),
             };
           };
 
-          const active = document.querySelector('.tab-button.active');
-          const inactive = Array.from(document.querySelectorAll('.tab-button'))
-            .find(e => !e.classList.contains('active'));
+          out.indicators = {};
 
-          out.active = active ? read(active) : null;
-          out.inactive = inactive ? read(inactive) : null;
-          out.tabCount = document.querySelectorAll('.tab-button').length;
+          for (const ind of inds) {
+            const active = document.querySelector(ind.active);
+            const inactive = document.querySelector(ind.inactive);
+
+            out.indicators[ind.name] = {
+              present: active !== null,
+              active: active ? read(active, ind.side) : null,
+              inactive: inactive ? read(inactive, ind.side) : null,
+            };
+          }
+
           return out;
-        }).catch(e => ({ error: String(e) }));
+        }, INDICATORS).catch(e => ({ error: String(e) }));
 
         /* THE `auto` PREMISE IS NOT "data-ss-theme SAYS light/dark", AND A FIRST DRAFT GOT IT
          * WRONG AND CALLED FOUR GOOD ROWS PREMISE FAILURES. On `auto` the attribute stays the
@@ -211,37 +255,50 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
           premiseFailures.push(`${slug} ${locale} ${st.name}: 0 CSS rules parsed -- unstyled page`);
         } else if (probe.debugbars > 0) {
           premiseFailures.push(`${slug} ${locale} ${st.name}: ${probe.debugbars} .phpdebugbar root(s) -- APP_DEBUG is ON`);
-        } else if (!probe.active) {
-          premiseFailures.push(`${slug} ${locale} ${st.name}: no .tab-button.active on ${url}`);
         } else {
-          const bc = parseRgb(probe.active.borderColor);
-          const bg = parseRgb(probe.active.backdrop);
-          const transparent = !bc || bc.a < 0.01;
-          const r = transparent ? null : ratio(over(bc, bg), bg);
-
-          /* WHICH APPEARANCE REALLY RENDERED, derived from the surface rather than believed. */
-          const rendered = bg && lum(bg) > 0.4 ? 'light' : 'dark';
-          const wanted = st.os === 'dark' && st.stored === null ? 'dark'
-            : st.stored === 'dark' ? 'dark' : 'light';
+          /* WHICH APPEARANCE REALLY RENDERED, derived from the page's own body surface rather than
+             believed, and asserted ONCE per cell rather than per indicator -- an indicator that is
+             absent must not take the appearance premise down with it. */
+          const bodyBg = parseRgb(probe.bodyBackground);
+          const rendered = bodyBg && lum(bodyBg) > 0.4 ? 'light' : 'dark';
+          const wanted = st.stored === 'dark' || (st.stored === null && st.os === 'dark')
+            ? 'dark' : 'light';
 
           if (rendered !== wanted) {
-            premiseFailures.push(`${slug} ${locale} ${st.name}: backdrop ${probe.active.backdrop} `
-              + `is a ${rendered} surface, but this row is the ${wanted} arm -- the appearance `
-              + `did not apply, so the ratio below is of the wrong page`);
+            premiseFailures.push(`${slug} ${locale} ${st.name}: body background `
+              + `${probe.bodyBackground} is a ${rendered} surface, but this row is the ${wanted} `
+              + `arm -- the appearance did not apply, so every ratio in this cell is of the wrong page`);
           }
 
-          rows.push({
-            slug, theme, locale, state: st.name, dir: probe.dir, url, rendered,
-            tabs: probe.tabCount,
-            borderColor: probe.active.borderColor,
-            borderWidth: probe.active.borderWidth,
-            borderStyle: probe.active.borderStyle,
-            backdrop: probe.active.backdrop,
-            inactiveBorder: probe.inactive ? probe.inactive.borderColor : '(none)',
-            transparent,
-            ratio: r,
-            pass: transparent ? null : r >= FLOOR,
-          });
+          for (const ind of INDICATORS) {
+            const got = probe.indicators[ind.name];
+
+            /* AN ABSENT INDICATOR IS RECORDED, NOT SKIPPED. A selector that matches nothing is the
+               way a non-text-contrast sweep reports a clean page it never looked at -- the same
+               vacuous-loop failure `P03-C-04` carries. It is counted separately from a pass. */
+            if (!got || !got.present) {
+              absent.push(`${slug}/${locale}/${st.name}: ${ind.name} (${ind.active})`);
+              continue;
+            }
+
+            const bc = parseRgb(got.active.borderColor);
+            const bg = parseRgb(got.active.backdrop);
+            const transparent = !bc || bc.a < 0.01;
+            const r = transparent ? null : ratio(over(bc, bg), bg);
+
+            rows.push({
+              slug, theme, locale, state: st.name, dir: probe.dir, url, rendered,
+              indicator: ind.name,
+              borderColor: got.active.borderColor,
+              borderWidth: got.active.borderWidth,
+              borderStyle: got.active.borderStyle,
+              backdrop: got.active.backdrop,
+              inactiveBorder: got.inactive ? got.inactive.borderColor : '(none)',
+              transparent,
+              ratio: r,
+              pass: transparent ? null : r >= FLOOR,
+            });
+          }
         }
 
         await ctx.close();
@@ -262,10 +319,20 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
   }
 
   const pad = (s, n) => String(s === null ? '-' : s).padEnd(n);
-  console.log(pad('store', 22) + pad('theme', 12) + pad('loc', 4) + pad('state', 11)
-    + pad('rendered', 9) + pad('border-bottom', 24) + pad('w', 5) + pad('backdrop', 20)
-    + pad('ratio', 8) + 'verdict');
-  console.log('-'.repeat(127));
+  if (absent.length) {
+    console.log(`ABSENT -- selector matched nothing (${absent.length}); counted separately from a`);
+    console.log('pass, because a selector that matches nothing is how a sweep reports a clean page');
+    console.log('it never looked at:');
+    const byInd = {};
+    absent.forEach((a) => { const k = a.split(': ')[1]; byInd[k] = (byInd[k] || 0) + 1; });
+    Object.entries(byInd).forEach(([k, n]) => console.log(`  ${n} x ${k}`));
+    console.log('');
+  }
+
+  console.log(pad('store', 22) + pad('theme', 11) + pad('loc', 4) + pad('state', 11)
+    + pad('indicator', 15) + pad('rendered', 9) + pad('border', 22) + pad('w', 5)
+    + pad('backdrop', 20) + pad('ratio', 8) + 'verdict');
+  console.log('-'.repeat(140));
 
   let fails = 0, invisible = 0;
 
@@ -275,16 +342,25 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
     else if (r.pass) { verdict = 'pass'; }
     else { verdict = 'FAIL < 3:1'; fails++; }
 
-    console.log(pad(r.slug, 22) + pad(r.theme, 12) + pad(r.locale, 4) + pad(r.state, 11)
-      + pad(r.rendered, 9) + pad(r.borderColor, 24) + pad(r.borderWidth, 5) + pad(r.backdrop, 20)
+    console.log(pad(r.slug, 22) + pad(r.theme, 11) + pad(r.locale, 4) + pad(r.state, 11)
+      + pad(r.indicator, 15) + pad(r.rendered, 9) + pad(r.borderColor, 22)
+      + pad(r.borderWidth, 5) + pad(r.backdrop, 20)
       + pad(r.ratio === null ? '-' : r.ratio.toFixed(2), 8) + verdict);
   }
 
   console.log('');
   console.log(`  rows measured ........ ${rows.length}`);
   console.log(`  below ${FLOOR}:1 ............ ${fails}`);
-  console.log(`  no indicator at all .. ${invisible}  (border-bottom-color is transparent)`);
+  console.log(`  transparent border ... ${invisible}  (declared, but painted as transparent)`);
+  console.log(`  selector absent ...... ${absent.length}  (NOT a pass)`);
   console.log(`  premise failures ..... ${premiseFailures.length}`);
+  console.log('');
+
+  for (const ind of INDICATORS) {
+    const mine = rows.filter((r) => r.indicator === ind.name);
+    const bad = mine.filter((r) => r.pass === false).length;
+    console.log(`  ${pad(ind.name, 16)} ${pad(mine.length + ' row(s)', 12)} ${bad} below ${FLOOR}:1`);
+  }
 
   if (DETAIL && rows.length) {
     console.log('\nDETAIL — the inactive tab\'s border, for comparison (1.4.11 is about the');
@@ -295,5 +371,9 @@ function over(fg, bg) {   // composite a translucent colour onto an opaque one
     }
   }
 
+  /* `absent` does NOT fail the run: the gallery thumbnail's active class is applied by Swiper at
+     runtime and a product with one image has no thumbnail strip at all, so an absent selector is a
+     fact about the page rather than a defect. It is printed, counted and excluded from the pass
+     count, which is the honest treatment -- silence would make it look measured. */
   process.exit(premiseFailures.length || fails || invisible ? 1 : 0);
 })();

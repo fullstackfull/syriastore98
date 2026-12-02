@@ -652,7 +652,18 @@ select {
 }
 
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
-  border-color: var(--primary-color);
+  /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11, THE SECOND NON-TEXT INDICATOR ON THIS PAGE.
+     WAS `var(--primary-color)`. This 1px border marks WHICH gallery image is showing, and 1.4.11
+     sets no minimum thickness, so it is in scope exactly as the tab strip's 2px underline is.
+     The tab strip was repaired earlier the same day and this was written down in that evidence as
+     "NOT measured by this instrument" -- so the instrument was widened rather than the note left
+     standing, which is the mistake this component already made once.
+     Measured over 64 rows (2 indicators x 4 themed stores x 2 locales x 4 appearance states),
+     0 absent, 0 premise failures, APP_DEBUG=false: #f8796c on #ffffff is 2.64:1 -- 8 of the 64
+     rows, all of them THIS theme's light arms, and the only failures in the set. Dark is 5.38:1.
+     Reads the same token as the tab strip: 4.99:1 light / 5.27:1 dark. The brand colour and every
+     fill are untouched. */
+  border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 
 /**** product-list css  *****/
