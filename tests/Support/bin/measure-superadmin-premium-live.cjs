@@ -215,6 +215,28 @@ const TIER_A = [
   ['/platform/approvals', 'resources/views/platform/approvals.blade.php'],
   ['/platform/incidents', 'resources/views/superadmin/platform_incidents/index.blade.php'],
   ['/platform/operations', 'resources/views/superadmin/platform_operations.blade.php'],
+  /*
+   * `J46` -- THE THIRD TIME, AND THE CENSUS CAUGHT IT THIS TIME INSTEAD OF AN ACCIDENT.
+   *
+   * `/platform/release-notes` (`PlatformReleaseNotesController::index`) is a `PlatformOperatorOnly`
+   * page-rendering GET in the admin chrome: a form the operator writes a note in and a table of
+   * every note with whether merchants can read it. It meets this list's own derivation rule and
+   * arrived on 2026-12-02 without being added -- the eleventh screen to do so across eight
+   * workstreams -- and `OperatorContrastSurfaceCensusTest` named it unprompted, which is exactly
+   * what that census was built for after the first nine were found by accident.
+   *
+   * NEITHER EXEMPTION WOULD HAVE BEEN TRUE, so there was no cheaper honest answer than this line:
+   * `NOT_A_SURFACE` means *there is nothing to look at* and this screen is a form and a table, and
+   * `NOT_THE_ADMIN_CHROME` means *it is drawn in another layout* and this one extends
+   * `layouts/app.blade.php` like every surface above it.
+   *
+   * THE CAPTURE HAS NOT BEEN TAKEN. This slice is the navigation and recognition repair; it
+   * declares the surface so the instrument knows it exists, and the four-combination
+   * (AR/EN x light/dark) run against it is the contrast workstream's, unrun as of 2026-12-02. A
+   * declared surface with no capture is a known gap; an undeclared one is an invisible one, which
+   * is the whole argument of the note above.
+   */
+  ['/platform/release-notes', 'resources/views/platform/release_notes.blade.php'],
 ];
 
 const TIER_B = [

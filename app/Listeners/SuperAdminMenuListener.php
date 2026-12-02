@@ -385,6 +385,48 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `J46` -- RELEASE NOTES, AND IT IS THE MECHANISM ABOVE FIRING AGAIN RATHER THAN A NEW
+         * DECISION. `platform/release-notes` arrived on 2026-12-02 behind `PlatformOperatorOnly`,
+         * of exactly the shape this group's census computes, with no entry here -- so it was
+         * reachable only by typing the uri, which is the eleventh instance of the thing NAV-004
+         * recorded four of. `OperatorPlatformNavigationTest` named it; nothing in that file
+         * changed to make this pass.
+         *
+         * DIRECTLY AFTER THE MAINTENANCE ANNOUNCEMENTS, because the two are the operator's only
+         * entries here that WRITE something every merchant then reads, and they are the pair most
+         * easily confused: an announcement is about the platform being WORKED ON, a release note
+         * is about the product having CHANGED. Neighbours, so the choice is made at the point of
+         * choosing, which is the reason revenue and analytics sit together above.
+         *
+         * `130` AND NOT A RENUMBERING, for the reason the support-access note gives: `menuTree()`'s
+         * comparator is `$a['order'] - $b['order']` returned to `usort`, so an integer appends
+         * cleanly while a fractional order would be cast to int and read as a tie.
+         *
+         * `news` AND THE NAME WAS GREPPED OUT OF THE STYLESHEET, not out of Tabler's
+         * documentation: `.ti-news` is present in `public/assets/fonts/tabler-icons.min.css`, the
+         * one icon sheet the layout loads, and two of this group's names were absent from that
+         * pinned build while Tabler's own site listed both. `NavigationIconGlyphsResolveTest` asks
+         * the stylesheet.
+         *
+         * `__('Release notes')` IS THE SCREEN'S OWN TITLE, already declared in both catalogues
+         * (`ملاحظات الإصدار`) by the slice that built it -- so the sidebar and the page a click
+         * lands on read the same words in both languages, and `OperatorPlatformGroupLabelsTest`
+         * has an Arabic value to find rather than an English key rendering by accident.
+         */
+        $menu->add([
+            'title' => __('Release notes'),
+            'icon' => 'news',
+            'name' => 'platform-release-notes',
+            'parent' => 'platform-command',
+            'order' => 130,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.release_notes.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',

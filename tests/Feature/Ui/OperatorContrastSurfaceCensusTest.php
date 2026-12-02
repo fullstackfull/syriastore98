@@ -89,6 +89,8 @@ use Tests\TestCase;
  */
 class OperatorContrastSurfaceCensusTest extends TestCase
 {
+    use \Tests\Support\Security\RecognisesOperatorGatedRoutes;
+
     /*
      * `RefreshDatabase`, AND IT IS IN `tests/Feature` FOR THE SAME REASON RATHER THAN BY HABIT.
      *
@@ -254,34 +256,36 @@ class OperatorContrastSurfaceCensusTest extends TestCase
         return array_values(array_unique($covered));
     }
 
-    /** @return array<string, string> route name => uri, for every operator-gated GET */
+    /**
+     * @return array<string, string> route name => uri, for every operator-gated GET
+     *
+     * THE RECOGNITION IS SHARED NOW, AND THIS FILE IS WHY IT HAD TO BE. It carried its own copy of
+     * `str_contains($middleware, 'PlatformOperatorOnly')` — so did
+     * `OperatorPlatformNavigationTest` and `HostUtilityCensusPopulationTest` — and on 2026-12-02
+     * all three went blind at once, when owner ruling `I10`/`I19` replaced the gate on the two
+     * documentation editorial routes with `DocumentationEditorialAccessOnly`, a named rule whose
+     * operator limb is `PlatformOperatorOnly`'s own.
+     *
+     * THE FAILURE HERE WAS THE FALSE READING, NOT THE MISSING SCREEN, which is what makes it worth
+     * a note. `test_every_declared_exception_still_names_a_live_operator_route` reported the
+     * `NOT_THE_ADMIN_CHROME` entry for `platform/documentation/{category}/{article}` as STALE —
+     * *"an exception for a route that does not exist is an exception a future route with the same
+     * uri inherits for free"* — and the route does exist, is operator-reachable, and the measured
+     * reason for the exemption (`data-ss-theme="auto"` versus the admin's `cust_darklayout`
+     * setting) still applies in full. The cheapest way to make that failure pass is to DELETE a
+     * correct, measured exemption, after which the screen quietly re-enrols as unmeasured. A
+     * recognition that misses a gate is not a conservative error.
+     *
+     * `Tests\Support\Security\RecognisesOperatorGatedRoutes` matches the operator gate or a rule
+     * declared there, on the CLASS rather than a substring; the declared rule set is pinned in both
+     * directions by
+     * `OperatorPlatformNavigationTest::test_every_operator_screen_is_gated_and_every_named_rule_is_declared`,
+     * which is cited rather than copied because a second copy of a set comparison is the same
+     * hazard as a second copy of a figure.
+     */
     private function operatorGetRoutes(): array
     {
-        $routes = [];
-
-        foreach (Route::getRoutes() as $route) {
-            if (! in_array('GET', $route->methods(), true)) {
-                continue;
-            }
-
-            $carries = false;
-
-            foreach (array_filter($route->gatherMiddleware(), 'is_string') as $middleware) {
-                if (str_contains($middleware, 'PlatformOperatorOnly')) {
-                    $carries = true;
-                }
-            }
-
-            if (! $carries) {
-                continue;
-            }
-
-            $routes[(string) $route->getName() ?: $route->uri()] = $route->uri();
-        }
-
-        ksort($routes);
-
-        return $routes;
+        return $this->operatorGatedGetRoutes();
     }
 
     /**
@@ -338,9 +342,12 @@ class OperatorContrastSurfaceCensusTest extends TestCase
     {
         $declared = $this->declaredSurfaces();
 
-        $this->assertSame(37, count($declared),
+        /* 37 -> 38 on 2026-12-02: `/platform/release-notes` (`J46`), the eleventh operator screen
+           to ship unmeasured, named by this census rather than found by accident. The entry in the
+           harness says the capture itself has not been taken. */
+        $this->assertSame(38, count($declared),
             'the parse of ' . self::HARNESS . " read " . count($declared) . ' surfaces where node '
-            . "reads 37 for its own `ALL`. Either the list grew (update this figure and say which\n"
+            . "reads 38 for its own `ALL`. Either the list grew (update this figure and say which\n"
             . "surface), or it is no longer three literal arrays and this census needs re-deriving\n"
             . 'rather than re-counting. Read: ' . implode(' ', $declared));
 

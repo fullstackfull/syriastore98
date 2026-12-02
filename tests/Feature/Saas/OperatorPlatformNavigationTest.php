@@ -5,11 +5,16 @@ namespace Tests\Feature\Saas;
 use App\Classes\Menu;
 use App\Events\CompanyMenuEvent;
 use App\Events\SuperAdminMenuEvent;
+use App\Http\Middleware\DocumentationEditorialAccessOnly;
+use App\Http\Middleware\PlatformOperatorOnly;
 use App\Models\User;
+use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route as RouteFacade;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\Security\RecognisesOperatorGatedRoutes;
 
 /**
  * ADM-001 / GAP-231 — EVERY PLATFORM-WIDE OPERATOR SCREEN IS REACHABLE FROM THE NAVIGATION.
@@ -52,44 +57,160 @@ use Tests\Feature\Security\SecurityTestCase;
  * pass, and the counted nouns in the prose below were corrected to say "every entry" instead,
  * because a number in a comment beside a computed set is the next thing to go stale.
  *
- * So the subject set is computed: every GET route that carries `PlatformOperatorOnly`, whose uri
- * is `platform/<one segment>` with no route parameter. That shape is a top-level operator screen.
- * It deliberately excludes `platform/analytics/export` (three segments — a download reached from
- * the screen it belongs to), `platform/documentation/{category}/{article}` and
+ * So the subject set is computed: every GET route whose uri is `platform/<one segment>` with no
+ * route parameter, and which an anonymous visitor cannot open. That shape is a top-level operator
+ * screen. It deliberately excludes `platform/analytics/export` (three segments — a download
+ * reached from the screen it belongs to), `platform/documentation/{category}/{article}` and
  * `platform/stores/{store}` (parameterised sub-pages, which have no standalone address to put in
  * a sidebar), and the `POST` writer on `platform/site-content/{page}`.
  *
  * A NEW SCREEN OF THAT SHAPE JOINS THE CENSUS BY ITSELF AND REDDENS THIS FILE until somebody puts
  * it in the navigation. That is the whole mechanism.
+ *
+ * =================================================================================================
+ *  AND THE RECOGNITION AXIS WAS THE HALF THAT WAS STILL A DANGEROUS-SPELLINGS LIST (2026-12-02).
+ * =================================================================================================
+ *
+ * This file inverted the SAFE SET correctly from the first draft — the subject is computed from the
+ * route table, not typed here — and then recognised its members by **one spelling of the gate**:
+ * `str_contains($middleware, 'PlatformOperatorOnly')`. CLAUDE.md names that exact combination:
+ * *A SAFE-SET CENSUS HAS TWO AXES AND INVERTING ONLY THE FIRST IS NOT ENOUGH: what counts as SAFE,
+ * and how the thing is RECOGNISED* — and its measured instance is a route-coverage gate that
+ * inverted the safe set and then keyed it on `/api/admin/<path>` literals, reporting 13 undriven
+ * routes where there were zero.
+ *
+ * THE SCREEN THAT ARRIVED BEHIND A DIFFERENT SPELLING. Owner ruling `I10`/`I19` moved
+ * `platform/documentation` from `PlatformOperatorOnly` to `DocumentationEditorialAccessOnly`, a
+ * named rule whose operator limb is `PlatformOperatorOnly`'s own, so that a delegated reviewer is
+ * not `abort(403)`ed before the handler runs. Nothing about the screen changed: same uri, same
+ * shape, same place in the operator's sidebar. The census simply stopped seeing it, and its own
+ * premise case said so — *"platform.documentation.index is no longer a parameterless platform/<x>
+ * GET screen behind the operator gate"* — which is the census reporting its own blindness as a
+ * fact about the product. Adding the new rule to a list of known gates would have fixed that one
+ * screen and left the next named rule to do it again.
+ *
+ * SO THE RECOGNITION IS INVERTED TOO, AND THE SAFE SET IS *ANONYMOUS-OPEN*. A route of this shape
+ * is an operator screen **by default**; it is excluded only when it gates nobody — which is what
+ * the public official website under the same prefix looks like, and nothing else does. Whatever
+ * gate a new screen carries, declared here or not, it is in the census. MEASURED 2026-12-02
+ * against the booted route table, 22 routes of this shape:
+ *
+ *   8   anonymous-open, route-level middleware `['web', 'web', 'setlocate']` (+ a throttle on the
+ *       sitemap) and no `Authenticate` anywhere in the resolved stack — Phase 03's official site.
+ *   13  `PlatformOperatorOnly`.
+ *   1   `DocumentationEditorialAccessOnly` — `platform/documentation`.
+ *
+ * `NAMED_OPERATOR_GATES` DECLARES THE SECOND KIND, in both directions, which is the other axis:
+ * default inclusion puts a new named rule in the SUBJECT set, and the declaration case then fails
+ * until somebody writes down what the rule is and how it admits the operator. The two together are
+ * what the one-spelling check was pretending to be.
+ *
+ * THIS IS ALSO THE SECOND INSTANCE OF OWNER QUESTION `J431`, and the first on a READ screen. That
+ * question asks whether a WRITE behind such a rule should carry an IAM disposition, with two
+ * defensible answers: widen a census's input to any predicate that admits the operator, or declare
+ * the named rules. Declaring them is what this file now does, which is consistent with either
+ * answer and pre-empts neither: **no route's admitted set is changed here and no disposition is
+ * required or removed.** `docs/development/OWNER-DECISION-PACKAGE.md` §`J431` and `GAP-1341`.
  */
 final class OperatorPlatformNavigationTest extends SecurityTestCase
 {
+    use RecognisesOperatorGatedRoutes;
     use RefreshDatabase;
 
     /**
-     * Every `platform/<x>` GET screen behind the operator gate, computed from the booted route
-     * table.
+     * THE SHARED ROUTE-LEVEL MIDDLEWARE THAT GATES NOBODY, which is the safe set of the recognition
+     * axis — everything else on a route of this shape is a GATE by default.
      *
-     * @return array<string, string> route name => uri
+     * Enumerated rather than hunted for, because a list of dangerous spellings is always short by
+     * the one nobody thought of, and `DocumentationEditorialAccessOnly` was that one. Measured
+     * 2026-12-02 from `$route->getAction('middleware')`: every one of the 22 routes of this shape
+     * carries `['web', 'web', 'setlocate']`, the public sitemap adds `throttle:30,1`, and the 14
+     * authenticated ones add `auth`, `xss`, `verified` and then their rule.
+     *
+     * `xss` IS HERE AND IT IS NOT A GATE: `XSS::handle()` mutates request VALUES and decides
+     * nothing about who may open a screen. A parameterised name (`throttle:30,1`) is compared on
+     * the part before the colon, because that is how `gatherRouteMiddleware()` returns it.
+     *
+     * @var list<string>
      */
-    private function operatorScreens(): array
+    private const NON_GATING_ROUTE_MIDDLEWARE = ['web', 'setlocate', 'xss', 'throttle'];
+
+    /**
+     * REFUSES AN ANONYMOUS VISITOR AND ADMITS ANY MERCHANT, so it says "not public" and nothing
+     * about WHICH principal. Separated from the rules below for exactly that reason: a route of
+     * this shape carrying only these is authenticated-but-ungated, which the declaration case
+     * reports rather than silently treating as an operator screen.
+     *
+     * @var list<string>
+     */
+    private const AUTHENTICATION_MIDDLEWARE = ['auth', 'verified'];
+
+    /**
+     * THE NAMED RULES THAT GATE AN OPERATOR SCREEN INSTEAD OF `PlatformOperatorOnly`.
+     * =============================================================================================
+     *
+     * DECLARED, CLOSED AND PINNED IN BOTH DIRECTIONS by
+     * `test_every_operator_screen_is_gated_and_every_named_rule_is_declared`: a screen behind an
+     * UNDECLARED rule fails it, and a declared rule that no longer gates any screen fails it too
+     * rather than leaving a stale exemption behind.
+     *
+     * THIS MAP IS NOT THE RECOGNITION. `operatorScreens()` does not read it — a screen behind a
+     * rule nobody has declared is still in the subject set and still has to be in the navigation.
+     * The map is what makes the rule a decision somebody wrote down, which is the shape
+     * `AnalyticsRouteAuthorizationCensusTest::NAMED_GATE_PLATFORM_HANDLERS` uses for the same
+     * prefix (keyed on the handler there; on the ROUTE NAME here, because a navigation entry names
+     * a route and that is the key this file's assertions turn on). Both are pinned against the
+     * booted table, so neither can go stale while the other is corrected.
+     *
+     * TWO KEYS, ONE DECLARED RULE SET, AND THE TWO CANNOT DRIFT.
+     * `Tests\Support\Security\RecognisesOperatorGatedRoutes::NAMED_OPERATOR_RULES` is the single
+     * place a RULE is declared — three censuses had a copy of the one-spelling recognition and all
+     * three went blind on the same day — and the case below asserts that every `rule` named here
+     * is in that set. This map is the per-ROUTE half: which screen, why that screen, and which
+     * tests drive its refusals.
+     *
+     * `admits_the_operator_through` IS THE LIMB AND ITS ORDERING, not a reassurance. There is no
+     * super-admin bypass in this codebase: `isAbleTo()` alone REFUSES the platform operator, so a
+     * named rule that forgets its operator limb — or asks a permission first — locks the operator
+     * out of their own screen, and a navigation entry pointing at it would offer what the request
+     * refuses. Verified by reading the chain on 2026-12-02:
+     * `DocumentationEditorialAccessOnly::handle()` → `DocumentationEditorialAccess::allows()` →
+     * `instanceof User`, then `UserPolicy::isOperator()` and `return true`, BEFORE the
+     * `isAbleTo(PERMISSION_REVIEW)` limb and the delegation lookup.
+     *
+     * @var array<string, array{rule: class-string, admits_the_operator_through: string, why: string, held_by: list<string>}>
+     */
+    private const NAMED_OPERATOR_GATES = [
+        'platform.documentation.index' => [
+            'rule' => DocumentationEditorialAccessOnly::class,
+            'admits_the_operator_through' => 'App\Support\Docs\DocumentationEditorialAccess::allows()'
+                . ' — the operator limb is UserPolicy::isOperator(), reached after the'
+                . ' `instanceof User` clause and BEFORE the permission and delegation limbs.',
+            'why' => 'Owner ruling I10/I19 asked for delegation on the documentation editorial '
+                . 'workflow. PlatformOperatorOnly abort(403)s every non-operator before any '
+                . 'handler runs and middleware cannot un-abort, so the delegation half would have '
+                . 'been dead code that every HTTP test agreed with. The screen is still a '
+                . 'platform-wide operator instrument and still belongs in the operator\'s '
+                . 'navigation, which is why it is in this census and not exempt from it.',
+            'held_by' => [
+                'Tests\Feature\Documentation\EditorialWorkflowGateTest::test_a_merchant_cannot_open_it',
+                'Tests\Feature\Documentation\DocumentationDelegationTest::test_the_editorial_screen_admits_a_delegate_and_refuses_the_three_others',
+                'Tests\Feature\Security\AnalyticsRouteAuthorizationCensusTest::test_the_named_gate_platform_handlers_are_exactly_the_declared_ones',
+            ],
+        ],
+    ];
+
+    /**
+     * Every `platform/<x>` GET route of the top-level screen shape, keyed by route name.
+     *
+     * @return array<string, RoutingRoute>
+     */
+    private function topLevelPlatformRoutes(): array
     {
-        $screens = [];
+        $routes = [];
 
         foreach (RouteFacade::getRoutes() as $route) {
             if (! in_array('GET', $route->methods(), true)) {
-                continue;
-            }
-
-            $carries = false;
-
-            foreach (array_filter($route->gatherMiddleware(), 'is_string') as $middleware) {
-                if (str_contains($middleware, 'PlatformOperatorOnly')) {
-                    $carries = true;
-                }
-            }
-
-            if (! $carries) {
                 continue;
             }
 
@@ -109,7 +230,86 @@ final class OperatorPlatformNavigationTest extends SecurityTestCase
                 continue;
             }
 
-            $screens[$name] = $uri;
+            $routes[$name] = $route;
+        }
+
+        ksort($routes);
+
+        return $routes;
+    }
+
+    /**
+     * The route's own middleware with the shared non-gating names removed: what is left decides who
+     * may open it. Empty means the route gates nobody.
+     *
+     * @return list<string>
+     */
+    private function gatesOf(RoutingRoute $route): array
+    {
+        $gates = [];
+
+        foreach (array_filter((array) $route->getAction('middleware'), 'is_string') as $middleware) {
+            if (in_array(explode(':', $middleware)[0], self::NON_GATING_ROUTE_MIDDLEWARE, true)) {
+                continue;
+            }
+
+            $gates[] = $middleware;
+        }
+
+        return array_values(array_unique($gates));
+    }
+
+    /**
+     * The gates that decide WHICH principal, i.e. everything but authentication.
+     *
+     * @return list<string>
+     */
+    private function principalGatesOf(RoutingRoute $route): array
+    {
+        return array_values(array_filter(
+            $this->gatesOf($route),
+            fn (string $gate): bool => ! in_array(
+                explode(':', $gate)[0], self::AUTHENTICATION_MIDDLEWARE, true),
+        ));
+    }
+
+    /** Is an anonymous visitor refused? The second, independent reading of the same question. */
+    private function refusesAnAnonymousVisitor(RoutingRoute $route): bool
+    {
+        foreach (array_filter(app('router')->gatherRouteMiddleware($route), 'is_string') as $resolved) {
+            if (explode(':', $resolved)[0] === Authenticate::class) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Every top-level `platform/<x>` GET screen an anonymous visitor cannot open, computed from the
+     * booted route table.
+     *
+     * DEFAULT INCLUSION, WHICH IS THE WHOLE POINT. The gate is not matched against any list: a
+     * screen leaves this set only by gating nobody at all. So `PlatformOperatorOnly`,
+     * `DocumentationEditorialAccessOnly` and whatever rule arrives next are all in it, and the
+     * census cannot be blinded by a spelling again.
+     *
+     * READ FROM THE BOOTED TABLE AND NOT FROM `routes/web.php`. A later declaration replaces an
+     * earlier one for the same method+uri and silently drops the earlier middleware, so a
+     * file-reading census credits middleware that is not there.
+     *
+     * @return array<string, string> route name => uri
+     */
+    private function operatorScreens(): array
+    {
+        $screens = [];
+
+        foreach ($this->topLevelPlatformRoutes() as $name => $route) {
+            if ($this->gatesOf($route) === [] && ! $this->refusesAnAnonymousVisitor($route)) {
+                continue;   // gates nobody: the public official website under the same prefix
+            }
+
+            $screens[$name] = $route->uri();
         }
 
         ksort($screens);
@@ -213,6 +413,170 @@ final class OperatorPlatformNavigationTest extends SecurityTestCase
             $this->assertArrayNotHasKey($excluded, $screens,
                 $excluded . ' entered the census. A download and a parameterised sub-page have no '
                 . 'standalone address to put in a sidebar.');
+        }
+
+        /*
+         * AND THE PUBLIC WEBSITE IS STILL OUT, which is the other half of a default-inclusion
+         * census: the subject set grows by itself, so the thing that must be checked is that it has
+         * not grown to swallow the eleven pages under this prefix that are deliberately open to an
+         * anonymous visitor. An operator sidebar entry for `platform/pricing` would be the mirror
+         * failure of the one this file exists to catch.
+         */
+        foreach (['platform.pricing', 'platform.faq', 'platform.docs.index'] as $public) {
+            $this->assertArrayNotHasKey($public, $screens,
+                $public . ' entered the census. It is a page of Phase 03\'s official website, open '
+                . 'to any visitor, and does not belong in the operator\'s sidebar. If it has '
+                . 'genuinely acquired a gate, the recognition below needs re-deriving.');
+        }
+    }
+
+    /**
+     * THE RECOGNITION'S OWN PREMISE, READ TWO INDEPENDENT WAYS, because the subject set is now
+     * DEFAULT-INCLUSION and a wrong recognition is therefore silent in the dangerous direction.
+     *
+     * `operatorScreens()` excludes a route by the ABSENCE of a gate from its own declared
+     * middleware. `refusesAnAnonymousVisitor()` asks a different question of a different structure
+     * — whether `Authenticate` is in the RESOLVED stack. The two must agree on every route of this
+     * shape. They are not the same reading: one would miss a screen gated only by an operator rule
+     * outside the `auth` group, the other would miss a gate that is not authentication, and a
+     * census resting on either alone is one route away from being wrong quietly.
+     */
+    #[Test]
+    public function test_premise_the_two_readings_of_the_recognition_agree(): void
+    {
+        $routes = $this->topLevelPlatformRoutes();
+
+        $this->assertGreaterThanOrEqual(20, count($routes),
+            'the shape filter found almost no platform/<x> GET routes, so the recognition below is '
+            . 'measuring nothing. Found: ' . implode(', ', array_keys($routes)));
+
+        $disagree = [];
+        $anonymousOpen = [];
+
+        foreach ($routes as $name => $route) {
+            $gated = $this->gatesOf($route) !== [];
+            $authenticated = $this->refusesAnAnonymousVisitor($route);
+
+            if ($gated !== $authenticated) {
+                $disagree[] = sprintf('%s (/%s): own gates %s, Authenticate in the resolved stack %s',
+                    $name, $route->uri(),
+                    $gated ? '[' . implode(', ', $this->gatesOf($route)) . ']' : '(none)',
+                    $authenticated ? 'yes' : 'no');
+            }
+
+            if (! $gated && ! $authenticated) {
+                $anonymousOpen[] = $name;
+            }
+        }
+
+        sort($disagree);
+
+        $this->assertSame([], $disagree,
+            "the two readings of \"can an anonymous visitor open this\" disagree, so the subject "
+            . "set below depends on which one is asked. Re-derive the recognition rather than "
+            . "picking the answer that makes this pass:\n  " . implode("\n  ", $disagree));
+
+        $this->assertGreaterThanOrEqual(8, count($anonymousOpen),
+            'the public pages under this prefix have vanished from the reading, which means the '
+            . 'exclusion limb is no longer measuring anything and every page of the official '
+            . 'website is about to be demanded in the operator\'s sidebar. Found: '
+            . implode(', ', $anonymousOpen));
+    }
+
+    /**
+     * EVERY SCREEN IN THE CENSUS IS BEHIND `PlatformOperatorOnly` OR A **DECLARED** NAMED RULE.
+     *
+     * THE SECOND AXIS. Default inclusion is what puts a screen behind a new rule into the subject
+     * set; this is what stops the rule itself being anonymous. A screen behind an undeclared rule
+     * fails here NAMING THE RULE, and a declared rule that no longer gates anything fails too —
+     * so the map cannot keep a stale exemption, which is the failure mode a one-sided set
+     * comparison has.
+     *
+     * THIS REQUIRES NO DISPOSITION OF ANYBODY AND CHANGES WHAT NO ROUTE ADMITS. Owner question
+     * `J431` asks whether a write behind such a rule should carry an IAM disposition and offers two
+     * answers; declaring the rules is common to both, so this case is deliberately silent on the
+     * question it is evidence for.
+     */
+    #[Test]
+    public function test_every_operator_screen_is_gated_and_every_named_rule_is_declared(): void
+    {
+        $routes = $this->topLevelPlatformRoutes();
+        $ungated = [];
+        $behindANamedRule = [];
+
+        foreach ($this->operatorScreens() as $name => $uri) {
+            $gates = $this->principalGatesOf($routes[$name]);
+
+            if (in_array(PlatformOperatorOnly::class, $gates, true)) {
+                continue;
+            }
+
+            if ($gates === []) {
+                $ungated[] = $name . ' (/' . $uri . '): authenticated, and nothing else';
+
+                continue;
+            }
+
+            $behindANamedRule[$name] = $gates;
+        }
+
+        sort($ungated);
+
+        $this->assertSame([], $ungated,
+            "a platform/<x> screen refuses an anonymous visitor and then admits ANY signed-in "
+            . "merchant, so it is in this census — which demands a sidebar entry for it — while "
+            . "reading every tenant for whoever asks. Gate it, or if it is genuinely not an "
+            . "operator screen, re-derive the census shape deliberately:\n  "
+            . implode("\n  ", $ungated));
+
+        $declared = array_keys(self::NAMED_OPERATOR_GATES);
+        $found = array_keys($behindANamedRule);
+        sort($declared);
+        sort($found);
+
+        $this->assertSame($declared, $found, sprintf(
+            "the platform/<x> screens behind a NAMED rule are not the ones this census declares.\n"
+            . "  declared: %s\n  found:    %s\n\n"
+            . "A new one must be added to NAMED_OPERATOR_GATES with the rule, HOW IT ADMITS THE "
+            . "PLATFORM OPERATOR (there is no super-admin bypass here: isAbleTo() alone refuses "
+            . "the operator, so a rule that forgets that limb locks them out of their own screen) "
+            . "and the tests that drive its refusals. A declared one that is gone must be removed "
+            . "rather than left as a stale exemption.\n"
+            . "This is the second axis: default inclusion already put the screen in the subject "
+            . "set — this is what makes its rule a decision somebody wrote down.",
+            $declared === [] ? '(none)' : implode(', ', $declared),
+            $found === [] ? '(none)' : implode(', ', $found)));
+
+        foreach (self::NAMED_OPERATOR_GATES as $name => $declaration) {
+            $this->assertContains($declaration['rule'], $behindANamedRule[$name],
+                $name . ' no longer carries ' . $declaration['rule'] . ', which is the rule this '
+                . 'census declares for it. It now carries: '
+                . implode(', ', $behindANamedRule[$name]));
+
+            /* AND THE RULE IS DECLARED WHERE THE RULES ARE DECLARED. Three censuses carried a copy
+               of the one-spelling recognition and all three went blind on the same day; the shared
+               trait is the single place a rule and its operator limb are written down, so a rule
+               named here and absent there would be this file believing something no other census
+               does. */
+            $this->assertContains($declaration['rule'], $this->declaredNamedOperatorRules(),
+                $declaration['rule'] . ' is declared for ' . $name . ' here and is NOT in '
+                . 'Tests\Support\Security\RecognisesOperatorGatedRoutes::NAMED_OPERATOR_RULES, '
+                . 'which is where a named rule and the limb that admits the operator are declared '
+                . 'for every census. Declare it there in the same change.');
+
+            /* The driven evidence must RESOLVE. A declaration whose refusal tests have been renamed
+               away is a classification resting on nothing, and this limb is the one that admits a
+               principal `PlatformOperatorOnly` refuses. */
+            foreach ($declaration['held_by'] as $reference) {
+                [$class, $method] = array_pad(explode('::', $reference, 2), 2, null);
+
+                $this->assertTrue(class_exists($class),
+                    $name . "'s declaration names " . $class . ', which does not exist.');
+
+                $this->assertTrue(method_exists($class, (string) $method),
+                    $name . "'s declaration names " . $reference . ', which does not exist. A '
+                    . 'renamed test leaves this classification resting on nothing.');
+            }
         }
     }
 
