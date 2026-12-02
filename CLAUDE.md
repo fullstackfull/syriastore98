@@ -157,7 +157,7 @@ while the raw table still held it. Assert through `withoutGlobalScopes()`.
 ```bash
 php artisan test --testsuite=Unit        # 8265 passed +1 skip, ~5 min. CI RUNS THIS AND BLOCKS
 php artisan test --testsuite=Contract    # 74 passed — the Flutter API contract. Also blocking
-php artisan test --testsuite=Feature     # 16412 passed, 1 skip, ~45 min. SKIPPED if Unit is red
+php artisan test --testsuite=Feature     # 16416 passed, 1 skip, ~45 min. SKIPPED if Unit is red
 /tenant-check                            # tenancy + security suites (see .claude/commands)
 ```
 
