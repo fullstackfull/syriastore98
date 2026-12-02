@@ -1164,8 +1164,8 @@ private function paymeraOrderHighWaterMark(mixed $storeId): int
  * `$pending['processed']` still false, and **no in-process marker of either**: not a return
  * value, not a binding, not a flag. The only witness is the row.
  *
- * (Measured anchors: `DB::beginTransaction()` :4529, `DB::commit()` :4704, `$owner->email`
- * :4760, `OrderCompleteBinding::remember()` :4849. Re-measured twice on 2026-10-30: F210's
+ * (Measured anchors: `DB::beginTransaction()` :4608, `DB::commit()` :4810, `$owner->email`
+ * :4866, `OrderCompleteBinding::remember()` :4955. Re-measured twice on 2026-10-30: F210's
  * ownership gate moved them 71 lines, then F216's guard above this method moved them 49 more.
  * Re-measured TWICE MORE on 2026-10-31, and the second time is the lesson: F237's attribution
  * call inside this very transaction moved the last three by 4; correcting THIS COMMENT then added
@@ -1181,6 +1181,18 @@ private function paymeraOrderHighWaterMark(mixed $storeId): int
  * `Payment|Reward|Checkout|ClubPoint|Order`, and "Paymera" does not match "Payment", so once
  * again only the full Feature suite caught it. The numbers above were re-measured AFTER this
  * paragraph was added, because adding it moved them a further three.
+ * `P4-F144`'s slug correction in the storefront cancel branch -- which is ABOVE this method --
+ * then moved all four again, the TENTH time, and this one is worth recording for a reason the
+ * previous nine do not cover: the block was ALREADY STALE when that change arrived (41 lines
+ * on the first anchor, measured against the commit's own parent), so the author who moved it
+ * inherited a red they had not caused and could easily have attributed to somebody else and
+ * left. The numbers above are the full re-measurement, not the delta, for exactly that
+ * reason: a correction that only subtracts its own contribution leaves the inherited drift in
+ * place and the ratchet still red, which is how a block reaches ten. AND THE CORRECTION WENT
+ * STALE AS IT WAS WRITTEN, for the third time in this block's life: the paragraph you are
+ * reading is ABOVE the method, so adding it moved all four by a further eight and the first
+ * set of numbers failed the ratchet immediately. MEASURE AFTER WRITING THE PROSE, NOT BEFORE
+ * -- the sentence further down already said so and it still caught me.
  * THE MARKER IS DATE-FREE ON PURPOSE: dating it is what the ratchet's own needle matches on, and
  * writing "Re-measured 2026-10-30:" here emptied that needle. These are STRUCTURAL claims and the numbers
  * drift -- two earlier versions of this comment cited lines this very change had already moved,
