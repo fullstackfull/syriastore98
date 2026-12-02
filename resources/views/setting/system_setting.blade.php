@@ -91,11 +91,14 @@
                          panel: `OrderDataTable:588` and `:602`, `CouponDataTable:37`,
                          `customer/view.blade.php:87`, `:166`, `:169` and the rest.
 
-                         `site_time_format` HAS NO SUCH FUNCTION -- there is no `Utility::timeFormat`
-                         anywhere in `app/`, `resources/views/` or `packages/workdo/`, and nothing
-                         formats a time with the value -- so it is left without an instruction and
-                         `DeferredChoiceGuidanceTest` asserts both that absence and the condition
-                         that would close it. --}}
+                         `site_time_format` HAD NO SUCH FUNCTION until `J183`, and that is why its
+                         select was left silent: there was no `Utility::timeFormat` anywhere in
+                         `app/`, `resources/views/` or `packages/workdo/`, and nothing formatted a
+                         time with the value. The owner ruled it be implemented;
+                         `Utility::timeFormat()` and `Utility::dateTimeFormat()` exist now, three
+                         panel sites that printed a literal clock call them, and the sibling select
+                         below carries its own instruction. `MerchantTimeFormatTest` is the
+                         measurement and `DeferredChoiceGuidanceTest` the accounting. --}}
                     <label class="ss-label" for="site_date_format">{{ __('Date Format') }}</label>
                     <select type="text" name="site_date_format" class="ss-input" id="site_date_format"
                             aria-describedby="site_date_format-help">
@@ -115,8 +118,22 @@
 
                 <div class="col-md-6 col-12">
                     <div class="ss-field">
+                    {{-- J183 / GAP-531. THIS SELECT WAS SILENT BECAUSE `Utility::timeFormat()` DID
+                         NOT EXIST: the value was stored, re-rendered into this select, and no code
+                         anywhere formatted a time with it. The owner ruled "Implement the declared
+                         time-format preference correctly", so the formatter exists now and this
+                         sentence describes what it really reaches -- the finance ledger's
+                         transaction column, the withdrawal request list and the analytics schedule
+                         list, which were the three panel sites printing a literal clock.
+
+                         The AM/PM claim is the invisible half and is not decoration:
+                         `Utility::timeFormat()` goes through `formatMomentForLocale()`, so Carbon's
+                         `translatedFormat()` translates the marker. A plain `date('g:i A')` emits a
+                         Latin `PM` inside a right-to-left line, which is the defect `P2.5-PKG-M`
+                         fixed for dates. --}}
                     <label class="ss-label" for="site_time_format">{{ __('Time Format') }}</label>
-                    <select type="text" name="site_time_format" class="ss-input" id="site_time_format">
+                    <select type="text" name="site_time_format" class="ss-input" id="site_time_format"
+                            aria-describedby="site_time_format-help">
                         <option value="g:i A" @if (isset($setting['site_time_format']) && $setting['site_time_format']=='g:i A' ) selected="selected" @endif>
                             {{ __('10:30 PM') }}</option>
                         <option value="g:i a" @if (isset($setting['site_time_format']) && $setting['site_time_format']=='g:i a' ) selected="selected" @endif>
@@ -124,6 +141,8 @@
                         <option value="H:i" @if (isset($setting['site_time_format']) && $setting['site_time_format']=='H:i' ) selected="selected" @endif>
                             {{ __('22:30') }}</option>
                     </select>
+
+                    <x-ss.field-help for="site_time_format">{{ __('The clock pattern every time in this panel is printed with, including the finance ledger, the withdrawal request list and scheduled report runs, and the AM or PM marker is translated into your own language.') }}</x-ss.field-help>
                     </div>
                 </div>
             </div>        

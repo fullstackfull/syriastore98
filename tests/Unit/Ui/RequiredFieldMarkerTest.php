@@ -349,6 +349,32 @@ class RequiredFieldMarkerTest extends TestCase
                 continue;   // Phase 03
             }
 
+            /*
+             * THE `J196` HOST OVERRIDES ARE EXCLUDED, AND NOT BECAUSE THEY ARE PAYMENT PAGES.
+             *
+             * `resources/views/vendor/<namespace>/payment/` holds eight VERBATIM forks of vendored
+             * module documents, created to change one viewport attribute each. An override in this
+             * repository is a verbatim copy whose equality with its module view is ASSERTED
+             * (`PaymentDocumentModeTest::test_each_vendored_payment_override_is_its_module_view_
+             * with_only_the_viewport_changed`), so that an upstream module update reddens the build
+             * instead of silently serving the old markup. Adding a required marker inside one would
+             * break that equality and turn a one-attribute fork into a divergent copy.
+             *
+             * They are also not merchant forms: each is a gateway hand-off a SHOPPER fills in, and
+             * the equivalent first-party documents (`payment/`, `plans/`, `DPO/`) were converged by
+             * this ratchet as first-party views. The markup here belongs to `packages/workdo/`,
+             * which `CLAUDE.md` §2 forbids editing, so there is no version of this that reaches the
+             * module's own fields.
+             *
+             * EXCLUDED BY DIRECTORY, LIKE `front_end/`, AND THE COUNT BELOW IS WHAT STOPS THE
+             * EXCLUSION SWALLOWING ANYTHING ELSE: it is unchanged at 178, which is the measurement
+             * that says these eight files were the whole of the difference.
+             */
+            if (str_starts_with($relative, 'vendor/')
+                && str_contains($relative, '/payment/')) {
+                continue;
+            }
+
             $parsed++;
             $source = (string) file_get_contents($file->getPathname());
 

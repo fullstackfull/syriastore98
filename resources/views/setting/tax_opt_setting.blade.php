@@ -165,15 +165,26 @@
                 </div>
             </div>
 
-            <div class="col-lg-4 col-sm-6">
-                <div class="ss-field">
-                    <label class="ss-label" for="display_tax_option">{{ __('Display tax totals') }}</label>
-                    <select class="ss-input" id="display_tax_option" name="display_tax_option">
-                        <option value="single_total" @selected(($tax_option['display_tax_option'] ?? '') === 'single_total')>{{ __('As a single total') }}</option>
-                        <option value="itemized" @selected(($tax_option['display_tax_option'] ?? '') === 'itemized')>{{ __('Itemized') }}</option>
-                    </select>
-                </div>
-            </div>
+            {{-- J183 / GAP-531 -- THE `display_tax_option` SELECT WAS REMOVED FROM HERE.
+                 It offered "As a single total" and "Itemized", stored the choice in `tax_options`,
+                 and NOTHING read it back: the only occurrence of `['display_tax_option']` anywhere
+                 under `app/` was the assignment in `TaxOptionController::taxSettings()`, which went
+                 with it. A merchant could pick Itemized, save, see a success message and get a
+                 single total for ever.
+
+                 THE OWNER RULED (`J183`): "Remove the redundant nonfunctional tax display control
+                 while preserving the working `price_type`/`shop_price` behaviour." So this is a
+                 removal and NOT an implementation: itemised tax display is a storefront and
+                 document rendering feature, not a settings row, and shipping the control while the
+                 feature does not exist is the misleading half.
+
+                 NOTHING ELSE ON THIS PANEL MOVED. `price_type`, `shop_price` and `checkout_price`
+                 keep the behaviour ten call sites in `app/` depend on, including the rewrite that
+                 forces the two price selects to agree with `price_type`;
+                 `TaxOptionSaveKeepsPriceBehaviourTest` drives that rewrite in all four combinations
+                 so this removal cannot have touched it. STORED ROWS ARE NOT DELETED -- a value
+                 nothing reads is harmless, and deleting live data is not part of removing a
+                 control. --}}
 
             <div class="col-lg-4 col-sm-6">
                 <div class="ss-field">

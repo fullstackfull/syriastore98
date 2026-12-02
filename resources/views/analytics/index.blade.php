@@ -202,7 +202,10 @@
                                     <td>
                                         @if ($schedule->hasEverRun())
                                             <span class="ss-num">{{ $schedule->last_run_at->locale(app()->getLocale())->isoFormat('D MMMM YYYY') }}</span>
-                                            <span class="ss-num" dir="ltr">{{ $schedule->last_run_at->format('H:i') }}</span>
+                                            {{-- J183. Was `->format('H:i')`, a hardcoded 24-hour clock on the one panel site that prints a
+                                                 BARE time -- so a merchant who chose `10:30 PM` saw `22:30` here. `dir="ltr"` stays:
+                                                 a clock is read left to right in both languages. --}}
+                                            <span class="ss-num" dir="ltr">{{ \App\Models\Utility::timeFormat($schedule->last_run_at) }}</span>
                                             @if ($schedule->last_outcome !== \App\Models\AnalyticsReportSchedule::OUTCOME_SENT)
                                                 <span class="ss-stat__hint">{{ $scheduleOutcomes[$schedule->last_outcome] ?? $schedule->last_outcome }}</span>
                                             @endif

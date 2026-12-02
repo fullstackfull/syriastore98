@@ -279,6 +279,52 @@ class Utility extends Model
     }
 
     /**
+     * The merchant's own TIME format, in the merchant's own language. `J183` / `GAP-531`.
+     *
+     * THIS METHOD DID NOT EXIST, AND THAT WAS THE WHOLE DEFECT. `setting/system_setting.blade.php`
+     * offers three time formats, `SettingController::SystemSettings()` stores the choice and
+     * `defaultSetting()` seeds `g:i A` into every store -- and nothing in `app/`,
+     * `resources/views/` or `packages/workdo/` ever formatted a time with the value. A merchant
+     * could pick the 24-hour clock, save it, and every clock in the panel stayed on whatever
+     * literal its view had been written with. The owner ruled: *"Implement the declared time-format
+     * preference correctly."* (`J183`.)
+     *
+     * IT IS `dateFormat()`'s SIBLING ON PURPOSE, not a second implementation, so a time gets
+     * `formatMomentForLocale()`'s Carbon `translatedFormat()` exactly as a date does. That is not
+     * decoration: `date('g:i A')` emits a LATIN `PM` whatever the locale is, which is the defect
+     * `P2.5-PKG-M` fixed for dates (a Latin `Nov 6, 2026` inside a right-to-left line) and which a
+     * plain `date()` call here would have reintroduced for two of the three offered formats.
+     *
+     * THE DEFAULT IS THE SHIPPED ONE, AND THE FALLBACK MATTERS MORE THAN IT LOOKS.
+     * `formatMomentForLocale('')` answers `''` by design -- an unusable format must not throw --
+     * so without this limb a store with no `site_time_format` row would print a BLANK where a time
+     * used to be, which is every store created before the setting existed. `g:i A` is the value
+     * `defaultSetting()` seeds and `Utility::Setting()`'s own defaults bag carries.
+     */
+    public static function timeFormat($date)
+    {
+        $format = (string) Utility::GetValueByName('site_time_format');
+
+        return self::formatMomentForLocale($date, $format !== '' ? $format : 'g:i A');
+    }
+
+    /**
+     * A date and a time, each with its OWN stored pattern. `J183` / `GAP-531`.
+     *
+     * WHY THIS EXISTS RATHER THAN A VIEW JOINING THE TWO CALLS: two panel views printed
+     * `->format('Y-m-d H:i')` whole, so the DATE half was ignoring `site_date_format` as well --
+     * a second finding from the same census, and one that contradicted the Date Format control's
+     * own instruction ("The pattern every date in this panel is printed with"). One method means
+     * the join is written once and a view carries no literal at all.
+     */
+    public static function dateTimeFormat($date)
+    {
+        $formatted = trim(self::dateFormat($date) . ' ' . self::timeFormat($date));
+
+        return $formatted;
+    }
+
+    /**
      * P2.5-PKG-M -- the merchant's own date format, in the merchant's own language.
      *
      * FOUND BY LOOKING AT THE ORDER LIST at 390px in Arabic: every row read `Nov 6, 2026`, a Latin

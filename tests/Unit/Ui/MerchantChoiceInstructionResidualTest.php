@@ -71,12 +71,25 @@ use Tests\TestCase;
  * statement about a control that did not work, this case's own failure message says to read that
  * reason before closing it — and `GAP-528` closed it by fixing the two money formatters instead,
  * after which the reason no longer held. An exception that can only leave by the defect being
- * fixed is the opposite of a rubber stamp. The remaining one is pinned by
- * `SettingsChoiceGroupGuidanceTest::test_the_group_whose_
- * behaviour_is_broken_carry_no_instruction` — the control does not work (`helper.php`'s
- * `((isset($x) && $x) == 'withspace')` casts the left side to a boolean, so "Without space" is
- * inert once saved) and a sentence saying what it does would be a false statement. A lane that
- * "closed the residual" by writing one would ship a lie and redden that test.
+ * fixed is the opposite of a rubber stamp.
+ *
+ * **`storage_setting` IS THE SECOND SUCH CASE, AND IT LEFT A DIFFERENT WAY (`J182`, 2026-12-02).**
+ * Its reason was the same shape -- `Utility::upload_file()` resolves the driver from
+ * `Setting::where('created_by', 1)`, the operator's rows with no store predicate, so a merchant's
+ * stored choice was read by nothing and an instruction would have been a false statement. The
+ * owner ruled storage platform-managed, so the CONTROL left the merchant's screen rather than
+ * gaining a sentence, and the operator's copy -- where the choice really does steer every store's
+ * uploads -- is in `DESCRIBED_GROUPS` now. One exception left by a FIX and one by a REMOVAL; the
+ * residual list is down to the theme editor's switches, and the count beside it says so.
+ *
+ * THE CITATION THAT USED TO SIT HERE WAS LINE-WRAPPED AND IS GONE RATHER THAN RE-POINTED.
+ * It named `SettingsChoiceGroupGuidanceTest`'s broken-group case, which `J182` renamed to
+ * `test_the_platform_managed_group_left_the_merchants_screen_and_is_instructed_on_the_operators`
+ * -- and `CitedTestMethodsExistTest` reads a wrapped citation as a PREFIX, so a wrapped name
+ * cannot be re-pointed without wrapping the new one too. The sentence it supported was about
+ * `currency_space`, whose exception no longer exists either, so the prose is the thing that was
+ * stale and not just the coordinate. `RESIDUAL_WITH_REASONS` carries its own citation, whole, in
+ * one literal.
  */
 class MerchantChoiceInstructionResidualTest extends TestCase
 {
@@ -97,6 +110,17 @@ class MerchantChoiceInstructionResidualTest extends TestCase
         'tax — price type' => ['resources/views/setting/tax_opt_setting.blade.php', 'price_type', 'price_type-group-help'],
         'currency — symbol position' => ['resources/views/setting/currency_setting.blade.php', 'site_currency_symbol_position', 'site_currency_symbol_position-group-help'],
         'currency — symbol or name' => ['resources/views/setting/currency_setting.blade.php', 'site_currency_symbol_name', 'site_currency_symbol_name-group-help'],
+        /* MOVED HERE BY `J182`, 2026-12-02, and the move is the obligation rather than an escape:
+           the group was excepted because a merchant's choice was read by nothing
+           (`Utility::upload_file()` resolves the driver from `Setting::where('created_by', 1)`,
+           the operator's rows, with no store predicate), so a sentence about it would have been a
+           false statement. The owner ruled storage platform-managed and the panel is the
+           operator's now (`App\Services\PlatformManagedSettings` refuses every non-operator), so
+           the sentence below IS true -- it says the choice applies to every store's uploads, which
+           is the fact an operator cannot see from the screen. This census reads SOURCE, so it sees
+           the operator's panel; who may open it is asserted by
+           `Tests\Feature\Merchant\StorageSettingsArePlatformManagedTest`. */
+        'storage — driver' => ['resources/views/setting/storage_setting.blade.php', 'storage_setting', 'storage_setting-group-help'],
         /* Closed by this slice. It had NO group of any kind, so there were no classes to preserve
            and it takes the component -- which is also why `setting/storage_setting`'s inline
            fieldset was NOT converted when the same slice looked at it; see the residual below for
@@ -122,19 +146,16 @@ class MerchantChoiceInstructionResidualTest extends TestCase
      * @var array<string, string>
      */
     private const RESIDUAL_WITH_REASONS = [
-        'resources/views/setting/storage_setting.blade.php#storage_setting' =>
-            'DELIBERATE and pinned by SettingsChoiceGroupGuidanceTest::'
-            /* The method name is NOT split across two literals any more. It was, and
-               `CitedTestMethodsExistTest` reads a wrapped citation as a PREFIX -- so when GAP-528
-               renamed that test to the singular, this entry broke and the ratchet named it. The
-               citation now sits whole in one literal, which is the only shape a rename can be
-               found in. */
-            . 'test_the_group_whose_behaviour_is_broken_carries_no_instruction'
-            . ': `Utility::upload_file()` selects the '
-            . 'driver from `Setting::where(\'created_by\', 1)` -- the OPERATOR\'s rows, with no '
-            . 'store predicate -- so a merchant\'s stored choice is never read by the uploader and '
-            . 'the control has no effect for them. An instruction here would describe behaviour '
-            . 'that does not happen. Verified by reading the method, 2026-12-01.',
+        /* `storage_setting` LEFT THIS LIST ON 2026-12-02 AND THE WAY IT LEFT IS THE POINT.
+           Its reason was that `Utility::upload_file()` selects the driver from
+           `Setting::where('created_by', 1)` -- the OPERATOR's rows, with no store predicate -- so a
+           merchant's stored choice was never read and an instruction would have described
+           behaviour that does not happen. The owner ruled on exactly that (`J182`): storage is
+           platform-managed, so the CONTROL left the merchant's screen rather than gaining a
+           sentence, and the operator's copy -- where the choice really does steer every store's
+           uploads -- is in `DESCRIBED_GROUPS` now. An exception that can only leave by the defect
+           being resolved is the opposite of a rubber stamp, and this one and `currency_space` left
+           by two different resolutions: a fix, and a removal. */
         'resources/views/theme_customize/customize.blade.php#switch' =>
             'named (fieldset + legend, with a measured legend-choice note) but not described, and '
             . 'one generic sentence would repeat identically across stylique\'s 91 switch fields. '
@@ -259,7 +280,9 @@ class MerchantChoiceInstructionResidualTest extends TestCase
     }
 
     /**
-     * THE RESIDUAL IS EXACTLY THESE FOUR, with these reasons.
+     * THE RESIDUAL IS EXACTLY WHAT `RESIDUAL_WITH_REASONS` NAMES, with these reasons. (The
+     * heading said "THESE FOUR" while the list held two, and then one; the count lives beside the
+     * list it counts and is asserted there, which is the only safe place for one.)
      *
      * `assertSame` on the keys in both directions: a group that gains an instruction must be moved
      * to the safe set in the same change, and a NEW one means a screen shipped a choice with no
@@ -268,7 +291,9 @@ class MerchantChoiceInstructionResidualTest extends TestCase
     #[Test]
     public function test_the_residual_is_exactly_the_groups_named_with_their_reasons(): void
     {
-        $this->assertCount(2, self::RESIDUAL_WITH_REASONS,
+        /* TWO UNTIL 2026-12-02, ONE NOW: `J182` removed `storage_setting`'s group from the
+           merchant panel altogether, so there is no merchant-facing group left to except. */
+        $this->assertCount(1, self::RESIDUAL_WITH_REASONS,
             'premise: the residual list is the thing this case is about, and it is empty or has '
             . 'changed size without the count being re-read.');
 
