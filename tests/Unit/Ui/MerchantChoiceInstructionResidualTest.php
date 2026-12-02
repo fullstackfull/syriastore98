@@ -123,8 +123,14 @@ class MerchantChoiceInstructionResidualTest extends TestCase
      */
     private const RESIDUAL_WITH_REASONS = [
         'resources/views/setting/storage_setting.blade.php#storage_setting' =>
-            'DELIBERATE and pinned by SettingsChoiceGroupGuidanceTest::test_the_two_groups_whose_'
-            . 'behaviour_is_broken_carry_no_instruction: `Utility::upload_file()` selects the '
+            'DELIBERATE and pinned by SettingsChoiceGroupGuidanceTest::'
+            /* The method name is NOT split across two literals any more. It was, and
+               `CitedTestMethodsExistTest` reads a wrapped citation as a PREFIX -- so when GAP-528
+               renamed that test to the singular, this entry broke and the ratchet named it. The
+               citation now sits whole in one literal, which is the only shape a rename can be
+               found in. */
+            . 'test_the_group_whose_behaviour_is_broken_carries_no_instruction'
+            . ': `Utility::upload_file()` selects the '
             . 'driver from `Setting::where(\'created_by\', 1)` -- the OPERATOR\'s rows, with no '
             . 'store predicate -- so a merchant\'s stored choice is never read by the uploader and '
             . 'the control has no effect for them. An instruction here would describe behaviour '
