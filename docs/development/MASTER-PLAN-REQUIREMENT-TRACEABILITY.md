@@ -4485,6 +4485,24 @@ narrowed; no new permission was invented.
 > independently) and `docs/development/phase-3/PHASE-03-GAP-117-STOREFRONT-SEO.md`. Responsible:
 > **owner decision** on the hreflang URL shape and on `robots.txt` policy, then engineering. The
 > original wording of this section is kept below unchanged.
+>
+> **THE TWO OWNER DECISIONS WERE TAKEN ON 2026-12-02 AND BOTH LIMBS ARE NOW BUILT, so the
+> "Responsible: owner decision" above is discharged.** The owner **refused** the recommended closes
+> on `J112` (hreflang) and `J113` (`robots.txt`) and named the constraint — *"preserve existing
+> shared URLs and use a backward-compatible URL strategy"* — which selects the one additive option
+> of the four: a locale query parameter. Built against it: `?lang=ar`/`?lang=en` on the indexable
+> storefront and the official site, honoured by all **three** locale resolvers; a locale-carrying
+> canonical so the variant self-canonicalises rather than being collapsed onto the bare URL;
+> `rel=alternate hreflang` for ar/en/x-default on both surfaces, with the test FETCHING every
+> advertised URL and reading the language it really serves; `GET /robots.txt` carrying a `Sitemap:`
+> line; and `GET /sitemap.xml` as a tenant-aware `<sitemapindex>`. The backward-compatibility claim
+> is driven over a router-derived route set rather than argued: no public URL changes handler or
+> status, and the bare canonical is byte-identical to what it was.
+>
+> **The status term is deliberately unchanged.** `PARTIALLY IMPLEMENTED` still holds: of the plan
+> bullet's five obligations, performance is `GAP-112` and the images pipeline half is `GAP-274`.
+> Evidence: `docs/development/phase-3/PHASE-03-MP-01-MULTILINGUAL-SEO.md`, 114 cases / 772
+> assertions.
 
 - **Requirement (original wording / faithful reference):** Phase 03 scope per the approved six-phase Master Product Plan: "themes, visual editor, shopper experience, checkout UX, SEO, plus a separately scoped Official Website and a bilingual Documentation Center."
 - **Source:** `CLAUDE.md §4, Phase 03 row (quoting the owner-approved Master Product Plan / Decision Register v1.0, 2026-10-14 — the plan itself is not in the repo)`

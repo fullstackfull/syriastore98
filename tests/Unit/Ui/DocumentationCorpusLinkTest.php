@@ -681,7 +681,18 @@ class DocumentationCorpusLinkTest extends TestCase
                shipped a 'good link' pointing at a heading that does not exist. */
             'image whose file really exists under public/' => ['An ![placeholder](/images/product-placeholder.png) here.'],
             'link to a real stylesheet' => ['See [the design system](/css/store-syria-ds.css).'],
-            'link to a real file at the document root' => ['See [robots](/robots.txt).'],
+            /* `/favicon.ico` AND NOT `/robots.txt`, WHICH IS WHAT THIS FIXTURE NAMED UNTIL
+               2026-12-02. `public/robots.txt` is gone: `P03-MP-01(b)` made `/robots.txt` a ROUTE so
+               it could carry a `Sitemap:` directive, which needs an absolute URL a static file
+               cannot know -- and the standard `try_files` would have served the file instead of the
+               route. The path is still served, with more in it than before, but this validator
+               resolves an ASSET by file existence under `public/` BY DESIGN (see
+               `test_a_real_public_asset_and_a_missing_one_are_told_apart`, which measured that
+               resolving an asset against the route table answers "no" for every asset there has
+               ever been). So `/robots.txt` is no longer the right example of "a real file at the
+               document root"; `favicon.ico` is. Measured: the corpus links neither, so no shipped
+               article changed meaning. */
+            'link to a real file at the document root' => ['See [the icon](/favicon.ico).'],
         ];
     }
 
@@ -697,7 +708,7 @@ class DocumentationCorpusLinkTest extends TestCase
     #[Test]
     public function test_the_public_assets_these_fixtures_name_really_exist(): void
     {
-        foreach (['images/product-placeholder.png', 'css/store-syria-ds.css', 'robots.txt'] as $relative) {
+        foreach (['images/product-placeholder.png', 'css/store-syria-ds.css', 'favicon.ico'] as $relative) {
             $this->assertFileExists(public_path($relative),
                 "The acceptance fixtures above link `/{$relative}` as a file this application "
                 . 'really serves. It is not there, so that case is no longer measuring what it '
@@ -711,7 +722,10 @@ class DocumentationCorpusLinkTest extends TestCase
      * Measured at HEAD before this change, through the validator itself: `/css/store-syria-ds.css`,
      * `/favicon.ico`, `/robots.txt` and `/images/product-placeholder.png` — four files this
      * application serves on every page load — were ALL refused, with the same sentence as
-     * `/images/no-such-image-xyzzy.png`. `public/` is the document root, so an image or a download
+     * `/images/no-such-image-xyzzy.png`. (`/robots.txt` was one of those four FILES when this was
+     * measured and is no longer one: `P03-MP-01(b)` replaced it with a route on 2026-12-02. The
+     * measurement stands as the record of what was refused then; the path is still served, and the
+     * acceptance fixture above now names `favicon.ico` instead.) `public/` is the document root, so an image or a download
      * is served by the web server and the ROUTER knows nothing about it; resolving an asset path
      * against the route table therefore answers "no" for every asset there has ever been.
      *

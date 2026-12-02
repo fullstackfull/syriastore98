@@ -105,6 +105,25 @@ class SetLocate
                 }
             }
 
+            /*
+             * `P03-MP-01(a)`, THE OFFICIAL SITE'S LOCALE URL — and NOTHING ELSE THIS MIDDLEWARE
+             * SERVES.
+             *
+             * This middleware is appended to the WHOLE `web` group (`bootstrap/app.php`), so it
+             * runs on the merchant panel and the platform operator's screens as well as on the
+             * public marketing site. `PublicLocales::forRequest()` carries the route gate for
+             * exactly that reason: it answers null unless the matched route is one of the
+             * official site's own public pages or an indexable storefront page, so no query
+             * parameter can re-language somebody's panel.
+             *
+             * It answers null for every URL that names no locale too, so this line changes
+             * nothing on any request that reaches it today.
+             * `MultilingualLocaleResolutionTest::test_a_panel_route_does_not_take_its_locale_from_the_url`
+             * drives three panel routes through this middleware directly and asserts the gate
+             * holds.
+             */
+            $lang = \App\Support\Seo\PublicLocales::forRequest($request) ?? $lang;
+
             App::setLocale($lang);
 
             // Check the current route name

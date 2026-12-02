@@ -124,10 +124,33 @@ class AnalyticsRouteAuthorizationCensusTest extends TestCase
      * The controllers under `platform/` that are PUBLIC BY DESIGN: the official website and the
      * documentation centre (Phase 03, M5 and M6). Adding to this list is a statement that an
      * anonymous visitor may reach everything the controller serves.
+     *
+     * `PlatformSitemapController` WAS ADDED 2026-12-02 AND THE STATEMENT ABOVE IS TRUE OF IT, which
+     * is the only reason it belongs here. `P03-MP-01(b)`, on the owner's ruling on `J113`: it serves
+     * three machine-readable documents and nothing else — `robots()`, `index()` (the platform
+     * sitemap index) and `official()` (the official site's own `<urlset>`, the one route of the
+     * three that is under this prefix). A crawler must be able to read all three ANONYMOUSLY or the
+     * requirement is not met: an operator-gated sitemap indexes nothing.
+     *
+     * WHAT MAKES THE STATEMENT SAFE RATHER THAN MERELY CONVENIENT, which is what this census asks a
+     * new entry to say: every one of the three emits **only URLs that are already public**, so each
+     * document exposes strictly less than the pages it names; none of them reads a principal, a
+     * guard or a session; none writes anything; and the two XML routes are throttled. The one thing
+     * the index does publish that was not previously collected in one place is the roster of active
+     * store slugs — inherent to the construct the ruling selected, raised to the owner as `J300`,
+     * and not a disclosure of anything that was private.
+     *
+     * CLAUDE.md's rule for this situation was applied rather than skirted: *"when a census you do
+     * not own flags your file, reword your comment; do not add your file to its declared-exception
+     * list"* — because those lists are security assertions. This is the case the rule's own
+     * exception covers: the list is not an exemption from a control, it IS the classification the
+     * census exists to force, and the second case below asserts the set in BOTH directions, so a
+     * future `platform/` route served by anything else still reddens.
      */
     private const PUBLIC_PLATFORM_CONTROLLERS = [
         PlatformSiteController::class,
         PlatformDocsController::class,
+        \App\Http\Controllers\Seo\PlatformSitemapController::class,
     ];
 
     /** @return list<RoutingRoute> */

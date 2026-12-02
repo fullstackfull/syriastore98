@@ -555,9 +555,16 @@ class StorefrontSeoIndexingTest extends TestCase
     }
 
     /**
-     * The block is machine-facing, so it must be IDENTICAL in both languages: a canonical that
-     * differed by locale would split one page into two, and the storefront has no per-locale URL
-     * for the alternate to point at (see the hreflang note in StorefrontSeo's docblock).
+     * The block is machine-facing, so it must be IDENTICAL for both languages OF THE SAME URL: a
+     * canonical that differed by COOKIE would give one address two identities, and an alternate set
+     * that differed by cookie would publish a one-sided annotation to whichever crawler arrived
+     * with a session.
+     *
+     * THE PARENTHETICAL HERE USED TO READ "the storefront has no per-locale URL for the alternate
+     * to point at", and that is no longer true — `P03-MP-01(a)` built one additively on the owner's
+     * ruling. The property this case asserts is unchanged and is now MORE load-bearing, not less:
+     * the locale belongs to the URL, so the cookie must not move any of it. The alternate set is
+     * compared too, which is the element that did not exist when this case was written.
      */
     #[Test]
     public function test_the_block_is_identical_in_arabic_and_in_english(): void
@@ -584,33 +591,73 @@ class StorefrontSeoIndexingTest extends TestCase
             $this->jsonLdOf($english->getContent()),
             $this->jsonLdOf($arabic->getContent())
         );
+        $this->assertSame(
+            $this->alternatesOf($english->getContent()),
+            $this->alternatesOf($arabic->getContent()),
+            'the cookie moved the published alternate set, so two crawlers of one URL are told different things'
+        );
+    }
+
+    /** @return array<string,string> hreflang => href */
+    private function alternatesOf(string $html): array
+    {
+        $alternates = [];
+
+        foreach ($this->document($html)->query('//link[@rel="alternate"][@hreflang]') as $element) {
+            $alternates[$element->getAttribute('hreflang')] = $element->getAttribute('href');
+        }
+
+        return $alternates;
     }
 
     /**
-     * NO hreflang IS EMITTED, AND THAT IS A MEASURED REFUSAL RATHER THAN AN OMISSION.
+     * NO **DECORATIVE** hreflang IS EMITTED — and that is what this case was always about.
      *
-     * `GAP-117`'s next action names "hreflang for ar/en". It is not implementable on this
-     * storefront, and this case pins the absence so that nobody adds a decorative one.
-     * `LanguageController::changeLanquageStore()` is the storefront's language switch and its
-     * whole body is `Cookie::queue('LANGUAGE', $lang, 1440)` plus a session write and
-     * `redirect()->back()` — the language is a COOKIE and there is no per-language URL. hreflang
-     * annotations must point at distinct URLs per language version; with one URL serving both,
-     * every alternate would point at the page itself, which tells a crawler nothing and is
-     * self-contradictory where it is read at all.
+     * IT USED TO ASSERT THAT NO hreflang IS EMITTED AT ALL, and it was right to, at the time: the
+     * storefront had no per-language URL (`LanguageController::changeLanquageStore()` is
+     * `Cookie::queue('LANGUAGE', …)` plus a session write and `redirect()->back()`), so every
+     * alternate would have pointed at the page itself — "which tells a crawler nothing and is
+     * self-contradictory where it is read at all", in the words of the case it replaces.
      *
-     * Giving the storefront a URL-level language dimension is a routing change across ~75
-     * storefront routes plus a redirect policy for the existing cookie URLs. That is an owner
-     * decision about public URL shape, not an engineering detail — reported, not guessed.
+     * THE OWNER REFUSED THAT CLOSE on 2026-12-02 and named the constraint — "preserve existing
+     * shared URLs and use a backward-compatible URL strategy" — so the per-language URL now exists
+     * additively (`App\Support\Seo\PublicLocales`) and the annotation is real. Per the tenancy
+     * skill's rule for a neighbouring test that pins a removed behaviour, this case is rewritten to
+     * pin the NEW contract rather than deleted, and the Decision Register was searched first: the
+     * ruling is the owner's own and is quoted in `StorefrontSeo`'s docblock.
+     *
+     * WHAT IT PINS NOW IS THE ORIGINAL INTENT, STRENGTHENED. The old assertion's purpose was
+     * "nobody adds a decorative one", and a decorative annotation is still the failure mode: two
+     * languages sharing one `href`. That is asserted directly, in a file whose fixture gives store
+     * A the English default — so the Arabic alternate has to differ from the page's own URL, which
+     * is the exact thing that was impossible before.
      */
     #[Test]
-    public function test_no_hreflang_is_emitted_because_the_storefront_has_no_per_language_url(): void
+    public function test_the_hreflang_set_names_a_distinct_url_per_language(): void
     {
         $html = $this->html($this->storeA, 'home');
 
-        $this->assertCount(
-            0,
-            iterator_to_array($this->document($html)->query('//link[@hreflang]')),
-            'an hreflang pointing at a single cookie-switched URL would be decorative; see the docblock'
+        $alternates = [];
+
+        foreach ($this->document($html)->query('//link[@rel="alternate"][@hreflang]') as $element) {
+            $alternates[$element->getAttribute('hreflang')] = $element->getAttribute('href');
+        }
+
+        $this->assertSame(
+            [
+                'en' => route('landing_page', $this->storeA->slug),
+                'ar' => route('landing_page', $this->storeA->slug) . '?lang=ar',
+                'x-default' => route('landing_page', $this->storeA->slug),
+            ],
+            $alternates
+        );
+
+        unset($alternates['x-default']);
+
+        $this->assertSame(
+            array_values($alternates),
+            array_values(array_unique($alternates)),
+            'two languages were annotated with one URL, which is the decorative annotation this case has always refused'
         );
     }
 

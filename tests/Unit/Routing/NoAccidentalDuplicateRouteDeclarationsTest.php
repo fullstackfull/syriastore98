@@ -85,6 +85,21 @@ class NoAccidentalDuplicateRouteDeclarationsTest extends TestCase
             . "inside ->prefix('platform')->name('platform.') so its uri is platform/pricing and "
             . 'its name is platform.pricing; HomeController::Pricing is the storefront-facing one '
             . 'at pricing, named apps.pricing. Different URIs, both live, and both names resolve.',
+        'GET sitemap.xml' => 'FALSE POSITIVE of a prefix-blind census, and the same shape as '
+            . '`GET pricing` above. `P03-MP-01(b)`: PlatformSitemapController::official is inside '
+            . "->prefix('platform')->name('platform.') so its uri is platform/sitemap.xml and its "
+            . 'name is platform.sitemap; PlatformSitemapController::index is declared at the top '
+            . 'level of routes/web.php as sitemap.xml, named sitemap.index -- the platform sitemap '
+            . 'INDEX that the shared robots.txt advertises. Different URIs, both live, both names '
+            . 'resolve, and no middleware is lost. MEASURED, and the other direction of this very '
+            . 'file is what proves it: `the set of duplicates in the built table is the measured '
+            . "one` stays green, so neither declaration takes the other's method+URI slot. The "
+            . 'platform one sits in that group BECAUSE of a real collision, found by measuring and '
+            . 'not by reading: declared at the foot of routes/web.php it was SWALLOWED by '
+            . "StorefrontSitemapRoute's {storeSlug}/sitemap.xml, which matches platform/sitemap.xml "
+            . "with storeSlug = 'platform' and aborts 404 for the store that does not exist. "
+            . "Probed through the real router: match('/platform/sitemap.xml') answered "
+            . 'storefront.sitemap.',
         'POST abandon-wish-emailsend' => 'Both declarations name '
             . 'WishlistController::abandon_wish_emailsend and both name the route wish.emailsend, '
             . 'with no group boundary between them. EXACT re-declaration: same action, same name, '
@@ -182,6 +197,13 @@ class NoAccidentalDuplicateRouteDeclarationsTest extends TestCase
                 'App\\Http\\Controllers\\HomeController::Pricing',
             ],
             'routes' => ['platform.pricing', 'apps.pricing'],
+        ],
+        'GET sitemap.xml' => [
+            'methods' => [
+                'App\\Http\\Controllers\\Seo\\PlatformSitemapController::official',
+                'App\\Http\\Controllers\\Seo\\PlatformSitemapController::index',
+            ],
+            'routes' => ['platform.sitemap', 'sitemap.index'],
         ],
         'POST abandon-wish-emailsend' => [
             'methods' => ['App\\Http\\Controllers\\WishlistController::abandon_wish_emailsend'],

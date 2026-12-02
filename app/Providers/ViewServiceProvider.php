@@ -204,8 +204,31 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
 
             Theme::set($currentTheme);
 
-            $currantLang = \Cookie::get('LANGUAGE') ?? $store->default_language;
-           
+            /*
+             * `P03-MP-01(a)` — THE URL'S OWN LOCALE, AND THIS IS THE RESOLVER THAT DECIDES A PAGE.
+             *
+             * There are three locale resolvers on the public surface and this composer is the LAST
+             * one to run on a page render: `SetLocate` (appended to the whole `web` group), then
+             * `ThemeLanguage` (route middleware), then this. `ThemeLanguage`'s own docblock records
+             * what that ordering cost — a cross-tenant locale defect in the middleware was masked
+             * for months because this composer overwrote it on every page, and only a JSON route,
+             * which composes no view, exposed it.
+             *
+             * So a locale-addressable URL that taught only the middleware would have changed
+             * `<html lang>` and left `$currantLang` — and with it the `dir` attribute all three
+             * theme layouts build from it — answering with the store's default. The Arabic page
+             * would have been laid out left to right.
+             * `MultilingualLocaleResolutionTest` asserts `lang` and `dir` on every locale case for
+             * exactly that reason, and its first draft's wrong oracle is recorded there.
+             *
+             * `forRequest()` answers null for every URL that names no locale and for every route
+             * that is not public content, so the existing cookie-then-store ladder is untouched on
+             * every request that reaches it today.
+             */
+            $currantLang = \App\Support\Seo\PublicLocales::forRequest()
+                ?? \Cookie::get('LANGUAGE')
+                ?? $store->default_language;
+
             App::setLocale($currantLang);
             $data = [
                 'languages' => $languages,
