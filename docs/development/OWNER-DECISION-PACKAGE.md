@@ -5849,3 +5849,106 @@ third needs a remittance event the product does not have. **Cost of leaving it:*
 merchant as able to withdraw cash a courier is still carrying. That is narrower than it was before `J57` (it
 now requires an evidenced collection rather than a click) but it is not closed. `Blocks: NOTHING for `J57`;
 blocks bullet 7's third leg and bullet 9's "pending amounts".`
+
+## AB. Decisions raised by the 2026-12-02 refund remediation (`I6`, `J1`, `J7`, `J39`, `J49`)
+
+> **MOVED HERE AT INTEGRATION, 2026-12-02.** The lane wrote both entries in
+> `docs/development/phase-4/PHASE-04-REFUND-RAILS-OWNER-QUESTIONS.md` and deliberately named
+> NEITHER id in the gap register, because `OwnerDecisionPackageIntegrityTest` reads every `J<n>` in
+> that register as an escalation requiring an entry here — so naming one without an entry would
+> have been a row that only LOOKS escalated, and adding the entry moves counters its brief forbade
+> it to touch. Same handling as `J260`/`J261`. Sixth section letter allocated at integration.
+> The lane's own document keeps them as its evidence record; this is the authoritative text.
+
+### `J370` — may an order with NO ledger row be bounded by its reconstructed original total?
+
+**What the owner already ruled.** `J39`: *"Use the original recorded order amounts, not current tax
+settings … **Never refund more than the eligible amount actually paid.**"* `J7`: *"A missing
+`final_price` is unknown, not zero and not an unlimited refund entitlement. **Do not automatically
+settle an amount that cannot be justified by authoritative payment evidence.**"*
+
+**The measurement.** `J49`(B) exists because a customer who returned every unit of a 540.00 order
+could be refunded 40.00. It closed that **for orders with a `store_order_financials` row**. With no
+such row the ceiling is still **40.00** — basis `amount_actually_paid`, bound
+`orders.final_price_no_financial_row` — while `order_total` correctly reports 540.00. The merged
+change's own headline claimed 540.00 *"in BOTH populations"*; that was false and is corrected
+(`GAP-1111`).
+
+**Why engineering cannot take it.** With no ledger row the only figure available is
+`orders.final_price`, which `Order::product_return()` has written DOWN. The engine **cannot tell a
+COD order collected AFTER the return** — where the written-down figure IS what the driver took —
+**from a card order collected in full up front.** The first form of the `J49`(B) fix used the
+reconstruction here and
+`RefundSettlementCarriesTheTaxTest::test_a_line_return_then_a_cod_collection_does_not_make_the_rest_unrefundable`
+caught it admitting more than twice what was collected. Raising this bound pays out more on a live
+population on the strength of a figure `J7` calls unknown.
+
+**The options.**
+
+1. **Leave it.** The shortfall stands for this population; a merchant who wants to refund more
+   records the payment against the order first, which gives the bound a figure. Conservative, and
+   consistent with `J7`.
+2. **Bound such an order by the reconstruction** (`Order::originalRecordedTotalFor()`), accepting
+   that a post-return COD collection can then be over-refunded.
+3. **Bound by the reconstruction only where the order's own `payment_status` says the whole order
+   was paid before any return.** Needs a rule for distinguishing the COD case, and the engine holds
+   no timestamp that separates them — so this option is a question about what evidence exists, not a
+   design engineering can simply adopt.
+
+**It also wants one operator fact, which no code here can obtain:** a production count of orders
+with **no `store_order_financials` row**, and of those how many carry a refund request. The known
+causes are orders predating the table and orders whose financial insert failed — `OrderObserver`
+logs *"Order financial record was not written; the wallet credit for this order is lost."* **No
+production access was used by this lane and none is implied.**
+
+**What it blocks:** closing `GAP-1111`; the `J49`(B) claim being true of every order.
+
+---
+
+### `J371` — for a store that has NEVER configured the Refund tab, is shipping refundable?
+
+**What the owner ruled.** `J1`: *"Honour the merchant's disclosed deduct-shipping refund policy
+**where applicable**. Never deduct shipping twice. Do not apply retrospective financial changes.
+**Preserve statutory and customer refund rights.**"* `J39`: *"**Goods plus shipping.**"*
+
+**What was implemented, and it is not in question.** The refund entitlement now consults
+`order_refund_settings.shiping_deduct` (`GAP-1100`), so a store whose disclosed policy is that
+shipping is deducted is not made to refund it. That is `J1`'s first sentence.
+
+**The question is the DEFAULT, and the population is most stores.** `RefundPolicy::allows()` is
+default-deny, for the reason that class states: **nothing seeds that table**, and the settings screen
+renders an absent row as an OFF switch, so *"never configured"* and *"configured off"* are the same
+claim to a merchant. So a store that has never opened the Refund tab now gets **no shipping in the
+refund ceiling**. Two readings, both defensible:
+
+1. **Absent is OFF (implemented).** It matches what the screen shows and what the product has always
+   done: the *"Refund Shipping Amount"* box renders only when the row is ON, so such a merchant has
+   never been able to put shipping into a refund through their own screen. Before `J49`(B) the
+   ceiling for this shape was 40.00 for everybody.
+2. **Absent is NO DISCLOSURE, so `J39`'s unnarrowed *"Goods plus shipping"* applies.** `J1` says
+   *"where applicable"*, and reading silence as a disclosure invents one — against *"Preserve
+   statutory and customer refund rights"*.
+
+**MEASURED, AND IT IS WHY THIS IS NOT URGENT: THE TWO READINGS PAY THE SAME FIGURE THROUGH THE
+SCREEN.** `refund_details.blade.php` has no editable amount input; the refund button posts the text
+of a rendered cell, which for a policy-OFF store is the returned goods. So the payout is goods +
+recorded tax (520.00 on the canonical order) under either reading, and they differ only in what a
+**hand-crafted** POST can collect. Pinned by
+`RefundShippingEntitlementPolicyTest::test_the_screens_own_figure_pays_the_same_either_way_so_the_overpayout_needed_a_crafted_post`.
+
+**ONE THING MAKES THE DISCLOSURE ITSELF DOUBTFUL FOR BOTH POPULATIONS, AND IT IS WHY THIS IS ASKED
+AT ALL.** The switch's label was **backwards** — *"Shipment amount deduct during"* in English and
+Arabic, on a setting the code reads as *"shipping MAY be refunded"* (`GAP-1114`, corrected to
+*"Refund the shipping amount"* in the same change). A merchant who switched it ON believing it
+DEDUCTS shipping was switching shipping refunds on. So the stored rows may not mean what the
+merchants who set them intended, in either direction, and since `J1` that choice decides money.
+
+**The options.**
+
+1. **Keep absent-is-OFF** (implemented). No screen-reachable payout changes.
+2. **Treat an absent row as no disclosure** and grant the shipping until a merchant says otherwise.
+3. **Keep absent-is-OFF and prompt merchants to confirm the setting once**, given the label was
+   backwards. A product decision, not an engineering one.
+
+**What it blocks:** nothing today — option 1 is live and no screen-reachable figure moves. It is
+asked because the population is most stores and the decision is monetary.

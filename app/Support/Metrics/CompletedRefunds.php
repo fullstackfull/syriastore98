@@ -9,8 +9,12 @@ namespace App\Support\Metrics;
  * in the document". That column holds `Processing` (a shopper asked), `Accept` (a merchant agreed,
  * **no money moved**) and `Refunded` (money moved). Only the third is money. For every online
  * gateway the resolved status is `Accept` and the `Accept -> Refunded` edge is UNREACHABLE BY
- * CONSTRUCTION, because `hasGatewayRefundDriver()` is a hardcoded `return false` and no refund
- * request has ever left this server. A metric built on `refund_status` would therefore report
+ * CONSTRUCTION, because `hasGatewayRefundDriver()` answers `false` for every type -- it reads
+ * `RefundDriverRegistry`, which is empty and carries the measurement that makes it so -- and no
+ * refund request has ever left this server. **THIS METRIC DOES NOT CALL THAT METHOD**, and that is
+ * the point of the paragraph below: the movement record is the measurement. A docblock in
+ * `RefundIntegrityService` once listed this file among its callers (`F6`(a) of the second
+ * authorization review) and it never was one. A metric built on `refund_status` would therefore report
  * every agreed-but-unpaid refund as money returned -- the single largest overstatement available
  * in this schema.
  *

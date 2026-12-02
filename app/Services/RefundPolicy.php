@@ -39,9 +39,19 @@ use Illuminate\Support\Facades\DB;
  * and so do both consuming views, so "never configured" and "configured off" are the SAME claim
  * to the merchant. A null-permissive reading here would contradict the screen.
  *
- * THE READ IS RAW, for two reasons. `OrderRefundSetting` is one of the 79 `Cachable` models, so an
- * Eloquent read can serve a row from before the merchant's own save -- and under `CACHE_STORE=array`
- * it would live for the rest of the request. And `DB::table()` in a service outside `app/Models`,
+ * THE READ IS RAW, for two reasons -- **AND THE FIRST ONE IS NOT DEMONSTRABLE THROUGH THIS
+ * PRODUCT'S OWN WRITER, which is worth saying where a reader will build on it** (`GAP-1102`).
+ * `OrderRefundSetting` is one of the `Cachable` models (CLAUDE.md's census is the authority on
+ * which are; the figure is deliberately not restated here), so *"an Eloquent read can serve a row
+ * from before the merchant's own save -- and under `CACHE_STORE=array` it would live for the rest
+ * of the request"* -- except that `OrderRefundController::updateStatus()` saves through Eloquent,
+ * which flushes, and nothing in `app/` writes this table raw. MEASURED both ways: after an Eloquent
+ * `save()` the screen's own read and this gate agreed (`0` and `false`); after a RAW
+ * `DB::table()->update()` they diverged (`0` and `true`). So the hazard is real for a raw writer
+ * and there is no raw writer, and a reader who took the first sentence at face value would have
+ * believed a merchant's own save could leave their screen stale. The raw read is still the right
+ * shape -- immune by construction rather than by a census of writers a future change can
+ * invalidate. And `DB::table()` in a service outside `app/Models`,
  * `app/Models/Concerns`, `app/Scopes` and `app/Helper/helper.php` is outside
  * `ResidualTenancyExposureTest`'s raw-query inventory, so it does not put a row in a census of
  * SCOPE BYPASSES -- which this is not: the predicate is written here, explicitly, and
@@ -49,6 +59,18 @@ use Illuminate\Support\Facades\DB;
  *
  * DUPLICATE ROWS ARE POSSIBLE AND THE LAST ONE WINS -- WHICH IS *NOT* "EXACTLY WHAT THE SCREEN
  * SHOWS", as this paragraph first claimed and an independent review refused.
+ *
+ * **AND SINCE `GAP-1102` THE MERCHANT'S REFUND SCREEN NO LONGER ASKS THIS QUESTION TWICE.** The
+ * shipping box is rendered from `refundEntitlementLimit()`'s own `shipping_offered`, so the box,
+ * the ceiling and the 422 are ONE answer and the direction that matters -- the screen renders the
+ * box and the server refuses it -- is unexpressible rather than unlikely. The three view reads of
+ * this table are now `orderBy('id')` as well, so none of them inherits an engine's row order.
+ * Measured on SQLite with two rows for one store, the unordered read and this gate both took the
+ * higher id and AGREED, so the divergence is an engine-dependent possibility and not something
+ * reproducible in this container -- stated that way rather than as a closed defect. What remains is
+ * the WRITER's shape: a per-store setting stored per USER. Deduplicating existing rows is a data
+ * decision and is recorded as `GAP-1112`, not taken here.
+ *
  * `updateStatus()` writes one row per (store_id, user_id, name), so two users of one store
  * produce two rows per name; both consuming views read `where('store_id', ...)
  * ->pluck('is_active', 'name')` with NO user predicate, and an array key written twice keeps the
@@ -149,10 +171,15 @@ class RefundPolicy
      * missing, so the analysis above stands as the reason the question needed asking rather than as
      * a live deferral.
      *
-     * Gates the `isTrendingChecked` arm of `OrderRefundController::RefundAmonut()`, which is what
-     * the "Refund Shipping Amount" box at `resources/views/order/refund_details.blade.php` sets --
-     * a box that RENDERS only when this row is on, which is why a request carrying the flag from a
-     * store with it off did not come from the screen.
+     * **GATES THE CEILING, NOT A CLIENT FLAG -- CORRECTED BY `GAP-1100`.** It read: *"Gates the
+     * `isTrendingChecked` arm of `OrderRefundController::RefundAmonut()`"*, and that was the whole
+     * of the first enforcement: the flag was refused and
+     * `RefundIntegrityService::refundEntitlementLimit()`'s shipping arm granted the recorded
+     * shipping regardless, so a request that never mentioned the flag was paid it. The single read
+     * is now that shipping arm, and the controller's refusal and the screen's own render condition
+     * both take the answer it reports. The "Refund Shipping Amount" box at
+     * `resources/views/order/refund_details.blade.php` is rendered from the same answer, which is
+     * why a request carrying the flag from a store with it off did not come from the screen.
      */
     public const SHIPPING_DEDUCT = 'shiping_deduct';
 

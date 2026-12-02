@@ -68,10 +68,10 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **160** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **162** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **138** |
-| of those, carrying a recommendation | **138** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
+| **genuinely open** | **140** |
+| of those, carrying a recommendation | **140** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
 | of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package

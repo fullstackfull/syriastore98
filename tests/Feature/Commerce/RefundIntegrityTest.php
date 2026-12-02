@@ -166,8 +166,21 @@ class RefundIntegrityTest extends TestCase
             'the refund writer must go through the integrity service, not past it');
         $this->assertStringContainsString('cappedRefundAmount', $source,
             'the stored amount must be the capped one, not the requested one');
-        $this->assertStringContainsString('resolveRefundStatus', $source,
-            'the stored status must be the honest one, not the literal Refunded');
+        /*
+         * `GAP-1109`: THE GATE THIS LOOKS FOR MOVED, AND THE PROPERTY IS THE SAME ONE.
+         *
+         * It required `resolveRefundStatus`, whose docblock says it *"cannot know whether money
+         * moved"* because it is handed a type and an amount. `settlementStatusFor()` is the method
+         * that CAN know -- it takes the provider's own `RefundOutcome` plus the amount and currency
+         * this refund is for -- and it had no production caller at all, so the `I6` gate was a rule
+         * somebody had to remember. The live writer now goes through it. `resolveRefundStatus()`
+         * keeps its own tightening and its own callers, and
+         * `RefundSettlementEvidenceGateTest::test_the_wiring_does_not_move_any_status_the_platform_stores_today`
+         * asserts the two agree for every payment type the product has.
+         */
+        $this->assertStringContainsString('settlementStatusFor', $source,
+            'the stored status must be the honest one, not the literal Refunded, and it must come '
+            . 'from the gate that can see a provider answer');
     }
 
     /**

@@ -153,6 +153,19 @@ class RefundDriverRegistry
      */
     private const CAPTURE_REFERENCE_WITHOUT_A_CONTRACT = ['khalti', 'cinetpay', 'Tap', 'benefit'];
 
+    /**
+     * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one
+     * `RefundIntegrityService::settlementStatusFor()` call (the gate, the log's `has_driver`, and
+     * `unsupportedReason()`) and each one used to construct a driver through the container.
+     *
+     * Keyed on the NORMALISED type, and `false` is a distinct cached value from "not yet asked", so
+     * a type with no driver is not re-resolved either. The registry is resolved fresh per request,
+     * so nothing here outlives one.
+     *
+     * @var array<string, RefundDriver|false>
+     */
+    private array $resolved = [];
+
     public function for(?string $paymentType): ?RefundDriver
     {
         $type = $this->normalise($paymentType);
@@ -161,13 +174,49 @@ class RefundDriverRegistry
             return null;
         }
 
+        if (array_key_exists($type, $this->resolved)) {
+            return $this->resolved[$type] === false ? null : $this->resolved[$type];
+        }
+
         $class = $this->drivers()[$type] ?? null;
 
         if ($class === null) {
+            $this->resolved[$type] = false;
+
             return null;
         }
 
-        $driver = app($class);
+        /*
+         * A DRIVER THAT CANNOT BE BUILT IS "NO DRIVER", NOT AN HTTP 500 OVER A REFUND.
+         *
+         * `app($class)` had no catch, so a driver whose constructor threw -- a missing credential
+         * read eagerly, a container binding that is not there -- turned a merchant's refund into a
+         * 500 instead of the refusal this whole file exists to produce. `I6`'s own sentence is
+         * *"Missing credentials or provider capabilities are genuine dependencies, not authorization
+         * to fabricate functionality"*, and the fail-closed direction for a dependency that is
+         * absent is the refusal, not a crash: `settlementStatusFor()` then records "approved, not
+         * settled", which is the true statement.
+         *
+         * `critical` RATHER THAN `warning`: a registered driver that cannot be constructed means a
+         * rail the platform believes it has is not there, and every refund on that type is silently
+         * taking the no-driver path. That is a reconciliation fact somebody has to see.
+         */
+        try {
+            $driver = app($class);
+        } catch (\Throwable $theDriverCouldNotBeBuilt) {
+            \Illuminate\Support\Facades\Log::critical('A registered refund driver could not be constructed; the payment type is treated as having none', [
+                'payment_type' => $type,
+                'driver' => $class,
+                'reason' => $theDriverCouldNotBeBuilt->getMessage(),
+                'effect' => 'Refunds on this type record "approved, not settled" rather than '
+                    . 'claiming a settlement, and the merchant is shown the no-rail refusal. I6: '
+                    . 'a missing capability is a dependency, not a licence to fabricate one.',
+            ]);
+
+            $this->resolved[$type] = false;
+
+            return null;
+        }
 
         /*
          * THE KEY AND THE DRIVER'S OWN NAME MUST AGREE, or a refund for one provider could be sent
@@ -175,9 +224,12 @@ class RefundDriverRegistry
          * from here. A mismatch is a programming error and is treated as "no driver" rather than
          * trusted. The same guard, verbatim in substance, as `CaptureVerifierRegistry::for()`.
          */
-        return $driver instanceof RefundDriver && $this->normalise($driver->paymentType()) === $type
-            ? $driver
-            : null;
+        $agrees = $driver instanceof RefundDriver
+            && $this->normalise($driver->paymentType()) === $type;
+
+        $this->resolved[$type] = $agrees ? $driver : false;
+
+        return $agrees ? $driver : null;
     }
 
     public function supports(?string $paymentType): bool

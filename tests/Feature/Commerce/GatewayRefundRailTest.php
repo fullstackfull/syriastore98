@@ -69,6 +69,40 @@ class GatewayRefundRailTest extends TestCase
         RefundOutcome::settled('re_abc123', 0, 'USD');
     }
 
+    /**
+     * `GAP-1110` — AND A SETTLEMENT THAT NAMES NO CURRENCY IS NOT ONE EITHER.
+     *
+     * `settled('re_1', 100, '')` used to construct, so an outcome could assert a settlement while
+     * naming no denomination at all — and `RefundIntegrityService::settlementDisagreement()` would
+     * then have to choose between reading that absence as AGREEMENT (the dangerous direction:
+     * `RefundDriver` rule 3 requires a currency refusal rather than a conversion, precisely because
+     * `StoreCurrencyConversionService` really does leave two records of one payment in different
+     * denominations) and refusing every driver that forgets it.
+     *
+     * NOT A FORMAT CHECK, which is the half worth asserting: a provider answering something that is
+     * not ISO 4217 is a DISAGREEMENT for the gate to name, not an exception here. What is refused is
+     * the absence.
+     */
+    public function test_a_settled_outcome_that_names_no_currency_cannot_be_built(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/must name the currency/');
+
+        RefundOutcome::settled('re_abc123', 1000, '   ');
+    }
+
+    /** THE CONTROL: a currency that is not ISO 4217 still BUILDS — the gate judges it, not this. */
+    public function test_a_settled_outcome_with_an_unrecognised_currency_still_builds(): void
+    {
+        $outcome = RefundOutcome::settled('re_abc123', 1000, 'not-a-code');
+
+        $this->assertSame('not-a-code', $outcome->currencyCode,
+            'the constructor refuses an ABSENT currency and nothing else; a wrong one is a '
+            . 'disagreement for settlementStatusFor() to name, with the amount and the order in '
+            . 'hand, which is where GAP-1108 put that question');
+        $this->assertTrue($outcome->isGenuineSettlement());
+    }
+
     /** The three non-settled states are all reachable, and none of them claims settlement. */
     public function test_no_other_state_claims_a_settlement(): void
     {
@@ -220,8 +254,28 @@ class GatewayRefundRailTest extends TestCase
             . 'belongs.'
         );
 
+        /*
+         * `F2` OF THE SECOND AUTHORIZATION REVIEW -- THIS ASSERTION'S MESSAGE WAS A FALSE CLAIM
+         * ABOUT WHAT IS COVERED, AND IT IS THE REASON `GAP-1107` READ AS TESTED.
+         *
+         * It said *"and the branching predicate agrees, which is what OrderReplacement reads"*.
+         * `mayRecordAsSettled()` has **zero production callers** -- tree-wide, its own declaration
+         * plus this case and two in `RefundIntegrityTest` -- while
+         * `OrderReplacement::paymentVerdict()` called `hasGatewayRefundDriver()` DIRECTLY. So the
+         * only case in this file that bound a registry WITH a driver proved the tightening for
+         * `resolveRefundStatus()` alone, while its message told the next reader the other consumer
+         * was covered. Reverting `OrderReplacement`'s own refusal changed nothing this file could
+         * see.
+         *
+         * The predicate is still worth asserting -- it is a public method and it must not
+         * contradict the method it wraps -- so the assertion stays and the CLAIM is corrected.
+         * `RefundSettlementEvidenceGateTest` drives `OrderReplacement`'s own eligibility with a
+         * driver bound, which is the stronger repair the review asked for.
+         */
         $this->assertFalse($service->mayRecordAsSettled('paypal'),
-            'and the branching predicate agrees, which is what OrderReplacement reads'
+            'and the wrapper agrees with the method it wraps. It is NOT what OrderReplacement '
+            . 'reads -- that class calls hasGatewayRefundDriver() directly, and since GAP-1107 it '
+            . 'calls nothing at all; RefundSettlementEvidenceGateTest covers that consumer.'
         );
 
         /* THE CONTROL: with a real outcome, the same type settles. Otherwise the assertion above
@@ -261,11 +315,21 @@ class GatewayRefundRailTest extends TestCase
     */
 
     /**
-     * THE BEHAVIOURAL CONTRACT THE FOUR CALLERS DEPEND ON IS UNCHANGED.
+     * THE BEHAVIOURAL CONTRACT ITS CALLERS DEPEND ON IS UNCHANGED.
      *
      * `hasGatewayRefundDriver()` is now a lookup rather than `return false`. This asserts the
-     * ANSWER did not move, which is the thing `OrderReplacement` (twice), this service and
-     * `App\Support\Metrics\CompletedRefunds` all rest on.
+     * ANSWER did not move.
+     *
+     * **"THE FOUR CALLERS ... `OrderReplacement` (twice), this service and
+     * `App\Support\Metrics\CompletedRefunds`" WAS WRONG IN BOTH HALVES** (`F6`(a) of the second
+     * authorization review). `CompletedRefunds` **does not call it**: it MENTIONS it in prose while
+     * explaining that it deliberately reads `store_wallet_transactions.type = 'order_refunded'`
+     * instead of `order_refunds.refund_status`, which is the opposite of depending on it. And
+     * `OrderReplacement` called it ONCE in source, from `paymentVerdict()`, whose two INVOCATION
+     * PATHS -- the gate and the locked re-check -- are what "twice" was reaching for. Since
+     * `GAP-1107` that class does not call it at all, so the live callers are
+     * `settlementStatusFor()` and `resolveRefundStatus()`, both in this service, and the case
+     * below enumerates them rather than quoting a remembered number.
      */
     public function test_the_lookup_answers_false_for_every_payment_type_in_the_product(): void
     {

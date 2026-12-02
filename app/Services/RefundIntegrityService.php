@@ -112,9 +112,13 @@ class RefundIntegrityService
     public const BASIS_GOODS = 'returned_goods';
     public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
     public const BASIS_GOODS_SHIPPING_AND_TAX = 'returned_goods_shipping_and_tax';
+    /** `GAP-1100`: a whole-order return in a store whose disclosed policy deducts the shipping. */
+    public const BASIS_GOODS_AND_TAX = 'returned_goods_and_tax';
     public const BASIS_AMOUNT_PAID = 'amount_actually_paid';
     public const BASIS_NOTHING_PAID = 'nothing_recorded_as_paid';
     public const BASIS_NO_RECORDED_AMOUNT = 'no_recorded_amount_to_bound_by';
+    /** `GAP-1103`: every eligible unit of this order's payment has already been refunded. */
+    public const BASIS_ALREADY_REFUNDED = 'already_refunded_in_full';
     public const BASIS_ORDER_TOTAL = 'order_total';
 
     /**
@@ -140,6 +144,16 @@ class RefundIntegrityService
     public const BOUND_ORDER_TOTAL_SILENT = 'orders.final_price_ledger_records_no_amount';
     public const BOUND_ORDER_TOTAL_CURRENCY_MISMATCH = 'orders.final_price_ledger_in_another_currency';
     public const BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT = 'orders.final_price_order_records_the_payment';
+
+    /**
+     * `GAP-1103`: the bound after this order's ALREADY-SETTLED refunds have been taken off it.
+     *
+     * A separate source rather than a silent reduction of one of the five above, because a reader
+     * of an `audit_logs` row has to be able to tell *"the ledger says 540.00 arrived"* from
+     * *"540.00 arrived and 540.00 of it has already gone back"*. `bound_before_prior_settlements`
+     * carries the original answer alongside it.
+     */
+    public const BOUND_LESS_PRIOR_SETTLEMENTS = 'bound_less_prior_settled_refunds';
 
     /**
      * Ledger states that mean money arrived, so a zero `paid_amount` beside one of them is a
@@ -190,6 +204,22 @@ class RefundIntegrityService
     public const TAX_WITHHELD_UNREADABLE = 'recorded_tax_unreadable';
     public const TAX_WITHHELD_NO_RECORDED_TOTAL = 'no_recorded_total_to_bound_it';
     public const TAX_WITHHELD_ORDER_TOTAL_FALLBACK = 'order_total_fallback';
+
+    /**
+     * WHY THE SHIPPING ARM ANSWERED WHAT IT ANSWERED -- `GAP-1100` / `J1`, 2026-12-02.
+     *
+     * **THREE FACTS, AND 0.00 USED TO CARRY TWO OF THEM.** The arm reads 0.00 for a partial return
+     * (the owner scoped the shipping to the whole order coming back) and now ALSO for a store whose
+     * disclosed policy is that shipping is deducted. Those are opposite facts about one merchant,
+     * and a refusal asserted without its reason is this repository's own recorded trap: a test that
+     * asks only *"is the shipping 0.00"* passes whether the policy gate works or the fixture simply
+     * failed to return every line.
+     */
+    public const SHIPPING_RECORDED_WHOLE_ORDER = 'orders.delivery_price';
+    public const SHIPPING_WITHHELD_PARTIAL_RETURN = 'partial_return';
+    public const SHIPPING_WITHHELD_POLICY = 'store_does_not_offer_a_shipping_refund';
+    /** The order-total fallback arm: no shipping arm ran at all, so there is no reason to give. */
+    public const SHIPPING_WITHHELD_ORDER_TOTAL_FALLBACK = 'order_total_fallback';
 
     /**
      * HOW THE TAX WAS CHARGED -- i.e. is `orders.tax_price` already INSIDE the line prices, or was
@@ -286,15 +316,34 @@ class RefundIntegrityService
      * is `I6`'s *"Missing credentials or provider capabilities are genuine dependencies, not
      * authorization to fabricate functionality"*, as a measurement rather than a position.
      *
-     * So nothing about this platform's behaviour changes: the four callers that depend on this
-     * being honestly `false` -- this service, `OrderReplacement` twice, and
-     * `App\Support\Metrics\CompletedRefunds` -- answer exactly as they did, and
+     * So nothing about this platform's behaviour changes, and
      * `RefundIntegrityTest::test_no_gateway_refund_driver_exists` is green on its own terms. What
-     * changed is that it is no longer a literal: adding a driver is one row in the registry, and
-     * `OrderReplacement`'s own docblock already promises it widens with no edit there.
+     * changed is that it is no longer a literal: adding a driver is one row in the registry.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * **WHO ACTUALLY CALLS THIS, MEASURED -- THIS DOCBLOCK NAMED FOUR AND WAS WRONG ABOUT TWO**
+     * (`F6`(a) of the second authorization review)
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * It read: *"the four callers that depend on this being honestly `false` -- this service,
+     * `OrderReplacement` twice, and `App\Support\Metrics\CompletedRefunds`"*.
+     *
+     *   - **`CompletedRefunds` DOES NOT CALL IT.** It MENTIONS it in prose, while explaining that
+     *     it reads `store_wallet_transactions.type = 'order_refunded'` *instead of*
+     *     `order_refunds.refund_status` -- the opposite of depending on it. A reader who believed
+     *     the list would have thought a metric was guarded by this method and it is not.
+     *   - **`OrderReplacement` called it ONCE in source**, from `paymentVerdict()`, whose two
+     *     INVOCATION PATHS (the gate and the locked re-check) are what *"twice"* was reaching for
+     *     -- and since `GAP-1107` it does not call it at all, because a registered driver is a
+     *     capability and not evidence that a customer was refunded.
+     *
+     * The live callers are {@see settlementStatusFor()} and {@see resolveRefundStatus()}, both in
+     * this class. `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_in_the_product`
+     * enumerates them rather than quoting a remembered number, which is why this paragraph gives
+     * the measurement and not a figure to keep in step by hand.
      *
      * RESOLVED THROUGH THE CONTAINER rather than `new`, so a test (and a future driver) can bind a
-     * registry -- the same construction `OrderReplacement` already uses to reach this method.
+     * registry.
      */
     public function hasGatewayRefundDriver(?string $paymentType): bool
     {
@@ -320,31 +369,120 @@ class RefundIntegrityService
      * an approved request as refunded before genuine settlement evidence exists"*, as a gate rather
      * than as a rule somebody has to remember.
      *
-     * TWO CONDITIONS, AND BOTH ARE NECESSARY. The outcome must be a genuine settlement -- which
-     * {@see \App\Services\Payments\Refunds\RefundOutcome} cannot be constructed as without the
-     * provider's own reference -- AND the payment type must still have a driver at the moment the
-     * status is written. The second is not redundant: a driver removed between the call and the
-     * write would otherwise let an outcome from a rail that no longer exists set `Refunded`.
+     * FOUR CONDITIONS, AND EVERY ONE IS NECESSARY -- **THIS DOCBLOCK SAID "TWO" AND THE METHOD
+     * ENFORCED NEITHER OF THEM FOR AN OFFLINE TYPE** (`GAP-1108`, independent financial review):
      *
-     * A NULL OUTCOME IS A REFUSAL, not an absence of opinion. Every arm of this method answers
-     * `STATUS_APPROVED_NOT_SETTLED`, so a caller that forgets to pass an outcome records
-     * "approved, not settled" -- which is the true statement, and the direction every other
-     * refusal in this service takes.
+     *   1. the outcome, where there is one, is a genuine settlement -- which
+     *      {@see \App\Services\Payments\Refunds\RefundOutcome} cannot be constructed as without the
+     *      provider's own reference;
+     *   2. the amount the provider settled is the amount that was asked for;
+     *   3. it settled in the currency that was asked for;
+     *   4. for an online type, an outcome exists AND the payment type still has a driver at the
+     *      moment the status is written. The driver half is not redundant: one removed between the
+     *      call and the write would otherwise let an outcome from a rail that no longer exists set
+     *      `Refunded`.
+     *
+     * **WHAT WAS WRONG, MEASURED IN BOTH HALVES.**
+     *
+     * (a) `in_array($type, OFFLINE_PAYMENT_TYPES)` returned `STATUS_SETTLED` **before the outcome
+     * was looked at**, so `settlementStatusFor('bank_transfer', RefundOutcome::rejected('provider
+     * said no'))` answered `Refunded`, and so did `cod`. A provider's explicit refusal was
+     * discarded for all eight offline types, and this docblock's own sentence was false for them.
+     *
+     * (b) The gate took a type and an outcome and **nothing else**, while `RefundOutcome::settled()`
+     * deliberately carries `settledMinorUnits` and `currencyCode` and `RefundDriver`'s rules 2 and
+     * 3 require idempotency keyed on `order_refunds.id + order_id + amount` plus a currency
+     * refusal. `RefundOutcome::settled('prov_ref_1', 1, 'JPY')->isGenuineSettlement()` is **true**,
+     * so a provider settling ONE MINOR UNIT IN THE WRONG CURRENCY would have set `Refunded` on a
+     * 540.00 refund. It could not have compared them: it never saw the refund row or the order. The
+     * expected figures are now parameters, which is the seam's CONTRACT fixed before a driver
+     * exists rather than after one.
+     *
+     * A NULL OUTCOME IS NOT UNIFORMLY A REFUSAL, AND THAT ASYMMETRY IS THE WHOLE OFFLINE ARM. For
+     * an offline type the merchant hands the cash back themselves, so there is no provider to ask
+     * and `Refunded` is a true statement with no outcome at all -- `OFFLINE_PAYMENT_TYPES`' own
+     * note, and `RefundIntegrityTest::test_an_offline_payment_is_still_recorded_as_settled` would
+     * go red if that changed, taking every cash-on-delivery refund in the product with it. For an
+     * online type a null outcome IS a refusal. What is no longer true is that an offline type
+     * ignores an outcome it WAS handed.
+     *
+     * A CALLER THAT STATES NO EXPECTED AMOUNT OR CURRENCY SKIPS CHECKS 2 AND 3 rather than failing
+     * them, so the pre-`GAP-1108` contract is preserved for a caller that cannot supply one. The
+     * owner's sentence is about what may be LABELLED refunded, and a caller with no figure to
+     * compare has not disagreed with the provider about anything.
+     *
+     * @param  int|null    $expectedMinorUnits  the refund's own amount in the capture currency's
+     *                                          smallest unit; null states no expectation
+     * @param  string|null $expectedCurrency    ISO 4217 from the capture, never from a request;
+     *                                          null or empty states no expectation
      */
     public function settlementStatusFor(
         $paymentType,
         ?\App\Services\Payments\Refunds\RefundOutcome $outcome,
-        string $site
+        string $site,
+        ?int $expectedMinorUnits = null,
+        ?string $expectedCurrency = null
     ): string {
         $type = strtolower(trim((string) $paymentType));
+        $offline = in_array($type, self::OFFLINE_PAYMENT_TYPES, true);
 
-        if (in_array($type, self::OFFLINE_PAYMENT_TYPES, true)) {
-            /* No gateway to call, so no provider evidence exists OR is needed. Behaviour
-               preserved exactly: {@see resolveRefundStatus()} is the authority for this arm. */
+        /* CONDITION 1, AND IT IS ASKED BEFORE THE OFFLINE ARM. An answer was obtained from a
+           provider and it is not a settlement; discarding it because the type happens to be
+           settled by hand is `GAP-1108`(a). */
+        if ($outcome !== null && ! $outcome->isGenuineSettlement()) {
+            Log::warning('Refund recorded as approved but NOT settled: the provider answer is not a settlement', [
+                'site' => $site,
+                'payment_type' => $type !== '' ? $type : null,
+                'offline_type' => $offline,
+                'outcome_state' => $outcome->state,
+                'outcome_reason' => $outcome->reason,
+                'stored_status' => self::STATUS_APPROVED_NOT_SETTLED,
+                'reason' => 'I6: "Never label an approved request as refunded before genuine '
+                    . 'settlement evidence exists." A rejected, pending or unavailable answer is '
+                    . 'not settlement evidence, and an offline payment type does not make it one.',
+            ]);
+
+            return self::STATUS_APPROVED_NOT_SETTLED;
+        }
+
+        /* CONDITIONS 2 AND 3. `critical`, and the level is the same one `amountActuallyPaid()` uses
+           for a currency disagreement between two records of one payment: a provider that settled
+           a different amount or a different currency from the one it was asked for is a
+           reconciliation break, not routine operation. */
+        if ($outcome !== null) {
+            $disagreement = $this->settlementDisagreement($outcome, $expectedMinorUnits, $expectedCurrency);
+
+            if ($disagreement !== null) {
+                Log::critical('Refund NOT recorded as settled: the provider settled something other than this refund', [
+                    'site' => $site,
+                    'payment_type' => $type !== '' ? $type : null,
+                    'disagreement' => $disagreement,
+                    'provider_reference' => $outcome->providerReference,
+                    'settled_minor_units' => $outcome->settledMinorUnits,
+                    'settled_currency' => $outcome->currencyCode,
+                    'expected_minor_units' => $expectedMinorUnits,
+                    'expected_currency' => $expectedCurrency,
+                    'stored_status' => self::STATUS_APPROVED_NOT_SETTLED,
+                    'reason' => 'I6 requires a refund to respect "original captured payments, '
+                        . 'currency, partial refunds". RefundDriver rule 2 keys idempotency on '
+                        . 'order_refunds.id + order_id + amount and rule 3 refuses a currency '
+                        . 'disagreement rather than converting. A settlement that is not THIS '
+                        . 'refund must not label THIS refund.',
+                ]);
+
+                return self::STATUS_APPROVED_NOT_SETTLED;
+            }
+        }
+
+        if ($offline) {
+            /* No gateway to call, so no provider evidence exists OR is needed. Behaviour preserved
+               exactly for a null outcome: {@see resolveRefundStatus()} is the authority for this
+               arm and `RefundSettlementEvidenceGateTest` asserts the two agree for every type. */
             return self::STATUS_SETTLED;
         }
 
-        if ($outcome === null || ! $outcome->isGenuineSettlement() || ! $this->hasGatewayRefundDriver($type)) {
+        /* CONDITION 4. */
+        if ($outcome === null || ! $this->hasGatewayRefundDriver($type)) {
             Log::warning('Refund recorded as approved but NOT settled: no provider settlement evidence', [
                 'site' => $site,
                 'payment_type' => $type !== '' ? $type : null,
@@ -362,6 +500,50 @@ class RefundIntegrityService
         }
 
         return self::STATUS_SETTLED;
+    }
+
+    /**
+     * WHICH of conditions 2 and 3 a settled outcome failed, or `null` when it failed neither.
+     *
+     * A NAMED CAUSE RATHER THAN A BOOLEAN, for the reason this repository keeps re-finding: a
+     * refusal nobody can read is the trap (`GAP-316`), and *"the provider settled a different
+     * amount"* and *"the provider settled in another currency"* send a reader to different places.
+     *
+     * THE CURRENCY COMPARISON IS CASE-INSENSITIVE AND TRIMMED. ISO 4217 is a code, not a spelling,
+     * and a provider answering `usd` has not disagreed with `USD` about anything. An EMPTY expected
+     * currency states no expectation -- see the note on {@see settlementStatusFor()} -- and so does
+     * an empty one on the outcome -- **and that last arm is now UNREACHABLE BY CONSTRUCTION, which
+     * is worth saying so nobody writes a test expecting to reach it.** `GAP-1110` made
+     * `RefundOutcome::settled()` refuse an empty currency, and this method is only ever handed an
+     * outcome that has already passed `isGenuineSettlement()`, so `$settled` cannot be empty. The
+     * arm is kept because the alternative is reading an absence as AGREEMENT, which is the
+     * direction `RefundDriver` rule 3 exists to forbid -- a defence that costs one comparison and
+     * survives a change to either constructor.
+     *
+     * @return string|null
+     */
+    private function settlementDisagreement(
+        \App\Services\Payments\Refunds\RefundOutcome $outcome,
+        ?int $expectedMinorUnits,
+        ?string $expectedCurrency
+    ): ?string {
+        if ($expectedMinorUnits !== null && $outcome->settledMinorUnits !== $expectedMinorUnits) {
+            return 'the provider settled ' . var_export($outcome->settledMinorUnits, true)
+                . ' minor units and this refund is ' . $expectedMinorUnits;
+        }
+
+        $expected = strtoupper(trim((string) $expectedCurrency));
+        $settled = strtoupper(trim((string) $outcome->currencyCode));
+
+        if ($expected !== '' && $settled !== '' && $settled !== $expected) {
+            return 'the provider settled in ' . $settled . ' and this refund is in ' . $expected;
+        }
+
+        if ($expected !== '' && $settled === '') {
+            return 'the provider named no currency and this refund is in ' . $expected;
+        }
+
+        return null;
     }
 
     /**
@@ -441,6 +623,21 @@ class RefundIntegrityService
      * E13 REQUIREMENT E — THE REFUSAL NOW HAS A DESTINATION, not just a log line.
      *
      * ══════════════════════════════════════════════════════════════════════════════════════════
+     * **A DESTINATION IS NOT A SCREEN: THIS METHOD HAS NO PRODUCTION CALLER AND NO VIEW**
+     * (`F6`(b) of the second authorization review, 2026-12-02)
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * Measured tree-wide across `app/`, `resources/` and `routes/`: this method's own declaration
+     * and two docblock mentions, one of them in `RefundOutcome`, which claimed a `PENDING` outcome
+     * *"goes on appearing in `RefundIntegrityService::awaitingSettlement()"* — i.e. told a reader
+     * that such a refund is visible somewhere. It is not. That note is corrected.
+     *
+     * The method is the SUBJECT D-15 condition 6's *"pending review"* half needed in code, and the
+     * argument below for why it needs no table stands. What it does not yet have is a caller, so
+     * the review surface exists as a query and not as a surface. That is stated here rather than
+     * implied, because the paragraphs below read as though somebody were looking at it.
+     *
+     * ══════════════════════════════════════════════════════════════════════════════════════════
      * WHAT WAS MISSING, precisely
      * ══════════════════════════════════════════════════════════════════════════════════════════
      *
@@ -460,7 +657,8 @@ class RefundIntegrityService
      * WHY `APPROVED_NOT_SETTLED` IS THE WHOLE LIST, AND WHY THAT IS NOT A BUG
      * ══════════════════════════════════════════════════════════════════════════════════════════
      *
-     * `hasGatewayRefundDriver()` is hardcoded `false`, so **every** online refund lands here, not
+     * `hasGatewayRefundDriver()` answers `false` for every type -- `RefundDriverRegistry` is
+     * empty and carries the measurement that makes it so -- so **every** online refund lands here, not
      * a subset. That is the honest state of the platform: no refund driver has been written, so no
      * online refund has ever settled automatically, and the queue is every one of them. It is
      * stated rather than filtered down to look smaller, because the size of this list IS the
@@ -793,6 +991,53 @@ class RefundIntegrityService
          */
         [$bound, $boundSource] = $this->amountActuallyPaid($order, $recordedTotal, $site);
 
+        /*
+         * `GAP-1103` -- THE BOUND IS CUMULATIVE ACROSS THE ORDER, AND IT WAS PER REQUEST.
+         * =========================================================================================
+         *
+         * `J39`'s last sentence is *"Never refund more than the eligible amount actually paid"*,
+         * and `amountActuallyPaid()` answers what arrived. Nothing took off what has already GONE
+         * BACK -- this service read `order_refunds` nowhere except {@see awaitingSettlement()},
+         * which lists and decides nothing -- so the whole-order ceiling was payable once PER REFUND
+         * ROW. MEASURED at the parent commit on the canonical 500/20/20 order, paid 540.00, both
+         * lines back through the line-return door:
+         *
+         *     two rows at 540.00 each, box unticked   540.00 + 540.00 = **1080.00**
+         *     two rows at 500.00 each                 520.00 + 520.00 = **1040.00**
+         *     three rows on the no-counter fallback                   = **1500.00**
+         *
+         * and after the first settlement the ledger read `payment_status = refunded`,
+         * `paid_amount = 540.00`, which the bound went on reading as a 540.00 entitlement.
+         *
+         * IT ALSO ANSWERS THE SHIPPING HALF, which had its own device and its own hole: the flag
+         * zeroing `orders.delivery_price` stopped a second shipping arm only on a TICKED refund,
+         * and the unticked path is the default. This subtraction depends on no flag and on no
+         * column being zeroed.
+         *
+         * **PRE-EXISTING, AND LATENT -- STATED BECAUSE THE DIFFERENCE MATTERS TO A READER.** No
+         * shipped door creates a second `order_refunds` row for one order:
+         * `AccountProfileController::order_refund_request()` is the only creator and refuses on an
+         * `exists()` over the order. So these are engine properties rather than live payouts today
+         * -- and `RefundCumulativeCapTest` asserts that single-writer premise, so if it stops
+         * holding the suite says so. A money bound does not belong in one `exists()` in another
+         * controller, and the `J49`(B) widening raised one row's exposure on the line-return
+         * population from 40.00 to 520.00.
+         */
+        [$bound, $boundSource, $alreadyRefunded, $boundBeforePriorSettlements]
+            = $this->lessWhatIsAlreadyRefunded($order, $bound, $boundSource, $site);
+
+        /*
+         * `GAP-1100`: READ ONCE, BEFORE THE FALLBACK IS BUILT, so that BOTH arms of this method
+         * report the same answer. The fallback grants no shipping either (its components are all
+         * 0.00 by construction), but it must still SAY which policy the store disclosed -- a
+         * caller that renders the shipping box from this key would otherwise see it vanish on an
+         * order whose lines happen to be unreadable, which is a different fact.
+         */
+        $shippingOffered = \App\Services\RefundPolicy::allows(
+            \App\Services\RefundPolicy::SHIPPING_DEDUCT,
+            $order->store_id ?? null
+        );
+
         $fallback = [
             'limit' => $orderTotal,
             'basis' => self::BASIS_ORDER_TOTAL,
@@ -806,6 +1051,10 @@ class RefundIntegrityService
                so a caller (and a test) can tell "no unit came back" from "every unit came back",
                which `whole_order_returned` alone cannot: both answer false. */
             'returned_units' => 0,
+            /* `GAP-1100`: the store's disclosed answer is reported on this arm too -- see the note
+               at the read. The SOURCE is the fallback's own, because no shipping arm ran. */
+            'shipping_offered' => $shippingOffered,
+            'shipping_source' => self::SHIPPING_WITHHELD_ORDER_TOTAL_FALLBACK,
             /* The fallback ceiling IS the order's recorded total, which already contains whatever
                tax was charged, so there is nothing for the tax arm to add to it. */
             'tax_source' => self::TAX_WITHHELD_ORDER_TOTAL_FALLBACK,
@@ -815,6 +1064,11 @@ class RefundIntegrityService
             'order_total_recorded' => $recordedTotal,
             'bound' => $boundSource,
             'bound_amount' => $bound,
+            /* `GAP-1103`: what this order's already-SETTLED refunds have paid, and the bound
+               BEFORE that was taken off -- so a reader can tell "nothing arrived" from "it all
+               arrived and it has all gone back", which one 0.00 cannot say. */
+            'already_refunded' => $alreadyRefunded,
+            'bound_before_prior_settlements' => $boundBeforePriorSettlements,
             'paid_ceiling_applied' => false,
             /* `F1`: STATED RATHER THAN COMPUTED FOR THIS ARM. The fallback is reached because the
                order's LINES record nothing, and the charge cannot be decomposed into components
@@ -952,9 +1206,86 @@ class RefundIntegrityService
            lost nothing from reading as a whole-order return. */
         $wholeOrderReturned = $everyLineEmpty && $returnedUnits > 0;
 
-        $shipping = $wholeOrderReturned
+        /*
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         * `GAP-1100` / `J1` -- THE DISCLOSED DEDUCT-SHIPPING POLICY IS PART OF THE **CEILING**, NOT
+         * JUST OF A CLIENT FLAG. THIS ARM WAS UNCONDITIONAL AND IT WAS A LIVE PAYOUT.
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         *
+         * OWNER RULING, 2026-12-02, verbatim: *"Honour the merchant's disclosed deduct-shipping
+         * refund policy where applicable. **Never deduct shipping twice. Do not apply retrospective
+         * financial changes.** Preserve statutory and customer refund rights."*
+         *
+         * `J1`'s FIRST ENFORCEMENT GUARDED THE FLAG AND NOT THE MONEY. It refused a request
+         * carrying `isTrendingChecked=true` from a store with `shiping_deduct` off -- and this arm
+         * went on granting that store's recorded shipping anyway, so a request that simply did not
+         * mention the flag was paid in full. MEASURED at the parent commit, store with
+         * `shiping_deduct = 0`, canonical 500/20/20 order, both lines back through the line-return
+         * door, POST `refund_amount=540` with `isTrendingChecked=false`:
+         *
+         *     shipping 20.00   limit 540.00   HTTP 200   refund_amount 540.00
+         *     orders.delivery_price 20.00 -- NOT zeroed   orders.final_price 520.00
+         *
+         * The 20.00 went to the customer AND stayed on the order as owed, which is the "twice" the
+         * ruling names in the direction that costs the merchant. The right number for that store is
+         * 520.00. `RefundShippingEntitlementPolicyTest` drives both directions.
+         *
+         * **IMPLEMENTING `J1`, NOT DECIDING ANYTHING NEW.** A store with the switch off has
+         * disclosed that shipping is not refundable; honouring that disclosure is the ruling's own
+         * first sentence. It is not a retrospective change (nothing stored is revisited -- the
+         * ceiling is computed per request) and it preserves the customer's rights to the goods and
+         * the recorded tax, which are untouched.
+         *
+         * **THIS IS NOW THE PLATFORM'S ONLY READ OF THE TOGGLE**, moved here from
+         * `OrderRefundController::RefundAmonut()` so that the ceiling, the controller's refusal, the
+         * screen's breakdown and the screen's own render condition all take ONE answer -- which is
+         * what closes the screen/server disagreement `RefundPolicy`'s docblock records (`GAP-1102`).
+         * `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`
+         * moved its expected set with it and still fails in both directions.
+         *
+         * DEFAULT-DENY, AND THAT IS `RefundPolicy::allows()`'s OWN POSTURE: an absent row, an
+         * unresolvable store and a read that throws all answer false, which is exactly what the
+         * three screens already show a merchant who has never saved the Refund tab. So the arm is
+         * narrower than it was for most stores, and that narrowing IS the ruling.
+         */
+        /*
+         * THE SHIPPING THE ORDER RECORDS, SEPARATELY FROM THE SHIPPING THIS REFUND MAY PAY, AND
+         * THE DIFFERENCE COST A SECOND REDUCTION NOBODY RULED.
+         *
+         * `howTheTaxWasCharged()` asks *"is the recorded tax already inside the line prices"*, and
+         * its arithmetic is about HOW THE ORDER WAS CHARGED -- its own docblock says it is *"a
+         * question about the four figures the ORDER itself recorded"*. Handing it the
+         * POLICY-NARROWED component made `excess = cents(500 + 0 + 20) - cents(540)` NEGATIVE on a
+         * policy-OFF store, which since `GAP-1104` answers `CHARGE_NOT_DECOMPOSABLE` -- so the
+         * TAX completion was withheld as well and the payout fell to 500.00. MEASURED while
+         * writing the severity case below: the customer lost the 20.00 of tax because the
+         * MERCHANT's shipping policy narrowed a component the tax question had no business
+         * reading. `J39`'s tax sentence is unconditional on a whole-order return.
+         */
+        $shippingRecorded = $wholeOrderReturned
             ? $this->toAmount($order->delivery_price ?? null)
             : 0.0;
+
+        if (! $wholeOrderReturned) {
+            $shipping = 0.0;
+            $shippingSource = self::SHIPPING_WITHHELD_PARTIAL_RETURN;
+        } elseif (! $shippingOffered) {
+            $shipping = 0.0;
+            $shippingSource = self::SHIPPING_WITHHELD_POLICY;
+
+            Log::info('Refund entitlement withheld the shipping: the store does not offer a shipping refund', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'store_id' => $order->store_id ?? null,
+                'recorded_shipping' => (string) $this->toAmount($order->delivery_price ?? null),
+                'reason' => 'J1 / GAP-1100. order_refund_settings.shiping_deduct is off for this '
+                    . 'store, so its disclosed terms are that shipping is deducted. The goods and '
+                    . 'the recorded tax are unaffected.',
+            ]);
+        } else {
+            $shipping = $this->toAmount($order->delivery_price ?? null);
+            $shippingSource = self::SHIPPING_RECORDED_WHOLE_ORDER;
+        }
 
         /* THE SAME PREDICATE AS THE SHIPPING ARM, deliberately reused rather than re-derived: the
            owner scoped both to the whole order coming back, and a second derivation of "the whole
@@ -968,7 +1299,18 @@ class RefundIntegrityService
         $basis = self::BASIS_GOODS;
 
         if ($wholeOrderReturned) {
-            $basis = $tax > 0 ? self::BASIS_GOODS_SHIPPING_AND_TAX : self::BASIS_GOODS_AND_SHIPPING;
+            /*
+             * `GAP-1100`: THE BASIS NAMES WHAT IS ACTUALLY IN THE CEILING, which it did not once the
+             * shipping arm could be withheld by policy. `BASIS_GOODS_SHIPPING_AND_TAX` on a store
+             * that pays no shipping is a false statement in the figure a merchant is shown and in
+             * the `audit_logs` row, and it is the shape `charge_shape` was corrected for too: a
+             * reported key that names a component it did not include.
+             */
+            if ($shipping > 0) {
+                $basis = $tax > 0 ? self::BASIS_GOODS_SHIPPING_AND_TAX : self::BASIS_GOODS_AND_SHIPPING;
+            } elseif ($tax > 0) {
+                $basis = self::BASIS_GOODS_AND_TAX;
+            }
         }
 
         /*
@@ -998,6 +1340,11 @@ class RefundIntegrityService
             'order_total' => $orderTotal,
             'whole_order_returned' => $wholeOrderReturned,
             'returned_units' => $returnedUnits,
+            /* `GAP-1100`: the store's disclosed deduct-shipping answer, and WHICH of the three
+               reasons this arm took -- reported so the controller's refusal and the screen read the
+               same answer rather than asking the policy a second time. */
+            'shipping_offered' => $shippingOffered,
+            'shipping_source' => $shippingSource,
             'tax_source' => $taxSource,
             'order_total_source' => $totalSource,
             /* The figure the BOUND was checked against, which is a different question from the
@@ -1005,11 +1352,20 @@ class RefundIntegrityService
             'order_total_recorded' => $recordedTotal,
             'bound' => $boundSource,
             'bound_amount' => $bound,
+            /* `GAP-1103`: what this order's already-SETTLED refunds have paid, and the bound
+               BEFORE that was taken off -- so a reader can tell "nothing arrived" from "it all
+               arrived and it has all gone back", which one 0.00 cannot say. */
+            'already_refunded' => $alreadyRefunded,
+            'bound_before_prior_settlements' => $boundBeforePriorSettlements,
             'paid_ceiling_applied' => $paidCeilingApplied,
             /* `F1`: WHETHER THE TAX IS ALREADY INSIDE THE LINE PRICES -- the ONE fact the
                completion needs, computed from the components as they were BEFORE the clamp, which
                is why this call is after them and takes them rather than the clamped `$limit`. */
-            'charge_shape' => $this->howTheTaxWasCharged($order, $orderTotal, $goods, $shipping, $tax),
+            /* `$shippingRecorded`, NOT `$shipping`: the charge shape is a question about what the
+               order was CHARGED, and the policy narrows what this refund may PAY. Passing the
+               narrowed figure withheld the customer's tax as well -- see the note at its
+               computation. */
+            'charge_shape' => $this->howTheTaxWasCharged($order, $orderTotal, $goods, $shippingRecorded, $tax),
         ];
     }
 
@@ -1038,12 +1394,45 @@ class RefundIntegrityService
 
         $excess = $this->cents($goods + $shipping + $tax) - $this->cents($orderTotal);
 
-        if ($excess <= 0) {
-            /* The components do not exceed the charge, so there is nothing to explain: whatever
-               the order was charged, it was at least the three components added up. */
-            return self::CHARGE_TAX_ON_TOP;
-        }
-
+        /*
+         * `GAP-1104` -- THE SHORTCUT THAT ANSWERED *"TAX ON TOP"* FOR A **NEGATIVE** EXCESS IS
+         * GONE, AND ITS REASONING IS KEPT HERE BECAUSE IT IS WHY THE HOLE WAS INVISIBLE.
+         * =========================================================================================
+         *
+         * IT READ: `if ($excess <= 0) { return self::CHARGE_TAX_ON_TOP; }`, with the comment
+         * *"The components do not exceed the charge, so there is nothing to explain: whatever the
+         * order was charged, it was at least the three components added up."*
+         *
+         * That sentence is true and it is not the question. The question is which of the TWO
+         * expressions on the `CHARGE_*` constants the order's own figures satisfy -- `excess ===
+         * coupon` (exclusive) or `excess === coupon + tax` (inclusive) -- and a negative excess
+         * satisfies neither, because the coupon arm is floored at zero. A recorded total ABOVE the
+         * components is the direction `CHARGE_NOT_DECOMPOSABLE`'s own note did not anticipate: it
+         * names *"an order whose `final_price` a PRIOR SETTLED REFUND has written DOWN"*, which
+         * makes the excess LARGER. The opposite happens too.
+         *
+         * MEASURED, and it reached a payout: an inclusive-tax order charged 520.00, whole order
+         * back, first refund 500.00 settled correctly with the tax withheld -- and
+         * `RefundAmonut()`'s settled branch then rewrote `orders.final_price` from `$lineTotal`,
+         * which sums the FLAGGED lines at full value, so `Order::originalRecordedTotalFor()`
+         * reconstructed **1020.00** against a true 520.00. `excess = cents(540) - cents(1020)` is
+         * negative, the shape flipped to `CHARGE_TAX_ON_TOP`, and the second refund settled
+         * **520.00** on a posted 500.00 with the merchant told the recorded tax had been added.
+         *
+         * SO THE TWO COMPARISONS BELOW ARE NOW THE WHOLE DECISION. An excess of exactly 0 with no
+         * coupon still answers `CHARGE_TAX_ON_TOP` through `$excess === $coupon`, so the exclusive
+         * shape is unchanged -- which is asserted rather than reasoned about
+         * (`RefundReconstructionConsistencyTest::test_premise_the_two_decomposable_shapes_are_unchanged`).
+         *
+         * WHAT ELSE MOVES, STATED BECAUSE IT IS A REPORTED FIELD AND NOT A PAYOUT: on a PARTIAL
+         * return the components are the returned goods alone and the excess is ordinarily very
+         * negative, so `charge_shape` now reads `charge_does_not_decompose` there instead of
+         * `tax_charged_on_top_of_the_lines`. No payout changes -- the completion in
+         * `settlementAmount()` and its withheld-completion log both require `$tax > 0`, which only
+         * a whole-order return produces -- and `charge_shape` is reported for a reader rather than
+         * acted on anywhere else. "The charge does not decompose from a partial return's
+         * components" is in any case the true statement.
+         */
         $coupon = max(0, $this->cents(max(0.0, (float) ($order->coupon_price ?? 0))));
 
         /* TESTED FIRST, and the order matters -- see the constants' docblock: an order whose coupon
@@ -1113,6 +1502,121 @@ class RefundIntegrityService
      * @param  array{goods: float, shipping: float, tax: float, order_total: float} $components
      * @return array{0: float, 1: string, 2: bool} [limit, basis, the bound applied]
      */
+    /**
+     * `GAP-1103` — THE BOUND, LESS WHAT THIS ORDER'S ALREADY-SETTLED REFUNDS PAID.
+     *
+     * **ONLY `STATUS_SETTLED` ROWS COUNT, AND THE OTHER DIRECTION IS A REAL ERROR TOO.**
+     * `order_refunds.refund_status` holds `Processing` (a shopper asked), `Accept` (a merchant
+     * agreed, **no money moved**) and `Refunded` (money moved) — `App\Support\Metrics\
+     * CompletedRefunds`'s docblock calls that distinction *"the sharpest exclusion in the
+     * document"*. Subtracting an `Accept` row would withhold a customer's refund on the strength
+     * of a row stating that it has not been paid; not subtracting a `Refunded` one pays it twice.
+     * `RefundCumulativeCapTest` drives both directions.
+     *
+     * THE REFUND BEING SETTLED RIGHT NOW IS EXCLUDED BY CONSTRUCTION, not by an id filter: the
+     * door reaches this while its own row is still `Accept`, and `Refunded` is terminal in
+     * `OrderRefundController::LEGAL_TRANSITIONS` with the terminal-state check refusing a second
+     * payout on one row. So the subtraction cannot exclude the current refund by accident and
+     * cannot double-count it either.
+     *
+     * **SCOPED EXPLICITLY, AND `withoutGlobalScopes()` IS DELIBERATE.** `OrderRefund` IS one of the
+     * eleven models `config/tenancy.php` really scopes — but `null_tenant => 'open'` means the
+     * scope adds no predicate at all for a principal that resolves no tenant, and CLAUDE.md's
+     * standing rule is never to let the scope be the only tenant check. Dropping it makes the
+     * predicate written here the only one, which is the same posture {@see awaitingSettlement()}
+     * takes for the same reason. A foreign tenant's row reducing this store's ceiling would be one
+     * merchant writing down another's money.
+     *
+     * NO STORE PREDICATE WHEN THE ORDER CARRIES NO `store_id`: the `order_id` predicate still
+     * holds, and inventing a store for an order that has none would silently widen the query
+     * rather than narrow it. Such orders exist — `Order::performProductReturn()` logs
+     * *"order return refused: the order carries no store_id"* for them.
+     *
+     * **WHAT THAT COSTS, STATED RATHER THAN LEFT TO BE FOUND.** For such an order a foreign
+     * tenant's `order_refunds` row carrying this `order_id` WOULD reduce the ceiling. The
+     * direction is the safe one -- it WITHHOLDS money from a customer rather than paying it out --
+     * and it is not reachable through any door: the one production creator of those rows
+     * (`AccountProfileController::order_refund_request()`) writes `order_id` from an order the
+     * shopper owns, so no principal can plant a foreign one. Recorded because "the direction is
+     * safe" and "nobody can reach it" are two different reasons and both should be checkable.
+     *
+     * **IT IS NOT A CONCURRENCY GUARD, AND THAT IS A RESIDUAL RATHER THAN AN OVERSIGHT.** The
+     * caller computes the entitlement BEFORE opening its transaction, so two requests settling two
+     * refund rows of ONE order can both read `already_refunded = 0` and both pay out -- the
+     * pre-transaction-gate shape `OrderReplacement::cancelAndReplace()` closes with a `FOR UPDATE`
+     * re-check of `paymentVerdict()`. It is not closed the same way here for one measured reason:
+     * **the shape needs two `order_refunds` rows for one order and no shipped door creates one**
+     * (`AccountProfileController::order_refund_request()` is the only creator and refuses on an
+     * `exists()` over the order, asserted by `RefundCumulativeCapTest`), and `Refunded` is terminal
+     * per row, so one row cannot settle twice. Adding a row-level lock to a money read that no
+     * concurrent writer can race is cost without a defect. If a second refund row per order ever
+     * becomes creatable, this re-check belongs inside `RefundAmonut()`'s transaction and
+     * `GAP-1103`'s premise case is what will say so.
+     *
+     * FAILS OPEN ON A QUERY ERROR AND SAYS SO AT `warning`, which is the one direction worth
+     * arguing about. The alternative — refusing every refund when the table cannot be read — takes
+     * a merchant's whole refund surface down over a schema problem, and the same failure direction
+     * is already taken by `awaitingSettlement()` and `GatewayReference::unreconciled()`. The
+     * refusal it would protect against needs a SECOND refund row for one order, which no shipped
+     * door creates.
+     *
+     * @return array{0: float, 1: string, 2: float, 3: string} [bound, source, already refunded, source before]
+     */
+    private function lessWhatIsAlreadyRefunded($order, float $bound, string $boundSource, string $site): array
+    {
+        $orderId = $order->id ?? null;
+
+        if (! is_numeric($orderId) || (int) $orderId <= 0) {
+            return [$bound, $boundSource, 0.0, $boundSource];
+        }
+
+        try {
+            $query = \App\Models\OrderRefund::withoutGlobalScopes()
+                ->where('order_id', (int) $orderId)
+                ->where('refund_status', self::STATUS_SETTLED);
+
+            $storeId = $order->store_id ?? null;
+
+            if (is_numeric($storeId) && (int) $storeId > 0) {
+                $query->where('store_id', (int) $storeId);
+            }
+
+            $alreadyRefunded = max(0.0, (float) $query->sum('refund_amount'));
+        } catch (\Throwable $theQueryFailed) {
+            Log::warning('Refund entitlement could not read what this order has already refunded; the bound was not reduced', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'bound' => $boundSource,
+                'reason' => $theQueryFailed->getMessage(),
+            ]);
+
+            return [$bound, $boundSource, 0.0, $boundSource];
+        }
+
+        if ($this->cents($alreadyRefunded) <= 0) {
+            return [$bound, $boundSource, 0.0, $boundSource];
+        }
+
+        $reduced = max(0.0, $this->centAligned($bound - $alreadyRefunded));
+
+        Log::warning('Refund entitlement was reduced by what this order has already refunded', [
+            'site' => $site,
+            'order_id' => $orderId,
+            'store_id' => $order->store_id ?? null,
+            'bound_before' => (string) $bound,
+            'bound_source_before' => $boundSource,
+            'already_refunded' => (string) $alreadyRefunded,
+            'bound_after' => (string) $reduced,
+            'reason' => 'J39: "Never refund more than the eligible amount actually paid." The bound '
+                . 'was per REQUEST and nothing subtracted a prior settled payout, so the '
+                . 'whole-order ceiling was payable once per order_refunds row (GAP-1103, measured '
+                . 'at 1080.00 against 540.00 collected). Only Refunded rows are counted: an Accept '
+                . 'row means a merchant agreed and no money moved.',
+        ]);
+
+        return [$reduced, self::BOUND_LESS_PRIOR_SETTLEMENTS, $alreadyRefunded, $boundSource];
+    }
+
     private function boundedByWhatWasPaid(
         float $limit,
         string $basis,
@@ -1141,6 +1645,32 @@ class RefundIntegrityService
             ]);
 
             return [0.0, self::BASIS_NOTHING_PAID, true];
+        }
+
+        if ($boundSource === self::BOUND_LESS_PRIOR_SETTLEMENTS && $this->cents($bound) <= 0) {
+            /*
+             * `GAP-1103`: EVERY ELIGIBLE UNIT HAS ALREADY GONE BACK, AND THAT IS ITS OWN CAUSE.
+             *
+             * Without this arm the zero falls through to `BASIS_NO_RECORDED_AMOUNT` below, whose
+             * log line names three causes that apply to NONE of these rows (no recorded payment
+             * amount, no recorded total, the `createForOrder()` shape) and whose refusal sentence
+             * tells the merchant to record the order's total. That is `GAP-316` exactly: a
+             * confidently wrong answer naming the one thing the merchant cannot change while
+             * withholding the one fact they can act on. The remedy here is that there is none —
+             * the money has been returned — and the merchant has to be told that.
+             */
+            Log::warning('Refund entitlement is nil: this order has already been refunded in full', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'computed_ceiling' => (string) $limit,
+                'order_total' => (string) $components['order_total'],
+                'reason' => 'J39: "Never refund more than the eligible amount actually paid." The '
+                    . 'settled refunds on this order already account for everything it records as '
+                    . 'collected, so nothing remains payable. A second full payout here is the '
+                    . 'defect GAP-1103 measured at 1080.00 against 540.00 collected.',
+            ]);
+
+            return [0.0, self::BASIS_ALREADY_REFUNDED, true];
         }
 
         if ($this->cents($bound) <= 0) {
@@ -2082,6 +2612,22 @@ class RefundIntegrityService
                 'note' => 'This is `I6`\'s "original captured payments" clause as a measurement. '
                     . 'It is a genuine dependency in the ruling\'s own words, not a deferral: '
                     . '`RefundDriverRegistry` exists, is empty, and carries the matrix.',
+                /*
+                 * `GAP-1113`: THE MATRIX IS READ FROM THE REGISTRY RATHER THAN RESTATED HERE.
+                 *
+                 * The `measured` and `consequence` prose above and `RefundDriverRegistry`'s own
+                 * `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` / `CAPTURE_REFERENCE_WITHOUT_A_CONTRACT`
+                 * lists were TWO STATEMENTS OF THE SAME FACTS with nothing checking one against the
+                 * other -- the duplicated-figure hazard CLAUDE.md records, on a money surface. The
+                 * prose stays (it is the argument, and an owner reads it) and the per-gateway
+                 * answers now come from the registry, so a gateway added to one cannot be missing
+                 * from the other. `unsupportedMatrix()` and `paymentTypes()` had zero callers
+                 * before this; they are what makes the two agree by construction.
+                 */
+                'per_payment_type' => app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)
+                    ->unsupportedMatrix(),
+                'payment_types_with_a_driver' => app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)
+                    ->paymentTypes(),
             ],
             'all_other_gateways' => [
                 'status' => 'blocked_on_owner',

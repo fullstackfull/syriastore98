@@ -62,11 +62,39 @@ use Tests\Feature\Security\SecurityTestCase;
  *   2. **The stored total is the amount STILL OWED.** The door writes `final_price` down by what
  *      came back, and the ceiling was then bounded by that written-down figure.
  *
- * AFTER, measured by this file: limit **540.00**, goods 500.00, shipping 20.00, tax 20.00,
- * `whole_order_returned` TRUE, `order_total` 540.00 from `TOTAL_BEFORE_LINE_RETURNS`, in BOTH
- * populations. **THIS PAYS OUT MORE ON LIVE ORDERS.** That is the cost, it is stated rather than
- * buried, and the owner has the `J39` sentence behind it: the goods, the shipping and the tax the
- * customer actually paid, bounded by what actually arrived.
+ * AFTER, measured by this file: goods 500.00, shipping 20.00, tax 20.00, `whole_order_returned`
+ * TRUE, `order_total` 540.00 from `TOTAL_BEFORE_LINE_RETURNS`. **THIS PAYS OUT MORE ON LIVE
+ * ORDERS.** That is the cost, it is stated rather than buried, and the owner has the `J39` sentence
+ * behind it: the goods, the shipping and the tax the customer actually paid, bounded by what
+ * actually arrived.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ * **THE LIMIT IS 540.00 IN ONE POPULATION, NOT BOTH, AND THIS HEADER SAID BOTH** (`GAP-1111`)
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * It read *"limit **540.00** ... in BOTH populations"*, and that was a FALSE CLAIM IN MERGED CODE
+ * about the headline figure the whole change is justified by — contradicted by this file's own case
+ * `test_the_same_return_with_no_financial_row_is_still_bounded_by_what_arrived`, which states the
+ * other population correctly and has done since it was written. MEASURED with **no
+ * `store_order_financials` row**:
+ *
+ *     limit **40.00**   basis `amount_actually_paid`   bound `orders.final_price_no_financial_row`
+ *     order_total 540.00 (the components are right; it is the BOUND that is 40.00)
+ *
+ * So **the 500.00 shortfall this change exists to close is UNFIXED for every order with no ledger
+ * row** — the population `amountActuallyPaid()`'s no-row arm exists for.
+ *
+ * THAT IS NOT AN OVERSIGHT AND IT IS NOT CLOSEABLE HERE. With no ledger row the only figure
+ * available is `orders.final_price`, which `product_return()` has written DOWN — and the engine
+ * cannot tell a COD order collected AFTER the return (where the written-down figure IS what the
+ * driver took) from a card order collected in full up front. The first form of the `J49`(B) fix
+ * used the reconstruction here and
+ * `RefundSettlementCarriesTheTaxTest::test_a_line_return_then_a_cod_collection_does_not_make_the_rest_unrefundable`
+ * caught it admitting more than twice what was collected. Raising the bound for this population is
+ * therefore an owner decision, asked as `J370`, and it wants a production count of orders with no
+ * `store_order_financials` row to size it — the known causes being orders that predate the table
+ * and orders whose financial insert failed (`OrderObserver` logs *"Order financial record was not
+ * written; the wallet credit for this order is lost."*).
  *
  * WHAT IS NOT CHANGED, so the ruling's last sentence still holds: `boundedByWhatWasPaid()` is
  * untouched, so `store_order_financials.paid_amount` still caps every arm. A whole-order return on

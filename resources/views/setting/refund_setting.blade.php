@@ -26,7 +26,11 @@
     </div>
 
     @php
+        /* GAP-1102: ordered, so the switch shows the row `RefundPolicy::allows()` will use.
+           `updateStatus()` writes one row per (store_id, user_id, name), so two staff of one store
+           make two rows per name and an unordered read can show the other one. */
         $order_refunds = App\Models\OrderRefundSetting::where('store_id', getCurrentStore())
+            ->orderBy('id')
             ->pluck('is_active', 'name')->toArray();
     @endphp
 
@@ -56,9 +60,20 @@
 
             <div class="col-lg-4 col-md-6">
                 <input type="hidden" name="shiping_deduct" value="0">
+                {{-- GAP-1114. The label read "Shipment amount deduct during" -- BACKWARDS, and on
+                     the setting a merchant "discloses". The code reads `is_active = 1` as
+                     "shipping MAY be refunded": `RefundPolicy::allows(SHIPPING_DEDUCT, …)` true
+                     is what lets `refundEntitlementLimit()` grant the recorded shipping and what
+                     renders the refund screen's shipping box. The blade and the code agree, so
+                     the CODE is right and the words were wrong -- a merchant switching this ON
+                     believing it DEDUCTS shipping was switching shipping refunds on. The
+                     constant and the column keep their names (`shiping_deduct`, misspelling and
+                     all): renaming either is a data change and this is a copy defect. --}}
                 <x-ss.switch name="shiping_deduct" id="shiping_deduct" value="1"
-                             :label="__('Shipment amount deduct during')"
-                             :checked="(int) ($order_refunds['shiping_deduct'] ?? 0) === 1" />
+                             :label="__('Refund the shipping amount')"
+                             :checked="(int) ($order_refunds['shiping_deduct'] ?? 0) === 1"
+                             aria-describedby="shiping_deduct-help" />
+                <x-ss.field-help for="shiping_deduct">{{ __('When this is on, a full return can refund the delivery charge as well as the goods. When it is off, the shipping is deducted and is not refunded.') }}</x-ss.field-help>
             </div>
         </div>
     </div>

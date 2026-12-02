@@ -31,6 +31,25 @@
  *      this shape), an un-prorated coupon, a total a prior return wrote down, and a total that is
  *      absent altogether.
  *
+ * EXTENDED AGAIN 2026-12-02 BY THE REFUND REMEDIATION of the fourteen findings two independent
+ * reviews raised against the merged `I6`/`J1` change. ONE new section, and NO existing check is
+ * deleted -- but one piece of SETUP is, and it is the thing to read first:
+ *
+ *   **THE `order_refund_settings` TABLE IS NOW CREATED AND SEEDED, AND WITHOUT IT THIS SCRIPT WOULD
+ *   HAVE BLAMED THE ENGINE FOR A TABLE IT NEVER MADE.** `J1`/`GAP-1100` made the shipping arm read
+ *   that table through `RefundPolicy::allows()`, which catches `\Throwable` and answers FALSE on a
+ *   missing table -- deliberately, so a schema problem refuses an action rather than taking a
+ *   merchant's finance screen down. So every whole-order ceiling in §C, §H, §I, §J, §K and §L would
+ *   have read 520.00 instead of 540.00 and reported failures against CORRECT behaviour.
+ *
+ *   §M the remediation itself: the disclosed deduct-shipping policy over the four values a nullable
+ *      VARCHAR flag really holds (`GAP-1100`), the customer's tax surviving a withheld shipping
+ *      (`GAP-1117`), the cumulative bound as a `decimal(15,2)` MINUS a sum of DOUBLE refund amounts
+ *      (`GAP-1103`, a third mixing of the two types on this path), and **one premise CORRECTED**:
+ *      `GAP-1105`'s non-numeric line value is NOT engine-dependent, because a line's `final_price`
+ *      lives inside `orders.product_json`, which is TEXT and coerces nothing. Each with its own
+ *      control.
+ *
  * EXTENDED AGAIN 2026-11-30 BY THE OWNER'S FOUR RULINGS OF THAT EVENING (batch five), after an
  * independent financial review found that the tax ruling had moved the CEILING and nothing else --
  * the screen posts 520.00, the settlement stored 520.00, and the tax did not come back. TWO MORE
@@ -261,6 +280,47 @@ try {
             KEY order_id (order_id)
         ) ENGINE=InnoDB
     ');
+
+    /*
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * `GAP-1100` -- THE POLICY TABLE, AND WITHOUT IT EVERY SHIPPING FIGURE IN THIS SCRIPT WOULD
+     * HAVE SILENTLY LOST ITS 20.00.
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * Since the owner's `J1` ruling, `refundEntitlementLimit()`'s shipping arm reads
+     * `order_refund_settings.shiping_deduct` through `RefundPolicy::allows()` -- which catches
+     * `\Throwable` and returns FALSE on a missing table, by design, so that a schema problem
+     * refuses an action rather than taking a merchant's finance screen down. **That fail-closed
+     * posture is exactly what would have made this script lie:** with no such table every
+     * whole-order ceiling below would read 520.00 instead of 540.00 and §C, §H, §I, §J, §K and §L
+     * would have reported failures against CORRECT behaviour -- an engine harness blaming the
+     * engine for a table it never created.
+     *
+     * The DDL is the production shape from `database/migrations/2024_02_07_090422_*`: `is_active`
+     * is a nullable string there, not a boolean, which is why `RefundPolicy::allows()` tests
+     * `is_numeric($value) && (int) $value === 1` rather than truthiness -- and why this column is
+     * VARCHAR here and not TINYINT. §M drives the value `'1'`, `'0'`, a NULL and the absent row.
+     *
+     * SEEDED ON, because every section written before `J1` assumes the owner's unnarrowed
+     * *"Goods plus shipping"* ceiling. §M is where the withheld direction is measured.
+     */
+    DB::connection('fresh')->statement('
+        CREATE TABLE order_refund_settings (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(191) NULL,
+            user_id BIGINT UNSIGNED NULL,
+            is_active VARCHAR(191) NULL,
+            store_id BIGINT UNSIGNED NULL,
+            created_at TIMESTAMP NULL,
+            updated_at TIMESTAMP NULL,
+            KEY store_name (store_id, name)
+        ) ENGINE=InnoDB
+    ');
+    DB::connection('fresh')->table('order_refund_settings')->insert([
+        'name' => \App\Services\RefundPolicy::SHIPPING_DEDUCT,
+        'is_active' => '1',
+        'store_id' => 1,
+    ]);
 
     $service = new RefundIntegrityService();
 
@@ -1428,6 +1488,215 @@ try {
         $uncapped['capped'] === false && $cent($uncapped['amount'], 100.00),
         'a ceiling that always bit would make every assertion above meaningless'
     );
+
+    // ───────────────── [M] the 2026-12-02 refund remediation, on the real engine
+    /*
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * [M] WHAT THE 2026-12-02 REFUND REMEDIATION NEEDS A REAL ENGINE FOR -- `GAP-1100`, `GAP-1103`,
+     * `GAP-1105`, `GAP-1117`.
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * FOUR THINGS, each of which SQLite cannot answer and one of which CORRECTS THE PREMISE IT WAS
+     * ASKED UNDER.
+     *
+     *   M.1  `GAP-1100` + `GAP-1117`: the disclosed deduct-shipping policy narrows the shipping
+     *        COMPONENT, and `is_active` is a nullable VARCHAR in the production DDL -- so what this
+     *        engine stores for `'1'`, `'0'`, a NULL and an absent row is the thing the gate reads.
+     *        And the TAX must survive the shipping being withheld: `howTheTaxWasCharged()` is
+     *        handed the order's RECORDED shipping, and the arithmetic is over real DOUBLEs.
+     *
+     *   M.2  `GAP-1103`: the bound is now `store_order_financials.paid_amount` -- a
+     *        `decimal(15,2)` -- MINUS the sum of this order's settled `order_refunds.refund_amount`,
+     *        which is a **DOUBLE**. That is a THIRD mixing of the two types on this money path
+     *        (§J measures the decimal-against-doubles comparison; this is a decimal-minus-doubles
+     *        SUBTRACTION, and the result is compared in cents). SQLite has neither type.
+     *
+     *   M.3  `GAP-1105`: **THE PREMISE THIS WAS ASKED UNDER IS WRONG, AND THE SCRIPT SAYS SO
+     *        RATHER THAN QUIETLY CHECKING SOMETHING ELSE.** The brief for the remediation said a
+     *        non-numeric line value *"may not survive a production insert at all"* because MySQL
+     *        with `strict => false` coerces such a write to a number -- true of a numeric COLUMN,
+     *        and `orders.tax_price` is exactly that case (§H.6 measures it). But a LINE's
+     *        `final_price` lives inside `orders.product_json`, which the production migration
+     *        declares `text()->nullable()` and this script creates as TEXT. **A TEXT column coerces
+     *        nothing.** So `"300abc"` reaches `Order::returnedAmountOf()` byte-for-byte on MySQL
+     *        exactly as it does on SQLite, and `GAP-1105` is NOT engine-dependent. Asserted here
+     *        because "the engine saves us" was the reason it might have been left alone.
+     *
+     *   M.4  The CONTROL for all three: with the policy ON, nothing settled and numeric lines, the
+     *        same order still answers the owner's unnarrowed 540.00 on this engine. Without it, a
+     *        service that had simply stopped granting shipping would satisfy M.1.
+     */
+    echo "\n[M] THE 2026-12-02 REMEDIATION -- policy, cumulative bound, and one corrected premise\n";
+
+    /*
+     * CLEARED FIRST, AND THIS IS NOT HOUSEKEEPING -- WITHOUT IT §M FAILS AGAINST CORRECT BEHAVIOUR.
+     *
+     * §G, immediately above, inserts an `order_refunds` row (order_id 1, `Refunded`, 100.00) as its
+     * own subject and does not clear it. `$orderWith()` TRUNCATEs `orders`, which in InnoDB RESETS
+     * the auto-increment -- so every order §M creates is id 1 AGAIN and inherits that settled
+     * refund. With `GAP-1103`'s cumulative bound the M.4 control would then read
+     * `already_refunded` 100.00 and `limit` 440.00 instead of 540.00, and the script would be
+     * blaming the engine for its own leftover fixture. The same shape as the missing policy table
+     * this script's header now warns about, one section along.
+     */
+    DB::connection('fresh')->table('order_refunds')->truncate();
+
+    $wholeOrderLines = [
+        ['product_id' => 501, 'qty' => 0, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+        ['product_id' => 502, 'qty' => 0, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+    ];
+
+    $policyRow = static function (?string $isActive): void {
+        DB::connection('fresh')->table('order_refund_settings')->truncate();
+
+        if ($isActive !== null) {
+            DB::connection('fresh')->table('order_refund_settings')->insert([
+                'name' => \App\Services\RefundPolicy::SHIPPING_DEDUCT,
+                'is_active' => $isActive,
+                'store_id' => 1,
+            ]);
+        }
+    };
+
+    // ── M.4 first, because it is the control every other check in this section rests on
+    $policyRow('1');
+    $mControl = $service->refundEntitlementLimit($orderWith($wholeOrderLines), 'm');
+
+    check(
+        'M.4 CONTROL -- with the policy ON the ceiling is still the owner\'s 540.00 on this engine',
+        $cent($mControl['limit'], 540.00)
+            && $cent($mControl['shipping'], 20.00)
+            && $mControl['shipping_source'] === RefundIntegrityService::SHIPPING_RECORDED_WHOLE_ORDER,
+        'limit=' . var_export($mControl['limit'], true)
+            . ' shipping=' . var_export($mControl['shipping'], true)
+            . ' source=' . var_export($mControl['shipping_source'], true)
+    );
+
+    // ── M.1 the four stored values of a nullable VARCHAR flag
+    foreach ([
+        ['0', 'an explicit 0'],
+        [null, 'an ABSENT row -- "never configured" and "configured off" are one claim to a merchant'],
+        ['', 'an EMPTY STRING, which is_numeric() refuses'],
+        ['not-a-number', 'a non-numeric string this VARCHAR column accepts without coercion'],
+    ] as [$stored, $what]) {
+        $policyRow($stored);
+        $withheld = $service->refundEntitlementLimit($orderWith($wholeOrderLines), 'm');
+
+        check(
+            'M.1 ' . $what . ': the shipping is withheld and SAYS WHY',
+            $cent($withheld['shipping'], 0.00)
+                && $withheld['shipping_source'] === RefundIntegrityService::SHIPPING_WITHHELD_POLICY
+                && $withheld['shipping_offered'] === false,
+            'shipping=' . var_export($withheld['shipping'], true)
+                . ' source=' . var_export($withheld['shipping_source'], true)
+        );
+
+        check(
+            'M.1 ' . $what . ': and the CUSTOMER\'S TAX survives it (GAP-1117) -- 520.00, not 500.00',
+            $cent($withheld['limit'], 520.00)
+                && $cent($withheld['tax'], 20.00)
+                && $withheld['charge_shape'] === RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            'limit=' . var_export($withheld['limit'], true)
+                . ' tax=' . var_export($withheld['tax'], true)
+                . ' shape=' . var_export($withheld['charge_shape'], true)
+                . ' -- a shape of charge_does_not_decompose here means the NARROWED component was '
+                . 'passed to the tax question, which withholds the completion and costs the '
+                . 'customer their own tax'
+        );
+    }
+
+    // ── M.2 a decimal(15,2) bound minus a sum of DOUBLE refund amounts
+    $policyRow('1');
+    $mOrder = $orderWith($wholeOrderLines);
+
+    DB::connection('fresh')->table('order_refunds')->truncate();
+    DB::connection('fresh')->table('order_refunds')->insert([
+        ['order_id' => $mOrder->id, 'refund_status' => 'Refunded', 'product_refund_id' => '[]',
+         'refund_amount' => 200.00, 'store_id' => 1],
+        ['order_id' => $mOrder->id, 'refund_status' => 'Refunded', 'product_refund_id' => '[]',
+         'refund_amount' => 320.00, 'store_id' => 1],
+    ]);
+
+    $mReduced = $service->refundEntitlementLimit($mOrder, 'm');
+
+    check(
+        'M.2 two settled DOUBLE refund amounts are subtracted from the DECIMAL bound, in cents',
+        $cent($mReduced['already_refunded'], 520.00)
+            && $cent($mReduced['limit'], 20.00)
+            && $mReduced['bound'] === RefundIntegrityService::BOUND_LESS_PRIOR_SETTLEMENTS,
+        'already_refunded=' . var_export($mReduced['already_refunded'], true)
+            . ' limit=' . var_export($mReduced['limit'], true)
+            . ' bound=' . var_export($mReduced['bound'], true)
+            . ' -- 540.00 here is the whole-order ceiling payable a second time (GAP-1103 measured '
+            . '1080.00 against 540.00 collected)'
+    );
+
+    DB::connection('fresh')->table('order_refunds')->truncate();
+    DB::connection('fresh')->table('order_refunds')->insert([
+        'order_id' => $mOrder->id, 'refund_status' => 'Refunded', 'product_refund_id' => '[]',
+        'refund_amount' => 540.00, 'store_id' => 1,
+    ]);
+
+    $mExhausted = $service->refundEntitlementLimit($mOrder, 'm');
+
+    check(
+        'M.2 an order refunded in full reaches a NIL ceiling with its own named basis',
+        $cent($mExhausted['limit'], 0.00)
+            && $mExhausted['basis'] === RefundIntegrityService::BASIS_ALREADY_REFUNDED,
+        'limit=' . var_export($mExhausted['limit'], true)
+            . ' basis=' . var_export($mExhausted['basis'], true)
+            . ' -- any other basis sends the merchant to record a payment or return some goods, '
+            . 'neither of which is the fact (GAP-316)'
+    );
+
+    DB::connection('fresh')->table('order_refunds')->truncate();
+    DB::connection('fresh')->table('order_refunds')->insert([
+        'order_id' => $mOrder->id, 'refund_status' => 'Accept', 'product_refund_id' => '[]',
+        'refund_amount' => 540.00, 'store_id' => 1,
+    ]);
+
+    $mAccepted = $service->refundEntitlementLimit($mOrder, 'm');
+
+    check(
+        'M.2 CONTROL -- an Accept row carries an amount and has paid nothing, so it is NOT subtracted',
+        $cent($mAccepted['already_refunded'], 0.00) && $cent($mAccepted['limit'], 540.00),
+        'already_refunded=' . var_export($mAccepted['already_refunded'], true)
+            . ' limit=' . var_export($mAccepted['limit'], true)
+            . ' -- subtracting an Accept row withholds a customer\'s refund on the strength of a '
+            . 'row stating it has not been paid'
+    );
+
+    DB::connection('fresh')->table('order_refunds')->truncate();
+
+    // ── M.3 the corrected premise: product_json is TEXT, so nothing is coerced
+    $mUnreadable = $orderWith([
+        ['product_id' => 501, 'qty' => 3, 'final_price' => '300abc', 'return' => 1],
+        ['product_id' => 502, 'qty' => 2, 'final_price' => 200, 'return' => 1],
+    ], 20.00, 40.00);
+
+    $storedLines = (array) json_decode((string) $mUnreadable->product_json, true);
+
+    check(
+        'M.3 `product_json` is TEXT, so this engine stores "300abc" VERBATIM -- it coerces nothing',
+        ($storedLines[0]['final_price'] ?? null) === '300abc',
+        'stored=' . var_export($storedLines[0]['final_price'] ?? null, true)
+            . ' -- the premise GAP-1105 was questioned under ("MySQL coerces such a write") is true '
+            . 'of a numeric COLUMN (see H.6 for orders.tax_price) and FALSE of a value inside a '
+            . 'TEXT column, so GAP-1105 is not engine-dependent at all'
+    );
+
+    $mCoerced = $service->refundEntitlementLimit($mUnreadable, 'm');
+
+    check(
+        'M.3 and both readings of that line agree on this engine: goods 200.00, total 240.00',
+        $cent($mCoerced['goods'], 200.00)
+            && $cent(\App\Models\Order::originalRecordedTotalFor($mUnreadable), 240.00),
+        'goods=' . var_export($mCoerced['goods'], true)
+            . ' reconstruction=' . var_export(\App\Models\Order::originalRecordedTotalFor($mUnreadable), true)
+            . ' -- a reconstruction of 540.00 is the bare cast inventing 300.00 out of "300abc", '
+            . 'which disagrees with the goods arm it is compared against (GAP-1105)'
+    );
+
 } finally {
     DB::connection('fresh')->disconnect();
     DB::connection('fresh_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
