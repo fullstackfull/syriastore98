@@ -220,6 +220,50 @@ final class PublicLocales
     }
 
     /**
+     * WHICH LANGUAGE THE OFFICIAL SITE'S BARE URL SERVES TO A CRAWLER.
+     *
+     * NOT `config('platform.default_language')`, and that took measuring. `SetLocate` is the
+     * official site's resolver and for a visitor with no session and no cookie — which is every
+     * crawler — its ladder is:
+     *
+     *     Session('LANGUAGE')  ->  Cookie('LANGUAGE')  ->  the SUPER ADMIN's own `language` row
+     *                                                      (Cache::remember('super_admin_details'))
+     *                                                  ->  'en'
+     *
+     * So the platform's crawler-facing language is a STORED VALUE the operator can change, not a
+     * constant. An `x-default` annotation built from the config key would therefore have claimed
+     * `en` on a site serving Arabic the moment the operator's own row said `ar` — a false
+     * statement in the one annotation whose whole job is to say which version is the fallback.
+     *
+     * The same cache key is read on purpose, so this answer cannot drift from the one `SetLocate`
+     * acted on within a single request.
+     * `MultilingualHreflangHeadTest::test_the_official_sites_default_annotation_agrees_with_what_the_bare_url_serves`
+     * moves that row and asserts the page and the annotation still agree, which is the only check
+     * that can see a drift between these two ladders.
+     *
+     * It is wrapped because the official site must render on an installation where no operator row
+     * has been seeded: an exception here would turn the company's home page into a 500, which is
+     * the rule `resources/views/platform/layout.blade.php` already applies to
+     * `getSuperAdminAllSetting()`.
+     */
+    public static function officialSiteDefault(): string
+    {
+        try {
+            $operator = \Illuminate\Support\Facades\Cache::remember(
+                'super_admin_details',
+                3600,
+                static fn () => \App\Models\User::where('type', 'super admin')->first()
+            );
+
+            $language = strtolower(trim((string) ($operator->language ?? '')));
+        } catch (\Throwable) {
+            $language = '';
+        }
+
+        return $language !== '' ? $language : self::effectiveDefault('');
+    }
+
+    /**
      * The URL that serves `$locale`, given that `$default` is served by the bare URL.
      *
      * THE DEFAULT LOCALE RETURNS THE URL IT WAS HANDED, UNCHANGED. That is the backward-compatible

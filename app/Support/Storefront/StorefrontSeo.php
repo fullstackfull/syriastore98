@@ -39,14 +39,33 @@ use Illuminate\Http\Request;
  * -------------------------------------------------------------------------------------------------
  * WHAT THIS DELIBERATELY DOES NOT DO, each a decision rather than an oversight:
  *
- *  - **NO hreflang.** `GAP-117`'s next action names "hreflang for ar/en" and it is not
- *    implementable on this storefront. `LanguageController::changeLanquageStore()` is the
- *    storefront's language switch and its entire body is `Cookie::queue('LANGUAGE', $lang, 1440)`,
- *    a session write and `redirect()->back()`: the language is a COOKIE and there is no
- *    per-language URL. An hreflang annotation must name a distinct URL per language version, so
- *    with one URL serving both every alternate would point at the page itself. Giving the
- *    storefront a URL-level language dimension is a public-URL-shape decision for the owner
- *    across ~75 routes plus a redirect policy for every existing link, not an engineering detail.
+ *  - ~~**NO hreflang.**~~ **BUILT 2026-12-02 ON THE OWNER'S RULING, AND THE DEFERRAL'S REASONING
+ *    WAS CORRECT ABOUT THE CODE AND WRONG ABOUT THE CONCLUSION.** It said: the language is a
+ *    COOKIE (`LanguageController::changeLanquageStore()` is `Cookie::queue('LANGUAGE', …)`, a
+ *    session write and `redirect()->back()`), there is no per-language URL, and "an hreflang
+ *    annotation must name a distinct URL per language version, so with one URL serving both every
+ *    alternate would point at the page itself". Every clause of that is still true of the code as
+ *    it was. What followed from it was that giving the storefront a URL-level language dimension
+ *    is an owner decision — which is right — and the owner then TOOK that decision and refused the
+ *    close:
+ *
+ *        "Do not accept permanent single-language search visibility merely because the existing
+ *         URL architecture is inconvenient. … PRESERVE EXISTING SHARED URLS AND USE A
+ *         BACKWARD-COMPATIBLE URL STRATEGY."
+ *
+ *    The deferral had reasoned only about the option that moves every link (a path segment across
+ *    ~75 routes plus a redirect policy). The ruling's constraint selects the ADDITIVE one instead:
+ *    `App\Support\Seo\PublicLocales` gives every public page a second address, `?lang=<code>`, that
+ *    did not exist before and that leaves the bare URL — its bytes, its handler and its canonical —
+ *    exactly as it was. So the per-language URL the deferral correctly said was missing now exists
+ *    without anything being moved.
+ *
+ *    `alternateUrls()` is the annotation and `canonicalUrl()` carries the locale, because the two
+ *    controls contradicting each other was the other half of the deferral's warning and is the real
+ *    trap. The annotation is only emitted on an indexable page, every `href` is distinct, and
+ *    `MultilingualHreflangHeadTest::test_every_advertised_url_really_serves_the_language_it_is_advertised_as`
+ *    FETCHES each advertised URL and reads the language out of what comes back — the only
+ *    assertion that can tell a working annotation from a decorative one.
  *
  *  - ~~**NO `Product` structured data.**~~ **BUILT 2026-11-30, and the reason it was deferred was
  *    half right.** The deferral said: "a marked-up price that disagrees with the displayed one is
@@ -355,21 +374,10 @@ final class StorefrontSeo
      */
     public function canonicalUrl(): ?string
     {
-        if ($this->routeName === null) {
+        $url = $this->urlWithoutLocale();
+
+        if ($url === null) {
             return null;
-        }
-
-        $parameters = $this->routeParameters;
-        $parameters['storeSlug'] = $this->store->slug;
-
-        try {
-            $url = route($this->routeName, $parameters);
-        } catch (\Throwable) {
-            return null;
-        }
-
-        if ($this->page !== null && in_array($this->routeName, self::PAGINATED_ROUTES, true)) {
-            $url .= (str_contains($url, '?') ? '&' : '?') . 'page=' . $this->page;
         }
 
         /*
@@ -398,6 +406,68 @@ final class StorefrontSeo
             $this->addressedLocale,
             $this->defaultLocale()
         );
+    }
+
+    /**
+     * THIS PAGE'S URL IDENTITY WITH NO LOCALE ON IT — the address that existed before this work,
+     * and the one every language version is derived from.
+     *
+     * Separated from `canonicalUrl()` so the alternate set and the canonical cannot disagree about
+     * what "this page" is: both start here, and `PublicLocales::alternates()` adds the locale to
+     * exactly the string `canonicalUrl()` would have returned for the default language.
+     */
+    private function urlWithoutLocale(): ?string
+    {
+        if ($this->routeName === null) {
+            return null;
+        }
+
+        $parameters = $this->routeParameters;
+        $parameters['storeSlug'] = $this->store->slug;
+
+        try {
+            $url = route($this->routeName, $parameters);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($this->page !== null && in_array($this->routeName, self::PAGINATED_ROUTES, true)) {
+            $url .= (str_contains($url, '?') ? '&' : '?') . 'page=' . $this->page;
+        }
+
+        return $url;
+    }
+
+    /**
+     * EVERY LANGUAGE VERSION OF THIS PAGE, keyed by the `hreflang` value that names it.
+     * `P03-MP-01(a)`, the owner's ruling on `J112`.
+     *
+     * ONLY ON AN INDEXABLE PAGE, which is the rule the `Organization` block already follows: a
+     * page a crawler is told to ignore has no language versions worth announcing, and annotating
+     * one would put the block on the one surface a crawler is told not to read.
+     *
+     * THE SET IS A FUNCTION OF THE URL AND THE STORE AND OF NOTHING ELSE. Not of
+     * `app()->getLocale()`, which follows the visitor's `LANGUAGE` cookie — a set built from that
+     * would publish a different annotation to different fetchers of one URL, and an `hreflang`
+     * annotation has to be reciprocal to be read at all. Asserted by
+     * `MultilingualHreflangHeadTest::test_the_visitors_cookie_does_not_change_the_published_set`
+     * and `::test_every_language_version_of_a_page_publishes_the_same_set`.
+     *
+     * @return array<string,string>
+     */
+    public function alternateUrls(): array
+    {
+        if (! $this->isIndexable()) {
+            return [];
+        }
+
+        $url = $this->urlWithoutLocale();
+
+        if ($url === null) {
+            return [];
+        }
+
+        return \App\Support\Seo\PublicLocales::alternates($url, $this->defaultLocale());
     }
 
     /**
@@ -736,6 +806,15 @@ final class StorefrontSeo
 
         if ($canonical !== null) {
             $lines[] = '<link rel="canonical" href="' . e($canonical) . '">';
+        }
+
+        /* THE LANGUAGE VERSIONS. `e()` on both attributes for the same reason the canonical has it:
+           `route()` percent-encodes, so neither can currently carry a quote, but an unescaped
+           interpolation into a quoted attribute is the exact shape of the defect GAP-118 found in
+           the function this output is appended to, and relying on a caller's encoding is how that
+           one survived. */
+        foreach ($this->alternateUrls() as $hreflang => $href) {
+            $lines[] = '<link rel="alternate" hreflang="' . e($hreflang) . '" href="' . e($href) . '">';
         }
 
         $lines[] = '<meta name="robots" content="' . e($this->robotsDirective()) . '">';

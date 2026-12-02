@@ -100,6 +100,11 @@
     <title>@yield('title', __('Overview')) — {{ $brand }}</title>
     <meta name="description" content="@yield('meta_description', __('Store Syria is a multi-store commerce platform for merchants in Syria: a themed online shop, a merchant dashboard and an admin app.'))">
     <meta name="robots" content="index,follow">
+    {{-- P03-MP-01(a). The canonical URL and the Arabic/English language versions, from
+         App\Support\Seo\PlatformSiteSeo -- see that class for why the rules are not written out
+         here. It answers with an empty string for any route that is not one of the site's own
+         public pages, so the documentation search page is served exactly as before. --}}
+    {!! \App\Support\Seo\PlatformSiteSeo::markupForCurrentRequest() !!}
     <link rel="stylesheet" href="{{ asset('css/store-syria-ds.css') }}">
     <link rel="stylesheet" href="{{ asset('css/store-syria-platform.css') }}">
 </head>
