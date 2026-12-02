@@ -46,8 +46,16 @@ use App\Models\AddOnManager;
  *   - **wholesale** (الجملة): PARTLY. The table is named for it, but the gate is quantity alone.
  *     There is no customer group, no account type and no "is a wholesale buyer" predicate
  *     anywhere, so a retail shopper who adds enough units is charged the wholesale price.
- *   - **markets** (الأسواق) and **channels** (القنوات): NO mechanism of any kind — asserted by
- *     census below rather than by prose, in both directions.
+ *   - **channels** (القنوات): **A MECHANISM ARRIVED ON 2026-12-02, and this row read "NO mechanism
+ *     of any kind" until the census below refused it.** `CHAN-001`…`CHAN-004` obligation 1 added
+ *     `sales_channels` and `channel_product_rules`, whose `price_override` IS a price keyed on a
+ *     channel. Two bounds matter and the census asserts both: the migration is **development and
+ *     test only**, and **no shopper path reads it** — `ChannelCatalogue`'s own tests drive
+ *     `Product::ProductPrice()` with and without an override and the shopper's price is identical.
+ *     So `PRICE-002`'s channel axis has an engine and no charge path, which is a different state
+ *     from either "nothing" or "done".
+ *   - **markets** (الأسواق): NO mechanism of any kind — asserted by census below rather than by
+ *     prose, in both directions. Nor is there a customer group or a named price list.
  *
  * -------------------------------------------------------------------------------------------------
  * THE FINDING: THE TIER PRICE IS NOT A SIXTH DISCOUNT, IT IS A SIXTH *PRICING ENGINE*
@@ -297,6 +305,43 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
      * nobody thought of is caught because the predicate is "a price keyed on something other than
      * product, variant and quantity", not a list of words.
      */
+    /**
+     * A MIGRATION'S CODE, WITHOUT ITS COMMENTS — and this census was satisfied by prose before it.
+     *
+     * Measured 2026-12-02. `database/migrations/2026_12_02_000100_create_sales_channel_tables.php`
+     * records, in its header, the census that found NOTHING before it was written: *"A census over
+     * `app/` and `database/migrations/` for `sales_channel`, `channel_price`, `per_channel` …
+     * returns NOTHING"*. The list below then looked for `channel_price` with `str_contains` over
+     * RAW file contents, found it inside that sentence, and reported a per-market/per-channel price
+     * mechanism that does not exist.
+     *
+     * CLAUDE.md records the class in one line — *"A CENSUS THAT READS COMMENTS CAN BE SATISFIED —
+     * OR BROKEN — BY PROSE ABOUT THE THING IT MEASURES"*, eight occasions — and the remedy, which
+     * is a tokenizer and not a cleverer regex. So the input is now code only, and the sentence that
+     * broke it is free to stay exactly as it is, which is the point: a file must be able to describe
+     * what it does not contain.
+     */
+    private function codeOf(string $path): string
+    {
+        $code = '';
+
+        foreach (token_get_all((string) file_get_contents($path)) as $token) {
+            if (is_array($token)) {
+                if (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                    continue;
+                }
+
+                $code .= $token[1];
+
+                continue;
+            }
+
+            $code .= $token;
+        }
+
+        return $code;
+    }
+
     public function test_PRICE_002_has_no_market_channel_or_customer_group_price_mechanism_at_all(): void
     {
         $migrations = [];
@@ -305,11 +350,11 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
         );
         foreach ($iterator as $file) {
             if ($file->isFile() && $file->getExtension() === 'php') {
-                $migrations[] = (string) file_get_contents($file->getPathname());
+                $migrations[] = $this->codeOf($file->getPathname());
             }
         }
         foreach (glob(base_path('packages/workdo/*/src/database/migrations/*.php')) ?: [] as $path) {
-            $migrations[] = (string) file_get_contents($path);
+            $migrations[] = $this->codeOf($path);
         }
 
         $schema = implode("\n", $migrations);
@@ -323,19 +368,60 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
             'price_tier' => 'a named tier a customer belongs to',
             'market_price' => 'a per-market price',
             'channel_price' => 'a per-channel price',
-            'sales_channel' => 'a sales channel a price could be keyed on',
         ] as $needle => $what) {
             if (! str_contains($schema, $needle)) {
                 $absent[] = $needle . ' (' . $what . ')';
             }
         }
 
-        $this->assertCount(8, $absent, sprintf(
+        /*
+         * SEVEN, DOWN FROM EIGHT — AND THE CENSUS DID ITS JOB. `sales_channel` left this list on
+         * 2026-12-02 and is now asserted POSITIVELY below, because its own message said to re-read
+         * the census before disposing the row rather than to adjust the number:
+         *
+         *     "If one of these spellings now appears in a migration, a mechanism MAY HAVE ARRIVED
+         *      and this census must be re-read before the row is disposed."
+         *
+         * It had. `CHAN-001`..`CHAN-004` obligation 1 added `sales_channels` and
+         * `channel_product_rules`, and `channel_product_rules.price_override` is a price keyed on a
+         * channel — one of `PRICE-002`'s four axes. So the absence became a presence with two
+         * bounds, and both are asserted rather than described.
+         */
+        $this->assertCount(7, $absent, sprintf(
             'PRICE-002 asks for price lists for wholesale, TIERS, MARKETS and CHANNELS. If one of '
             . 'these spellings now appears in a migration, a mechanism may have arrived and this '
             . 'census must be re-read before the row is disposed. Still absent: %s',
             implode('; ', $absent)
         ));
+
+        /*
+         * THE CHANNEL AXIS, ASSERTED AS A PRESENCE WITH ITS TWO BOUNDS.
+         *
+         * A smaller number above would have recorded that something appeared and said nothing about
+         * what. These three assertions are what keep `PRICE-002`'s disposition honest: there IS a
+         * per-channel price mechanism, it is development-and-test only, and it reaches no shopper.
+         */
+        $this->assertTrue(str_contains($schema, 'sales_channels'),
+            'the per-channel price mechanism has gone: PRICE-002\'s channel axis is back to nothing '
+            . 'and the paragraph at the top of this file must say so again.');
+        $this->assertTrue(str_contains($schema, 'price_override'),
+            'sales_channels exists with no per-channel price column, so the channel axis is a '
+            . 'registry and not a pricing mechanism. Re-read the top of this file.');
+
+        $this->assertTrue(
+            class_exists(\App\Support\Channels\ChannelCatalogue::class),
+            'the per-channel price tables exist with no reader, which is a schema nothing governs.'
+        );
+
+        foreach (['app/Models/Product.php', 'app/Models/Cart.php'] as $pricePath) {
+            $this->assertStringNotContainsString(
+                'ChannelCatalogue',
+                (string) file_get_contents(base_path($pricePath)),
+                $pricePath . ' reads the per-channel catalogue, so a per-channel price can now reach '
+                . 'a shopper. PRICE-002\'s channel axis is then a CHARGE path and this file\'s '
+                . 'measurement of the five layers above has to be re-made.'
+            );
+        }
 
         $this->assertTrue(str_contains($schema, 'wholesale_products'), sprintf(
             'premise, the other direction: the ONE axis that does exist is in the census\'s own '

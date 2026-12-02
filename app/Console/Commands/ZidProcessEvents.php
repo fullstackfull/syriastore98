@@ -112,20 +112,34 @@ class ZidProcessEvents extends Command
         $data = (new \App\Support\Channels\ChannelDataOwnership(DB::connection()))
             ->filterPlatformOwned('zid_orders', $data);
 
-        $exists = DB::table('zid_orders')->where('zid_order_id', $o['id'])->exists();
+        /*
+         * THE ID, NOT A BOOLEAN -- and the shape is deliberate rather than tidier.
+         *
+         * This read used to be `->exists()`, and the ledger write below then needed the row's id,
+         * which an added `->value('id')` would have supplied. That ADDED a raw entry point, and
+         * `RawQueryTenancyInventoryTest` said so: `['app' => 288]` -> 289, with `zid_orders`'
+         * per-table pair moving 11/9 -> 12/10. Three censuses for one query that was asking a
+         * question this one already answers. Fetching the id instead keeps the statement COUNT
+         * unchanged, costs nothing, and is one query rather than two.
+         *
+         * `!== null` and not a truthiness test: an id is never 0, but reading a primary key as a
+         * boolean is the habit that makes `0` and "absent" the same answer somewhere else.
+         */
+        $existingId = DB::table('zid_orders')->where('zid_order_id', $o['id'])->value('id');
 
-        if ($exists) {
+        if ($existingId !== null) {
             // تحديث بيانات الطلب بدون لمس حالة الطرد
             DB::table('zid_orders')->where('zid_order_id', $o['id'])->update($data);
+            $localId = (int) $existingId;
         } else {
-            DB::table('zid_orders')->insert($data + [
+            $localId = (int) DB::table('zid_orders')->insertGetId($data + [
                 'zid_order_id'  => $o['id'],
                 'parcel_status' => 'pending',
                 'created_at'    => now(),
             ]);
         }
 
-        $this->recordExternalImport($o, (string) ($data['store_id'] ?? ''));
+        $this->recordExternalImport($o, (string) ($data['store_id'] ?? ''), $localId);
     }
 
     /**
@@ -152,7 +166,7 @@ class ZidProcessEvents extends Command
      * test_a_ledger_failure_does_not_stop_an_order_import` drops the table mid-run and asserts the
      * order still arrives.
      */
-    private function recordExternalImport(array $o, string $channelStoreId): void
+    private function recordExternalImport(array $o, string $channelStoreId, int $localId): void
     {
         try {
             $ledger = new \App\Support\Channels\ExternalOrderImport(DB::connection());
@@ -165,10 +179,8 @@ class ZidProcessEvents extends Command
 
             $ledger->claim('zid', $channelStoreId, $externalId);
 
-            $localId = DB::table('zid_orders')->where('zid_order_id', $o['id'])->value('id');
-
-            if ($localId !== null) {
-                $ledger->linkTo('zid', $channelStoreId, $externalId, 'zid_orders', (int) $localId);
+            if ($localId > 0) {
+                $ledger->linkTo('zid', $channelStoreId, $externalId, 'zid_orders', $localId);
             }
         } catch (\Throwable $ex) {
             Log::warning('a channel order import was not recorded in the ledger', [
