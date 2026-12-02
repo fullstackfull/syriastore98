@@ -8630,7 +8630,7 @@ attribute.
 |---|---|
 | The stored row is still **raw** | the sanitiser is an output filter; any other sink that prints `appointment_deatails.name` is still open. `AppointmentController::store()` is vendored and validates nothing |
 | `marketing::appointments.add_note` prints `{!! $appointment->note !!}` | already on the `J43`/`P1-SEC-80` disposition-`M` list, not re-opened here |
-| `MarketingContactDataTable` — **the first form of this row said it was CLEAN because `status` and `action` are "module-built markup", and that sentence was doing work the code does not support** | the review that caught it is right: the module builds markup *around* `status`, and `ContactController::note_store()` writes `$contacts->status = $request->status` unvalidated into a `string` column behind `Edit Marketing Contact` alone. Its `name`, `email`, `phone` and `message` cells really are escaped (not named in the raw set). `status` is **not**, on this list and on the appointment list, and is now `P1-SEC-98` rather than a reassuring clause here |
+| `MarketingContactDataTable` — **the first form of this row said it was CLEAN because `status` and `action` are "module-built markup", and that sentence was doing work the code does not support** | the review that caught it is right: the module builds markup *around* `status`, and `Workdo\\Marketing\\app\\Http\\Controllers\\ContactController::note_store()` writes `$contacts->status = $request->status` unvalidated into a `string` column behind `Edit Marketing Contact` alone. Its `name`, `email`, `phone` and `message` cells really are escaped (not named in the raw set). `status` is **not**, on this list and on the appointment list, and is now `P1-SEC-98` rather than a reassuring clause here |
 | Nothing is deployed | the owner's |
 
 ---
@@ -8646,7 +8646,7 @@ enabled.
 `{slug}`'s own store, which is the storefront shape"*. **There is no slug in the route.**
 `GET card_cookie_consent` carries `Illuminate\Auth\Middleware\Authenticate` and
 `PlanModuleCheck:Marketing` — measured on the booted table — and
-`StoreController::cardCookieConsent()` resolves `Store::where('slug', '=', $request->slug)->first()`.
+`Workdo\\Marketing\\app\\Http\\Controllers\\StoreController::cardCookieConsent()` resolves `Store::where('slug', '=', $request->slug)->first()`.
 `Store` is absent from `config/tenancy.php` `scoped_models`, so that is the whole of the predicate:
 none. It then appends a line to `base_path() . '/uploads/sample/' . $data->slug . '.csv'`.
 
@@ -8680,7 +8680,7 @@ Both vendored lists declare `status` raw and interpolate it into their own badge
 | list | raw cell | writer | column |
 |---|---|---|---|
 | `AppointmentDataTable` | `rawColumns(['name', 'status', 'action'])`, `editColumn('status', …ucFirst($row->status)…)` | `AppointmentController::note_store()`: `$appointment->status = $request->status`, behind `Edit Appointment` alone | `appointment_deatails.status`, `string` |
-| `MarketingContactDataTable` | `rawColumns(['status', 'action'])`, same shape | `ContactController::note_store()`: `$contacts->status = $request->status`, behind `Edit Marketing Contact` alone | `marketing_contacts.status`, `string` |
+| `MarketingContactDataTable` | `rawColumns(['status', 'action'])`, same shape | `Workdo\\Marketing\\app\\Http\\Controllers\\ContactController::note_store()`: `$contacts->status = $request->status`, behind `Edit Marketing Contact` alone | `marketing_contacts.status`, `string` |
 
 Neither writer validates, and neither column is an enum — both are `varchar`. `P1-SEC-96`'s fix
 escaped `name` and deliberately left `status` alone, and **the sentence that licensed that was
