@@ -556,7 +556,10 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
     $(document).on('change', '.whatsapp-notification', function() {
 
         var status = $(this).prop('checked') == true ? 1 : 0;
-        var notification_id = $(this).attr('id');
+        /* GAP-526: `attr('id')` here was the PREFIXED DOM id (`whatsapp-notify-5`), which the
+           server reads as a row id -- so it found nothing and assigned to null, and every toggle
+           answered HTTP 500 and saved nothing. `data-notification-id` is the row id. */
+        var notification_id = $(this).attr('data-notification-id');
         $.ajax({
             type: "GET",
             dataType: "json",
@@ -570,7 +573,10 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
                 if (data.success) {
                     show_toastr('Success', data.success, 'success');
                 } else {
-                    show_toastr('Error', "{{ __('Something went wrong') }}", 'error');
+                    /* GAP-526: the refusal's own reason when the handler gives one. This branch
+                       used to say "Something went wrong" whatever had happened, which is what a
+                       merchant saw for a crash they could do nothing about. */
+                    show_toastr('Error', data.error || "{{ __('Something went wrong') }}", 'error');
                 }
             },
         });

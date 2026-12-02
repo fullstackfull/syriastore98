@@ -1,4 +1,7 @@
 {
+    "WhatsappNotification change successfully.": "تم تغيير إشعار واتساب بنجاح.",
+    "Each of these decides whether one event sends a WhatsApp message. Nothing is sent until WhatsApp Phone number ID and WhatsApp Access Token above are both filled in.": "يحدد كل خيار من هذه ما إذا كان حدث واحد يُرسل رسالة واتساب. ولا تُرسل أي رسالة حتى يُملأ كل من رقم هاتف واتساب ورمز وصول واتس اب أعلاه.",
+    "That notification could not be found.": "لم يتم العثور على هذا الإشعار.",
     "The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.": "إجمالي الطلب الذي يجب أن يبلغه العميل قبل أن تُطبَّق هذه القسيمة. اتركه فارغًا لعدم تطبيق أي حدود للإنفاق. وإذا حددته، يجب أن يكون الخصم أقل منه.",
     "The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.": "أعلى إجمالي طلب تُطبَّق عليه هذه القسيمة. الحد الأقصى للإنفاق مطلوب بمجرد تحديد حد أدنى للإنفاق، ويجب أن يكون الخصم أقل منه.",
     "The discount must be less than the minimum spend. A discount equal to it is refused.": "يجب أن يكون الخصم أقل من الحد الأدنى للإنفاق. والخصم المساوي له مرفوض.",

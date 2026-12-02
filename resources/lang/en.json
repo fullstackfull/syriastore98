@@ -1,4 +1,7 @@
 {
+    "WhatsappNotification change successfully.": "WhatsappNotification change successfully.",
+    "Each of these decides whether one event sends a WhatsApp message. Nothing is sent until WhatsApp Phone number ID and WhatsApp Access Token above are both filled in.": "Each of these decides whether one event sends a WhatsApp message. Nothing is sent until WhatsApp Phone number ID and WhatsApp Access Token above are both filled in.",
+    "That notification could not be found.": "That notification could not be found.",
     "The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.": "The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.",
     "The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.": "The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.",
     "The discount must be less than the minimum spend. A discount equal to it is refused.": "The discount must be less than the minimum spend. A discount equal to it is refused.",
