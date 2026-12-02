@@ -121,7 +121,7 @@ trust it.
 - **`P5-7`** — Platform/operator reporting — **COMPLETE (2026-11-20)**
   - `tests/Support/bin/mutate-gap356-category-listing.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-iam001.py` (mapped by `PlatformAnalyticsController`)
-  - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsFigures`)
+  - `tests/Support/bin/mutate-p0514-figure-parity.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-ctrl-operator-screen.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-p0518-analytics-controller-census.py` (mapped by `ReportPermission`)
 - **`P5-9`** — Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision**
