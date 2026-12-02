@@ -23,8 +23,8 @@ own section names nothing this script could map"* — which is a finding, not a 
 
 ## Points 5 to 8 are stated ONCE, and that is the shape of the finding
 
-A 16x8 grid would carry six columns of identical text and read as per-slice measurement. It is
-not. These four points are the same for every slice, for four different reasons:
+A 16x8 grid would carry FOUR columns of identical text and read as per-slice measurement. It
+would not be one. These four points are the same for every slice, for four different reasons:
 
 - **(5) independent review — `RECORD`.** Whether a reviewer with no stake looked at a slice is a
   fact about people, not about the tree, and this script cannot establish it. Reviews are

@@ -26,7 +26,7 @@
  * visible here instead of reading as a blank.
  *
  * AND THE SHAPE OF THE TABLE IS ITSELF THE FINDING. Six of the eight points are not per-slice
- * measurable in this container at all, so a 16x8 grid would be six columns of identical text
+ * measurable in this container at all, so a 16x8 grid would be FOUR columns of identical text
  * pretending to be per-slice measurement:
  *
  *   (5) independent review  -- a RECORD of who looked, not a property of the tree. Not executable.
@@ -254,8 +254,8 @@ $lines[] = '| `RECORD` | not a property of the tree; a documentary fact about wh
 $lines[] = '';
 $lines[] = '## Points 5 to 8 are stated ONCE, and that is the shape of the finding';
 $lines[] = '';
-$lines[] = 'A 16x8 grid would carry six columns of identical text and read as per-slice measurement. It is';
-$lines[] = 'not. These four points are the same for every slice, for four different reasons:';
+$lines[] = 'A 16x8 grid would carry FOUR columns of identical text and read as per-slice measurement. It';
+$lines[] = 'would not be one. These four points are the same for every slice, for four different reasons:';
 $lines[] = '';
 $lines[] = '- **(5) independent review — `RECORD`.** Whether a reviewer with no stake looked at a slice is a';
 $lines[] = '  fact about people, not about the tree, and this script cannot establish it. Reviews are';
