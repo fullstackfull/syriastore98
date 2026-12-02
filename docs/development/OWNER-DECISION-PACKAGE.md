@@ -309,7 +309,25 @@ recorded verbatim in a dated DECIDED block above, as the three earlier batches w
 
 ### Already decided — do not re-ask
 
-**`H1`, `H2`, `H3`, `H4`, `H5`** were decided 2026-11-25 (section H's own heading records it). `J1`…`J9` are recorded in section J's table with their reasoning. Two exclusions were **resolved by measurement** rather than by decision: `EX-011` (nothing deletes merchant data on subscription end — verified by execution, with a standing guard) and `EX-010` (which was **violated**, and is now enforced).
+**`H1`, `H2`, `H3`** were decided 2026-11-25 (section H's own heading records it, and so does the
+verbatim owner block inside it). **`H4` AND `H5` ARE NOT DECIDED, AND THIS SENTENCE CLOSED THEM
+UNTIL 2026-12-02.** Measured against the section itself: its heading says *"ALL THREE DECIDED
+2026-11-25"* and the owner's quoted answer names `H1`, `H2` and `H3` and no others, while `H4`
+and `H5` each still carry an open `The choice` row, an unanswered `Recommendation` and no dated
+`DECIDED` line anywhere in them. The direction of the error is the part that matters: `H4` is a
+**money and stock path** — `6 (SHIPPED) → 0 (PENDING) → 2 (CANCELLED)` lands, the cancel arm
+restocks and reverses the merchant's entitlement, and on the courier webhook the principal is a
+third party — so a reader who trusted this line would have filed a live stock defect as approved.
+This is the duplicated-figure hazard `CLAUDE.md` records, in the one shape that is worst: a
+second statement of which decisions are closed, asserted by nothing. **`J1`…`J9` ARE NOT DECIDED EITHER, AND THIS SENTENCE READ AS CLOSING THEM.** It said they
+*"are recorded in section J's table with their reasoning"*, which is true and is about where to
+FIND them — but under a heading that says *do not re-ask*, a reader closes them. Measured
+2026-12-02: **none of the nine carries a decision marker anywhere in `docs/development/`**, and
+section J's fourth column is headed *"why it is yours and not engineering's"* — that column is
+the REASON each one is the owner's, not an answer to it. **Six of section J's thirteen are
+money**, `J1` among them (*"it moves a refund AMOUNT, which is the one thing the standing rules
+put furthest out of engineering's reach"*, its own words). All nine are OPEN and all nine are in
+section J's table below. Two exclusions were **resolved by measurement** rather than by decision: `EX-011` (nothing deletes merchant data on subscription end — verified by execution, with a standing guard) and `EX-010` (which was **violated**, and is now enforced).
 
 ---
 
