@@ -622,12 +622,17 @@ class TranslationFileIntegrityTest extends TestCase
             ],
             'da' => [
                 'pay'      => ['betal', '"løn" = "wage / salary"'],
+                'Cart'     => ['Kurv', '"Købvogn" is not a Danish word; da.json\'s own Add to Cart says "kurv"'],
             ],
             'de' => [
                 'Logout'   => ['Abmelden', '"Aussteigen" = "get out / drop out" (of a vehicle)'],
+                'Cart'     => ['Warenkorb', '"Warenwagen" = a rail FREIGHT wagon; de.json\'s own Add to Cart says Warenkorb'],
+                'Checkout' => ['Zur Kasse', '"Auszahlung" = "payout / disbursement" -- money in the OTHER direction'],
             ],
             'es' => [
                 'Sign In'  => ['Inicia sesión', '"Inicia el proceso" = "start the process"'],
+                'Cart'     => ['Carrito', '"Carrito de viaje" = a TRAVEL / luggage trolley'],
+                'Checkout' => ['Finalizar compra', '"El registro" = "the record / registry"'],
             ],
             'fr' => [
                 'Login'    => ['Connexion', '"Nom de l\' utilisateur" = "user name" -- a FIELD label'],
@@ -635,6 +640,7 @@ class TranslationFileIntegrityTest extends TestCase
                 'Pay'      => ['Payer', '"Rémunération" = "remuneration / salary"'],
                 'No'       => ['Non', '"Je ne sais pas ." = "I don\'t know."'],
                 'pay'      => ['payer', '"le salaire" = "the salary"'],
+                'Cart'     => ['Panier', '"Voiture" = "car / automobile"'],
             ],
             'he' => [
                 ' Log Out' => ['התנתק', '"תצא מהקבוצה" = "leave the group"'],
@@ -642,6 +648,9 @@ class TranslationFileIntegrityTest extends TestCase
                 'Log out'  => ['התנתק', '"תצא מהקבוצה." = "leave the group."'],
                 'Logout'   => ['התנתק', '"סיום" = "end / completion", and it also labelled Checkout'],
                 'Reject'   => ['דחה', '"דחוף" = "urgent" (or the imperative "push!")'],
+                'Cart'        => ['עגלה', '"עגלת" is the construct form -- "cart OF", dangling'],
+                'Add to Cart' => ['הוסף לסל', '"הוסף למסילה" = "add to the RAILWAY TRACK"'],
+                'Add To Cart' => ['הוסף לסל', '"הוסף למסילה" = "add to the RAILWAY TRACK"'],
             ],
             'it' => [
                 ' Log Out' => ['Esci', '"Iscriviti" = "sign up / subscribe" -- the opposite action'],
@@ -656,12 +665,14 @@ class TranslationFileIntegrityTest extends TestCase
                 'pay'      => ['支払う', '"報酬" = "reward / remuneration"'],
                 'Disable'  => ['無効にする', '"消去する" = "to ERASE / delete" -- on the item that DISABLES a module'],
                 'Enable'   => ['有効にする', '"実行する" = "to execute / run"'],
+                'Cart'     => ['カート', '"カーット" is a misspelling; ja.json\'s own Shopping Cart spells it カート'],
             ],
             'nl' => [
                 ' Log Out' => ['Uitloggen', '"Uitsluiten" = "to exclude / bar"'],
                 'Log Out'  => ['Uitloggen', '"Uitsluiten" = "to exclude / bar"'],
                 'Log out'  => ['Uitloggen', '"Uitsluiting" = "exclusion"'],
                 'pay'      => ['betalen', '"loon" = "wage"'],
+                'Cart'     => ['Winkelwagen', '"Koets" = a horse-drawn CARRIAGE'],
             ],
             'pl' => [
                 ' Log Out' => ['Wyloguj się', '"Wycofać się" = "to withdraw / retreat"'],
@@ -684,13 +695,21 @@ class TranslationFileIntegrityTest extends TestCase
             'ru' => [
                 'Logout'   => ['Выход из системы', '"Выход из строя" = "breakdown / out of order"'],
                 'Pay'      => ['Оплатить', '"Заработная плата" = "wages / salary"'],
+                'Checkout' => ['Оформление заказа', '"Выход" = "exit"'],
+                'Proceed to Checkout' => ['Перейти к оформлению заказа', '"Продолжайте к проверке" = "continue to the INSPECTION"'],
             ],
             'tr' => [
                 'Disable'  => ['Devre dışı bırak', '"Etkinleştir" = "Enable" -- tr.json\'s OWN value for Enable'],
                 'Checkout' => ['Ödeme', '"Çıkış" = "exit", and it is tr.json\'s own (correct) word for Log Out'],
+                'Cart'        => ['Sepet', '"Araba" = "car / automobile"'],
+                'Add to Cart' => ['Sepete Ekle', '"Arabaya Ekle" = "add to the CAR"'],
+                'Add To Cart' => ['Sepete Ekle', '"Arabaya Ekle" = "add to the CAR"'],
+                'Add to cart' => ['Sepete ekle', '"Arabaya ekle" = "add to the CAR"'],
+                'Proceed to Checkout' => ['Ödemeye geçin', '"Çıkışa geçin" = "proceed to the EXIT"'],
             ],
             'zh' => [
                 'Log out'  => ['退出登录', '"登录出" is not a word -- "login out" transliterated'],
+                'Checkout' => ['结账', '"检查" = "to inspect / examine" -- the "check" of "checkout"'],
             ],
         ];
 
