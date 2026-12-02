@@ -339,7 +339,7 @@ important thing to say to the owner about SCHEMA-01.
 `resolve2.php` into a test asserting `Schema::hasTable()` for all 189 code-used tables against a
 freshly migrated scratch database, with the 17 triaged false positives as an explicit **documented**
 allow-list. Plus
-`OrderFinancialWriteTest::test_order_creation_writes_store_order_financial_row_and_logs_no_queryexception`
+`OrderFinancialWriteTest` → `test_order_creation_writes_store_order_financial_row_and_logs_no_queryexception` (specified here; never written under this name)
 — which must assert **the log is clean**, because the observer's catch block means a green smoke test
 otherwise proves nothing.
 
@@ -378,7 +378,7 @@ static calls, e.g. `CartQuantityControl::checkoutValidation` (`app/Models/Cart.p
 developer who writes `Utility::first()` gets *Base table or view not found* in production. Status
 VERIFIED, severity LOW, priority P3; the fix is to drop `extends Model` per class in a later cleanup,
 checking each for a `newFactory()` hook first, and to add
-`ModelHasTableTest::test_every_eloquent_model_resolves_to_an_existing_table` with these 15 as a
+`ModelHasTableTest` → `test_every_eloquent_model_resolves_to_an_existing_table` (specified here; never written under this name) with these 15 as a
 documented allow-list — which converts the whole class of bug from a production 500 into a CI failure.
 
 ## 1.5 Missing columns
@@ -595,7 +595,7 @@ is safe only because its guard makes it idempotent — which is precisely why th
 makes rollback actually drop the columns, which is correct but newly destructive on rollback;
 document it.
 
-Regression tests (specifications): `MigrationHygieneTest::test_no_duplicate_migration_basenames`,
+Regression tests (specifications): `MigrationHygieneTest::test_no_unexpected_duplicate_migration_basenames`,
 `::test_no_table_is_created_by_two_unguarded_migrations`, and
 `::test_no_migration_conditions_column_type_on_hastable`. All three are **pure filesystem
 assertions needing no database**, so they can be written and run before the production dump arrives.
@@ -1628,7 +1628,7 @@ allow a **declared** discount: accept the mismatch when it is recorded in `coupo
 hardcoded `0` at `:151`), and reject only **undeclared** mismatches. Raise with the owner before
 shipping a bare validation rule.
 
-Tests: `MerchantOrderTotalTest::test_merchant_order_rejects_undeclared_total_mismatch` (two lines
+Tests: `MerchantOrderTotalTest` → `test_merchant_order_rejects_undeclared_total_mismatch` (specified; shipped as `OrderTotalReconcilerTest::test_merchant_order_rejects_undeclared_total_mismatch`) (two lines
 totalling 5 000.00 with `final_price = 10.00` → validation error, `Order::count() === 0`) and
 `::test_merchant_order_allows_declared_discount` (same lines, `final_price = 4500.00`,
 `coupon_price = 500.00` → order IS created).
@@ -1747,7 +1747,7 @@ stock will see rejections. `products.stock_order_status` exists for exactly that
 (`2023_12_26_092822_create_products_table.php:30`) and **must be honoured in the new conditional
 update** rather than dropped, or this fix removes a feature.
 
-Tests: `OrderConcurrencyTest::test_order_cannot_oversell_stock`,
+Tests: `OrderConcurrencyTest` → `test_order_cannot_oversell_stock` (specified; shipped as `OrderStockConcurrencyTest::test_order_cannot_oversell_stock`),
 `::test_failed_order_insert_rolls_back_stock`, and
 `::test_notifications_are_not_sent_when_order_rolls_back` (`Mail::fake()` +
 `Mail::assertNothingSent()`) — the last of which is what catches the trap above.
@@ -1969,7 +1969,7 @@ is correct but will look like a regression to anyone who relied on the restateme
 conversion in the same change so the displayed value still follows the merchant's current selection,
 and put it in the release notes.
 
-Test: `CurrencyConversionTest::test_changing_store_currency_does_not_alter_historical_orders` — record
+Test: `CurrencyConversionTest` → `test_changing_store_currency_does_not_alter_historical_orders` (specified here; never written under this name) — record
 `orders.final_price`, run `convertStoreCurrentValues`, assert the stored value is **byte-identical**
 and that only the displayed value changed.
 

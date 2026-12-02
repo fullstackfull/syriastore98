@@ -744,7 +744,7 @@ Two mutations were then run, each caught by its own cases and nothing else:
 | `place_order`'s gate given back `!empty($request->coupon_info)` **and** the recorder's `$discountAmount <= 0` guard removed — both together, because either alone still blocks the write | `a refused coupon burns no allowance [place-order]` |
 
 **ONE EXISTING TEST WAS INVERTED, NOT REPAIRED.**
-`StorefrontOrderWriteAtomicityTest::test_a_caller_chosen_coupon_id_breaks_the_write_between_the_detail_and_the_redemption`
+`StorefrontOrderWriteAtomicityTest`’s former `test_a_caller_chosen_coupon_id_breaks_the_write_between_the_detail_and_the_redemption`
 existed to DEMONSTRATE F135's trigger, and its own docblock said that if it ever failed on its first
 premise it was to be read rather than made to pass, because that would mean the handler no longer
 reaches the detail write on that input. That is what happened, and for a stronger reason than the one

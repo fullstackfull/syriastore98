@@ -434,7 +434,7 @@ counting differently.
 
 **THE THREE THAT ARE NOT MINE, reported and not touched.** `expected_failures` in
 `.github/known-test-outcomes.json` is `{}`, so these are undeclared failures already on
-`int/checkpoint`: `StorelessMerchantDashboardTest::test_the_refus…` and two cases of
+`int/checkpoint`: `StorelessMerchantDashboardTest::test_the_refusal_ends_the_session_itself` and two cases of
 `OperatorPlatformNavigationTest` (the sidebar's `Across the platform` group does not contain
 `platform/verification`; its own message names `ADM-001`). They are outside this question and belong
 to whoever owns that navigation group — but the Feature gate will name all eight, so the integrator

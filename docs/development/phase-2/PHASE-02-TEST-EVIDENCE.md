@@ -3561,7 +3561,7 @@ no tenant resolves**) and writes `$note->store_id = $order->store_id` — the **
 |---|---|---|
 | `OrderMutationTest::test_merchant_cannot_assign_another_stores_order` | a foreign **order** | `Manage Order` |
 | `DeliveryBoyScopeTest::test_an_order_cannot_be_assigned_to_another_stores_driver` | a foreign **driver** | `Manage Order` |
-| `DeliveryBoyScopeTest::test_the_merchants_own_driver_passes_the_guard...` | the positive case | `Manage Order` |
+| `DeliveryBoyScopeTest::test_the_merchants_own_driver_passes_the_guard_and_the_handler_completes` | the positive case | `Manage Order` |
 
 Every one grants the permission and varies only the tenancy. So **nothing asserted the permission
 was required at all**: `OrderPolicy::assign()` delegating to `allow($actor, $order, 'Manage Order')`

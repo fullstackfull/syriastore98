@@ -2727,7 +2727,7 @@ owner-approved six-phase plan.
 **The consequence for the code, which is the only thing that changes today.**
 `OrderReplacement::cancelAndReplace()` was built under this restriction and deliberately left
 unreachable — no route, no controller action — with
-`OrderReplacementTest::test_nothing_in_the_application_calls_this_operation_yet` asserting the
+`OrderReplacementTest`’s since-deleted `test_nothing_in_the_application_calls_this_operation_yet` asserting the
 absence and naming this decision as what would unblock it. That test's own failure message said:
 *"If Q1 has been answered, delete this test and record the decision."* So it is deleted, the
 decision is recorded here, and the operation is given exactly one merchant-initiated entry point
