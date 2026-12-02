@@ -120,6 +120,20 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'tests/Feature/Commerce/ShippingZoneMethodListValidationTest.php',
             'measured' => '24 passed, 118 assertions',
         ],
+        /*
+         * ADDED 2026-12-02. This row is the clearest instance of the shape yet, because it
+         * contradicted itself in BOTH directions at once: its `Gap` line said *"None. `P4-F114` is
+         * fixed"* while its `Actual behaviour` line said *"P4-F114 IS STILL LIVE"* and its
+         * `Next action` said go and fix it -- so a top-down reader, a middle reader and an
+         * assigning reader got three different answers from one row. The artefact drives a merchant
+         * STAFF token at the F114 endpoint and asserts the refusal is the one that does NOT clear
+         * the shipped app's session, which is the half a status assertion cannot see.
+         */
+        'P04-FL-01' => [
+            'stale' => 'Fix F114 with a staff-token test',
+            'artefact' => 'tests/Contract/FlutterOrderJourneyContractTest.php',
+            'measured' => '10 passed, 54 assertions',
+        ],
     ];
 
     private string $doc;
