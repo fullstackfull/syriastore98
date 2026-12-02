@@ -111,7 +111,15 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 331 lines
+### `warning` — 335 lines
+> **[2026-12-02] 331 -> 335 (owner decision `J23`).** Four `warning` lines on the Tap SaaS plan
+> rail: two refusing a checkout whose purchase intent could not be recorded, and two refusing a
+> return whose captured payment does not match one. Before `J23` that rail activated whatever plan
+> the RETURN URL named, so a merchant who really paid for the cheapest plan could present that
+> captured charge once and be given the dearest -- and no line anywhere recorded a refusal, because
+> there were none. Their destination and reader are in their own section below.
+> `resync-observability-inventory.py` would REFUSE to write them, as it should: they are NEW.
+>
 > **[2026-12-02] 330 -> 331 (owner decision `J4`).** One `warning` line on the Benefit SaaS plan
 > return, for a tap charge that did not capture. The gate there used to be the ACQUIRER's approval
 > code and it recorded NOTHING, so a merchant's "I paid and the plan did not activate" left an
@@ -397,6 +405,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/StoreFinanceController.php` (2 of 3) | Manual wallet change refused as a duplicate submission |
 | `app/Http/Controllers/StoreFinanceController.php` | Financial action refused: operator has selected no merchant store |
 | `app/Http/Controllers/StoreFinanceController.php` (3 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/TapPaymnetController.php` (1 of 2) | Tap plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/TapPaymnetController.php` (2 of 2) | Tap plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/TapPaymnetController.php` (1 of 2) | Tap plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/TapPaymnetController.php` (2 of 2) | Tap plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/TaxMethodController.php` | tax method write refused: the platform operator has read rights only |
 | `app/Http/Controllers/ThemeCustomizeController.php` | Theme editor read refused. |
 | `app/Http/Controllers/ThemeCustomizeController.php` | theme settings write refused |
@@ -714,6 +726,61 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The four rows added 2026-12-02 (owner decision `J23`, the tap plan charge binding), with their destination and reader
+
+`app/Http/Controllers/TapPaymnetController.php` — *Tap plan purchase refused: the purchase intent
+could not be recorded.* (2 of them, the two refusing arms of `planPayWithTap()`) and *Tap plan
+activation refused: the payment does not match a recorded purchase intent.* (2 of them, the two
+refusing arms of `planGetTapStatus()`).
+
+**Why they exist.** `J23`: *"Bind provider-confirmed payments to the intended plan, merchant,
+currency and server-owned payable amount."* Before it, `planGetTapStatus()` verified that a charge
+was `CAPTURED` and then activated whatever plan the RETURN URL named, at a price recomputed from
+that same URL-named plan — so one genuine payment for the cheapest plan bought the dearest, on the
+FIRST return rather than by replay. The charge is now bound to a `PlanPurchaseIntent` recorded at
+initiation and keyed on tap's own charge id. **These four lines exist because the refusals do**:
+before `J23` this rail had no refusal to record.
+
+**Which refusal is which, and why an operator needs the distinction.** The return line's context
+carries `state` (the intent outcome), `amount_verdict` (matches / underpaid / overpaid /
+scale-unresolved / unreadable), `reason` and `recoverable`. The last two decide what a person should
+do: an UNDERPAYMENT is the substitution attempt and its refusal is terminal, while an OVERPAYMENT
+and an amount that looks like a MINOR-UNIT report are refused **recoverably** — the intent row stays
+`pending` with a reason, so `PlanPurchaseIntent::unreconciled()` surfaces a captured payment that
+activated nothing and a person can settle it. The minor-unit reason names owner question **`J5`**
+first, before the 255-character cut, because a reader who sees only "amount mismatch" would go
+looking for a fraudulent payment where the real answer is a currency-exponent fact nobody has read.
+
+**What they carry, and what they deliberately do not** — `J63`'s rule: the state, the verdict, the
+server's own reason, and the purchaser's user id. No credential, no provider payload, no payment
+instrument. The amounts that appear inside the recorded `failure_reason` are the platform's own
+figures about its own plan, never the buyer's instrument.
+
+**Expected population.** The initiator lines fire where the purchase-intent record is absent, which
+is **every installation that has not run that migration** — it is development and test only today.
+That is deliberate and is `J23`'s one cost on this rail: a Tap plan purchase refuses rather than
+completing unbound, and it refuses at INITIATION so no money moves (`D-33`'s lesson, that a refusal
+on the return lands after the provider may already have captured). If these lines appear in volume,
+the remedy is the migration, not the guard.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). They are read
+when a merchant reports a Tap plan purchase that took money and activated nothing, alongside
+`PlanPurchaseIntent::unreconciled()` and `tests/Feature/Security/TapPlanChargeBindingTest`, which
+drives every case of the binding over the real routes. The case COUNT is deliberately not
+quoted: a figure duplicated into a second place is only safe if something checks it, and
+nothing checks this sentence — it said "fourteen" against a real sixteen within the same
+session, two cases having been added by the self-review of this very change.
+
+**One `info` line sits beside them and is deliberately NOT in this inventory**, because `info` is
+below its floor and because the line is on the SUCCESS path: *"Tap plan activation: the captured
+amount was not reported, so only the intent binding applied."* It records that the secondary amount
+control could not run — tap's charge-object field names cannot be confirmed from this environment —
+and `GuardsPlanActivation::refusePlanActivationReplay()` sets the level rule for exactly this shape:
+*"logging it at warning would put the success path into whatever anybody alerts on."*
+
 
 ### The row added 2026-12-02 (owner decision `J4`, the shared tap capture predicate), with its destination and reader
 

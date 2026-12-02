@@ -75,10 +75,26 @@ final class PaymentFailure
      * migration. So a merchant's reference is findable in the log and not on the operator's
      * failure-history screen; that screen already carries no message for the same reason.
      *
+     * `#[\SensitiveParameter]` ON `$redact`, AND IT IS A DEFECT THIS FIX INTRODUCED RATHER THAN
+     * ONE IT INHERITED. Found by reviewing the `J63` change against
+     * `.claude/agents/tenant-authz-reviewer.md`'s defect shape 5. **PHP records function ARGUMENTS
+     * in a stack trace; locals are not recorded.** So turning two local variables in
+     * `processPaymera()` into two arguments here opened a channel that did not exist before: any
+     * throw inside this method — the log channel failing, `random_int()` with no entropy source,
+     * the redirect builder — would put the merchant's terminal id and Bearer username into
+     * `getTrace()`. **This repository has already been bitten by exactly that**, and this class's own
+     * header records it: *"the shopper was shown the exception's string form (message plus stack
+     * trace, with call arguments when `zend.exception_ignore_args` is off: the SEC-17 reviewer
+     * printed fifteen characters of a gateway key that way)"*. That ini is `0` in
+     * `php.ini-development` and in PHP's own built-in default, so "arguments are not recorded" is a
+     * claim about one machine. The attribute makes PHP replace the value in the trace itself.
+     * `RedactedSecretsAreNotInTraceArgumentsTest` proves the mechanism works on this build before
+     * asserting the attribute is present, so it cannot pass by asserting a spelling.
+     *
      * @param  array<int, mixed>  $redact  values the caller knows are secret — removed from the
      *                                     logged message by equality, never shown to anybody.
      */
-    public static function redirectBack(\Throwable $e, string $gateway, array $redact = []): RedirectResponse
+    public static function redirectBack(\Throwable $e, string $gateway, #[\SensitiveParameter] array $redact = []): RedirectResponse
     {
         PlatformIntegrationFailureLog::record($gateway, $e);
 
@@ -119,7 +135,7 @@ final class PaymentFailure
      *
      * @param  array<int, mixed>  $redact
      */
-    private static function diagnostic(string $message, array $redact): string
+    private static function diagnostic(string $message, #[\SensitiveParameter] array $redact): string
     {
         $secrets = [];
 

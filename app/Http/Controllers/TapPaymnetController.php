@@ -38,7 +38,23 @@ class TapPaymnetController extends Controller
                 $price = $plan->price;
                 if (!empty($request->coupon))
                 {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    /*
+                     * PORTABLE AND CASE-EXACT — `GuardsPlanActivation::findPlanCouponExact()`.
+                     *
+                     * This was `PlanCoupon::whereRaw('BINARY `code` = ?', ...)`, which is MySQL-only:
+                     * on sqlite it is a hard syntax error (`near "`code`": syntax error`). The trait's
+                     * docblock already records this for five other handlers and this method is a
+                     * sixth. Behaviour on MySQL is unchanged — a portable equality plus the trait's
+                     * strict PHP comparison restores exactly what `BINARY` gave — and `is_active` is
+                     * still required, matching this branch's own `where('is_active', '1')`.
+                     *
+                     * WHY IT IS FIXED IN THE SAME CHANGE AS `J23` RATHER THAN LEFT ALONE: the throw
+                     * lands in this method's own `catch`, so the coupon arm of a Tap checkout could
+                     * not be driven at all. `test_the_amount_sent_to_tap_is_the_amount_recorded_on_the_intent`
+                     * exercises a 50%% coupon precisely because the intent must record the DISCOUNTED
+                     * figure that was sent, and that case measured nothing until this changed.
+                     */
+                    $coupons = $this->planCouponForRecording($request->coupon);
                     if ($coupons) {
                         $coupon_code = $coupons->code;
                         $usedCoupun     = $coupons->used_coupon();
@@ -57,10 +73,35 @@ class TapPaymnetController extends Controller
                     }
                 }
 
-                // Instantiate Payment class directly
-                $tapPay = new Payment(['tap_secret_key'=> $tap_secret_key]);
-
-                return $tapPay->charge([
+                /*
+                 * ═════════════════════════════════════════════════════════════════════════════
+                 * OWNER DECISION `J23` — WHAT IS BEING BOUGHT IS RECORDED BEFORE THE BUYER PAYS.
+                 * ═════════════════════════════════════════════════════════════════════════════
+                 *
+                 * > *"Bind provider-confirmed payments to the intended plan, merchant, currency
+                 * > and server-owned payable amount."*
+                 *
+                 * The charge is created WITHOUT redirecting (`$redirect = false`), so tap's own
+                 * charge id is in hand here. That id is the intent's reference, and the redirect
+                 * is issued below from the charge's own `transaction->url` — the same URL
+                 * `charge($data, true)` would have redirected to, built from the same response.
+                 *
+                 * WHY THE CHARGE ID AND NOT A SERVER-MINTED REFERENCE. `CashfreeController`'s own
+                 * comment settles this: *"the reference has to be the value [the provider] knows,
+                 * and inventing a second identifier would leave the two to drift."* Tap mints the
+                 * charge before the buyer leaves and the return then asks tap about that same id,
+                 * so it is provider-attested by construction and needs no new round trip and no
+                 * new contract. `reference` is UNIQUE on the intent table, so a collision is
+                 * refused by the engine rather than overwriting another purchase.
+                 *
+                 * `$price` IS SENT AND `$price` IS RECORDED — one figure, computed above from
+                 * `$plan->price` and a server-resolved coupon, never from the request.
+                 * `TapPlanChargeBindingTest::test_the_amount_sent_to_tap_is_the_amount_recorded_on_the_intent`
+                 * asserts the identity rather than trusting this sentence: if the two ever
+                 * diverged, the return would refuse every genuine payment, which is worse than
+                 * the substitution it exists to stop and would be invisible from either side.
+                 */
+                $tapCharge = $this->createTapCharge([
                     'amount' => $price,
                     'currency' => $currency,
                     'threeDSecure' => 'true',
@@ -82,7 +123,91 @@ class TapPaymnetController extends Controller
                         'coupon_code' => $request->coupon,
                         ])
                     ]
-                ],true);
+                ], (string) $tap_secret_key);
+
+                /*
+                 * A CHARGE THIS SERVER CANNOT IDENTIFY CANNOT BE BOUND, so the purchase does not
+                 * start. `App\Package\Payment::charge()` already throws for an error body and
+                 * for a transport failure, and requires `transaction->url` before answering — so
+                 * this is the shape-of-the-answer guard rather than a second error path.
+                 */
+                if (! is_object($tapCharge) || ! isset($tapCharge->id) || ! is_scalar($tapCharge->id)
+                    || (string) $tapCharge->id === ''
+                    || ! isset($tapCharge->transaction->url) || ! is_string($tapCharge->transaction->url)) {
+                    \Illuminate\Support\Facades\Log::warning('Tap plan purchase refused: the purchase intent could not be recorded.', [
+                        'reason' => 'the provider returned no usable charge id or redirect url',
+                        'plan_id' => $plan->id ?? null,
+                        'user_id' => $user->id ?? null,
+                    ]);
+
+                    return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                }
+
+                $ssTapIntent = \App\Services\PlanPurchaseIntent::create([
+                    'provider' => 'Tap',
+                    'reference' => (string) $tapCharge->id,
+                    'user_id' => $user->id ?? null,
+                    'plan_id' => $plan->id,
+                    'coupon_id' => isset($coupon_id) ? $coupon_id : null,
+                    /*
+                     * THE COUPON CODE IS RECORDED ONLY WHEN IT WAS APPLIED, and the difference is a
+                     * recorded-price defect this binding would otherwise carry forward.
+                     *
+                     * `$coupon_id` is set only on the branch that actually took the discount. A
+                     * coupon that has reached its usage limit sets `$res_data['error']` — a variable
+                     * **nothing reads** — and then falls through WITHOUT discounting, so the buyer
+                     * is charged the full price. Recording the code anyway meant the return
+                     * recomputed `serverOwnedPlanPrice()` WITH that coupon (the pricing lookup does
+                     * not require `is_active`, deliberately), so `plan_orders.price` was the
+                     * DISCOUNTED figure for a FULL-price charge.
+                     *
+                     * That divergence is not new — before `J23` the return read the same code out of
+                     * `$request->coupon_code`, which the initiator put in the return URL from the
+                     * same variable — so this is the pre-existing shape, fixed here rather than
+                     * propagated into the intent. **The charge is unaffected either way**: the
+                     * amount sent to tap is `$price`, computed above, and the comparison on the
+                     * return uses the intent's `expected_amount`, which is that same figure. Only
+                     * the RECORDED price changes, and it changes to the amount actually charged.
+                     *
+                     * The sibling rails still carry the old shape; that is reported, not swept in.
+                     */
+                    'coupon_code' => isset($coupon_id) ? $request->coupon : null,
+                    'expected_amount' => (string) $price,
+                    'currency' => $currency,
+                ]);
+
+                if ($ssTapIntent === null) {
+                    /*
+                     * FAIL CLOSED, AND AT INITIATION RATHER THAN ON THE RETURN — `D-33`'s lesson.
+                     *
+                     * The intent migration's own docblock sets the rule: *"every reader must
+                     * consult `PlanPurchaseIntent::available()` first and **refuse** when it is
+                     * false -- never treat a missing table as 'no intent'."* Without the intent
+                     * the return cannot tell which plan the money was for, which is the whole
+                     * defect.
+                     *
+                     * Refusing HERE means the buyer never reaches tap's payment page, so **no
+                     * money moves**. `RefusesDeferredGateway` records why that matters: a refusal
+                     * on the return lands after the provider may already have captured, and
+                     * *"the platform had taken their money and given them nothing."* The charge
+                     * object exists at tap and is simply never completed.
+                     *
+                     * THE COST IS STATED RATHER THAN HIDDEN: the intent table is development and
+                     * test only today, so on an installation without it a Tap plan purchase
+                     * refuses instead of completing. That is the direction `J23` chooses — an
+                     * entitlement granted on evidence nobody checked cannot be undone by a refund,
+                     * because the platform cannot tell which grants were real.
+                     */
+                    \Illuminate\Support\Facades\Log::warning('Tap plan purchase refused: the purchase intent could not be recorded.', [
+                        'reason' => 'the purchase-intent record is unavailable or refused the row',
+                        'plan_id' => $plan->id ?? null,
+                        'user_id' => $user->id ?? null,
+                    ]);
+
+                    return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                }
+
+                return redirect($tapCharge->transaction->url);
 
             } catch (\Exception $e) {
                 return redirect()->route('plan.index')->with('error', __($e->getMessage()));
@@ -93,6 +218,112 @@ class TapPaymnetController extends Controller
         }
     }
 
+
+    /**
+     * THE AMOUNT TAP SAYS IT CAPTURED, as a plain decimal string, or null when it said nothing.
+     *
+     * NULL IS "NOT REPORTED", AND IT IS A DIFFERENT ANSWER FROM "ZERO" — the caller branches on it
+     * and must not be able to confuse the two. Tap's charge-object field names cannot be confirmed
+     * from this environment without a credential (`J23`'s own row says so), so `amount`'s ABSENCE
+     * is treated as "the secondary control cannot run" rather than as a refusal; see the caller.
+     *
+     * A BOOLEAN IS NOT AN AMOUNT. `is_scalar()` admits `true`, and `(string) true` is `'1'` — a
+     * figure tap never sent, which could compare EQUAL to a one-unit plan. Booleans are excluded
+     * explicitly.
+     *
+     * NO PARSING, NO `number_format`, NO CAST TO FLOAT. The string is handed to
+     * `PlanPurchaseIntent`'s exact scaled-integer comparator, which refuses anything that is not a
+     * plain decimal — a thousands separator, a currency sign, scientific notation — rather than
+     * coercing it. A float that PHP stringifies as `1.0E+25` therefore reads as UNREADABLE and
+     * refuses, which is the fail-closed direction.
+     *
+     * @param  mixed  $charge
+     */
+    protected function tapReportedAmount($charge): ?string
+    {
+        if (! is_object($charge) || ! isset($charge->amount)) {
+            return null;
+        }
+
+        if (! is_scalar($charge->amount) || is_bool($charge->amount)) {
+            return null;
+        }
+
+        $amount = trim((string) $charge->amount);
+
+        return $amount === '' ? null : $amount;
+    }
+
+    /**
+     * THE CURRENCY TAP SAYS IT CHARGED IN, or `''` when it said nothing.
+     *
+     * `''` AND NOT NULL, DELIBERATELY, because `PlanPurchaseIntent::compare()` already decides what
+     * an empty reported currency means and its reasoning is this repository's own:
+     *
+     *   > *"Both non-empty and different is a real mismatch; an empty one means the platform has not
+     *   > configured a currency, and refusing every purchase over a missing setting would be the
+     *   > wrong failure direction."*
+     *
+     * So an absent currency is tolerated there, and a PRESENT one that differs is refused
+     * recoverably. Returning null and branching here would be a second copy of that decision.
+     *
+     * @param  mixed  $charge
+     */
+    protected function tapReportedCurrency($charge): string
+    {
+        if (! is_object($charge) || ! isset($charge->currency) || ! is_string($charge->currency)) {
+            return '';
+        }
+
+        return trim($charge->currency);
+    }
+
+    /**
+     * CREATE THE TAP CHARGE. One overridable method, and NOT a swappable transport.
+     *
+     * THE ONLY REASON THIS IS A METHOD: `App\Package\Payment::charge()` is a raw `curl_init()`
+     * constructed with `new` inside the handler, so `Http::fake()` cannot see it and there is
+     * nothing to intercept — the same seam gap `GatewayCallbackDestinationTest` records for the
+     * vendored `new Client()`. Without a seam the whole of `J23`'s initiator half is unreachable
+     * from any test, and `PlanActivationReplayGuardTest` records what that costs: twelve of its own
+     * cases once passed against unguarded code because they were measuring the network failure.
+     *
+     * IT IS NOT A SWAPPABLE TRANSPORT, and that is the rule `GAP-138`'s
+     * `SendsBenefitCharge::sendBenefitCharge()` and `PaymentController::benefitChargeStatus()` both
+     * set: **no property, no setter and NO production container binding**, so the only way to
+     * replace it is to subclass — which is what a test double does and what nothing in production
+     * does. A mutable transport on a payment path would be a worse thing than the defect being
+     * fixed.
+     *
+     * `$redirect = false`, so the CHARGE OBJECT comes back rather than a redirect. The caller needs
+     * tap's charge id to bind the purchase to it, and `charge()` discards the whole body when it
+     * redirects. The redirect the caller then issues is to the charge's own `transaction->url`,
+     * which is the identical URL `charge($data, true)` would have sent the buyer to — read from the
+     * same field of the same response.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return mixed the decoded charge object, or whatever the package answers
+     */
+    protected function createTapCharge(array $payload, string $secretKey)
+    {
+        return (new Payment(['tap_secret_key' => $secretKey]))->charge($payload, false);
+    }
+
+    /**
+     * ASK TAP WHETHER A CHARGE WAS CAPTURED. The same seam, for the return.
+     *
+     * `App\Package\Payment::getCharge()` is the raw `curl_init()` at the other end of the rail,
+     * and the precedent is literally the same method on the storefront twin
+     * (`PaymentController::benefitChargeStatus()`), whose docblock carries the full reasoning. Every
+     * refusal below this point — the capture state, the intent binding, the amount — was unreachable
+     * from a test until this existed.
+     *
+     * @return mixed the decoded charge, `false` as `getCharge()` answers for a null id, or a throw
+     */
+    protected function tapChargeStatus(string $chargeId, string $secretKey)
+    {
+        return (new Payment(['tap_secret_key' => $secretKey]))->getCharge($chargeId);
+    }
 
     /**
      * The refusal this handler answers a return it cannot verify with. Named so a test can key on
@@ -141,13 +372,21 @@ class TapPaymnetController extends Controller
      * the arm that needed no payment at all. It does NOT make this rail trustworthy, and two things
      * stay open — both found by hand-reviewing this very fix:
      *
-     *   1. **THE CHARGE IS BOUND TO NEITHER THE PLAN NOR THE AMOUNT.** `$plan` is
+     *   1. ~~**THE CHARGE IS BOUND TO NEITHER THE PLAN NOR THE AMOUNT.** `$plan` is
      *      `Plan::find($request->plan)` — caller-named — and nothing compares the charge's amount
      *      or currency with `serverOwnedPlanPrice()`. So a merchant who really pays for the
-     *      CHEAPEST plan can present that `CAPTURED` charge and name the DEAREST one. The trait's
-     *      header explains why no blind amount comparison is added (a verified provider may post
-     *      minor units, and refusing real payments is worse), so this is a known deferral rather
-     *      than an oversight — but it is now the sharpest thing left here.
+     *      CHEAPEST plan can present that `CAPTURED` charge and name the DEAREST one.~~
+     *      **CLOSED 2026-12-02 BY OWNER DECISION `J23`.** The charge is now bound to a
+     *      `PlanPurchaseIntent` recorded at initiation and keyed on tap's own charge id: the plan,
+     *      the purchaser, the currency and the server-owned payable all come from that row, and
+     *      `$request->plan` reaches nothing. **AND THE REASON THIS BULLET GAVE FOR DEFERRING IS NOT
+     *      WHAT THE OWNER DECIDED.** It proposed an owner-facing decision about a per-currency
+     *      tolerance; the owner took the binding and **refused the tolerance** — *"do not invent an
+     *      arbitrary tolerance"* — so there is no epsilon. The comparison is
+     *      `PlanPurchaseIntent`'s exact scaled-integer one at scale 4, which represents BHD's three
+     *      decimals exactly, and where the provider's minor-unit exponent would be needed the
+     *      refusal names `J5` instead of guessing it. Driven by
+     *      `TapPlanChargeBindingTest`, which needed two seams to reach this code at all.
      *   2. ~~**THE CHARGE IS NOT CLAIMED, so it is re-presentable.** That is `GAP-440`'s replay
      *      half for this rail, which waits on owner question `B1`.~~ **CLOSED 2026-12-01, AND THE
      *      REASON THIS BULLET GAVE FOR LEAVING IT OPEN WAS FALSE.** Two independent reviews of
@@ -198,9 +437,10 @@ class TapPaymnetController extends Controller
                 }
             }
 
+            $tapPayStatus = null;
+
             if (is_string($tapChargeId) && $tapChargeId !== '' && $tapSecretKey) {
-                $tapPay       = new Payment(['tap_secret_key' => $tapSecretKey]);
-                $tapPayStatus = $tapPay->getCharge($tapChargeId);
+                $tapPayStatus = $this->tapChargeStatus($tapChargeId, (string) $tapSecretKey);
 
                 /*
                  * THE SHARED CAPTURE PREDICATE — owner decision `J4`.
@@ -228,31 +468,233 @@ class TapPaymnetController extends Controller
             $currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
 
-            // `$plan` and `$user` are resolved above the replay guard, which needs both.
-            $coupanCode = $request->coupon_code;
-            // Server-owned: was `$request->amount`. See GuardsPlanActivation.
-            //
-            // THIS COMMENT USED TO SAY "This provider verifies with Tap ... so only the RECORDED
-            // price changes", AND THAT WAS FALSE ABOUT FORGERY UNTIL 2026-12-01 (`GAP-440`): the
-            // verification sat inside `isset($request->tap_id)`, so a return with no charge id
-            // skipped it entirely and activated a paid plan for nothing. The refusal above now
-            // makes the claim true as far as it goes.
-            //
-            // AS FAR AS IT GOES. The charge is verified CAPTURED and bound to NEITHER this plan
-            // nor this amount. The REPLAY half is closed as of 2026-12-01 (the guard above the
-            // outbound call, and the `txn_id` write below), so what is left is SUBSTITUTION: a
-            // merchant who really pays for the cheapest plan can present that CAPTURED charge
-            // once and name the dearest.
-            //
-            // NO AMOUNT-MISMATCH REFUSAL IS ADDED, AND THE REASON THIS COMMENT USED TO GIVE WAS
-            // WRONG. It said "the unit Tap posts back cannot be established from this
-            // environment". An independent review refuted that from inside this same file:
-            // `planPayWithTap()` sends 'amount' => $price in major units from the same
-            // computation, so the unit IS known here. The honest reason to defer is different and
-            // narrower -- a verified provider may apply its own per-currency rounding, and a BHD
-            // store carries 3 decimals (`J23`), so a blind comparison can refuse a payment that
-            // really moved, which is worse than the substitution. That makes it an owner-facing
-            // money decision, not an unknowable. Carried by `GAP-440` and `J23`.
+            /*
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             * OWNER DECISION `J23` — THE CHARGE IS NOW BOUND TO A RECORDED PURCHASE.
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             *
+             * > *"Bind provider-confirmed payments to the intended plan, merchant, currency and
+             * > server-owned payable amount. Underpayments must never activate a higher
+             * > entitlement. Unexpected overpayments must be recorded and reconciled rather than
+             * > silently activating an unmatched entitlement. Use provider-correct currency
+             * > precision. Do not invent an arbitrary tolerance."*
+             *
+             * WHAT STOOD HERE, in this file's own words, is the defect this closes:
+             *
+             *   > *"THE CHARGE IS BOUND TO NEITHER THE PLAN NOR THE AMOUNT. `$plan` is
+             *   > `Plan::find($request->plan)` -- caller-named -- and nothing compares the
+             *   > charge's amount or currency with `serverOwnedPlanPrice()`. So a merchant who
+             *   > really pays for the CHEAPEST plan can present that `CAPTURED` charge and name
+             *   > the DEAREST one."*
+             *
+             * AND THE REASON THAT COMMENT GAVE FOR DEFERRING IS NOT WHAT THE OWNER DECIDED.
+             * It proposed *"an owner-facing money decision"* about a per-currency tolerance; the
+             * owner took the binding and **refused the tolerance** — *"do not invent an arbitrary
+             * tolerance."* There is no epsilon below. The comparison is
+             * `PlanPurchaseIntent`'s exact scaled-integer one at scale 4, which represents three
+             * decimals EXACTLY, so a BHD amount is compared correctly rather than approximately
+             * and no fudge factor exists to be tuned.
+             *
+             * ORDER OF OPERATIONS, and each position is load-bearing:
+             *
+             *   1. the replay guard (far above, before the outbound call) — unchanged;
+             *   2. the capture state — `J4`'s shared predicate, already decided above;
+             *   3. THE INTENT, here, AFTER the capture. `claimBenefitCharge()`'s rule: *"a charge
+             *      that is not CAPTURED must not burn its own id, or a shopper who completes the
+             *      payment on a second attempt would be refused for a charge that never paid for
+             *      anything."* `TapPlanChargeBindingTest::test_an_uncaptured_charge_leaves_the_intent_untouched`
+             *      is the case that fails if 2 and 3 are swapped.
+             *
+             * THE INTENT GOES AFTER THE REPLAY GUARD AND NOT BEFORE IT, which `CashfreeController`
+             * learned by breaking eight tests: *"putting the intent check first replaced that
+             * refusal with 'no intent exists' for every spent reference -- a different answer to
+             * the same question, and a worse one, because the guard's same-buyer branch is what
+             * gives a buyer who paid the success they earned."*
+             */
+            $ssTapReportedAmount = $this->tapReportedAmount($tapPayStatus);
+            $ssTapReportedCurrency = $this->tapReportedCurrency($tapPayStatus);
+
+            if ($ssTapReportedAmount !== null) {
+                [$ssTapState, $ssTapIntent, $ssTapReason] = \App\Services\PlanPurchaseIntent::verifyAndConsume(
+                    'Tap',
+                    (string) $tapChargeId,
+                    $user->id ?? null,
+                    $ssTapReportedAmount,
+                    $ssTapReportedCurrency,
+                    (string) $tapChargeId
+                );
+            } else {
+                /*
+                 * AN ABSENT AMOUNT IS NOT A REFUSAL, AND THAT IS THIS REPOSITORY'S PRIOR DECISION
+                 * RATHER THAN A SOFTENING OF `J23`.
+                 *
+                 * `PaymentVerificationService::verifyKhaltiCapture()` settled the identical
+                 * question against the identical evidence (a provider whose response shape this
+                 * repository holds no contract, fixture or recorded response for):
+                 *
+                 *   > *"when `amount` IS present it must equal the expected paisa exactly and a
+                 *   > mismatch is REJECTED; when it is ABSENT the 200 is accepted on the strength
+                 *   > of the primary control. **Failing closed on an absent field would instead
+                 *   > make every Khalti order Pending the moment the response shape differed from
+                 *   > a guess -- a commercial regression justified by nothing measured.**"*
+                 *
+                 * THE PRIMARY CONTROL HERE IS THE INTENT ITSELF. The plan, the purchaser and the
+                 * payable all come from it, and the amount tap was ASKED for was server-owned at
+                 * initiation — so the substitution `J23` is about is closed with or without tap
+                 * echoing an amount back. The amount comparison is the SECONDARY, opportunistic
+                 * control, exactly as it is on the Khalti rail.
+                 *
+                 * `consumeForPlanBinding()` is the method for that: it enforces the intent's
+                 * existence, its purchaser and one-consumption-per-reference, and does not compare
+                 * the captured amount. It is what `CashfreeController` uses for the same reason.
+                 *
+                 * LOGGED AT `info`, NOT `warning`, because this is a SUCCESS path.
+                 * `GuardsPlanActivation::refusePlanActivationReplay()` states the rule for its own
+                 * ordinary case: *"logging it at warning would put the success path into whatever
+                 * anybody alerts on."* If this line appears on every Tap purchase, that is itself
+                 * the signal that tap's amount field needs establishing.
+                 */
+                [$ssTapState, $ssTapIntent, $ssTapReason] = \App\Services\PlanPurchaseIntent::consumeForPlanBinding(
+                    'Tap',
+                    (string) $tapChargeId,
+                    $user->id ?? null,
+                    (string) $tapChargeId
+                );
+
+                \Illuminate\Support\Facades\Log::info('Tap plan activation: the captured amount was not reported, so only the intent binding applied.', [
+                    'user_id' => $user->id ?? null,
+                    'intent_plan_id' => $ssTapIntent->plan_id ?? null,
+                ]);
+            }
+
+            if ($ssTapState !== \App\Services\PlanPurchaseIntent::VERIFIED) {
+                /*
+                 * WHICH KIND OF MISMATCH DECIDES WHETHER THE RECORD IS CLOSED — the owner's two
+                 * sentences, which a single refusal could not carry.
+                 *
+                 *   UNDERPAID  -> terminal. *"Underpayments must never activate a higher
+                 *                 entitlement."* Its cause cannot change, which is exactly when
+                 *                 `PlanPurchaseIntent::REFUSED_RECOVERABLE`'s docblock says a
+                 *                 terminal refusal is right (*"a cheaper amount, a stranger's
+                 *                 reference"*).
+                 *   OVERPAID   -> recoverable. *"Unexpected overpayments must be recorded and
+                 *                 reconciled rather than silently activating an unmatched
+                 *                 entitlement."* Closing the row would destroy a captured payment
+                 *                 instead of parking it for a human.
+                 *   SCALE      -> recoverable, and the reason names `J5`. The exponent a
+                 *                 minor-unit report would be using is a fact this repository must
+                 *                 not guess.
+                 *
+                 * `REFUSED_RECOVERABLE` from the intent itself (a currency mismatch, which that
+                 * class already classifies as a platform misconfiguration rather than a
+                 * substitution) is honoured as recoverable too.
+                 *
+                 * The verdict is only ever used to CLASSIFY a refusal `verifyAndConsume()` has
+                 * already produced — it never admits anything. `CapturedAmountVerdictTest` asserts
+                 * over its whole table that the verdict and `compare()` cannot disagree about
+                 * equality, so there is one comparator and not two.
+                 */
+                /*
+                 * ONE EVALUATION OF THE COMPARISON, NOT TWO. The verdict and the sentence that
+                 * explains it come out of the SAME call. The first form of this block called
+                 * `amountVerdict()` again further down just to recover the reason — a second
+                 * evaluation of a money comparison whose answer was already in hand, which is the
+                 * duplicated-comparator hazard this project records: if the two ever disagreed, the
+                 * RECORDED reason would describe a different verdict from the LOGGED one.
+                 */
+                $ssTapVerdict = \App\Services\PlanPurchaseIntent::AMOUNT_UNREADABLE;
+                $ssTapVerdictReason = '';
+
+                if ($ssTapIntent !== null && $ssTapReportedAmount !== null) {
+                    [$ssTapVerdict, $ssTapVerdictReason] = \App\Services\PlanPurchaseIntent::amountVerdict(
+                        (string) $ssTapIntent->expected_amount,
+                        $ssTapReportedAmount
+                    );
+                }
+
+                $ssTapRecoverable = $ssTapState === \App\Services\PlanPurchaseIntent::REFUSED_RECOVERABLE
+                    || in_array($ssTapVerdict, [
+                        \App\Services\PlanPurchaseIntent::AMOUNT_OVERPAID,
+                        \App\Services\PlanPurchaseIntent::AMOUNT_SCALE_UNRESOLVED,
+                    ], true);
+
+                /* The verdict's own sentence is the reconcilable half, so it is what is recorded
+                   when there is one. `amountVerdict()` returns an empty reason only for a MATCH and
+                   for the default no-amount case, which is exactly when the intent's own reason is
+                   the informative one (a stranger's reference, an already-spent intent, a currency
+                   that disagrees). */
+                $ssTapRecorded = $ssTapVerdictReason !== ''
+                    ? $ssTapVerdict . ': ' . $ssTapVerdictReason
+                    : $ssTapState . ': ' . $ssTapReason;
+
+                if ($ssTapRecoverable) {
+                    \App\Services\PlanPurchaseIntent::recordRecoverableRefusal(
+                        'Tap',
+                        (string) $tapChargeId,
+                        $ssTapRecorded,
+                        $user->id ?? null
+                    );
+                } else {
+                    \App\Services\PlanPurchaseIntent::recordRefusal(
+                        'Tap',
+                        (string) $tapChargeId,
+                        $ssTapRecorded,
+                        (string) $tapChargeId,
+                        $user->id ?? null
+                    );
+                }
+
+                /*
+                 * THE OPERATOR LOG, per `J63`'s sibling rule: a sanitized diagnostic for an
+                 * authorized reader. The verdict, the state and the server's own reason — never a
+                 * credential, never a provider payload, never a payment instrument. The amounts
+                 * are the platform's own figures about its own plan.
+                 */
+                \Illuminate\Support\Facades\Log::warning('Tap plan activation refused: the payment does not match a recorded purchase intent.', [
+                    'state' => $ssTapState,
+                    'amount_verdict' => $ssTapVerdict,
+                    'reason' => $ssTapReason,
+                    'recoverable' => $ssTapRecoverable,
+                    'user_id' => $user->id ?? null,
+                ]);
+
+                return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+            }
+
+            /*
+             * THE PLAN THE MONEY WAS ACTUALLY FOR. Everything below reads `$plan` and
+             * `$coupanCode`, so reassigning both here IS the fix: the forgeable `$request->plan`
+             * and `$request->coupon_code` no longer reach the entitlement or the recorded price.
+             */
+            $plan = Plan::find($ssTapIntent->plan_id);
+
+            if (empty($plan)) {
+                \Illuminate\Support\Facades\Log::warning('Tap plan activation refused: the payment does not match a recorded purchase intent.', [
+                    'state' => 'intent_plan_missing',
+                    'amount_verdict' => \App\Services\PlanPurchaseIntent::AMOUNT_MATCHES,
+                    'reason' => 'the intent names a plan that no longer exists',
+                    'recoverable' => true,
+                    'user_id' => $user->id ?? null,
+                ]);
+
+                return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+            }
+
+            $coupanCode = $ssTapIntent->coupon_code;
+
+            /*
+             * Server-owned: was `$request->amount`. See GuardsPlanActivation — and since `J23` the
+             * PLAN it is computed from comes from the intent rather than from the URL, which is the
+             * half that makes the figure mean anything.
+             *
+             * THE RESIDUAL, STATED: `serverOwnedPlanPrice()` rounds to TWO decimals, so on a
+             * three-decimal currency the RECORDED figure can differ from the figure charged in the
+             * third decimal. That is a reporting figure and not the charge, and it is deliberately
+             * left alone: `AuthorizeNetPaymnetController` uses the same shared rule as the amount
+             * actually captured from a card, so changing its rounding would change what a card is
+             * charged on a different rail. The figure that was CHARGED is on the intent
+             * (`expected_amount`, scale 4) and is what the comparison above used.
+             */
             $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $coupanCode) : 0;
 
             $order = new PlanOrder();
@@ -281,7 +723,23 @@ class TapPaymnetController extends Controller
             $order->user_id = $user->id;
             $order->save();
 
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$coupanCode])->where('is_active', '1')->first();
+            /*
+             * PORTABLE AND CASE-EXACT, AND THIS ONE WAS A HALF-WRITTEN STATE ON ANY NON-MySQL
+             * CONNECTION — measured, not inferred.
+             *
+             * `whereRaw('BINARY `code` = ?')` runs UNCONDITIONALLY here, AFTER `$order->save()` and
+             * BEFORE `assignPlan()`. On sqlite it raises `near "`code`": syntax error`, so a
+             * genuinely captured Tap payment wrote the plan order and then threw, leaving the order
+             * recorded and the entitlement never assigned — the exact shape
+             * `GuardsPlanActivation::findPlanCouponExact()` documents for five sibling handlers.
+             * MEASURED while driving `J23`'s positive case: the order row existed, `users.plan_id`
+             * was still NULL, and the merchant was shown the PDO message.
+             *
+             * Production is MySQL, so this is not a production defect — it is why the positive path
+             * of this rail had never been exercised by anything. On MySQL the replacement is
+             * behaviourally identical.
+             */
+            $coupons = $this->planCouponForRecording($coupanCode);
             if (!empty($coupons)) {
                 $userCoupon         = new PlanUserCoupon();
                 $userCoupon->user_id   = $user->id;
@@ -295,7 +753,64 @@ class TapPaymnetController extends Controller
                 }
             }
 
-            $assignPlan = $user->assignPlan($plan->id);
+            /*
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             * THE ENTITLEMENT FIRST, THEN THE ATTACHMENT — and WITHOUT the attachment this whole
+             * decision's "recorded and reconciled" half would have been drowned by its own
+             * successes. Found by self-review of this change.
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             *
+             * `PlanPurchaseIntent::unreconciled()` surfaces, among other shapes,
+             * `status = consumed AND plan_order_id IS NULL` — *"spent with nothing to show"*, the
+             * captured-payment-that-activated-nothing state `J23` asks to be able to see. A rail
+             * that consumes an intent and never attaches its order therefore reports **every
+             * successful purchase** as unreconciled, and the real cases are lost in them.
+             *
+             * MEASURED: `attachOrder()` has ONE call site in the whole application
+             * (`PaytmPaymentController`), so Cashfree and Mollie already carry that false-positive
+             * shape. Adding Tap as a third is not a fix for them, but it is not this slice's to
+             * take either; it is reported.
+             *
+             * THE ORDER OF THESE TWO LINES IS LOAD-BEARING AND IT IS NOT MINE — `PaytmPayment
+             * Controller` had it wrong and an independent review corrected it there:
+             * *"attachOrder() used to run BEFORE assignPlan(), which made plan_order_id mean 'an
+             * order exists' rather than 'this purchase completed' ... unreconciled()'s
+             * captured-payment clause requires plan_order_id IS NULL, so the one state requirement
+             * 5 asks to surface was the one state it could not see."* Attaching only after a
+             * successful activation makes the column set if and only if the purchase completed.
+             *
+             * AND THE THROW IS CAUGHT HERE RATHER THAN BY THE OUTER `catch`. `assignPlan()` can
+             * raise as well as return `is_success => false`, and this method's outer catch flashes
+             * `$e->getMessage()` — an internal message to the merchant, which is also the shape
+             * `J63` forbids — while recording NOTHING about a payment that was captured. So the
+             * raise is caught, logged at `error` (this codebase's established level for a
+             * third-party-integration failure, and deliberately outside the observability
+             * inventory per `SecurityLogInventoryTest`'s own documented choice), and the intent is
+             * left UNATTACHED so `unreconciled()` surfaces it.
+             *
+             * **THIS CATCH ARM IS DEFENSIVE AND UNDRIVEN, AND THAT IS SAID RATHER THAN IMPLIED.**
+             * `assignPlan()`'s reachable raise was closed by a `?->` on `$oldplan`, so no fixture
+             * in `TapPlanChargeBindingTest` makes it throw; the attachment half IS driven. An arm
+             * that cannot be driven is worth having here only because the alternative is a
+             * captured payment with no record at all, which is the exact state Paytm measured.
+             */
+            try {
+                $assignPlan = $user->assignPlan($plan->id);
+            } catch (\Throwable $theEntitlementRaised) {
+                \Illuminate\Support\Facades\Log::error('Tap payment verified and captured, but the entitlement did not activate.', [
+                    'plan_order_id' => $order->id,
+                    'plan_id' => $plan->id,
+                    'user_id' => $user->id,
+                    'reason' => 'assignPlan raised: ' . $theEntitlementRaised->getMessage(),
+                ]);
+
+                return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+            }
+
+            if (! empty($assignPlan['is_success'])) {
+                \App\Services\PlanPurchaseIntent::attachOrder('Tap', (string) $tapChargeId, $order->id);
+            }
+
             if ($assignPlan['is_success']) {
                 return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
             } else {
