@@ -157,7 +157,7 @@ class PlanPaymentVerificationInventoryTest extends TestCase
             // 2026-10-31. It used to name Flutterwave AND Paystack together as gating on the
             // verify call's envelope rather than on the transaction state the same response
             // carries. PAYSTACK NO LONGER DOES: D-12/F87 rebuilt its gate as
-            // `paystackVerificationOutcome()` (PaystackPaymentController:103-124), which requires
+            // `paystackVerificationOutcome()` (PaystackPaymentController::paystackVerificationOutcome()), which requires
             // `$envelopeOk && $state === 'success'` reading `data.status`, a `hash_equals` match on
             // `data.reference`, a captured-amount equality in minor units and a currency match
             // (:441-454), plus a replay refusal across every shipped spelling of `payment_type`.

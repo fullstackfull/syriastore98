@@ -468,10 +468,27 @@ class PlanPurchaseIntent
          */
         $supplied = trim((string) ($intent['reference'] ?? ''));
 
-        if ($supplied !== '' && strlen($supplied) > self::REFERENCE_LIMIT) {
+        /*
+         * CHARACTERS, NOT BYTES -- `GAP-444`, and the inconsistency sat inside one diff.
+         *
+         * `REFERENCE_LIMIT` is the DECLARED WIDTH of `reference`, a `varchar(64)`, and MySQL
+         * measures a `varchar(n)` in CHARACTERS. `strlen()` counts bytes, so a reference of 40
+         * multi-byte characters -- 64 characters is the limit and such a value FITS -- was refused
+         * before the buyer paid, which is the one direction this refusal was written never to take
+         * (`a reference the column CAN hold was refused`). `mb_strlen()` asks the column's own
+         * question. The same commit that added this check changed `PaymentFailure::diagnostic()`
+         * from `substr` to `mb_substr` for exactly this distinction, so the two halves of one diff
+         * disagreed with each other.
+         *
+         * The refusal's direction is unchanged and so is the figure: over the width is still
+         * refused rather than truncated, because a truncated reference can be stored and never
+         * found again.
+         */
+        if ($supplied !== '' && mb_strlen($supplied) > self::REFERENCE_LIMIT) {
             Log::warning('Plan purchase intent refused: the provider reference is longer than the column that keys it.', [
                 'provider' => $provider,
-                'reference_length' => strlen($supplied),
+                /* The character count, for the same reason the comparison uses one. */
+                'reference_length' => mb_strlen($supplied),
                 'limit' => self::REFERENCE_LIMIT,
                 /* The reference itself is not logged: it is a payment identifier, and its LENGTH is
                    the whole diagnostic. */
@@ -800,7 +817,7 @@ class PlanPurchaseIntent
          * captured, and `recordRefusal()` would have made it permanent.
          *
          * THE PRECEDENT IS THIS REPOSITORY'S OWN, and it decided exactly this question in the
-         * opposite direction. `PaystackPaymentController:436-441`: *"Both non-empty and different
+         * opposite direction. `PaystackPaymentController::getPaymentStatus()`: *"Both non-empty and different
          * is a real mismatch; an empty one means the platform has not configured a currency, and
          * refusing every purchase over a missing setting would be the wrong failure direction."*
          * The rule is copied, not invented.

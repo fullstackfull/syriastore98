@@ -357,6 +357,65 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
     }
 
     /**
+     * THE STORE WHOSE SECRET KEY VERIFIES THE CHARGE IS THE ROUTE'S — `GAP-443`.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * THE CASE ABOVE ALREADY ASSERTED `$store->id` AND COULD NOT SEE THIS, WHICH IS THE POINT.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `tapChargeStatus($chargeId, $storeId)` IS the credential selection — its whole body is
+     * `GetValueByName('tap_secret_key', $storeId)` — and `PaymentService::processTap()` CREATES the
+     * charge with the key of `getStore($request->slug)->id`. The arm verified it with
+     * `$requests_data['store_id']`, the posted body out of the stored checkout state. In every
+     * fixture this file has, and in the normal flow, those two are **the same number**, so
+     * `test_a_tap_charge_that_is_not_captured_writes_no_order` asserted the right contract and would
+     * have passed against either reading. `CLAUDE.md`: *"the test cannot tell the two readings
+     * apart… the cases that bite are the ones where the readings DIFFER."*
+     *
+     * So this case makes them differ. A checkout whose stored state names ANOTHER store, returning
+     * on its own slug: the key must come from the slug's store, because that is the key the charge
+     * was created with. Reading the other one makes `GetValueByName` answer a different store's key
+     * (or none), the lookup fails, and a payment that really settled is refused — fail-closed, so a
+     * LOST SALE rather than an admission, which is why this is a correctness item.
+     *
+     * WHAT IS ASSERTED IS THE ID HANDED TO THE SELECTOR, not an order, and that is deliberate: the
+     * recorder stands in for the outbound call and answers CAPTURED whatever key it was given, so an
+     * order would be written either way. The id is the observable. The `benefit` arm's identical
+     * source moved in the same change (`claimBenefitCharge()` included, so the claim and the
+     * verification cannot come to rest on two different stores).
+     */
+    public function test_the_tap_key_comes_from_the_routes_store_not_the_posted_one(): void
+    {
+        [, $store, $customer] = $this->checkout();
+
+        /* A second tenant, so the two readings are different numbers. */
+        [, $foreign] = $this->makeTenant();
+
+        $this->assertNotSame(
+            (int) $store->id,
+            (int) $foreign->id,
+            'premise broken: one store, so the posted store_id and the route\'s are the same value '
+            . 'and this case cannot tell the two readings apart'
+        );
+
+        $this->state['store_id'] = $foreign->id;
+
+        $spy = $this->bindRecordingController($this->charge('CAPTURED'));
+
+        $this->returnFromTap($store, $customer, ['tap_id' => 'chg_cred_select']);
+
+        $this->assertSame(
+            [['chg_cred_select', $store->id]],
+            $spy->calls,
+            'THE CAPTURE WAS VERIFIED WITH ANOTHER STORE\'S TAP KEY. PaymentService::processTap() '
+            . 'creates the charge with the key of getStore($request->slug), so verifying it with the '
+            . 'posted store_id reads a different secret, the charge lookup fails, and a genuine '
+            . 'capture is refused. An EMPTY list here means the arm was never reached and the '
+            . 'assertion is measuring the fixture.'
+        );
+    }
+
+    /**
      * THE THREE SHAPES THAT USED TO READ A PROPERTY OFF SOMETHING THAT IS NOT AN OBJECT.
      *
      * `$tapPayStatus->status` was read with no `is_object`: `getCharge()` answers `false` for a null

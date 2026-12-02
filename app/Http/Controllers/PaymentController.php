@@ -3683,7 +3683,27 @@ public function handlePaymeraTrigger00($orderId)
                 if (! is_string($tapChargeId) || $tapChargeId === '') {
                     $tapRefusal = 'the return carried no usable charge id';
                 } else {
-                    $tapCharge = $this->tapChargeStatus($tapChargeId, $requests_data['store_id']);
+                    /*
+                     * THE STORE WHOSE TAP KEY VERIFIES THE CHARGE IS THE ROUTE'S, NOT THE POSTED
+                     * BODY'S -- `GAP-443`, and it is an alignment rather than a tightening.
+                     *
+                     * `PaymentService::processTap()` CREATES the charge with
+                     * `GetValueByName('tap_secret_key', getStore($request->slug)->id)` -- the SLUG's
+                     * store. This arm verified it with `$requests_data['store_id']`, which is the
+                     * posted body out of the stored checkout state. They agree in the normal flow,
+                     * and when they do not the verification reads a DIFFERENT store's key, the
+                     * lookup fails, and a GENUINE capture is refused: fail-closed, so a lost sale
+                     * rather than an admission, which is why this is a correctness item and not a
+                     * security one.
+                     *
+                     * `$store` is `getStore($slug)` from this method's own head, already resolved
+                     * above and previously unused here -- and it is what the rest of the method
+                     * already uses: the order's `store_id`, the coupon predicate and the settings
+                     * read are all `$store->id`. So this removes the one divergence rather than
+                     * introducing one. The `benefit` arm below had the identical source and moves
+                     * with it; it was a copied precedent, not a regression.
+                     */
+                    $tapCharge = $this->tapChargeStatus($tapChargeId, $store->id ?? null);
                     $tapStatus = \App\Support\Payments\TapChargeCapture::statusOf($tapCharge);
 
                     if ($tapStatus === null) {
@@ -3838,9 +3858,12 @@ public function handlePaymeraTrigger00($orderId)
                 if (! is_string($benefitChargeId) || $benefitChargeId === '') {
                     $benefitRefusal = 'the return carried no usable charge id';
                 } else {
+                    /* The route's store, not the posted body's -- see the Tap arm above
+                       (`GAP-443`). `claimBenefitCharge()` below takes the same id, so the claim and
+                       the verification cannot come to rest on two different stores. */
                     $benefitCharge = $this->benefitChargeStatus(
                         $benefitChargeId,
-                        $requests_data['store_id']
+                        $store->id ?? null
                     );
 
                     if (! is_object($benefitCharge) || ! isset($benefitCharge->status)) {
@@ -3850,7 +3873,7 @@ public function handlePaymeraTrigger00($orderId)
 
                         if (! \App\Support\Payments\TapChargeCapture::isCapturedStatus($benefitStatus)) {
                             $benefitRefusal = 'the charge is not CAPTURED';
-                        } elseif (! $this->claimBenefitCharge($benefitChargeId, $requests_data['store_id'] ?? null)) {
+                        } elseif (! $this->claimBenefitCharge($benefitChargeId, $store->id ?? null)) {
                             $benefitRefusal = 'this charge has already paid for an order';
                         } else {
                             $benefitCaptured = true;
