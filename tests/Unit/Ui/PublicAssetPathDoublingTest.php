@@ -98,7 +98,8 @@ class PublicAssetPathDoublingTest extends TestCase
     /**
      * SURFACES PHASE 2.5 DOES NOT AUTHORISE, AND WHY THE COUNT IS PINNED RATHER THAN FIXED.
      *
-     * The same mistake sits 81 more times in 18 files, and every one of them is on a surface this
+     * The same mistake sits 80 more times in 17 files (81 in 18 until `GAP-663` fixed the one in
+     * `plans/Powertranz-planpayment.blade.php`), and every one of them is on a surface this
      * phase must not touch: the storefront theme layout and `front_end/` (Phase 03), `marketplace/`
      * (Phase 06), and `payment/` + `plans/` + `DPO/`, which are the payment gateway and
      * subscription hand-off documents. CLAUDE.md puts payments among the changes that need an owner
@@ -114,9 +115,25 @@ class PublicAssetPathDoublingTest extends TestCase
         'resources/views/layouts/theme_layout.blade.php',
     ];
 
-    /** Measured 2026-11-06, not inferred: 81 occurrences in 18 files. */
-    private const OUT_OF_SCOPE_OCCURRENCES = 81;
-    private const OUT_OF_SCOPE_FILES = 18;
+    /**
+     * Measured 2026-11-06, not inferred: 81 occurrences in 18 files. RE-MEASURED 2026-12-02 and
+     * one lower in both: 80 in 17.
+     *
+     * `resources/views/plans/Powertranz-planpayment.blade.php` held exactly ONE, and it was the
+     * same `rtl-style-dark.css` stylesheet as P2-A-01 above — the fourth repair of that one
+     * mistake, and the first on a payment hand-off document. It was fixed under `GAP-663` rather
+     * than left declared here, because closing that row MADE the branch reachable: the view read
+     * `$setting['cust_darklayout']` and `$setting['SITE_RTL']` that its controller never passed,
+     * so until then no merchant could take the branch and the 404 was latent. Passing the
+     * settings without fixing the path would have shipped a payment form with no layout CSS to
+     * the one principal the branch exists for.
+     *
+     * THE DECLARED SET IS STILL THE RIGHT SHAPE and the remaining 80 are still out of scope for
+     * the same stated reason. The count went DOWN, which this test's own message says to record
+     * here; nothing new was introduced.
+     */
+    private const OUT_OF_SCOPE_OCCURRENCES = 80;
+    private const OUT_OF_SCOPE_FILES = 17;
 
     private static function isOutOfScope(string $rel): bool
     {

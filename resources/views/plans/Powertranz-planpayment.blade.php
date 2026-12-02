@@ -3,7 +3,15 @@
 <title>{{ __('PowerTranz Payment') }}</title>
 <link rel="icon" href="{{ asset('assets/images/powertranz_payment_images/powertranz.png') }}">
 @if (isset($setting['cust_darklayout']) && isset($setting['SITE_RTL']) && $setting['cust_darklayout'] == 'on' && $setting['SITE_RTL'] == 'on')
-<link rel="stylesheet" href="{{ asset('public/assets/css/rtl-style-dark.css') }}" id="main-style-link">
+{{-- GAP-663. The segment was DOUBLED here: `asset('public/assets/css/...')` resolves to
+     `/public/assets/css/...` and the docroot already IS `public/`, so the request 404s while the
+     file sits on disk at `public/assets/css/rtl-style-dark.css`. This is `#main-style-link` --
+     THE layout stylesheet -- so an Arabic merchant with dark mode on would have paid for their
+     plan on a form with no layout CSS at all. The same defect was fixed in
+     `layouts/app.blade.php` as P2-A-01, whose note records that the other `asset('public/...')`
+     sites were NOT swept; this is one of them, and it is a payment page. The three sibling
+     branches below always used the correct unprefixed form. --}}
+<link rel="stylesheet" href="{{ asset('assets/css/rtl-style-dark.css') }}" id="main-style-link">
 <link rel="stylesheet" href="{{ asset('css/rtl-custom.css') }}{{ '?v=' . time() }}"  id="main-style-custom-link">
 @elseif(isset($setting['cust_darklayout']) && $setting['cust_darklayout'] == 'on')
 <link rel="stylesheet" href="{{ asset('assets/css/style-dark.css') }}" id="main-style-link">

@@ -211,15 +211,31 @@ $surfaces = [
         'currantLang' => $lang,
     ]],
 
-    // PowertranzPaymentController -> view('plans.Powertranz-planpayment', compact('response'))
+    // PowertranzPaymentController -> view('plans.Powertranz-planpayment',
+    //                                      compact('response', 'setting'))
     //
-    // `$setting` is read but NOT passed by the handler -- the view guards every read with `isset`,
-    // so it renders the LIGHT, LTR stylesheet branch in production. The capture reproduces that
-    // rather than inventing a `$setting` the handler does not supply; the un-themed branch is the
-    // one a merchant gets, and that is the point. Recorded as GAP-663.
-    'plan-powertranz' => ['plans.Powertranz-planpayment', fn (string $lang) => [
-        'response' => ['SpiToken' => 'harness-spi-token', 'amount' => AMOUNT],
-    ]],
+    // `$setting` IS PASSED NOW, and this entry changed when GAP-663 closed. It used to say that
+    // the handler passed only `$response` while the view read `$setting['cust_darklayout']` and
+    // `$setting['SITE_RTL']` -- every read `isset`-guarded, so the light/LTR branch rendered for
+    // every merchant on every render. The handler now hands the view the panel layout's own
+    // derivation, so the capture calls the SAME resolver rather than inventing a bag: a capture
+    // that stopped reproducing the handler would be measuring a page no merchant gets.
+    //
+    // AND THE MERCHANT'S `language` IS SET TO THE CAPTURED LANGUAGE, which is what makes the `ar`
+    // capture an ARABIC MERCHANT rather than an English one reading Arabic strings. The resolver
+    // forces right-to-left for `ar` and `he` off the merchant's own column -- not off
+    // `app()->getLocale()` -- so without this the Arabic capture would take the LTR branch and the
+    // browser half would report the fix as absent.
+    'plan-powertranz' => ['plans.Powertranz-planpayment', function (string $lang) use ($merchant) {
+        $merchant->language = $lang;
+        $merchant->save();
+        Auth::login($merchant);
+
+        return [
+            'response' => ['SpiToken' => 'harness-spi-token', 'amount' => AMOUNT],
+            'setting' => \App\Support\Appearance\PanelAppearance::forHandoffPage(),
+        ];
+    }],
 
     // DPOPayController -> view('DPO.pay', compact('data','admin_payment_setting','action'))
     'dpo' => ['DPO.pay', fn (string $lang) => [
