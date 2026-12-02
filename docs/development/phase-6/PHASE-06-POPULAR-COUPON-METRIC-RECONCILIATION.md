@@ -406,9 +406,35 @@ chooses. That is the clearest possible statement that this is a decision and not
 **One ruling should cover `Popular Plan` too.** The same commit applied the same predicate to
 `Plan::most_purchese_plan()` on the same argument. This document measured the coupon card and said the
 plan card's behaviour under rule B was covered by `OperatorDashboardRankingsCountSettledOnlyTest` →
-`test_a_plan_whose_purchases_all_failed_does_not_win_popular_plan`. **NO CLASS OF THAT NAME HAS EVER EXISTED — checked 2026-12-02 across `tests/`, `app/` and `database/` — so the plan card is covered by nothing named here.** The nearest live harness asserts the OPPOSITE rule:
-`OperatorRankingsMirrorF257Test::test_a_plan_bought_three_times_unpaid_outranks_one_bought_once_and_paid`.
-So the plan card is unmeasured, and splitting the ruling would still leave two cards counting differently.
+`test_a_plan_whose_purchases_all_failed_does_not_win_popular_plan`. ~~**NO CLASS OF THAT NAME HAS EVER EXISTED — checked 2026-12-02 across `tests/`, `app/` and `database/` — so the plan card is covered by nothing named here.** The nearest live harness asserts the OPPOSITE rule: `OperatorRankingsMirrorF257Test::test_a_plan_bought_three_times_unpaid_outranks_one_bought_once_and_paid`. So the plan card is unmeasured, and splitting the ruling would still leave two cards counting differently.~~
+
+**WITHDRAWN BY THE INTEGRATOR, 2026-12-02, BEFORE IT WAS RELAYED TO THE OWNER — AND THE WAY IT WAS
+WRONG IS WORTH MORE THAN THE SENTENCE IT REPLACED.** Both halves of it are false.
+
+**(1) The class DID exist.** `git log --all --diff-filter=A` finds it added by commit `8cb288150`,
+*"GAP-231: the two operator rankings could be led by purchases that never paid"*, at **338 lines**.
+It was replaced when the owner's `J48` ruling — *"Mirror F257"* — landed, which is why no file
+carries the name today. **The search that produced the claim was over `tests/`, `app/` and
+`database/` — the WORKING TREE — and a present-tense search cannot answer a past-tense claim.**
+That is the whole error, and it is a cheap one to repeat: *"has never existed"* needs history,
+*"does not exist"* needs the tree.
+
+**(2) The plan card is NOT unmeasured.** `OperatorRankingsMirrorF257Test` covers it, and the
+successor asserting *"the opposite rule"* is the point rather than the problem: the owner ruled
+`Mirror F257` on 2026-11-29 — *"exclude cancelled orders while retaining valid orders regardless of
+payment status"* — so rule B stopped being the contract. Re-executed 2026-12-02, all green, and the
+two cases that matter most for this document are the **premises**:
+`::test_premise_a_plan_purchase_carries_no_cancellation_state` and
+`::test_premise_no_payment_status_spelling_means_cancelled`. Those are what discharge the owner's
+own condition *"without inventing subscription states"*: they measure that no plan-purchase state
+corresponds to "cancelled", so applying **no** exclusion to Popular Plan is the honest outcome the
+ruling called for rather than an omission. The orphan-disclosure cases
+(`::test_the_excluded_orphan_redemptions_are_disclosed_by_count` and
+`::test_the_orphan_disclosure_states_zero_rather_than_disappearing`) carry the other condition.
+
+**So the sentence above describes the pre-ruling world correctly and the present one not at all.**
+The paragraph it sits in is kept, struck rather than deleted, because *"one ruling should cover
+Popular Plan too"* was answered by the owner and a reader needs to see that it was asked.
 
 ---
 
