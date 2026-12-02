@@ -20,9 +20,18 @@ confirm the case notices, because a case keyed on "no order was written" would b
  3. THE LEG STOPS PASSING THE BLOB — `processAamarPay()`'s `cancel_url` is given the real `$slug`.
     DECLARED SURVIVOR, and the declaration is the point: the case builds its own URL the way the
     provider does rather than reading the provider's line, so this mutation cannot reach it. It is
-    kept to record that the residual assertion is about `Crypt::encrypt` in the ROUTE SEGMENT, not
-    about that one call site -- if `F144` is ever really fixed, the fix is at the call site AND the
-    case's residual assertion must be deleted, which its own message says.
+    kept to record that what is driven is `Crypt::encrypt` in the ROUTE SEGMENT, not that one call
+    site.
+ 4. THE REDIRECT TAKES ITS SLUG FROM THE ROUTE AGAIN — the pre-`F144` state of the cancel branch.
+    ADDED with the fix, and it drives the OTHER case: the shopper lands on a checkout URL built
+    from the blob. This is the one that matters for the fix, because the fix is one expression and
+    an expression nothing attacks is an expression nothing is measuring.
+
+WHAT CHANGED ON 2026-12-02, between the first run of this file and the second: the residual the
+first case asserted was FIXED, so that case's closing assertions were DELETED rather than inverted
+— which is what its own message asked for — and the landing page moved to its own case with a
+negative control for every other provider. The mutation list grew by one rather than being re-keyed,
+because mutations 1 and 2 are about the branch firing and are unaffected by where it redirects.
 
 Run: `python3 tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` from the repository root.
 """
@@ -56,6 +65,13 @@ MUTATIONS = [
         CONTROLLER, REASON,
         "->with('error', __('Something went wrong.'));",
         TEST, CASE,
+    ),
+    Mutation(
+        '4 the redirect takes its slug from the ROUTE again -- the dead landing page returns',
+        CONTROLLER,
+        "            return redirect()->route('checkout', $storedSlug !== '' ? $storedSlug : $slug)",
+        "            return redirect()->route('checkout', $slug)",
+        TEST, 'test_a_cancelled_shopper_lands_on_their_own_stores_checkout_even_on_the_blob_leg',
     ),
     Mutation(
         "3 the cancel leg passes the real slug (EXPECTED SURVIVOR -- the case builds its own URL)",

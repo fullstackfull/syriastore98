@@ -324,25 +324,84 @@ class GatewayCancelReturnWritesNoOrderTest extends SecurityTestCase
             "the AamarPay cancel leg took the shopper's goods off the shelf");
 
         /*
-         * AND THE RESIDUAL, ASSERTED AS IT IS RATHER THAN AS IT SHOULD BE. The branch redirects to
-         * `route('checkout', $slug)`, and `$slug` is still the blob — so the shopper is told the
-         * right thing and then sent to a checkout URL for a store that does not exist. That is
-         * what `P4-F144` has left: not a phantom order and not a 500 on THIS request, but a dead
-         * landing page on the next one. Recorded here rather than fixed, for the register's own
-         * reason: the correct slug is in the stored state, and changing which value a payment
-         * return redirects to is a money-path change this lane may not make on a guess.
+         * THE RESIDUAL THIS CASE USED TO ASSERT IS GONE, AND IT WAS REMOVED THE WAY ITS OWN
+         * MESSAGE ASKED FOR. Until 2026-12-02 this case ended by asserting that the redirect still
+         * carried the encrypted blob — the dead landing page `P4-F144` had left — with the note
+         * *"If the slug has been corrected, that is `P4-F144` closed — record it on the register
+         * row and delete this assertion rather than loosening it."* It was corrected in the next
+         * slice, this case went red exactly there, and the assertions were DELETED rather than
+         * inverted or relaxed: where the shopper lands is now
+         * `test_a_cancelled_shopper_lands_on_their_own_stores_checkout_even_on_the_blob_leg()`'s
+         * subject, with a negative control for every other provider. Two cases asserting the same
+         * redirect from opposite ends is how a suite comes to contradict itself.
          */
-        $location = (string) $response->headers->get('Location');
+    }
 
-        $this->assertStringContainsString('eyJpdiI6', $location,
-            'the redirect no longer carries the encrypted blob (`eyJpdiI6` is the base64 opening of '
-            . 'every `Crypt::encrypt` payload). If the slug has been corrected, that is `P4-F144` '
-            . 'closed — record it on the register row and delete this assertion rather than '
-            . 'loosening it. Location=' . var_export($location, true));
+    /**
+     * `P4-F144` — AND THE SHOPPER MUST LAND SOMEWHERE THAT EXISTS.
+     * =============================================================================================
+     *
+     * WRITTEN FAILING FIRST. The cancel branch redirects to `route('checkout', $slug)`, and `$slug`
+     * is the ROUTE SEGMENT — which for AamarPay is `Crypt::encrypt([...])`. So the shopper was told
+     * *"your basket has been kept, so you can try again"* and sent to a checkout URL for a store
+     * that does not resolve: the sentence was right and the door it pointed at was not.
+     *
+     * THE CORRECT VALUE WAS ALREADY IN HAND, which is why this is a fix and not a guess. The branch
+     * sits below `storedCheckoutState()`, whose state carries the `slug` the CHECKOUT wrote,
+     * server-side, before the shopper ever left for the gateway. The route segment is request
+     * input; the stored slug is not. CLAUDE.md's standing rule for this codebase is to derive the
+     * target from the stored/authenticated side and never from request input, so preferring the
+     * stored slug is not merely a repair of this leg — it is the rule the leg was breaking.
+     *
+     * THE NEGATIVE CONTROL IS IN THE SAME CASE, and it is the half that makes the change safe:
+     * every other provider sends the shopper back with their real slug in the path, so the stored
+     * value and the route value are the SAME STRING there and the redirect must be byte-identical
+     * before and after. A fix that changed where a Stripe cancel lands would be a regression on
+     * every gateway to repair one.
+     */
+    public function test_a_cancelled_shopper_lands_on_their_own_stores_checkout_even_on_the_blob_leg(): void
+    {
+        [$store, $customer] = $this->checkout();
 
-        $this->assertStringNotContainsString('/' . $store->slug . '/', $location,
-            'premise for the assertion above: the redirect does NOT carry the real slug, which is '
-            . 'what makes the blob a residual rather than a cosmetic detail');
+        $blobPath = (string) parse_url(route('store.payment.status', [
+            Crypt::encrypt(['response' => 'cancel']),
+            '&return_type=cancel&payment_processor=aamarpay',
+        ]), PHP_URL_PATH);
+
+        $onBlob = $this->actingAs($customer, 'customers')
+            ->withSession(['request_data' => $this->state($store, $customer, 'aamarpay')])
+            ->get($blobPath . '?return_type=cancel&payment_processor=aamarpay');
+
+        $location = (string) $onBlob->headers->get('Location');
+
+        $this->assertSame(
+            'Your payment was cancelled. Your basket has been kept, so you can try again.',
+            (string) session('error'),
+            'premise: the cancel branch did not fire, so the redirect below is some other '
+            . "branch's and this case is measuring the wrong thing"
+        );
+
+        $this->assertSame(route('checkout', $store->slug), $location, sprintf(
+            'a shopper who cancelled an AamarPay payment was told their basket was kept and then '
+            . 'sent to %s — a checkout URL built from the encrypted blob AamarPay was given as the '
+            . 'store slug, which resolves to no store. The slug the checkout stored server-side is '
+            . '%s and is already in hand at this point in the handler.',
+            var_export($location, true),
+            var_export($store->slug, true)
+        ));
+
+        /*
+         * THE NEGATIVE CONTROL. Same branch, a provider whose return really does carry the store's
+         * slug: the redirect must be the same URL it has always been.
+         */
+        $onSlug = $this->actingAs($customer, 'customers')
+            ->withSession(['request_data' => $this->state($store, $customer, 'stripe')])
+            ->get('/' . $store->slug . '/get-payment-status?return_type=cancel&payment_processor=stripe');
+
+        $this->assertSame(route('checkout', $store->slug), (string) $onSlug->headers->get('Location'),
+            'a normal provider\'s cancel leg no longer lands where it used to. The stored slug and '
+            . 'the route slug are the same string for every provider but AamarPay, so this must be '
+            . 'byte-identical before and after the change.');
     }
 
     /**
