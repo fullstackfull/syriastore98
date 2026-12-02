@@ -192,6 +192,12 @@ class CitedMethodsExistTest extends TestCase
      * **413** are deeper still. The floor is deliberately well under 502 so that moving documents
      * between folders cannot redden it, while a pattern that stops being recursive fails at once
      * however large the corpus is.
+     *
+     * **DEPTH IS MEASURED FROM THE CORPUS ROOT, AND THE FIRST DRAFT MEASURED IT FROM THE
+     * REPOSITORY ROOT.** The mutation proof caught the difference: narrowed to `docs/development`,
+     * that draft reported *"10 of 10 are nested"* -- true at the repository root, and a shape
+     * assertion that has quietly become a second volume floor. Rooted at the corpus it reports
+     * **0 of 10**, which is the fact.
      */
     private const MIN_NESTED_CORPUS_DOCS = 300;
 
@@ -728,10 +734,15 @@ class CitedMethodsExistTest extends TestCase
             fn (string $path): bool => str_ends_with($path, '.' . self::CORPUS_DOC_EXTENSION)
         ));
 
-        $nested = array_values(array_filter($docs, function (string $path): bool {
-            $relative = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $path);
+        // Depth is measured from the CORPUS ROOT, not from the repository root, and the first
+        // draft of this case got that wrong. Rooted at the repository, narrowing the corpus to
+        // `docs/<area>` leaves its own top-level files two separators deep, so they read as
+        // "nested" and the shape assertion silently collapses back into a volume floor -- the
+        // mutation proof caught it doing exactly that, reporting "10 of 10 are nested".
+        $root = base_path(self::CORPUS_DOCS) . DIRECTORY_SEPARATOR;
 
-            return substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relative), '/') >= 2;
+        $nested = array_values(array_filter($docs, function (string $path) use ($root): bool {
+            return str_contains(str_replace($root, '', $path), DIRECTORY_SEPARATOR);
         }));
 
         $this->assertGreaterThanOrEqual(
