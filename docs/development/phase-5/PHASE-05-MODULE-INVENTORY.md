@@ -67,7 +67,7 @@ referral`), then ordered by whether the suite reaches them. Route counts are
 | `Donation` | 18 | 3 | 22 | yes — 1 serialization test | 1 |
 | `RewardClubPoint` | 4 | 1 | 11 | yes — 1 ownership test | 5 |
 | `SpinToWinReward` | 8 | 2 | 11 | **NO** | 0 |
-| `ProductAffiliate` | 7 | 1 | 7 | **NO** | 0 |
+| `ProductAffiliate` | 7 | 1 | 7 | yes — 1 referral checkout test | 2 |
 | `PDFVouchers` | 6 | 3 | 9 | **NO** | 0 |
 | `CouponEmail` | 4 | 1 | 5 | **NO** | 0 |
 | `CouponList` | 3 | 1 | 4 | **NO** | 0 |
@@ -148,12 +148,24 @@ wrong with them.
 
 ## 5. What this means for the Phase 05 report, stated as limits
 
-- **Green CI says nothing about the six unreached modules.** Any Phase 05 completion figure must say
+- **Green CI says nothing about the five remaining unreached modules.** Any Phase 05 completion figure must say
   so rather than let 10,000 passing tests imply coverage they do not have. What it must NOT say is
   that they are exposed: §4.1 measured the guard coverage and they are not.
 - **The fix is per-module and not free.** Reaching one costs the three-part fixture in §1 plus its
   own migrations. It is ordinary work, needs no owner decision, and is the natural next slice for any
-  of the six — `SpinToWinReward` (8 routes) and `ProductAffiliate` (7) are the largest.
+  of the five — `SpinToWinReward` (8 routes) is now the largest.
+- **`ProductAffiliate` LEFT THE UNREACHED SET ON 2026-12-02**, and how is worth recording because
+  the section above calls reaching one of these *"ordinary work"*. The fixture is the three-part one
+  in §1 — an `add_on_managers` row, a plan whose `modules` names the module, and the store owner's
+  caches forgotten — plus host migrations for the three vendored tables, which `J37` had already
+  prepared. The HTTP calls are a real cash-on-delivery checkout at
+  `POST {storeSlug}/get-payment-status`, which is what turned a money defect from unverifiable into
+  measured (`GAP-1140`). **AND THE TRAP IT COST IS THE PART TO CARRY FORWARD:** the
+  `add_on_managers` row must be written through Eloquent. `AddOnManager` is `Cachable` and
+  `Module::find()` is `Cache::rememberForever`, so a raw `DB::table(...)->updateOrInsert()` lets
+  `find()` memoise a Module whose `addon` is null — `isEnabled()` answers false for the rest of the
+  process, `module_is_active()` with it, and the fixture reads GREEN against the very defect it was
+  written to catch. Anyone reaching one of the remaining five will meet the same thing.
 - **It cannot be fixed by editing the modules.** They are vendored and `guard-no-workdo-changes.sh`
   blocks it. A defect found in one is remediated first-party (a guard, a policy, a route middleware)
   or reported to the owner as a vendor issue — which is how `P1-SEC-74`'s vendored twin is handled.

@@ -52,8 +52,21 @@ final class PhaseFiveModuleCoverageTest extends TestCase
      *
      * DELETE a name here when a fixture is added for it, and correct §3 in the same change.
      */
+    /**
+     * `ProductAffiliate` LEFT THIS SET ON 2026-12-02 AND THAT IS THE ONLY WAY TO LEAVE IT: a test
+     * now creates its `add_on_managers` row and drives a real HTTP checkout through the gate that
+     * row controls (`ReferralCheckoutPaymentPredicateTest`). §3 of the inventory says so too; the
+     * two move together by this test's own assertion.
+     *
+     * WHAT THAT FIXTURE COST, recorded because the inventory calls reaching one of these *"ordinary
+     * work"* and the price is a specific trap rather than effort: the row must be written through
+     * ELOQUENT. `AddOnManager` is `Cachable` and `Module::find()` is `Cache::rememberForever`, so a
+     * raw `DB::table('add_on_managers')->updateOrInsert()` lets `find()` memoise a Module whose
+     * `addon` is null -- `isEnabled()` false, `module_is_active()` false -- and the whole fixture
+     * then reads GREEN against the defect it was written to catch.
+     */
     private const UNREACHED = [
-        'CouponEmail', 'CouponList', 'PDFVouchers', 'ProductAffiliate', 'SpinToWinReward', 'Subscribe',
+        'CouponEmail', 'CouponList', 'PDFVouchers', 'SpinToWinReward', 'Subscribe',
     ];
 
     /** Every way a test can create an `add_on_managers` row. Trap 1 above. */

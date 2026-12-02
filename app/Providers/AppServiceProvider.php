@@ -183,6 +183,18 @@ class AppServiceProvider extends ServiceProvider
         Order::observe(OrderObserver::class);
 
         /*
+         | `MKT-006` / `J37` -- THE REFUND CHAIN'S HALF OF THE REFERRAL REVERSAL.
+         |
+         | Registered beside the order observer because it is the same decision about the same
+         | money, reached through a different column: `OrderRefundController` writes
+         | `order_refunds.refund_status` and assigns `orders.delivered_status` NOWHERE (measured:
+         | zero occurrences), so the order observer could never see a refund that was paid out.
+         | `App\Observers\OrderRefundObserver`'s docblock carries the measurement and the reason it
+         | is an observer rather than a line in a 700-line handler another workstream holds.
+         */
+        \App\Models\OrderRefund::observe(\App\Observers\OrderRefundObserver::class);
+
+        /*
          | GAP-274 -- RESPONSIVE/WEBP VARIANTS ARE GENERATED WHERE THE PATH IS PERSISTED.
          |
          | Registered here rather than in the models' own `booted()` for two reasons. The generation

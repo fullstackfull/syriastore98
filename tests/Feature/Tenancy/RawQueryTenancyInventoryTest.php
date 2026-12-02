@@ -957,7 +957,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            and with that census noted as the second reason, which is one of the two responses
            CLAUDE.md names as acceptable. This note records the trade rather than leaving the next
            reader to infer it. */
-        $this->assertSame(['app' => 323, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 326, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1143,7 +1143,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 333 -> 352 [2026-12-02]: the same nineteen, counted across both trees. The per-directory
            assertion above carries the argument table by table; this is its sum and must move with
            it or one of the two is measuring nothing. */
-        $this->assertSame(368, array_sum($perDir));
+        $this->assertSame(371, array_sum($perDir));
     }
 
     /**
@@ -1177,7 +1177,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                backwards declares a fully-scoped table as fully unscoped and would have been told
                so either way. */
             'affiliate_settings' => [1, 0],
-            'affiliate_transactions' => [3, 0],
+            /* 3 -> 4 on 2026-12-02: the referral remediation's frequency count, which asks how
+               many orders a referred buyer has already been rewarded for. Scoped. */
+            'affiliate_transactions' => [4, 0],
             // display reads at AuctionProductController:1568 and :1635 -- the guard enforces
             // "higher than the current highest bid" and must ask the question the PAGE asks, or it
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
@@ -1381,7 +1383,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                the `customers` note above records for a site that "READS `store_id` as the value to
                compare". Measured, not reasoned -- the census was run before this comment was
                written. */
-            'orders' => [13, 1],
+            /* 13 -> 14 AND THE UNSCOPED COLUMN MOVES 1 -> 2, which is correct and deliberate.
+               The referral remediation re-reads the order's own `payment_status` and `store_id` to
+               derive the tenant, keyed on the primary key -- so a `store_id` predicate there would
+               be circular, exactly as for the reversal's existing derivation read. It is what makes
+               the referral path's other reads scoped. */
+            'orders' => [14, 2],
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -1564,6 +1571,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
             // theme_id AND name. The raw WRITE is gone -- see the note on the per-directory total.
             'theme_customizes' => [1, 0],
+            /* NEW ON 2026-12-02 with the referral remediation's payout sum, which is what makes
+               the negative-balance clamp measure a balance payouts actually reduce. Scoped. */
+            'transaction_orders' => [1, 0],
             'user_email_templates' => [1, 1], // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsEmailTemplate (the row named in the body)
             // [6, 6], UP FROM [5, 5], WITH P1-SEC-67b: StoreScope::rootIsAMerchant() reads `users.type` of the principal's own tenant root. No `store_id`
             // exists to predicate on (`users` carries none and is not scoped), and the value is one column of one row the principal already resolves
@@ -1823,7 +1833,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                 // 242 -> 244 on 2026-12-02 at integration: the two new `order_refunds` reads, both naming
         // their table by a literal, so both reach this attributable subtotal as well as the overall
         // total. The other nine of the eleven address their table through a constant.
-        $this->assertSame(244, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        $this->assertSame(247, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -1982,7 +1992,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `FeatureControl::subjectAxesFor()` derives from the reader's own store. Keeping those two
            apart is the distinction CLAUDE.md names as the cause of four separate defects, so it is
            stated here, where a reader counting unscoped statements will look for it. */
-        $this->assertSame(112, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        $this->assertSame(113, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2199,7 +2209,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // answer "gone" -- a null store_id, or one a rollback has already reverted -- and the
             // gate reads "gone" as "give the stock back". That turns a mis-read tenant value into
             // a stock restore behind a committed order: the oversell the guard exists to prevent.
-            'orders' => 1,
+            /* 1 -> 2 on 2026-12-02: the referral remediation's second derivation read. Both of
+               `orders`' rawly-unscoped sites are now the same shape -- a read of the order's own
+               row, keyed on its primary key, whose PURPOSE is to derive the tenant and the settled
+               state before anything else is asked. A `store_id` predicate on either would be
+               circular: there is nothing to compare against until this read answers. */
+            'orders' => 2,
             // `products` => 3 IS NEW WITH OWNER DECISION D13 / P1-INV-12, and it is the second entry in this list that
             // is NOT a live exposure -- stated here because the list's own header tells a reader to check the per-table
             // note before treating any entry as one.

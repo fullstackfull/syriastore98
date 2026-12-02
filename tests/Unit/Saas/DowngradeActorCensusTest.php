@@ -338,12 +338,21 @@ final class DowngradeActorCensusTest extends TestCase
 
         /* THE REGISTRATIONS THAT DO EXIST, by name and in both directions, so this case is a
            statement about the real set rather than about one absent spelling. `Product` appears
-           twice: two observers are registered on it. */
+           twice: two observers are registered on it.
+
+           `OrderRefund` JOINED ON 2026-12-02 and was READ before this list was moved, which is what
+           this assertion is for. `App\Observers\OrderRefundObserver` fires on the `refund_status`
+           transition into `Refunded` and reverses a referral commission (`MKT-006`): the refund
+           chain writes `order_refunds.refund_status` and assigns `orders.delivered_status` NOWHERE,
+           so the order observer could never see a refund that was paid out. It is NOT an actor on a
+           plan change -- `assignPlan()` writes `users` and `stores` rows and touches no
+           `order_refunds` row, so it cannot run as a consequence of one, which is the property this
+           case exists to protect. */
         preg_match_all('/(\w+)::observe\(/', $provider, $matches);
         $observed = array_values(array_unique($matches[1]));
         sort($observed);
 
-        $this->assertSame(['Customer', 'Order', 'Product', 'ProductImage'], $observed,
+        $this->assertSame(['Customer', 'Order', 'OrderRefund', 'Product', 'ProductImage'], $observed,
             'the set of observed models changed. None of these is `User`, which is what this case '
             . 'is about -- but a new one is worth a look, because an observer on a model '
             . "assignPlan() writes would run on every plan change. Measured: "

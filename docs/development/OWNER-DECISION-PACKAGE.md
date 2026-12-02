@@ -6161,3 +6161,166 @@ was narrower and more specific than "the assertion": the canonical fixture, the 
 (which **no** case asserted at all), and the two doors measured side by side on one method so that
 the 500.00 gap is a fact rather than an inference across two test files. Both of those are now in
 that file, next to the pin they qualify.
+
+## AE. Decisions raised by the 2026-12-02 returns, exchange and restock build (`J40`, `J41`, `J74`)
+
+> **MOVED HERE AT INTEGRATION, 2026-12-02.** Ninth section letter allocated here in two days. The
+> lane wrote all three into `docs/development/phase-4/PHASE-04-J40-J41-J74-EXCHANGE-AND-RESTOCK.md`
+> and named no `J<n>` in the gap register, because any id there is an escalation by default and
+> requires a matching entry here. Moving them is the integrator's. Reordered into id order; the
+> lane's document has them `J331`, `J332`, `J330`.
+>
+> **`J331` is the one to read first**, because it bears on a live revenue behaviour: two shipped
+> checkout flows now refuse a product whose backorder choice was never recorded, and the backfill
+> that would make those rows explicit is deliberately unapplied, so the refusal lands on live rows.
+
+### `J331` — the legacy NULL backorder rows: does the strict reader apply to them, or does the backfill run first?
+
+**This is `J74`'s own part 2, which the ruling left open, and this lane's change decides it by
+default unless the owner says otherwise.** The `J74` entry of `OWNER-DECISION-PACKAGE.md` put it in
+these words: *"The existing NULL rows — a behaviour change for any live product currently relying on
+the permissive default, or a persistent backfill migration. **Both are yours.**"*
+
+**What ships, stated plainly, because it is a live behaviour change in a shipped flow.** Two shipped
+checkout surfaces — the storefront's own `POST {slug}/process-order` pre-flight and the WhatsApp
+order path, which share `PaymentController::assertStockAvailable()` — **now refuse a product with no
+recorded backorder choice when it is at or below its stock**, where they previously sold it. The
+backfill that would make those rows explicit is deliberately **unapplied**
+(`database/migrations/_j74_pending/`), so **the refusal lands on live rows.**
+
+Set beside the ruling's last sentence — *"Do not silently reinterpret existing production records"* —
+that is the question. The change is not silent: it is measured shape by shape, the two pins that
+encoded the old behaviour were **inverted rather than weakened** (old text quoted verbatim, the
+ruling cited, `allow` and `notify_customer` still asserted orderable), and this entry exists. But
+whether a documented reinterpretation satisfies a ruling that also asks for *"a safe migration or
+compatibility policy"* is the owner's reading, not engineering's.
+
+**The population cannot be sized from here.** No production access, and a dev-fixture count would be
+a number about the fixture. What IS measured: every first-party writer now stores an explicit word,
+so NULL arises only from legacy rows and from `packages/workdo/AuctionProductController`'s five
+unfixable sites; and the shipped web create form has always posted `not_allow` checked, so rows
+created by clicking were never in this population.
+
+| | option | what it costs |
+|---|---|---|
+| **A** | **The strict reader applies to legacy rows** (what ships). | Any product whose backorder choice was never recorded stops selling below stock in two shipped flows. For a merchant who was relying on the permissive default, that is lost revenue they did not ask for. It is also exactly what `INV-004` asks for, and the refusal is the safe direction for stock. |
+| **B** | **Run the backfill first, then the strict reader applies to explicit rows only.** | Needs the migration authorised and a production read; after it every row says `not_allow` and the behaviour is identical to A — so this is A with the record made honest first, at the cost of rewriting stored merchant choices. |
+| **C** | **The absent value keeps its old permissive meaning; the strict default applies forward only.** | No live behaviour changes. But nothing can tell a legacy NULL from a new one, so the only honest implementation is a dated or configured cutoff, and `INV-004`'s *«افتراضياً»* stays unsatisfied for the existing catalogue indefinitely. |
+
+**Engineering's recommendation is B**, because it is the only one that leaves no row whose stored
+value disagrees with how the platform reads it — and the ruling asked for the migration to be
+*prepared*, which it is. **A is what ships because B needs an authorisation this lane does not
+have**, and C would require inventing a cutoff. `Blocks: NOTHING` on this branch, which is not
+authorised to merge or release; it blocks the production posture.
+
+### `J330` — may an exchange be recorded while no approved rail can settle its difference?
+
+**The measurement.** `J41` says *"Any difference must be collected or refunded through approved
+financial rails"* and *"No fabricated settlement"*. Measured over `app/`:
+
+* **Money owed TO the customer** (the replacement costs less) goes through `RefundDriverRegistry`,
+  which is **empty**, for the measurement in its own docblock: of the ten gateways whose refund
+  contract is in this repository none records a provider capture reference, and of the three that
+  record one none has a refund contract here. So the exchange records the registry's own cause for
+  that gateway and no settlement reference. The rail itself is real and tested — a driver registered
+  through the registry's seam settles on the provider's confirmation and reports `awaiting` on a mere
+  acceptance — so the day a driver lands, exchanges use it with no edit.
+* **Money owed TO the merchant** (the replacement costs more) has **no platform rail at all.** The
+  two nearest things are not it: the `PartialPayments` module's `pending_payment` is a **vendored**
+  table driven by the shopper at a checkout, and `cod_collection_events` records cash a courier
+  **already took** rather than requesting any.
+
+So for the common case — a customer swapping up — the ruling's two sentences point in different
+directions: the difference *must* go through an approved rail, and there is none, and nothing may be
+fabricated.
+
+**The options.**
+
+| | option | what it costs |
+|---|---|---|
+| **A** | **Record the exchange with the difference marked due and the absent rail named** (what ships today). | An exchange can exist whose money the platform has not collected and does not track to settlement. The merchant collects by whatever means they have — cash at the counter, a separate invoice — and the platform's record says plainly that it did not settle it. |
+| **B** | **Refuse any exchange whose difference no rail can settle.** | Exchanges become unusable on this platform today for every uneven swap, in both directions, because neither rail exists. Even swaps would still work. This removes a capability the ruling asked for. |
+| **C** | Build a collection rail: a first-party "amount owed on a delivered order" record a shopper can pay through the existing checkout. | Real work, a new money path, and a new shopper-facing flow — and it is a product decision about whether merchants may bill a customer after delivery at all. |
+
+**Engineering recommends A**, which is what ships: it removes no capability, fabricates nothing, and
+the record is explicit about what the platform did and did not do. **It is not engineering's to
+choose**, because the question is whether a merchant may record a commercial obligation the platform
+cannot collect — a business rule about what a customer owes. The owner's standing instruction is
+explicit that an engineering recommendation of "none" is not a permanent deferral, so this is raised
+as a question with options rather than settled by the code that happens to be written.
+
+`Blocks: NOTHING SHIPPING.` Option A is live behind the new door and no screen exposes it yet
+(`GAP-1003`), so answering this changes a state constant and the UI slice's shape, not a released
+behaviour.
+
+---
+
+### `J332` — the exchange and the refund door differ by the delivery charge, and the divergence is `J1`'s
+
+**Measured by the independent financial review, both figures, on one order.** Single-line order,
+goods 200.00 / delivery 20.00 / tax 10.00, paid 230.00:
+
+* the **exchange** credits **230.00** — the engine reads a wholly-returned order and includes
+  delivery and tax, which is `J39`'s ruling working as intended;
+* the **refund door's** maximum for the same goods is **210.00**, because
+  `RefundPolicy::allows(SHIPPING_DEDUCT, …)` measures **false** — nothing seeds
+  `order_refund_settings`, so that is **every store on the platform** — and under `J1` the door
+  *refuses with 422* a request that asks for the shipping while the policy is off.
+
+So the two doors pay a different amount for the same returned goods, by exactly the delivery charge,
+and the exchange additionally funds the **second** delivery out of the same credit while consulting
+no policy at all.
+
+**Neither figure is wrong on its own terms.** `J39` put the tax and shipping of a wholly-returned
+order inside the ceiling; `J1` said the merchant's disclosed deduct-shipping policy must be honoured
+*"where applicable"*. Whether an exchange is a place that policy applies is a reading of `J1`, and
+making the exchange honour it would change a credit by 20.00 on every single-line exchange at every
+store — a money-policy change this project reserves to the owner even as a tightening (`GAP-398`'s
+disposition on the same engine).
+
+| | option | what it costs |
+|---|---|---|
+| **A** | The exchange ignores the policy (what ships). | A customer exchanging a whole single-line order is credited 20.00 more than the same customer refunding it. The merchant also pays the outbound delivery on the replacement out of that credit. |
+| **B** | The exchange consults `SHIPPING_DEDUCT` like the refund door. | The two doors agree. Every single-line exchange credits 20.00 less than today at every store, since the policy is off everywhere. |
+
+**Engineering recommends B on consistency grounds and does not take it**, because it reduces a
+customer credit platform-wide. `Blocks: NOTHING shipping` — no screen exposes the exchange yet
+(`GAP-1003`).
+
+## AF. Decisions raised by the 2026-12-02 referral remediation (`J37`, `MKT-005`, `MKT-006`)
+
+> **MOVED HERE AT INTEGRATION, 2026-12-02.** Tenth section letter. Full write-up, including the cost
+> shapes and the implementation cost of each option from where the code now is, in
+> `docs/development/phase-5/PHASE-05-J380-REFERRAL-REWARD-FREQUENCY.md`.
+
+### `J380` — how often does one referral pay: once per referred buyer, or on every order they ever place?
+
+**A LANE SHIPPED THE NARROWER POSTURE AND SAID SO; THIS IS THE CHOICE IT MADE ON YOUR BEHALF AND
+WANTS RATIFIED OR OVERTURNED.** Measured from the vendored writer (`git show 3d9fef1dc^`): the
+product has **always** paid **once per referred buyer**. The first build of the referral path changed
+the idempotence key to `(store_id, order_id)` and never clears `used_affiliate_code`, so a referrer
+would be paid on **every order that shopper ever places, without limit** — argued at the time as a
+defect fix, because per-order is what the log's shape records. **The recovered plan says nothing
+about frequency**, and `J37` says not to invent a reward policy.
+
+**What ships now:** once per referred buyer, per store, as
+`config('referrals.rewarded_orders_per_referred_customer')` — **unset, and unset means 1**. The
+per-order *log* is unchanged, so a different answer is a config change rather than a rewrite, and a
+test asserts that rather than promising it.
+
+**The lane's reasoning for choosing the narrow side, which I accept:** it restores the frequency the
+product has always had, so it invents nothing, where shipping the wider one would invent the
+expensive policy; and the two errors are **asymmetric** — paying too rarely is correctable later,
+while paying too often is money gone, which is precisely why `J310` exists. **The options are: once
+per buyer (as shipped); every order for ever; the first N orders; or a bounded window.** Blocks
+nothing either way.
+
+### `J381` — a partial refund now reverses the referral commission in full. Should it be pro-rata?
+
+Raised because the lane's own fix for the refund half of `MKT-006` made this reachable: the reversal
+is now wired to the routes the product actually uses, so a **partial** refund reverses the whole
+commission. **Full reversal invents nothing** — it matches the existing route and the amount is
+recomputed from the log row rather than guessed. **Pro-rata would invent arithmetic** the plan does
+not specify: there is no stated rule for apportioning a commission across part of an order.
+Engineering recommends leaving it as full reversal. Blocks nothing.
+
