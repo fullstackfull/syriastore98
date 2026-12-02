@@ -240,7 +240,7 @@ then closed on a decision, and nothing here was repainted on an engineer's own j
 # also count .phpdebugbar roots per surface and treat a non-zero count as a PREMISE FAILURE.
 rm -f database/p2dev.sqlite && touch database/p2dev.sqlite
 DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/p2dev.sqlite php artisan migrate --force
-DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/p2dev.sqlite CACHE_STORE=file \
+APP_ENV=local DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/p2dev.sqlite CACHE_STORE=file \
     php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
 DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/p2dev.sqlite CACHE_STORE=file \
     php artisan tinker --execute="require base_path('database/enable-p2dev-modules.php');"
@@ -260,6 +260,20 @@ node tests/Support/bin/measure-superadmin-premium-live.cjs --out $EV/after/opera
 node $EV/measure-shared-chrome.cjs --out $EV/after/merchant
 node $EV/capture-chrome-closeups.cjs --out $EV/after/closeups
 ```
+
+> **`APP_ENV=local` ADDED TO THE `seed-p2dev.php` STEP, 2026-12-02 — IT WAS SILENTLY DOING NOTHING
+> WITHOUT A `.env`.** `database/seed-p2dev.php:15` refuses outside `local`/`testing`, and
+> `php artisan tinker --execute` prints that exception and **exits 0**. Measured on a clean
+> database with no `.env` present, running this block exactly as it was printed: the seed step
+> exits **0** having created nothing. `.env.example` carries `APP_ENV=local`, so this recipe was
+> correct for a reader who had made a `.env` from it — which the block's own earlier steps tell
+> them to do — and silently wrong for anyone without one. The prefix makes the step independent of
+> `.env`, which is how this same block already treats every step it prefixes.
+>
+> **`enable-p2dev-modules.php` is deliberately NOT given the prefix.** It was read rather than
+> assumed to share the guard: it has **no environment check at all** — it refuses on the database
+> *filename* and on the fixture merchant being absent — so `APP_ENV` would change nothing there.
+
 
 **`php artisan view:clear` between every transform.** Blade recompiles only when the source is
 newer than the compiled file, so a revert whose mtime lands earlier renders the previous version —

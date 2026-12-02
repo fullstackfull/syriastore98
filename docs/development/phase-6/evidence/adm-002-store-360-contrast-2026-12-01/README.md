@@ -143,7 +143,25 @@ PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
        --base http://127.0.0.1:8947 --surfaces /platform/stores,/platform/stores/1
 ```
 
-`seed-p2dev.php` refuses outside `local`/`testing`, hence `APP_ENV=local`. `PORT=8947` because
+`seed-p2dev.php` refuses outside `local`/`testing`, hence `APP_ENV=local`. **This block already had
+that prefix and is correct — recorded here because a 2026-12-02 sweep for the missing prefix
+initially named this file as an offender and then withdrew it: the prefix is on the previous
+PHYSICAL line of a shell continuation, so a line-by-line check reads it as absent. The ratchet that
+enforces the prefix (`StorefrontFixtureStoreSetIsReproducibleTest`) now joins continuations before
+testing, and this block is its control case.**
+
+> **DO NOT SUBSTITUTE THE PHASE 03 FIXTURE RECIPE FOR THIS ONE: `/platform/stores/1` WOULD BE A
+> DIFFERENT STORE.** This block runs `artisan migrate --force`, with **no `--seed`**, so
+> `DatabaseSeeder` never issues its own two stores and `seed-p2dev.php`'s `Damascus Textiles` is
+> **store 1** — measured 2026-12-02 on a clean database: `seeded: merchant=2 store=1`. The Phase 03
+> storefront recipe (`docs/development/phase-3/tools/seed-storefront-fixture.php`) runs
+> `migrate:fresh --seed`, which issues `my-store` (1) and `stylique` (2) first, so the same store
+> becomes **3** — measured in the same session. The harness invoked below hard-codes
+> `/platform/stores/1` and `measure-superadmin-premium-live.cjs` documents that id as *"the
+> fixture's only store"*, so running the Phase 03 recipe and then this harness would photograph
+> `my-store` under this document's name and satisfy every premise the harness asserts. The two
+> recipes are not interchangeable and neither is wrong; this is the only Phase 06 evidence file that
+> names a store id, which is why the warning is here and not in its siblings. `PORT=8947` because
 `8899` was already serving **another worktree** — the harness's own note records a lane measuring
 the wrong repository that way and getting "0 contrast failures" from a completely unstyled page.
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` because the browsers are installed outside the

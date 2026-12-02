@@ -110,7 +110,7 @@ the database gets one.
 
 | | |
 |---|---|
-| `tests/Unit/Ui/StorefrontFixtureStoreSetIsReproducibleTest.php` | 4 tests, 16 assertions. (1) the tool declares the set once, as data; (2) an absent declared store reaches `$problems` and therefore `exit(1)`, and the refusal names `APP_ENV=local`; (3) `storefront-matrix.cjs`'s `FIXTURE_CUSTOMER` and `DECLARED_STORES` are the **same set in both directions**; (4) **no file under `docs/development/phase-3/` may print the `seed-p2dev.php` invocation without `APP_ENV=local`**. Red on all four before the change; assertion (2) re-reddened by reverting the one `$problems[]` line. |
+| `tests/Unit/Ui/StorefrontFixtureStoreSetIsReproducibleTest.php` | 4 tests, 16 assertions. (1) the tool declares the set once, as data; (2) an absent declared store reaches `$problems` and therefore `exit(1)`, and the refusal names `APP_ENV=local`; (3) `storefront-matrix.cjs`'s `FIXTURE_CUSTOMER` and `DECLARED_STORES` are the **same set in both directions**; (4) **no file under `docs/development/` may print a `seed-p2dev.php` invocation without `APP_ENV=local` in force** -- widened from `docs/development/phase-3/` on 2026-12-02 and made region-aware, see §6. Red on all four before the change; assertion (2) re-reddened by reverting the one `$problems[]` line. |
 | `DECLARED_STORES` in `seed-storefront-fixture.php` | the five slugs, each with the tool that creates it and what a capture needs it for. Two of the five are **not** this tool's own creations, which is exactly why completeness could not be derived from what it creates. |
 
 **Ratchet (4) has no exemption, including for this lane's own prose.** The tool's docblock quotes the
@@ -119,13 +119,91 @@ exemption is where the next broken recipe would hide.
 
 ## 5. What this does NOT close
 
-- **Five files outside Phase 03 print the same silently-failing chain** — measured 2026-12-01:
-  `docs/development/phase-2/PHASE-02-HANDOFF.md:1024` and four phase-6 evidence READMEs
-  (`adm-002-store-360-contrast-2026-12-01`, `gap-179-superadmin-ux-slice-3`,
-  `nav-004-operator-navigation`, `d25-p0516-shared-chrome-2026-11-30`). They are other lanes' dated
-  evidence and are **reported, not edited**: the ratchet above is scoped to `docs/development/phase-3`
-  on purpose. Those recipes do not need `damascus-textiles`, so their fixtures are not missing a
-  store — but their `operator@example.test` and `merchant@example.test` steps silently did nothing,
-  which is worth their owners' attention.
+- ~~**Five files outside Phase 03 print the same silently-failing chain**, reported not edited,
+  with the ratchet scoped to `docs/development/phase-3` on purpose.~~ **TAKEN ON 2026-12-02 — and
+  it was FOUR, not five. See §6.**
 - **`seed-p2dev.php` itself is unchanged.** Its guard is correct and this lane did not touch
   `database/`. The silent-exit-0 behaviour belongs to `tinker --execute`, which is Laravel's.
+
+---
+
+## 6. THE RECIPES OUTSIDE PHASE 03 — four, not five, and one of my own findings was wrong
+
+`4-OTHER-LANES-chain-as-printed.txt`, `5-OTHER-LANES-chain-corrected.txt`.
+
+### 6a. `adm-002` WAS NOT AN OFFENDER. My line-based grep was unsound.
+
+The 2026-12-01 report named **five** files. `adm-002-store-360-contrast-2026-12-01` is **correct and
+always was**: it writes
+
+```
+APP_ENV=local DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/p2dev.sqlite CACHE_STORE=file \
+    php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+```
+
+— the prefix is on the **previous physical line of a shell continuation**, and both my `grep` and
+the first version of the §4 ratchet tested each physical line in isolation. **A false positive
+shaped exactly like the drift the check exists to catch**, and the second one this lane has produced
+in two days (the other was `/active:…/` matching the tail of `inactive:`). Withdrawn, and `adm-002`
+is now the ratchet's **control case**: a correct continuation that must stay green.
+
+The check is now region-aware — it joins continuations into one logical line and also honours an
+`APP_ENV=local` set earlier in the **same region** (the enclosing fenced block for Markdown, the
+enclosing docblock for PHP), which models what a shell does rather than what a line looks like. It
+is **not** an exemption list: no path is excused, and `APP_ENV=production` on the line still fails.
+Proved in three directions: prefix removed → red naming the line; `adm-002`'s continuation →
+green; `APP_ENV=production` → red.
+
+### 6b. THE FOUR, AND THE CHAIN AS IT ACTUALLY BEHAVED
+
+`PHASE-02-HANDOFF.md:1024`, `gap-179-superadmin-ux-slice-3`, `nav-004-operator-navigation`,
+`d25-p0516-shared-chrome-2026-11-30`. Measured on a clean database with **no `.env`**, running each
+block exactly as printed (`4-OTHER-LANES-chain-as-printed.txt`):
+
+| step | result |
+|---|---|
+| `artisan migrate --force` | exit **0** |
+| `tinker … seed-p2dev.php` | `RuntimeException … refuses to run outside local/testing`, exit **0** |
+| `tinker … enable-p2dev-modules.php` | `REFUSED: the p2dev fixture merchant is absent`, exit **0** — it uses `return`, not `exit`, and tinker exits 0 |
+| `php tests/Support/bin/grant-dev-operator-role.php` | `error: no user operator@example.test`, exit **3** |
+
+**MY 2026-12-01 WORDING WAS HALF WRONG AND THE CORRECTION MATTERS.** I reported that their
+*"`operator@example.test` / `merchant@example.test` steps silently did nothing"*. The **merchant**
+step is silent (exit 0). The **operator** step is **not** — it exits **3** and names
+`seed-p2dev.php` as the remedy. So the three Phase 06 recipes do stop a reader with `set -e`, one
+step late. **`PHASE-02-HANDOFF.md` is the fully silent one**: it runs no operator-role step at all,
+so nothing in its chain exits non-zero, `artisan serve` comes up against an empty database, and the
+harnesses then measure a login page.
+
+**AND ALL FOUR WERE CONDITIONALLY CORRECT.** Each block's own earlier steps tell the reader to
+create or edit a `.env` (`key:generate --force # if .env is fresh`,
+`ADD DEBUGBAR_ENABLED=false TO .env FIRST`), and `.env.example` carries **`APP_ENV=local`**. So for
+a reader who made a `.env` from it, these recipes worked; for anyone without one they did not. The
+prefix makes the step independent of `.env` — which is how three of the four **already** treat the
+`grant-dev-operator-role.php` step, so the fix brings each block in line with itself.
+
+### 6c. `enable-p2dev-modules.php` is DELIBERATELY NOT GIVEN THE PREFIX
+
+Read rather than assumed to share the guard, because assuming a shared chain is the inference this
+lane's own work refuted twice. `database/enable-p2dev-modules.php` has **no environment check at
+all** — it refuses on the database *filename* and on the fixture merchant being absent. `APP_ENV`
+would change nothing there, and adding it would be cargo-cult. Confirmed in the corrected run
+(`5-OTHER-LANES-chain-corrected.txt`): that step succeeds **without** the prefix —
+`BulkDelete: add_on_managers.is_enable=1 … owner=2 (type=admin)`.
+
+All four steps now succeed: merchant seeded, module enabled, operator role created with 29
+permissions and `operator_isAbleTo(Manage Plan)=true`.
+
+### 6d. A TRAP THE CORRECTED RUN EXPOSED: THE TWO RECIPES ASSIGN DIFFERENT STORE IDS
+
+All five of those files run `artisan migrate --force` with **no `--seed`**, so `DatabaseSeeder`
+never issues `my-store` and `stylique`, and `seed-p2dev.php`'s `Damascus Textiles` is **store 1**
+(measured: `seeded: merchant=2 store=1`). The Phase 03 recipe in §3 runs `migrate:fresh --seed`, so
+the same store is **store 3**.
+
+**Exactly one of those documents hard-codes a store id** — `adm-002` drives
+`--surfaces /platform/stores,/platform/stores/1`, and `measure-superadmin-premium-live.cjs`
+documents `1` as *"the fixture's only store"*. Running the Phase 03 recipe and then that harness
+would photograph **`my-store`** under `adm-002`'s name and satisfy every premise the harness
+asserts. Neither recipe is wrong; they are not interchangeable. The warning is recorded in
+`adm-002` itself, and nowhere else, because it is the only Phase 06 evidence file that names an id.

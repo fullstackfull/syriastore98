@@ -122,9 +122,12 @@ const TAG = 'P3FIXT';
  *     php artisan migrate:fresh --seed --force                                        -> exit 0
  *     php artisan tinker --execute="require <that>/seed-p2dev.php"                   -> exit 0
  *       (spelled with a placeholder deliberately: the ratchet in
- *        tests/Unit/Ui/StorefrontFixtureStoreSetIsReproducibleTest forbids the literal broken
- *        invocation anywhere under docs/development/phase-3, and a quotation is not worth an
- *        exemption -- an exemption is where the next broken recipe would hide.)
+ *        tests/Unit/Ui/StorefrontFixtureStoreSetIsReproducibleTest forbids an invocation with no
+ *        APP_ENV=local in force anywhere under docs/development -- widened from
+ *        docs/development/phase-3 on 2026-12-02, once the four occurrences outside it were read
+ *        and fixed, because the argument for the narrow scope was about who edits a file rather
+ *        than about what is true. A quotation is not worth an exemption either: an exemption is
+ *        where the next broken recipe would hide.)
  *     php docs/development/phase-3/tools/seed-storefront-fixture.php                  -> exit 0
  *
  *     stores: 1 my-store  2 stylique  3 p3fixt-no-theme  4 p3fixt-homs-tech  5 p3fixt-latakia-green

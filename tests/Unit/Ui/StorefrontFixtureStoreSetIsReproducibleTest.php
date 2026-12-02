@@ -149,19 +149,38 @@ class StorefrontFixtureStoreSetIsReproducibleTest extends TestCase
     }
 
     /**
-     * 4. EVERY PHASE 03 DOCUMENT THAT PRINTS THE CHAIN PRINTS THE WORKING CHAIN.
+     * 4. EVERY DOCUMENT IN `docs/development/` THAT PRINTS THE CHAIN PRINTS THE WORKING CHAIN.
      *
-     * This is the ratchet that matters most, because the broken recipe is COPIED. Measured
-     * 2026-12-01: eight files in the repository document
-     * `tinker --execute="require base_path('database/seed-p2dev.php')"`, and not one carried
-     * `APP_ENV=local`. Five of those eight are other lanes' phase-2 and phase-6 evidence and are
-     * deliberately not touched here; this assertion covers the Phase 03 tree, which is this lane's,
-     * and the cross-lane occurrences are reported rather than edited.
+     * This is the ratchet that matters most, because the broken recipe is COPIED.
+     *
+     * IT WAS SCOPED TO `docs/development/phase-3` WHEN IT WAS WRITTEN, AND THE NARROW SCOPE WAS
+     * DELIBERATE: the other occurrences are other lanes' dated evidence, and this lane reported
+     * them rather than editing them. **Widened to all of `docs/development/` on 2026-12-02**, once
+     * those occurrences were read and fixed, because the argument for keeping it narrow was about
+     * who edits a file, not about what is true — and a ratchet that stops at a directory boundary
+     * is an exemption with a nicer name.
+     *
+     * THE FIRST VERSION OF THIS CHECK WAS UNSOUND IN BOTH DIRECTIONS AND REPORTED A FALSE
+     * POSITIVE, which is why it is now region-aware. It tested each PHYSICAL line, so:
+     *
+     *   - a shell line-continuation was a FALSE POSITIVE. `adm-002-store-360-contrast-2026-12-01`
+     *     writes `APP_ENV=local DB_CONNECTION=… CACHE_STORE=file \` and then the `php artisan
+     *     tinker …` on the next line. That recipe is CORRECT, and the line-based check named it as
+     *     an offender in a report to the coordinator. Measured and withdrawn.
+     *   - an `export APP_ENV=local` at the head of a block would have been a false positive too,
+     *     and an `APP_ENV=production` prefix a false NEGATIVE, since neither is on the invocation's
+     *     own line.
+     *
+     * So the check now (a) joins physical lines ending in `\` into one logical line, and (b) looks
+     * for `APP_ENV=local` on that logical line or EARLIER IN THE SAME REGION — the enclosing fenced
+     * code block for Markdown, the enclosing docblock for PHP. That models what a shell actually
+     * does rather than what a line looks like. It is not an exemption list: no path, no file and no
+     * phase is excused, and a region that sets `APP_ENV` to anything else still fails.
      */
     #[Test]
-    public function test_every_phase_03_copy_of_the_rebuild_recipe_sets_app_env(): void
+    public function test_every_copy_of_the_rebuild_recipe_sets_app_env(): void
     {
-        $root = base_path('docs/development/phase-3');
+        $root = base_path('docs/development');
         $offenders = [];
 
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root));
@@ -171,23 +190,88 @@ class StorefrontFixtureStoreSetIsReproducibleTest extends TestCase
                 continue;
             }
 
-            foreach (file($file->getPathname()) as $n => $line) {
-                if (! str_contains($line, "base_path('database/seed-p2dev.php')")) {
-                    continue;
-                }
+            $relative = str_replace(base_path() . '/', '', $file->getPathname());
 
-                if (! str_contains($line, 'APP_ENV=local')) {
-                    $offenders[] = str_replace(base_path() . '/', '', $file->getPathname())
-                        . ':' . ($n + 1);
-                }
+            foreach ($this->nonCompliantInvocations($file->getPathname()) as $line) {
+                $offenders[] = $relative . ':' . $line;
             }
         }
 
+        sort($offenders);
+
         $this->assertSame([], $offenders,
-            "These Phase 03 lines invoke seed-p2dev.php without APP_ENV=local. With no .env the "
-            . "guard at seed-p2dev.php:15 throws, `tinker --execute` exits 0 anyway, and the "
-            . "recipe silently produces a fixture missing damascus-textiles and aleppo-soap:\n  "
-            . implode("\n  ", $offenders));
+            "These lines invoke seed-p2dev.php without APP_ENV=local in force. With no `.env` the "
+            . "guard at seed-p2dev.php:15 throws, `tinker --execute` prints the exception and "
+            . "EXITS 0, and the recipe silently produces a fixture with no merchant, no operator "
+            . "and no stores:\n  "
+            . implode("\n  ", $offenders)
+            . "\n\nPrefix the invocation with APP_ENV=local, or set it earlier in the same block. "
+            . 'Do NOT add an exemption for a path: that is where the next broken recipe hides.');
+    }
+
+    /**
+     * The 1-based line numbers in one file whose `seed-p2dev.php` invocation has no `APP_ENV=local`
+     * in force.
+     *
+     * @return list<int>
+     */
+    private function nonCompliantInvocations(string $path): array
+    {
+        $lines = file($path, FILE_IGNORE_NEW_LINES) ?: [];
+        $bad = [];
+
+        /* Region boundaries: for Markdown a triple-backtick fence opens and closes one, for PHP
+           the docblock delimiters do. A line outside any region is its own region, which is the
+           conservative reading -- it cannot borrow an APP_ENV from a block it is not in.
+           (This comment used to name the PHP delimiters literally, and the closing one TERMINATED
+           THE COMMENT, turning the rest of the sentence into code. Left recorded because it is the
+           same class of error as the regex that matched the tail of `inactive:`.) */
+        $regionStart = 0;
+        $inFence = false;
+        $inDocblock = false;
+
+        foreach ($lines as $i => $line) {
+            $trimmed = trim($line);
+
+            if (str_starts_with($trimmed, '```')) {
+                $inFence = ! $inFence;
+                $regionStart = $i + 1;
+                continue;
+            }
+
+            if (! $inFence && str_contains($line, '/**')) {
+                $inDocblock = true;
+                $regionStart = $i;
+            }
+
+            if ($inDocblock && str_contains($line, '*/')) {
+                $inDocblock = false;
+                $regionStart = $i + 1;
+            }
+
+            if (! str_contains($line, "base_path('database/seed-p2dev.php')")) {
+                continue;
+            }
+
+            /* THE LOGICAL LINE: walk BACK over physical lines that were continued into this one. */
+            $first = $i;
+
+            while ($first > $regionStart && str_ends_with(rtrim($lines[$first - 1]), '\\')) {
+                $first--;
+            }
+
+            $logical = implode(' ', array_slice($lines, $first, $i - $first + 1));
+
+            /* And everything from the region's start up to this invocation, which is where an
+               `export APP_ENV=local` would sit. */
+            $region = implode("\n", array_slice($lines, $regionStart, $i - $regionStart + 1));
+
+            if (! str_contains($logical, 'APP_ENV=local') && ! str_contains($region, 'APP_ENV=local')) {
+                $bad[] = $i + 1;
+            }
+        }
+
+        return $bad;
     }
 
     private function declaredStoresBlock(string $tool): string
