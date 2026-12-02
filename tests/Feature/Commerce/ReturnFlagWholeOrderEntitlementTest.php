@@ -415,6 +415,91 @@ class ReturnFlagWholeOrderEntitlementTest extends SecurityTestCase
     }
 
     /**
+     * THE FALLBACK ARM WITH A FLAGGED SIBLING — FOUND BY REVIEWING MY OWN DIFF AGAINST THE
+     * `tenant-authz-reviewer` CHECKLIST, NOT BY A TEST, AND IT IS A REAL WIDENING.
+     * ============================================================================================
+     *
+     * `refundEntitlementLimit()` has three `return $fallback` arms, and one of them is reachable
+     * with a `return`-flagged line present: `! is_array($line)` fires on a malformed SIBLING while
+     * `Order::originalRecordedTotalFor()` — which skips non-array lines — still finds the flagged
+     * one and raises the total. So the fallback's ceiling, which is the order total, moves from the
+     * WRITTEN-DOWN figure to the ORIGINAL one for this population.
+     *
+     * MEASURED: with the payment on record the fallback ceiling goes **40.00 -> 340.00** on the
+     * shape below — the stored 40.00 plus the 300.00 of the ONE flagged line the reconstruction can
+     * still read. **It is a PARTIAL reconstruction, and that is the safe direction**: a malformed
+     * line hides part of what came back, so the answer is LOWER than the true original total
+     * (540.00) rather than higher. My first form of this case expected 540.00 and the measurement
+     * refused it, which is the better answer and worth having found by executing rather than by
+     * reasoning.
+     *
+     * **IT IS CORRECT, AND IT IS STILL A WIDENING THAT NEEDED A CASE.** The fallback's basis is
+     * *"the pre-`J39` ceiling"* — the order's own recorded total — and the amount STILL OWED after a
+     * return is not that total, it is the remainder. `J39` says *"use the original recorded order
+     * amounts"* without excepting this arm. And the bound is untouched: the figure is still capped
+     * by `store_order_financials.paid_amount`, so nothing exceeds what arrived, which the no-ledger
+     * leg below drives. But it was not covered by any case in this file until the review asked
+     * which arms the raised total reaches, so it is asserted here rather than left as a
+     * consequence nobody had measured.
+     *
+     * The other two fallback arms cannot be reached with a flagged line present: an unreadable
+     * `product_json` leaves the reconstruction nothing to read either (it returns the stored total
+     * unchanged), and `! $anyCounter` is false whenever a line carries the flag.
+     */
+    public function test_the_fallback_arm_with_a_flagged_sibling_takes_the_original_total(): void
+    {
+        [, $store] = $this->tenantThatMayRefund();
+        $order = $this->canonicalOrder($store, 'Paid');
+
+        $this->returnWholeOrder($order);
+
+        /* One line stays flagged and canonical; the other becomes a shape the loop refuses. */
+        $lines = (array) json_decode(
+            (string) DB::table('orders')->where('id', $order->id)->value('product_json'), true
+        );
+
+        $this->assertSame(1, (int) ($lines[0]['return'] ?? 0),
+            'PREMISE: the surviving line really is flagged, or this drives a different arm');
+
+        $this->writeLines($order, [$lines[0], 'not an array at all']);
+
+        $entitlement = $this->entitlement($order);
+
+        $this->assertSame(
+            RefundIntegrityService::BASIS_ORDER_TOTAL,
+            (string) $entitlement['basis'],
+            'PREMISE: the malformed sibling really sent this down the fallback arm. If the basis is '
+            . 'a goods one the loop now reads that shape and this case is measuring something else.'
+        );
+        $this->assertSame(340.0, (float) $entitlement['order_total'],
+            'the stored 40.00 plus the 300.00 the ONE readable flagged line says came back — 40.00 '
+            . 'before this slice. NOT 540.00: the malformed sibling hides its own 200.00 from the '
+            . 'reconstruction as well as from the loop, so the answer is conservative.'
+        );
+        $this->assertSame(
+            RefundIntegrityService::TOTAL_BEFORE_LINE_RETURNS,
+            (string) $entitlement['order_total_source']
+        );
+        $this->assertSame(340.0, (float) $entitlement['limit'],
+            'so the fallback ceiling is the order total as CHARGED (as far as it can be read) '
+            . 'rather than as still owed. This is a WIDENING on this population and it is correct '
+            . 'under J39, but it was found by reviewing the diff rather than by a test.'
+        );
+        $this->assertSame(0.0, (float) $entitlement['tax'],
+            'and the fallback grants no tax arm, so the 340.00 is the total and not the total plus '
+            . 'anything'
+        );
+
+        /* AND THE BOUND STILL HOLDS, which is what keeps the widening inside J39's last sentence. */
+        DB::table('store_order_financials')->where('order_id', $order->id)->delete();
+
+        $this->assertSame(40.0, (float) $this->entitlement($order)['limit'],
+            'with no payment evidence the fallback is still clamped to the stored total. The '
+            . 'widening rides on the ledger row, not on the reconstruction.'
+        );
+    }
+
+    /**
      * `J7` — A NULL `orders.final_price` STAYS UNKNOWN.
      *
      * The owner: *"A missing `final_price` is **unknown, not zero and not an unlimited refund
