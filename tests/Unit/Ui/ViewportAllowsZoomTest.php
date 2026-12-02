@@ -318,6 +318,48 @@ class ViewportAllowsZoomTest extends TestCase
             . implode(', ', $expected) . "\n  found:    " . implode(', ', $found));
     }
 
+    /**
+     * THE PAYMENT DIRECTORIES, so a view nobody has written yet is covered too.
+     * =============================================================================================
+     *
+     * PAYMENT_VIEWS names the nine that were BROKEN. This list names WHERE a payment view lives, so
+     * the two assertions below reach a tenth one the day somebody adds it. Asserted to contain
+     * every PAYMENT_VIEWS entry, so it cannot drift away from its own subject.
+     *
+     * `resources/views/vendor/...` is in the list deliberately: those are PUBLISHED module views,
+     * the first-party override of a `<namespace>::payment.<gateway>` path, and a republish from
+     * upstream is exactly how a vendored `user-scalable=0` would arrive in `resources/views`. Three
+     * such overrides exist here already.
+     */
+    private const PAYMENT_VIEW_DIRECTORIES = [
+        'resources/views/payment',
+        'resources/views/front_end/payment',
+        'resources/views/plans',
+        'resources/views/plan_request',
+        'resources/views/DPO',
+        'resources/views/vendor/campaigns/payment',
+        'resources/views/vendor/donation/payment',
+        'resources/views/vendor/lottery-prizes/payment',
+        'resources/views/vendor/payhere',
+    ];
+
+    /**
+     * THE TWO PAYMENT-DIRECTORY VIEWS THAT ARE NEITHER A DOCUMENT NOR A LAYOUT CHILD, named with
+     * their measured reason because the alternative is a predicate nobody can state.
+     *
+     * Both are modal-body FRAGMENTS -- they begin at a bare `Form::open` with no `<head>`, no
+     * `<html>` and no `@extends` -- so they inherit whichever page includes them and a viewport of
+     * their own would do nothing. And MEASURED: nothing renders either one. `plan_request/create`
+     * posts to `route('tax.store')` and its fields are `tax_name`, `tax_type`, `tax_amount`; they
+     * are a tax form copy-pasted into a plan_request directory, reached by no controller, no route
+     * and no `@include`. Deleting dead code is a different slice, so they are RECORDED here rather
+     * than fixed or silently skipped.
+     */
+    private const PAYMENT_FRAGMENTS_WITHOUT_A_DOCUMENT = [
+        'resources/views/plan_request/create.blade.php',
+        'resources/views/plan_request/edit.blade.php',
+    ];
+
     /* ========================================================= the payment surfaces ========== */
 
     /** Premise: each discharged payment view still exists and still declares a viewport. */
@@ -423,6 +465,126 @@ class ViewportAllowsZoomTest extends TestCase
     }
 
     /**
+     * PREMISE. The directory list still contains every view this file asserts about, so it cannot
+     * be edited into naming somewhere the payment surfaces are not.
+     */
+    public function test_premise_every_payment_view_lives_in_a_listed_payment_directory(): void
+    {
+        foreach (self::PAYMENT_VIEWS as $view) {
+            $inside = false;
+
+            foreach (self::PAYMENT_VIEW_DIRECTORIES as $directory) {
+                if (str_starts_with($view, $directory . '/')) {
+                    $inside = true;
+                    break;
+                }
+            }
+
+            $this->assertTrue($inside,
+                $view . ' is not inside any directory in PAYMENT_VIEW_DIRECTORIES, so the two '
+                . 'directory-wide assertions below do not reach it. Add its directory.');
+        }
+
+        foreach (self::PAYMENT_VIEW_DIRECTORIES as $directory) {
+            $this->assertDirectoryExists(dirname(__DIR__, 3) . '/' . $directory,
+                $directory . ' no longer exists, so a directory-wide scan over it measures '
+                . 'nothing and passes.');
+        }
+    }
+
+    /**
+     * EVERY PAYMENT-DIRECTORY VIEW THAT DECLARES A VIEWPORT DECLARES A GOOD ONE.
+     *
+     * This is the assertion that reaches a view nobody has written yet. It needs no list of files
+     * and no exemptions: a new payment hand-off page pasted in with `user-scalable=0`,
+     * `maximum-scale=1`, `user-scalable=no` or a fixed `width=1024` fails the day it lands.
+     */
+    public function test_every_payment_directory_view_that_declares_a_viewport_permits_zoom(): void
+    {
+        $findings = [];
+
+        foreach ($this->paymentDirectoryViews() as $relative => $source) {
+            foreach ($this->zoomFindingsIn($source) as $finding) {
+                $findings[] = $relative . ': ' . $finding;
+            }
+
+            foreach ($this->viewportTagsIn($source) as $tag) {
+                if (! preg_match('/width\s*=\s*device-width/i', $tag)) {
+                    $findings[] = $relative . ': the viewport does not set width=device-width, so '
+                        . 'the page is laid out at a fixed width and a phone scales it down. '
+                        . 'Tag: ' . $tag;
+                }
+            }
+        }
+
+        sort($findings);
+
+        $this->assertSame([], $findings,
+            "A view in a payment directory declares a viewport that restricts zoom or is not "
+            . "responsive. WCAG 2.1 SC 1.4.4.\n  - " . implode("\n  - ", $findings));
+    }
+
+    /**
+     * A PAYMENT VIEW THAT DECLARES NO VIEWPORT MUST BE ONE OF THE TWO KINDS THAT DO NOT NEED ONE.
+     * =============================================================================================
+     *
+     * The assertion above cannot see the OTHER way a payment page fails on a phone: declaring no
+     * viewport at all. Such a document is laid out at the browser's ~980px default and scaled
+     * down -- zoom still works, so it is not SC 1.4.4, but a card-number field rendered at a third
+     * of its size is not a page a shopper can pay on.
+     *
+     * TWO KINDS LEGITIMATELY NEED NO VIEWPORT, and both are decided by MEASURING THE FILE rather
+     * than by naming it:
+     *
+     *   - it `@extends` a layout, and inherits that layout's viewport. `layouts/app` and
+     *     `layouts/guest` are asserted zoom-permitting at the top of this file, so the inheritance
+     *     is sound rather than assumed;
+     *   - it carries NO `<label>`, which is this file's measured marker for a gateway hand-off STUB
+     *     -- `payment/paystack`, `plans/payu_request` and the nine others like them exist only to
+     *     auto-submit a hidden form to the gateway, and no human reads them. MEASURED: every one
+     *     has zero labels and an auto-submit, and every payment view a person FILLS IN has labels.
+     *
+     * Everything else is a finding, which is how a new payment form with no viewport arrives as a
+     * red test rather than as a phone-sized card field. The two-entry residue is asserted in both
+     * directions: a fragment that grows a document, or a new fragment, both fail here.
+     */
+    public function test_a_payment_view_with_no_viewport_extends_a_layout_or_is_a_handoff_stub(): void
+    {
+        $unaccounted = [];
+
+        foreach ($this->paymentDirectoryViews() as $relative => $source) {
+            if ($this->viewportTagsIn($source) !== []) {
+                continue;
+            }
+
+            /* Inherits one. */
+            if (preg_match('/^\s*@extends\(/m', $source)) {
+                continue;
+            }
+
+            /* A hand-off stub: nothing a person reads, so nothing to lay out. */
+            if (! preg_match('/<label\b/i', $source)
+                && ! preg_match('/Form::label/', $source)) {
+                continue;
+            }
+
+            $unaccounted[] = $relative;
+        }
+
+        sort($unaccounted);
+        $expected = self::PAYMENT_FRAGMENTS_WITHOUT_A_DOCUMENT;
+        sort($expected);
+
+        $this->assertSame($expected, $unaccounted,
+            "A payment view renders labelled fields, declares NO viewport and extends no layout, "
+            . "so on a phone it is laid out at the browser's ~980px default and scaled down. If it "
+            . "is a full page, give it `width=device-width, initial-scale=1`; if it is a fragment "
+            . "included by another view, say so in PAYMENT_FRAGMENTS_WITHOUT_A_DOCUMENT with the "
+            . "measurement that shows it.\n  expected: " . implode(', ', $expected)
+            . "\n  found:    " . implode(', ', $unaccounted));
+    }
+
+    /**
      * THE VENDORED RESIDUE, asserted in BOTH directions: a NEW vendored payment view that disables
      * zoom fails here, and so does one of these being fixed without its entry being deleted.
      *
@@ -489,6 +651,60 @@ class ViewportAllowsZoomTest extends TestCase
         'width', 'height', 'initial-scale', 'minimum-scale', 'maximum-scale', 'user-scalable',
         'viewport-fit', 'interactive-widget', 'shrink-to-fit',
     ];
+
+    /**
+     * Every blade file in every payment directory, keyed by repository-relative path, with Blade
+     * comments already stripped.
+     *
+     * @return array<string,string>
+     */
+    private function paymentDirectoryViews(): array
+    {
+        $root = dirname(__DIR__, 3);
+        $views = [];
+
+        foreach (self::PAYMENT_VIEW_DIRECTORIES as $directory) {
+            $absolute = $root . '/' . $directory;
+
+            if (! is_dir($absolute)) {
+                continue;
+            }
+
+            $it = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($absolute, \FilesystemIterator::SKIP_DOTS));
+
+            foreach ($it as $file) {
+                if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                    continue;
+                }
+
+                $views[str_replace($root . '/', '', $file->getPathname())]
+                    = (string) preg_replace('/\{\{--.*?--\}\}/s', '',
+                        (string) file_get_contents($file->getPathname()));
+            }
+        }
+
+        ksort($views);
+
+        /* A directory scan that found nothing passes every assertion over it. */
+        $this->assertGreaterThan(30, count($views),
+            'the payment-directory scan found only ' . count($views) . ' views, which is fewer '
+            . 'than the tree holds, so the assertions over it are close to vacuous');
+
+        return $views;
+    }
+
+    /**
+     * Every viewport tag in a source whose Blade comments are ALREADY stripped.
+     *
+     * @return list<string>
+     */
+    private function viewportTagsIn(string $source): array
+    {
+        preg_match_all('/<meta[^>]*name=["\']viewport["\'][^>]*>/i', $source, $matches);
+
+        return $matches[0];
+    }
 
     /**
      * Every reason this SOURCE restricts zoom, across EVERY viewport tag it declares.

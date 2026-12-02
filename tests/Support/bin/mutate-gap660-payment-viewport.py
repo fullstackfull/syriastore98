@@ -28,7 +28,14 @@ whole-of-`resources/views` residue census still catches it.
 
 MUTATION 9 guards the vendored report, which is the part a reader is most likely to treat as prose.
 
-MUTATION 10 IS DECLARED TO SURVIVE, and the reasoning matters more than the result: Blade comments
+MUTATIONS 10-14 TEST THE DIRECTORY-WIDE CENSUS, which is the half that reaches a payment view
+NOBODY HAS WRITTEN YET. The nine-entry list only proves things about nine files; these prove that a
+tenth hand-off page pasted into `resources/views/payment/` fails on the day it lands -- whether it
+restricts zoom, fixes its width, or declares no viewport at all while rendering labelled fields.
+Mutation 11 is the one the nine-entry list structurally cannot make: `width=1024` restricts nothing
+and permits zoom, and is still a page a shopper reads at a third of its size.
+
+MUTATION 15 IS DECLARED TO SURVIVE, and the reasoning matters more than the result: Blade comments
 are stripped before the scan, so `user-scalable=0` written inside a `{{-- --}}` comment must NOT be
 a finding. `CLAUDE.md` §3 records eight occasions where a census was satisfied or broken by prose
 about the thing it measures -- and this very test file's docblocks quote `user-scalable=0` six
@@ -56,6 +63,13 @@ SAFE_SLASH = '<meta name="viewport" content="width=device-width, initial-scale=1
 PERMITS = 'test_every_payment_view_permits_zoom'
 RESIDUE = 'test_the_out_of_phase_list_is_exactly_the_views_that_still_disable_zoom'
 VENDORED = 'test_the_vendored_payment_residue_is_exactly_what_is_reported'
+DIRECTORY = 'test_every_payment_directory_view_that_declares_a_viewport_permits_zoom'
+NO_VIEWPORT = 'test_a_payment_view_with_no_viewport_extends_a_layout_or_is_a_handoff_stub'
+
+# A gateway hand-off STUB: zero labels, an auto-submit, no viewport. Standing in for the payment
+# view nobody has written yet.
+STUB = 'resources/views/payment/paystack.blade.php'
+STUB_FIRST_LINE = open(STUB).read().split('\n')[0] + '\n'
 
 MUTATIONS = [
     # ---- 1-2: the two spellings that were really there, put back one file at a time -----------
@@ -148,7 +162,50 @@ MUTATIONS = [
         test_file=TEST, filter=VENDORED,
     ),
 
-    # ---- 9: DECLARED SURVIVOR. A Blade comment is not a declaration. -------------------------
+    # ---- 10-14: the DIRECTORY-WIDE census, i.e. the view nobody has written yet -------------
+    #
+    # `paystack` is a gateway hand-off STUB: zero labels, an auto-submit, and no viewport, which
+    # is why it is legitimately exempt today. Giving it a bad viewport, a fixed width, or a label
+    # is the closest this tree gets to "somebody adds a tenth payment page".
+    Mutation(
+        name='a payment-directory stub is given user-scalable=0 (the view nobody has written yet)',
+        path=STUB,
+        old=STUB_FIRST_LINE,
+        new='<meta name="viewport" content="width=device-width, user-scalable=0">\n'
+            + STUB_FIRST_LINE,
+        test_file=TEST, filter=DIRECTORY,
+    ),
+    Mutation(
+        name='a payment-directory view fixes its width -- restricts NOTHING, permits zoom, and is '
+             'still unreadable on a phone',
+        path=STUB,
+        old=STUB_FIRST_LINE,
+        new='<meta name="viewport" content="width=1024, initial-scale=1">\n' + STUB_FIRST_LINE,
+        test_file=TEST, filter=DIRECTORY,
+    ),
+    Mutation(
+        name='a hand-off stub grows a labelled field but no viewport',
+        path=STUB,
+        old=STUB_FIRST_LINE,
+        new='<label for="x">Card number</label><input id="x" name="x">\n' + STUB_FIRST_LINE,
+        test_file=TEST, filter=NO_VIEWPORT,
+    ),
+    Mutation(
+        name='a dead fragment is dropped from the named residue',
+        path=TEST,
+        old="        'resources/views/plan_request/edit.blade.php',\n",
+        new='',
+        test_file=TEST, filter=NO_VIEWPORT,
+    ),
+    Mutation(
+        name='the directory list loses the directory that holds five of the nine views',
+        path=TEST,
+        old="        'resources/views/plans',\n",
+        new='',
+        test_file=TEST, filter='test_premise_every_payment_view_lives_in_a_listed_payment_directory',
+    ),
+
+    # ---- 15: DECLARED SURVIVOR. A Blade comment is not a declaration. ------------------------
     Mutation(
         name='user-scalable=0 inside a {{-- --}} comment must NOT be read as a declaration',
         path=NMI,

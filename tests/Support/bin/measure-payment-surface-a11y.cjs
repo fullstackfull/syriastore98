@@ -54,9 +54,14 @@
  *     `Storage::fake()` disk and fail like a regression.
  *
  * THE DETECTORS ARE CHECKED BEFORE THE MEASUREMENT. `--self-test` plants a nameless control and a
- * 2.4:1 text pair into the real documents, through the real enumeration and the real compositing,
- * and REFUSES to continue unless each is caught. A harness whose detectors have gone blind reports
- * a comfortable pass, which is this project's most expensive recorded failure mode.
+ * sub-floor text pair into the real documents, through the real enumeration and the real
+ * compositing, and REFUSES to continue unless each is caught. A harness whose detectors have gone
+ * blind reports a comfortable pass, which is this project's most expensive recorded failure mode.
+ *
+ * THE CONTROL'S OWN RATIO IS PRINTED, NOT QUOTED HERE. A first draft of this docblock said "2.4:1"
+ * and the planted pair measures 3.03:1 -- a duplicated figure that nothing checked, which is the
+ * hazard `CLAUDE.md` §4 names: "a duplicated figure is only safe if something checks it." The run
+ * now echoes the detector's own finding line, so the number says what it is made of.
  *
  * usage: node tests/Support/bin/measure-payment-surface-a11y.cjs
  *        node tests/Support/bin/measure-payment-surface-a11y.cjs --self-test
@@ -489,8 +494,10 @@ async function measure(browser, captureDir, manifest, plant) {
             blind.push('the nameless-control detector did NOT catch a planted unlabelled input');
         }
 
-        if (!control.lowContrast.some((f) => f.includes('positive control'))) {
-            blind.push('the contrast detector did NOT catch a planted 2.8:1 text pair');
+        const plantedContrast = control.lowContrast.find((f) => f.includes('positive control'));
+
+        if (!plantedContrast) {
+            blind.push('the contrast detector did NOT catch the planted sub-floor text pair');
         }
 
         if (blind.length > 0) {
@@ -500,6 +507,9 @@ async function measure(browser, captureDir, manifest, plant) {
         }
 
         console.log('  both detectors caught their planted failure');
+        console.log('  planted nameless control: '
+            + control.nameless.find((f) => f.includes('pay_control_probe')));
+        console.log('  planted contrast pair:    ' + plantedContrast);
 
         if (SELF_TEST) {
             console.log('\n--self-test only: the detectors work. Exiting without measuring.');
