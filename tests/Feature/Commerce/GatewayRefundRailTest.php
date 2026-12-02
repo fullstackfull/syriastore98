@@ -178,6 +178,66 @@ class GatewayRefundRailTest extends TestCase
         );
     }
 
+    /**
+     * **THE EXISTENCE OF A DRIVER IS NOT EVIDENCE THAT IT RAN** — a latent trap in
+     * `resolveRefundStatus()` that my own change made cheaper to reach, found by reviewing the diff
+     * against the `tenant-authz-reviewer` checklist rather than by a test.
+     *
+     * That branch read *"Unreachable today. Left here so that adding a driver does not also require
+     * finding this branch"* and returned `STATUS_SETTLED`: the moment ANY driver existed for a type,
+     * every refund on that type would be labelled `Refunded` **before a call was placed**. Making
+     * `hasGatewayRefundDriver()` a registry lookup means that branch goes live on the day somebody
+     * adds one row — exactly the convenience the comment promised, with a consequence it did not
+     * state, and exactly the owner's prohibition.
+     *
+     * It now refuses. DRIVEN with a registry that really does report a driver, because with the
+     * production registry empty the branch is unreachable and a test of it would be measuring
+     * nothing — failure mode 3 of the skill's list.
+     */
+    public function test_a_type_that_has_a_driver_is_still_not_settled_without_an_outcome(): void
+    {
+        $withADriver = new class extends RefundDriverRegistry {
+            protected function drivers(): array
+            {
+                return ['paypal' => GatewayRefundRailTestPaypalDriver::class];
+            }
+        };
+
+        $this->app->instance(RefundDriverRegistry::class, $withADriver);
+
+        $service = app(RefundIntegrityService::class);
+
+        $this->assertTrue($service->hasGatewayRefundDriver('paypal'),
+            'PREMISE: the branch under test is REACHABLE in this test, which it is not in '
+            . 'production. Without this the case would assert nothing.');
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            $service->resolveRefundStatus('paypal', 100, __METHOD__),
+            'a driver exists and was not asked, so nothing may claim the money moved. '
+            . 'resolveRefundStatus() is never handed a provider answer — it takes a payment type '
+            . 'and an amount — so it cannot know, and settlementStatusFor() is where the question '
+            . 'belongs.'
+        );
+
+        $this->assertFalse($service->mayRecordAsSettled('paypal'),
+            'and the branching predicate agrees, which is what OrderReplacement reads'
+        );
+
+        /* THE CONTROL: with a real outcome, the same type settles. Otherwise the assertion above
+           is satisfied by a service that can never settle anything. */
+        $this->assertSame(
+            RefundIntegrityService::STATUS_SETTLED,
+            $service->settlementStatusFor(
+                'paypal',
+                RefundOutcome::settled('re_live_1', 10000, 'USD'),
+                __METHOD__
+            ),
+            'the evidence-carrying path DOES settle for a type with a driver, so the refusal above '
+            . 'is about the missing evidence and not about an unsettleable service'
+        );
+    }
+
     /** The offline arm is untouched: the merchant hands the cash back, so `Refunded` is true. */
     public function test_the_offline_arm_is_unchanged_by_the_evidence_gate(): void
     {

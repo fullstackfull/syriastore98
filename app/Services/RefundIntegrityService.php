@@ -381,10 +381,46 @@ class RefundIntegrityService
             return self::STATUS_SETTLED;
         }
 
+        /*
+         * `I6` -- THE EXISTENCE OF A DRIVER IS NOT EVIDENCE THAT IT RAN, AND THIS BRANCH USED TO
+         * TREAT IT AS IF IT WERE.
+         * =========================================================================================
+         *
+         * It read *"Unreachable today. Left here so that adding a driver does not also require
+         * finding this branch"* and returned `STATUS_SETTLED` -- i.e. the moment any driver existed
+         * for a type, every refund on that type would be LABELLED `Refunded` **before any call was
+         * placed**. That is precisely the owner's prohibition: *"Never label an approved request as
+         * refunded before genuine settlement evidence exists."*
+         *
+         * IT WAS LATENT AND MY OWN CHANGE MADE IT CHEAPER TO REACH, which is why it is closed here
+         * rather than left: `hasGatewayRefundDriver()` was a hardcoded `return false` and is now a
+         * registry lookup, so this branch goes live on the day somebody adds ONE ROW to
+         * `RefundDriverRegistry::DRIVERS` -- exactly the "adding a driver does not require finding
+         * this branch" the comment promised, with the consequence the comment did not say. Found by
+         * reviewing my own diff against the `tenant-authz-reviewer` checklist.
+         *
+         * SO IT REFUSES, AND NAMES WHERE THE QUESTION BELONGS. This method is handed a payment type
+         * and an amount; it is never handed a provider's answer, so it CANNOT know whether money
+         * moved and must not say that it did. {@see settlementStatusFor()} is the method that takes
+         * a {@see \App\Services\Payments\Refunds\RefundOutcome} and can.
+         *
+         * A TIGHTENING WITH NO BEHAVIOURAL FOOTPRINT TODAY: the registry is empty, so this branch is
+         * unreachable either way and every online type still resolves to `STATUS_APPROVED_NOT_SETTLED`
+         * through the arm below. `RefundIntegrityTest::test_no_gateway_refund_driver_exists` and
+         * `GatewayRefundRailTest` pin both halves.
+         */
         if ($this->hasGatewayRefundDriver($type)) {
-            // Unreachable today. Left here so that adding a driver does not
-            // also require finding this branch.
-            return self::STATUS_SETTLED;
+            Log::warning('Refund recorded as approved but NOT settled: a driver exists and was not asked', [
+                'site' => $site,
+                'payment_type' => $type !== '' ? $type : null,
+                'amount' => (string) $amount,
+                'stored_status' => self::STATUS_APPROVED_NOT_SETTLED,
+                'reason' => 'I6: the existence of a refund driver is not evidence that it ran. '
+                    . 'This method is never handed the provider\'s answer, so it cannot know '
+                    . 'whether money moved. Use settlementStatusFor() with the RefundOutcome.',
+            ]);
+
+            return self::STATUS_APPROVED_NOT_SETTLED;
         }
 
         Log::warning('Refund recorded as approved but NOT settled: no gateway refund was made', [
