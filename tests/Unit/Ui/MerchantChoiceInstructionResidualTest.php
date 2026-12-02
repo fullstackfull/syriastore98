@@ -24,7 +24,7 @@ use Tests\TestCase;
  *   | `setting/currency_setting` | position, symbol name | satisfied inline; **`currency_space` deliberately NOT** |
  *   | `setting/storage_setting` | `storage_setting` | fieldset + legend, **no instruction** — a real residual |
  *   | `AppSetting/index` | `enable_domain` | **no group of any kind** — the worst of the set |
- *   | `product/show` | `stock_status`, `stock_order_status` | no group of any kind |
+ *   | `product/show` | `stock_status`, `stock_order_status` | was "no group of any kind"; **CLOSED by GAP-521 on 2026-12-02** — both on the component, with the backorder hint CUT to its descriptive half because the screen is read-only |
  *   | `theme_customize/customize` | one per theme switch | fieldset + legend, no instruction |
  *   | `order/create`, `order/edit` | `icon-input` | **RENDERED BY NOTHING** |
  *
@@ -54,6 +54,16 @@ use Tests\TestCase;
  * **named and described**: a `<fieldset>` or `<x-ss.choice-group>` whose instruction is bound to it
  * by `aria-describedby`. Either spelling counts, because the requirement is the association and not
  * the component — which is the whole correction this file makes.
+ *
+ * **ONE BLIND SPOT THIS LIST HAS, FOUND BY CLOSING `GAP-521` AND WORTH STATING WHERE THE NEXT
+ * READER WILL SEE IT.** The residual case asks whether the view's SOURCE carries
+ * `aria-describedby="<group>-group-help"`. An inline fieldset does; a view on
+ * `<x-ss.choice-group>` does **not**, because the component emits that attribute from its own
+ * `name`. So a view that adopts the component satisfies the requirement and the residual case
+ * cannot see it — `product/show` was fully fixed and its two entries went on passing as
+ * exceptions. That is why the entries are MOVED rather than left: `DESCRIBED_GROUPS` handles both
+ * spellings on purpose (a quoted `:hint="__(` for the component, the literal attribute inline), so
+ * the obligation survives the move and the stale exception does not.
  *
  * AND THE EXCEPTIONS CARRY THEIR REASONS, because an exception list with no reasons is how a
  * census becomes a rubber stamp. One of them matters a great deal: `currency_space`'s absence is
@@ -87,6 +97,13 @@ class MerchantChoiceInstructionResidualTest extends TestCase
            fieldset was NOT converted when the same slice looked at it; see the residual below for
            the reason that group stays silent altogether. */
         'app settings — store address' => ['resources/views/AppSetting/index.blade.php', 'enable_domain', 'enable_domain-group-help'],
+        /* GAP-521, closed 2026-12-02. Both were in the residual below with their reasons; they are
+           here now, which is what that case's own failure message asks for. They take the COMPONENT
+           rather than an inline fieldset, because there was no group of any kind to preserve -- the
+           same argument as `enable_domain` above, and the opposite of `storage_setting`, whose
+           inline fieldset stays inline and stays silent for the reason its residual entry gives. */
+        'product show — stock status' => ['resources/views/product/show.blade.php', 'stock_status', 'stock_status-group-help'],
+        'product show — allow backorders' => ['resources/views/product/show.blade.php', 'stock_order_status', 'stock_order_status-group-help'],
     ];
 
     /**
@@ -106,13 +123,6 @@ class MerchantChoiceInstructionResidualTest extends TestCase
             . 'store predicate -- so a merchant\'s stored choice is never read by the uploader and '
             . 'the control has no effect for them. An instruction here would describe behaviour '
             . 'that does not happen. Verified by reading the method, 2026-12-01.',
-        'resources/views/product/show.blade.php#stock_status' =>
-            'no group of any kind, and the view carries a second defect beside it — '
-            . '`<label class="form-check-label" for="   ">` associates "In Stock" with nothing, '
-            . 'so the option has no accessible name either. Recorded as GAP-521.',
-        'resources/views/product/show.blade.php#stock_order_status' =>
-            'the same screen and the same shape as `stock_status` above: three radios in a bare '
-            . '`form-check-inline` block, no fieldset, no legend and no instruction.',
         'resources/views/theme_customize/customize.blade.php#switch' =>
             'named (fieldset + legend, with a measured legend-choice note) but not described, and '
             . 'one generic sentence would repeat identically across stylique\'s 91 switch fields. '
@@ -246,7 +256,7 @@ class MerchantChoiceInstructionResidualTest extends TestCase
     #[Test]
     public function test_the_residual_is_exactly_the_groups_named_with_their_reasons(): void
     {
-        $this->assertCount(5, self::RESIDUAL_WITH_REASONS,
+        $this->assertCount(3, self::RESIDUAL_WITH_REASONS,
             'premise: the residual list is the thing this case is about, and it is empty or has '
             . 'changed size without the count being re-read.');
 

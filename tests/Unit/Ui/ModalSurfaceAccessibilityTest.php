@@ -81,7 +81,14 @@ class ModalSurfaceAccessibilityTest extends TestCase
      *
      * It may fall further. It must never rise.
      */
-    private const EMPTY_LABEL_CEILING = 18;
+    /*
+     * 18 -> 16 ON 2026-12-02 (GAP-521). `resources/views/product/show.blade.php` carried two
+     * `Form::label('', ...)` sites -- the captions that LOOKED like the names of its two stock
+     * choice sets and named nothing -- and both are gone, replaced by the `<legend>` of an
+     * `x-ss.choice-group`. Lowered rather than left, because a ceiling above the measurement is a
+     * ratchet with slack: two new orphans could be added tomorrow and this case would stay green.
+     */
+    private const EMPTY_LABEL_CEILING = 16;
 
     public function test_the_permission_grid_meets_the_target_minimum(): void
     {
@@ -167,11 +174,23 @@ class ModalSurfaceAccessibilityTest extends TestCase
             . self::EMPTY_LABEL_CEILING . ". Each one renders `<label for=\"\">`, which associates "
             . "the label with no control at all.\n  " . implode("\n  ", $files));
 
-        if ($found < self::EMPTY_LABEL_CEILING) {
-            $this->addWarning(
-                "The census has fallen to {$found}. Lower EMPTY_LABEL_CEILING to match so the "
-                . 'ratchet keeps holding.');
-        }
+        /*
+         * AND THE FLOOR IS ASSERTED, NOT WARNED ABOUT -- FOUND BY LOWERING IT.
+         *
+         * This branch used to call `$this->addWarning(...)`, which **does not exist in PHPUnit
+         * 11**: `Call to undefined method ...::addWarning()`. So the first person to IMPROVE this
+         * number got an Error instead of the message, and the ratchet's own improvement path was
+         * the only path that could not be taken. Measured on 2026-12-02 by being that person.
+         *
+         * An equality assertion is also the stronger shape: a ceiling the measurement sits BELOW
+         * has slack, and slack is how two new orphans arrive without a red test. The message says
+         * which direction moved, because the two have opposite remedies.
+         */
+        $this->assertSame(self::EMPTY_LABEL_CEILING, $found, $found < self::EMPTY_LABEL_CEILING
+            ? "The census has FALLEN to {$found}, which is good news: lower EMPTY_LABEL_CEILING to "
+                . 'match in the same change, so the ratchet keeps holding at the new number.'
+            : "`Form::label('')` sites rose to {$found}, above the ceiling of "
+                . self::EMPTY_LABEL_CEILING . ".\n  " . implode("\n  ", $files));
     }
 
     private function declarations(string $css): string

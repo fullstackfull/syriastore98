@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,361 Blade
+ * **1,977 of the 2,354 raw-print sites are safe by shape. 377 are named here**, out of 1,361 Blade
  * files of which 497 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -584,7 +584,7 @@ final class UnescapedOutputCensusTest extends TestCase
     }
 
     /**
-     * The premise of the `Form::`/`Html::` safe shape, which covers 1,883 of the 2,356 sites, so an
+     * The premise of the `Form::`/`Html::` safe shape, which covers 1,881 of the 2,354 sites, so an
      * error here would be the single biggest one available. Executed against the real facade.
      */
     public function test_the_form_builder_escapes_what_it_prints(): void
@@ -602,7 +602,7 @@ final class UnescapedOutputCensusTest extends TestCase
         foreach ($printed as $what => $html) {
             $this->assertStringNotContainsString('<img', $html,
                 "konekt/html let a payload through in the {$what}, so Census::safeShapes()'s "
-                . 'biggest rule is wrong and 1,883 sites are unclassified');
+                . 'biggest rule is wrong and 1,881 sites are unclassified');
         }
 
         $this->assertStringContainsString('&lt;img', $printed['textarea body'],
@@ -791,6 +791,17 @@ final class UnescapedOutputCensusTest extends TestCase
         // correct on the branch and one short against the integrated tree. The ratchet is what
         // said so.
         //
+        // 2,356 -> 2,354 AND 1,979 -> 1,977 ON 2026-12-02, AND THE DIRECTION IS DOWN.
+        // `GAP-521` removed two `{!! Form::label('', ...) !!}` sites from
+        // `resources/views/product/show.blade.php` -- the captions that LOOKED like the names of
+        // its two stock choice sets and, rendering `<label for="">`, named nothing. They are now
+        // the `<legend>` of an `x-ss.choice-group`, which is not a raw print.
+        // MEASURED, not inferred: both were SAFE BY SHAPE (`Form::`), so `unsafe` is UNCHANGED at
+        // 377 and the disposition inventory needs no edit -- blade=1361 scannable=497 sites=2354
+        // unsafe=377 safe=1977, read straight out of the census helper. A figure that fell is
+        // still a figure that moved, and leaving the ceilings above the measurement would give the
+        // ratchet two sites of slack.
+        //
         // 1360 -> 1361 ON 2026-12-02, AND IT IS A LANE'S OWN NEW FILE REPORTED BY ITS OWN RUN.
         // `GAP-525` added `resources/views/coupon/partials/spend-rule-guard.blade.php` -- the one
         // shared submit guard for the coupon create and edit forms, which previously carried a copy
@@ -815,11 +826,11 @@ final class UnescapedOutputCensusTest extends TestCase
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2356, count($sites),
+        $this->assertSame(2354, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(1979, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(1977, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
@@ -835,7 +846,7 @@ final class UnescapedOutputCensusTest extends TestCase
             }
         }
 
-        $this->assertSame(1883, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
+        $this->assertSame(1881, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
 
         /*
@@ -856,7 +867,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $docblock = substr($source, 0, (int) strpos($source, 'final class'));
         $report   = file_get_contents($this->root() . '/docs/security/J43-OUTPUT-ESCAPING-CENSUS.md');
 
-        foreach ([1361 => 'Blade files', 497 => 'holding a raw print', 2356 => 'raw-print sites', 377 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
+        foreach ([1361 => 'Blade files', 497 => 'holding a raw print', 2354 => 'raw-print sites', 377 => 'needing a disposition', 1977 => 'safe by shape'] as $figure => $what) {
             $spelled = number_format($figure);
 
             $this->assertStringContainsString($spelled, $docblock,
