@@ -335,7 +335,11 @@ class MerchantGuidanceCoverageTest extends TestCase
         $this->assertSame([
             'resources/views/order/create.blade.php',
             'resources/views/order/edit.blade.php',
-            'resources/views/product/show.blade.php',
+            /* `resources/views/product/show.blade.php` LEFT THIS LIST on 2026-12-02 (GAP-521):
+               both its stock choice sets are on `x-ss.choice-group` with translated legends and
+               hints, so the floor rises by one view. It had three defects, not one -- no group of
+               any kind, a `Form::label('', ...)` orphan drawing a heading that named nothing, and a
+               `for` of three spaces leaving "In Stock" with no accessible name at all. */
             'resources/views/setting/brand_setting.blade.php',
             'resources/views/setting/currency_setting.blade.php',
             'resources/views/setting/storage_setting.blade.php',

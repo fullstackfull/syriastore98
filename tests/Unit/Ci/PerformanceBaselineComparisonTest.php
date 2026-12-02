@@ -138,10 +138,15 @@ final class PerformanceBaselineComparisonTest extends TestCase
      */
 
     /**
-     * EACH FIELD ON ITS OWN REFUSES THE COMPARISON, AND IS NAMED IN THE REFUSAL.
+     * EACH GATING FIELD ON ITS OWN REFUSES THE COMPARISON, AND IS NAMED IN THE REFUSAL.
      *
      * Driven one field at a time rather than all together, because a gate that refuses on the FIRST
-     * reason it finds would pass a single combined case while hiding five fields it never checked.
+     * reason it finds would pass a single combined case while hiding four fields it never checked.
+     *
+     * `loadPerCpu` IS NO LONGER IN THIS LIST, and it is not an omission: `GAP-520` demoted it to
+     * disclosed-but-not-gating on 2026-12-02, because it is an instantaneous two-decimal load
+     * average compared for exact equality and no two real runs ever agreed on it. The case
+     * immediately below pins the other direction, so the demotion cannot quietly become a deletion.
      */
     public function test_one_differing_field_refuses_the_comparison_and_is_named(): void
     {
@@ -151,7 +156,6 @@ final class PerformanceBaselineComparisonTest extends TestCase
             'cpus' => 8,
             'method' => 'single run, no warm-up',
             'debugbarInPage' => true,
-            'loadPerCpu' => 3.2,
         ] as $field => $otherValue) {
             [$old, $new, $out] = $this->writePair(
                 $this->syntheticRun(),
@@ -173,6 +177,61 @@ final class PerformanceBaselineComparisonTest extends TestCase
 
             $this->assertStringNotContainsString('## Differences, per screen', $written,
                 "per-screen deltas were printed for two runs that differ in `{$field}`");
+        }
+    }
+
+    /**
+     * AND A DISCLOSED FIELD DIFFERING REFUSES NOTHING, WHILE STILL BEING PRINTED — `GAP-520`.
+     *
+     * The other half of the case above. Without it, "the field was deleted from the contract" would
+     * satisfy that one, and the disclosure the decision rests on would be gone.
+     */
+    public function test_a_disclosed_field_differing_refuses_nothing_and_is_still_printed(): void
+    {
+        /* READ FROM THE CONTRACT, not restated: `test_the_comparability_contract_has_exactly_one
+           _declaration` exists because a second copy of a field list is how the renderer and the
+           comparator came to disagree, and a test is no exception to that. */
+        $source = (string) file_get_contents(base_path(self::CONTRACT));
+
+        $this->assertSame(1, preg_match('~const\s+DISCLOSED_KEYS\s*=\s*\[([^\]]*)\]~', $source, $m),
+            'premise: `DISCLOSED_KEYS` is not declared in ' . self::CONTRACT . ', so GAP-520 is not '
+            . 'implemented in the shape this case reads');
+
+        preg_match_all("~'([^']+)'~", $m[1], $keys);
+
+        $this->assertSame(['loadPerCpu'], $keys[1],
+            'the disclosed-field list is no longer exactly `loadPerCpu`; a new entry needs its own '
+            . 'argument for why it discloses rather than gates');
+
+        foreach (['loadPerCpu' => 3.2] as $field => $otherValue) {
+            [$old, $new, $out] = $this->writePair(
+                $this->syntheticRun(),
+                $this->syntheticRun([$field => $otherValue])
+            );
+
+            [$status, $stdout] = $this->comparator([$old, $new, $out]);
+
+            $this->assertSame(0, $status, "the comparator errored on a differing `{$field}`: {$stdout}");
+
+            $written = (string) file_get_contents($out);
+
+            $this->assertStringContainsString('**COMPARABLE.**', $written,
+                "`{$field}` still refuses the comparison. GAP-520 settled that it discloses: it is "
+                . 'an instantaneous two-decimal load average compared for exact equality, so the '
+                . 'gate was unsatisfiable by any pair of real runs.');
+
+            $this->assertStringContainsString('not gating', $written,
+                'the comparison does not tell the reader these conditions are theirs to judge');
+
+            $this->assertStringContainsString("`{$field}`", $written,
+                "`{$field}` is not printed at all, so the demotion became a deletion and a reader "
+                . 'cannot see that one run was measured on a contended box');
+
+            $this->assertStringContainsString('3.2', $written,
+                'the differing value itself is not shown, so the disclosure says nothing');
+
+            $this->assertStringContainsString('## Differences, per screen', $written,
+                'the per-screen deltas were withheld although the gate passed');
         }
     }
 

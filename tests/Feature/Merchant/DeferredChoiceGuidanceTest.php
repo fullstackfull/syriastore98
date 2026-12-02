@@ -107,6 +107,8 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         'google_recaptcha_version', 'chat_gpt_model', 'email_setting',
         // GAP-060 WS5 — switch/checkbox groups, by legend, which is the only stable name they have.
         'Sidebar Settings', 'Layout Settings', 'Send an email when', 'Notifications',
+        // GAP-526 — instructed once its switches saved; see SETTINGS_GROUP_INSTRUCTIONS.
+        'Send a WhatsApp message when',
     ];
 
     /**
@@ -147,10 +149,6 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         'local_storage_validation' => 'the storage_setting group it belongs to has a recorded defect',
         's3_storage_validation' => 'the storage_setting group it belongs to has a recorded defect',
         'wasabi_storage_validation' => 'the storage_setting group it belongs to has a recorded defect',
-        // whatsapp_notify_setting — the switches do not save. MEASURED: see
-        // test_the_whatsapp_notification_group_is_silent_because_its_switches_do_not_save.
-        'Send a WhatsApp message when' => 'the switches answer HTTP 500 and save nothing; an '
-            . 'instruction for a control that does not work is a false statement',
     ];
 
     /** The two groups the other test declares BROKEN and therefore deliberately silent. */
@@ -227,6 +225,15 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         // thresholds with no box ticked answered "The notification field is required." and stored
         // neither threshold.
         'Notifications' => ['stock_setting', 'stock_notification-group-help', 'refuses to save'],
+        /* GAP-526, closed 2026-12-02. This group was OPEN with the reason "the switches answer
+           HTTP 500 and save nothing" -- and it is instructed only because that is no longer true:
+           `setting/index.blade.php` sent the PREFIXED DOM id where the handler wanted a row id, so
+           `->first()` was null on every toggle and the next line assigned to it.
+           `WhatsappNotificationToggleTest` is the fix and carries the measurement.
+           The phrase is `filled in`, which names the CONDITION a merchant cannot see:
+           `Utility::SendMsgs()` sends only when both credentials above are set AND `is_active` is
+           1 -- all three in one `if`. */
+        'Send a WhatsApp message when' => ['whatsapp_notify_setting', 'whatsapp_notify-group-help', 'filled in'],
     ];
 
     private User $merchant;
@@ -518,20 +525,27 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
      * And the count is pinned, so a control DELETED from a settings view is noticed too. The census
      * above only catches additions; a shrinking tree would satisfy it silently.
      *
-     * **26 UNTIL GAP-060 WS5, TEN NOW**, and the sum is asserted rather than just the remainder:
-     * 16 instructed + 10 open is the same 26 items, so lowering the remainder by deleting a row
-     * instead of instructing it fails here.
+     * **26 UNTIL GAP-060 WS5, TEN AFTER IT, NINE NOW**, and the sum is asserted rather than just
+     * the remainder: 17 instructed + 9 open is the same 26 items, so lowering the remainder by
+     * deleting a row instead of instructing it fails here.
+     *
+     * `GAP-526` took the ninth, and it is worth naming HOW, because it is the method this whole
+     * list exists for: the WhatsApp group was not open for want of a sentence, it was open because
+     * its switches answered HTTP 500 and saved nothing, so any sentence would have been false. It
+     * closed by fixing the control. Of the nine that remain, four are an owner decision in flight
+     * and five are controls that are dead or broken -- **none of them is a writing job.**
      */
-    public function test_the_settings_remainder_is_exactly_ten_items(): void
+    public function test_the_settings_remainder_is_exactly_nine_items(): void
     {
-        $this->assertCount(10, self::SETTINGS_OPEN,
+        $this->assertCount(9, self::SETTINGS_OPEN,
             'the declared settings remainder changed size. If an item was closed, its assertion '
             . 'belongs in this file; if one was added, say why it is open.');
 
         $this->assertCount(12, self::SETTINGS_SELECT_INSTRUCTIONS,
             'the twelve single selects GAP-060 WS5 instructed are no longer twelve');
-        $this->assertCount(4, self::SETTINGS_GROUP_INSTRUCTIONS,
-            'the four switch groups GAP-060 WS5 instructed are no longer four');
+        $this->assertCount(5, self::SETTINGS_GROUP_INSTRUCTIONS,
+            'the switch groups instructed in setting/ are no longer five (four from GAP-060 WS5 '
+            . 'plus the WhatsApp group GAP-526 closed by making its switches save)');
 
         $this->assertSame(
             26,
@@ -813,6 +827,14 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
                     ['Twilio Settings', 'إعدادات Twilio'],
                 ],
             ]],
+            /* GAP-526. Both boxes are on the SAME panel as the switches, which is the point: the
+               merchant does not have to go and find them, they just have to be filled in. */
+            'whatsapp_notify-group-help' => ['whatsapp_notify_setting', [
+                'whatsapp_notify_setting' => [
+                    ['WhatsApp Phone number ID', 'رقم هاتف واتساب'],
+                    ['WhatsApp Access Token', 'رمز وصول واتس اب'],
+                ],
+            ]],
         ];
 
         $checked = 0;
@@ -852,7 +874,9 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
             }
         }
 
-        $this->assertSame(26, $checked,
+        /* 26 -> 30 ON 2026-12-02: GAP-526's WhatsApp instruction quotes two labels, checked in
+           both languages, so the table gains two entries and the counter four. */
+        $this->assertSame(30, $checked,
             'the number of quoted labels verified changed. Every quotation an instruction makes '
             . 'belongs in this table, in both languages.');
     }
@@ -1271,7 +1295,23 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
      * while the panel lists by `store_id` — so a JS-only repair would make the group work for some
      * rows and not others, and an instruction true only sometimes is the thing this file refuses.
      */
-    public function test_the_whatsapp_notification_group_is_silent_because_its_switches_do_not_save(): void
+    /**
+     * `GAP-526` — THE GROUP IS INSTRUCTED NOW, AND IT IS INSTRUCTED BECAUSE THE SWITCHES SAVE.
+     *
+     * This case used to assert the opposite and pin the reason: the panel renders
+     * `id="whatsapp-notify-{id}"` while `setting/index.blade.php` sent `$(this).attr('id')`, so the
+     * handler's `->first()` was null on every toggle and the next line assigned to it — HTTP 500,
+     * and nothing saved. Its own failure message said *"If the handler was fixed, write the
+     * instruction and close the item"*, and that is what happened; the fix and its five mutants are
+     * `Tests\Feature\Merchant\WhatsappNotificationToggleTest`.
+     *
+     * KEPT AS A CASE RATHER THAN DELETED, and asserting the whole round trip rather than only the
+     * markup: if the toggle ever stops saving again, this group's instruction becomes a false
+     * statement about a control that does not work, and the item has to go back into
+     * `SETTINGS_OPEN`. That is the condition the sentence is allowed on, so it is the thing the
+     * test measures.
+     */
+    public function test_the_whatsapp_notification_group_is_instructed_and_its_switches_save(): void
     {
         $store = \App\Models\Store::where('created_by', $this->merchant->id)->firstOrFail();
 
@@ -1292,31 +1332,35 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
             'the WhatsApp notification panel rendered no switch, so this measurement would be '
             . 'vacuous rather than passing');
 
-        $rendered = $ids[1][0];
+        /* THE INSTRUCTION, bound to the fieldset the switches are in. */
+        $this->assertMatchesRegularExpression(
+            '/<fieldset[^>]*aria-describedby="[^"]*whatsapp_notify-group-help/', $html,
+            'the WhatsApp group carries no instruction bound to its own fieldset');
+        $this->assertStringContainsString('id="whatsapp_notify-group-help"', $html,
+            'the instruction id is referenced and nothing has it, so the accessible description is '
+            . 'EMPTY while the markup looks complete');
+        $this->assertStringContainsString('filled in', $html,
+            'the instruction no longer names the CONDITION a merchant cannot see: SendMsgs() sends '
+            . 'only when both credentials above are set AND is_active is 1');
 
-        $this->assertNotSame((string) $row->id, $rendered,
-            'the rendered switch id is now the bare row id, which is what the handler compares '
-            . 'against. If that is deliberate, re-measure: the group may save now, and if it does, '
-            . 'instruct it and move it out of SETTINGS_OPEN.');
+        /* AND THE SWITCH REALLY SAVES, which is what the sentence is allowed on. The row id is
+           carried by `data-notification-id`, which is what the page's own handler now sends. */
+        $this->assertSame(1, preg_match(
+            '/<input[^>]*id="' . preg_quote($ids[1][0], '/') . '"[^>]*>/', $html, $tag));
+        $this->assertSame(1, preg_match('/data-notification-id="([^"]+)"/', $tag[0], $sent),
+            'the rendered switch carries no `data-notification-id`, so the toggle has nothing to '
+            . 'send that the server can read');
 
         $response = $this->actingAs(User::find($this->merchant->id))
-            ->get('/update-whatsapp-notification?status=1&notification_id=' . urlencode($rendered));
+            ->get('/update-whatsapp-notification?status=1&notification_id=' . urlencode($sent[1]));
 
-        $this->assertSame(500, $response->getStatusCode(), sprintf(
-            'the WhatsApp notification toggle no longer answers 500 for the id the page renders '
-            . '(got %d). If the handler was fixed, write the instruction and close the item.',
-            $response->getStatusCode()
-        ));
+        $this->assertSame(200, $response->getStatusCode(),
+            'the toggle no longer answers 200 for the value the page sends');
 
-        $this->assertSame(
-            0,
+        $this->assertSame(1,
             (int) \App\Models\WhatsappMessage::withoutGlobalScopes()->find($row->id)->is_active,
-            'the toggle saved after all, so the group can be instructed'
-        );
-
-        $this->assertDoesNotMatchRegularExpression('/<fieldset[^>]*aria-describedby/', $html,
-            "the 'Send a WhatsApp message when' group has been given an instruction while its "
-            . 'switches answer 500 and save nothing.');
+            'the switch does not save, so its group\'s instruction is a false statement about a '
+            . 'control that does not work — put it back in SETTINGS_OPEN with that reason');
     }
 
     // =============================================================================================

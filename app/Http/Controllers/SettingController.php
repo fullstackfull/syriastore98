@@ -1413,17 +1413,81 @@ $u->save();
         return redirect()->back()->with('success', 'Whatsapp setting successfully updated.');
     }
 
+    /**
+     * Turn one WhatsApp notification on or off. GAP-526.
+     *
+     * THIS ANSWERED HTTP 500 FOR EVERY TOGGLE A MERCHANT MADE, and the cause was a client sending
+     * something the server could not read -- the same shape as GAP-524 and GAP-525.
+     * `whatsapp_notify_setting.blade.php` renders `id="whatsapp-notify-{id}"` (prefixed, because a
+     * bare numeric id is not a usable `for` target and would not be unique on that panel) and
+     * `setting/index.blade.php` sent `$(this).attr('id')`. So `->first()` was null on every request
+     * and the next line assigned to it. The client now sends `data-notification-id`, which is the
+     * row id and says so; this handler is hardened independently, because fixing only the client
+     * would leave the crash reachable by anyone who can call what is a GET route.
+     *
+     * THREE THINGS IT NOW DOES THAT IT DID NOT:
+     *
+     *   - **THE ID IS VALIDATED, NOT COERCED.** `where('id', 'whatsapp-notify-5')` is a string
+     *     compared with an integer column: SQLite returns nothing, and **MySQL casts the string**,
+     *     so `'5abc'` is read as 5 and matches a row the caller did not name. `CLAUDE.md` records
+     *     that SQLite's affinity hides exactly this class of defect, and `CategoryController::
+     *     resolveParentId()` refuses a non-digit id for the same reason. So does this.
+     *   - **THE STORE IS NAMED.** `WhatsappMessage` uses `HasFactory, Cachable` and nothing else --
+     *     no `BelongsToStore` -- and it is absent from `config/tenancy.php`'s `scoped_models`, so it
+     *     adds NO predicate for any principal. `user_id` was the only narrowing, and MEASURED: a
+     *     merchant could flip a notification belonging to ANOTHER OF THEIR OWN STORES from this
+     *     store's panel. An unresolved tenant is treated as outside, because `StoreScope` fails
+     *     open on a null tenant and this predicate must not inherit that.
+     *   - **A MISS IS A REFUSAL, NOT A CRASH**, and it carries a message, because the page's own
+     *     `$.ajax` has no `error` callback at all: a non-2xx answered nothing on screen.
+     *
+     * The authorization test is left exactly as it was. Who may change a store's messaging is not
+     * this change's question, and `WhatsappNotificationToggleTest` pins that a staff user and a
+     * guest are still refused.
+     */
     public function whatsapp_notification(Request $request)
     {
         session()->put(['setting_tab' => 'whatsapp_notify_setting']);
         $usr = auth()->user();
 
         if ($usr->type == 'super admin' || $usr->type == 'admin') {
-            $WhatsappMessage  = WhatsappMessage::where('user_id', $usr->id)->where('id', $request->notification_id)->first();
-            $WhatsappMessage->is_active = $request->status;
+            $notificationId = $request->notification_id;
+
+            if (is_int($notificationId)) {
+                $notificationId = (string) $notificationId;
+            }
+
+            // A plain positive integer or nothing. See the docblock: MySQL would cast '5abc' to 5.
+            if (! is_string($notificationId) || ! ctype_digit($notificationId) || strlen($notificationId) > 18) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            $currentStore = getCurrentStore();
+
+            if (empty($currentStore)) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            $WhatsappMessage = WhatsappMessage::where('user_id', $usr->id)
+                ->where('store_id', $currentStore)
+                ->where('id', (int) $notificationId)
+                ->first();
+
+            if ($WhatsappMessage === null) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            // `is_active` is a flag and `status` is the caller's: normalised rather than written through.
+            $WhatsappMessage->is_active = $request->status == 1 ? 1 : 0;
             $WhatsappMessage->save();
 
-            return response()->json(['success' => 'WhatsappNotification change successfully.']);
+            return response()->json(['success' => __('WhatsappNotification change successfully.')]);
         } else {
             return redirect()->back()->with('error', __('Permission Denied.'));
         }

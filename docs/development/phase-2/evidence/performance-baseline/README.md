@@ -43,10 +43,15 @@ baselines, because each of them moves the numbers more than this phase's code do
 - `environment.cpus` — this run: `4`
 - `environment.method` — this run: `median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3`
 - `environment.debugbarInPage` — this run: `false`
-- `environment.loadPerCpu` — this run: **unrecorded**
 
-**This run does not record `loadPerCpu`**, so a
-difference between it and another run is not yet evidence of anything on that field.
+And `environment.loadPerCpu` is recorded and
+printed for you to weigh, but does **not** have to match: it is a single instant of a
+one-minute load average rather than a property of the run, so comparing it would gate a
+whole-run difference on a one-moment reading (`GAP-520`). Read it as context for how
+much to trust the figures, not as a condition on them.
+
+**This run records every field a comparison needs**, so the next run measured the
+same way can be compared with it directly.
 The 2026-11-01 run recorded neither `debugbarInPage` nor `branch`, which is why those two
 exist at all. That is the honest state of §6: the baseline exists, the harness is
 repeatable, and the comparison is owed to the next run.

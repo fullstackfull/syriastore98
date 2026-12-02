@@ -53,7 +53,7 @@ const OUT_MD = args[1] || path.join(DIR, 'README.md');
    because it is the ARGUMENT for the list, which belongs wherever a reader meets the list; the
    values now have one home. `PerformanceBaselineComparisonTest` asserts that neither file
    re-declares them. */
-const { COMPARABILITY_KEYS } = require('./performance-baseline-contract.cjs');
+const { COMPARABILITY_KEYS, DISCLOSED_KEYS } = require('./performance-baseline-contract.cjs');
 
 function n(v) {
     return typeof v === 'number' ? v.toLocaleString('en-US') : String(v);
@@ -136,6 +136,21 @@ function render(baseline) {
         }`);
     }
     lines.push('');
+
+    /*
+     * GAP-520. The disclosed fields are listed SEPARATELY and said not to gate, because a reader
+     * who has just been told "these fields must be identical" will otherwise read the load line
+     * above as one of them -- which it was until 2026-12-02, and which refused every comparison,
+     * since it is an instantaneous two-decimal load average compared for exact equality.
+     */
+    if (DISCLOSED_KEYS.length > 0) {
+        lines.push(`And ${DISCLOSED_KEYS.map((k) => `\`environment.${k}\``).join(', ')} is recorded and`);
+        lines.push('printed for you to weigh, but does **not** have to match: it is a single instant of a');
+        lines.push('one-minute load average rather than a property of the run, so comparing it would gate a');
+        lines.push('whole-run difference on a one-moment reading (`GAP-520`). Read it as context for how');
+        lines.push('much to trust the figures, not as a condition on them.');
+        lines.push('');
+    }
 
     /* DERIVED, not typed. This sentence read "the 2026-11-01 run recorded none of the last two"
        until 2026-12-01, when a sixth comparability key was added and "the last two" silently
