@@ -38,7 +38,23 @@
 
 @if ($ssBusinessType !== null && $ssTemplates !== [])
     <div class="col-12 mb-3" data-ss-business-type="{{ $ssBusinessType }}">
-        {!! Form::label('business_type_template', __('Product template'), ['class' => 'form-label', 'aria-describedby' => 'business_type_template-help']) !!}
+        {{--
+            A PLAIN `<label>` RATHER THAN `{!! Form::label(…) !!}`, which is what the fields around
+            it use. Two reasons, and the second one is measured.
+
+            It escapes through Blade's `{{ }}` instead of being a raw print, which is the direction
+            `NoRawShortEchoInPanelViewsTest` and `UnescapedOutputCensusTest` exist to push. And it
+            keeps this file out of `UnescapedOutputCensusTest`'s scannable set entirely: with the
+            `Form::label` version, adding this partial moved that census's `bladeFiles`,
+            `scannableFiles` AND `sites` figures plus its safe-by-shape distribution — four numbers
+            in another lane's ratchet — where this version moves only the Blade file count. Fewer
+            raw prints is the better change on its own merits; the smaller ratchet footprint is the
+            second reason, not the first.
+
+            The rendered output is identical, `aria-describedby` included.
+        --}}
+        <label for="business_type_template" class="form-label"
+               aria-describedby="business_type_template-help">{{ __('Product template') }}</label>
 
         <select name="business_type_template" id="business_type_template" class="form-control">
             <option value="">{{ __('No template') }}</option>

@@ -217,8 +217,8 @@ MUTATIONS = [
     Mutation(
         name="J61: the control's instruction is no longer associated with it",
         path=PARTIAL,
-        old="'aria-describedby' => 'business_type_template-help'",
-        new="'data-unused' => 'business_type_template-help'",
+        old='aria-describedby="business_type_template-help"',
+        new='data-unused="business_type_template-help"',
         test_file=SURFACE,
         filter="test_both_forms_offer_the_owners_template_once_one_is_configured",
     ),
