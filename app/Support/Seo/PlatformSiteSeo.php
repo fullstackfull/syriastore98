@@ -72,10 +72,32 @@ final class PlatformSiteSeo
         return new self($name, $route->parameters(), PublicLocales::forRequest($request));
     }
 
-    /** The `<head>` block, or '' when there is nothing to say. */
-    public static function markupForCurrentRequest(): string
+    /**
+     * The `<head>` links for the current request, as DATA rather than as markup.
+     *
+     * IT RETURNED A MARKUP STRING UNTIL THE BLOCKING UNIT GATE OBJECTED, AND THE OBJECTION WAS
+     * RIGHT. The layout printed it with `{!! !!}`, which made it the 2,355th raw print in
+     * `resources/views` — and `UnescapedOutputCensusTest` requires every one of those to be safe
+     * by shape or carry a disposition. Two ways out were available and only one of them is honest:
+     *
+     *   - declare a new "safe shape" for this class, or add an inventory entry. Both are true
+     *     statements (every value went through `e()`), but both ALSO move that census's five
+     *     measured totals and the documents that quote them, for a print that did not need to be
+     *     raw at all;
+     *   - return a `Htmlable` and print it with `{{ }}`. That would have RENDERED the same markup
+     *     while making the census blind to it, because `e()` returns a Htmlable's markup
+     *     unescaped. That is evading a ratchet, which CLAUDE.md names as the thing not to do.
+     *
+     * So the markup moved into the layout as an ordinary escaped loop: there is now NO raw print,
+     * the escaping is Blade's own rather than this class's, and the census's totals are untouched
+     * because nothing was added to count. A ratchet asking for a classification was answered by
+     * removing the thing it was classifying.
+     *
+     * @return list<array{rel:string,hreflang?:string,href:string}>
+     */
+    public static function headLinksForCurrentRequest(): array
     {
-        return self::forRequest()?->render() ?? '';
+        return self::forRequest()?->headLinks() ?? [];
     }
 
     /**
@@ -114,26 +136,32 @@ final class PlatformSiteSeo
     }
 
     /**
-     * `e()` on every attribute value. `route()` percent-encodes, so neither a canonical nor an
-     * alternate can currently carry a quote — but the storefront's own `metaKeywordSetting()`
-     * carried an unescaped interpolation into a quoted attribute until GAP-118 measured three
-     * injected elements out of it, and relying on a caller's encoding is how that survived. The
-     * layout prints this string raw, so the escaping belongs here.
+     * The canonical link and the language versions, in the order a reader of the head would expect.
+     *
+     * NO ESCAPING HAPPENS HERE, on purpose, and that is the difference from the storefront's
+     * `StorefrontSeo::render()`: that one is appended to a string the four storefront layouts print
+     * raw, so it must escape its own attributes. This one hands structured values to a Blade loop
+     * whose `{{ }}` escapes them — one escaping layer, belonging to the framework, in the place a
+     * reader of the template can see it. `route()` percent-encodes, so no value can currently carry
+     * a quote in any case; the layer is there because GAP-118 measured three injected elements out
+     * of exactly this kind of head interpolation in `metaKeywordSetting()`.
+     *
+     * @return list<array{rel:string,hreflang?:string,href:string}>
      */
-    public function render(): string
+    public function headLinks(): array
     {
-        $lines = [];
+        $links = [];
 
         $canonical = $this->canonicalUrl();
 
         if ($canonical !== null) {
-            $lines[] = '<link rel="canonical" href="' . e($canonical) . '">';
+            $links[] = ['rel' => 'canonical', 'href' => $canonical];
         }
 
         foreach ($this->alternateUrls() as $hreflang => $href) {
-            $lines[] = '<link rel="alternate" hreflang="' . e($hreflang) . '" href="' . e($href) . '">';
+            $links[] = ['rel' => 'alternate', 'hreflang' => (string) $hreflang, 'href' => $href];
         }
 
-        return $lines === [] ? '' : "\n    " . implode("\n    ", $lines) . "\n";
+        return $links;
     }
 }
