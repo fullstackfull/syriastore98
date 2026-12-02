@@ -87,6 +87,23 @@ class CartDelistedProductSnapshotTest extends SecurityTestCase
         CartProductSnapshot::forget();
     }
 
+    /**
+     * FORGOTTEN ON THE WAY OUT AS WELL AS ON THE WAY IN, AND THAT IS NOT SYMMETRY FOR ITS OWN SAKE.
+     *
+     * `CartProductSnapshot::available()` memoises per PROCESS, and
+     * `test_everything_still_works_with_the_column_absent` drops the column — so without this the
+     * memo would stay `false` for every later test file in the same PHPUnit process, and the cart
+     * writers in those files would silently skip a column that is there. Harmless for a test that
+     * does not look at the snapshot, and exactly the kind of cross-file pollution that makes one
+     * later failure impossible to attribute.
+     */
+    protected function tearDown(): void
+    {
+        CartProductSnapshot::forget();
+
+        parent::tearDown();
+    }
+
     // ══════════════════════════════════════════════════════════════════════════════════ THE FIXTURE
 
     private function productIn($store, string $name, ?int $storeIdOverride = null): Product
