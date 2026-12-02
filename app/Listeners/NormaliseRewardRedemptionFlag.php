@@ -129,7 +129,13 @@ use App\Events\AddRewardClubPoint;
  * `module_is_active('RewardClubPoint')` and apply a discount; nine construct and dispatch this
  * event. So this listener is reached from nine of the eleven, and TWO it never sees:
  *
- *   - `KhaltiPaymnetController:972` is an ORDER WRITER. It reduces `orders.final_price` while the
+ *   - `KhaltiPaymnetController::getOrderPaymentStatus` is an ORDER WRITER. (This read
+ *     `KhaltiPaymnetController:972` and went stale on 2026-12-02, when the SaaS plan rail in the
+ *     same class took `GuardsPlanActivation`'s replay guard under `GAP-440`: +60 lines, same
+ *     write, same claim. Converted to the METHOD per CLAUDE.md's convention, and deliberately
+ *     written WITHOUT call parens -- this very file is the one CLAUDE.md records as having pushed
+ *     a dispatch-site census from nine to ten with an identifier spelled in a docblock.)
+ *     It reduces `orders.final_price` while the
  *     vendored listener never runs, so no points are debited and no ledger row is written — the
  *     shopper takes the discount and keeps the balance. A REAL, pre-existing leak, recorded as an
  *     owner item at `PHASE-05-OWNER-DECISION-PACKAGE.md:145` and assigned to D4. This listener

@@ -293,13 +293,22 @@ class PlanReturnReplayCensusTest extends TestCase
             'Closed by PlanActivationReplayGuardTest; `$request->order_id` is in hand before the '
             . 'outbound order-status lookup.'],
 
-        'CinetPayController.php::return_url' => [self::REPLAYABLE_UNGUARDED, null,
-            'route plan.cinetpay.return. `$request->transaction_id` goes to CinetPay, the gate is '
+        'CinetPayController.php::return_url' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'GUARDED 2026-12-02 AND THIS ROW WENT RED NAMING IT, which is the guarded/unguarded '
+            . 'cross-assertion doing its job. route plan.cinetpay.return. '
+            . '`$request->transaction_id` goes to CinetPay, the gate is '
             . '`$response_body[\'code\'] == \'00\'`, and `$request->plan_id` names the plan. The '
-            . 'in-handler comment licenses it as safe on the ground that "a forged return cannot '
-            . 'activate a plan" — which answers FORGERY and is silent on REPLAY. order_id is '
-            . 'MINTED here (`uniqid()`), so the unique key on plan_orders.order_id — which refuses '
-            . 'the replay on two sibling rails — cannot refuse this one.'],
+            . 'in-handler comment licensed it as safe on the ground that "a forged return cannot '
+            . 'activate a plan" — which answered FORGERY and was silent on REPLAY; that comment is '
+            . 'corrected in place. **WHAT CLOSED IT WAS NOT ONE CHANGE BUT TWO:** the guard runs '
+            . 'above the outbound `getPaymentStatus()` curl, AND `$order->txn_id` -- which was '
+            . '`time()` overwritten by `\'\'` three lines later -- now records the very transaction '
+            . 'id the guard keys on. Without the second the guard is decorative, which is measured '
+            . 'on Tap. order_id is STILL a minted `uniqid()`: that did not change and is not what '
+            . 'closed this rail -- the four ex-family rails keep their order_id entries in test_every_replayable_rail_writes_an_order_id_the_unique_key_cannot_refuse for exactly that reason. (That sentence cited `EX_FAMILY_MINTED_ORDER_IDS`, a constant this file does not have: the plan changed mid-edit and the prose did not. A method name that was never right is a line number that never pointed anywhere, dressed as a fact -- CitedMethodsExistTest exists for that class and could not see this one, because a bare identifier is not the `Class::method()` shape it matches.) Driven by '
+            . 'PlanActivationRailguardTest. STILL OPEN and not claimed here: the transaction is '
+            . 'bound to neither the plan nor the amount, so substitution on a FIRST return '
+            . 'survives -- F228/J5.'],
 
         'CoingateController.php::coingatePaymentPrepare' => [self::INITIATOR, null,
             'The checkout opener; its write is the free-plan shortcut that '
@@ -343,8 +352,18 @@ class PlanReturnReplayCensusTest extends TestCase
         'IyziPayController.php::iyzipayCallback' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `iyzipay`.'],
 
-        'KhaltiPaymnetController.php::planGetKhaltiStatus' => [self::REPLAYABLE_UNGUARDED, null,
-            'route plan.get.khalti.status. `verifyPayment($secret, $token, $expectedPaisa)` is a '
+        'KhaltiPaymnetController.php::planGetKhaltiStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'GUARDED 2026-12-02, AND IT IS THE ONE OF THE THREE WHOSE DEFECT WAS NEVER ESTABLISHED '
+            . '-- `CAVEAT-440-KHALTI`, kept verbatim below because the guard does not settle it. '
+            . 'The rail is closed on its STRUCTURE (a reference in hand, an unrecorded reference, '
+            . 'assignPlan() on the far side) rather than on a measured replay, so this is defence '
+            . 'in depth and must not be reported as closing a confirmed live defect. The guard runs '
+            . 'above `verifyPayment()` and `$order->txn_id` -- `time()` overwritten by `\'\'` -- now '
+            . 'records the token the guard keys on. It is also the ONLY one of the three whose '
+            . 'provider can be doubled (`app(Khalti::class)`), so PlanActivationRailguardTest '
+            . 'drives a REAL purchase followed by a replay on this rail and reads the recorded '
+            . 'reference out of the table. THE ORIGINAL ENTRY, unchanged: '
+            . '`verifyPayment($secret, $token, $expectedPaisa)` is a '
             . 'CONFIRMATION call on a token taken from the posted payload — `CAVEAT-440-KHALTI`: '
             . '`App\\Khalti\\Khalti::verifyPayment()` posts to `payment/verify/`, a CONFIRM '
             . 'endpoint, and the same class carries the real status read (`transactionStatus()`, '
@@ -355,7 +374,10 @@ class PlanReturnReplayCensusTest extends TestCase
             . 'the blanket "provider status lookup" is an assumption here and nothing in this '
             . 'container can read Khalti\'s contract to settle it. order_id is MINTED (`uniqid()`), '
             . 'so the unique key cannot refuse the second row. The STOREFRONT Khalti path is a '
-            . 'separate writer and is guarded by GuardsGatewayReturn; this plan twin is not.'],
+            . 'separate writer and is guarded by GuardsGatewayReturn; this plan twin is not. '
+            . '(That last clause is the one sentence the 2026-12-02 change makes false: the plan '
+            . 'twin now takes GuardsPlanActivation, and the storefront handlers in the same class '
+            . 'are untouched and keep claimGatewayReturn() as their control.)'],
 
         'MercadoPaymentController.php::planPayWithMercado' => [self::INITIATOR, null, 'The checkout opener.'],
         'MercadoPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
@@ -531,8 +553,19 @@ class PlanReturnReplayCensusTest extends TestCase
         'ToyyibpayController.php::toyyibpayPlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `toyyibpay`; three write sites in one method.'],
 
-        'XenditPaymentController.php::planGetXenditStatus' => [self::REPLAYABLE_UNGUARDED, null,
-            'route plan.xendit.status. `Invoice::retrieve(Session()->get(\'invoice\')[\'id\'])` and '
+        'XenditPaymentController.php::planGetXenditStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'GUARDED 2026-12-02, AND ITS EXPOSURE WAS THE LONGEST-LIVED OF THE THREE: the session '
+            . 'invoice is never cleared, so one paid invoice stayed spendable for the whole life of '
+            . 'the session. The guard runs above BOTH `Xendit::setApiKey()` and '
+            . '`Invoice::retrieve()` -- so a replay is refused even on an installation whose key '
+            . 'has since been rotated -- and `$order->txn_id`, which was the empty string, now '
+            . 'records the invoice id the guard keys on. The reference is read null-safely '
+            . '(`is_array($session) ? ($session[\'id\'] ?? null) : null`) so that a request with no '
+            . 'session invoice reaches `Invoice::retrieve($session[\'id\'])` and fails exactly as '
+            . 'it always did, rather than failing one statement earlier. `order_id` is deliberately '
+            . 'left as `$request->orderId`: its provenance is a different axis and changing it '
+            . 'would move this rail between buckets for the wrong reason. THE ORIGINAL ENTRY, '
+            . 'unchanged: `Invoice::retrieve(Session()->get(\'invoice\')[\'id\'])` and '
             . '`status == \'PAID\'`. SESSION-SCOPED rather than URL-replayable, and still a family '
             . 'member: the key is put at XenditPaymentController::planPayWithXendit and there is NO '
             . '`forget()` anywhere in the file, so one paid invoice stays spendable for the life of '
@@ -614,21 +647,31 @@ class PlanReturnReplayCensusTest extends TestCase
      * expected list until it is green.
      */
     #[Test]
-    public function test_the_unguarded_replayable_family_is_exactly_the_three_rails_gap_440_now_names(): void
+    public function test_the_unguarded_replayable_family_is_now_empty(): void
     {
         /*
-         * FOUR -> THREE ON 2026-12-01, AND THIS CASE IS WHY. Tap was guarded that day and this
-         * assertion went red naming it, which is the behaviour its own docblock asks for: move the
-         * entry, amend `GAP-440`, do not edit the list until it is green. The entry moved to
-         * REPLAY_GUARDED with the symbol it calls, so Tap leaving here is the guarded/unguarded
-         * cross-assertion agreeing with the code rather than a narrowed expectation.
+         * FOUR -> THREE ON 2026-12-01, THREE -> ZERO ON 2026-12-02, AND THIS CASE IS WHY BOTH
+         * TIMES. Tap was guarded on the first date and CinetPay, Khalti and Xendit on the second;
+         * each time this assertion went red naming the rail, which is the behaviour its own
+         * docblock asks for -- move the entry, amend `GAP-440`, do not edit the list until it is
+         * green.
+         *
+         * **AN EMPTY EXPECTATION IS NOT THE SAME KIND OF ASSERTION AS A POPULATED ONE, SO IT IS
+         * SAID HERE RATHER THAN LEFT FOR A READER TO DISCOVER.** `assertSame([], $derived)` is a
+         * real assertion in ONE direction -- a rail JOINING the family reddens it. What had to be
+         * reshaped are the DEPENDENT cases below, each of which derived its own expectation from
+         * this bucket and compared it against another derived array: two empty arrays satisfy such
+         * a comparison and state nothing, which is the vacuity CLAUDE.md names. Each of them now
+         * asserts the emptiness explicitly AND asserts its property on the rails that LEFT, so
+         * nothing in this file stopped measuring when the bucket emptied.
+         *
+         * **AND THE NAME OF THIS CASE CHANGED, WHICH IS A CITATION CHANGE.** It was
+         * `test_the_unguarded_replayable_family_is_exactly_the_three_rails_gap_440_now_names`, and
+         * `GAP-440` cites it by that name; the register is amended in the same change. A method
+         * name carrying a figure goes stale exactly the way a line number does.
          */
         $this->assertSame(
-            [
-                'CinetPayController.php::return_url',
-                'KhaltiPaymnetController.php::planGetKhaltiStatus',
-                'XenditPaymentController.php::planGetXenditStatus',
-            ],
+            [],
             $this->railsIn(self::REPLAYABLE_UNGUARDED),
             'The unguarded plan-return family has changed. `GAP-326` named ONE member (Tap); this '
             . 'census read SEVEN on its first pass, then FIVE, and `GAP-440` records FOUR: driving '
@@ -644,13 +687,21 @@ class PlanReturnReplayCensusTest extends TestCase
     }
 
     /**
-     * WHY EACH FAMILY MEMBER IS REPLAYABLE, STATED AS A PROPERTY RATHER THAN AS A BUCKET NAME.
+     * WHY EACH FAMILY MEMBER WAS REPLAYABLE, STATED AS A PROPERTY RATHER THAN AS A BUCKET NAME.
      *
      * The unique key on `plan_orders.order_id` refuses a second row for a payment-constant value.
-     * Every rail in the family writes a value the engine cannot object to — `uniqid()`, `time()`,
-     * or a caller-supplied field that is not the one verified — which is the mechanical reason the
-     * family is a family. Asserted so the bucket is not a label: if a rail started writing a
-     * payment-constant id, it would leave the family and this case says which.
+     * Every rail that was in the family writes a value the engine cannot object to — `uniqid()`,
+     * `time()`, or a caller-supplied field that is not the one verified — which is the mechanical
+     * reason the family was a family.
+     *
+     * **THE BUCKET EMPTIED ON 2026-12-02 AND THIS CASE DID NOT GO WITH IT, DELIBERATELY.** Its
+     * original form compared `array_keys($free)` against `railsIn(REPLAYABLE_UNGUARDED)`, so with
+     * the bucket empty and `$free` emptied to match it would have been two empty arrays agreeing —
+     * a case that passes while stating nothing, which CLAUDE.md names as a REDUCTION in what the
+     * document says rather than a tidy-up. So the four rails that LEFT keep their entries here,
+     * because the property is still TRUE of all four and is the standing reason each one needs the
+     * guard: nothing in the engine helps them. Remove a guard call and the engine is still no
+     * defence, and this case is the record of that.
      *
      * `$request->orderId` (Xendit) counts as MINTED-OR-FREE for this purpose, with the reason in
      * its entry: it is caller-supplied and is NOT the value the verification reads, so the caller
@@ -660,31 +711,40 @@ class PlanReturnReplayCensusTest extends TestCase
     public function test_every_replayable_rail_writes_an_order_id_the_unique_key_cannot_refuse(): void
     {
         $free = [
+            // Tap left the family on 2026-12-01, and CinetPay, Khalti and Xendit on 2026-12-02.
+            // Each one's `order_id` is STILL a value the unique key cannot refuse -- that did not
+            // change and is not what closed any of them; what closed them is
+            // `refusePlanActivationReplay()` plus recording in `txn_id` the reference it keys on.
             'CinetPayController.php::return_url' => '$order->order_id = $orderID',
             'KhaltiPaymnetController.php::planGetKhaltiStatus' => '$order->order_id = $orderID',
-            // Tap left this family on 2026-12-01 when it was guarded. Its `order_id` is STILL a
-            // minted `uniqid()` -- that did not change and is not what closed it; what closed it
-            // is that `txn_id` now carries the charge id and the guard keys on that. Recorded
-            // because "the unique key cannot refuse it" remains true of Tap and is no longer
-            // sufficient to make it replayable.
+            'TapPaymnetController.php::planGetTapStatus' => '$order->order_id = $orderID',
             'XenditPaymentController.php::planGetXenditStatus' => '$order->order_id       = $request->orderId',
         ];
 
         $this->assertSame(
+            [],
             $this->railsIn(self::REPLAYABLE_UNGUARDED),
-            array_keys($free),
-            'premise: this case must cover exactly the declared family, or a new member could be '
-            . 'added to the bucket without its order_id provenance ever being read.'
+            'premise: a rail has JOINED the replayable family. Its order_id provenance must be '
+            . 'read and declared here, or this case no longer covers the population it claims to.'
         );
 
         foreach ($free as $key => $spelling) {
             [$file, $method] = explode('::', $key, 2);
 
+            $this->assertSame(
+                self::REPLAY_GUARDED,
+                self::RAILS[$key][0] ?? null,
+                $key . ' is listed here as a rail that LEFT the family, so it must be declared '
+                . 'REPLAY_GUARDED. If it has moved to another bucket, read it again: this list is '
+                . 'the record of which rails the engine cannot protect.'
+            );
+
             $this->assertTrue(
                 OrderWriteCensus::methodCalls($file, $method, $spelling),
                 $key . ' no longer writes its order_id as `' . $spelling . '`. Re-read it: if the '
-                . 'value is now constant for one payment, the unique key on plan_orders.order_id '
-                . 'refuses the replay and the rail belongs in ENGINE_REFUSED, not here.'
+                . 'value is now constant for one payment then the unique key on '
+                . 'plan_orders.order_id would refuse a replay by itself, which changes what this '
+                . 'rail\'s guard is carrying.'
             );
         }
     }
@@ -783,10 +843,25 @@ class PlanReturnReplayCensusTest extends TestCase
      * A rail in the unguarded bucket must call NONE of the controls. Without this the bucket is a
      * label somebody typed, and a rail that acquired a guard would sit in it unnoticed — the same
      * stale-prose failure this project has recorded eight times.
+     *
+     * **IT IS DORMANT AS OF 2026-12-02, AND IT IS KEPT BECAUSE IT IS THE CASE THAT CLOSED THE LAST
+     * THREE RAILS.** The loops below run over an empty bucket, so they assert nothing today. That
+     * is not a reason to delete them: when CinetPay, Khalti and Xendit were guarded, THIS case went
+     * red naming all three before any of the family assertions did, which is exactly the behaviour
+     * the bucket's own docblock asks for. An explicit emptiness premise is asserted first so a
+     * reader is not left to infer whether the loops ran.
      */
     #[Test]
     public function test_every_unguarded_rail_calls_none_of_the_controls(): void
     {
+        $this->assertSame(
+            [],
+            $this->railsIn(self::REPLAYABLE_UNGUARDED),
+            'premise: the loops below iterate the REPLAYABLE_UNGUARDED bucket, which is empty as '
+            . 'of 2026-12-02. If a rail has joined, this case is live again and its message below '
+            . 'applies.'
+        );
+
         $found = [];
 
         foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
@@ -819,9 +894,15 @@ class PlanReturnReplayCensusTest extends TestCase
          * claiming a closed defect is open. That is the recognition axis of the safe-set rule:
          * inverting WHAT COUNTS AS SAFE is not enough if the thing is still RECOGNISED one way.
          *
-         * Measured on this tree: all five files contain none of the four control names anywhere, so
-         * a whole-file read is available and is strictly stronger. Comments stripped — these files
-         * carry prose about `GuardsPlanActivation` in their own docblocks.
+         * **THAT MEASUREMENT IS NOW HISTORICAL AND SAYING SO MATTERS.** It used to read "all five
+         * files contain none of the four control names anywhere", which was the premise that made
+         * a whole-file read available and strictly stronger. It is FALSE of CinetPay, Khalti and
+         * Xendit since 2026-12-02 — all three now carry the guard — so the whole-file form would
+         * refuse those three files outright if they were ever declared unguarded again. That is
+         * the correct direction (a file holding the guard cannot be declared unguarded without
+         * somebody reading it), and it is written down rather than left as a comment that would
+         * read as a measurement of this tree. Comments stripped — these files carry prose about
+         * `GuardsPlanActivation` in their own docblocks.
          */
         foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
             [$file] = explode('::', $key, 2);
@@ -857,6 +938,13 @@ class PlanReturnReplayCensusTest extends TestCase
      * per-method read would miss it. Comments stripped with the project's own helper: a census that
      * reads comments can be satisfied, or broken, by prose about the thing it measures, and this
      * entry's own reason names `forget()` in prose a few lines away.
+     *
+     * **XENDIT LEFT THE FAMILY ON 2026-12-02 AND THIS CASE STAYS, BECAUSE THE UNCLEARED KEY IS NOW
+     * THE REASON THE GUARD IS LOAD-BEARING THERE RATHER THAN THE REASON THE RAIL IS OPEN.** The key
+     * is still never cleared, so one paid invoice is still presentable for the whole life of the
+     * session; what changed is that `refusePlanActivationReplay()` now refuses the second
+     * presentation. The case name keeps the word "family" for citation stability and this paragraph
+     * is the correction.
      */
     #[Test]
     public function test_the_session_scoped_family_member_still_never_clears_its_invoice_key(): void
@@ -874,11 +962,12 @@ class PlanReturnReplayCensusTest extends TestCase
             "forget('invoice')",
             $source,
             'XenditPaymentController now clears its invoice session key. That is GOOD NEWS and it '
-            . 'changes this rail\'s classification: a cleared key makes it single-use by '
-            . 'construction, like MyFatoorah and Paynow, so move it to SINGLE_USE_SESSION and '
-            . 'amend GAP-440 — the family would then be FOUR. Check the clear is REACHABLE before '
-            . 'crediting it: Mollie had one and every branch above it returned, which '
-            . 'PlanActivationReplayGuardTest records.'
+            . 'changes what this rail rests on: a cleared key makes it single-use by construction, '
+            . 'like MyFatoorah and Paynow, SO THE REPLAY GUARD WOULD NO LONGER BE THE ONLY THING '
+            . 'standing between one paid invoice and a second activation. Record it on the rail\'s '
+            . 'entry and amend GAP-440 — but do NOT remove the guard on the strength of it, and '
+            . 'check the clear is REACHABLE before crediting it at all: Mollie had one and every '
+            . 'branch above it returned, which PlanActivationReplayGuardTest records.'
         );
     }
 
@@ -903,26 +992,58 @@ class PlanReturnReplayCensusTest extends TestCase
      * The allowed set is per-rail rather than global, so a trait that is harmless on one file
      * cannot be borrowed as cover on another. Read with comments stripped, because these classes
      * discuss `GuardsPlanActivation` in their own docblocks.
+     *
+     * **DORMANT AS OF 2026-12-02, AND THE DORMANCY IS ASSERTED RATHER THAN IMPLIED.** The last
+     * three family files left on that date, so `$declared` is empty and the premise below compares
+     * two empty arrays — which states nothing. The emptiness is therefore asserted on its own
+     * first, and the SECOND half of this case is new and is live: the four rails that left must
+     * still USE `GuardsPlanActivation`, so removing the trait from one of them reddens here as
+     * well as at `test_every_guarded_rail_really_calls_the_control_it_declares`. A trait removal
+     * and a call removal are different edits and this file now sees both.
      */
     #[Test]
     public function test_no_family_rail_uses_an_undeclared_refusal_trait(): void
     {
         /** @var array<string,string[]> file => the traits that file is known to use */
         $declared = [
-            'CinetPayController.php' => [
-                'GuardsPlanActivation', 'GuardsGatewayReturn', 'ResolvesPartialPaymentDeposit',
-                'ResolvesPendingPartialPayment', 'ApiResponser', 'AppliesCartStockChanges',
-            ],
-            'KhaltiPaymnetController.php' => [
-                'ApiResponser', 'AppliesCartStockChanges', 'GuardsGatewayReturn',
-            ],
-            // Tap's entry was removed on 2026-12-01 when the rail was guarded and left this
-            // family. The premise assertion below is what required the removal: this map must
-            // cover EXACTLY the family's files, so a stale entry is as loud as a missing one.
-            'XenditPaymentController.php' => ['GuardsPlanActivation'],
+            // Tap's entry was removed on 2026-12-01, and CinetPay's, Khalti's and Xendit's on
+            // 2026-12-02, each time when the rail was guarded and left this family. The premise
+            // assertion below is what required each removal: this map must cover EXACTLY the
+            // family's files, so a stale entry is as loud as a missing one.
         ];
 
         $family = $this->railsIn(self::REPLAYABLE_UNGUARDED);
+
+        $this->assertSame(
+            [],
+            $family,
+            'premise: the trait census below iterates the REPLAYABLE_UNGUARDED bucket, which is '
+            . 'empty as of 2026-12-02. A rail that has JOINED must have its traits read and '
+            . 'declared in $declared above, which is what this case exists for.'
+        );
+
+        /*
+         * THE LIVE HALF. The four rails that left the family all rest on `GuardsPlanActivation`,
+         * and a `use` statement is a different edit from a call: deleting the trait would make
+         * the guard call a fatal rather than a silent no-op, but a REPLACEMENT trait of the same
+         * name from somewhere else would not. Asserting the exact import keeps that honest.
+         */
+        foreach ([
+            'CinetPayController.php',
+            'KhaltiPaymnetController.php',
+            'TapPaymnetController.php',
+            'XenditPaymentController.php',
+        ] as $guardedFile) {
+            $this->assertStringContainsString(
+                'Concerns\\GuardsPlanActivation',
+                $this->sourceWithoutComments('app/Http/Controllers/' . $guardedFile),
+                $guardedFile . ' no longer imports App\\Http\\Controllers\\Concerns\\'
+                . 'GuardsPlanActivation. It left GAP-440\'s replayable family by taking that '
+                . 'trait\'s replay guard; if the trait is gone the rail is back in the family and '
+                . 'GAP-440 must be re-opened, not quietly re-pointed at a same-named trait from '
+                . 'somewhere else.'
+            );
+        }
 
         $this->assertSame(
             array_keys($declared),
@@ -1054,6 +1175,35 @@ class PlanReturnReplayCensusTest extends TestCase
             $actions[$route->getActionName()] = true;
         }
 
+        $this->assertSame(
+            [],
+            $this->railsIn(self::REPLAYABLE_UNGUARDED),
+            'premise: the loop below iterates the REPLAYABLE_UNGUARDED bucket, empty as of '
+            . '2026-12-02. Asserted explicitly because this case carries an unrelated control '
+            . 'assertion at the end, so PHPUnit would NOT report it risky when the loop runs over '
+            . 'nothing — the vacuity would be invisible, which is worse than the risky sibling.'
+        );
+
+        /*
+         * AND THE FOUR RAILS THAT LEFT ARE STILL ROUTED, WHICH IS WHY THEIR GUARDS MATTER. A
+         * guarded-but-unreachable handler would be a different (smaller) statement, and `P01-D2`'s
+         * PayU half is the precedent for pinning the two facts apart.
+         */
+        foreach ([
+            'App\\Http\\Controllers\\CinetPayController@return_url',
+            'App\\Http\\Controllers\\KhaltiPaymnetController@planGetKhaltiStatus',
+            'App\\Http\\Controllers\\TapPaymnetController@planGetTapStatus',
+            'App\\Http\\Controllers\\XenditPaymentController@planGetXenditStatus',
+        ] as $guardedAction) {
+            $this->assertArrayHasKey(
+                $guardedAction,
+                $actions,
+                $guardedAction . ' left GAP-440\'s family by being guarded, and it is no longer on '
+                . 'the route table. That is good news and must be recorded as such rather than '
+                . 'left to read as "the guard is what protects it".'
+            );
+        }
+
         foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
             [$file, $method] = explode('::', $key, 2);
             $class = 'App\\Http\\Controllers\\' . substr($file, 0, -4);
@@ -1089,6 +1239,22 @@ class PlanReturnReplayCensusTest extends TestCase
     #[Test]
     public function test_every_rail_in_the_family_activates_a_plan(): void
     {
+        /*
+         * THE EMPTINESS PREMISE IS LOAD-BEARING HERE AND NOWHERE MORE SO. With the bucket empty
+         * this case executed ZERO assertions and PHPUnit reported it RISKY -- measured, 2026-12-02
+         * -- which is the clearest possible demonstration of the "two empty arrays agree" hazard:
+         * a case that states nothing at all. Its sibling above was NOT reported risky only because
+         * it carries an unrelated control assertion, which is worse, because the vacuity is then
+         * invisible. Both now assert the emptiness explicitly.
+         */
+        $this->assertSame(
+            [],
+            $this->railsIn(self::REPLAYABLE_UNGUARDED),
+            'premise: the loop below iterates the REPLAYABLE_UNGUARDED bucket, empty as of '
+            . '2026-12-02. A rail that has joined must call assignPlan() for the finding to be '
+            . 'an entitlement defect rather than an orphan-row one.'
+        );
+
         foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
             [$file, $method] = explode('::', $key, 2);
 

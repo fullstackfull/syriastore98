@@ -291,13 +291,59 @@ class CinetPayController extends Controller
                 "site_id" => $merchant_id,
                 "transaction_id" => $request->transaction_id
             ];
+
+            /*
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             * ONE CINETPAY TRANSACTION, ONE PLAN ACTIVATION — `GAP-440`, closed because of `J28`.
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             *
+             * `$user` and `$plan` are resolved HERE rather than after the outbound call, which is
+             * the only change to this handler's own logic: the guard needs both, and it must run
+             * BEFORE the call. Neither read has a side effect.
+             *
+             * WHY NOW. Replaying this return used to RESET the merchant's expiry to
+             * `now() + 1 month`, so a merchant with time left LOST it — self-harming, which is why
+             * `GAP-440` could sit open as a structural finding. Owner ruling `J28` (2026-12-02)
+             * made `App\Support\Saas\RenewalAnchor` measure a same-plan assignment from the stored
+             * expiry while it is still in the future, so the identical replay now ADDS a month.
+             * The surface became profitable and repeatable on the same day.
+             *
+             * WHY ABOVE `getPaymentStatus()`. Three reasons, all in the trait's own docblock: a
+             * known-spent reference should not cost an outbound call; the refusal is then
+             * REACHABLE FROM A TEST, which a guard behind a raw `curl_exec` to
+             * api-checkout.cinetpay.com is not; and nothing about the reference's meaning depends
+             * on the verification — it is the value this handler is about to ask CinetPay about.
+             *
+             * WHY THE SHARED METHOD AND NOT A LOCAL CHECK. A private copy is what produced this
+             * family's sharpest member (Paystack's own arm was the one without the period bound),
+             * and `OzowController`/`SenangPayController` each carry a bare
+             * "already recorded -> report success" copy that strands a buyer whose entitlement
+             * never landed. The shared method brings the period gate, the different-plan refusal,
+             * the cross-account refusal, the `J28` anchor on the repair and the locale sweep over
+             * `payment_type` with it.
+             *
+             * Driven by `tests/Feature/Security/PlanActivationRailguardTest`.
+             */
+            $coupanCode = $request->coupon_code;
+            $user = \Auth::user();
+            $plan = Plan::find($request->plan_id);
+            $cinetpayReference = $request->transaction_id;
+
+            $planActivationReplay = $this->refusePlanActivationReplay(
+                'CinetPay',
+                $cinetpayReference,
+                $plan,
+                $user
+            );
+
+            if ($planActivationReplay !== null) {
+                return $planActivationReplay;
+            }
+
             // appel fonction de requête pour récupérer le statut chez CinetPay
             $response = $this->getPaymentStatus($cinetpay_check);
             //On recupère la réponse de CinetPay
             $response_body = json_decode($response, true);
-            $coupanCode = $request->coupon_code;
-            $user = \Auth::user();
-            $plan = Plan::find($request->plan_id);
             // Server-owned: was `$request->amount`.
             //
             // HAND-CLASSIFIED THIS CYCLE, and it resolves onto the SAFE side: this handler was
@@ -305,6 +351,16 @@ class CinetPayController extends Controller
             // against CinetPay and gates on $response_body['code'] == '00' a few lines below, so
             // a forged return cannot activate a plan and it is NOT on the config/payments.php
             // map. Only the RECORDED price changes.
+            //
+            // AND THAT SENTENCE WAS TRUE ABOUT FORGERY AND SILENT ABOUT REPLAY, which is the
+            // correction `GAP-440` asks every one of these ten licensing comments for. The
+            // provider check above answers "did somebody pay this transaction", never "has this
+            // transaction already been spent" -- so re-opening this URL activated the plan again,
+            // every time. The replay half is now closed by refusePlanActivationReplay() above.
+            // What is STILL open on this rail: the transaction is bound to neither the plan nor
+            // the amount, so paying once for the cheapest plan and naming the dearest on the
+            // FIRST return still succeeds (F228/J5, and the trait declines a blind amount
+            // comparison on purpose).
             $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $coupanCode) : 0;
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
             if ($response_body['code'] == '00') {
@@ -318,10 +374,25 @@ class CinetPayController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = $currency;
-                $order->txn_id = time();
+                /*
+                 * THE PROVIDER'S OWN TRANSACTION ID, AND IT IS WHAT MAKES THE GUARD ABOVE REAL.
+                 *
+                 * This read `$order->txn_id = time();` and then OVERWROTE it with
+                 * `$order->txn_id = '';` three lines later, so nothing identifying the payment was
+                 * ever stored and `existingPlanOrderForProviderTxn()` would have had nothing to
+                 * find. That is not a smaller defect than a missing guard -- it is the same one
+                 * wearing a guard: measured on Tap, the whole replay suite stayed green with the
+                 * guard in place and `txn_id` back at `''`.
+                 *
+                 * It is the SAME local the guard is keyed on, deliberately, so the recorded value
+                 * cannot drift away from the looked-up one.
+                 * `PlanActivationReplayGuardTest::test_each_guarded_handler_records_the_very_reference_it_keys_on`
+                 * derives its handler set from every file calling the guard and asserts exactly
+                 * that, so this line cannot be reverted quietly.
+                 */
+                $order->txn_id = (string) $cinetpayReference;
                 $order->payment_type = __('CinetPay');
                 $order->payment_status = 'success';
-                $order->txn_id = '';
                 $order->receipt = '';
                 $order->user_id = $user->id;
                 $order->save();
