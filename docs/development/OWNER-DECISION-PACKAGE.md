@@ -1163,8 +1163,20 @@ default** — none of these decisions is blocking engineering, which is why work
 **The question.** How many days after `plan_expire_date` may a merchant keep taking **new orders**
 before new selling is restricted?
 
-**What ships today.** `config/saas.php`'s grace value ships **NULL**, so the whole mechanism is
-**inert and nothing changes for any live merchant.** The guard (`LapsedSubscriptionSellingGuard`) is
+**WHAT SHIPS TODAY — CORRECTED 2026-12-02; THE SENTENCE BELOW WAS TRUE WHEN WRITTEN AND IS NOW
+FALSE.** Measured against the booted container: `config('saas')` is `['grace_period_days' => 14]`,
+because the owner answered this on 2026-11-30 (*"14 days"*, recorded verbatim in *DECIDED
+2026-11-30 (batch six)*) and the value was wired. **So the mechanism is LIVE, not inert: on day 15
+after `plan_expire_date` a lapsed merchant's storefront stops accepting new orders.** This entry is
+CLOSED and is kept only because a decided entry that disappears leaves the next reader unable to
+tell an approved rule from an unasked one. **Why the stale sentence matters more than the figure:**
+it is the entry's own *What ships today* line, so a reader checking whether the decision had taken
+effect would have concluded it had not — and found an inert mechanism where a live selling
+restriction exists. Found by the recommendation pass, in a NOTE from outside its own permitted
+range rather than by anything that checks.
+
+**The original sentence, kept unchanged:** `config/saas.php`'s grace value ships **NULL**, so the
+whole mechanism is **inert and nothing changes for any live merchant.** The guard (`LapsedSubscriptionSellingGuard`) is
 wired at exactly the three doors that open a new order from outside the panel — `POST
 {storeSlug?}/process-order`, `POST api/{slug}/place-order` and its `-guest` twin — enumerated from
 the route table, not guessed. Both handlers take their store from `getStore($slug)`, **the same
@@ -2379,6 +2391,22 @@ refused — its `page` column holds a navigation *name* and is 64 characters wid
 shared-terminal defect.
 
 ### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
+
+> **SUPERSEDED 2026-12-02 BY `J112` AND `J113` — DO NOT ANSWER THIS ENTRY AND THAT PAIR
+> SEPARATELY.** They are the same two questions: `J112` is (a) `hreflang` with one URL serving both
+> languages, `J113` is (b) `robots.txt` at the shared host root. The later pair is **fuller** — four
+> costed options each — and three of `J112`'s four **change a published public URL contract**, which
+> is why engineering may not pick. **Answer `J112` and `J113`; this entry is the same decision's
+> first, narrower statement and is kept for its measurements, not for its question.** Found by the
+> recommendation pass across two separate ranges, which is the only way a duplicate of this shape
+> becomes visible: both entries are individually correct and each reads as the whole decision.
+>
+> **The risk this closes is specific and worse than duplication.** Asked twice, these could be
+> answered two different ways, and the product would then carry two owner rulings on the same URL
+> contract with nothing recording which came second. The one thing `J54` carries that the pair does
+> not state as sharply is the consequence, so it is repeated here: **a crawler carries no cookie, so
+> the Arabic half of a bilingual product is not separately indexable at all** — that is the cost of
+> the do-nothing option, and it is a product consequence rather than an SEO detail.
 
 Two items were standing separately on this row and **they are one decision** — taken apart, each produces work
 the other would redo.
