@@ -605,6 +605,14 @@ class TranslationFileIntegrityTest extends TestCase
      *   `Disable`   resources/views/module/index.blade.php, resources/views/addon/index.blade.php
      *   `Reject`    resources/views/platform/approvals.blade.php, finance/withdrawals.blade.php,
      *               order/show.blade.php, module/review-detail.blade.php
+     *   `Approve`   resources/views/finance/withdrawals.blade.php (approve a merchant WITHDRAWAL),
+     *               order/grid.blade.php + order/action.blade.php (one return-approval control,
+     *               rendered twice), module/review-detail.blade.php (<option value="approved">)
+     *   `Approval`  resources/views/order/show.blade.php -- the <a class="btn btn-success"> that
+     *               approves an order, directly beside the `Reject` on the next line. The host's
+     *               ONLY `__('Approval')` site, which is why the noun was kept rather than made
+     *               an imperative: a key this test cannot prove is single-use must stay correct
+     *               for a renderer this test has not seen.
      *   `No`        59 first-party confirm dialogs
      *
      * NOT A COMPLETE AUDIT OF SIXTEEN LANGUAGES, and deliberately not presented as one. Values
@@ -640,6 +648,16 @@ class TranslationFileIntegrityTest extends TestCase
                 'Sign In'  => ['Inicia sesión', '"Inicia el proceso" = "start the process"'],
                 'Cart'     => ['Carrito', '"Carrito de viaje" = a TRAVEL / luggage trolley'],
                 'Checkout' => ['Finalizar compra', '"El registro" = "the record / registry"'],
+                // GAP-645. The bare infinitive, which is what this file's OWN paired control
+                // says: `Reject` => `Rechazar`. The two render side by side on three of the four
+                // sites, so an object on one and none on the other is asymmetric as well as wrong.
+                'Approve'  => ['Aprobar', '"Aprobar el proyecto" = "approve the PROJECT" -- an object that exists on none of the four controls, one of which approves a merchant WITHDRAWAL'],
+                // GAP-645 again, on a DIFFERENT key the row did not name: order/show.blade.php
+                // paints its green approve button with `__('Approval')`, not `__('Approve')`. The
+                // NOUN is kept -- the key is a noun and this view is not provably its only
+                // renderer -- and es.json's own `Return request approve successfully` already
+                // says `Aprobación`.
+                'Approval' => ['Aprobación', '"Aplicación de las normas" = "application of the RULES / enforcement of the regulations" -- on the green button that approves an ORDER'],
             ],
             'fr' => [
                 'Login'    => ['Connexion', '"Nom de l\' utilisateur" = "user name" -- a FIELD label'],
