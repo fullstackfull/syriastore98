@@ -269,6 +269,40 @@ its limits.
   record supplies one beside it rather than the instrument carrying it.
   `OWNER-DECISION-PACKAGE.md` §6 already owns the same class for the Store 360, KYC,
   CTRL and operations screens.
+- **IT MEASURES TAP TARGETS AND THE RECORD THAT REPORTED THEM MIS-ATTRIBUTED 13 OF 16 TO ACCEPTED
+  SHARED CHROME — refuted 2026-12-02, `GAP-541`, owner question `J131`.** This is stated here, in
+  the section about what the gate does not catch, because the gate reads a capture's own record and
+  **cannot tell a correct count from a wrong attribution of that count**. The 2026-11-24 contrast
+  record (`p5-r8-four-combinations-2026-11-24`) reports 16 small targets on `/analytics` and says
+  *"Every small target belongs to the SHARED CHROME, not to either screen"*, tying them to
+  *Phase 2.5's 24 PREMIUM VERIFIED surfaces went through owner visual acceptance with that chrome as
+  it is*. Measured by executing the harness's own predicate:
+
+  | record | count | what the record says they are | what they are |
+  |---|---|---|---|
+  | `p5-r8-four-combinations-2026-11-24` (`audit-merchant-screens.cjs`, 2026-11-24) | **16** | 3 named chrome controls **+ 13 `a.dash-link 224x43` sidebar entries** | 3 chrome controls **+ 13 of `/analytics`'s own `.form-control`/`.ss-btn` controls** |
+  | `p05-06-app-debug-off-2026-12-01` (the same harness, predicate byte-identical) | **13** | `/analytics`'s own controls, named one by one | the **same** 13; the 3 chrome ones were raised to 44px by `D-25`/`P05-16` on 2026-11-30 |
+
+  The rule is `((w < 44 || h < 44) && tagName !== 'A') || (w < 24 || h < 24)`. It **exempts an `A`
+  element unless a dimension is under 24**, and `a.dash-link` is 224×43, so **the shape the earlier
+  record credits 13 of its 16 to cannot be flagged at all.** The two counts are therefore the same
+  population measured twice, not a before and after.
+
+  **AN ACCEPTANCE THAT COVERED SHARED CHROME DOES NOT COVER A SCREEN'S OWN CONTROLS, and that is the
+  sentence this bullet exists to put in front of a reader.** Phase 2.5's visual acceptance was of the
+  merchant layout every surface renders. The thirteen are `/analytics`'s period control, saved-period
+  form, scheduled-export form and three alert-threshold fields — **Phase 05 forms built after that
+  acceptance**, nine `.form-control` at **41px** and four `.ss-btn … w-100` at **38px** against the
+  44px floor, failing on **height** in every case (every width is ≥ 184px), identical in all four
+  combinations. They have had **no acceptance of any kind**, and nothing in this gate or in the
+  `D-25`/`P05-16` tap-target slice covered them.
+
+  **Nothing was changed in response, deliberately:** 38/41px are the shipped `.ss-btn` and
+  `.form-control` metrics, so raising them is a design-system decision whose blast radius is every
+  form in the product. `J131` states it in four options and names no recommendation.
+  **Re-runnable:** `evidence/p05-06-app-debug-off-2026-12-01/reconcile-small-target-attribution.cjs`
+  — 11 shapes, 0 verdicts changed, with a premise step that re-reads the predicate out of the live
+  harness and fails if the copy has drifted.
 - **A view that receives figures as plain variables never names the metric layer** and is invisible
   to the Table C census. Two measured examples on this tree: `superadmin/dashboard.blade.php` and
   `reports/order_report.blade.php` name it **only in comments**. Such a view is reached through its

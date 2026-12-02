@@ -436,6 +436,25 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P02-K9' => ['P02-D6' => 'descriptive — contrasts the app with the organised web editor'],
         'P05-11' => ['P05-24' => 'attribution — names the workstream whose report found this'],
         'P05-23' => ['P05-24' => 'names where a per-slice record may live, and says it does not replace the work'],
+
+        /*
+         * A REFERENCE, AND THE SENTENCE WAS READ BEFORE THIS LINE WAS ADDED — it was written in the
+         * same change (2026-12-02, `ANA-007`(g)). The naming sentence is *"`P05-12` records the same
+         * column failing the same way for retention"*, about `orders.is_guest`: `ANA-007`(g) put a
+         * disclosure on the customer report's two `is_guest` tiles after measuring that
+         * `OrderController::store` and `Api\DashboardController::createOrderViaApi` both write
+         * `'is_guest' => 0` unconditionally, so a merchant-recorded order is always counted as from
+         * a registered customer.
+         *
+         * `P05-12` IS VERIFIED COMPLETE AND ITS OWN TEXT CARRIES THE CITED FACT, which is what makes
+         * this a reference rather than a stale forward: *"Customers are identified on
+         * `customer_id > 0` alone — deliberately **not** on `is_guest`, because `PaymentService`
+         * assigns a real `Customer` id on its guest branch, so an `is_guest` predicate silently
+         * dropped identified repeat buyers (found by a mutation that failed to redden)."* Nothing is
+         * routed to it and nothing is owed by it; the mention credits the row that measured the
+         * column first, so a reader of the new disclosure can see it is not a fresh guess.
+         */
+        'P05-MKT-ANA' => ['P05-12' => 'a reference — credits the row that first measured `orders.is_guest`, whose own text carries the cited fact; nothing is routed to it'],
         'P06-04' => ['P06-08' => 'cites the id RANGE P06-01…P06-08 in a statement about the recovered mapping'],
         'P06-06' => ['P2.5-A-01' => 'cites the design-system decision slice whose finding it builds on'],
     ];

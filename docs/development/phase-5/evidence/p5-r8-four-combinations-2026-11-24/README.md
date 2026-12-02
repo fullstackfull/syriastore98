@@ -74,6 +74,36 @@ first opaque ancestor and excludes clipped visually-hidden text:
 
 Identical in all four combinations, so nothing here is direction- or theme-dependent.
 
+> **CORRECTION, 2026-12-02 — THE SENTENCE BELOW IS WRONG ABOUT 13 OF THE 16, AND IT WAS WRONG THE
+> DAY IT WAS WRITTEN. It is kept, because a record whose refutation is kept elsewhere is a record
+> that will be read without it.** Raised as **`GAP-541`**, put to the owner as **`J131`**.
+>
+> The paragraph accounts for `/analytics`'s 16 as the three named chrome controls *plus thirteen
+> `<a class="dash-link"> 224x43` sidebar entries*. The harness's own rule is
+> `((w < 44 || h < 44) && tagName !== 'A') || (w < 24 || h < 24)` — **it exempts an `A` element
+> unless a dimension is under 24** — and 224×43 clears both, so **that shape cannot be flagged at
+> all** and those thirteen were never in this count. The arithmetic that works is **3 + 13**: the
+> three chrome controls, plus **thirteen of `/analytics`'s own `.form-control`/`.ss-btn` controls**
+> (its period, saved-period, scheduled-export and alert-threshold forms) at 41px and 38px against
+> the 44px floor.
+>
+> The three chrome controls were raised to 44px by the `D-25`/`P05-16` slice on 2026-11-30, and the
+> re-run at `../p05-06-app-debug-off-2026-12-01/` reports **13** — **the same thirteen**, not a
+> different population that happens to be the same size.
+>
+> **Why the correction matters more than the arithmetic:** this is the paragraph that ties the
+> finding to *Phase 2.5's 24 PREMIUM VERIFIED surfaces went through owner visual acceptance with
+> that chrome as it is*. Read as written, it says the owner accepted this screen's own form controls
+> at 38px and 41px. **That acceptance was of the merchant layout every surface renders; these
+> thirteen are Phase 05 forms built afterwards and have had no acceptance of any kind.** The
+> restraint the paragraph argues for is still right — 38/41px are the shipped `.ss-btn` and
+> `.form-control` metrics and changing them is a design-system decision — but it is right for a
+> different reason, and the owner is being asked about a different thing than this record implies.
+>
+> Proved by executing the predicate rather than by reading it:
+> `../p05-06-app-debug-off-2026-12-01/reconcile-small-target-attribution.cjs` — 11 shapes, 0
+> verdicts changed, with a premise step that re-reads the rule out of the live harness.
+
 **Every small target belongs to the SHARED CHROME, not to either screen.** The harness now names
 them (it counted them and never said which, which is a number nobody can act on):
 
