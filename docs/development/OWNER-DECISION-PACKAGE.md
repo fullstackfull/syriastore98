@@ -1342,6 +1342,19 @@ schema at all** (`reward_club_points`, `customers.total_club_point`, `affiliate_
 that code, activated or not. The VIP half **is** built, as a `min_loyalty_points` segment rule
 gated on `Schema::hasColumn` — named VIP tiers *with benefits* remain marketing policy.
 
+**Recommendation.** Take *"leave referrals unbuilt"* — do not activate `ProductAffiliate`. The entry's own
+measurement is the argument: all four pieces of the substrate (`reward_club_points`,
+`customers.total_club_point`, `affiliate_code`, `affiliate_transactions`) have **no host migration**, so
+`Schema::hasColumn('customers','total_club_point')` is false and *"nothing in the suite can verify that code,
+activated or not"* — activating would put a customer-reward path live on tables this schema does not declare
+and no test here can reach. *(Re-checked 2026-12-02: the only host-migration hits for the first two names are
+**comments** inside `2026_11_27_000100_create_loyalty_point_transactions_table.php` saying they are not in this
+schema — the census-reads-comments trap, and the claim holds.)* **The consequence, with its cost:** `MKT-005`
+stays NOT IMPLEMENTED, no customer-refers-customer reward ships, and named VIP tiers *with benefits* stay
+marketing policy; and nothing is saved by waiting, because a later yes still needs the same four migrations
+plus a reward-value decision that is yours. `Blocks: IMPLEMENTATION` — activation, which no lane may take
+alone; nothing shipping depends on it.
+
 ### J38 — `CUST-003`: what does "dynamic filters" mean, and how far should Arabic search normalise?
 
 The filter set (category, brand, price band, sort; the API adds rating) is **hard-coded**. Whether
@@ -1354,6 +1367,20 @@ diacritics), applied only to the documentation centre. Product search is one `LI
 `products.name`. **Normalising the query alone is insufficient — `LIKE` cannot normalise the
 haystack** — so the slice is a stored `name_normalised` column, a hook on every product writer, and
 a backfill. Stated at that size rather than half-built.
+
+**Recommendation.** Split the row and take only the search half, on the shape the entry already measured —
+*"a stored `name_normalised` column, a hook on every product writer, and a backfill"* — and leave
+«فلاتر ديناميكية» unanswered until you say which reading you meant. Grounded in the entry: *"Normalising the
+query alone is insufficient — `LIKE` cannot normalise the haystack"*, and the normaliser is already first-party
+(`DocumentationSearch::normalise()`, verified present at `app/Support/Docs/DocumentationSearch.php:208`), so the
+search half has a known shape while the filter half is *"two different projects"*. **The consequence, with its
+cost:** the column is a persistent migration and therefore yours to authorise — recommended on the same
+isolated dev-and-test-only footing as your 2026-10-27 `merchant_favourite_pages` decision; the writer hook
+cannot reach the product writers inside `packages/workdo/`, which this project may not edit as a shortcut, so
+the column will be absent for module-created products and Arabic search will be right for most of the catalogue
+rather than all of it; and until it lands an Arabic shopper's query still misses every spelling variant.
+`Blocks: IMPLEMENTATION` — `CUST-003`'s filter half entirely, in either reading; the search half the moment the
+column is authorised.
 
 ---
 
@@ -1576,6 +1603,18 @@ Worth knowing how the built half fails, because it is the reverse of the project
 closed. Deliberate — that gate refuses an action, this one blocks one, and failing closed would
 withhold a merchant's goods on no evidence and break every unmigrated environment.
 
+**Recommendation.** Do not mandate inspection: leave *"requiring an inspection before any restock"* unbuilt,
+and do not add the per-store boolean either. **This is the most reversible option and it creates nothing new.**
+The entry's own measurement decides it — *"Every store on the platform has zero verdicts, so mandating
+inspection would stop every restock everywhere on day one"* — so the mandate's first effect is to freeze every
+merchant's returns, which is a stock policy and not a defect fix. **What stays unbuilt, and the cost:** an
+uninspected return still re-enters sellable stock, so damaged goods can be resold and nothing records that
+nobody looked; and a merchant who *wants* mandatory inspection cannot ask for it, because the switch is not
+there. **Engineering recommends no rule on when returned goods are fit to resell** — that is goods-condition
+policy, and the choice stays yours. `Blocks: IMPLEMENTATION` — only the requiring half; the recorded-verdict
+block ships at all three doors, and `ReturnInspection::blocksRestock()` fails open by design (verified at
+`app/Services/ReturnInspection.php:260`).
+
 ### J41 — `RET-003`/`RET-004`: the exchange, and whether a delivered order may be reopened
 
 **The link machinery that looks like an exchange cannot serve one, and the reason is one exact
@@ -1595,6 +1634,18 @@ original order's); what happens to the difference (charge, refund, wallet credit
 delivered order may be reopened at all, since `FulfilmentStateMachine::PERMITTED[STATE_DELIVERED]`
 currently forbids it. **No exchange engine was built, deliberately** — it decides what a customer is
 charged or refunded on an uneven swap.
+
+**Recommendation.** **Engineering recommends none of the three values, because choosing any one of them would
+invent refund-and-charge policy** — which price the replacement goods carry, what happens to the difference
+(*"charge, refund, wallet credit"*), and whether a delivered order may reopen are each a rule about what a
+customer is charged. **The smallest safe interim posture is what ships today:** leave the exchange unbuilt, keep
+`cancelAndReplace()` scoped to `ORD-006` (verified: it refuses `delivered_status != 0` at three sites in
+`app/Services/OrderReplacement.php`), keep `FulfilmentStateMachine::PERMITTED[STATE_DELIVERED]` forbidding a
+reopen, and keep the identity assertion over all five money columns, so the day arithmetic appears it fails a
+test instead of charging somebody. **The consequence, with its cost:** `RET-003`/`RET-004` stay NOT
+IMPLEMENTED; a customer wanting a swap must return and re-order, which is two money events where the business
+meant one, and the merchant absorbs carriage both ways with no record that it was an exchange. **The three
+values remain yours.** `Blocks: IMPLEMENTATION` — the exchange engine; nothing shipping depends on it.
 
 ### Not a decision, but adjacent to one — `GAP-366`
 
@@ -1632,6 +1683,20 @@ contain **no numeric literal at all**, so no threshold can arrive by accident.
 | response_targets | Does any severity carry a response commitment, and what is it? | **No severity states a response time today, and a word census refuses one** — a promise written into a label is a promise to merchants. |
 | merchant_visibility | Does a merchant ever see a platform incident — status page, banner, nothing? | This is the difference between an internal log and a public status commitment. |
 | retention | How long is an incident and its trail kept? | **Today: for ever, by default.** |
+
+**Recommendation.** Keep the shipped posture on all five parts and change nothing yet: `merchant_visibility`
+**nothing** (no status page, no banner — the current behaviour), and retention left as the entry measures it,
+*"for ever, by default"*. **Engineering recommends none** of `thresholds`, `recipients` or `response_targets`,
+because each is the policy this entry itself prices: a threshold invented here *"becomes the platform's
+definition of 'broken'"*, a channel *"commits a cost and a dependency"*, and a response target *"written into a
+label is a promise to merchants"*. **The consequence, with its cost, and it is not small:**
+`PlatformIncidentPolicy::isAlertingConfigured()` stays hard-coded false (verified, and
+`IncidentStateMachineTest` asserts it), so **nobody is told when the platform degrades** and an incident is
+discovered by a merchant complaining; and *"for ever"* stays a default rather than a decision, so incident
+diagnostics accumulate as a retention and personal-data obligation nobody has accepted. **The five values stay
+yours.** `Blocks: IMPLEMENTATION` — alerting cannot be built from any of the five parts. Whether the platform
+may be released with nothing alerting anybody is a separate operations-readiness judgement this entry does not
+settle, and it should not be read as settled by this classification.
 
 ### Not decisions, but owed before this family is complete
 
