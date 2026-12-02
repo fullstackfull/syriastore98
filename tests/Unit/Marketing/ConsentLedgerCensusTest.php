@@ -438,12 +438,88 @@ class ConsentLedgerCensusTest extends TestCase
                 $offenders[] = $file.' names MarketingSendGate';
             }
 
-            if (preg_match('/->\s*decide\s*\(/', $code) && ! in_array($file, self::GATE_CALLERS, true)) {
+            /*
+             * `->decide(` IS A BARE METHOD NAME, AND IT FALSE-POSITIVED ON AN UNRELATED CLASS -- measured 2026-12-02, in a
+             * REQUIRED Unit job, on `app/Support/Channels/ChannelOutboundSync.php`, which has nothing to do with marketing
+             * consent and whose `decide()` answers whether a product may be pushed to a sales channel.
+             *
+             * CLAUDE.md names this shape: *"WHEN A CENSUS HUNTS FOR SOMETHING DANGEROUS, ENUMERATE THE SAFE SET INSTEAD. A list
+             * of dangerous spellings is always short by the one nobody thought of"* -- and the mirror of that is a list of
+             * dangerous spellings that is too LONG, which is what a bare method name is. The rule's INTENT is unchanged and is
+             * deliberately still broad: ANY call to a `decide()` this file cannot prove is the caller's own is an offence,
+             * because a seam may obtain the gate in a shape no census anticipates (a constructor injection, `app()`, a passed
+             * argument with no type hint).
+             *
+             * THE ONE SAFE SHAPE, and it is narrow on purpose: `$this->decide(` in a file that DECLARES its own `decide()` and
+             * never names `MarketingSendGate`. A class calling a method it defines itself, having never mentioned the gate, is
+             * provably not calling the gate -- there is no subclass of `MarketingSendGate` anywhere (asserted by
+             * `test_premise_nothing_extends_the_gate_so_a_self_call_cannot_reach_it`), so `$this` cannot be it. Every other
+             * shape -- `$gate->decide(`, `$this->gate->decide(`, a static call -- still offends.
+             *
+             * Narrowing it any further was rejected: keying the rule on "names MarketingSendGate" would exempt a seam that
+             * receives the gate as an untyped argument, which is exactly the hole the broad rule exists to close.
+             */
+            $callsDecide = preg_match('/->\s*decide\s*\(/', $code) === 1;
+            $onlySelfCalls = preg_match('/(?<!\$this)->\s*decide\s*\(/', $code) !== 1
+                && preg_match('/function\s+decide\s*\(/', $code) === 1
+                && ! str_contains($code, 'MarketingSendGate');
+
+            if ($callsDecide && ! $onlySelfCalls && ! in_array($file, self::GATE_CALLERS, true)) {
                 $offenders[] = $file.' calls ->decide()';
             }
         }
 
         return $offenders;
+    }
+
+    /**
+     * THE PREMISE THE SELF-CALL EXEMPTION RESTS ON: nothing extends `MarketingSendGate`, so `$this->decide()` in a file that
+     * declares its own `decide()` and never names the gate cannot reach it. If a subclass ever appears, the exemption becomes a
+     * hole and this fails instead of the hole being silent.
+     */
+    public function test_premise_nothing_extends_the_gate_so_a_self_call_cannot_reach_it(): void
+    {
+        $extenders = [];
+
+        foreach ($this->sources() as $file => $code) {
+            if (preg_match('/extends\s+MarketingSendGate\b/', $code) === 1) {
+                $extenders[] = $file;
+            }
+        }
+
+        $this->assertSame([], $extenders,
+            'Something extends MarketingSendGate, so a `$this->decide()` call can now BE a gate call and the self-call '
+            .'exemption in gateCallerOffenders() has become a hole. Remove the exemption, or list the subclass.');
+    }
+
+    /**
+     * AND THE EXEMPTION IS NARROW, DRIVEN RATHER THAN DESCRIBED. Four shapes against the rule, so the exemption cannot quietly
+     * widen: the safe one passes and the three dangerous ones are still offences. Written because the first form of the
+     * exemption would have admitted `$this->gate->decide(` -- the receiver is not `$this`, but a naive "contains \$this"
+     * check reads it as though it were.
+     */
+    public function test_the_self_call_exemption_admits_only_a_classs_own_decide(): void
+    {
+        $safe = '<?php class A { public function decide() {} public function go() { return $this->decide(); } }';
+        $viaProperty = '<?php class A { public function decide() {} public function go() { return $this->gate->decide(); } }';
+        $viaVariable = '<?php class A { public function decide() {} public function go() { return $gate->decide(); } }';
+        $noDeclaration = '<?php class A { public function go() { return $this->decide(); } }';
+
+        $this->assertSame([], $this->gateCallerOffenders(['fixture/safe.php' => $safe]));
+
+        foreach (['fixture/property.php' => $viaProperty, 'fixture/variable.php' => $viaVariable,
+            'fixture/undeclared.php' => $noDeclaration] as $name => $code) {
+            $this->assertSame([$name.' calls ->decide()'], $this->gateCallerOffenders([$name => $code]),
+                $name.' was exempted by the self-call rule and must not be');
+        }
+
+        // And a file that NAMES the gate is never exempt, whatever shape its call takes.
+        $namesGate = '<?php class A { public function decide() {} public function go() { '
+            .'return $this->decide(MarketingSendGate::class); } }';
+        $this->assertSame(
+            ['fixture/names.php names MarketingSendGate', 'fixture/names.php calls ->decide()'],
+            $this->gateCallerOffenders(['fixture/names.php' => $namesGate])
+        );
     }
 
     public function test_the_gate_is_called_only_from_the_listed_seams(): void

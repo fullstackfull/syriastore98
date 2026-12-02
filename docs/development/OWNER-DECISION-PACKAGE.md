@@ -2676,11 +2676,15 @@ approval is not.
 **Recommendation.** *"Review and release a baseline"* — but correct one specimen first. Re-verified 2026-12-02:
 `test/golden/goldens/` holds a README and **no `.png`**, `.gitignore` carries `test/golden/goldens/*.png`, and
 the README's own table is the authoritative set — **20 surfaces × 4 combinations = 80 images**, four of them
-whole screens — so the layer is inert exactly as the entry says. **Correct
+whole screens — so the layer is inert exactly as the entry says. **~~Correct
 `test/screens/component_gallery_capture_test.dart`'s `SizedBox(height: 210, …)` to 300 before you look at
-anything** (verified still 210 at its line 81, against `kErrorStateBox = 300` at
-`test/golden/shared_states_golden_test.dart:87`), or exclude that one image, because approving it freezes a
-clipped retry button the product does not have. *(One stale figure found 2026-12-02 and not in this entry: the
+anything~~ — DONE 2026-12-02, and this citation is now dead in the way `CLAUDE.md` warns about:** the
+literal is gone, so *"still 210 at its line 81"* points at nothing. Both copies of that figure now read
+one shared `kErrorStateSpecimenBox`, which is the method-not-line rule applied to a constant. The lane
+also measured the defect itself differently from this entry: `ErrorState` is a `CustomScrollView` +
+`SliverFillRemaining(hasScrollBody: false)`, so a short box neither clips nor throws — **it scrolls**, and
+at 210 the control hung 42.0pt below the fold with 6pt of a 48pt button in frame. At 300 it sits with
+24.0pt clearance and a 48.0×48.0 target in all four combinations. *(One stale figure found 2026-12-02 and not in this entry: the
 ignore rule's own note in `StoreSyria_app98/.gitignore` still says "The eight captured golden images are
 candidates" — the eight the README corrected to 80, so a reviewer who reads the ignore rule rather than the
 README would still plan around eight.)* **The consequence, with its cost:** releasing a baseline is a person
@@ -5540,3 +5544,217 @@ is the one to choose if the ask ever becomes "merchants should control their own
 than "the platform should not advertise its own test shops".
 
 **Status: OPEN. Blocks: NOTHING.**
+
+## Y. Decisions raised by the 2026-12-02 sales-channels build (§04-G, `CHAN-001`-`CHAN-004`)
+
+> **SECTION HEADER ADDED AT INTEGRATION, 2026-12-02.** The lane appended these five entries with no
+> `##` section of its own, so they would have landed inside whichever section happened to precede
+> them. Fourth allocation of a section letter at integration in two days, after `V` collided and `W`
+> and `X` were assigned here: a lane owns a disjoint range of decision IDS and nothing allocates
+> LETTERS, which is now a standing defect in the scheme rather than an accident.
+
+### J290 — `P04-CH-01` / §04-G obligation 2: may a channel overwrite a merchant's price, stock and publication status? (TODAY IT CAN, and the mechanism to stop it now exists)
+
+**You refused the reduction and the obligation is built. This is the one decision inside it that is
+yours, and it is live rather than hypothetical.**
+
+**What I measured, on 2026-12-02, before writing anything.** `P04-CH-01`'s row records obligation 2
+as *"ONE-WAY ONLY … with no outward write there is no data-ownership rule to govern"*. That is true
+of the OUTBOUND direction and it is half the obligation. The INBOUND direction exists and was
+ungoverned:
+
+| door | what a channel payload overwrote |
+|---|---|
+| `ShopifyProductController::edit()` (re-sync of an already-imported product) | `price`, `product_stock`, `status = 1`, `track_stock`, `stock_order_status` |
+| `WoocomProductController::edit()` | `product_stock`, `price` |
+| `ZidProcessEvents::saveOrder()` | every mapped field, with ONE implicit rule — a comment saying it preserves `parcel_status` |
+
+So a merchant who edits a product's price in Store Syria and then re-syncs it from Shopify gets
+Shopify's price. And `status = 1` is unconditional: a product the merchant had **withdrawn from
+sale** is republished by the sync.
+
+**What is built, and what it does today.** `App\Support\Channels\ChannelDataOwnership` states the
+rule in one place, and both resync doors and the Zid importer now consult it. It has two parts:
+
+- an **absolute** set no channel may ever write — `products.store_id`, `created_by`, `cost_price`,
+  `name_normalised`, and `zid_orders`' parcel bookkeeping. This needs no decision from you:
+  tenancy is not a sync subject and `cost_price` is your merchants' own margin. It is enforced now.
+- a **declared** set — price, sale price, stock, publication status, the stock toggles — whose owner
+  is a per-channel setting, `sales_channels.catalogue_authority`.
+
+**NOTHING CHANGES UNTIL YOU SAY SO, and that is deliberate.** The assumed authority for a channel the
+registry does not know is the **channel's**, and the registry is a development-and-test-only
+migration, so in production no channel is registered and every field those doors wrote they still
+write. That is asserted by a test that must never be weakened
+(`ChannelDataOwnershipTest::test_an_unregistered_channel_keeps_todays_behaviour_and_writes_every_field`).
+A channel registered through the registry defaults the other way and the merchant's figures stand.
+
+**What is needed.** Which default is right.
+
+1. **Leave it as it is** — the channel is the authority unless a merchant says otherwise. Keeps
+   today's behaviour exactly; a merchant's price edit is still silently lost on the next re-sync, and
+   a withdrawn product is still republished.
+2. **Flip the default to the platform** — a re-sync updates copy, images and attributes and leaves
+   price, stock and publication alone unless the merchant hands them to the channel. This is a
+   **material change to prices and stock**, which your standing rules reserve to you, and it changes
+   what existing merchants' imports do on the next run.
+3. **Split it** — the platform owns `status` (so a withdrawal is never undone) and the channel keeps
+   price and stock. The republication is the half with no plausible upside: a merchant who takes a
+   product off sale did so on purpose.
+
+**Recommendation.** Take option **3**, the split: the platform owns `status`, the channel keeps price
+and stock. Grounded in the measurement rather than in taste — the republication has no plausible
+upside (a merchant who takes a product off sale did so on purpose, and `status = 1` is assigned
+unconditionally, so the sync undoes it on every run), while price and stock are the fields a merchant
+*chose* a channel integration in order to receive, and flipping those changes what every existing
+import does the next time it runs. **The consequence, with its cost:** a merchant's price edit is
+still silently lost on the next re-sync, which is a product limitation you would be accepting rather
+than a defect being fixed; and `status` becoming platform-owned means a product the merchant withdrew
+stays withdrawn even when the channel believes it is live, so the two systems can disagree visibly —
+which is better than disagreeing silently, and is what obligation 3's conflict report is for.
+
+**What it blocks:** nothing is waiting on this to ship. The rule, both doors and 36 tests are in
+place, so your answer is a one-line change to one constant plus inverting one test. `Blocks: NOTHING`.
+
+### J291 — §04-G obligation 2: what should happen when an outbound channel push fails halfway?
+
+`ChannelOutboundSync::push()` makes **one attempt and reports what happened**. No retry, no queue, no
+idempotency key — because a retried write to a third party's catalogue can duplicate a product there,
+and I will not choose that on your behalf.
+
+**What is needed.** Whether an outbound push should be retried, on what schedule, and whether a
+duplicate on the channel's side is an acceptable cost of a retry. If the answer is "retry", the
+provider's own idempotency facility is the mechanism and it needs the credential in `J293` to be
+exercised at all.
+
+**Recommendation.** **No retry.** One attempt, reported, with the failure visible — which is what is
+built. Grounded in the asymmetry: an unsent price can be sent again by hand, while a duplicated
+product on a merchant's Shopify storefront is theirs to clean up and may already have been bought.
+Revisit it if `J292` ever makes pushes automatic, because a scheduled pusher that never retries
+diverges quietly. **The cost:** a transient network failure leaves the channel's price stale until
+the next push, and nothing tells the merchant.
+
+**What it blocks:** nothing today, because nothing calls `push()` (see `J292`). `Blocks: NOTHING`.
+
+### J292 — §04-G obligation 2: who triggers an outbound push, and when?
+
+The governed push door is built and **no route, command or listener calls it.** A merchant-facing
+"publish to channel" surface belongs to a UI phase, and a scheduled pusher changes what a third
+party's catalogue says on its own timetable, which is a product decision.
+
+**What is needed.** One of: a merchant action (a button on the product, pushing on demand); a
+scheduled sweep (and how often); or neither for now, in which case the capability stays available to
+the next phase and this entry records that it was a decision rather than an omission.
+
+**Recommendation.** A **merchant action**, not a schedule. Grounded in `EX-009`/`EX-010`'s direction —
+both bound *how* an integration may ship rather than removing it — and in the fact that a merchant
+pressing a button knows a third party's catalogue is about to change, while a sweep changes it on a
+timetable nobody is watching. **The cost:** per-channel prices do not propagate until somebody acts,
+so a merchant who sets one and forgets will find the channel still selling at the old price.
+
+**What it blocks:** the per-channel price can be recorded and cannot yet leave the platform. Phase
+04's own deliverable is engines with tests, so the obligation is met at that level either way.
+`Blocks: NOTHING in this phase`.
+
+### J293 — §04-G obligation 2: a Shopify token with `write_products`, so the outbound half can be verified against a real provider
+
+**This is the one genuinely credential-dependent item in §04-G, and it is separated from missing code
+exactly as you asked.**
+
+- **MISSING CODE — now written.** `ShopifyAdminApi` had no outward write at all (it set
+  `CURLOPT_CUSTOMREQUEST => 'GET'`). `ShopifyAdminApi::write()` exists, shares the read path's SSRF
+  posture (the address judged before the handle is built, the connection pinned, redirects refused,
+  a deadline), and is driven by 19 tests through the governed door.
+- **CREDENTIAL-DEPENDENT — still unverified.** What no test here can establish is the provider's
+  ANSWER: that Shopify accepts the payload, that the scope is sufficient, that the price lands on the
+  variant rather than the product. That needs a real shop and a token with `write_products`. No such
+  token exists in this repository or in this container, and the door refuses with
+  `refused_no_verified_credential`, naming it.
+
+**What is needed.** Either a development Shopify shop and a token with `write_products` that
+engineering may use for a one-off verification, or an instruction that the outbound half ships
+unverified against the provider and the refusal stands as the shipped behaviour.
+
+**Recommendation.** Provide a **development shop and a scoped token**, for a one-off verification
+only. Grounded in what the tests cannot reach: every refusal and the whole governed path are driven,
+and what is unverified is the provider's answer — whether the price lands on the variant rather than
+the product is the sort of thing only a real call settles, and the sort of thing that is otherwise
+discovered in production. **The cost:** a credential enters the project's environment and must be
+rotated afterwards, which is why the request is for a development shop and not a live one.
+
+**What it blocks:** the provider-side verification of obligation 2's outbound half, and nothing else.
+`Blocks: VERIFICATION`.
+
+### J294 — §04-G obligations 3 and 4: no column ties a channel store to a Store Syria merchant, and that is what keeps three channel surfaces operator-only
+
+**A structural gap, measured and not a defect in anything built.** `zid_orders.store_id` is **Zid's
+own** store identifier, and `zid_stores` links it to a Delivery Syria account rather than to a
+`stores.id`. There is no column against which an ownership predicate could be written, which is
+already why the two `/zid/{storeId}/…` routes are operator-only (`P1-SEC-18` F7).
+
+Three things follow, and all three are honoured in code rather than left to be discovered:
+
+1. `ChannelOrderConflicts` (obligation 3) reads every connected channel store's orders with no tenant
+   predicate **because none can be written**, so any surface over it must stay operator-only.
+2. the external-order ledger (obligation 4) records `store_id = NULL` for a Zid import, and its
+   merchant-scoped reader shows such a row to **nobody** rather than to everybody.
+3. an outbound push cannot be authorised per store for Zid, even though its client CAN post — so the
+   refusal there is `refused_no_provider_write_capability` with the reason named, not a credential
+   problem.
+
+**What is needed.** Whether a column tying a channel store to a Store Syria store should be added. It
+is a change to a live integration's data model and it needs a backfill decision for the Zid stores
+already connected, which is why it is yours rather than engineering's.
+
+**Recommendation.** **Add the column**, and do not backfill automatically. Grounded in the three
+things it unblocks all being merchant-facing and all stopped at the same wall, and in the backfill
+being the only risky half: a wrong guess about which merchant owns a connected Zid store would show
+one merchant another's orders, which is the exposure the operator-only boundary exists to prevent.
+So — the column nullable, written on the next OAuth install, and existing stores left NULL and
+operator-only until a human maps them. **The cost:** merchants who connected Zid before the change
+get nothing new until somebody maps their store by hand, and the ledger's merchant reader goes on
+showing them nothing: correct, and unhelpful.
+
+**What it blocks:** a merchant-facing channel-conflict report, a merchant-facing channel order list,
+and per-store outbound sync for Zid. Everything in those three is built to the operator-only
+boundary and no further. `Blocks: FEATURE`.
+
+## Z. The decision raised by the 2026-12-02 Flutter build (`J51`/`J50`/`J12`)
+
+> **ADDED AT INTEGRATION, 2026-12-02.** Raised in the Flutter repository, where the lane wrote it into
+> its own lane document because this package lives in the Laravel repository and a lane may not move
+> the counters a CI gate asserts. Fifth section letter allocated here in two days.
+
+### J360 — the three wallet STATUS values diverge from the web too, and unifying them re-words every order surface
+
+**`J12` is executed and this is what it did not cover.** The nine wallet TYPE values now follow
+`resources/lang/ar.json`; seven moved. The three wallet STATUS values were measured in the same pass
+and diverge as well:
+
+| key | the app says | the web says |
+|---|---|---|
+| `pending` | قيد الانتظار | **معلق** |
+| `completed` | مكتمل | مكتمل — agrees |
+| `cancelled` | ملغى | **تم إلغاؤه** |
+
+**Why this is a separate decision rather than more of `J12`.** These are **not** wallet-specific keys.
+`pending` and `cancelled` are read across the app's order surfaces — status pills, filter chips, detail
+screens — so unifying them re-words a shipped, user-visible label on **every order screen of a released
+client**. That blast radius was not in front of you when `J12` was ruled on, and `J12`'s own cost note
+(*"needs a coordinated Flutter release with Arabic captures"*) applies with more force here. Only two
+values actually move.
+
+**The options.**
+
+1. **Unify now on the web wording**, accepting the app-wide re-word. **The lane's recommendation and
+   mine**, for `J12`'s own reason: the cost rises every release the divergence survives, and two
+   values is as small as this ever gets. As its own slice, with before/after Arabic captures of the
+   order list, the order detail and the filter chips.
+2. **Unify only the wallet card's rendering**, leaving the shared keys. This produces **two Arabic
+   words for one state inside one app**, which is the condition `J12` was raised to end — so it buys
+   consistency on one screen by creating the original defect somewhere else.
+3. **Accept the divergence.** Free, and the merchant reads one word in the panel and another in the app
+   for the same state.
+
+**What it blocks:** nothing. **Status: OPEN.** This is a question with a recommended answer, not a
+deferral.

@@ -67,8 +67,20 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 152, `price` = 70, `final_price` = 56, `variant_id` = 57,
+ *     `product_id` = 155, `price` = 74, `final_price` = 56, `variant_id` = 58,
  *     **`quantity` = 57 and `qty` = 35**, in 26 and 16 distinct files respectively.
+ *
+ * (Three of the six moved on 2026-12-02 — `product_id` 152 → 155, `price` 70 → 74, `variant_id`
+ * 57 → 58 — and **not one of the eight new sites is an order-line writer.** They are
+ * `CHAN-001`…`CHAN-004`'s channel work: three `Log::warning` context keys, three keys of
+ * `ChannelOutboundSync`'s own return shape, one key of the JSON body it would send to Shopify, and
+ * one column name in `ChannelCatalogue`'s rule insert. Re-measured and corrected rather than
+ * relaxed, which is what `ProductLineKeySpellingCensusTest`'s message asks for — the census is doing
+ * exactly what its definition says, because the definition is a SPELLING and not a semantics:
+ * *"a quoted literal equal to the key, followed by `=>`"*. **So do not read these six as counts of
+ * code that puts a product line on an order**; they are counts of the SPELLING a reader of such code
+ * has to know about, which is what makes them the right instrument for this card and the wrong one
+ * for anything else.)
  *
  * So a reader that knows only one spelling is blind to the other's writers — silently, which is the
  * failure mode this card already had.

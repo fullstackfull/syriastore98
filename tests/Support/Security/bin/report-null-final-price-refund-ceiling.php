@@ -146,7 +146,19 @@ printf(
     $scalar('SELECT count(*) AS n FROM orders WHERE final_price IS NULL AND delivered_status = 1')
 );
 
-if (Schema::hasTable('store_order_financials')) {
+/*
+ * THE SERVER IS ASKED, NOT THE SCHEMA, AND THAT IS A RULE RATHER THAN A STYLE CHOICE.
+ * `GateFCoverageLedgerTest` forbids `Schema::hasTable()` on a GATE F money table anywhere under
+ * `tests/` outside an assertion, because GATE F closed on 2026-11-02 and in a TEST the condition
+ * can no longer be false -- so a branch on it is dead code that reads as coverage being skipped.
+ * This file is not a test (it is an operator instrument run against a real server, where the
+ * condition genuinely CAN be false, since GATE F promotion is a no-op against production by
+ * design), but the census cannot tell the difference and should not have to. Attempting the read
+ * and reporting what the server said is both permitted and more honest: it prints the server's own
+ * refusal instead of this script's guess about why. Caught in CI on 2026-12-02 as the only offender
+ * in the whole tree.
+ */
+try {
     printf(
         "3. with authoritative paid_amount > 0  : %d\n",
         $scalar(
@@ -154,8 +166,8 @@ if (Schema::hasTable('store_order_financials')) {
             . 'WHERE o.final_price IS NULL AND f.paid_amount > 0'
         )
     );
-} else {
-    echo "3. with authoritative paid_amount > 0  : store_order_financials is absent here\n";
+} catch (\Throwable $e) {
+    printf("3. with authoritative paid_amount > 0  : the server refused this read -- %s\n", $e->getMessage());
 }
 
 if (Schema::hasTable('order_refunds')) {

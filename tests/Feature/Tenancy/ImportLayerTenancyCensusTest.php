@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\Analytics\AnalyticsTenancyCensus;
 use Tests\Support\Import\ImportLayerTenancyCensus;
+use Tests\Support\ScansPhpMethods;
 
 /**
  * DATA-001 — THE IMPORT AND SYNC LAYER'S ELOQUENT TENANCY, SITE BY SITE.
@@ -83,6 +84,7 @@ use Tests\Support\Import\ImportLayerTenancyCensus;
 final class ImportLayerTenancyCensusTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
 
     /**
      * EVERY SITE, ITS VERDICT AND ITS DISPOSITION. Measured 2026-11-26.
@@ -101,88 +103,184 @@ final class ImportLayerTenancyCensusTest extends SecurityTestCase
      *                       merchant panel session and is null for a shopper.
      *   OPEN                a real exposure. Count and severity below.
      *
-     * @var array<string, array{0: string, 1: string, 2: string}>  "file:line" => [verdict, disposition, why]
+     * @var array<string, array{0: string, 1: string, 2: string}>  "file::method() -> Model::call" => [verdict, disposition, why]
      */
     private const DISPOSITIONS = [
         // ---------------------------------------------------------------- the vendored CSV importer
-        'packages/workdo/ImportExport/src/app/Imports/BrandImportData.php:30' => ['scoped', 'ok',
+        'packages/workdo/ImportExport/src/app/Imports/BrandImportData.php::model() -> ProductBrand::where' => ['scoped', 'ok',
             'the sibling that gets it right: ->where(store_id, getCurrentStore()) on the duplicate check'],
-        'packages/workdo/ImportExport/src/app/Imports/LabelImportData.php:30' => ['scoped', 'ok',
+        'packages/workdo/ImportExport/src/app/Imports/LabelImportData.php::model() -> ProductLabel::where' => ['scoped', 'ok',
             'as BrandImportData'],
-        'packages/workdo/ImportExport/src/app/Imports/MaincategoryImportData.php:33' => ['scoped', 'ok',
+        'packages/workdo/ImportExport/src/app/Imports/MaincategoryImportData.php::model() -> Category::where' => ['scoped', 'ok',
             'as BrandImportData'],
-        'packages/workdo/ImportExport/src/app/Imports/MaincategoryImportData.php:75' => ['unscoped', 'OPEN',
+        'packages/workdo/ImportExport/src/app/Imports/MaincategoryImportData.php::getRelatedSlugs() -> Category::select' => ['unscoped', 'OPEN',
             'LOW. A slug-uniqueness probe: Category::select()->where(slug, like, ...)->where(id, <>, $id). '
             . 'It reads other tenants\' slugs to avoid a collision and the caller uses the result to '
             . 'suffix a slug, so no tenant row is shown to anyone -- but slugs are guessable store '
             . 'content and the predicate is still missing. Counted, not alarmed about.'],
-        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php:39' => ['unscoped', 'OPEN',
+        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php::model() -> Category::firstOrCreate' => ['unscoped', 'OPEN',
             'HIGH. Category::firstOrCreate by NAME across every tenant -> the imported product gets '
             . 'another store\'s category_id. The store_id in the second argument applies only on the '
             . 'create branch, which is the branch that does NOT run when another store already has '
             . 'the name.'],
-        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php:54' => ['unscoped', 'OPEN',
-            'HIGH. ProductBrand::firstOrCreate by name, as :39'],
-        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php:69' => ['unscoped', 'OPEN',
-            'HIGH. ProductLabel::firstOrCreate by name, as :39'],
-        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php:82' => ['unscoped', 'OPEN',
+        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php::model() -> ProductBrand::firstOrCreate' => ['unscoped', 'OPEN',
+            'HIGH. ProductBrand::firstOrCreate by name, as Category::firstOrCreate above'],
+        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php::model() -> ProductLabel::firstOrCreate' => ['unscoped', 'OPEN',
+            'HIGH. ProductLabel::firstOrCreate by name, as Category::firstOrCreate above'],
+        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php::model() -> Shipping::firstOrCreate' => ['unscoped', 'OPEN',
             'HIGH, AND IT IS NOT A LABEL. Shipping::firstOrCreate by name -> the product\'s shipping_id '
             . 'names another store\'s shipping row, so another merchant\'s configuration prices its '
             . 'delivery.'],
-        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php:94' => ['unscoped', 'OPEN',
+        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php::model() -> Tax::firstOrCreate' => ['unscoped', 'OPEN',
             'HIGH, AND IT IS MONEY. Tax::firstOrCreate by name -> the product\'s tax_id names another '
             . 'store\'s tax row.'],
-        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php:103' => ['unscoped', 'OPEN',
+        'packages/workdo/ImportExport/src/app/Imports/ProductsImportData.php::model() -> Product::where' => ['unscoped', 'OPEN',
             'HIGH, AND IT LOSES DATA SILENTLY. The duplicate check Product::where(name)->where(category_id) '
             . 'reads every tenant\'s catalogue, so a name another store already uses in the adopted '
             . 'category makes the row "Skipped: Duplicate product" and the importing merchant never '
             . 'gets the product.'],
-        'packages/workdo/ImportExport/src/app/Imports/SubcategoryImportData.php:33' => ['unscoped', 'OPEN',
+        'packages/workdo/ImportExport/src/app/Imports/SubcategoryImportData.php::model() -> Category::firstOrCreate' => ['unscoped', 'OPEN',
             'HIGH. The PARENT-category lookup, Category::firstOrCreate by name -- in the one sibling '
-            . 'whose own duplicate check (:45) IS scoped. So the sub-category is correctly confined to '
+            . 'whose own duplicate check (its Category::where) IS scoped. So the sub-category is correctly confined to '
             . 'this store and hangs off a parent that may belong to another.'],
-        'packages/workdo/ImportExport/src/app/Imports/SubcategoryImportData.php:45' => ['scoped', 'ok',
-            'the duplicate check is scoped; only its parent lookup at :33 is not'],
+        'packages/workdo/ImportExport/src/app/Imports/SubcategoryImportData.php::model() -> Category::where' => ['scoped', 'ok',
+            'the duplicate check is scoped; only its parent lookup (Category::firstOrCreate) is not'],
 
         // ---------------------------------------------------------------------------- the exports
-        'packages/workdo/ImportExport/src/app/Exports/ProductsExportData.php:37' => ['unscoped', 'ok_other_column',
+        'packages/workdo/ImportExport/src/app/Exports/ProductsExportData.php::collection() -> Store::findOrFail' => ['unscoped', 'ok_other_column',
             '`stores` has no store_id column; Store::findOrFail($storeId) with $storeId = '
             . 'getCurrentStore() ?? Auth::user()->current_store IS the principal\'s own store'],
-        'packages/workdo/ImportExport/src/app/Exports/ProductsExportData.php:39' => ['scoped', 'ok',
+        'packages/workdo/ImportExport/src/app/Exports/ProductsExportData.php::collection() -> Product::where' => ['scoped', 'ok',
             'Product::where(store_id, $store->id), traced two levels to getCurrentStore()'],
-        'packages/workdo/ProductCSV/src/app/Exports/ProductsExportData.php:39' => ['unscoped', 'ok_other_column',
+        'packages/workdo/ProductCSV/src/app/Exports/ProductsExportData.php::collection() -> Store::findOrFail' => ['unscoped', 'ok_other_column',
             'as ImportExport ProductsExportData:37'],
-        'packages/workdo/ProductCSV/src/app/Exports/ProductsExportData.php:41' => ['unscoped', 'ok_route_store',
+        'packages/workdo/ProductCSV/src/app/Exports/ProductsExportData.php::collection() -> Store::where' => ['unscoped', 'ok_route_store',
             'Store::where(slug, request()->route(storeslug)) -- the storefront branch, taken when no '
             . 'panel session exists. `stores` has no store_id, and the route is the correct source '
-            . 'for a storefront handler. THE STORE IT RESOLVES IS THEN NEVER USED, which is :44\'s '
+            . 'for a storefront handler. THE STORE IT RESOLVES IS THEN NEVER USED, which is this file\'s Product::where finding, '
             . 'finding, not this line\'s.'],
-        'packages/workdo/ProductCSV/src/app/Exports/ProductsExportData.php:44' => ['unscoped', 'OPEN',
+        'packages/workdo/ProductCSV/src/app/Exports/ProductsExportData.php::collection() -> Product::where' => ['unscoped', 'OPEN',
             'CRITICAL. Product::where(id, request()->route(id)) -- a bare id, on an UNAUTHENTICATED '
             . 'route, ignoring the $store resolved two lines above. Exports any store\'s product with '
             . 'its price, stock and low-stock threshold.'],
-        'packages/workdo/ProductCSV/src/app/Http/Controllers/ProductCSVController.php:85' => ['unscoped', 'OPEN',
+        'packages/workdo/ProductCSV/src/app/Http/Controllers/ProductCSVController.php::csvExport() -> Product::where' => ['unscoped', 'OPEN',
             'CRITICAL. The same door\'s controller half: Product::where(id, $id)->first() with no '
             . 'store predicate and no permission check, behind middleware [web] alone.'],
 
         // ------------------------------------------------------------- the host-side storefront syncs
-        'app/Http/Controllers/ShopifyProductController.php:143' => ['unscoped', 'ok_other_column',
+        'app/Http/Controllers/ShopifyProductController.php::show() -> User::find' => ['unscoped', 'ok_other_column',
             '`users` has no store_id; User::find($user->creatorId()) is the caller\'s OWN tenant root'],
-        'app/Http/Controllers/ShopifyProductController.php:160' => ['scoped', 'ok', 'Category::where(store_id, $storeId)'],
-        'app/Http/Controllers/ShopifyProductController.php:450' => ['scoped', 'ok', 'as :160'],
-        'app/Http/Controllers/ShopifyProductController.php:608' => ['unscoped', 'ok_derived',
+        'app/Http/Controllers/ShopifyProductController.php::show() -> Category::where' => ['scoped', 'ok', 'Category::where(store_id, $storeId)'],
+        'app/Http/Controllers/ShopifyProductController.php::edit() -> Category::where' => ['scoped', 'ok', 'as show()\'s Category::where'],
+        'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductVariant::where (1 of 3)' => ['unscoped', 'ok_derived',
             'ProductVariant::where(product_id, $product->id) where $product is the return of '
             . 'ImportMappingOwnership::owned() -- already compared with the caller\'s store'],
-        'app/Http/Controllers/ShopifyProductController.php:623' => ['unscoped', 'ok_derived', 'as :608'],
-        'app/Http/Controllers/ShopifyProductController.php:626' => ['unscoped', 'ok_derived', 'as :608'],
-        'app/Http/Controllers/ShopifyProductController.php:652' => ['scoped', 'ok', 'ProductImage::where(..., store_id, $storeId)'],
-        'app/Http/Controllers/WoocomProductController.php:104' => ['unscoped', 'ok_other_column',
-            'as ShopifyProductController:143'],
+        'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductVariant::where (2 of 3)' => ['unscoped', 'ok_derived', 'as (1 of 3)'],
+        'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductVariant::where (3 of 3)' => ['unscoped', 'ok_derived', 'as (1 of 3)'],
+        'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductImage::where' => ['scoped', 'ok', 'ProductImage::where(..., store_id, $storeId)'],
+        'app/Http/Controllers/WoocomProductController.php::show() -> User::find' => ['unscoped', 'ok_other_column',
+            'as ShopifyProductController::show() -> User::find'],
     ];
 
     private function census(): ImportLayerTenancyCensus
     {
         return new ImportLayerTenancyCensus(base_path());
+    }
+
+    /**
+     * THE LIVE SITES, KEYED BY METHOD AND ANCHOR RATHER THAN BY LINE -- converted 2026-12-02.
+     *
+     * WHY IT WAS CONVERTED, AND IT WAS NOT A TIDY-UP. Thirty-four lines of comment inserted into
+     * `ShopifyProductController::edit()` for `CHAN-001`..`CHAN-004` obligation 2 moved four of this
+     * table's keys by exactly 34 and the ratchet went red against code whose VERDICTS had not
+     * changed at all. That is the failure CLAUDE.md records at length: *"a `\Log::warning` moved
+     * from `AccountProfileController.php:2014` to `:2096` -- same file, same message, same call --
+     * and the ratchet reported it as UNDOCUMENTED. The entry did not rot; the KEY rotted."* It also
+     * records the answer: *"A re-pointing tool is the wrong answer anyway: it keeps the key.
+     * Convert instead, and `Tests\Support\ScansPhpMethods` is the shared scanner to use"* -- so
+     * this uses that scanner rather than a second brace walk, the duplicate of which was found to
+     * have been ending methods inside string literals since it was written.
+     *
+     * BOTH HALVES OF THE KEY ARE LOAD-BEARING. The METHOD survives any insertion above it. The
+     * ANCHOR -- `Model::call` -- keeps the precision the line gave for free, so three unscoped
+     * reads in one method stay three claims and do not collapse into *"this method contains at
+     * least one"*. CLAUDE.md records exactly that collapse emptying two set comparisons which were
+     * then *"satisfied by two empty arrays"*, which is a silent reduction in what the table states.
+     *
+     * `(n of m)` disambiguates a repeated anchor within one method, the same rule the observability
+     * inventory uses, and an edit that shifts lines does not reorder them.
+     * {@see test_premise_the_method_keys_do_not_collapse_two_sites_into_one} executes the guard
+     * rather than trusting this paragraph.
+     *
+     * @return array<string, string>
+     */
+    private function liveVerdicts(): array
+    {
+        $names = [];
+
+        foreach ($this->census()->sites() as $site) {
+            $names[] = [
+                $this->siteName($site['file'], $site['line'], $site['model'] . '::' . $site['call']),
+                $site['verdict'],
+            ];
+        }
+
+        $totals = [];
+
+        foreach ($names as [$name]) {
+            $totals[$name] = ($totals[$name] ?? 0) + 1;
+        }
+
+        $seen = [];
+        $actual = [];
+
+        foreach ($names as [$name, $verdict]) {
+            if (($totals[$name] ?? 0) > 1) {
+                $seen[$name] = ($seen[$name] ?? 0) + 1;
+                $name .= ' (' . $seen[$name] . ' of ' . $totals[$name] . ')';
+            }
+
+            $actual[$name] = $verdict;
+        }
+
+        return $actual;
+    }
+
+    /**
+     * THE PREMISE OF THE CONVERSION: one key per site, still.
+     *
+     * A method key without an anchor, or an anchor rule that forgot to disambiguate repeats, would
+     * make the set comparison above smaller than the census -- and it would PASS, because the
+     * declared table would be edited to match. So the count is executed: as many keys as sites.
+     */
+    public function test_premise_the_method_keys_do_not_collapse_two_sites_into_one(): void
+    {
+        $sites = $this->census()->sites();
+
+        $this->assertGreaterThan(20, count($sites),
+            'the census found almost nothing, so this premise is vacuous');
+        $this->assertCount(
+            count($sites),
+            $this->liveVerdicts(),
+            'two sites share one key, so the verdict table states less than it appears to'
+        );
+
+        /*
+         * AND THE ANCHOR MUST BE THERE, which the count alone does NOT establish -- measured by
+         * mutation 2026-12-02 and it is the reason this assertion exists. Dropping the anchor from
+         * the key left the count CORRECT, because `(n of m)` then disambiguated the collapsed keys
+         * instead: `edit() (1 of 4)` is still one key per site. The keys would be positional, so a
+         * new site inserted in the middle of a method silently re-points every later claim -- the
+         * line key's own failure mode, reintroduced under a method key. So the SHAPE is asserted
+         * too: every key names `Model::call`.
+         */
+        foreach (array_keys($this->liveVerdicts()) as $key) {
+            $this->assertMatchesRegularExpression(
+                '/ -> [A-Za-z_\\\\]+::[A-Za-z_]+/',
+                $key,
+                'a key names no anchor, so it is positional within its method: ' . $key
+            );
+        }
     }
 
     /**
@@ -195,11 +293,7 @@ final class ImportLayerTenancyCensusTest extends SecurityTestCase
      */
     public function test_the_import_layer_verdicts_are_exactly_these(): void
     {
-        $actual = [];
-
-        foreach ($this->census()->sites() as $site) {
-            $actual[$site['file'] . ':' . $site['line']] = $site['verdict'];
-        }
+        $actual = $this->liveVerdicts();
 
         $expected = [];
 
