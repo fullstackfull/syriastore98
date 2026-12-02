@@ -67,9 +67,16 @@
                 aria-describedby="parent_id-help">
             <option value="">{{ __('None') }}</option>
             @foreach ($categoryTree as $cat)
+                {{-- GAP-524. `$disabledParentIds` is the set `CategoryController::edit()` computed
+                     with `parentChainReaches()` -- THE SAME METHOD `resolveParentId()` refuses
+                     with. It is NOT recomputed here, and it must not be: this loop used to spell
+                     its own version of the rule (`$cat['id'] == $category->id`), which named only
+                     the category ITSELF, so every DESCENDANT stayed selectable and was refused on
+                     submit. There is no `$category->id` test left here on purpose -- the id is in
+                     the set already, and restating it would re-open the chance to disagree. --}}
                 <option value="{{ $cat['id'] }}"
                     {{ $cat['id'] ==  $category->parent_id ? 'selected' : ''}}
-                    {{ $cat['id'] ==  $category->id ? 'disabled' : '' }}>{!! $cat['name'] !!}
+                    @disabled(in_array((int) $cat['id'], $disabledParentIds, true))>{!! $cat['name'] !!}
                 </option>
             @endforeach
         </select>
