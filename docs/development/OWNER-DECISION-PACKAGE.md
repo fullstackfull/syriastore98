@@ -3054,6 +3054,18 @@ comment**. **Ten** Phase 03 harnesses exist and **none** is referenced by any wo
 clone elsewhere reproduces none of it without those two installs plus the seeded multi-store fixture, a free port,
 two dev symlinks and `APP_DEBUG=false`. That is a fact about the evidence base, not an argument for either option.
 
+**ONE OF THOSE LISTED COSTS SHRANK ON 2026-12-01, AND THE RECOMMENDATION ABOVE IS UNCHANGED BY IT.** *"The seeded
+multi-store fixture"* was, until then, **not reproducible at all**: the documented recipe produced three of the five
+declared stores while all three of its commands exited 0, because with no `.env` present `APP_ENV` falls back to
+`production`, `seed-p2dev.php` correctly refuses, and `php artisan tinker --execute` prints that exception and
+**exits 0**. It is reproducible now — one documented sequence, all five stores, and the fixture tool **refuses** an
+incomplete set instead of reporting success. So this item is now an ordinary setup step rather than an obstacle
+nobody could clear. **This is recorded because it slightly strengthens the case for the option engineering did NOT
+recommend**, and an owner should not have to discover that for themselves. **It does not touch the basis of the
+recommendation**, which is the two undeclared tools: `playwright` lives outside the repository and `axe-core` is not
+installed here at all, and neither fact is changed by anything about the fixture. Evidence:
+`docs/development/phase-3/evidence/p03-fixture-store-set-2026-12-01/`.
+
 **Engineering's recommendation: declare them manual-by-design on your own precedent**, recording the two undeclared
 tools as the reason. **No `ci.yml` change has been made** and none will be without this answer.
 

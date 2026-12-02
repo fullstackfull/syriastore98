@@ -1,0 +1,24 @@
+  SS_P3_STORES="damascus-textiles" -- NARROWED RUN over 1 of 5 stores. These figures are NOT the published five-store matrix.
+
+  48 page load(s) over 8 store/locale/appearance combinations
+  1 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8921
+  every combination yielded a product detail route to scan
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, rule color-contrast
+    rule (impact)                       rows  nodes  where
+    color-contrast (serious)               4      4  stylique/en/light stylique/en/auto/os-lt stylique/ar/light stylique/ar/auto/os-lt
+
+  nodes:
+    color-contrast stylique/en/light/product/woven-panel-no-06  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique/en/auto/os-lt/product/woven-panel-no-04  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique/ar/light/product/woven-panel-no-23  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique/ar/auto/os-lt/product/woven-panel-no-05  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+
+  BY ROUTE -- nodes per rule per page
+    color-contrast       /product/{slug}=4
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

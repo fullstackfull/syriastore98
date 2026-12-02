@@ -14,7 +14,7 @@ function db(expr){
 }
 (async()=>{
   execFileSync('php',['artisan','tinker','--execute',"require base_path('database/seed-p2dev.php');"],
-    {cwd:REPO,env:Object.assign({},process.env,{DB_CONNECTION:'sqlite',DB_DATABASE:path.join(REPO,'database','p2dev.sqlite'),CACHE_STORE:'file'}),stdio:'pipe'});
+    {cwd:REPO,env:Object.assign({},process.env,{APP_ENV:'local',DB_CONNECTION:'sqlite',DB_DATABASE:path.join(REPO,'database','p2dev.sqlite'),CACHE_STORE:'file'}),stdio:'pipe'});
 
   const before = db('DB::table("product_variants")->where("product_id",1)->orderBy("id")->get(["variant","variation_price","stock","sku"])');
   console.log('  BEFORE: ' + before.length + ' variants, prices=' + JSON.stringify(before.map(v=>v.variation_price)));

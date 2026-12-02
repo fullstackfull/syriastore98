@@ -48,6 +48,24 @@
 # there are `*_cover.jpg` and `*_one.jpg` and are regenerable, so they must be DELETED rather than
 # ignored. Deleting the 156 left the tracked count at 407, unchanged, and none of their names
 # collided with a tracked file -- check both before removing any more.
+# AND NOW NEITHER OF THOSE ID RULES COVERS IT EITHER, BECAUSE THE FIXTURE'S STORE ID MOVED.
+# Measured 2026-12-01 while making the Phase 03 store set reproducible: the documented rebuild
+# recipe needs `APP_ENV=local`, and with it `seed-p2dev.php` runs AFTER `DatabaseSeeder` has
+# already issued stores 1 (`my-store`) and 2 (`stylique`) -- so `Damascus Textiles` is store 3 and
+# `Aleppo Soap Co` is store 4, not 1 and 2. A rebuild therefore writes its images under
+# `uploads/3/p2dev/`, which the `/uploads/1/` and `/uploads/uploads/1/` rules above let straight
+# through, and `uploads/3/` holds 8 TRACKED product files -- so the store-2 remedy ("delete them,
+# never ignore the id") would apply here as well if the id were the discriminator.
+#
+# IT IS NOT. `seed-p2dev.php:905,914` writes into its own `p2dev/` segment --
+# `uploads/<store id>/p2dev/...` -- and MEASURED: `git ls-files uploads/ | grep -c p2dev` is **0**,
+# so no tracked product content has ever lived under that segment at any store id. Ignoring the
+# SEGMENT rather than the id is therefore both safe and id-independent: the next time the vendor's
+# seeder shifts the fixture's id, this rule still holds and no further measurement is needed.
+# 6 files (3 swatches + 3 webp variants) were untracked under it when this was written.
+/uploads/*/p2dev/
+/uploads/uploads/*/p2dev/
+
 /vendor/
 /node_modules/
 

@@ -53,9 +53,14 @@ Two knobs, both off for the figures here:
 #    MySQL-only `SET FOREIGN_KEY_CHECKS` statements in `Utility`. Both are fixed on dev and
 #    `tests/Feature/Setup/CleanDatabaseSeedsTest` pins it, so the two-step workaround this file
 #    used to carry is no longer needed.
-php artisan migrate:fresh --seed --force
-php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
-php docs/development/phase-3/tools/seed-storefront-fixture.php
+APP_ENV=local php artisan migrate:fresh --seed --force
+APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+APP_ENV=local php docs/development/phase-3/tools/seed-storefront-fixture.php
+#   ^^^^^^^^^^^^^^ NOT OPTIONAL, and its absence is why this recipe used to produce only three of
+#   the five declared stores while all three commands exited 0. There is no `.env`, so APP_ENV
+#   defaults to `production`; `seed-p2dev.php:15` refuses outside local/testing and it is the only
+#   creator of `damascus-textiles` and `aleppo-soap`; and `tinker --execute` prints the exception
+#   and exits 0. Measured 2026-12-01. The fixture tool now refuses an incomplete set and says so.
 
 # 2. the dev symlinks, or every theme stylesheet 404s (`artisan serve` serves public/ only)
 ln -s ../themes public/themes ; ln -s ../uploads public/uploads    # both gitignored
@@ -136,6 +141,21 @@ harness unrunnable outside one particular checkout:
    dated record of a measurement that happened, and regenerating it until the names matched would
    be inventing a measurement rather than reporting one. **Future captures will name the
    clean-database stores, and that is a gain rather than a discrepancy to hide.**
+
+> **SUPERSEDED 2026-12-01/02 — THE FIXTURE'S STORE SET IS REPRODUCIBLE AND THE PARAGRAPH ABOVE IS
+> KEPT AS THE RECORD OF WHAT WAS BELIEVED.** The cause was never the fixture: with no `.env` present
+> `APP_ENV` falls back to `production`, `database/seed-p2dev.php:15` correctly refuses, and
+> `php artisan tinker --execute` prints that exception and **exits 0** — so the recipe reported
+> success having created neither `damascus-textiles` nor `aleppo-soap`. With `APP_ENV=local` on the
+> documented sequence a clean database produces **all five** declared stores, and
+> `seed-storefront-fixture.php` now **refuses** an incomplete set instead of printing "skipped" and
+> exiting 0. `docs/development/phase-3/evidence/p03-fixture-store-set-2026-12-01/`.
+
+   **The conclusion is unchanged and now rests on the reason that was always the real one:** these
+   captures are not regenerated because rewriting which stores a dated measurement was about would
+   be inventing a measurement — which holds whether or not the stores can be recreated. What is no
+   longer true is the premise that they *could not* be. A reader following the commands above now
+   gets `damascus-textiles` and `aleppo-soap`, so this run **is** reproducible store-for-store.
 2. **Checkout's order summary is in no capture and cannot be.**
    `public/assets/js/front-theme.js` replaces `.checkout_page_cart` wholesale from an AJAX response;
    the server-rendered panel is **0 bytes of inner HTML**, measured. The captures cover the checkout

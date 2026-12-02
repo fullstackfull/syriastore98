@@ -1,0 +1,36 @@
+### ARM A — the recipe as every README printed it, WITHOUT APP_ENV
+
+$ php artisan migrate:fresh --seed --force
+   INFO  Seeding database.  
+
+exit=0
+
+$ php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+
+   RuntimeException  seed-p2dev.php is a development fixture and refuses to run outside local/testing. It creates a super-admin account with a known password.
+
+exit=0
+
+$ php docs/development/phase-3/tools/seed-storefront-fixture.php
+  store 5   p3fixt-latakia-green   3 categories, 2 brands, 8 products (8 new)
+  store 1   (my-store            ) can sign in as p3-shopper@my-store.test
+  store 2   (stylique            ) can sign in as p3-shopper@stylique.test
+  store 3   (p3fixt-no-theme     ) can sign in as p3-shopper@p3fixt-no-theme.test
+  store 4   (p3fixt-homs-tech    ) can sign in as p3-shopper@p3fixt-homs-tech.test
+  store 5   (p3fixt-latakia-green) can sign in as p3-shopper@p3fixt-latakia-green.test
+  theme_customizes: no store with slug damascus-textiles, skipped
+  theme_customizes: no store with slug aleppo-soap, skipped
+
+  theme_customizes: 29 row(s) written, 29 total now
+  p3fixt-homs-tech     reads its own logo: uploads/p3fixt/p3fixt-homs-tech/logo.png
+  p3fixt-latakia-green reads its own logo: uploads/p3fixt/p3fixt-latakia-green/logo.png
+  p3fixt-no-theme      reads its own logo: uploads/p3fixt/logo-p3fixt-no-theme.png
+  declared store OK   p3fixt-no-theme        id=3   (this tool)
+  declared store OK   p3fixt-homs-tech       id=4   (this tool)
+  declared store OK   p3fixt-latakia-green   id=5   (this tool)
+
+FIXTURE INCOMPLETE:
+  - declared store 'damascus-textiles' does not exist -- database/seed-p2dev.php is its creator, and it is needed for: stylique + the 32-product catalogue; the M0/M1/M2 baseline store
+  - declared store 'aleppo-soap' does not exist -- database/seed-p2dev.php is its creator, and it is needed for: the SECOND stylique tenant; every cross-tenant negative check
+  - ALL of the above are created by database/seed-p2dev.php, which REFUSES to run unless APP_ENV is local or testing (seed-p2dev.php:15) -- and there is no .env here, so the default is production. `php artisan tinker --execute` prints that exception and EXITS 0, so the step looked like it worked. Re-run it as:
+      APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"

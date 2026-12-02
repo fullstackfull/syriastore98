@@ -634,11 +634,36 @@ select {
      runtime JIT injects AFTER this stylesheet, so an unweighted declaration loses on source
      order at equal specificity. Measured by tests/Unit/Ui/StorefrontProductTabStripInkTest. */
   color: var(--brand-ink-on-surface, var(--primary-color)) !important;
-  border-color: var(--primary-color);
+  /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11 NON-TEXT CONTRAST, the second half of this component.
+     WAS `var(--primary-color)`. The markup supplies the 2px bottom border (`md:border-b-2`) and
+     this supplies its colour, so this border IS the active tab's state indicator -- measured: the
+     INACTIVE tab's border-bottom-color is `rgba(0, 0, 0, 0)`, so nothing else distinguishes the
+     state geometrically. 1.4.11 therefore applies at a 3:1 floor, and axe's `color-contrast` rule
+     measures TEXT only, so no axe run on any theme had ever looked at it.
+     Measured in Chromium by docs/development/phase-3/tools/verify-non-text-contrast.cjs over 32
+     rows (4 themed stores x 2 locales x 4 appearance states), 0 premise failures, APP_DEBUG=false:
+     THIS theme's #f8796c on #ffffff is 2.64:1 -- the ONLY failing arm of the six, and the same arm
+     whose ink failed worst. Its dark arm is 5.38:1 and passes.
+     Reads the SAME token as the `color` above, so the underline and the label are one colour:
+     4.99:1 light / 5.27:1 dark. No brand colour and no fill is touched. NO `!important`: measured,
+     Tailwind's `border-transparent` loses to this at equal specificity (the rendered value really
+     is rgb(248, 121, 108)), unlike `text-gray-500` which is why the `color` above keeps it. */
+  border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
-  border-color: var(--primary-color);
+  /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11, THE SECOND NON-TEXT INDICATOR ON THIS PAGE.
+     WAS `var(--primary-color)`. This 1px border marks WHICH gallery image is showing, and 1.4.11
+     sets no minimum thickness, so it is in scope exactly as the tab strip's 2px underline is.
+     The tab strip was repaired earlier the same day and this was written down in that evidence as
+     "NOT measured by this instrument" -- so the instrument was widened rather than the note left
+     standing, which is the mistake this component already made once.
+     Measured over 64 rows (2 indicators x 4 themed stores x 2 locales x 4 appearance states),
+     0 absent, 0 premise failures, APP_DEBUG=false: #f8796c on #ffffff is 2.64:1 -- 8 of the 64
+     rows, all of them THIS theme's light arms, and the only failures in the set. Dark is 5.38:1.
+     Reads the same token as the tab strip: 4.99:1 light / 5.27:1 dark. The brand colour and every
+     fill are untouched. */
+  border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 
 /**** product-list css  *****/

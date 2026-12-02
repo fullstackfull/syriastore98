@@ -54,9 +54,40 @@ use PHPUnit\Framework\TestCase;
  * axe reported for these very nodes, and `#262b33` is `--ss-surface`'s dark value in
  * `public/css/store-syria-ds.css`.
  *
- * NOT IN SCOPE, AND NAMED SO IT IS NOT READ AS COVERED: the active tab's 2px `border-color` still
- * carries the raw brand colour. That is WCAG 1.4.11 non-text contrast at a 3:1 floor, axe's
- * `color-contrast` rule does not measure it, and nothing here has measured it either.
+ * THE 2px BORDER IS NOW IN SCOPE, AND IT IS THE SECOND HALF OF THE SAME COMPONENT. This paragraph
+ * used to read *"NOT IN SCOPE ... nothing here has measured it either"*, and that was true until
+ * 2026-12-02. The active tab is identified by TWO declarations -- its ink, measured above against
+ * AA's 4.5:1 floor, and `border-color` on a 2px bottom border, which is **WCAG 2.1 SC 1.4.11
+ * non-text contrast at a 3:1 floor**. axe's `color-contrast` rule measures text only, so no axe
+ * run on any theme has ever looked at the border.
+ *
+ * MEASURED 2026-12-02 in real Chromium by `docs/development/phase-3/tools/verify-non-text-contrast.cjs`
+ * -- a new instrument, because no existing one reads a border -- over the four themed fixture
+ * stores, both locales and all four appearance states, `APP_DEBUG=false`:
+ *
+ *     stylique   #f8796c on #ffffff   2.64:1   FAILS the 3:1 floor   LIGHT states only
+ *     stylique   #f8796c on #262b33   5.38:1   passes
+ *     techzonix  #9952e0 on #ffffff   4.53:1   passes
+ *     techzonix  #9952e0 on #262b33   3.14:1   passes, by 0.14
+ *     greentic   #39843c on #ffffff   4.63:1   passes
+ *     greentic   #39843c on #262b33   3.08:1   passes, by 0.08
+ *
+ * SO THE BORDER FAILS ON ONE THEME AND ONE APPEARANCE, not three. The floor is 3:1 rather than
+ * 4.5:1, which is why the same six colour/surface pairs that produced three AA failures above
+ * produce exactly one here -- and the one is stylique's light arm, the same arm whose ink failed
+ * worst. **Two of the six pass by less than 0.15**, which is the reason all three themes are
+ * repaired rather than only the failing one: a repair applied to part of a duplicated declaration
+ * is the failure mode this very defect is an instance of, and a 3.08:1 margin is one palette
+ * tweak from red.
+ *
+ * THE REPAIR TAKES NO BRAND DECISION AND NO NEW VALUE -- it points `border-color` at the same
+ * `--brand-ink-on-surface` the `color` beside it already reads. Measured from the shipped tokens:
+ * 4.99 / 5.27 (stylique light/dark), 5.32 / 5.58 (techzonix), 5.12 / 5.06 (greentic) -- every arm
+ * clears 3:1 with margin, and `--primary-color` is not touched in any theme. What IS new is the
+ * APPLICATION: before this, the shared appearance layer read the token for `color` only, including
+ * in its `.border-[var(--primary-color)]` rule, which sets `color` and not `border-color`. Said
+ * plainly rather than implied, because "the token is already used for borders" would have been
+ * false.
  */
 class StorefrontProductTabStripInkTest extends TestCase
 {
@@ -79,6 +110,14 @@ class StorefrontProductTabStripInkTest extends TestCase
 
     /** WCAG 2.0 AA, 1.4.3, normal-size text. The tab labels are `font-semibold` at 14–16px. */
     private const FLOOR = 4.5;
+
+    /**
+     * WCAG 2.1 SC 1.4.11 NON-TEXT CONTRAST. A different floor for a different question: the 2px
+     * bottom border is not text, so 3:1 applies to it and 4.5:1 does not. Keeping both constants
+     * in one class is deliberate -- the two declarations identify the SAME state on the SAME
+     * element, and splitting them across files is how one of them went unmeasured for a month.
+     */
+    private const NON_TEXT_FLOOR = 3.0;
 
     private static function root(): string
     {
@@ -231,6 +270,105 @@ class StorefrontProductTabStripInkTest extends TestCase
         ));
     }
 
+    /**
+     * WCAG 1.4.11, THE 2px BORDER. Same element, same state, different floor -- and the thing no
+     * axe run measures.
+     *
+     * A FAILING ASSERTION HERE IS NOT INTERCHANGEABLE WITH THE ONE ABOVE. The ink can clear 4.5:1
+     * while the border sits at 2.64:1, which is exactly the state this component shipped in
+     * between the 2026-12-01 ink repair and the 2026-12-02 border repair: one declaration pointed
+     * at the deepened token and the one on the next line still pointed at the raw brand colour.
+     */
+    #[Test]
+    #[DataProvider('themes')]
+    public function test_the_active_product_tab_border_clears_the_non_text_floor(string $theme): void
+    {
+        $css = self::withoutComments($this->read("themes/{$theme}/assets/css/main-style.css"));
+
+        $declared = $this->activeTabBorderColour($css);
+
+        $this->assertNotNull($declared, sprintf(
+            'premise: %s declares no `border-color` on `.tab-button.active`, so the active tab has '
+            . 'no 2px underline at all and this measurement is about nothing. The markup carries '
+            . '`md:border-b-2 border-transparent`, so with no theme declaration the border renders '
+            . 'TRANSPARENT and the state is conveyed by ink alone. The rule existed when this was '
+            . 'written, in all three themes.',
+            $theme
+        ));
+
+        $failures = [];
+
+        foreach (self::SURFACE as $appearance => $surface) {
+            $tokens = $this->tokensFor($css, $appearance);
+            $colour = $this->resolve((string) $declared, $tokens);
+
+            $this->assertNotNull($colour, sprintf(
+                'premise: %s/%s — `%s` could not be resolved to a colour from the tokens this '
+                . 'stylesheet declares. An unresolvable value is not a pass.',
+                $theme,
+                $appearance,
+                (string) $declared
+            ));
+
+            $ratio = self::ratio((array) $colour, (array) self::parse($surface));
+
+            if ($ratio < self::NON_TEXT_FLOOR) {
+                $failures[] = sprintf(
+                    '%s/%s: %s on %s = %.2f:1',
+                    $theme,
+                    $appearance,
+                    self::hex((array) $colour),
+                    $surface,
+                    $ratio
+                );
+            }
+        }
+
+        $this->assertSame([], $failures, sprintf(
+            "the active product-detail tab's 2px border fails WCAG 1.4.11 non-text contrast "
+            . "(%.1f:1):\n  %s\n\n"
+            . "This is the state indicator for the tab, so 1.4.11 applies to it, and axe's "
+            . "`color-contrast` rule does NOT measure it -- it measures text. Point "
+            . "`.tab-button.active`'s `border-color` at `var(--brand-ink-on-surface, "
+            . "var(--primary-color))`, the same token the `color` on the line above already reads. "
+            . "Measured from the shipped tokens, every arm then clears 3:1 with margin "
+            . "(4.99-5.58:1). Do NOT satisfy this by changing a theme's `--primary-color`: that is "
+            . "the FILL colour, it is `J52`, it is the owner's, and the fill is not what failed.",
+            self::NON_TEXT_FLOOR,
+            implode("\n  ", $failures)
+        ));
+    }
+
+    /**
+     * AND THE TWO DECLARATIONS MUST READ THE SAME TOKEN, asserted separately from the arithmetic.
+     *
+     * The arithmetic above would pass if a theme pointed its border at some OTHER colour that
+     * happens to clear 3:1. That would leave the active tab's underline a different colour from its
+     * label -- one component, one state, two colours -- which is a visual-design change nobody
+     * decided. This holds the repair to the shape that took no decision.
+     */
+    #[Test]
+    #[DataProvider('themes')]
+    public function test_the_border_and_the_ink_read_the_same_token(string $theme): void
+    {
+        $css = self::withoutComments($this->read("themes/{$theme}/assets/css/main-style.css"));
+
+        $ink = $this->activeTabColour($css);
+        $border = $this->activeTabBorderColour($css);
+
+        $this->assertNotNull($ink, "premise: {$theme} declares no `color` on `.tab-button.active`.");
+        $this->assertNotNull($border, "premise: {$theme} declares no `border-color` on `.tab-button.active`.");
+
+        $this->assertStringContainsString('--brand-ink-on-surface', (string) $ink,
+            "{$theme}'s `.tab-button.active` ink no longer reads `--brand-ink-on-surface`.");
+
+        $this->assertStringContainsString('--brand-ink-on-surface', (string) $border,
+            "{$theme}'s `.tab-button.active` border reads `" . (string) $border . "` while its ink "
+            . 'reads the deepened token. One component indicating one state in two different '
+            . 'colours is a visual-design change, not a contrast repair -- and the raw brand '
+            . 'colour is what failed 1.4.11 on stylique at 2.64:1.');
+    }
+
     /* ================================================================================= plumbing */
 
     /** The `color` declaration on `.tab-button.active`, or null when the rule carries none. */
@@ -241,6 +379,27 @@ class StorefrontProductTabStripInkTest extends TestCase
         }
 
         if (preg_match('/(?<![\w-])color\s*:\s*([^;]+)/i', $rule[1], $decl) !== 1) {
+            return null;
+        }
+
+        return trim(str_ireplace('!important', '', $decl[1]));
+    }
+
+    /**
+     * The `border-color` declaration on `.tab-button.active`, or null when the rule carries none.
+     *
+     * DELIBERATELY `border-color` AND NOT `border`/`border-bottom-color`: all three themes spell it
+     * `border-color`, the markup supplies the WIDTH and the SIDE (`md:border-b-2`), and matching a
+     * spelling no theme uses would make this read null and the premise above fire -- which is the
+     * correct failure, not a silent pass.
+     */
+    private function activeTabBorderColour(string $css): ?string
+    {
+        if (preg_match('/(?<![\w.-])\.tab-button\.active\s*\{([^}]*)\}/', $css, $rule) !== 1) {
+            return null;
+        }
+
+        if (preg_match('/(?<![\w-])border-color\s*:\s*([^;]+)/i', $rule[1], $decl) !== 1) {
             return null;
         }
 

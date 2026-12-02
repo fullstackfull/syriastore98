@@ -67,7 +67,7 @@ appearances.
 | **T4** | storefront **CLS max**, any single load | **≤ 0.10** | The measured max is 0.0845. Same argument as T3; no separate allowance is needed because the spread is 0.0073. |
 | **T5** | platform site + docs **LCP**, worst load | **≤ 600 ms** | The measured worst is 224 ms. These are near-static pages with no runtime Tailwind build, so the baseline is tight and the target can be. |
 | **T6** | platform site + docs **CLS**, worst load | **≤ 0.05** | The measured worst is 0.0234. |
-| **T7** | **accessibility** — axe-detectable WCAG 2.0/2.1 A and AA violations | **0 nodes**, every surface, every locale, every appearance | **CURRENTLY FAILING, and the word "every" is why.** M2 reports 0 over 160 loads, but it scanned four routes. Extending the sweep to product detail and checkout (`P03-A-03`) found **104 nodes across 3 critical/serious rules — 72 on `/product/{slug}`, 32 on `/checkout`, 0 on the four M2 scanned**: `label` 48, `button-name` 32, `color-contrast` 24. So M2's 0 was true of its subset and T7 is set over the real surface set deliberately. **Those 104 were fixed on 2026-12-01 and the figure is now 8** — all of them stylique's own `--primary-color` at 2.64:1 on white, a failure that theme's stylesheet already declares and a visual-design decision rather than a defect fix. T7 is therefore still failing, by 8 nodes on one brand colour rather than by 104 across five controls. The four open `best-practice` rules (`region` 119, `heading-order` 17, `landmark-unique` 12, `landmark-one-main` 6) carry **no WCAG tag** and are explicitly **outside** T7 — see §3. |
+| **T7** | **accessibility** — axe-detectable WCAG 2.0/2.1 A and AA violations | **0 nodes**, every surface, every locale, every appearance | **MET as of 2026-12-02, and the word "every" is why it took three widenings to get here.** M2 reported 0 over 160 loads, but it scanned four routes. Extending the sweep to product detail and checkout (`P03-A-03`) found **104 nodes across 3 critical/serious rules — 72 on `/product/{slug}`, 32 on `/checkout`, 0 on the four M2 scanned**: `label` 48, `button-name` 32, `color-contrast` 24. So M2's 0 was true of its subset. Those 104 were fixed on 2026-12-01 leaving **8**, which were then found to be **one component failing on all three themes in two opposite appearance directions** rather than one theme's brand colour — 8 → 0 driven. The residual 8 were **measured as 0 on 2026-12-02** in the first **five-store, 232-load** run this project has been able to take, with a negative control that reproduces the defect. §2.1 carries the figure, the transcript and the one combination class the run does not cover. The four open `best-practice` rules (`region` 119, `heading-order` 17, `landmark-unique` 12, `landmark-one-main` 6) carry **no WCAG tag** and are explicitly **outside** T7 — see §3. |
 | **T8** | **focus-indicator contrast** (WCAG 1.4.11 non-text) | **≥ 3.0:1** on the surface the ring is actually drawn on | **CURRENTLY FAILING.** The instrument already applies this floor. It is listed as a target because `P03-A-03`'s measurement found it violated on a large scale, and a target the project is failing has to be written down as such rather than omitted. (**The capitalised token is this document's convention and is asserted:** §2.1 carries the verdict and §2 the reasoning, so a reader who quotes §2 alone must still see the declaration. A case-insensitive check here was hollow -- deleting *'CURRENTLY FAILING'* from T7's row left the clause *'T7 is therefore still failing'* to satisfy it, which the mutation battery caught.) Current state: **104 findings** over 7 surfaces (re-measured 2026-12-01, **twice in one day, and both movements are corrections to the INSTRUMENT rather than regressions**: 144 -> 152 -> **104**. The harness read the computed style in the same tick as the Tab press, which is the START of a transition. The first correction settled only a stop whose ring looked ABSENT, which moved 8 stops out of `no-indicator` into this category and took `no-indicator` 48 -> **0**; the second found the artefact's third presentation -- an animating `outline` reads as the element's own `currentcolor` at `medium` width and offset 0, the CSS initial values, which is an ordinary opaque colour -- and raised a 400ms cap that sat BELOW stylique's declared `transition: all 0.5s`. The negative control reproduces 144 exactly with the settle off. Evidence, four runs and a control for every rule: `evidence/p03-a04-instrument-truth-2026-12-01/`, which supersedes `evidence/p03-a04-focus-transition-2026-12-01/`). **All 104 are owner decision `J15` / `GAP-300`** -- 76 on techzonix's purple bar, 12 on the checkout widget's white panel, 8 Swiper arrows, 8 on greentic's green bar. T8 is still being failed. |
 | **T9** | **rendering correctness** — a capture renders the appearance, locale and direction it claims | **0 premise failures** | Not a performance number, but `P03-E-02` names "rendering correctness" and this is the measurable form of it. Both storefront harnesses assert the landed path, the theme, the direction and (for the keyboard harness) that the dark run really re-themed. Current state: **0 premise failures over 84 pages**. |
 
@@ -85,22 +85,48 @@ a standing figure, and they are deliberately not tabulated here.
 
 | target | verdict | current figure | transcript it is read from |
 |---|---|---|---|
-| **T7** axe WCAG A/AA nodes | **FAILING** | **8** nodes | `evidence/p03-a03-product-checkout-2026-12-01/axe-AFTER-the-fixes.txt` |
+| **T7** axe WCAG A/AA nodes | **MET** | **0** nodes over **232** page loads | `evidence/p03-a03-five-store-axe-2026-12-02/1-five-store-matrix-AFTER.txt` |
 | **T8** focus-indicator contrast ≥ 3:1 | **FAILING** | **104** findings | `evidence/p03-a04-instrument-truth-2026-12-01/4-AFTER-every-rule-on.txt` |
 | **T9** rendering correctness | **MET** | **0** premise failures over **84** pages | `evidence/p03-a04-instrument-truth-2026-12-01/4-AFTER-every-rule-on.txt` |
 
-**T7'S 8 ARE BELIEVED CLOSED AND ARE DELIBERATELY NOT WRITTEN DOWN AS CLOSED.** All 8 are
-`button.tab-button` on a stylique store, and the 2026-12-01 tab-strip repair changed exactly that
-declaration in all three themes — driven on **techzonix** and **greentic**, where the same
-component's 8 nodes went to **0** in a real browser. stylique's arm is **not re-measured**, because
-a clean `migrate:fresh --seed` + `seed-p2dev.php` + the phase-3 fixture creates no stylique store
-with a catalogue, so there is no `/product/{slug}` to scan on that theme in a reproducible
-environment. What IS established for stylique: the cascade resolves to `--brand-ink-on-surface` (the
-browser proved that on the other two themes, same shared view, same selector), and that token's
-light value computes to **4.98:1** on white — arithmetic this repository already relies on for
-`.text-primary` and `.collection-sec ul li .tab-btn.active` on the same theme, both browser-measured.
-**An inference is not a measurement and this target stays FAILING until one exists**, which is the
-whole discipline this document was written under. The command is in §6.
+**T7'S 8 ARE NOW MEASURED AT 0, IN ONE FIVE-STORE RUN, WITH A NEGATIVE CONTROL.** The paragraph
+this replaces said the 8 were *"believed closed and deliberately not written down as closed"*
+because *"a clean `migrate:fresh --seed` + `seed-p2dev.php` + the phase-3 fixture creates no
+stylique store with a catalogue, so there is no `/product/{slug}` to scan on that theme in a
+reproducible environment"*, and closed with *"an inference is not a measurement and this target
+stays FAILING until one exists"*. **That obstacle is gone and the measurement exists.** The
+fixture's store set became reproducible on 2026-12-01 — the cause was `APP_ENV`, not the fixture
+(`evidence/p03-fixture-store-set-2026-12-01/`) — so `damascus-textiles`, **stylique with 32
+products**, now exists on a clean database.
+
+Driven 2026-12-02, `APP_DEBUG=false`, axe-core 4.10.2, **232 page loads in a single run** over
+**5 stores × 2 locales × 4 appearance states × (4 fixed routes + `/product/{discovered}` +
+`/checkout`)**, no `SS_P3_STORES` filter and therefore no narrowed-run banner: **no violations of
+the rules axe can automate**, and every load rendered the appearance and direction it was asked for.
+
+**AND THE NEGATIVE CONTROL IS WHAT MAKES THE 0 WORTH ANYTHING.** stylique's one repaired
+declaration was reverted and `damascus-textiles` re-scanned: `color-contrast` **4 nodes**, 2.64:1
+`#f8796c` on `#ffffff`, in `en/light`, `en/auto/os-lt`, `ar/light`, `ar/auto/os-lt` —
+`/product/{slug}=4` by route. The instrument still sees the defect in exactly the cells it used to.
+The stylesheet was restored byte-for-byte (`git diff themes/` empty). **The control also explains
+the 8, which nothing had:** one stylique store yields 4 nodes, and the published figure covered
+**two** stylique stores (`damascus-textiles` and `aleppo-soap` both carry `theme_id = 'stylique'`).
+
+**T7 IS MET OVER THE 232 LOADS AND ONE COMBINATION CLASS IS NOT IN THEM**, said here rather than
+left to a reader: `p3fixt-no-theme` has no catalogue, so 8 of the 40 combinations yielded no product
+link and product detail was not scanned on that store. The harness prints it under its own heading
+as *"not a pass, a gap in this run"*. That store's catalogue is being handled by another lane; the
+other four stores yielded a product route on all 32 of their combinations.
+
+**AND A SECOND FLOOR ON THE SAME COMPONENT WAS MEASURED THE SAME DAY, WITH THE SAME COUNT OF 8 —
+THE TWO ARE NOT THE SAME 8.** The active tab's 2px `border-color` is **WCAG 1.4.11 non-text
+contrast** at a **3:1** floor, which axe's `color-contrast` rule does not measure at all. Measured
+over 32 rows by `verify-non-text-contrast.cjs`, 0 premise failures: **8 of 32 below 3:1**, all
+stylique, light arms only, 2.64:1 — the same declaration pair, the same cells, a different success
+criterion. Repaired through the same `--brand-ink-on-surface` token with no brand colour and no fill touched,
+and re-measured: **8 → 0 of 32, every arm 4.99–5.58:1, 0 premise failures**. T7 is unaffected
+either way, because axe never counted the border at all —
+`evidence/p03-a03-tab-border-non-text-2026-12-02/`.
 
 **T1, T2, T5 and T6 are lab-harness targets only.** T3, T4, T7, T8 and T9 are properties of the
 document and the stylesheet, so they transfer to production unchanged.

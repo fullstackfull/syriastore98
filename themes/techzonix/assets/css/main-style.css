@@ -744,11 +744,23 @@ select {
        the runtime Tailwind JIT, injected after this sheet. Measured by
        tests/Unit/Ui/StorefrontProductTabStripInkTest. */
     color: var(--brand-ink-on-surface, var(--primary-color)) !important;
-    border-color: var(--primary-color);
+    /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11 NON-TEXT CONTRAST. WAS `var(--primary-color)`.
+       THIS THEME WAS NOT FAILING: #9952e0 measures 4.53:1 on white and 3.14:1 on the dark card,
+       both above the 3:1 non-text floor -- so this change is HARDENING, not a defect fix, and it
+       is made for one reason: 3.14 passes by 0.14. A repair applied to part of a duplicated
+       declaration is the exact failure mode the ink defect beside it was an instance of
+       (`.tab-btn.active` fixed, `.tab-button.active` ten lines below it not), and one palette
+       tweak takes 3.14 under the floor silently, because no axe rule measures a border.
+       Reads the same token as the `color` above: 5.32:1 light / 5.58:1 dark. */
+    border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
-    border-color: var(--primary-color)
+    /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11, the gallery thumbnail. WAS `var(--primary-color)`.
+       NOT FAILING: #9952e0 measures 4.53:1 light and 3.14:1 dark, both above the 3:1 non-text
+       floor. HARDENING, for the reason the tab strip's note gives -- 3.14 passes by 0.14 behind a
+       property no axe rule measures. Same token as the tab strip: 5.32:1 / 5.58:1. */
+    border-color: var(--brand-ink-on-surface, var(--primary-color))
 }
 
 /* product-list page css */

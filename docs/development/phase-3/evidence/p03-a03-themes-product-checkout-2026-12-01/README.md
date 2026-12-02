@@ -1,6 +1,6 @@
 # `P03-A-03` — product detail and checkout on **techzonix** and **greentic**
 
-**Date:** 2026-12-01 · **Branch:** `claude/wip2-store` · **16 captures, 2 axe runs, 1 mutation run**
+**Date:** 2026-12-01 · **Branch:** `claude/wip2-store` · **20 captures, 3 axe runs, 1 mutation run**
 
 The 2026-12-01 work on this row measured and photographed `/product/{slug}` and `/checkout` — on
 the two fixture stores that render **stylique** and **stylique-2**. The row named the residual
@@ -84,11 +84,11 @@ rendered document that no source test can see.
 
 ## 3. The 16 captures
 
-2 stores × 2 surfaces × 2 locales × 2 appearances, desktop viewport, **0 premise failures of 16**.
+2 stores × 2 surfaces × 2 locales × 2 appearances, desktop viewport, **0 premise failures of 16** — plus the themeless store's 4 checkout cells in §3a, for **20** in this directory, all with 0 premise failures.
 
 | | |
 |---|---|
-| stores | `p3fixt-homs-tech` (**techzonix**), `p3fixt-latakia-green` (**greentic**) |
+| stores | `p3fixt-homs-tech` (**techzonix**), `p3fixt-latakia-green` (**greentic**), and `p3fixt-no-theme` (checkout only, §3a) |
 | surfaces | `/product/{slug}` and `/checkout` |
 | product instances | `p3fixt-ht-bank`, `p3fixt-lg-basil` — **discovered** from each store's own home page, not hard-coded |
 | theme actually rendered | recorded per row: `techzonix` / `greentic`, never a silent fallback to `config('theme.active')` |
@@ -112,12 +112,43 @@ output directory where the second run would overwrite the first.
    directories, four of the five stores now have product and checkout pictures; `p3fixt-no-theme`
    (the `theme_id = ''` store) has neither.
 
+## 3a. The themeless store, scanned the same day — and it SETTLES a documented contradiction
+
+`axe-themeless-store.txt`: `p3fixt-no-theme` over **40 page loads** (1 store × 2 locales × 4
+appearance states × `/home`, `/product-list`, `/cart`, `/login`, `/checkout`) —
+**no violations of the rules axe can automate.** Product detail was **not** scanned, because that
+store has no catalogue and no combination yielded a product link; the harness prints those eight
+combinations under their own heading as *"not a pass, a gap in this run"* rather than counting them.
+
+**So all five of the harness's declared stores have now been axe-scanned on these routes** — the
+two stylique-family ones in the committed run of 2026-12-01, these two, and the themeless one — but
+across **two fixtures on two dates**, not in one five-store run. Said that way because it cannot be
+said the other way.
+
+**AND THE THEMELESS STORE DOES NOT DO WHAT THE HARNESS'S OWN DOCBLOCK SAYS IT DOES.**
+`storefront-matrix.cjs` §3 warns that a store with an empty `stores.theme_id` *"skips `Theme::set()`
+and gets that base layout, so Arabic renders left-to-right with a stylesheet path that exists in no
+theme"*. Driven on 12 rows (3 routes × 2 locales × 2 appearances, 0 premise failures): the store
+resolves **stylique**, `dir` is `rtl` in Arabic and `ltr` in English on every row, **3** stylesheets
+load and **0** are broken. `config('theme.active')` is `stylique`, so the fall-through lands on a
+real theme rather than on the base layout — which is what `CLAUDE.md` says and what the M0 fix the
+docblock itself mentions did. The warning is a historical statement reading as current state, and
+measuring it is cheaper than arguing about it. **A `curl` with a `LANGUAGE` cookie is NOT the
+instrument here** and said the opposite: it reports `dir="ltr"` for Arabic on *every* store, themed
+ones included, because the locale switch is driven in-browser. One probe, two stores, same wrong
+answer — which is the control that showed the probe rather than the product was at fault.
+
 ## 4. Reproducing it
 
 ```
-php artisan migrate:fresh --seed --force
-php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
-php docs/development/phase-3/tools/seed-storefront-fixture.php
+APP_ENV=local php artisan migrate:fresh --seed --force
+APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+APP_ENV=local php docs/development/phase-3/tools/seed-storefront-fixture.php
+#   ^^^^^^^^^^^^^^ NOT OPTIONAL, and its absence is why this recipe used to produce only three of
+#   the five declared stores while all three commands exited 0. There is no `.env`, so APP_ENV
+#   defaults to `production`; `seed-p2dev.php:15` refuses outside local/testing and it is the only
+#   creator of `damascus-textiles` and `aleppo-soap`; and `tinker --execute` prints the exception
+#   and exits 0. Measured 2026-12-01. The fixture tool now refuses an incomplete set and says so.
 ln -s ../themes public/themes ; ln -s ../uploads public/uploads     # both gitignored
 touch storage/installed                                             # or every route 302s to /install
 PORT=<a port no other worktree is using> docs/development/phase-2.5/tools/serve-dev.sh
@@ -146,6 +177,21 @@ with no refusals — measured here, 31 tiles copied, 0 refusals. What is still n
 **store set**, which is a different fact and is the one that bites a reader trying to repeat a dated
 measurement.)*
 
+> **SUPERSEDED 2026-12-01/02 — THE FIXTURE'S STORE SET IS REPRODUCIBLE AND THE PARAGRAPH ABOVE IS
+> KEPT AS THE RECORD OF WHAT WAS BELIEVED.** The cause was never the fixture: with no `.env` present
+> `APP_ENV` falls back to `production`, `database/seed-p2dev.php:15` correctly refuses, and
+> `php artisan tinker --execute` prints that exception and **exits 0** — so the recipe reported
+> success having created neither `damascus-textiles` nor `aleppo-soap`. With `APP_ENV=local` on the
+> documented sequence a clean database produces **all five** declared stores, and
+> `seed-storefront-fixture.php` now **refuses** an incomplete set instead of printing "skipped" and
+> exiting 0. `docs/development/phase-3/evidence/p03-fixture-store-set-2026-12-01/`.
+
+*(So the stylique arm this document quotes rather than re-measures **was** re-measured, on
+2026-12-02: one five-store run, **232 page loads, 0 axe nodes**, with a negative control that
+reproduces stylique's 4 nodes at 2.64:1 when its repaired declaration is reverted —
+`evidence/p03-a03-five-store-axe-2026-12-02/`. The quotation above stays as what this run could
+honestly say on its own date.)*
+
 ## 5. Pinned so it cannot come back
 
 | | |
@@ -156,8 +202,11 @@ measurement.)*
 
 ## 6. What this row still does NOT close
 
-- **`p3fixt-no-theme`** — the `theme_id = ''` store — has no product or checkout capture in either
-  directory, so the fallback layout's version of these two surfaces is still un-photographed.
+- **`p3fixt-no-theme`** — the `theme_id = ''` store — now has **4 checkout captures** (§3a's run,
+  0 premise failures, `dir` correct in both locales) and still has **no product-detail capture**,
+  because it has no catalogue. That is a fixture limit rather than a coverage decision, and it
+  cannot be closed without seeding that store a catalogue — which would change a shared fixture
+  other dated evidence was taken against.
 - **The active tab's 2px `border-color` still carries the raw brand colour.** That is WCAG 1.4.11
   non-text contrast at a 3:1 floor; axe's `color-contrast` rule does not measure it and **nothing
   here has measured it either**. Named so the component is not read as finished.
