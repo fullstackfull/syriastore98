@@ -76,7 +76,79 @@ class EveryEscalatedIdReachesTheOwnerTest extends TestCase
     }
 
     /**
-     * Every `J<n>` named in first-party application source, mapped to the files that name it.
+     * The populations an escalation can live in, with why each is here.
+     *
+     * `app/` — a docblock that tells a reader "this is the owner's, raised as `J<n>`" while the
+     * owner has never been shown it. That was `J420`, `J180` and `J181`.
+     *
+     * `docs/development/phase-*` — WHERE THE CONVENTION ACTUALLY PUTS A LANE'S QUESTION, and the
+     * population this test MISSED on the day it was written. It read `app/` alone, so when `J334`
+     * arrived hours later — drafted in full in a phase document, correctly not named in the gap
+     * register, and NOT in `app/` — the gate built to stop exactly this class would have let it
+     * through. `J420` was caught only because it happened to be in `app/` as well. That is the
+     * recognition-axis failure CLAUDE.md records repeatedly, arriving in the control written to
+     * prevent it, one working day after the lesson. Proved on `J334` itself rather than on a
+     * planted probe: red naming the id and the phase document, green once the entry existed.
+     *
+     * Not scanned, and each for a reason: `tests/` (an id in an assertion message is a citation of
+     * a decision, not a new one), the register (already covered, in both directions, by
+     * `OwnerDecisionPackageIntegrityTest`), and `packages/workdo/` (vendored).
+     */
+    private const ESCALATION_TREES = ['app', 'docs/development'];
+
+    /**
+     * True for a path this test holds responsible for carrying an escalation.
+     */
+    private function isEscalationSource(string $relative): bool
+    {
+        if (str_starts_with($relative, 'app/')) {
+            return str_ends_with($relative, '.php');
+        }
+
+        return (bool) preg_match('~^docs/development/phase-[^/]+/.*\.md$~', $relative);
+    }
+
+    /**
+     * The ids a file raises as questions, which is NOT every id it mentions.
+     *
+     * TWO POPULATIONS, TWO RECOGNITIONS, AND WIDENING ONLY ONE OF THEM WAS WRONG IN BOTH
+     * DIRECTIONS ON THE SAME DAY. In `app/` any mention is an escalation: a docblock has no
+     * headings, and a `J<n>` written there exists to tell a reader the owner must answer it.
+     *
+     * In a phase document that rule is too BROAD, and the first widened run proved it by flagging
+     * three ids that are not questions at all -- `J421`, `J429` and `J439`, which appear only in
+     * RESERVED ID BLOCK declarations ("reserved for this lane and unused: `J421`-`J429`"). Those
+     * are allocation bookkeeping. A gate that reports them is noisy, and a noisy gate gets an
+     * exemption list, and an exemption list is how this control would die.
+     *
+     * So a phase document raises a question the way the convention raises one: as a HEADING. Both
+     * known real cases match -- `### `J334` -- may a merchant...` and
+     * `### 8.3 `J420` -- OWNER QUESTION: ...` -- and neither reserved block does, because a range
+     * is written in prose.
+     *
+     * THE LIMITATION, STATED RATHER THAN DISCOVERED LATER: a question raised in phase-document
+     * PROSE with no heading is missed here. The other two channels still cover it -- any mention in
+     * `app/`, and `OwnerDecisionPackageIntegrityTest` over the gap register -- so this is the
+     * narrowest of the three recognitions and deliberately so. If a lane ever lodges a question in
+     * prose alone, that is the hole, and the fix is a heading rather than a wider regex.
+     *
+     * @return list<string>
+     */
+    private function idsRaisedIn(string $relative, string $source): array
+    {
+        if (str_starts_with($relative, 'app/')) {
+            preg_match_all('/\bJ(\d{1,3})\b/', $source, $matches);
+
+            return array_unique($matches[1]);
+        }
+
+        preg_match_all('/^#{2,4} .*?\bJ(\d{1,3})\b/m', $source, $matches);
+
+        return array_unique($matches[1]);
+    }
+
+    /**
+     * Every `J<n>` named in a population that is expected to carry one, mapped to its files.
      *
      * @return array<string, list<string>>
      */
@@ -84,22 +156,33 @@ class EveryEscalatedIdReachesTheOwnerTest extends TestCase
     {
         $found = [];
 
-        $it = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)
-        );
+        foreach (self::ESCALATION_TREES as $tree) {
+            $base = base_path($tree);
 
-        foreach ($it as $file) {
-            if (! $file->isFile() || $file->getExtension() !== 'php') {
+            if (! is_dir($base)) {
                 continue;
             }
 
-            $relative = 'app' . explode('/app', $file->getPathname(), 2)[1];
-            $source = (string) file_get_contents($file->getPathname());
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS)
+            );
 
-            preg_match_all('/\bJ(\d{1,3})\b/', $source, $matches);
+            foreach ($it as $file) {
+                if (! $file->isFile()) {
+                    continue;
+                }
 
-            foreach (array_unique($matches[1]) as $number) {
-                $found['J' . $number][] = $relative;
+                $relative = $tree . explode('/' . $tree, $file->getPathname(), 2)[1];
+
+                if (! $this->isEscalationSource($relative)) {
+                    continue;
+                }
+
+                $source = (string) file_get_contents($file->getPathname());
+
+                foreach ($this->idsRaisedIn($relative, $source) as $number) {
+                    $found['J' . $number][] = $relative;
+                }
             }
         }
 

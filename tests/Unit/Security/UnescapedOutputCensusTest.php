@@ -840,7 +840,13 @@ final class UnescapedOutputCensusTest extends TestCase
            directions -- so no site arrived without a disposition. Measured: `sites` 2354 -> 2356,
            which is exactly those two `Form::close()` prints, and the 377 needing a disposition did
            NOT move, so both new sites are safe BY SHAPE and safe-by-shape goes 1977 -> 1979.
-           FOUR MORE BLADE FILES ARRIVED LATER ON 2026-12-02 AND NONE HOLDS A RAW PRINT, so
+           FOUR MORE BLADE FILES AND NONE HOLDS A RAW PRINT. **MY FIRST NOTE SAID THEY "ARRIVED LATER ON
+           2026-12-02" AND THAT WAS WRONG:** the route-inventory lane measured that they arrived in
+           two commits that are ANCESTORS of the integration tip this correction was made on, so
+           they predate the day's merges entirely. The four files named below are right -- they
+           were derived from the diff since the figure was set, which is the correct question --
+           but the attribution of WHEN was not, and the whole purpose of this note is to send the
+           next reader to the right commit. So, so
            `bladeFiles` goes 1370 -> 1374 and `scannableFiles` does NOT move: they are
            `components/ss/announcement-audience-field`, `features/index`,
            `platform/release_notes` and `release_notes/index`. I measured ALL SIX figures this

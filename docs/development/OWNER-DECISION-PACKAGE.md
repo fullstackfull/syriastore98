@@ -5294,8 +5294,16 @@ whether these locales should be offered in the first place.
   a military command or tidiness: French `Le commandement` ("the commandment"), German `Ordnung`,
   Japanese `順番` ("one's turn in a queue"), Russian `Порядок`, Chinese `顺序`. **Arabic, Danish and
   Italian are correct**, which is what makes it a defect rather than a limitation of the languages.
-- Separately, **251** first-party strings have no entry in `en.json` or `ar.json` at all, so they render
-  **English on the Arabic page** (`GAP-642`).
+- Separately, first-party strings with no entry in `en.json` or `ar.json` at all render **English on
+  the Arabic page** (`GAP-642`). **That population was measured at 251 when this entry was written,
+  and 16 of them were closed on 2026-12-02** — the fourteen exchange messages in `OrderController`
+  and the two inspection-setting strings, each written into BOTH catalogues with its terminology
+  counted against the existing Arabic rather than chosen. **The figure is deliberately not restated
+  here, because nothing asserts it and a duplicated figure is only safe if something checks it** —
+  this one would have been silently stale from the moment those sixteen landed. The live count is
+  whatever `Tests\Unit\Localisation\StorefrontMessagesAreDeclaredTest` and
+  `Tests\Unit\Merchant\ArabicUiCoverageTest` report, and both are green as of 2026-12-02, so the
+  remainder is the population those two do not cover rather than a number anyone is tracking.
 
 **What has already been fixed without you.** Every label that named a different *action* — 72 values —
 because a control whose word tells a user to do the opposite of what it does is a defect with one
@@ -6601,6 +6609,63 @@ Engineering's own preference is (2), because it keeps the safe set enumerated ra
 for dangerous spellings, which is the rule this project has paid for repeatedly. No default has been
 taken, and `@review` carries no disposition today.
 
+
+**EVIDENCE ADDED 2026-12-02, AND IT CHANGES THE QUESTION RATHER THAN JUST SUPPORTING IT. THERE ARE
+TWO INSTANCES, NOT ONE, AND THE SECOND ARRIVED NINE DAYS AFTER THE FIRST.** `GAP-1341` recorded
+`DocumentationEditorialController@review` — a **write** — as the single occurrence.
+`DocumentationEditorialController@index` is the same shape on a **read**: `GET platform/documentation`,
+behind the same named rule (`DocumentationEditorialAccessOnly`), with the operator limb one call
+deeper in a service.
+
+**The read instance cost something the write one did not: it took THREE censuses out at once** — the
+operator's navigation census, the contrast-surface census, and the `GAP-179` host-utility population
+census — because all three recognised an operator screen by **one spelling of the gate**
+(`str_contains($middleware, 'PlatformOperatorOnly')`), written three times by three workstreams, all
+of which went blind on the same day.
+
+**One of those three failures was a false "stale exemption", and that is the part that should decide
+this.** The contrast census reported its own `NOT_THE_ADMIN_CHROME` exemption for
+`platform/documentation/{category}/{article}` as stale. The route exists, is operator-reachable, and
+the measured reason for the exemption still holds. **The cheapest way to make that test pass was to
+delete a correct, measured exemption**, after which the screen would have silently re-enrolled as
+unmeasured. So a recognition that misses a gate is **not** a conservative error — it invites a
+remedy that removes real coverage.
+
+**So the question is no longer only "should a write behind such a rule carry a disposition".** It is
+also *how many instruments key on the gate's spelling* — and the answer measured on 2026-12-02 is at
+least **four**: those three plus `AnalyticsRouteAuthorizationCensusTest`, which had already adopted
+answer (2) for the `platform/` prefix.
+
+**Measured from the booted route table, so the scale of either answer is known.** The `platform/`
+prefix holds **50** route rows: **35** behind `PlatformOperatorOnly`, **3** behind a named rule, **0**
+authenticated-but-ungated, **12** public. All three named-rule rows are
+`DocumentationEditorialAccessOnly` — `GET platform/documentation`,
+`GET platform/documentation/{category}/{article}` and **`POST platform/documentation/review`**, which
+is `J431`'s own instance. `platform.documentation.delegate` is a POST and keeps `PlatformOperatorOnly`,
+so a delegate cannot delegate onward.
+
+**Engineering's stated preference (2) is now implemented for the RECOGNITION axis only, and it
+pre-empts neither answer.** The named rules are declared in one shared place with the limb that admits
+the operator, matched on the **class** rather than a substring (`str_contains(…, 'PlatformOperatorOnly')`
+is also true of a class merely *named after* it), and pinned in both directions: an undeclared rule
+reddens naming the rule, and a declared rule that gates nobody reddens rather than becoming a stale
+exemption. **No route's admitted set changed, and no disposition was added or removed** — answer (1)
+would still widen census input 2 for the IAM family's **disposition** question, which is what remains
+open and untouched.
+
+**And one census that looks like it asks the same question has a different right answer, which is
+worth knowing before you pick (1).** `HostUtilityCensusPopulationTest`'s population **is** the filter:
+the register's 19 routes, their views, occurrence counts and ratios were all measured over exactly the
+`PlatformOperatorOnly` set. Widening its recognition would silently redefine the population those
+figures belong to. It therefore declares the **departure** instead, and its arithmetic subtracts it so
+the declaration cannot quieten the shortfall for free. **A single answer applied to every instrument
+would have made that one wrong.**
+
+**One residual, named rather than left:** the contrast **capture** for `/platform/release-notes`
+(Arabic and English × light and dark) is **unrun** as of 2026-12-02. The surface is now declared, so
+the instrument knows it exists; a declared surface with no capture is a known gap, an undeclared one
+is an invisible one.
+
 ### `J440` — a global strip mutates every request value, and route-by-route exemption has now happened eight times
 
 **A ratchet fired and I am passing on what it says rather than what I did.** `XSS::handle()` deletes
@@ -6780,3 +6845,75 @@ pins and the browser guard — **small**. *C* — a form change and a validation
 
 **Blocks implementation or release:** neither, but A is a live merchant-facing refusal with no
 stated cause.
+
+## AK. The decision a lane drafted and the integrator's own new gate would NOT have caught
+
+> **MOVED HERE 2026-12-02.** Fifteenth section letter. `J334` was drafted in full by the refund-guard
+> lane in `docs/development/phase-4/PHASE-04-J40-J41-J74-EXCHANGE-AND-RESTOCK.md` §4, correctly left
+> un-lodged and with no `J<n>` written into the gap register, exactly as `J330`–`J332` were handled.
+>
+> **AND IT IS THE CASE THAT PROVES MY OWN GATE WAS TOO NARROW, WHICH IS WHY THAT IS RECORDED HERE
+> RATHER THAN QUIETLY FIXED.** Earlier the same day I added
+> `Tests\Unit\Governance\EveryEscalatedIdReachesTheOwnerTest` after three ids (`J420`, `J180`, `J181`)
+> turned out to be live in shipped source with no entry in this document. That gate reads **`app/`
+> only**. `J334` is named in a phase document and **not** in `app/`, so **the gate I had just built to
+> stop this class would have missed the very next instance** — and `J420` was caught only because it
+> happened to be named in `app/` *as well*.
+>
+> That is the recognition-axis failure this file records over and over, arriving in the control
+> written to prevent it, one working day after the lesson. The gate's population is now `app/` **plus**
+> `docs/development/phase-*/`, which is where the convention says a lane lodges its question, and it
+> was proved on `J334` itself — red naming the id and the phase document **before** this section
+> existed, green after — rather than on a planted probe.
+
+### `J334` — may a merchant delete its own refund records, and under what retention rule?
+
+**Original Master Plan requirement:** the refund-record obligations under `P04-P6` / `RET-005`, via
+`GAP-1229`, and your standing instruction of 2026-11-11.
+
+**Exact question.** A merchant can bulk-delete their own `order_refunds` rows **with no permission
+check at all.** Should refund records join `plan-order` as records that may not be deleted — and if
+so, under what retention and correction policy?
+
+**Measured end to end**, `tests/Support/Security/bin/measure-bulk-delete-order-refunds-door.php`, 0
+unexpected readings:
+
+* `BulkDeleteTenantGuard` maps `'order-refunds' => OrderRefund::class`, and `order-refunds` is in
+  **none** of `FINANCIAL_RECORDS` (which holds `'plan-order'` and nothing else), `PLATFORM_GLOBAL`,
+  `PERMISSIONS` (26 entries) or `CUSTOMER_KEYED`.
+* **Driven:** a merchant holding **neither** `Manage Order Refund Request` **nor any** `Delete *`
+  permission → **HTTP 200**, and their own settled `Refunded` row is **gone**. The other tenant's is
+  intact.
+* **Reachability needs two rows and neither is a permission.** `POST bulk-delete` does not exist with
+  `add_on_managers` empty and `BulkDelete` is not a static addon; one row makes the module loadable —
+  and `loadDynamicAddons()` has no `is_enable` predicate, so even a **disabled** row registers the
+  route — while a `userActiveModule` row carries it past the module's own plan check.
+* **The tenancy half is closed twice** (the guard narrows the id list, and `OrderRefund` really is in
+  `scoped_models`). **What is open is authorization**, and `order-refunds` is the only merchant-data
+  type on that door that asks for nothing.
+
+**Why it matters beyond the deletion itself.** It removes the **one-row-per-order premise that the
+whole no-double-payment argument rests on.** Afterwards the storefront creator's duplicate check
+answers false, so a new request can be created, approved and paid a second time — while
+`store_order_financials.paid_amount` survives by design (`P4-F124`), so the ceiling has not shrunk to
+stop it.
+
+| | option | what it costs |
+|---|---|---|
+| **A** | **Add `'order-refunds'` to `FINANCIAL_RECORDS`** — one fail-closed line, the same family as your 2026-11-11 instruction. | It **removes a working screen's function** for every merchant with `BulkDelete` active; and that list is checked **ahead of the operator bypass**, deliberately, so it refuses **the platform operator too** — leaving **no correction path** for a refund row created in error. |
+| **B** | **Add it to `PERMISSIONS` instead** — require a named permission to delete. | Narrows staff but **not the owner**, and the owner is the party the record is evidence against. Named as a smaller alternative and **not** recommended as a substitute for A. |
+| **C** | **Leave it**, and state that refund rows are merchant-deletable. | No behaviour change; the double-payment premise stays breakable by a merchant with no relevant permission. |
+| **D** | **A** plus a retention-and-correction policy that defines who may correct an erroneous row and how. | The complete answer, and the one your 2026-11-11 wording points at — it made the prohibition explicitly *pending a policy* rather than permanent. It needs you to state the policy. |
+
+**Engineering recommends A as the floor and D as the answer**, and did not land either: A is a
+behaviour change on a shipped surface **and** it refuses the operator, which this project does not do
+to the platform operator without your word.
+
+**Remaining programming after approval:** *A* — one line plus pins, **small**. *B* — one line plus
+pins, small. *C* — none; close `GAP-1229` with your ruling. *D* — A, plus a correction path for the
+operator (a soft-delete or an audited correction door), **medium**, and it cannot start until you
+state the retention rule.
+
+**Blocks implementation or release:** blocks neither today. **But it is the one open item that can
+re-open a closed double-payment channel**, so it belongs with the refund decisions rather than after
+them.
