@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 329 lines
+### `warning` — 330 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -396,6 +396,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/WishlistController.php` | abandoned-wishlist WhatsApp nudge failed |
 | `app/Http/Controllers/WoocomProductController.php` | woocommerce product edit refused: the mapped product is not in this store |
 | `app/Http/Controllers/ZidOAuthController.php` | DS exchange failed |
+| `app/Http/Controllers/ZidOAuthController.php` | Zid subscribe $event could not be attempted |
 | `app/Http/Middleware/ActiveTheme.php` | Storefront visit log failed |
 | `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
 | `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
