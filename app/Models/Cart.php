@@ -392,11 +392,33 @@ class Cart extends Model
                         && ($ssLineProduct->store_id === null
                             || (int) $ssLineProduct->store_id === (int) $store_id);
 
+                    /*
+                     * `J8` / `GAP-288` — THE GUEST TWIN OF THE SNAPSHOT READ.
+                     *
+                     * Identical rule to `Api\ApiController::cart_list()`, and present here for the
+                     * reason `GAP-281` exists: `CartController::cart_list_sidebar()` picks the arm on
+                     * `auth('customers')->guest()`, so naming a delisted product on one arm and not
+                     * the other would make ONE route answer two different ways for the same basket.
+                     * That read/write disagreement was *created* by the first GAP-241 fix and is not
+                     * repeated.
+                     *
+                     * Read only when the product row is GONE; a deleted variant is still named from
+                     * the live row through the gate above. `CartProductSnapshot::forWrite()` is the
+                     * only writer and it required an exact store match, so this needs no second
+                     * predicate — and this arm's own gate is fail-closed anyway (`$store_id` is
+                     * null on a `Store::find('')` miss, so `(int) null === 0` withholds every live
+                     * name), which the snapshot does not loosen: a line whose product is gone has no
+                     * live name to withhold.
+                     */
+                    $ssSnapshotName = empty($ssLineProduct)
+                        ? \App\Support\Commerce\CartProductSnapshot::nameOn($cart_value)
+                        : '';
+
                     $unavailable_lines[] = [
                         'cart_id' => (int) $cart_value->id,
                         'product_id' => (int) $cart_value->product_id,
                         'variant_id' => $ssLineVariantId,
-                        'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : '',
+                        'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : $ssSnapshotName,
                         'reason' => empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable',
                     ];
 

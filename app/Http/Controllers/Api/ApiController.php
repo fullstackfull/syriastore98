@@ -500,11 +500,41 @@ public function saveStoreFcmToken(Request $request)
                     && ($ssLineProduct->store_id === null
                         || (int) $ssLineProduct->store_id === (int) $store->id);
 
+                /*
+                 * `J8` / `GAP-288` — AND WHEN THE PRODUCT ROW IS GONE, THE BASKET'S OWN SNAPSHOT.
+                 *
+                 * The owner authorised *"an appropriate cart product-name snapshot where necessary
+                 * to identify delisted products"*, and this is the one place it is necessary: the
+                 * comment above records that *"a deleted PRODUCT cannot be named at all"*, which was
+                 * true until `carts.product_name_snapshot` existed. `GAP-288` calls that the COMMON
+                 * case, because "a merchant delisted a product" is the scenario `GAP-241` exists for.
+                 *
+                 * READ ONLY WHEN THE PRODUCT ROW IS GONE. A deleted VARIANT of a live product is
+                 * still named from the live row through the gate above, so the snapshot can never
+                 * contradict the catalogue — and a FOREIGN product (`$ssNameIsOurs` false while the
+                 * row exists) still yields `''`, because the gate's refusal is not overridden here.
+                 *
+                 * NO SECOND TENANT GATE, AND THAT IS AN INVARIANT RATHER THAN AN OMISSION: the
+                 * value can only have been written by `CartProductSnapshot::forWrite()`, which
+                 * required the product and the row to share a store exactly; every other writer —
+                 * the vendored module writers, and the ungated cookie writer of `GAP-299` — leaves
+                 * it NULL, because the column is not in `Cart::$fillable`. A census in
+                 * `CartDelistedProductSnapshotTest` asserts that file set in both directions.
+                 *
+                 * A SNAPSHOT IS NOT PERMISSION TO PURCHASE. The line is still appended to
+                 * `$unavailable_lines` and `continue`d past, so it is dropped from `product_list`,
+                 * priced into no total and counted in no quantity — asserted, with `place_order`
+                 * still refusing a basket of nothing but named stale lines.
+                 */
+                $ssSnapshotName = empty($ssLineProduct)
+                    ? \App\Support\Commerce\CartProductSnapshot::nameOn($value)
+                    : '';
+
                 $unavailable_lines[] = [
                     'cart_id' => (int) $value->id,
                     'product_id' => (int) $value->product_id,
                     'variant_id' => $ssLineVariantId,
-                    'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : '',
+                    'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : $ssSnapshotName,
                     'reason' => empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable',
                 ];
 
@@ -2084,6 +2114,27 @@ public function saveStoreFcmToken(Request $request)
         }
        
         $cart->store_id = $store->id;
+
+        /*
+         * `J8` / `GAP-288` — THE PRODUCT'S NAME, COPIED ONTO THE ROW SO A LATER DELIST CAN BE NAMED.
+         *
+         * `$product` here is this method's OWN lookup, which carries a hard
+         * `where('store_id', $store->id)` — never request input. `CartProductSnapshot::forWrite()`
+         * nonetheless re-checks the equality itself, because the same helper serves the storefront
+         * writer whose admission rule is only a provable mismatch.
+         *
+         * SPREAD, NOT ASSIGNED: the helper returns `[]` when the column is absent, which is
+         * production until an owner authorises the migration there, so `save()` can never reference
+         * a column that is not on the table.
+         *
+         * A snapshot is a MESSAGE. It is read only to name a line that is being DROPPED, never to
+         * price one or to resolve a product — `CartDelistedProductSnapshotTest` asserts both halves,
+         * including a census over `app/`.
+         */
+        foreach (\App\Support\Commerce\CartProductSnapshot::forWrite($product, $store->id) as $ssColumn => $ssValue) {
+            $cart->{$ssColumn} = $ssValue;
+        }
+
         $cart->save();
 
         $cart_count = Cart::where('customer_id', $customer_id)->where('store_id', $store->id)->count();

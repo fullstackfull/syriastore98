@@ -673,6 +673,23 @@ class CartController extends Controller
             $cart->cookie_session_id   = $session_id;
         }
         $cart->store_id       = $store->id;
+
+        /*
+         * `J8` / `GAP-288` — THE PRODUCT'S NAME, COPIED ONTO THE ROW SO A LATER DELIST CAN BE NAMED.
+         *
+         * `$product` is this method's own store-checked lookup above, never request input. THIS
+         * writer's admission rule is the nullable-tolerant provable-mismatch one, so a product whose
+         * own `store_id` is NULL reaches this line — and `CartProductSnapshot::forWrite()` requires
+         * EQUALITY, so such a product gets NO snapshot and its stale line keeps the nameless
+         * message. Deliberate, and its own test case: a new field does not have to inherit an
+         * accepted residual.
+         *
+         * SPREAD, NOT ASSIGNED, so `save()` cannot reference a column that is absent in production.
+         */
+        foreach (\App\Support\Commerce\CartProductSnapshot::forWrite($product, $store->id) as $ssColumn => $ssValue) {
+            $cart->{$ssColumn} = $ssValue;
+        }
+
         $cart->save();
 
         if (!$customer) {
