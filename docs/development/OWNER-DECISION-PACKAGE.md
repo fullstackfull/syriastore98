@@ -1360,6 +1360,19 @@ schema at all** (`reward_club_points`, `customers.total_club_point`, `affiliate_
 that code, activated or not. The VIP half **is** built, as a `min_loyalty_points` segment rule
 gated on `Schema::hasColumn` — named VIP tiers *with benefits* remain marketing policy.
 
+**Recommendation.** Take *"leave referrals unbuilt"* — do not activate `ProductAffiliate`. The entry's own
+measurement is the argument: all four pieces of the substrate (`reward_club_points`,
+`customers.total_club_point`, `affiliate_code`, `affiliate_transactions`) have **no host migration**, so
+`Schema::hasColumn('customers','total_club_point')` is false and *"nothing in the suite can verify that code,
+activated or not"* — activating would put a customer-reward path live on tables this schema does not declare
+and no test here can reach. *(Re-checked 2026-12-02: the only host-migration hits for the first two names are
+**comments** inside `2026_11_27_000100_create_loyalty_point_transactions_table.php` saying they are not in this
+schema — the census-reads-comments trap, and the claim holds.)* **The consequence, with its cost:** `MKT-005`
+stays NOT IMPLEMENTED, no customer-refers-customer reward ships, and named VIP tiers *with benefits* stay
+marketing policy; and nothing is saved by waiting, because a later yes still needs the same four migrations
+plus a reward-value decision that is yours. `Blocks: IMPLEMENTATION` — activation, which no lane may take
+alone; nothing shipping depends on it.
+
 ### J38 — `CUST-003`: what does "dynamic filters" mean, and how far should Arabic search normalise?
 
 The filter set (category, brand, price band, sort; the API adds rating) is **hard-coded**. Whether
@@ -1372,6 +1385,20 @@ diacritics), applied only to the documentation centre. Product search is one `LI
 `products.name`. **Normalising the query alone is insufficient — `LIKE` cannot normalise the
 haystack** — so the slice is a stored `name_normalised` column, a hook on every product writer, and
 a backfill. Stated at that size rather than half-built.
+
+**Recommendation.** Split the row and take only the search half, on the shape the entry already measured —
+*"a stored `name_normalised` column, a hook on every product writer, and a backfill"* — and leave
+«فلاتر ديناميكية» unanswered until you say which reading you meant. Grounded in the entry: *"Normalising the
+query alone is insufficient — `LIKE` cannot normalise the haystack"*, and the normaliser is already first-party
+(`DocumentationSearch::normalise()`, verified present at `app/Support/Docs/DocumentationSearch.php:208`), so the
+search half has a known shape while the filter half is *"two different projects"*. **The consequence, with its
+cost:** the column is a persistent migration and therefore yours to authorise — recommended on the same
+isolated dev-and-test-only footing as your 2026-10-27 `merchant_favourite_pages` decision; the writer hook
+cannot reach the product writers inside `packages/workdo/`, which this project may not edit as a shortcut, so
+the column will be absent for module-created products and Arabic search will be right for most of the catalogue
+rather than all of it; and until it lands an Arabic shopper's query still misses every spelling variant.
+`Blocks: IMPLEMENTATION` — `CUST-003`'s filter half entirely, in either reading; the search half the moment the
+column is authorised.
 
 ---
 
@@ -1594,6 +1621,18 @@ Worth knowing how the built half fails, because it is the reverse of the project
 closed. Deliberate — that gate refuses an action, this one blocks one, and failing closed would
 withhold a merchant's goods on no evidence and break every unmigrated environment.
 
+**Recommendation.** Do not mandate inspection: leave *"requiring an inspection before any restock"* unbuilt,
+and do not add the per-store boolean either. **This is the most reversible option and it creates nothing new.**
+The entry's own measurement decides it — *"Every store on the platform has zero verdicts, so mandating
+inspection would stop every restock everywhere on day one"* — so the mandate's first effect is to freeze every
+merchant's returns, which is a stock policy and not a defect fix. **What stays unbuilt, and the cost:** an
+uninspected return still re-enters sellable stock, so damaged goods can be resold and nothing records that
+nobody looked; and a merchant who *wants* mandatory inspection cannot ask for it, because the switch is not
+there. **Engineering recommends no rule on when returned goods are fit to resell** — that is goods-condition
+policy, and the choice stays yours. `Blocks: IMPLEMENTATION` — only the requiring half; the recorded-verdict
+block ships at all three doors, and `ReturnInspection::blocksRestock()` fails open by design (verified at
+`app/Services/ReturnInspection.php:260`).
+
 ### J41 — `RET-003`/`RET-004`: the exchange, and whether a delivered order may be reopened
 
 **The link machinery that looks like an exchange cannot serve one, and the reason is one exact
@@ -1613,6 +1652,18 @@ original order's); what happens to the difference (charge, refund, wallet credit
 delivered order may be reopened at all, since `FulfilmentStateMachine::PERMITTED[STATE_DELIVERED]`
 currently forbids it. **No exchange engine was built, deliberately** — it decides what a customer is
 charged or refunded on an uneven swap.
+
+**Recommendation.** **Engineering recommends none of the three values, because choosing any one of them would
+invent refund-and-charge policy** — which price the replacement goods carry, what happens to the difference
+(*"charge, refund, wallet credit"*), and whether a delivered order may reopen are each a rule about what a
+customer is charged. **The smallest safe interim posture is what ships today:** leave the exchange unbuilt, keep
+`cancelAndReplace()` scoped to `ORD-006` (verified: it refuses `delivered_status != 0` at three sites in
+`app/Services/OrderReplacement.php`), keep `FulfilmentStateMachine::PERMITTED[STATE_DELIVERED]` forbidding a
+reopen, and keep the identity assertion over all five money columns, so the day arithmetic appears it fails a
+test instead of charging somebody. **The consequence, with its cost:** `RET-003`/`RET-004` stay NOT
+IMPLEMENTED; a customer wanting a swap must return and re-order, which is two money events where the business
+meant one, and the merchant absorbs carriage both ways with no record that it was an exchange. **The three
+values remain yours.** `Blocks: IMPLEMENTATION` — the exchange engine; nothing shipping depends on it.
 
 ### Not a decision, but adjacent to one — `GAP-366`
 
@@ -1650,6 +1701,20 @@ contain **no numeric literal at all**, so no threshold can arrive by accident.
 | response_targets | Does any severity carry a response commitment, and what is it? | **No severity states a response time today, and a word census refuses one** — a promise written into a label is a promise to merchants. |
 | merchant_visibility | Does a merchant ever see a platform incident — status page, banner, nothing? | This is the difference between an internal log and a public status commitment. |
 | retention | How long is an incident and its trail kept? | **Today: for ever, by default.** |
+
+**Recommendation.** Keep the shipped posture on all five parts and change nothing yet: `merchant_visibility`
+**nothing** (no status page, no banner — the current behaviour), and retention left as the entry measures it,
+*"for ever, by default"*. **Engineering recommends none** of `thresholds`, `recipients` or `response_targets`,
+because each is the policy this entry itself prices: a threshold invented here *"becomes the platform's
+definition of 'broken'"*, a channel *"commits a cost and a dependency"*, and a response target *"written into a
+label is a promise to merchants"*. **The consequence, with its cost, and it is not small:**
+`PlatformIncidentPolicy::isAlertingConfigured()` stays hard-coded false (verified, and
+`IncidentStateMachineTest` asserts it), so **nobody is told when the platform degrades** and an incident is
+discovered by a merchant complaining; and *"for ever"* stays a default rather than a decision, so incident
+diagnostics accumulate as a retention and personal-data obligation nobody has accepted. **The five values stay
+yours.** `Blocks: IMPLEMENTATION` — alerting cannot be built from any of the five parts. Whether the platform
+may be released with nothing alerting anybody is a separate operations-readiness judgement this entry does not
+settle, and it should not be read as settled by this classification.
 
 ### Not decisions, but owed before this family is complete
 
@@ -1809,6 +1874,18 @@ Measured in the second repository — there is no announcement or maintenance su
 there was nothing to extend, and `api/admin` is untouched, which preserves the shipped app's
 contract.
 
+**Recommendation.** Keep announcements *"platform-wide with no audience targeting"*, the shipped behaviour, and
+do not add a plan/store/pilot axis. Grounded in the entry and re-verified 2026-12-02: `CTRL-003` *"names none"*
+of the three axes `CTRL-001` names, and `platform_maintenance_announcements` carries only title, body,
+`severity`, `starts_at`/`ends_at`, `is_published` and `created_by` — its own migration docblock says adding a
+plan/store/pilot audience here *"would be inventing a requirement"*. **The consequence, with its cost:** an
+operator cannot *"announce it to the pilot group first"*, so every maintenance notice reaches every merchant or
+nobody, and a staged feature rollout has no staged notice to go with it; and the entry's own measurement means
+platform-wide does not mean everybody — **a merchant who only uses the Flutter app sees no announcement at
+all**, which is the worse half of this cost and is unchanged by either answer. Adding the axis later is
+additive — one column and a resolver — so nothing is foreclosed by waiting. `Blocks: IMPLEMENTATION` — the
+targeting axis only; announcements ship and work.
+
 ### J46 — `CTRL-003`: is the change log the operator's record, or merchant-readable release notes?
 
 «سجل تغييرات» is read here as **the operator's record** of platform-control changes, which §06-H's
@@ -1818,11 +1895,34 @@ append-only, enforced at the Eloquent boundary, with a test asserting the *limit
 enforcement (a raw `DB::table()->delete()` still works), so the docblock cannot quietly become a
 claim of immutability.
 
+**Recommendation.** Keep *"the operator's record"* reading — which is what was built — and do not add
+merchant-readable release notes. Grounded in the entry: *"§06-H's subject matter supports"* that reading, and
+the mechanism matches it (verified: `app/Support/Control/PlatformChangeLog.php` exposes `record()`,
+`forSubject()`, `forSubjectType()` and `recent()` and nothing that deletes), which is an audit trail rather
+than a publication. **The consequence, with its cost:** merchants get no release notes from this mechanism, so
+a change appearing in their panel is unannounced unless somebody writes a maintenance announcement by hand —
+and `J45`'s answer governs whether that reaches a subset; and the append-only claim keeps the measured limit
+the entry already records, that *"a raw `DB::table()->delete()` still works"*, so this is the operator's record
+and must never be described to anyone as immutable. **Both readings stay defensible on the sentence; if you
+want the second, it is a different product rather than an extension of this one.**
+`Blocks: IMPLEMENTATION` — the merchant-facing reading; the operator's record ships.
+
 ### J47 — `CTRL-001`: may a merchant see which pilots they are in?
 
 `platform_pilot_group_members` is the only place that records it, and nothing merchant-facing was
 built. A merchant being enrolled in a pilot without being told is a product posture, not an
 oversight.
+
+**Recommendation.** Keep the shipped posture — *"nothing merchant-facing was built"* — and leave pilot
+membership invisible to the merchant for now. Grounded in the entry and verified: `platform_pilot_group_members`
+is *"the only place that records it"* (the table ships in
+`2026_11_26_000100_create_platform_feature_control_tables.php` and is read only by `App\Support\Control\FeatureControl`),
+so nothing leaks today and a merchant view is purely additive whenever you want one. **The consequence, with
+its cost, and it is the whole of the question:** *"A merchant being enrolled in a pilot without being told is a
+product posture, not an oversight"* — a merchant can be given different behaviour from their neighbour, notice
+it, and have no way to find out why, and a support conversation about it has nothing the merchant can read.
+That is a transparency choice about your own customers and it stays yours. `Blocks: IMPLEMENTATION` — the
+merchant-facing view; feature control itself ships and is gated.
 
 ### Human acceptance owed on this family
 
@@ -2072,6 +2172,21 @@ surface. Building a platform-admin surface from a guess is inventing business ru
 forbids, and it would be the most expensive guess available — an operator surface is the one place a mistake
 reaches every tenant at once.
 
+**Recommendation.** On the one limb that is still yours — `P06-07` — the answer is **no**: merchants do not
+configure payment gateways from the Flutter admin app, and *"the six files should be deleted rather than left
+commented out, and the Phase 2.5 row re-dispositioned as declined rather than deferred."* Re-measured
+2026-12-02, and the entry's figure is exact: `cod_screen` 159, `stripe_screen` 169, `bank_transfer_screen` 152,
+`cod_controller` 129, `bank_transfer_controller` 94, `stripe_controller` 112 — **815 lines, 100% commented, 0
+live** — while `payment_setting_screen.dart` and `payment_setting_controller.dart` beside them are live and
+untouched by this answer. Reviving them *"exposes financial configuration"* on a client whose Sanctum tokens
+never expire, which is the wrong place for a gateway secret. **The consequence, with its cost:** a merchant who
+runs the business from the phone must open the web panel to switch COD on or change a Stripe key, which is a
+real capability the app will not have; and deleting the files discards the drafted layout, so a later yes
+starts again — recoverable from git history, which is precisely why deleting is cheaper than leaving 815
+commented lines reading as a promise. **A yes instead is a Phase 06 slice with an independent financial review
+attached, and that is yours rather than engineering's.** `Blocks: IMPLEMENTATION` — `P06-07` in either
+direction, and the Phase 2.5 row's disposition.
+
 ### J51 — `P2.5-I-02`: 80 golden images are captured and asserting nothing, and only you can release them
 
 The Flutter app defines **20 golden surfaces**, four of them whole screens, producing **80 images across four
@@ -2104,6 +2219,25 @@ app does not have into the baseline, which is the same trap as the eight pre-fra
 **What this adds to the decision:** the specimen constant wants correcting to 300 before any baseline is
 approved, or that one image wants excluding from the set you review. Either is small; discovering it after
 approval is not.
+
+**Recommendation.** *"Review and release a baseline"* — but correct one specimen first. Re-verified 2026-12-02:
+`test/golden/goldens/` holds a README and **no `.png`**, `.gitignore` carries `test/golden/goldens/*.png`, and
+the README's own table is the authoritative set — **20 surfaces × 4 combinations = 80 images**, four of them
+whole screens — so the layer is inert exactly as the entry says. **Correct
+`test/screens/component_gallery_capture_test.dart`'s `SizedBox(height: 210, …)` to 300 before you look at
+anything** (verified still 210 at its line 81, against `kErrorStateBox = 300` at
+`test/golden/shared_states_golden_test.dart:87`), or exclude that one image, because approving it freezes a
+clipped retry button the product does not have. *(One stale figure found 2026-12-02 and not in this entry: the
+ignore rule's own note in `StoreSyria_app98/.gitignore` still says "The eight captured golden images are
+candidates" — the eight the README corrected to 80, so a reviewer who reads the ignore rule rather than the
+README would still plan around eight.)* **The consequence, with its cost:** releasing a baseline is a person
+looking at 80 images in both themes and both directions, and the README is explicit that this step cannot be
+skipped — the first capture came back with MaterialIcons drawn as empty squares; and once released, every
+intentional design change costs a re-review of the affected images for ever. **The alternative you were
+offered — *"say that visual regression is not wanted for this app"* — is cheaper and leaves the Flutter
+rendering-evidence blocker with no route 1.** `Blocks: RELEASE` — the Flutter visual-regression evidence and
+`P2.5-I-02`; no engineering work waits on it, which is why it is a release classification and not an
+implementation one.
 
 ### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
 
@@ -2158,6 +2292,21 @@ repainted it to make a number go green would be making a brand decision on your 
 obeyed and is the reason the fix is a `var()` indirection rather than a new hex value** — not one of the three
 `--primary-color` declarations was touched.
 
+**Recommendation.** Accept *"the `--brand-ink-on-surface` family"* — brand-coloured **text** rendered at a
+deepened or lightened shade of the brand, while every bar, fill and border keeps the brand exactly.
+Re-verified 2026-12-02: all three themes declare the token with a light and a dark arm (stylique's at
+`themes/stylique/assets/css/main-style.css:75` light and `:105`/`:112` dark) and `.tab-button` now reads
+`var(--brand-ink-on-surface, var(--primary-color))` at `:621`/`:636`, so **not one of the three
+`--primary-color` declarations was touched** and the measured result is 8 nodes → 0 (stylique light 2.64 →
+4.98:1, techzonix dark 3.14 → 5.59:1, greentic dark 3.07 → 5.05:1). **The consequence, with its cost:**
+brand-coloured text will not be the exact brand hex in either appearance, so a merchant comparing a link
+against their own logo sees a near-match rather than a match; and the mechanism is now load-bearing for
+accessibility, so a theme added later that omits the token falls back to `--primary-color` and silently
+reintroduces the failure — the fallback is both the compatibility that makes this safe and the hole in it.
+**Declining it instead means recording an accepted WCAG AA exception on three themes rather than one**, which
+is the figure this entry had to correct. `Blocks: NOTHING` — agreeing with the entry's own *"Nothing is
+blocked"*: it ships today and is tested in both directions.
+
 ### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
 
 The collapsed-navigation preference was browser-global in `localStorage`, so on a shared terminal whoever
@@ -2179,6 +2328,19 @@ that workspace layout is device-scoped on some other ground.
 **One shortcut is deliberately not offered:** reusing the favourites table. Its `page` column holds a
 navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
 would corrupt the column's meaning.
+
+**Recommendation.** Authorise *"a small `merchant_workspace_preferences` table on the same footing as your
+2026-10-27 `merchant_favourite_pages` decision (isolated dev and test only, no production migration)"*.
+Grounded in the measurement that refuted the opposite argument: of **38** `.minimenu` rules the only ones
+inside a `@media` block are three at `max-width: 1024px` that **neutralise** the collapsed layout, so *"below
+1024px the class changes nothing a merchant can see"* and the phone the device-local argument protected is
+unaffected either way. **The consequence, with its cost:** one more table and one more write whenever a
+merchant collapses the rail; a persistent migration owed later with its own authorisation, which this answer
+does not grant; and a merchant who deliberately wants a different layout on a second screen can no longer have
+one, because the preference now follows them. The shortcut of reusing the favourites table is correctly
+refused — its `page` column holds a navigation *name* and is 64 characters wide to make that structural.
+`Blocks: IMPLEMENTATION` — the cross-device half only; the session-scoped fix ships and already closes the
+shared-terminal defect.
 
 ### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
 
@@ -2206,6 +2368,22 @@ switches. The per-tenant `Sitemap:` question follows from whichever is chosen.
 
 **Nothing is being built against either option.** A guess here would be rebuilt by the other answer.
 
+**Recommendation.** Take *"the platform accepts that its public pages are single-locale to crawlers and the
+Arabic half is reached only by a visitor who switches"* — the option that creates nothing new and moves no
+public URL — and record it as a decision so the obligation stops standing open. Grounded in the entry: the
+locale is *"a cookie and session value"* and *"no route carries a locale segment"*, so there is no alternate
+URL for an `hreflang` to point at and *"emitting tags whose `href` does not vary is worse than omitting
+them"*; and the `robots.txt` half is re-verified today — `public/robots.txt` is present, 24 bytes, allow-all,
+with **no `Sitemap:` line** — so the row's missing-file claim is the stale half and the `Sitemap:` claim is the
+live one. **The consequence, with its cost, and it is commercial rather than technical:** the Arabic site stays
+invisible to search — *"a bilingual product's Arabic half being invisible to search"* — which in an Arabic-first
+market is the larger of the two costs on this entry and compounds the longer it stands. Giving locales URL
+segments is the only option that fixes it, and it moves every storefront link a merchant may already have
+published, which is exactly why it is yours and not engineering's. **The per-tenant `Sitemap:` question follows
+from whichever you choose and needs no separate answer.** `Blocks: IMPLEMENTATION` — the `hreflang` and
+indexability limbs of `P03-MP-01`, which agrees with the later `J112`/`J113` entries; **those two restate these
+same halves with four costed options, so answer it once, in one place, not twice.**
+
 ### J55 — `P04-CH-01`: which of section 04-G's five channel obligations are in scope this phase?
 
 **The question is NOT "what does channels mean" — that was answered on 2026-11-16 and the row had not been
@@ -2229,6 +2407,20 @@ are properties of integrations that already exist and can simply be finished. **
 ones that need you**: per-channel pricing changes what a merchant is charged, two-way sync decides what a third
 party may overwrite, and each would need its own table.
 
+**Recommendation.** Take obligations **3** and **5** — *"conflict detection"* and *"isolate a not-ready
+integration"* — into scope now, and leave **1** and **2** — *"per-channel visibility, publication and pricing"*
+and *"governed two-way sync with clear data ownership"* — out of this phase. Grounded in the entry's own
+reading: 3 and 5 *"need no decision from you — they are properties of integrations that already exist and can
+simply be finished"*, and 5 is already partial (per-event catch plus module gating, with no test asserting it),
+while 1 *"changes what a merchant is charged"* and 2 *"decides what a third party may overwrite"*. Re-verified
+2026-12-02: `app/Services/ShopifyAdminApi.php` exposes only `urlFor()`, `get()` and `getWithHeaders()` — **no
+outward write exists at all**, so there is genuinely no ownership rule to govern yet. **The consequence, with
+its cost:** §04-G stays two-fifths unmet and `CHAN-001`…`CHAN-004` stay PARTIAL; a merchant selling on Shopify
+or Woo still cannot price or hide a product per channel, and one-way import means the storefront remains the
+only writer — safe, and also a product limitation you are accepting rather than a defect being fixed.
+**Obligations 1 and 2 remain yours; 1 is a pricing rule and each needs its own table.**
+`Blocks: IMPLEMENTATION` — obligations 1 and 2; 3 and 5 can start the moment you say so.
+
 ### J56 — `P04-P9-01`: name five customer journeys
 
 The requirement names journeys **A–F**. Three end-to-end exercises exist and pass (32 tests, 417 assertions),
@@ -2244,6 +2436,20 @@ plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which
 match nothing — not because the work is absent, which is the four-state distinction this project is required to
 keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
 than leave it reading as though nothing was built; say so and engineering will do that instead.
+
+**Recommendation.** Take *"re-cast the row against the exercises that exist"* rather than supplying five
+names. Grounded in the entry: *"What is unrecoverable is only which letter each covers"*, the obvious guess is
+already refuted (Journey C is concurrent oversell, which is **04-B**'s subject and not 04-C's), and the work is
+present and over-meets the acceptance clause — three exercises, 32 tests, 417 assertions, with self-tests
+proving they would catch a regression (verified present:
+`tests/Feature/Journeys/{Commerce,Customer,Merchant}JourneyTest.php`). Naming five letters nobody wrote would
+be inventing the requirement rather than recovering it, which §4.1 forbids in the same breath as it forbids
+reducing it. **The consequence, with its cost:** `P04-P9-01` stops reading NOT IMPLEMENTED and starts reading
+against three named exercises, so the register gives up the claim that six specific journeys are covered — and
+if the original A–F ever surfaces, the row is reconciled again and any journey it names that nothing exercises
+becomes a new gap. **If you do recall the five names, supplying them is strictly better and engineering will
+take them instead.** `Blocks: NOTHING` — the exercises ship and pass; only the row's wording waits, and
+engineering can re-cast it on your word.
 
 ### J57 — `P04-COD-01` / `GAP-400`: a COD order can be marked Paid with no cash recorded, and it credits the store wallet
 
@@ -2284,6 +2490,31 @@ so this is an **asymmetry** and not a uniform absence — plus a control that a 
 same door, so a later gate that refuses every payment type reddens it instead of passing. Every message says
 **invert, do not delete.**
 
+**Recommendation.** Take the second option — ***"state that COD settlement stays unavailable"***, and make
+this door say so in-source. **It is the most reversible option and it creates nothing new:** no table, no
+migration, no new state, and no change to when any payment is considered received. It is also what your own
+2026-10-24 decision already says, quoted verbatim in `App\Services\CodCollectionService`'s docblock — *"any
+schema-dependent accounting functionality remains gated on GATE F"* — and re-verified 2026-12-02:
+`cod_collection_events` has **no migration**, only
+`database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft`, and `record()`
+refuses while the table is absent. **Engineering recommends nothing on when cash is deemed collected**,
+because deciding that is inventing collection policy; your 2026-10-24 words already define what makes an event
+*verified* — collector type and id, amount, `collected_at`, evidence — and nothing engineering writes may
+extend or narrow them. **What stays unbuilt, and the cost, which is the whole reason this is yours:** the hole
+stays live. A merchant holding `Manage Order` moves a `cod`/`Unpaid` order to `Paid` in one request with no
+collection event; `OrderObserver::updated()` reaches
+`OrderFinancialService::markFinancialAsPaid()`; **the store wallet is credited** — so a merchant is credited
+for cash nobody recorded collecting, for as long as this option stands. Saying so in-source does not close
+that; it stops the next reader taking it for an oversight. A gate is **not** the cheaper half, on the entry's
+own measurement: with no table *"a gate added now could only refuse the transition outright, which would stop
+a merchant recording a genuine collection at all."* **The first option — authorising `cod_collection_events`
+and the collection-recording surface — is the only thing that closes the wallet credit; it is a persistent
+migration on a money path, so it is yours, and engineering will invert `CodPaidAfterCreationTest`'s pins in
+the same change and send it to the independent financial reviewer.** `Blocks: RELEASE` — recorded as a
+deliberate disagreement with the narrower reading: the gate is blocked from implementation too, but the
+decisive fact is that COD cannot honestly be released while this door credits a wallet against your own
+standing decision.
+
 ### J58 — `INV-006`: does enabling a pre-order imply permitting a backorder?
 
 The write side is built. What is missing is a business rule nobody has stated: when a merchant enables
@@ -2292,6 +2523,21 @@ the two separate permissions a merchant grants independently?
 
 **Engineering will not choose this.** Either reading is defensible, they produce different merchant-visible
 behaviour on the same screen, and a guess becomes the rule the moment a merchant relies on it.
+
+**Recommendation.** Take the *"two separate permissions a merchant grants independently"* reading: enabling a
+pre-order does **not** by itself permit stock to go negative through an ordinary sale. Grounded not in
+preference but in the recovered plan's own words, which the sibling entry `J74` quotes and measures — §04-B's
+`INV-004` is *«منع البيع فوق المتاح افتراضياً»*, prevent selling above available **by default**, and `INV-006`
+is *«الطلب المسبق الاختياري والصريح»*, *optional and explicit* pre-order, i.e. the **exception** to it; an
+exception that must be *explicit* reads as a second deliberate act rather than a side effect of the first. The
+code already keeps the two switches apart (verified: the vendored module's per-store `enable_pre_order`, read
+in `app/Models/Product.php`, and `stock_order_status` per product and per variant). **The consequence, with its
+cost:** a merchant who enables pre-orders expecting backorders finds an ordinary sale still refused, which
+reads as a bug until a screen explains it — so this reading owes one line of help text on both product forms
+and a note for the Flutter form, which does not carry `stock_order_status` at all. **Either reading stays
+defensible and the choice is yours**; this is the one the plan's own adjective supports, and the one that does
+not let a marketing switch quietly authorise negative stock. `Blocks: IMPLEMENTATION` — `INV-006`'s coupling to
+`INV-004` in either direction; the write side ships.
 
 ### J59 — `P2.5` density: 4,293 controls are below the 44px touch target, and 656 of them below WCAG's own 24px floor
 
@@ -2309,6 +2555,25 @@ working a hundred-row order list has a different interest in row height from a m
 WCAG floor, or accept the current density with the measurement recorded. Any of the three is defensible; the
 one thing engineering will not do is pick.
 
+**Recommendation.** Take *"raise only the 656 that fail the WCAG floor"*, applying WCAG 2.5.8's own
+line-height exception where it genuinely applies — which is option 2 of
+`PHASE-2.5-OPEN-OWNER-DECISIONS-2026-11-30.md` §8: raise the checkboxes and dropdown toggles, leave the inline
+links under the exception. Grounded in the measurement, re-verified 2026-12-02 against that document's §8:
+**4293 findings in 121 signatures** against your 44px bar, **656 in 15 signatures** also under 24px, largest
+`input.select-row` 152 across 11 surfaces and `a.ss-link` 92 across 5 — and the exception *"covers part of the
+`a.ss-link` population and none of the checkboxes"*, so the 656 are not one homogeneous set. **The
+consequence, with its cost, in both directions:** fifteen signatures change, the row-selection column grows on
+11 surfaces and merchant tables get taller — *"fewer orders per screen on the busiest surfaces in the
+product"* — while **3,637 findings stay below the 44px floor you yourself set** in the 2026-11-30 batch-six
+approvals, so this option is also a decision to accept your own figure as unmet at scale, and only you can
+take that. *(One reading correction, 2026-12-02, recorded rather than edited in above: this entry paraphrases
+the options as "raise everything to 44 / raise only the 656 / accept the current density", while §8's option 1
+is narrower — raise the fifteen under-24px signatures — and its option 2 narrower still. The paraphrase is not
+a fourth option; §8 is where each is costed.)* `Blocks: RELEASE` — recorded as a deliberate disagreement with
+the sibling entry `J131`, which reads *"Nothing is blocked"* for thirteen controls on one screen: thirteen
+controls are an exception a record can carry, 4,293 across 121 signatures is the bar itself, and a Phase 2.5
+acceptance cannot record the merchant admin as meeting your 44px floor while they stand.
+
 ### J60 — `PlanController`: the reserved 53-file decrypt set contains a cheap half that cannot currently be approved
 
 The standing escalation covers 53 files whose `Crypt::decrypt` over caller input sits outside any `try`, so a
@@ -2325,6 +2590,20 @@ found.'` refusal the same controller already returns **moves no money and change
 cheap half is a crash becoming an existing refusal; the expensive half stays reserved and reviewed. Nothing has
 been changed, because the set is reserved as a whole and no lane may narrow your reservation on its own.
 
+**Recommendation.** Grant it: *"permission to fix the panel-door subset separately from the gateway-callback
+subset."* Grounded in the entry's measurement and re-verified 2026-12-02 —
+`PlanController::planTrial()` decrypts caller input at `PlanController.php:697` and is *"not a gateway callback
+… the merchant's own free-trial door, reached from the panel"*, so converting its 500 into the `'Plan not
+found.'` refusal the same controller already returns *"moves no money and changes no payment behaviour"*;
+`planPrepareAmount()` decrypts at `:578`, computes a coupon price, and stays reserved with the 47 callback
+heads. **The consequence, with its cost:** your 53-file reservation stops being one block, so somebody must
+keep the split honest — the narrowing has to be enumerated **by handler, in the escalation itself**, not left
+to a lane's judgement, or the next slice argues that a money path is "basically a panel door"; that is the real
+price of splitting a reservation and it is paid in governance rather than code. **Declining costs little:** a
+malformed id answering HTTP 500 on the panel door is a crash rather than a leak, so nothing here is urgent;
+what the fix buys is a merchant seeing a refusal instead of an error page. `Blocks: IMPLEMENTATION` — the cheap
+half, which no lane may narrow on its own; the expensive half stays reserved either way.
+
 ### J61 — `PRD-002`: what are the business types?
 
 Confirmed unrecoverable, and **checked rather than assumed**: three rows today rested on a "cannot be
@@ -2335,12 +2614,42 @@ templates by business type — and **nowhere enumerates the types**.
 **What is needed:** the list. It is a product-catalogue decision, and no enumeration can be inferred from the
 code without inventing the product's market segmentation.
 
+**Recommendation.** **Engineering recommends no list, because enumerating the business types would invent the
+product's market segmentation** — which merchants the platform is for is a commercial decision, and §04-A
+*«خصائص وقوالب حسب نوع النشاط»* (re-verified verbatim 2026-12-02 at
+`docs/development/master-plan/MASTER-PRODUCT-PLAN-v1.0-BASE.md:241` and `…-WITH-AMENDMENTS.md:255`) states the
+requirement and *"nowhere enumerates the types."* **The smallest safe interim posture, and it has your own
+precedent:** build the mechanism against an **empty, owner-supplied allowlist** — exactly the shape you
+approved for `J31`'s `kyc.document_kinds`, where an empty cell refuses rather than invents. Until a type is
+listed, no business-type chooser renders and no template is offered, which is honest rather than broken, and
+the day your list arrives it is wired with no schema change. **What stays unbuilt, and the cost:** `PRD-002`
+ships inert, so a merchant onboarding today picks no business type and gets the generic product form; and the
+properties-and-templates half cannot even be designed, because a template is a template *of* something.
+**The list remains yours.** `Blocks: IMPLEMENTATION` — `PRD-002` entirely; the empty-allowlist mechanism is the
+only part engineering can take without you.
+
 ### J62 — `PRD-005`: what does a "flexible" bundle mean, and how is one priced?
 
 The fixed half of bundle pricing exists. The flexible half is reserved because **bundle pricing changes what a
 customer is charged**, which your standing rules put with you, and because "flexible" admits several pricing
 rules (sum of components, a discount on the sum, a fixed bundle price, or the cheapest-component rule) that
 produce different totals on the same basket.
+
+**Recommendation.** **Engineering recommends none of the four pricing rules, because choosing one would
+invent what a customer is charged** — the entry names them and the reason itself: *"sum of components, a
+discount on the sum, a fixed bundle price, or the cheapest-component rule"* produce *"different totals on the
+same basket"*, and bundle pricing sits in your reserved set. **The smallest safe interim posture is what ships:
+keep the fixed half only and build nothing flexible.** Re-verified 2026-12-02 against `PRD-005`'s traceability
+row: `bundle_products` carries a parent `product_id` and a JSON member list and **no per-member quantity and no
+price of any kind**, so there is no half-built pricing path left running and no partial rule a merchant could
+come to rely on. **What stays unbuilt, and the cost:** `PRD-005` stays PARTIALLY IMPLEMENTED; a merchant cannot
+offer a mix-and-match bundle at all; and *complementary products* — the third clause of the same requirement —
+were never located, so the row is further from complete than "the flexible half" suggests. **Whether a merchant
+chooses the rule per bundle is part of the same decision and is also yours.** `Blocks: IMPLEMENTATION` — the
+flexible half, and `PRICE-003` with it; the fixed half ships behind its two ownership guards.
+
+*(Placed here rather than after the "What is needed" paragraph below because this lane's permitted edit range
+ends at that paragraph's first line; the recommendation answers the question the paragraph restates.)*
 
 **What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
 the rule the moment a merchant prices a bundle with it.
