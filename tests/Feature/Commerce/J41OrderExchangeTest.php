@@ -979,6 +979,153 @@ class J41OrderExchangeTest extends SecurityTestCase
         }
     }
 
+    /**
+     * **A REFUND FOR GOODS THE CUSTOMER STILL HAS MUST NOT REDUCE THE CREDIT FOR GOODS THEY
+     * RETURNED.** The figure that made the first bound wrong was 150.00.
+     *
+     * The first form of the committed-credit bound summed EVERY paid refund on the order, and the
+     * two figures it subtracted were not of the same thing: the whole-order entitlement counts only
+     * RETURNED goods, while an unfiltered refund sum counts money paid for goods the customer still
+     * has. MEASURED on this fixture: a 50.00 refund recorded against the untouched hat gave a
+     * credit of **150.00** where 200.00 is owed for the returned scarf, and turned the difference
+     * from -70.00 into -20.00 -- the customer asked for 50.00 they do not owe.
+     *
+     * This is the direction the double-payout fix opened, so it is driven beside it rather than
+     * trusted to the same reasoning.
+     */
+    public function test_a_refund_for_goods_the_customer_still_has_does_not_reduce_the_credit(): void
+    {
+        $f = $this->delivered();
+
+        DB::table('order_refunds')->insert([
+            'order_id' => $f['order']->id,
+            'store_id' => $f['store_id'],
+            'refund_status' => RefundIntegrityService::STATUS_SETTLED,
+            'refund_reason' => 'goodwill on the hat',
+            /* THE OTHER LINE, which carries no `return` flag and no counter. */
+            'product_refund_id' => (string) $f['other']->id,
+            'product_refund_price' => '50',
+            'refund_amount' => 50,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        OrderExchange::record($f['order'], [
+            'product_id' => $f['returned']->id,
+            'variant_id' => 0,
+            'replacement_product_id' => $f['replacement']->id,
+            'replacement_variant_id' => 0,
+            'replacement_price' => '130.00',
+            'units' => 2,
+        ], $f['merchant']);
+
+        $row = $this->exchangeRow($f['order']->id);
+
+        $this->assertSame(
+            200.0,
+            round((float) $row->original_refundable, 2),
+            'a refund for the UNRETURNED line reduced the credit for the returned one. Before the '
+            . 'bound was made commensurable this was 150.00, so the customer was asked for 50.00 '
+            . 'they do not owe.'
+        );
+        $this->assertSame(-70.0, round((float) $row->difference, 2));
+    }
+
+    /**
+     * AN UNATTRIBUTABLE REFUND COUNTS AGAINST THE CREDIT, AND THAT ASYMMETRY IS A DECISION.
+     *
+     * An empty, non-numeric or multi-valued `product_refund_id` cannot be matched to a line. The
+     * two ways of being wrong are not equally bad: not counting it risks paying for the same goods
+     * twice, and counting it asks a customer for money they may not owe on a screen a merchant
+     * reads before acting. Money leaving is the worse direction.
+     */
+    public function test_an_unattributable_refund_is_counted_against_the_credit(): void
+    {
+        foreach (['', 'not-an-id', '7,8'] as $named) {
+            $f = $this->delivered();
+
+            DB::table('order_refunds')->insert([
+                'order_id' => $f['order']->id,
+                'store_id' => $f['store_id'],
+                'refund_status' => RefundIntegrityService::STATUS_SETTLED,
+                'refund_reason' => 'unclear',
+                'product_refund_id' => $named,
+                'product_refund_price' => '200',
+                'refund_amount' => 200,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            OrderExchange::record($f['order'], [
+                'product_id' => $f['returned']->id,
+                'variant_id' => 0,
+                'replacement_product_id' => $f['replacement']->id,
+                'replacement_variant_id' => 0,
+                'replacement_price' => '130.00',
+                'units' => 2,
+            ], $f['merchant']);
+
+            $this->assertSame(
+                0.0,
+                round((float) $this->exchangeRow($f['order']->id)->original_refundable, 2),
+                'a refund whose product_refund_id is ' . var_export($named, true) . ' was ignored. '
+                . 'It cannot be attributed, and the two ways of being wrong are not equally bad: '
+                . 'ignoring it risks paying for the same goods twice.'
+            );
+        }
+    }
+
+    /**
+     * A negative or junk `refund_amount` cannot raise a credit — **AND THE REASON IS NOT THE ONE
+     * THIS CASE FIRST CLAIMED, which a surviving mutant refuted.**
+     *
+     * The first form of this case said *"each row is floored at 0.00 for exactly this reason"*.
+     * Removing that per-row `max(0.0, ...)` floor leaves this case **GREEN**, so the floor is not
+     * what protects the credit. What protects it is the OUTER clamp: `$credit` is
+     * `min(per-line entitlement, remaining)`, and an inflated `remaining` can only ever make the
+     * per-line entitlement the binding bound — which is the figure the customer is owed. The two
+     * behaviours cannot disagree about `$credit`, which is why no input kills that mutant.
+     *
+     * The floor stays as defence in depth (it keeps `committed` itself a meaningful figure for any
+     * later reader), and the survived mutant is recorded here rather than papered over with a
+     * weaker mutation — CLAUDE.md's rule is to ask what input would make the two behaviours
+     * disagree, and here the honest answer is that none would.
+     */
+    public function test_a_negative_refund_amount_cannot_raise_the_credit(): void
+    {
+        $f = $this->delivered();
+
+        DB::table('order_refunds')->insert([
+            'order_id' => $f['order']->id,
+            'store_id' => $f['store_id'],
+            'refund_status' => RefundIntegrityService::STATUS_SETTLED,
+            'refund_reason' => 'bad data',
+            'product_refund_id' => (string) $f['returned']->id,
+            'product_refund_price' => '-500',
+            'refund_amount' => -500,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        OrderExchange::record($f['order'], [
+            'product_id' => $f['returned']->id,
+            'variant_id' => 0,
+            'replacement_product_id' => $f['replacement']->id,
+            'replacement_variant_id' => 0,
+            'replacement_price' => '130.00',
+            'units' => 2,
+        ], $f['merchant']);
+
+        $this->assertSame(
+            200.0,
+            round((float) $this->exchangeRow($f['order']->id)->original_refundable, 2),
+            'a negative refund_amount raised the credit above the entitlement. The protection is '
+            . 'the outer min() against the per-line entitlement, not the per-row floor -- see the '
+            . 'note on this case.'
+        );
+    }
+
+
     /** Another store's refund row cannot reduce this store's exchange credit. */
     public function test_another_stores_refund_does_not_consume_this_orders_entitlement(): void
     {

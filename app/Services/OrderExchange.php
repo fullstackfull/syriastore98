@@ -364,7 +364,7 @@ class OrderExchange
             __CLASS__
         );
 
-        $committed = self::creditAlreadyCommitted($storeId, (int) $original->id);
+        $committed = self::creditAlreadyCommitted($storeId, (int) $original->id, self::returnedProductIds($lines));
         $wholeOrder = $engine->refundEntitlementLimit($original, __CLASS__ . '::wholeOrderBound');
         $remaining = max(0.0, round((float) $wholeOrder['limit'] - $committed, 2));
 
@@ -966,7 +966,7 @@ class OrderExchange
      * `FLOAT_PRECISION`'s basis. Both statements name `store_id`, which is why
      * `ServiceLayerRawQueryInventoryTest` counts them in `$scoped`.
      */
-    private static function creditAlreadyCommitted(int $storeId, int $orderId): float
+    private static function creditAlreadyCommitted(int $storeId, int $orderId, array $returnedProductIds): float
     {
         try {
             $committed = (float) DB::table(self::TABLE)
@@ -974,16 +974,26 @@ class OrderExchange
                 ->where('original_order_id', $orderId)
                 ->sum('original_refundable');
 
-            $refunded = (float) DB::table('order_refunds')
+            $refundRows = DB::table('order_refunds')
                 ->where('store_id', $storeId)
                 ->where('order_id', $orderId)
                 ->whereIn('refund_status', [
                     RefundIntegrityService::STATUS_SETTLED,
                     RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
                 ])
-                ->sum('refund_amount');
+                ->get(['product_refund_id', 'refund_amount']);
 
-            return round($committed + max(0.0, $refunded), 2);
+            $refunded = 0.0;
+
+            foreach ($refundRows as $refund) {
+                if (! self::refundDrawsOnTheSameGoods($refund, $returnedProductIds)) {
+                    continue;
+                }
+
+                $refunded += max(0.0, (float) ($refund->refund_amount ?? 0));
+            }
+
+            return round($committed + $refunded, 2);
         } catch (\Throwable $theReadFailed) {
             /*
              * FAILS CLOSED, which is the opposite of `ReturnInspection`'s direction and for the
@@ -1000,6 +1010,84 @@ class OrderExchange
 
             return PHP_FLOAT_MAX;
         }
+    }
+
+    /**
+     * The products this order records as RETURNED, so a refund can be told apart from a refund for
+     * goods the customer still has.
+     *
+     * @param  array<int|string, mixed>  $lines
+     * @return list<int>
+     */
+    private static function returnedProductIds(array $lines): array
+    {
+        $ids = [];
+
+        foreach ($lines as $line) {
+            if (! is_array($line)) {
+                continue;
+            }
+
+            $flagged = (int) ($line['return'] ?? 0) === 1;
+            $refunded = isset($line['refunded_qty']) && is_numeric($line['refunded_qty'])
+                && (int) $line['refunded_qty'] > 0;
+
+            if (! $flagged && ! $refunded) {
+                continue;
+            }
+
+            $id = filter_var($line['product_id'] ?? null, FILTER_VALIDATE_INT);
+
+            if ($id !== false && $id > 0) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Does this refund draw on the SAME goods the exchange's credit is computed from?
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE BOUND HAD TO BE MADE COMMENSURABLE, AND THE FIGURE THAT SHOWED IT WAS **150.00**
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * The first form of {@see creditAlreadyCommitted()} summed EVERY paid or approved refund on the
+     * order. That closes the double payout and opens an UNDER-credit, because the two figures it
+     * subtracts are not of the same thing: the whole-order entitlement counts only the goods the
+     * order records as RETURNED, while an unfiltered refund sum counts money paid for goods the
+     * customer still has.
+     *
+     * MEASURED on the canonical fixture, not reasoned: a 200.00 returned line, and a 50.00 refund
+     * recorded against the OTHER line — which was never returned — gave a credit of **150.00**
+     * where the customer is owed **200.00** for the returned goods, and turned a −70.00 difference
+     * into −20.00. The customer would have been asked for 50.00 they do not owe.
+     *
+     * So a refund counts only when it names a product this order records as returned. Both
+     * directions are then right: a refund on the returned line reduces the credit (the customer has
+     * already had that money), and a refund on an unreturned line does not (it bought nothing back).
+     *
+     * **AN UNATTRIBUTABLE REFUND COUNTS, which is the deliberate asymmetry.** An empty, non-numeric
+     * or multi-valued `product_refund_id` cannot be matched, and the two ways of being wrong are
+     * not equally bad: not counting it risks paying for the same goods twice, and counting it asks
+     * a customer for money they may not owe on a screen a merchant reads before acting. Money
+     * leaving is the worse direction, so an unattributable refund is treated as drawing on these
+     * goods. `J41OrderExchangeTest::test_an_unattributable_refund_is_counted_against_the_credit`
+     * pins that choice so it reads as a decision rather than an oversight.
+     *
+     * @param  object  $refund  a row carrying `product_refund_id` and `refund_amount`
+     * @param  list<int>  $returnedProductIds
+     */
+    private static function refundDrawsOnTheSameGoods($refund, array $returnedProductIds): bool
+    {
+        $named = filter_var($refund->product_refund_id ?? null, FILTER_VALIDATE_INT);
+
+        if ($named === false || $named <= 0) {
+            return true;
+        }
+
+        return in_array($named, $returnedProductIds, true);
     }
 
     /**
