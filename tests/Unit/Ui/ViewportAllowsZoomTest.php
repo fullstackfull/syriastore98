@@ -408,7 +408,17 @@ class ViewportAllowsZoomTest extends TestCase
         }
     }
 
-    /** A decade-dead iOS 7.1 token. Five of the nine carried it; asserted gone so it is not re-pasted. */
+    /**
+     * A decade-dead iOS 7.1 token, removed in iOS 8 in 2014. Asserted gone so it is not re-pasted
+     * from one of the vendored views that still carry it.
+     *
+     * THE FOUR THAT CARRIED IT ARE NAMED RATHER THAN COUNTED, and the first draft of this line
+     * said "Five of the nine" -- wrong, and wrong in a docblock that nothing checked, inside the
+     * file whose own subject is unasserted figures going stale. Measured against this lane's
+     * parent commit: `front_end/payment/nmi-payment`, `payment/nmi-payment`,
+     * `plans/Powertranz-payment` and `plans/Powertranz-planpayment`. The other five carried
+     * `maximum-scale=1` instead. A name can be grepped; a count has to be trusted.
+     */
     public function test_the_dead_minimal_ui_token_is_gone_from_the_payment_views(): void
     {
         foreach (self::PAYMENT_VIEWS as $view) {
