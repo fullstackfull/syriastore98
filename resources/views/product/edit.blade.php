@@ -796,6 +796,10 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                             </div>
                             @endif
                         </div>
+                        {{-- `J61` / `PRD-002`: the product-template region. Renders NOTHING while the
+                             owner-supplied business-type allowlist is empty, which is its shipped state.
+                             See the partial's own note and BusinessTypeTemplateSurfaceTest. --}}
+                        @include('product.partials.business-type-template')
                         @stack('CustomFieldsEditView')
 
                     </div>
