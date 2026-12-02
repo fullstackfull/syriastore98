@@ -180,6 +180,67 @@ final class AnnouncementAudience
     }
 
     /**
+     * WHO IS READING: whether they read every audience, and the axes to match them on if not.
+     *
+     * THE ONE ANSWER BOTH READERS ASK FOR, AND IT LIVES HERE BECAUSE THERE ARE THREE DOORS.
+     * `platform_maintenance_announcements` is read by `MaintenanceAnnouncements::live()` (the
+     * transient banner on every panel page) and by `MerchantAnnouncements::feed()` (the merchant's
+     * durable list AND `GET api/admin/announcements`, the shipped Flutter admin app). The targeting
+     * was first built into the banner alone, which left a notice aimed at one store reaching every
+     * merchant on the platform through the other two — **measured**, by
+     * `TargetedAnnouncementReachesOneReaderPerClientTest`, before this method existed.
+     *
+     * So the predicate is SHARED rather than copied, which is the rule CLAUDE.md states for the
+     * storefront: *"the storefront's shared predicate is `ApiController::resolveStoreCustomer()` —
+     * reuse it rather than copying the check"*. Two classes that each compute the audience correctly
+     * today will drift, and the drift arrives as one client disagreeing with another about what the
+     * platform announced — the exact failure `SUPPORT-002` built a single reader to prevent.
+     *
+     * TWO RETURN VALUES AND NOT A SENTINEL SUBJECT, because "reads everything" is a different KIND
+     * of answer from "these are my axes", and encoding it as a magic array is how a fake subject
+     * leaks into a comparison written for a real one.
+     *
+     * THREE PRINCIPALS AND THREE ANSWERS, because collapsing them is how a targeted announcement
+     * reaches the wrong person:
+     *
+     *   - **THE PLATFORM OPERATOR READS EVERY AUDIENCE.** They wrote the announcements, and
+     *     `getCurrentStore()` answers a hardcoded literal `1` for `type === 'super admin'` — so
+     *     resolving an operator through the normal path would silently hand them STORE 1's plan and
+     *     pilot memberships, a tenant they may not even own. `PlatformMaintenanceController`'s own
+     *     docblock records that same literal as the reason it resolves no store at all.
+     *   - **A MERCHANT GETS THE AXES OF THE STORE THEY ARE WORKING IN**, derived from the database by
+     *     `FeatureControl::subjectAxesFor()`.
+     *   - **ANYBODY ELSE GETS `null`**, i.e. platform-wide announcements only. That covers a merchant
+     *     with no store (CLAUDE.md records that as a supported product state), a non-`User` on the
+     *     `web` guard, and nobody signed in at all.
+     *
+     * THE `web` GUARD IS NAMED, NEVER DEFAULTED. `auth()->user()` reads the DEFAULT guard, which
+     * `CustomAuth` sets from a token's TOKENABLE CLASS — so on an `api/admin` request carrying a
+     * shopper's or a driver's token the default guard is `customers` or `deliveryboy`, and a
+     * defaulted read would hand this resolver a `Customer` whose primary key `getCurrentStore()`
+     * would then look up in `stores.created_by`. CLAUDE.md records exactly that confusion storing
+     * ticket uploads in a folder no store's id is part of.
+     *
+     * @return array{0: bool, 1: array{store: int, plan: ?string, groups: array<int, string>}|null}
+     */
+    public static function readerContext(): array
+    {
+        $user = auth('web')->user();
+
+        if (! $user instanceof \App\Models\User) {
+            return [false, null];
+        }
+
+        if (\App\Policies\UserPolicy::isOperator($user)) {
+            return [true, null];
+        }
+
+        $storeId = getCurrentStore();
+
+        return [false, FeatureControl::subjectAxesFor(empty($storeId) ? null : (int) $storeId)];
+    }
+
+    /**
      * The stored form of an audience type, or `everyone` when it is empty.
      *
      * ONE NORMALISATION USED ON BOTH SIDES, which is `FeatureControl::normaliseKey()`'s own stated

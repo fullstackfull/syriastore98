@@ -140,7 +140,7 @@ final class MaintenanceAnnouncements
          * `null` means "no subject could be resolved", which `AnnouncementAudience::reaches()` reads
          * as *only the platform-wide announcements*. It is NOT the same as a subject with no plan.
          */
-        [$readsEveryAudience, $subject] = self::readerContext();
+        [$readsEveryAudience, $subject] = AnnouncementAudience::readerContext();
 
         $live = [];
 
@@ -182,47 +182,18 @@ final class MaintenanceAnnouncements
         return $live;
     }
 
-    /**
-     * Who is reading: whether they read every audience, and the axes to match them on if not.
+    /*
+     * `readerContext()` USED TO LIVE HERE AND IS NOW `AnnouncementAudience::readerContext()`.
      *
-     * TWO RETURN VALUES AND NOT A SENTINEL SUBJECT, because "reads everything" is a different KIND
-     * of answer from "these are my axes" and encoding it as a magic array is how a fake subject
-     * leaks into a comparison that was written for a real one.
-     *
-     * THREE PRINCIPALS AND THREE ANSWERS, because collapsing them is how a targeted announcement
-     * reaches the wrong person:
-     *
-     *   - **THE PLATFORM OPERATOR READS EVERY AUDIENCE.** They wrote them, and `getCurrentStore()`
-     *     answers a hardcoded literal `1` for `type === 'super admin'` — so resolving an operator
-     *     through the normal path would silently give them STORE 1's audience: a tenant they may
-     *     not own, whose plan and pilot memberships are nothing to do with them. Measured in
-     *     `PlatformMaintenanceController`'s own docblock as the reason no store is resolved there
-     *     either.
-     *   - **A MERCHANT GETS THE AXES OF THE STORE THEY ARE WORKING IN**, derived from the database
-     *     by `FeatureControl::subjectAxesFor()`.
-     *   - **ANYBODY ELSE GETS `null`**, i.e. platform-wide announcements only. That covers a
-     *     merchant with no store (CLAUDE.md records that as a supported product state), a non-`User`
-     *     on the `web` guard, and nobody signed in at all.
-     *
-     * @return array{0: bool, 1: array{store: int, plan: ?string, groups: array<int, string>}|null}
+     * Moved rather than duplicated, and the move is the fix for a measured defect rather than
+     * tidying: this class is only ONE of three merchant-facing readers of
+     * `platform_maintenance_announcements`. `App\Support\Help\MerchantAnnouncements` is the other,
+     * and it serves both the merchant's durable list and `GET api/admin/announcements` -- the
+     * shipped Flutter admin app. With the predicate private to this file, targeting applied to the
+     * banner and to nothing else, so a notice aimed at one store reached every merchant on the
+     * platform through two other doors. `TargetedAnnouncementReachesOneReaderPerClientTest`
+     * reproduced that and now asserts, in source, that BOTH readers call the shared predicate.
      */
-    private static function readerContext(): array
-    {
-        /* THE `web` GUARD BY NAME. See the class docblock: the DEFAULT guard can be `customers`. */
-        $user = auth('web')->user();
-
-        if (! $user instanceof \App\Models\User) {
-            return [false, null];
-        }
-
-        if (\App\Policies\UserPolicy::isOperator($user)) {
-            return [true, null];
-        }
-
-        $storeId = getCurrentStore();
-
-        return [false, FeatureControl::subjectAxesFor(empty($storeId) ? null : (int) $storeId)];
-    }
 
     /**
      * Every announcement, for the operator's screen, newest first — drafts and expired ones too.

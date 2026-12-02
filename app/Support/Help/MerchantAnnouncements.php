@@ -2,6 +2,7 @@
 
 namespace App\Support\Help;
 
+use App\Support\Control\AnnouncementAudience;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -49,6 +50,34 @@ use Illuminate\Support\Facades\Schema;
  * `SUPPORT-002`'s text names none either — it names the two CLIENTS, not an audience. So "announce
  * to one plan first" stays an owner question; building it here would be inventing a requirement
  * twice over.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * SUPERSEDED 2026-12-02 BY OWNER RULING `J45`, AND THE PARAGRAPH ABOVE IS KEPT BECAUSE IT WAS RIGHT.
+ *
+ * > `J45` -- Support platform-wide maintenance announcements and authorized audience targeting.
+ * > Preserve tenant boundaries and auditability.
+ *
+ * The owner question that paragraph correctly declined to answer has been answered the other way, so
+ * the axis is instructed rather than invented. It is left unedited so a reader can see the ruling
+ * arrive instead of finding the reasoning quietly deleted.
+ *
+ * **AND THIS CLASS WAS THE HALF THAT LEAKED.** The targeting was built into `CTRL-003`'s banner
+ * first. This class is a SEPARATE reader in a separate namespace serving TWO of the three merchant
+ * doors -- the durable list at `merchant-announcements` and `GET api/admin/announcements`, the
+ * shipped Flutter admin app -- and it held its own query with no audience predicate, so a notice
+ * aimed at one store reached every merchant on the platform through both.
+ * `TargetedAnnouncementReachesOneReaderPerClientTest` reproduced that against the unfixed code and
+ * now asserts, in source, that both readers call ONE predicate:
+ * `AnnouncementAudience::readerContext()` plus `AnnouncementAudience::reaches()`. CLAUDE.md states
+ * the rule for the storefront's equivalent -- *"reuse it rather than copying the check"* -- and the
+ * reason is this class's own: two correct copies drift, and the drift is the web and the app
+ * disagreeing about what the platform announced, which is what a single reader exists to prevent.
+ *
+ * THE AUDIENCE IS MATCHED, NEVER RETURNED. `J47` keeps internal pilot membership private, so the
+ * payload below carries no `audience_type` and no `audience_key` -- a key added "for the app to
+ * filter on" would put a group slug on a merchant's device, and the API test asserts its absence
+ * over the ENCODED response rather than over the array, because a nested key hides from
+ * `array_keys()`.
  *
  * -------------------------------------------------------------------------------------------------
  * WHAT A MERCHANT MUST NEVER SEE. This is the whole design of the two methods below.
@@ -210,9 +239,25 @@ final class MerchantAnnouncements
             fn (object $a, object $b): int => self::severityRank($a) <=> self::severityRank($b)
         );
 
+        /*
+         * `J45`. THE AUDIENCE, RESOLVED ONCE FOR THE WHOLE LIST, THROUGH THE SHARED PREDICATE.
+         *
+         * See the class docblock: this reader serves TWO of the three merchant doors and held no
+         * audience predicate at all until it was measured leaking.
+         */
+        [$readsEveryAudience, $subject] = AnnouncementAudience::readerContext();
+
         $out = [];
 
         foreach ($rows as $row) {
+            if (! $readsEveryAudience && ! AnnouncementAudience::reaches(
+                (string) ($row->audience_type ?? ''),
+                (string) ($row->audience_key ?? ''),
+                $subject
+            )) {
+                continue;   // not this reader's announcement
+            }
+
             $title = self::textFor($row, 'title', $locale);
 
             if ($title === '') {
