@@ -5756,5 +5756,21 @@
     "Record this decision": "سجِّل هذا القرار",
     "No review has been recorded for this article yet.": "لم تُسجَّل أي مراجعة لهذا المقال بعد.",
     "The amount was reduced to the value of the returned goods plus the tax paid.": "خُفِّض المبلغ إلى قيمة المنتجات المرتجعة مضافًا إليها الضريبة المدفوعة.",
-    "The amount was reduced to what this order records as paid, less the refunds already settled against it.": "خُفِّض المبلغ إلى ما يسجله هذا الطلب كمدفوع، مطروحًا منه المبالغ المستردة التي سُوِّيت بالفعل مقابله."
+    "The amount was reduced to what this order records as paid, less the refunds already settled against it.": "خُفِّض المبلغ إلى ما يسجله هذا الطلب كمدفوع، مطروحًا منه المبالغ المستردة التي سُوِّيت بالفعل مقابله.",
+    "Exchange recorded against this order.": "تم تسجيل استبدال المنتج على هذا الطلب.",
+    "Exchanges are not available on this installation.": "استبدال المنتجات غير متاح في هذا التثبيت.",
+    "An exchange can only be recorded for a delivered order.": "لا يمكن تسجيل استبدال إلا على طلب تم تسليمه.",
+    "This order's items could not be read.": "تعذّرت قراءة منتجات هذا الطلب.",
+    "Mark the item returned first; there is nothing to exchange yet.": "حدِّد المنتج كمرتجع أولاً؛ فلا يوجد ما يمكن استبداله بعد.",
+    "This item has already been exchanged.": "سبق أن تم استبدال هذا المنتج.",
+    "Enter the price of the replacement item.": "أدخل سعر المنتج البديل.",
+    "That replacement item does not belong to this store.": "هذا المنتج البديل غير تابع لهذا المتجر.",
+    "That replacement item could not be found.": "لم يتم العثور على المنتج البديل.",
+    "There is not enough stock of the replacement item.": "مخزون المنتج البديل غير كافٍ.",
+    "What this order has already paid back could not be read. Nothing was changed.": "تعذّرت قراءة ما سبق أن استُرد مقابل هذا الطلب. لم يتغيّر شيء.",
+    "A refund on this order is approved and not yet paid. Settle or cancel it first.": "هناك استرداد على هذا الطلب تمت الموافقة عليه ولم يُدفع بعد. أكمل تسويته أو ألغِه أولاً.",
+    "You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.": "طلبت عدداً من الوحدات أكبر مما يسجّله هذا المنتج كمرتجع. وسعر المنتج البديل هو المبلغ الإجمالي للوحدات المُرسَلة.",
+    "The exchange could not be recorded. Nothing was changed.": "لم يتم تسجيل الاستبدال. لم يتغيّر شيء.",
+    "Require an inspection before returned items go back on sale": "اشتراط فحص المنتجات المرتجعة قبل إعادتها إلى البيع",
+    "When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour.": "عند تشغيل هذا الخيار، يبقى المنتج المرتجع خارج مخزونك القابل للبيع حتى يسجّل أحدهم حالته كصالحة لإعادة البيع. ويُسجَّل الإرجاع نفسه في الحالتين. اتركه موقوفاً للإبقاء على السلوك الحالي."
 }

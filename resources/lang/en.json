@@ -5791,5 +5791,21 @@
     "Record this decision": "Record this decision",
     "No review has been recorded for this article yet.": "No review has been recorded for this article yet.",
     "The amount was reduced to the value of the returned goods plus the tax paid.": "The amount was reduced to the value of the returned goods plus the tax paid.",
-    "The amount was reduced to what this order records as paid, less the refunds already settled against it.": "The amount was reduced to what this order records as paid, less the refunds already settled against it."
+    "The amount was reduced to what this order records as paid, less the refunds already settled against it.": "The amount was reduced to what this order records as paid, less the refunds already settled against it.",
+    "Exchange recorded against this order.": "Exchange recorded against this order.",
+    "Exchanges are not available on this installation.": "Exchanges are not available on this installation.",
+    "An exchange can only be recorded for a delivered order.": "An exchange can only be recorded for a delivered order.",
+    "This order's items could not be read.": "This order's items could not be read.",
+    "Mark the item returned first; there is nothing to exchange yet.": "Mark the item returned first; there is nothing to exchange yet.",
+    "This item has already been exchanged.": "This item has already been exchanged.",
+    "Enter the price of the replacement item.": "Enter the price of the replacement item.",
+    "That replacement item does not belong to this store.": "That replacement item does not belong to this store.",
+    "That replacement item could not be found.": "That replacement item could not be found.",
+    "There is not enough stock of the replacement item.": "There is not enough stock of the replacement item.",
+    "What this order has already paid back could not be read. Nothing was changed.": "What this order has already paid back could not be read. Nothing was changed.",
+    "A refund on this order is approved and not yet paid. Settle or cancel it first.": "A refund on this order is approved and not yet paid. Settle or cancel it first.",
+    "You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.": "You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.",
+    "The exchange could not be recorded. Nothing was changed.": "The exchange could not be recorded. Nothing was changed.",
+    "Require an inspection before returned items go back on sale": "Require an inspection before returned items go back on sale",
+    "When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour.": "When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour."
 }
