@@ -222,6 +222,17 @@ final class StorefrontSeo
         /** @var array<string,mixed> */
         private readonly array $routeParameters,
         private readonly ?int $page,
+        /**
+         * The locale THE URL NAMES, or null when it names none.
+         *
+         * IT COMES FROM THE URL AND NOT FROM `app()->getLocale()`, and the difference is the whole
+         * reason it is a constructor argument rather than a call in `canonicalUrl()`. The resolved
+         * locale also follows the visitor's `LANGUAGE` cookie, so a canonical built from it would
+         * DIFFER BETWEEN TWO VISITORS ON THE SAME URL — one page with two canonicals, which is the
+         * one thing a canonical cannot survive. Keyed on the URL, the canonical is a function of
+         * the address and the store and of nothing about who is asking.
+         */
+        private readonly ?string $addressedLocale,
     ) {
     }
 
@@ -258,8 +269,22 @@ final class StorefrontSeo
             $store,
             $route->getName(),
             $route->parameters(),
-            self::pageNumberOf($request)
+            self::pageNumberOf($request),
+            \App\Support\Seo\PublicLocales::forRequest($request)
         );
+    }
+
+    /**
+     * Which language this store's BARE URL serves.
+     *
+     * `PublicLocales::effectiveDefault()` is `ThemeLanguage`'s own steps 3 and 4, expressed once:
+     * the store's `default_language`, then the platform default. Not restated here, because the
+     * canonical, the alternate set and the three locale resolvers must agree about which locale
+     * needs no parameter — and CLAUDE.md records what a duplicated rule costs.
+     */
+    public function defaultLocale(): string
+    {
+        return \App\Support\Seo\PublicLocales::effectiveDefault($this->store->default_language);
     }
 
     /** The markup for the current request, or '' when there is nothing to say. */
@@ -347,7 +372,32 @@ final class StorefrontSeo
             $url .= (str_contains($url, '?') ? '&' : '?') . 'page=' . $this->page;
         }
 
-        return $url;
+        /*
+         * THE LOCALE, WHEN THE URL NAMES ONE.  `P03-MP-01(a)`, the owner's ruling on `J112`.
+         *
+         * `J112`'s objection to the locale parameter was that *"a parameter-only variant is
+         * routinely treated as the same page"* — which is true precisely while the canonical
+         * collapses it. Before this block the canonical dropped EVERY query parameter but a
+         * validated `page`, so `?lang=ar` would have been told its canonical is the English URL
+         * and the `hreflang` annotation naming it would have contradicted the canonical on the
+         * very same page. Two controls disagreeing is worse than either being absent.
+         *
+         * THE EARLY RETURN IS LOAD-BEARING, not a micro-optimisation: when the URL names no
+         * locale the canonical is returned with its bytes untouched, so every URL that exists
+         * today keeps the exact canonical it had before this work. That is the property
+         * `MultilingualUrlBackwardCompatibilityTest::test_the_bare_urls_canonical_is_what_it_was_before_this_work`
+         * asserts, and routing the string through a parse-and-rebuild would have put it at the
+         * mercy of `http_build_query`'s encoding choices for no gain.
+         */
+        if ($this->addressedLocale === null) {
+            return $url;
+        }
+
+        return \App\Support\Seo\PublicLocales::withLocale(
+            $url,
+            $this->addressedLocale,
+            $this->defaultLocale()
+        );
     }
 
     /**

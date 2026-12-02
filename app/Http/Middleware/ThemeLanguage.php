@@ -72,9 +72,36 @@ class ThemeLanguage
      * route on purpose: on a page GET the composer satisfies every assertion whatever this
      * middleware does, and three of that file's five cases passed against the OLD code until they
      * were retargeted.
+     *
+     * -------------------------------------------------------------------------------------------
+     * STEP 0, ADDED FOR `P03-MP-01(a)` ON THE OWNER'S RULING: THE URL ITSELF.
+     *
+     * The ruling refused the close of the multilingual-SEO limb and named the constraint —
+     * "preserve existing shared URLs and use a backward-compatible URL strategy" — which selects
+     * the additive locale parameter. An `hreflang` annotation is a promise that a given address
+     * serves a given language, so the address has to outrank the cookie: a crawler carries no
+     * cookie at all, and a returning visitor whose cookie could override the URL would be served
+     * a document the annotation does not describe.
+     *
+     * It is step 0 rather than a replacement for anything. `PublicLocales::forRequest()` answers
+     * null for every URL that names no locale and for every route that is not public content, so
+     * the four steps below are untouched on every request that reaches them today — which is what
+     * makes this additive at the resolver as well as at the URL.
+     *
+     * `App\Support\Seo\PublicLocales` is the single rule; `SetLocate` and
+     * `ViewServiceProvider`'s storefront composer call the same function, because this docblock's
+     * own lesson is that two resolvers expressing DIFFERENT rules is the defect above.
      */
     public function handle(Request $request, Closure $next)
     {
+        $addressed = \App\Support\Seo\PublicLocales::forRequest($request);
+
+        if ($addressed !== null) {
+            App::setLocale($addressed);
+
+            return $next($request);
+        }
+
         $currantLang = Cookie::get('LANGUAGE');
 
         if ($currantLang == null) {
