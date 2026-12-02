@@ -2347,6 +2347,23 @@ it would destroy the only diagnostic a failed Paymera payment leaves.
 **What is needed:** should a payer see a gateway's own words at all, or a generic refusal plus a
 reference the merchant can quote to support? The log half follows from whichever you choose.
 
+**Recommendation (added 2026-12-02).** Take *"a generic refusal plus a reference the merchant can
+quote to support"*, and keep the gateway's own words in the log. The entry's own bound is the
+argument: `Http::post()` is called without `->throw()`, so the only text that can reach a payer is
+whatever the gateway writes into its own `ErrorMessage` field — re-measured 2026-12-02, both arms
+still build the flash as `'Paymera Error: ' . $e->getMessage()` over exactly that field, and its
+content cannot be established from this repository, so the exposure can be bounded but not read. A
+payer-visible string of unknown content on a payment path is the one case where "unknown" should
+resolve to "do not print it". **Cost, and it is real:** the payer loses whatever genuine diagnostic
+the gateway's words carried, so a shopper whose card was refused for a reason they could have acted
+on now sees a message that tells them nothing, and some will retry a payment that cannot succeed;
+support contact rises, and each contact is only useful if the reference is a value the merchant can
+actually find in the log. The log half then keeps text of unknown sensitivity — that residual is
+**accepted** by this choice rather than closed by it, and it is the right half to accept, because a
+log is read by the operator and deleting it destroys the only diagnostic a failed Paymera payment
+leaves. `Blocks: IMPLEMENTATION` — `GAP-402`'s remediation cannot be written either way round until
+this is answered, and engineering has changed nothing.
+
 ### J64 — the dev fixture's safety guard, and two fixture values that distort every measurement
 
 Three related items about the **development fixture**, none of them product behaviour, all of which
@@ -2412,6 +2429,19 @@ converting them is a **visual change to a merchant-facing control**.
 change with a contrast re-measurement attached; if no, the hit-area repair stands and the paint stays
 as somebody deliberately set it. **Engineering will not take a design decision by default**, which is
 the same posture as the storefront brand colour in `J52`.
+
+**Recommendation (added 2026-12-02).** Decline the conversion: *"the hit-area repair stands and the
+paint stays as somebody deliberately set it."* The measured defect — three switches at 39dp, below
+both platform minimums — is already closed by `kMinInteractiveDimension` without touching the
+painted control, so `Switch.adaptive` would buy appearance rather than accessibility, and it would
+discard work that `switch_active_track_contrast_test.dart` exists to pin. **Cost:** the merchant
+coupon sheets keep Cupertino switches while the customer sheet already renders a `Switch.adaptive`
+at 60×48, so the app ships two switch appearances on merchant-facing surfaces indefinitely, and the
+next UI review will raise it again — as an inconsistency finding rather than an accessibility one,
+which is a weaker reason to act and therefore a cost that recurs rather than resolves. If you want
+consistency later it stays a small change, but it carries a contrast re-measurement of the three
+hand-tuned colours, so deferring it does not make it free. `Blocks: NOTHING` — the accessibility
+repair shipped; this is a design preference only.
 
 ### J66 — the cross-repo contract gate needs a credential, and the cheap alternative is measurably wrong
 
@@ -2550,6 +2580,46 @@ deliberate; and the operator can still open the edit form. Note also that `updat
 `Permission denied.` — the gate, a missing store and a missing user — so neither a status code nor the flash
 string identifies which branch answered.
 
+**STATE OF PLAY RE-MEASURED 2026-12-02, AND THE PREMISE ABOVE HAS MOVED. The paragraphs above are
+left exactly as written, because they are why the question was asked.** Three things, each read out
+of the tree at this head rather than argued. (1) **The lockout was REFUTED on 2026-12-01**, in
+commit `992a59c56`, by two lanes independently: `PermissionTableSeeder` calls
+`Utility::addNewData()`, which grants the role named `super admin` 29 permissions including
+`Edit User`, so on a seeded database `isAbleTo('Edit User')` is TRUE and `administerIdentity()` is
+TRUE — measured on a throwaway MariaDB 10.11 by
+`tests/Support/Security/bin/verify-operator-edit-user-grant-on-mysql.php`, **21 checks, 0
+failures**, creating and dropping its own database. (2) **The fixture was the defect, not the
+policy.** `makePlatformAdmin()` builds a `users` row with no role at all, a state a seeded database
+never produces; both fixtures now CALL `addNewData()` rather than copying its list
+(`SecurityTestCase::grantOperatorGlobalRole()` and the local `operatorAsProductionProvisionsOne()`,
+used at the operator case in `StoreAdministrationAuthorizationTest`), mutation-proved five ways by
+`tests/Support/bin/mutate-store-identity-operator-fixture.py`. **`StorePolicy` is still
+byte-identical** — nothing was reordered and nothing was seeded. (3) `.github/known-test-outcomes.json`
+declares **zero** expected failures and the gate asserts that set in both directions, so neither
+case can be red at this head without the required job failing. No suite was run for this note; it
+is a reading of the tree and of that commit.
+
+**Recommendation (added 2026-12-02).** Option **(b)**, *"grant the operator `Edit User` in both
+fixtures"* — which is what has already landed, so what is asked of you is a **ratification** rather
+than a build. Beyond the refutation above, option (a) is refused in terms by one of your own
+instructions this entry does not quote: `StorePolicy`'s class docblock carries your decision of
+2026-11-10 verbatim — *"Do not grant operators unrestricted user-editing privileges. Preserve
+least-privilege authorization. Use existing explicit roles and permissions. Do not reorder the
+policy merely to bypass a permission denial."* — and (a) does more than reorder, it **deletes** the
+permission conjunct, which is the half of `P2.5-K-04` that distinguishes *"a permission and a
+policy"* from the bare string comparison the door shipped with. **Cost, and this answer does not
+close it:** (b) leaves the deployment hazard the entry names. On a database where no role named
+`super admin` exists and is assigned, neither limb can be satisfied and the identity door is dead
+for everyone. The production dump records user 1 holding that role with `Edit User` among its 75
+permissions (`PHASE-2.5-FINAL-ACCEPTANCE-REPORT.md` §6.4), so the hazard is a **provisioning
+precondition** rather than a live outage — and it belongs on the release checklist as a pre-deploy
+read (*does the `super admin` role row exist and carry `Edit User`*), not as something answered
+here. (b) also means the operator case asserts the weaker claim *"an operator **with** `Edit User`
+can administer a store"*, which is now the true claim about a seeded install rather than a weakened
+one. `Blocks: NOTHING` — **and that is a correction to this entry's own opening**, which classified
+it as two red tests in the blocking Feature gate: true when written, not true at this head, for the
+dated reasons above.
+
 ### J69 — should CI run the browser contrast harness, now that its cost is measured rather than guessed?
 
 **The decision has been recorded as yours twice already, in `ci.yml` itself**, and this is the first time it
@@ -2669,6 +2739,27 @@ and proved by refusal rather than by agreement. Nothing is blocked while you dec
 demand and its evidence is committed per run; what a CI job would add is the assurance that **somebody ran
 it**, which is the one thing no test in the suite can establish.
 
+**Recommendation (added 2026-12-02).** Say **yes**, in the cheap shape the entry measured: a pinned
+`npm i playwright@1.63.0` and a node step driving `channel: 'chrome'` against the Chrome
+`ubuntu-latest` already ships, rather than Playwright's own build. The entry's numbers carry it —
+148 cells in 332 s, ≈7.3 min, **about +20%** against CI's ~37 minutes, and `channel: 'chrome'`
+produced **147 of 148 cells byte-identical**, so the ask is one npm package and not a 392 MB
+download. Re-measured 2026-12-02: `package.json` declares no `playwright`, and `ci.yml` contains no
+node, npm or browser **step** — its only two matches for those words sit inside comments, one of
+them the very passage this entry quotes, which is the census-reads-comments trap `CLAUDE.md`
+records rather than a contradiction of the entry's "zero occurrences". The argument that decides it
+is the one the lane made against its own instrument: the verdict was stable at 0 findings while the
+**coverage** read 15, 15 and 13 on the same surface, so a harness can pass having measured less —
+and a harness run when somebody remembers is a harness nobody notices measuring less. **Cost:** a
+new dependency class and new per-run egress in a workflow that has neither today; `npm i` and any
+runner-side browser resolution cannot be measured from here, so +20% is a floor and not a ceiling;
+the one-line `channel: 'chrome'` option was deliberately reverted so the shared instrument stays
+byte-identical, so adopting this means re-landing it; and what it buys is narrow — *"somebody ran it
+and it was green"*, not that the instrument measures what it claims, since the 2026-12-01 roster run
+found four harnesses that had been registered and were asserting nothing. The **completeness** half
+is already guarded in the blocking Unit suite, so declining costs you only the pass half.
+`Blocks: NOTHING` — the harness runs on demand and commits its evidence per run.
+
 ### J70 — `SUPPORT-003`: accept "keep both support desks and fix in place"?
 
 **One sentence to answer, and no engineering action exists in between.** `SUPPORT-003`'s `Responsible` field
@@ -2692,6 +2783,21 @@ intermediate action and reported that none exists — which is the right outcome
 
 **Status: OPEN — one sentence from you completes a tracked requirement.**
 
+**Recommendation (added 2026-12-02).** **Accept** — *"the row completes on evidence that already
+exists. Nothing is built, nothing is re-run."* The review is recorded as satisfied on 2026-11-25,
+and it closed **four first-party defects** on the way to its verdict, including `conversion_store`
+writing cross-tenant replies under the actor's store for a principal that resolves no tenant, which
+is the `null_tenant => 'open'` hazard arriving on a support path. Those four are closed whichever
+desk survives, so declining buys no safety; it reopens a replacement question nobody has costed.
+**Cost:** the platform keeps two support desks permanently — two code paths to maintain, two sets of
+tenancy predicates to keep honest, and two surfaces for a merchant and an operator to learn. The
+hazard class that produced the cross-tenant reply now has two doors to be watched rather than one,
+`GAP-349` (the fifth defect, raised and not closed) stays on its own schedule, and accepting also
+accepts that nobody will revisit the duplication on engineering grounds later, because this entry is
+the occasion for revisiting it. `Blocks: RELEASE` — no engineering waits either way, but
+`SUPPORT-003` cannot reach a verified disposition without your sentence, and §4.1 makes requirement
+coverage a precondition of any completion claim.
+
 ### J71 — `MARKET-004(b)`: three production reads, for the release checklist rather than an engineering row
 
 **Not a decision so much as a placement.** `MARKET-004`'s half (a) is **CLOSED 2026-12-01** and its three
@@ -2713,6 +2819,20 @@ checklist and leave half (a) closed**, so the row stops reading as unfinished en
 where it is; nothing breaks either way.
 
 **Status: OPEN — a placement decision, not a build.**
+
+**Recommendation (added 2026-12-02).** Take the entry's own requested disposition: *"move half (b)
+to the release checklist and leave half (a) closed."* The requirement's own words name «في الإنتاج»,
+all three residual items are **reads on a production host**, and production access is explicitly
+unauthorised in this project — so this is not engineering's row to finish, and leaving it on one
+makes Phase 06 read incomplete for a reason no engineering change can touch. **Cost, and it is the
+one that matters:** moving a row improves a figure without verifying anything, so the three reads
+must travel **verbatim** onto the checklist or the obligation is lost in the move — that
+`ModuleTrust` is the code path that actually runs on the host, that `module_review_records` holds no
+unregistered package, and that no `packages/workdo/` entry is unknown to the trust check. Until
+somebody with host access performs them none of the three is known, and the original defect was a
+**missing** predicate rather than a wrong one, so what is being checked is the absence of a check —
+which is exactly the kind of thing a checklist item loses if it is paraphrased. `Blocks: RELEASE` —
+by construction: this is a release-checklist item and nothing else.
 
 ### J72 — may the derived `P06-NN` rows be retired now that the requirements they stand for have their own rows?
 
@@ -2813,6 +2933,32 @@ record exists to prevent. Whoever implements the answer removes it in the same c
 **Status: OPEN. Not blocking: the authorization defects on that handler are fixed and tested independently of
 this.**
 
+**Recommendation (added 2026-12-02).** On (a) take the entry's first repair — *"write the declared
+`customer_id` instead of the undeclared `user_id`"* — and on (b), **yes: `store_id` must be
+populated.** Two facts measured 2026-12-02 decide (a), and neither is stated above. First, the only
+two in-tree **readers** of this table already read the declared column: `NewsletterDataTable::query()`
+filters on `newsletters.customer_id` for its identified/guest split, and `TableFilterMemory` records
+the same three columns — so the merchant's newsletter screen is already keyed on `customer_id`, and
+the writer is the only thing in the product naming `user_id`. Second, the alternative repair is
+**blocked on a read nobody here may take**: the declared skip's own note in
+`.github/known-test-outcomes.json` says the column's type *"was never measured"* and that closing it
+means *"measure the column on a restored copy, add it to that document, then migrate"* — and a
+restored production copy is what incident #120 forbids bringing here. So declaring `user_id` is the
+option that cannot start; repointing the write is the option that can, and it needs **no schema
+change in any environment**. **Cost:** the write repair alone **splits the live data** — historic
+production rows carry the subscriber in `user_id` while new rows carry it in `customer_id`, so on the
+merchant's screen new subscribers resolve as identified and every historic one keeps resolving as a
+guest. That is already true today, but beside correctly-attributed new rows it will read as a
+regression rather than as the pre-existing gap it is. The backfill (`user_id` → `customer_id`, plus
+`store_id` for rows that have none) is the persistent data migration your standing rules reserve, so
+you are approving a two-step repair whose second step still needs your authorisation and a
+production row count. And whoever lands step one must **delete** the `expected_skips` entry in the
+same change: the gate asserts its set in both directions, so a declared skip that starts passing
+fails CI until the entry is gone. `Blocks: IMPLEMENTATION` — **a stated disagreement with this
+entry's own "Not blocking"**, which is right about the authorization defects on that handler (fixed
+and tested independently of this) and not about the schema: the insert 500s for every caller in CI,
+staging and every new tenant database, and engineering may not choose the repair.
+
 ### J74 — `INV-004`: overselling is permitted by default, and the only fix that covers every writer is the reader
 
 **The requirement, verbatim from the recovered plan and with the id corrected.** Line 268, §04-B:
@@ -2911,6 +3057,22 @@ and it will be corrected to that whichever way you answer.
 **Status: OPEN. Nothing is blocked** — the work exists and is tested; what is missing is the authority behind
 three choices, and an overrule of decision 1 is the only one that would cost rework.
 
+**Recommendation (added 2026-12-02).** **Ratify all three** — and say in the ratification that
+decision 3 approves something the question did not contain. Decision 2 rests on a fact rather than a
+preference: `composer.json` carries no `Workdo\` PSR-4 entry, so a first-party view naming a module
+class is fatal wherever the module is off, *"i.e. all test runs"*. Decision 1's overrule is the only
+one of the three that costs rework, and it costs roughly half of Phase 03's rendered evidence (84
+keyboard pages, 16 `P03-A-03` captures, 20 editor cells), which §M0 warned about in the direction it
+has now come true. **Cost:** ratifying decision 3 accepts PHP ranking over a file-built cached index
+when the question offered three other shapes and M6 records that a database-backed search was
+**allowed** — so unless the ratification says so in terms, the record will later read as though you
+picked from the menu, and a reader who assumes a menu choice will never look for the Arabic-orthography
+argument the choice actually rests on. Ratifying also does not make the timing right: all three were
+taken during execution by engineering, which no later document undoes, so `P03-M0-01`'s
+`Responsible` should be corrected to *"owner (ratify all three); phase 03 only if one is overruled"*
+whichever way you answer. `Blocks: NOTHING` — the work exists and is tested; what is missing is the
+authority behind it.
+
 ### J76 — a shopper with accounts at two stores: refuse, or resolve? Two in-tree controls now openly disagree
 
 **This is not a bug report. Both behaviours are deliberate, both are defensible, and they are now implemented
@@ -2969,6 +3131,22 @@ standing rule says engineering does not invent it.
 **One real inconsistency found while settling this, recorded rather than fixed:** the comment guard is in fact **stricter** about a NULL `store_id` than the cart guard — `(int) null === 0` never equals a store id, so a legacy row falls through to its e-mail lookup. Harmless today, and it belongs with the owed `customers WHERE store_id IS NULL` count rather than with this decision.
 
 **Status: OPEN but much reduced** — the architecture question is answered by engineering on the four grounds above; what remains is whether the refusal should explain itself to the shopper.
+
+**Recommendation (added 2026-12-02).** On the one part that remains, take option **3** — *"Refuse,
+but tell the shopper"*. The independent review's fourth ground is what makes it affordable at this
+door and not at the module's: the cart slider **has** an `error` callback, so a refusal here is
+already legible to the shopper and all that is missing is words. The other three grounds say why the
+refusal itself must stay — a resolved row would be written under an identity the session does not
+hold, invisible to the shopper who created it because the basket is read back by session id, yet
+still collectable by checkout, on a path that carries `carts.customer_id` onto an order. **Cost:**
+option 3 is *"more work than either"* of the others — two strings in Arabic and English, a sign-in
+link that must resolve the store being browsed, and a storefront write path touched for a message
+rather than a behaviour. It also carries one constraint that is easy to get wrong: the message must
+describe the **session** the shopper holds and must not assert that an account exists at the store
+they are browsing, because an e-mail-keyed statement about another tenant's customer records is
+precisely the identity bridge option 2 would have invented and which the standing rule reserves to
+you. Declining leaves today's generic failure toast: it costs nothing and tells a two-account shopper
+nothing. `Blocks: NOTHING` — as the entry states.
 
 ### J77 — `P2.5-B-02`: accept the existing merchant-admin captures, or re-capture? The terms have changed
 
@@ -3158,6 +3336,21 @@ reported as `unreadable` — a finding about the census — rather than counted 
 
 **Status: OPEN. Nothing is blocked; the ratchet holds the forward half either way.**
 
+**Recommendation (added 2026-12-02).** Take *"satisfied going forward, with an enumerated historical
+exemption."* The 85 cannot be repaired by anybody: the renders are gone, re-running those harnesses
+would describe **different pages** — which is why the one directory holding a record was deliberately
+left alone rather than regenerated — and the Flutter capture sets' harness lives in the second
+repository. `PARTIALLY IMPLEMENTED` is true and reads as *"somebody will finish this"*, while the 85
+are already declared by name and asserted in both directions, so the exemption is an assertion
+rather than an intention and a repaired directory must be pruned rather than left as an exemption
+outliving its reason. **Cost:** you are accepting a permanent hole — 85 directories whose *"0
+findings"* stays **attested rather than evidenced**, so any later claim resting on one of them rests
+on an attestation and nothing will ever upgrade it. The exemption must also say explicitly which
+side of the line the **four under-recorders** fall on (one vouches for 10 surfaces and records 2,
+another 8 and records 2, another 3 and records 2): three of the four are new findings, and a list
+that quietly absorbs them legitimises an under-record nobody has examined. `Blocks: NOTHING` — as
+the entry states; the ratchet holds the forward half either way.
+
 ### J81 — the merchant's Top Category and Top Brand cards rank by revenue INCLUDING cancelled orders. Extend `J48`, or not?
 
 **One sentence answers this, and it is the cheapest open analytics decision in Phase 05.** It is yours rather than
@@ -3206,6 +3399,23 @@ document.** The precise residual is **Top Category, Top Brand and `aov`** — an
 **Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
 ranking rule is the one you approved.
 
+**Recommendation (added 2026-12-02).** Take option **1** — *"Extend `J48` to the merchant's cards"*,
+cancelled orders excluded and payment status still ignored. Re-measured 2026-12-02 with comments
+stripped by `token_get_all()`: `App\Support\TopSellersByRevenue` contains **zero** occurrences of
+`payment_status`, `order_status` or `delivery_status` and one `DB::table('orders')`, so the entry's
+reading is exact and the merchant's ranking is broader than the only ranking rule approved on this
+platform. Option 1 is also the only one of the two that does not ask you to approve a rule nobody
+has stated: declining means writing *"every order, cancelled included"* down as a definition, which
+is a new rule in all but name. And extending your own `J48` to a figure it does not name is
+something only you can do — engineering extending it is the move `J48`'s own entry forbids.
+**Cost:** merchant-visible figures will **change**, in the way `J48`'s own fixture measured for the
+operator's card — a different leader, the leader's count falling, every position moving — so it
+needs a disclosure line and both languages, and a merchant who screenshots a card this week sees a
+different one next week with no explanation unless one is written. It also does not finish the
+definition work: the measured residual is Top Category, Top Brand **and `aov`**, and `aov` probably
+rides with `total_spend`'s open attribution question rather than with this answer.
+`Blocks: NOTHING` — the cards ship and are tenant-scoped, as the entry states.
+
 ### J82 — `OPS-001`: does «مراقبة … التكاملات» oblige a failure record for mail and SMS too, or is the payment rail enough?
 
 **A scope reading, not a build — and the build it would authorise is already sized.** `OPS-001` is
@@ -3252,6 +3462,24 @@ in both languages today, so an operator is not being misled either way.
 
 **Status: OPEN — a scope reading. Nothing is blocked; what is missing is whether three absent observers are
 requirements or extras.**
+
+**Recommendation (added 2026-12-02).** Take *"the payment rail is enough"* — the narrower reading —
+and when you answer, **say which legs of that rail you mean**, because the two are not the same and
+the entry's own item 3 falls between them. This is the more reversible of the two answers and builds
+nothing: three of `OPS-001`'s four nouns were measured months ago, and the one rail carrying every
+plan purchase and every storefront checkout now writes a durable failure row — confirmed 2026-12-02,
+`PaymentFailure::redirectBack()` calls `PlatformIntegrationFailureLog::record($gateway, $e)` and puts
+the provider's message only in the application log, truncated, never in the cross-tenant row. The
+wider reading stays raisable later as its own slice; nothing here forecloses it. **Cost, and it is
+three named holes:** mail accept/refuse records nothing; SMS and WhatsApp send failures record
+nothing; and **payment legs after the start** record nothing, because
+`PaymentVerificationService::recordVerification()` writes its record into the SESSION, which is gone
+at the end of the request. Of the three, the third is the one with money behind it — a failing
+callback, verification or webhook strands a payment that has already left a shopper's bank — and it
+is a **payment-rail** gap, not a mail-or-SMS one. A bare *"the payment rail is enough"* can be read
+as covering it and does not: if you mean **payment-start failures only**, say so, and the post-start
+legs stay a named open item rather than being closed by a reading. `Blocks: NOTHING` — the screen
+states its own limits in both languages, so an operator is not misled either way.
 
 ### J85 — `KYC-002`: how often should the verification-expiry sweep run, and who runs it?
 
@@ -3309,6 +3537,29 @@ half; (2) and (3) can stay open without blocking it.
 
 **Status: OPEN — a cadence decision. Nothing is blocked and no entitlement is wrong; what is wrong
 without it is the operator's view of who is currently verified.**
+
+**Recommendation (added 2026-12-02).** On (1) take **daily** — *"Daily is the obvious answer for a
+date-based sweep — anything finer changes nothing, because the dates are days"* — and on (2) the
+platform's existing mechanism, the application's scheduler, where its four own scheduled commands
+already run. Re-measured 2026-12-02: `kyc:expire` is registered (`ExpireKycVerifications`, signature
+`kyc:expire`) and appears in **no** `Schedule::command` entry, and `routes/console.php` holds exactly
+four such entries — so "daily, on the scheduler" is one line beside three others and invents no
+mechanism. **Cost, named because the command's own docblock names it:** a schedule entry *"would
+also change what every deployment of this branch does on its own"*, so every deployment begins doing
+compliance housekeeping unprompted, writing status changes and access-log rows nobody asked for —
+and a deployment used as a staging copy will mark its copied records lapsed. Against that, without a
+sweep a lapsed verification keeps `status = approved` in the table, so the operator's review queue
+shows a merchant as verified after their documents expired and the audit trail of lapses stays
+empty. Entitlements are unaffected either way, measured in both directions:
+`KycVerification::isCurrent()` and `KycDocument::isCurrent()` read the stored date, pinned by
+`KycExpirySweepCadenceTest::test_the_sweep_changes_no_entitlement_answer`. **Engineering recommends
+none on (3)** — who hears that a merchant's verification has lapsed is a communication to a merchant
+about their standing, and choosing it would invent a notification policy with a compliance edge. The
+smallest safe interim posture is the one that ships: the sweep logs and tells nobody. It is the same
+question `OPS-003`'s severities ask and may want the same answer, and the choice stays yours.
+`Blocks: IMPLEMENTATION` — **a narrow disagreement with this entry's own "Nothing is blocked"**,
+which is right about entitlements; what is blocked is the one-line schedule entry, which engineering
+declines to write without a cadence.
 ---
 
 ### J110 — `P01-D2`: does "replay of a gateway return" cover SUBSCRIPTION purchases, or only storefront orders?
@@ -3357,6 +3608,31 @@ dates from 2023 and which nothing here can read. If the live table lacks it, Pow
 **Status: OPEN. Not blocking.** `P01-D2` is held at `IMPLEMENTED - VERIFICATION INCOMPLETE` on the narrower reading
 regardless, so no promotion is waiting on this; what is waiting is whether the plan-side family belongs to Phase 01's
 acceptance set or Phase 06's.
+
+**Recommendation (added 2026-12-02).** Take the first reading — *"D2 COVERS PLAN PURCHASES"* — and
+ratify it, **because engineering has already had to assume it.** Measured 2026-12-02 against this
+head: `GuardsPlanActivation::refusePlanActivationReplay()` now has **five call sites** — Cashfree,
+Tap, Paytm, Benefit and Mollie — so the replay guard this criterion is about has already crossed onto
+the subscription rails, and the **Tap** arm (one of the five rails this entry names) landed at
+integration on 2026-12-01 after two independent reviews. Nobody ruled that D2 reaches `plan_orders`;
+the guard was extended because *a `plan_orders` row is an order and an activation is a charge*,
+which is the wider reading **applied by inference**. Ratifying makes the assumption the rule.
+Declining means code has been written to a scope the acceptance criterion does not have, and
+somebody should then record which rails were guarded on what authority. **And one state-of-play
+correction, with the entry above left as written:** its *"The remedy itself still waits on `B1`"* was
+refuted on 2026-12-01 inside `TapPaymnetController`'s own docblock — `refusePlanActivationReplay()`'s
+refusal arms never call `assignPlan()` at all and its same-buyer arm calls it only
+`if (! $alreadyHoldsIt)`, so no arm can reset or extend an expiry and *"`B1` was never implicated"*;
+the real blocker was narrower and in that file, where `txn_id` was written and then overwritten with
+`''`, leaving no reference for any guard to key on. **Cost:** the four remaining rails — CinetPay,
+Flutterwave, Khalti and Xendit, measured 2026-12-02 as carrying no call to that guard — move onto
+**Phase 01's** acceptance path rather than Phase 06's, so Phase 01's acceptance set grows and
+`P01-D2` stays `IMPLEMENTED - VERIFICATION INCOMPLETE` until they are guarded. And the refutation's
+own bound stays: Powertranz is safe only because `plan_orders.order_id` is UNIQUE and it writes the
+provider's own identifier there — proven from this repository's migrations on a real MariaDB and
+**not** on the live table, which dates from 2023. If the live table lacks that index Powertranz is a
+sixth rail in production, and that is a production read nobody here may take. `Blocks: NOTHING` — as
+the entry states; `P01-D2` is held at the same status on either reading.
 
 ---
 
@@ -3416,6 +3692,28 @@ change would have silently cost every merchant who bought the new plan their sub
 **Status: OPEN. Not blocking.** `GAP-441` carries the measurements; `tests/Unit/Saas/PlanDurationEntitlementVocabulary
 Test` and `tests/Feature/Saas/LegacyPlanDurationLosesTheEntitlementTest` carry the pins, and both say in their own
 failure messages to invert rather than delete once you have ruled.
+
+**Recommendation (added 2026-12-02).** Take **(d)**, *"A one-off data decision"* — you name how many
+live plans carry a word outside the three and what each should become — and engineering recommends
+**against (a), (b) and (c)**, because each embeds a billing rule engineering would be inventing: (a)
+*"invents a billing period for a plan you priced"*, (b) converts a silent downgrade into a settled
+payment with no subscription, and (c) writes an entitlement on a login path that means "indefinite
+until somebody rules". (d) is the only one of the four that changes **no billing behaviour** and
+leaves every remedy for the merchants already affected — honour it, refund it, or re-grant it —
+entirely open. Those are commercial choices and this recommendation deliberately touches none of
+them. (d) is also the shape `H1` left room for: its second clause forbids rewriting those rows
+*without your word*, which is exactly what (d) supplies. Re-measured 2026-12-02: `User::assignPlan()`
+still understands only `Month`, `Year` and `Unlimited`, and the fall-through leaves
+`plan_expire_date` untouched with no fallback, so the entry's measurement stands. **Cost, and it is
+the honest objection to (d):** it cannot start from here. The mapping needs a count of live `plans`
+rows carrying an off-vocabulary duration, which is a production read nobody in this project may
+take, so (d) is a decision that then waits on host access — and until it lands the defect stays
+live, so any merchant who buys such a plan pays, succeeds, and loses the subscription at their next
+login. (d) also fixes only the **rows**: it does nothing for a merchant already downgraded, which is
+the commercial question above and must be answered separately or it will be read as answered by this
+one. `Blocks: IMPLEMENTATION` — **a stated disagreement with this entry's own "Not blocking"**, which
+is right that no other row waits on it; the repair itself is engineering work that cannot start, and
+a live money defect sits behind it.
 ---
 
 ### J112 — `P03-MP-01(a)`: `hreflang` for Arabic and English, when **one URL serves both languages**
@@ -3525,6 +3823,23 @@ thing it would add is discoverability of the sitemaps.
 
 **Status: OPEN. Nothing is blocked** — the storefront's indexability is enforced per route and the sitemaps
 exist and are correct; what is missing is only whether they should be discoverable without Search Console.
+
+**Recommendation (added 2026-12-02).** Take option **3** — *"Declare the limb closed as not
+applicable to a path-based multi-tenant host"* — with the reason recorded. It is the option that
+creates nothing and keeps everything open, and the measurement behind it is a property of the web
+rather than a preference: a crawler fetches `robots.txt` from the origin root and nowhere else, so
+`host/{slug}/robots.txt` would be *"a route that returns a file no crawler ever requests"*, and the
+shared file governs every tenant and the platform's own marketing site at once (re-measured
+2026-12-02: `public/robots.txt`, **24 bytes**, `User-agent: *` then `Disallow:`). Option 1 is not a
+line but a slice — a `Sitemap:` directive must name one URL, so it needs a platform-level sitemap
+index that does not exist — and the entry says in terms that option 1 stays raisable after option 3.
+**Cost:** the per-store sitemaps stay undiscoverable without Search Console, so option 2's manual
+submission per store remains the operational path by default and nothing automates it; and the
+record must say the limb was closed as **not applicable** rather than delivered, or a later reader
+counts `P03-MP-01(b)` as shipped SEO and goes looking for a file that was deliberately not written.
+Indexability is unaffected either way — it is enforced per route by
+`StorefrontSeo::robotsDirectiveFor()`, default `noindex` for an unlisted route, asserted against the
+real router. `Blocks: NOTHING` — as the entry states.
 ### J83 — `GAP-381`: should a marketing email carry its unsubscribe link BEFORE enforcement is switched on?
 
 *(Lodged as `J82` on 2026-12-01 and renumbered the same day: the saas6 lane had already taken `J82` for a different question — whether «مراقبة … التكاملات» obliges a failure record for mail and SMS and for the payment legs after the start. Renumbered by the integrator, who records it as the FIFTH id collision of the day across this file and the gap register and as the expected cost of parallel allocation rather than anybody's mistake.)*
@@ -3564,6 +3879,25 @@ redemption does not.
 
 **Status: OPEN. Nothing is blocked.** Option 1 is what ships; the engineering half of `GAP-381` is closed either
 way, and what remains in both options is your own step 4/5 authorisation, which no engineering change can supply.
+
+**Recommendation (added 2026-12-02).** Take option **1**, *"Keep it as built"* — links appear when
+enforcement moves to `report`, your step 5 — and read this on the axis the question really sits on,
+which is **send nothing misleading**. On that axis option 1 is the safer of the two, and not for the
+reason it looks like: an **absent** unsubscribe link promises nothing, while a link that records a
+withdrawal and does not stop the mail is a **false promise** — and the entry measures that window
+itself, *"a recipient who unsubscribes in `report` mode is recorded but still receives mail until
+step 6."* Option 2 does not remove that window; it **lengthens** it by a stage, from step 4 instead
+of step 5. Option 1 is also the most reversible: it is what ships, it needs no second switch and no
+cached schema check, and `mode !== off` is already exactly the precondition an issue needs, since
+issuing **writes** to `marketing_unsubscribe_tokens` and an `off` environment is by definition one
+your rollout has not migrated. **Cost, and this is the part engineering cannot rule on:** until step
+5, marketing mail carries **no** unsubscribe link and no `List-Unsubscribe` header at all. Whether a
+marketing send may lawfully go out with no withdrawal mechanism is a legal question and not an
+engineering one; if your view is that it may not, that view overrides this recommendation and option
+2 is the answer. The smallest safe interim posture meanwhile is that **no marketing campaign is sent
+while the mode is `off`**, because in that mode a recipient has no in-mail way to withdraw. The
+choice remains yours. `Blocks: NOTHING` — as the entry states; `GAP-381`'s engineering half is
+closed either way.
 
 ### J121 — `GAP-460`: four platform-operator bypasses are dead code. Grant, reorder, or delete them?
 
@@ -3715,6 +4049,25 @@ alone. It does **not** add an approval requirement, so nothing about the manual 
 **Status: OPEN. Nothing is blocked.** The suite is green. What is waiting is whether operator-created manual
 orders are a two-person action.
 
+**Recommendation (added 2026-12-02).** **Engineering recommends neither option 1 nor option 2, and
+recommends keeping option 3, `owner_decision`, as the holding classification** — because choosing
+between `safe` and `proposed` would invent the rule about what one member of platform support may do
+inside a merchant's books, which is a money and authorization policy your standing rules reserve.
+Option 3 is the only one of the three that *"does not decide the money question in order to make a
+test green"*: it creates nothing new, it keeps the inverted census honest in both directions so a new
+operator-destructive route still cannot land unclassified, and it changes nothing about the manual
+order screen today. One measurement is worth carrying into whichever answer you give: the
+`isOperator` test in `OrderController@store` is a **restraint** on the operator and not a capability
+of one — without it an operator who had selected no merchant wrote the order, the `order_notes` row,
+the stock decrement and, on a `Paid` order, the financial rows against the literal store `1`. So the
+handler's operator-awareness is not evidence that anybody decided an operator may do this. **Cost of
+the holding posture, stated rather than implied:** the door stays **ungoverned**. One operator,
+alone, with a merchant selected, can create an order with a stock decrement and financial rows in
+that merchant's books, with no second person and no approval record. The only mitigations are that
+the merchant can see the order row and reverse it through their own cancel and refund paths, and that
+`owner_decision` **records** the danger rather than reducing it. `Blocks: NOTHING` — as the entry
+states; the suite is green and nothing waits.
+
 ### J150 — `MARKET-005`: when an app is removed, a merchant's own staff role silently loses the permission and a re-install does not give it back. Is that «إتلاف بيانات التاجر»?
 
 **Raised by the SaaS lane, 2026-12-01, from a measurement `MARKET-005`'s own delivery block already carries —
@@ -3758,6 +4111,27 @@ than available to be rediscovered.
 
 **Status: OPEN — a product rule, not a defect. `MARKET-005` stays `IMPLEMENTED - VERIFICATION INCOMPLETE` either
 way, because its other open item is human acceptance.**
+
+**Recommendation (added 2026-12-02).** **Engineering recommends none on part 1, because answering it
+would invent the definition of «إتلاف بيانات التاجر» — what counts as a merchant's own data** — and
+that phrase is the whole operative text of `MARKET-005` and carries whatever obligations you attach
+to it elsewhere in the plan. It is genuinely arguable in both directions, as the entry says: a
+permission row is platform configuration, while *which of my staff may do this* is a decision the
+merchant made. Engineering has no in-tree precedent to read it off, because the behaviour is the
+**schema's** and not anybody's decision — re-measured 2026-12-02, `permission_role.permission_id`
+carries `onDelete('cascade')` in `2023_12_08_100022_laratrust_setup_tables.php`, so the cascade was
+never chosen for this case at all. On part 2 engineering endorses the entry's own position: a table
+recording cascaded grants plus a screen to offer them back *"is not worth building on a guess"*, and
+it must not be started before part 1. **The smallest safe interim posture is what ships:** the
+behaviour stays measured and pinned in both directions
+(`RemoveThenReinstallRestoresWhatItCanTest`, and 7 of 7 mutations caught), so whichever way you rule,
+the current state is on the record rather than available to be rediscovered. **Cost of leaving it:**
+a merchant who removes and re-installs an app silently loses their own staff grants — the permission
+returns as a **new row with a new id**, the platform `admin` grant returns with it because the
+vendored seeders grant there, and the merchant's assignment does not return and is recorded nowhere.
+So the merchant is not told, cannot find out, and will experience it as staff losing access for no
+reason. The choice remains yours. `Blocks: NOTHING` — as the entry states; `MARKET-005` stays
+`IMPLEMENTED - VERIFICATION INCOMPLETE` on human acceptance either way.
 ---
 
 ## R. The decision raised by the 2026-12-01 storefront lane
@@ -3844,6 +4218,27 @@ must not pick:
 **Status: OPEN. Nothing is blocked and nothing is waiting on it today** — `P04-P4-02` stays
 `PARTIALLY IMPLEMENTED` on (a), (b) and (d) either way, and gap (c) was closed on 2026-12-01 without touching
 the sourcing path. What the answer decides is whether (a) is a slice at all or belongs to a later phase.
+
+**Recommendation (added 2026-12-02).** Take option **1**, *"The pick record stays a log"* — which is
+what ships, is therefore the most reversible answer, and creates no new stock-accounting behaviour.
+The entry's own measurement is the argument: by the time a merchant records a pick the units have
+**already left**, so an override recorded there cannot *choose* a source and could only re-attribute
+units between depots after the fact, which is a new behaviour rather than the delivery of an
+existing one. Re-confirmed 2026-12-02: `ProductStockService::sourceFromWarehouse()` **reads**
+`$evidence['warehouse_override_by']` and `$evidence['warehouse_id']`, nothing outside that file
+writes either key, and both fulfilment-stage routes exist and are wired to a record whose own
+docblock says it *"GATES NOTHING"*. Options 2 and 3 are both real and both yours: option 2 changes
+stock accounting on a fulfilment path, which `CLAUDE.md` §2 reserves, and it needs its own ruling for
+what happens when the named bay did not hold the units (clamp, go negative, or refuse the pick);
+option 3 is the literal reading of `INV-007` but has no merchant present at a checkout to authorise
+anything, so it would exist only for the manual-order and POS writers. **Cost of option 1:** the
+merchant's own statement never corrects the books, so `order_fulfilment_stages.warehouse_id` and the
+depot allocations `WarehouseSelector` and `WarehouseInventory` actually debited may disagree
+permanently, with no reconciliation path and nothing that reports the disagreement — a
+warehouse-level stock figure can drift from the physical shelf and still look authoritative. And
+`INV-007`'s «تعديل مصرح به» stays **undelivered**: the override's read keys remain a door with no
+writer, and `P04-P4-02` stays `PARTIALLY IMPLEMENTED` on (a). `Blocks: NOTHING` — as the entry
+states; what the answer decides is whether (a) is a slice at all or belongs to a later phase.
 ---
 
 ### J131 — `GAP-541`: `/analytics`'s own form controls are 38px and 41px against a 44px floor, and a committed record said the owner had already accepted them. Which floor applies to a dense form?
