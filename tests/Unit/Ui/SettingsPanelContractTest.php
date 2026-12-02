@@ -84,7 +84,13 @@ class SettingsPanelContractTest extends TestCase
         'stock_setting' => ['stock.settings', [
             'low_stock_threshold', 'notification', 'out_of_stock_threshold', 'stock_management',
         ]],
-        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'shiping_deduct']],
+        /* `require_inspection` added 2026-12-02 by the owner's `J40` — the optional per-store
+           policy that keeps an uninspected return out of sellable stock. It is the fourth field on
+           this tab and the only one here that withholds inventory, which is why the view carries a
+           help line for it and the other three do not. */
+        'refund_setting' => ['refund.settings', [
+            'attachment', 'manage_stock', 'require_inspection', 'shiping_deduct',
+        ]],
         'tax_opt_setting' => ['tax-option.settings', [
             'checkout_price', 'display_tax_option', 'price_suffix', 'price_type', 'shop_price',
             'tax_id',

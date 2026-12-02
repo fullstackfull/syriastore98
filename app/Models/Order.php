@@ -1056,23 +1056,35 @@ if ($order_status == 'cancel') {
      * still recorded (`return = 1`, the totals, the audit trail): RET-007 keeps the sales record,
      * and this decides only the shelf.
      */
+    /**
+     * `J40` — GUARDED BY THE STATE, NOT THE BOOLEAN. See the matching note on
+     * `OrderController::returnedGoodsAreNotSellable()`: since the owner's ruling of 2026-12-02 a
+     * line can also be withheld because the store REQUIRES an inspection and none is recorded, and
+     * *"its recorded condition"* is not true of that case. `ReturnInspection::restockEligibility()`
+     * logs that one once, naming this door.
+     */
     public static function returnedGoodsAreNotSellable(self $order, $storeId, $productId, $variantId): bool
     {
-        if (! app(\App\Services\ReturnInspection::class)
-            ->blocksRestock($storeId, $order->id, $productId, $variantId)) {
+        $eligibility = app(\App\Services\ReturnInspection::class)
+            ->restockEligibility($storeId, $order->id, $productId, $variantId, 'Order::performProductReturn');
+
+        if ($eligibility['eligible']) {
             return false;
         }
 
-        \Illuminate\Support\Facades\Log::warning(
-            'Order return withheld a line from sale: its recorded condition is not resellable',
-            [
-                'order_id' => $order->id,
-                'store_id' => $storeId,
-                'product_id' => $productId,
-                'variant_id' => $variantId,
-                'decision' => 'RET-002',
-            ]
-        );
+        if ($eligibility['state'] === \App\Services\ReturnInspection::INELIGIBLE_RECORDED) {
+            \Illuminate\Support\Facades\Log::warning(
+                'Order return withheld a line from sale: its recorded condition is not resellable',
+                [
+                    'order_id' => $order->id,
+                    'store_id' => $storeId,
+                    'product_id' => $productId,
+                    'variant_id' => $variantId,
+                    'verdict' => $eligibility['verdict'],
+                    'decision' => 'RET-002',
+                ]
+            );
+        }
 
         return true;
     }

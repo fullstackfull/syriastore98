@@ -761,7 +761,18 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * the refusal rather than reading it.
          */
         $this->assertSame(
-                        /* 113 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more raw
+                        /* 120 -> 127 on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: SEVEN more
+             * raw statements, ALL SEVEN in the new `app/Services/OrderExchange.php`, and **all
+             * seven name `store_id`** -- so `$scoped` moves 63 -> 70 and `$storeLess` is UNCHANGED
+             * at 57. That split is the evidence that the exchange operation added no cross-tenant
+             * exposure; the total above would have moved either way. The per-statement argument is
+             * written beside the `$scoped` assertion below.
+             *
+             * MEASURED ON THIS TREE AND NOT ADDED UP: the figure came from running this census and
+             * reading its own number, which is the rule the 2026-12-01 note below records the
+             * reason for -- arithmetic over two diffs cannot see a third branch.
+             *
+             * 113 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more raw
              * statements, and **ONLY SIX OF THEM ARE MINE** -- which is the half worth reading,
              * because this census was ALREADY RED on the dev tip `ecc2e8498` before this slice
              * touched it.
@@ -838,7 +849,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * the reference is empty, so a caller with nothing to look up reads nothing rather than
              * reading everything.
              */
-            120,
+            127,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -884,7 +895,23 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            diffs cannot see a third branch" in its exact form. Run the census and read its number. */
 /* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
            written beside the total above. */
-                        $this->assertSame(63, $scoped, 'statements naming store_id');
+        /* 63 -> 70 on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the whole of
+           `app/Services/OrderExchange.php`'s **+7** lands here, and `$storeLess` is UNCHANGED at
+           57. The argument for why these seven really do predicate on `store_id`, rather than
+           merely containing the string the way the two `settings` statements above do: six are
+           reads or writes of `order_exchanges` or `order_gateway_references` that open with
+           `->where('store_id', $storeId)`, and the seventh is the `insertGetId()` whose first
+           column IS `store_id`. In every case `$storeId` is `(int) $original->store_id`, taken
+           from the ORDER row AFTER `OrderPolicy::updateStatus` has authorised that order --
+           never from request input, which would only compare the caller's own two values.
+           `J41OrderExchangeTest::test_another_stores_product_cannot_be_the_replacement` drives
+           the refusal rather than reading it, and asserts the foreign store's stock is unmoved.
+
+           `order_exchanges` is not in `config/tenancy.php`'s `scoped_models` and has no model,
+           deliberately: a new file in `app/Models/` fails `ClaudeMdCachableModelClaimTest`, and a
+           `Cachable` model would serve a pre-write money row to the screen the writing door
+           answers. So nothing supplies a predicate for free, and all seven are written out. */
+                        $this->assertSame(70, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

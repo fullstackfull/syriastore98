@@ -361,21 +361,45 @@ class OrderRefundController extends Controller
      * not lost either: `$lostLeft` is rebuilt from the order's lines on every call, and the line
      * stays unstamped, so the bound is whole again next time.
      */
+    /**
+     * `J40` — GUARDED BY THE STATE, NOT THE BOOLEAN. See the matching note on
+     * `OrderController::returnedGoodsAreNotSellable()`: since 2026-12-02 a line can also be withheld
+     * because the store REQUIRES an inspection and none is recorded, and this sentence —
+     * *"its recorded condition"* — is not true of that case. `ReturnInspection` logs it once with
+     * this door's name.
+     *
+     * `GAP-364`'s relaxation composes with the new cause unchanged, and that is worth stating: the
+     * caller relaxes its replay marker when `$restored === 0 && $withheldByCondition > 0`, i.e.
+     * nothing was credited so a retry has nothing to duplicate. Under the policy with no verdicts
+     * recorded, EVERY line is withheld and nothing is credited, so the marker is not written and the
+     * merchant can credit the units later — once somebody has inspected them. That is the behaviour
+     * the policy is for.
+     */
     protected function returnedGoodsAreNotSellable(OrderRefund $refund, $storeId, $productId, $variantId): bool
     {
-        if (! app(\App\Services\ReturnInspection::class)
-            ->blocksRestock($storeId, $refund->order_id, $productId, $variantId)) {
+        $eligibility = app(\App\Services\ReturnInspection::class)->restockEligibility(
+            $storeId,
+            $refund->order_id,
+            $productId,
+            $variantId,
+            'OrderRefundController::RefundStock'
+        );
+
+        if ($eligibility['eligible']) {
             return false;
         }
 
-        \Log::warning('Refund restock withheld a line from sale: its recorded condition is not resellable', [
-            'refund_id' => $refund->id,
-            'order_id' => $refund->order_id,
-            'store_id' => $storeId,
-            'product_id' => $productId,
-            'variant_id' => $variantId,
-            'decision' => 'RET-002',
-        ]);
+        if ($eligibility['state'] === \App\Services\ReturnInspection::INELIGIBLE_RECORDED) {
+            \Log::warning('Refund restock withheld a line from sale: its recorded condition is not resellable', [
+                'refund_id' => $refund->id,
+                'order_id' => $refund->order_id,
+                'store_id' => $storeId,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'verdict' => $eligibility['verdict'],
+                'decision' => 'RET-002',
+            ]);
+        }
 
         return true;
     }

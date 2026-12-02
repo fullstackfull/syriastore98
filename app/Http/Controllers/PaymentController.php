@@ -150,10 +150,44 @@ class PaymentController extends Controller
             return null;
         }
 
-        // Only a product that forbids ordering below stock can fail here; a
-        // backorder product is orderable at any quantity, exactly as in
-        // ProductStockService.
-        if (($model->stock_order_status ?? null) !== 'not_allow') {
+        /*
+         * `J74` / `INV-004` — THE OWNER'S RULING OF 2026-12-02, AND THIS IS THE READER THAT
+         * ACTUALLY DECIDES AT THE STOREFRONT.
+         *
+         * This was:
+         *
+         *     // Only a product that forbids ordering below stock can fail here; a
+         *     // backorder product is orderable at any quantity, exactly as in
+         *     // ProductStockService.
+         *     if (($model->stock_order_status ?? null) !== 'not_allow') {
+         *         return null;
+         *     }
+         *
+         * *"exactly as in ProductStockService"* was true and is the reason this had to move with
+         * it: the two are a declared pair, and changing only the service would have left the
+         * ruling unsatisfied on the one route a shopper actually uses. **MEASURED, which is how
+         * this was found rather than reasoned:** after `ProductStockService::mustNotOversell()`
+         * was inverted, `CommerceJourneyTest::test_a_product_with_no_oversell_choice_is_refused_beyond_its_stock` (named `test_a_product_with_no_oversell_choice_sells_its_last_unit_twice` until this change inverted it)
+         * was still **green** — two `orders` rows for one unit, `products.product_stock` at −1.
+         * The reason is that **ALL 36 `decrementStockOrFail()` call sites in `app/` pass
+         * `$rejectOnShortfall = false`** (censused with the tokenizer, comments stripped; zero
+         * honour the refusal), so the service's refusal is converted into a forced decrement and a
+         * `Log::critical` at every order writer. The service is not where a checkout is refused.
+         * **This method is**, and the docblock below says so in its own words: *"the rejecting
+         * behaviour has to live somewhere a refusal is free. That is here."*
+         *
+         * **SO REFUSING HERE IS THE SAFE DIRECTION AND NOT A NEW HAZARD.** This runs before any
+         * cart row is deleted, before `new Order()`, and before the shopper is handed to a gateway,
+         * so a refusal costs a message and nothing else — which is precisely why the nine (now 36)
+         * forcing sites are correct and must stay correct.
+         *
+         * `BackorderPolicy::permitsOversell()` owns the whole decision and its four answers,
+         * including the clause that keeps a `track_stock = 0` product selling: its availability is
+         * `stock_status`, not `product_stock`, so applying a stock comparison to it would stop
+         * every sale of every untracked product. The store-level `stock_management` gate in
+         * {@see assertCartAvailable()} is a second, independent compatibility layer above this one.
+         */
+        if (\App\Support\Commerce\BackorderPolicy::permitsOversell($model)) {
             return null;
         }
 

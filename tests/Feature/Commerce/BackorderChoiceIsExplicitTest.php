@@ -154,18 +154,41 @@ class BackorderChoiceIsExplicitTest extends SecurityTestCase
     // ═══════════════════════════════════════════════════════════════════════════════ THE PREMISES
 
     /**
-     * ONLY THE EXACT WORD `not_allow` PREVENTS AN OVERSELL — measured against the shipped reader.
+     * **THE PREMISE OF THIS WHOLE FILE WAS INVERTED ON 2026-12-02 BY THE OWNER'S `J74` RULING, AND
+     * THE CASE THIS REPLACES PREDICTED IT IN THESE EXACT TERMS.** Its docblock read:
      *
-     * This is the premise the whole file rests on. If `ProductStockService` is ever widened to read
-     * NULL as "refuse", the defect this file pins stops being a defect and the cases below must be
-     * re-read rather than kept passing.
+     *     ONLY THE EXACT WORD `not_allow` PREVENTS AN OVERSELL — measured against the shipped reader.
+     *
+     *     This is the premise the whole file rests on. If `ProductStockService` is ever widened to
+     *     read NULL as "refuse", the defect this file pins stops being a defect and the cases below
+     *     must be re-read rather than kept passing.
+     *
+     * `ProductStockService` HAS now been widened, by *"Overselling must require explicit
+     * permission"*, so this case is rewritten to pin the new reader and the cases below WERE
+     * re-read. **They all still hold, and that is the substantive point rather than a formality:**
+     * every one of them asserts what a WRITER STORES in `stock_order_status`, which the ruling did
+     * not touch. The defect they pin is unchanged — `Api\DashboardController::AddProduct()` wrote the
+     * column nowhere, `ProductController::update()` demoted an explicit `not_allow` on an omitted
+     * key, the variant writers defaulted to the integer `0` — and `BackorderPolicy` still fixes it on
+     * the write side. What changed is only how severe the consequence of NOT fixing it would have
+     * been: before `J74` an unwritten column oversold, and now it refuses.
+     *
+     * The old measurement is not lost either. It was run on the base commit `15fc26810` before this
+     * change (**1 passed, 13 assertions**) and the figures are recorded in
+     * `tests/Feature/Commerce/J74LegacyBackorderNullMeasurementTest`'s docblock, which is the file
+     * that owns the before/after table the ruling's *"measure legacy NULL behaviour"* asks for.
+     *
+     * WHAT THIS CASE NOW ASSERTS: permission is explicit. The two recognised permissive words
+     * oversell; the refusal word and every unrecognised value refuse. Both halves, because a reader
+     * that refused everything would satisfy one of them alone and would have removed the backorder
+     * feature.
      */
-    public function test_only_the_recognised_refusal_word_stops_an_oversell(): void
+    public function test_an_oversell_requires_an_explicitly_recognised_permission(): void
     {
         $f = $this->tenant();
         $service = app(ProductStockService::class);
 
-        foreach ([null, '', '0', 'allow', 'notify_customer', 'nope'] as $value) {
+        foreach ([BackorderPolicy::NOTIFY_CUSTOMER, BackorderPolicy::ALLOW] as $value) {
             $product = $this->makeTrackedProduct($f['store'], $f['merchant'], $value);
             $product->product_stock = 1;
             $product->save();
@@ -176,8 +199,8 @@ class BackorderChoiceIsExplicitTest extends SecurityTestCase
                 ProductStockService::APPLIED,
                 $outcome['reason'],
                 'a product whose stock_order_status is ' . var_export($value, true) . ' refused an '
-                . 'oversell, so this file\'s premise — that only `not_allow` refuses — is wrong and '
-                . 'every case below needs re-reading'
+                . 'oversell. That is an EXPLICIT merchant permission and J74 did not touch it; '
+                . 'refusing it removes the shipped backorder feature.'
             );
 
             $this->assertLessThan(0, (int) $outcome['remaining'],
@@ -185,16 +208,20 @@ class BackorderChoiceIsExplicitTest extends SecurityTestCase
                 . 'measuring an oversell at all');
         }
 
-        $refusing = $this->makeTrackedProduct($f['store'], $f['merchant'], BackorderPolicy::NOT_ALLOW);
-        $refusing->product_stock = 1;
-        $refusing->save();
+        foreach ([BackorderPolicy::NOT_ALLOW, null, '', '0', 'nope'] as $value) {
+            $refusing = $this->makeTrackedProduct($f['store'], $f['merchant'], $value);
+            $refusing->product_stock = 1;
+            $refusing->save();
 
-        $this->assertSame(
-            ProductStockService::INSUFFICIENT,
-            $service->decrementProductStock($refusing, 5)['reason'],
-            'premise: `not_allow` did NOT refuse an oversell, so the reader is not what this file '
-            . 'believes it is'
-        );
+            $this->assertSame(
+                ProductStockService::INSUFFICIENT,
+                $service->decrementProductStock($refusing, 5)['reason'],
+                'premise: ' . var_export($value, true) . ' did NOT refuse an oversell, so the reader '
+                . 'is not what this file believes it is. Under J74 only an explicitly recognised '
+                . 'permission may oversell, so every other value refuses — which is also why the '
+                . 'write-side fixes below matter MORE than they did, not less.'
+            );
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════ THE DEFECT

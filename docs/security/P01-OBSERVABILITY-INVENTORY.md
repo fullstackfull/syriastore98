@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 333 lines
+### `warning` — 337 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -446,6 +446,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ModulePaymentLedger.php` | Module payment refusal not stored: the hourly bound for this module is reached. |
 | `app/Services/ModulePaymentLedger.php` | Module payment refusal not recorded. |
 | `app/Services/OrderEntitlementReversal.php` | Entitlement reversal found no financial record for the order. |
+| `app/Services/OrderExchange.php` | The exchange credit already committed against an order could not be read; the exchange was refused |
+| `app/Services/OrderExchange.php` | The exchanges recorded against an order could not be listed |
+| `app/Services/OrderExchange.php` | The gateway capture reference for an exchange refund could not be read |
 | `app/Services/OrderFinancialService.php` | OrderFinancialService: an order line names a product that is not |
 | `app/Services/OrderFinancialService.php` | Refused to credit a financial record whose entitlement was reversed. |
 | `app/Services/OrderFinancialService.php` | Crediting a financial record whose order row could not be read; the historical total was used. |
@@ -509,6 +512,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ReturnInspection.php` | A return inspection was refused: the condition verdict is not one this platform knows |
 | `app/Services/ReturnInspection.php` | The condition of a returned line could not be read; the restock was not blocked |
 | `app/Services/ReturnInspection.php` | The return inspections for an order could not be listed |
+| `app/Services/ReturnInspection.php` | Restock withheld: this store requires an inspection before returned goods go back on sale |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API address was refused before the request was made |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API call answered with a redirect, which was not followed |
 | `app/Services/SocialIdentity/JwksProvider.php` | social-identity: provider key fetch failed |
@@ -545,6 +549,48 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The three rows added 2026-12-02 (the owner's `J41` exchange), with their destination and reader
+
+Three `warning` lines, all in `App\Services\OrderExchange`, and each one marks a read that FAILED
+on a path that then decides money. The class's two `error` lines (an exchange rolled back, a
+settlement state that could not be stored) are not enumerated here, because this document covers
+`critical` and `warning` only.
+
+| | |
+|---|---|
+| **lines** | `app/Services/OrderExchange.php` :: *The exchange credit already committed against an order could not be read; the exchange was refused* · *The exchanges recorded against an order could not be listed* · *The gateway capture reference for an exchange refund could not be read* |
+| **level** | `warning`, all three |
+| **destination** | the application log, the same channel and retention as every other row in this table. No new sink. |
+| **reader** | whoever reads the merchant's log on their behalf, and a reviewer reconstructing one exchange. Each line carries `store_id` and `order_id`, and the first two carry nothing else a tenant could not already see. |
+| **why each one has to exist** | The **first** is the only trace of a REFUSED exchange whose refusal came from a failed read rather than from a rule: that bound stops a customer being credited twice against one order, so it fails CLOSED — *"I could not read what is already committed"* must not read as *"nothing is"* — and a refusal nobody can explain is the trap this document exists for. The **second** is a read for a screen and fails to an empty list, so without the line a merchant would see an order with no exchanges and no indication that the question could not be answered. The **third** decides whether a refund driver is called at all: with no capture reference the provider is **not asked**, which is correct (`RefundDriver` rule 1), but *"the reference could not be read"* and *"this gateway records none"* are different facts and only this line separates them. |
+| **it cannot become noise** | All three are in `catch` blocks over a single indexed read. In a healthy installation none fires. |
+
+**The exchange's ordinary refusals are NOT logged here**, deliberately: they are returned to the
+caller as named states with worded messages (`OrderController::exchangeRefusalMessage()`), so a
+merchant who quotes no price gets a sentence rather than a log line, and the log stays the place
+where something went wrong rather than the place where somebody mistyped.
+
+### The row added 2026-12-02 (the owner's `J40` inspection policy), with its destination and reader
+
+**One row, and it is deliberately one rather than three.** `J40` of 2026-12-02 —
+*"Implement return inspection and explicit restock eligibility. Support optional inspection policies
+without silently blocking existing merchants. Never restock damaged, unreceived or otherwise
+ineligible inventory as though it were available."* — gives a line a **second** reason to be
+withheld from sale: the store switched `require_inspection` on and nothing is recorded for that
+line.
+
+| | |
+|---|---|
+| **line** | `app/Services/ReturnInspection.php` :: *Restock withheld: this store requires an inspection before returned goods go back on sale* |
+| **level** | `warning` |
+| **destination** | the application log, exactly as the three sibling *"withheld a line from sale"* rows above it — same channel, same retention, no new sink |
+| **reader** | the merchant, through whoever reads the log on their behalf. It is the only trace of a stock credit that did not happen for this reason, so without it an inventory figure the merchant queries has no explanation. The `site` key names which of the three doors asked, and the `order_id` / `product_id` / `variant_id` keys name the line. |
+| **why it is at the SERVICE and not at the three doors** | The doors' own rows say *"its recorded condition is not resellable"*, which is **false** for a policy refusal: there is no recorded condition. Three new door-level messages would have said the same thing three times and put three rows here. The service is also the only place that knows which of the two causes fired, so the three doors now log their existing message **only** for `INELIGIBLE_RECORDED` and this one line covers the policy case for all of them. |
+| **it cannot become noise** | A store with the policy OFF — every store on the platform, since nothing seeds `order_refund_settings` — produces no line at all. `J40RestockEligibilityTest::test_no_policy_logs_no_refusal` is what keeps that true. |
+
+**The three existing rows are unchanged**, which was the point of routing the new cause here: no
+`(file, message)` key moved, so nothing else in this table needed re-pointing.
 
 ### The twenty-one rows added 2026-11-26 — and the ratchet hole that hid them
 

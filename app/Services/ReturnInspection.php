@@ -109,11 +109,33 @@ class ReturnInspection
     public const VERDICT_QUARANTINED = 'quarantined';
 
     /**
+     * Received back and judged unsaleable because it NEVER ARRIVED.
+     *
+     * **ADDED BY THE OWNER'S `J40` OF 2026-12-02**, which names this kind of inventory explicitly:
+     * *"Never restock damaged, **unreceived** or otherwise ineligible inventory as though it were
+     * available."* Before it the vocabulary had three terms and no way to say *"the customer says
+     * they sent it back and nothing arrived"*. A merchant could only record {@see VERDICT_QUARANTINED},
+     * which means something materially different — **received**, set aside, not yet judged — and is
+     * rendered to the merchant as a hold on goods they physically have. Recording goods that are not
+     * in the building as "quarantined" is a false statement about the warehouse, and the next person
+     * to read the screen would go looking for them.
+     *
+     * Not resellable, which is the "never restock" half of the ruling.
+     */
+    public const VERDICT_NOT_RECEIVED = 'not_received';
+
+    /**
      * The vocabulary, and the derived answer for each term.
      *
      * ONE map, so `resellable` cannot drift from `verdict`. `record()` is the only writer and takes
      * the boolean from here rather than from its caller, which is what makes the stored column a
      * cache of this map instead of a second opinion.
+     *
+     * **THREE TERMS UNTIL 2026-12-02**, when `J40` added {@see VERDICT_NOT_RECEIVED}.
+     * `ReturnConditionInspectionTest::test_only_the_resellable_verdict_returns_goods_to_sale`
+     * asserts this map as a whole set, in both directions, so a fourth term could not arrive without
+     * a reader deciding which side of the restock question it falls on. That ratchet is why the
+     * addition is a one-line edit with a named reason rather than a silent widening.
      *
      * @var array<string, bool>
      */
@@ -121,6 +143,53 @@ class ReturnInspection
         self::VERDICT_RESELLABLE => true,
         self::VERDICT_DAMAGED => false,
         self::VERDICT_QUARANTINED => false,
+        self::VERDICT_NOT_RECEIVED => false,
+    ];
+
+    /*
+    |----------------------------------------------------------------------------------------------
+    | `J40` — THE EXPLICIT RESTOCK ELIGIBILITY STATES
+    |
+    | The ruling's own phrase is *"explicit restock eligibility"*, and a bare boolean cannot carry
+    | it: there are now TWO independent reasons to withhold a line — a recorded verdict, and a
+    | store policy with no verdict — and they need different logs, different merchant messages and
+    | OPPOSITE failure directions. One state per reason, so a caller can tell them apart and a
+    | reader can see which ones are eligible.
+    |----------------------------------------------------------------------------------------------
+    */
+
+    /** A verdict exists and says the goods may be sold again. */
+    public const ELIGIBLE_INSPECTED = 'eligible_inspected_resellable';
+
+    /** No verdict, and this store does not require one. The behaviour before `RET-002` existed. */
+    public const ELIGIBLE_NOT_INSPECTED = 'eligible_no_inspection_required';
+
+    /** Nothing could be read, and this store does not require an inspection. Fails OPEN. */
+    public const ELIGIBLE_UNREADABLE = 'eligible_condition_unreadable';
+
+    /** A verdict exists and says the goods may not be sold again. */
+    public const INELIGIBLE_RECORDED = 'ineligible_recorded_condition';
+
+    /**
+     * This store requires an inspection and none can be shown.
+     *
+     * Covers both *"no verdict is recorded"* and *"the verdict could not be read"*: for a store that
+     * opted in, the two are the same fact — nothing shows that anybody looked.
+     */
+    public const INELIGIBLE_INSPECTION_REQUIRED = 'ineligible_inspection_required';
+
+    /**
+     * Which states permit a restock. ONE map, for the same reason {@see VERDICTS} is one map: the
+     * boolean a door acts on and the state a screen prints must not be two opinions.
+     *
+     * @var array<string, bool>
+     */
+    public const ELIGIBILITY = [
+        self::ELIGIBLE_INSPECTED => true,
+        self::ELIGIBLE_NOT_INSPECTED => true,
+        self::ELIGIBLE_UNREADABLE => true,
+        self::INELIGIBLE_RECORDED => false,
+        self::INELIGIBLE_INSPECTION_REQUIRED => false,
     ];
 
     /**
@@ -257,22 +326,103 @@ class ReturnInspection
      * The direction is stated here so it is falsifiable, and
      * `ReturnConditionInspectionTest::test_an_unreadable_inspection_table_blocks_nothing` pins it.
      */
-    public function blocksRestock($storeId, $orderId, $productId, $variantId): bool
+    public function blocksRestock($storeId, $orderId, $productId, $variantId, string $site = __CLASS__): bool
+    {
+        return ! $this->restockEligibility($storeId, $orderId, $productId, $variantId, $site)['eligible'];
+    }
+
+    /**
+     * `J40` — MAY THIS LINE'S UNITS GO BACK ON SALE, AND WHY?
+     *
+     * The owner's ruling of 2026-12-02 asks for *"explicit restock eligibility"* and for *"optional
+     * inspection policies without silently blocking existing merchants"*. This is both: one answer,
+     * naming its reason, derived from two inputs — the recorded verdict and the store's own policy.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * THE DECISION TABLE, IN FULL, because an eligibility gate with an unstated case is how
+     * damaged goods reach a shopper
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     *   verdict        policy off                          policy on
+     *   -------------  ----------------------------------  ----------------------------------
+     *   resellable     ELIGIBLE_INSPECTED                  ELIGIBLE_INSPECTED
+     *   not resellable INELIGIBLE_RECORDED                 INELIGIBLE_RECORDED
+     *   none           ELIGIBLE_NOT_INSPECTED              INELIGIBLE_INSPECTION_REQUIRED
+     *   unreadable     ELIGIBLE_UNREADABLE                 INELIGIBLE_INSPECTION_REQUIRED
+     *
+     * **THE RECORDED VERDICT IS READ FIRST AND THE POLICY CANNOT OVERRIDE IT, IN EITHER
+     * DIRECTION.** A `damaged` line stays ineligible for a store with the policy off (that is
+     * `GAP-363`, unchanged), and a `resellable` line stays eligible for a store with it on (the
+     * inspection happened — that is what the policy asked for). The policy decides only what
+     * *silence* means.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * THE FAILURE DIRECTION IS THE STORE'S OWN CHOICE, AND IT IS THE ONLY GATE HERE LIKE THAT
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The paragraph on the old `blocksRestock()` said this gate fails OPEN while
+     * `RefundPolicy::allows()` fails CLOSED, *"because the two gates fail in opposite directions:
+     * that gate refuses an action, and refusing it changes nothing in the world; this gate BLOCKS
+     * an action, so failing closed here means refusing to credit stock a merchant physically
+     * holds — on no evidence at all, because a read that threw read no verdicts."* **All of that
+     * still holds, and only for a store that has not opted in.**
+     *
+     * For a store that HAS, the argument reverses on its own premise: the merchant has instructed
+     * the platform not to return goods to sale until somebody has looked at them, so "no evidence
+     * at all" is precisely the state in which they asked for the units to be held. Crediting them
+     * there is *"restock ... ineligible inventory as though it were available"*, which the ruling
+     * forbids in terms. The measured case the old paragraph cited —
+     * `RefundStockIdempotencyTest` building a schema with no settings table — is unaffected,
+     * because an unreadable SETTINGS table leaves the policy OFF and the gate degrades to exactly
+     * the pre-ruling behaviour.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * ONE LOG LINE, AT THE SERVICE, NAMING THE DOOR
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The three doors each log their own *"withheld a line from sale: its recorded condition is not
+     * resellable"* and those messages stay exactly as they are — they are true of
+     * `INELIGIBLE_RECORDED` and they are the only trace of a stock credit that did not happen. A
+     * POLICY refusal has a different cause, so it gets its own message here rather than three
+     * copies at the doors, and `$site` carries which door asked. `SecurityLogInventoryTest` sees
+     * one new row instead of three.
+     *
+     * A store with the policy off logs nothing, which is what stops the line becoming one entry per
+     * return per store across the platform.
+     *
+     * @param  string  $site  the door asking, for the log. Not a tenant input and not trusted for
+     *                        anything: the store predicate is `$storeId`, which every caller takes
+     *                        from the already-resolved order row.
+     * @return array{eligible: bool, state: string, verdict: ?string}
+     */
+    public function restockEligibility($storeId, $orderId, $productId, $variantId, string $site = __CLASS__): array
     {
         $key = $this->lineKey($storeId, $orderId, $productId, $variantId);
 
         if ($key === null) {
-            return false;
+            /*
+             * AN UNUSABLE KEY IS NOT A POLICY QUESTION. There is no line to be eligible or
+             * ineligible, and the callers already skip such a line for their own reasons (an
+             * unusable product id or quantity). Answering ELIGIBLE here keeps this method from
+             * being a second, differently-worded refusal for a case the doors handle; it cannot
+             * credit anything, because a door with no resolvable product has nothing to credit.
+             */
+            return $this->answer(self::ELIGIBLE_NOT_INSPECTED, null);
         }
 
+        $inspectionRequired = \App\Services\RefundPolicy::allows(
+            \App\Services\RefundPolicy::REQUIRE_INSPECTION,
+            $key['store_id']
+        );
+
         try {
-            $resellable = DB::table(self::TABLE)
+            $verdict = DB::table(self::TABLE)
                 ->where('store_id', $key['store_id'])
                 ->where('order_id', $key['order_id'])
                 ->where('product_id', $key['product_id'])
                 ->where('variant_id', $key['variant_id'])
                 ->orderBy('id')
-                ->pluck('resellable')
+                ->pluck('verdict')
                 ->last();
         } catch (\Throwable $theReadFailed) {
             /* NO APOSTROPHE IN THIS MESSAGE, deliberately. `SecurityLogInventoryTest`'s source
@@ -286,15 +436,66 @@ class ReturnInspection
                 'error' => $theReadFailed->getMessage(),
             ]);
 
-            return false;
+            return $inspectionRequired
+                ? $this->refuseForPolicy($key, $site, 'the recorded condition could not be read')
+                : $this->answer(self::ELIGIBLE_UNREADABLE, null);
         }
 
-        if ($resellable === null) {
-            // No verdict for this line. Behaviour before this class existed.
-            return false;
+        if ($verdict === null) {
+            return $inspectionRequired
+                ? $this->refuseForPolicy($key, $site, 'no inspection is recorded for this line')
+                : $this->answer(self::ELIGIBLE_NOT_INSPECTED, null);
         }
 
-        return ! (is_numeric($resellable) && (int) $resellable === 1);
+        $verdict = (string) $verdict;
+
+        /*
+         * AN UNRECOGNISED STORED VERDICT IS INELIGIBLE. `record()` refuses to write one, so such a
+         * row can only have arrived from outside this class -- a hand-written row, a future
+         * release's term read by an older deployment. "I do not know what state these goods are
+         * in" is not a licence to sell them, which is the same fail-closed reading
+         * `OrderRefundController::illegalTransition()` applies to an unrecognised refund state.
+         * The VERDICT is reported either way, so the merchant sees the word that blocked them.
+         */
+        return (self::VERDICTS[$verdict] ?? false)
+            ? $this->answer(self::ELIGIBLE_INSPECTED, $verdict)
+            : $this->answer(self::INELIGIBLE_RECORDED, $verdict);
+    }
+
+    /**
+     * The policy refusal, with the one log line that explains it.
+     *
+     * @param  array<string, int>  $key
+     * @return array{eligible: bool, state: string, verdict: ?string}
+     */
+    private function refuseForPolicy(array $key, string $site, string $because): array
+    {
+        Log::warning('Restock withheld: this store requires an inspection before returned goods go back on sale', [
+            'site' => $site,
+            'store_id' => $key['store_id'],
+            'order_id' => $key['order_id'],
+            'product_id' => $key['product_id'],
+            'variant_id' => $key['variant_id'],
+            'reason' => $because,
+            'decision' => 'J40',
+        ]);
+
+        return $this->answer(self::INELIGIBLE_INSPECTION_REQUIRED, null);
+    }
+
+    /**
+     * @return array{eligible: bool, state: string, verdict: ?string}
+     */
+    private function answer(string $state, ?string $verdict): array
+    {
+        return [
+            /* TAKEN FROM THE MAP AND NOT FROM THE CALLER, exactly as `record()` takes `resellable`
+               from `VERDICTS`: a boolean passed in beside a state is a second opinion that can
+               disagree with it, and this one decides whether stock moves. */
+            'eligible' => self::ELIGIBILITY[$state] ?? false,
+            'state' => $state,
+            'verdict' => $verdict,
+        ];
     }
 
     /**

@@ -155,6 +155,9 @@
                                                             @case('quarantined')
                                                                 {{ __('Held for inspection - not for sale') }}
                                                                 @break
+                                                            @case('not_received')
+                                                                {{ __('Never arrived - nothing to put back') }}
+                                                                @break
                                                             @default
                                                                 {{ $verdict }}
                                                         @endswitch

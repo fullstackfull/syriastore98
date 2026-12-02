@@ -139,6 +139,115 @@ final class BackorderPolicy
     }
 
     /**
+     * MAY THIS ROW BE SOLD BEYOND ITS RECORDED STOCK? The reader-side half of `INV-004`, authorised
+     * by the owner's `J74` of 2026-12-02 for **development and test only**.
+     * =============================================================================================
+     *
+     * The ruling, verbatim: *"Authorize the reader-side inventory guard in development and test.
+     * Overselling must require explicit permission. Measure legacy NULL behaviour and prepare a safe
+     * migration or compatibility policy. Do not silently reinterpret existing production records."*
+     *
+     * ---------------------------------------------------------------------------------------------
+     * WHAT CHANGED, AND IT IS ONE CLAUSE
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `ProductStockService::mustNotOversell()` was
+     *
+     *     return (string) ($model->stock_order_status ?? null) === the refusal word;
+     *
+     * so **one exact word refused and everything else permitted** — NULL, the integer `0` the
+     * variant writers used to default to, a typo, a word from a future release. That is `INV-004`'s
+     * default inverted: *«منع البيع فوق المتاح افتراضياً»* is *prevent selling above available **by
+     * default***, and a product nobody made a decision about oversold silently. This method inverts
+     * the default: permission must be EXPLICIT, and the absence of a decision refuses.
+     *
+     * **IT IS THE READER AND NOT THE WRITERS BECAUSE OF CODE THAT MAY NOT BE EDITED.**
+     * {@see forCreate()} and {@see forUpdate()} already make every first-party write explicit, and
+     * eight call sites use them. They cannot reach `packages/workdo/`'s `AuctionProductController`,
+     * which writes this column straight from the request at three sites (NULL when the key is
+     * absent) and as `?: 0` at two more — on the very rows `ProductStockService` decrements. No
+     * write-side policy can ever cover those five. One reader can.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * FOUR ANSWERS, NOT TWO, AND THE THIRD IS THE WHOLE COMPATIBILITY ARGUMENT
+     * ---------------------------------------------------------------------------------------------
+     *
+     *   explicit refusal     `not_allow`                       refuse  (unchanged)
+     *   explicit permission  `notify_customer` / `allow`        permit  (unchanged)
+     *   not counted at all   `track_stock` present and 0        permit  (unchanged — see below)
+     *   nobody chose         NULL, `0`, `''` on a tracked row   REFUSE  (**the change**)
+     *
+     * **THE UNTRACKED CLAUSE EXISTS BECAUSE THE OBVIOUS FIX REMOVES SHIPPED FUNCTIONALITY.**
+     * `products.track_stock = 0` means the merchant told the system not to count this product's
+     * units; {@see UNTRACKED} is the literal `''` those rows carry, and their availability is decided
+     * by `stock_status == 'out_of_stock'` — `Cart`'s two cart builders, six sites in
+     * `Api\ApiController` and `StorefrontSeo::availabilityFor()` all read that pair and never
+     * `product_stock` for such a row. A guard that read `''` as *"nobody chose, so refuse"* would
+     * start applying `WHERE product_stock >= ?` to a column those rows do not maintain, and
+     * **every sale of every untracked product would stop**. That is the ruling's last sentence as a
+     * mechanism rather than a caution.
+     *
+     * **THE ORDER OF THE FIRST TWO CLAUSES IS LOAD-BEARING.** The refusal word is tested before the
+     * untracked clause, so a legacy untracked row that does carry `not_allow` keeps refusing. The
+     * other order would LOOSEN a row that is explicit today, which is the opposite of the ruling.
+     *
+     * **`is_numeric()` AND NOT `== 0`, because `product_variants` HAS NO `track_stock` COLUMN.**
+     * Measured in `2024_01_01_104858_create_product_variants_table.php`: it declares `stock` and
+     * `stock_order_status` and no `track_stock`. An Eloquent model answers `null` for an absent
+     * attribute and `(int) null === 0`, so a `== 0` test would read EVERY variant in the platform as
+     * untracked, permit an oversell on all of them, and read as though it refused.
+     * `J74ReaderSideOversellGuardTest::test_a_variant_shaped_row_is_not_mistaken_for_an_untracked_product`
+     * is the case that fails if this is relaxed.
+     *
+     * **WHAT THIS DOES NOT DO: IT DOES NOT REWRITE A ROW.** No stored value is changed by this
+     * method, and the legacy population is measured rather than migrated —
+     * `tests/Feature/Commerce/J74LegacyBackorderNullMeasurementTest` records the before/after
+     * behaviour of each stored shape, and `database/migrations/_j74_pending/README.md` carries the
+     * prepared-not-applied migration the ruling asks for. Reading an existing row more strictly is
+     * the authorised change; rewriting one is not.
+     *
+     * @param  mixed  $model  a Product, a ProductVariant, or anything carrying the two attributes.
+     *                        `null` refuses, because the callers reach this with whatever they hold.
+     */
+    public static function permitsOversell(mixed $model): bool
+    {
+        $word = self::recognised(is_object($model) || is_array($model)
+            ? (is_array($model) ? ($model['stock_order_status'] ?? null) : ($model->stock_order_status ?? null))
+            : null);
+
+        /* Explicit refusal, whatever else the row says. FIRST, so this cannot loosen a row that
+           refuses today -- see the ordering note in the docblock. */
+        if ($word === self::NOT_ALLOW) {
+            return false;
+        }
+
+        /* Explicit permission. `INV-006` asks for the pre-order to be OPTIONAL as well as explicit,
+           and `ProductStockService`'s own docblock warns that tightening this away "would silently
+           remove the backorder feature, which is a merchant-facing behaviour". */
+        if ($word !== null) {
+            return true;
+        }
+
+        return self::doesNotCountStock($model);
+    }
+
+    /**
+     * Has the merchant told the system not to count this row's units at all?
+     *
+     * TRUE only when the column is PRESENT and reads as 0. See the `is_numeric()` note on
+     * {@see permitsOversell()}: an absent `track_stock` is a variant, not an untracked product, and
+     * `(int) null === 0` would conflate them.
+     */
+    private static function doesNotCountStock(mixed $model): bool
+    {
+        $raw = is_object($model)
+            ? ($model->track_stock ?? null)
+            : (is_array($model) ? ($model['track_stock'] ?? null) : null);
+
+        return is_numeric($raw) && (int) $raw === 0;
+    }
+
+    /**
      * The posted value if it is one of the three words, else null.
      *
      * Compared with `in_array(..., true)` against a cast string, so `0`, `false`, `[]` and an object

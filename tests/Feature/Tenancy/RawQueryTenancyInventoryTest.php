@@ -900,7 +900,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            from a figure adjusted to match, so the next reader cannot tell a measurement from an
            evasion. The same commit also missed `BuilderRawQueryVisibilityTest`'s premise, which
            states this figure a SECOND time, and that premise reddened on the next lane's merge. */
-        $this->assertSame(['app' => 288, 'packages' => 45], $perDir,
+        /* 288 -> 295 in app/ on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the SEVEN
+           `DB::table()` statements of the new `app/Services/OrderExchange.php`. THE CENSUS THAT
+           MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, which is what this premise's own message
+           asks for. All seven name `store_id` as a predicate or as the first inserted column --
+           `ServiceLayerRawQueryInventoryTest` records the per-statement argument and its `$scoped`
+           bucket moves 63 -> 70 with `$storeLess` unchanged at 57, which is the evidence that the
+           exchange operation added no cross-tenant exposure. `packages/` is unchanged at 45:
+           nothing vendored was touched, and nothing may be. */
+        $this->assertSame(['app' => 295, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1080,8 +1088,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            statement. The two deltas are the same statement counted once each, so the integrated
            figure is 332 either way -- and it is asserted here because it was MEASURED on the merged
            tree, which is the only thing CLAUDE.md permits when two figure-moving branches meet. The
-           argument for each site is in the per-directory note above. */
-        $this->assertSame(333, array_sum($perDir));
+           argument for each site is in the per-directory note above.
+
+           333 -> 340 on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the same +7 as the
+           per-directory figure above -- `app/Services/OrderExchange.php`'s seven `DB::table()`
+           statements -- restated here because this is a SECOND statement of the same measurement
+           and CLAUDE.md's rule is that a duplicated figure is only safe if something checks it.
+           Both are checked, by this one test, which is why the second has to move with the first. */
+        $this->assertSame(340, array_sum($perDir));
     }
 
     /**

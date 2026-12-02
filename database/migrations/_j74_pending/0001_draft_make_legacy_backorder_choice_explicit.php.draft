@@ -1,0 +1,174 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * `J74` / `INV-004` -- PREPARED, NOT APPLIED. Make the legacy backorder choice EXPLICIT on rows
+ * that have never carried one.
+ *
+ * ================================================================================================
+ * THE OWNER'S RULING, AND WHICH HALF OF IT THIS FILE IS
+ * ================================================================================================
+ *
+ * 2026-12-02, verbatim: *"Authorize the reader-side inventory guard in development and test.
+ * Overselling must require explicit permission. Measure legacy NULL behaviour and prepare a safe
+ * migration or compatibility policy. Do not silently reinterpret existing production records."*
+ *
+ * The ruling asks for a migration **or** a compatibility policy. BOTH were produced, because they
+ * answer different questions and one of them was authorised and the other is not:
+ *
+ *   the compatibility policy  `App\Support\Commerce\BackorderPolicy::permitsOversell()` -- SHIPPED.
+ *                             It reads a row more strictly WITHOUT rewriting it, and its untracked
+ *                             clause is the measured reason a naive strict reader would have
+ *                             stopped every sale of every `track_stock = 0` product.
+ *   the migration             THIS FILE -- NOT APPLIED. It would rewrite stored rows, which is
+ *                             exactly what *"do not silently reinterpret existing production
+ *                             records"* governs, and it is the owner's to run.
+ *
+ * ================================================================================================
+ * WHAT IT WOULD DO, AND WHAT IT WOULD DELIBERATELY NOT TOUCH
+ * ================================================================================================
+ *
+ * For every row of `products` and `product_variants` whose `stock_order_status` is not one of the
+ * three recognised words, write the strict choice `not_allow` -- the same value
+ * `resources/views/product/create.blade.php` already ships `checked="checked"`, so the stored row
+ * ends up agreeing with the form a merchant sees.
+ *
+ * TWO EXCLUSIONS, each one a measured hazard rather than caution:
+ *
+ *   1. **`products` rows with `track_stock = 0` are NOT touched.** Those products do not count
+ *      units at all; availability for them is `stock_status == 'out_of_stock'`, read that way by
+ *      both of `Cart`'s cart builders, six sites in `Api\ApiController` and
+ *      `StorefrontSeo::outOfStock()`. Writing `not_allow` there would make the reader apply
+ *      `WHERE product_stock >= ?` to a column those rows do not maintain, and every sale of every
+ *      untracked product would stop. The literal those rows carry is
+ *      `BackorderPolicy::UNTRACKED` (`''`) and it stays.
+ *   2. **A row already carrying one of the three words is NOT touched**, in either direction. The
+ *      merchant made a choice and this migration does not have an opinion about it.
+ *
+ * `product_variants` has NO `track_stock` column (measured in
+ * `2024_01_01_104858_create_product_variants_table.php`: it declares `stock` and
+ * `stock_order_status` and nothing else about tracking), so exclusion 1 has no analogue there and
+ * every unrecognised variant value is in scope. That asymmetry is the reason the two tables are
+ * handled by separate statements rather than a loop over a table list.
+ *
+ * ================================================================================================
+ * IT IS NOT NEEDED FOR THE READER TO BE CORRECT, WHICH IS WHY IT CAN WAIT FOR A DECISION
+ * ================================================================================================
+ *
+ * The shipped reader already refuses an oversell on every row this migration would rewrite. So the
+ * migration changes **no behaviour at all** on the day it runs; what it changes is the stored
+ * record, from *"nobody chose"* to *"the platform chose on the merchant's behalf"*. Two real
+ * benefits and one real cost:
+ *
+ *   + A merchant's product screen would show the radio group with `not_allow` selected rather than
+ *     with nothing selected, so the screen and the behaviour would agree.
+ *   + `BackorderPolicy::forUpdate()` would stop having to resolve an ambiguous stored value.
+ *   - It is irreversible in the only sense that matters: after it runs, a row that said *"nobody
+ *     has decided"* says *"the merchant decided to refuse"*, and no column records which of those
+ *     it really was. `down()` therefore CANNOT restore the previous state and is a documented
+ *     no-op, for the reason every GATE F migration's `down()` is one -- two drafts in this
+ *     repository dropped a column *because* it existed and a rollback destroyed 45 `cost_price`
+ *     values.
+ *
+ * ================================================================================================
+ * NO PRODUCTION ROW COUNT IS OFFERED, AND THAT IS NOT AN OMISSION
+ * ================================================================================================
+ *
+ * This session has no production access, and a count taken against a development fixture would be a
+ * number about the fixture. What IS measured, and recorded in
+ * `tests/Feature/Commerce/J74LegacyBackorderNullMeasurementTest`, is the BEHAVIOUR of each stored
+ * shape before and after the reader change -- which is the fact a decision needs. The population
+ * size is a question only a production read can answer, and incident #120 forbids bringing a
+ * production copy here.
+ *
+ * `SELECT` statements an operator can run to size it themselves, before deciding:
+ *
+ *     SELECT COUNT(*) FROM products
+ *      WHERE track_stock <> 0
+ *        AND (stock_order_status IS NULL
+ *             OR TRIM(stock_order_status) NOT IN ('not_allow','notify_customer','allow'));
+ *
+ *     SELECT COUNT(*) FROM product_variants
+ *      WHERE stock_order_status IS NULL
+ *         OR TRIM(stock_order_status) NOT IN ('not_allow','notify_customer','allow');
+ *
+ * ================================================================================================
+ * PRECONDITIONS BEFORE IT MAY BE RUN ANYWHERE
+ * ================================================================================================
+ *
+ *   1. An explicit owner decision to rewrite stored merchant choices. The ruling that authorised
+ *      the reader did NOT authorise this.
+ *   2. The two counts above, taken on the live database.
+ *   3. A backup of both columns, because `down()` cannot restore them.
+ *   4. `TRIM` and the collation: the reader compares a trimmed value with `in_array(..., true)`,
+ *      which is byte-exact and case-SENSITIVE, while MySQL's default `utf8mb4_..._ci` collation is
+ *      not. So `'Allow'` is NOT permission to the reader and WOULD match `IN ('allow')` here on a
+ *      case-insensitive column -- the two would disagree, and this migration would leave such a row
+ *      untouched while the reader refuses it. Run the counts with `COLLATE utf8mb4_bin` to see the
+ *      true scope, or accept that differently-cased words stay as they are (which is safe: the
+ *      reader refuses them either way).
+ *
+ * This file is named `*.php.draft` so it cannot match Laravel's `glob($path . '/*_*.php')`
+ * discovery even if this directory were registered as a migration path, and it lives in a
+ * subdirectory that non-recursive discovery never reaches. BOTH properties are asserted by
+ * `J74LegacyBackorderNullMeasurementTest::test_the_prepared_migration_is_not_runnable`.
+ */
+return new class extends Migration
+{
+    /** The words a row may carry that mean the merchant decided. Mirrors `BackorderPolicy::CHOICES`. */
+    private const RECOGNISED = ['not_allow', 'notify_customer', 'allow'];
+
+    public function up(): void
+    {
+        if (Schema::hasTable('products') && Schema::hasColumn('products', 'stock_order_status')) {
+            /*
+             * `track_stock <> 0` AND NOT `= 1`: the column is `integer` and nothing constrains it to
+             * two values, so a row holding 2 counts stock just as much as one holding 1. Asking the
+             * negative keeps an unexpected value on the TRACKED side, which is the side the reader
+             * now refuses -- i.e. the two agree about an unexpected value instead of disagreeing.
+             */
+            $products = DB::table('products')
+                ->where('track_stock', '<>', 0)
+                ->where(function ($q) {
+                    $q->whereNull('stock_order_status')
+                        ->orWhereNotIn('stock_order_status', self::RECOGNISED);
+                })
+                ->update(['stock_order_status' => 'not_allow']);
+
+            /* The affected row count is printed rather than logged: this runs under an operator's
+               own `migrate`, and the count is the figure they need in front of them at the time.
+               A log line in a draft migration would also put a message into this repository that
+               the observability inventory has no row for. */
+            fwrite(STDOUT, 'J74 backfill: ' . $products . ' products rows made explicit' . PHP_EOL);
+        }
+
+        if (Schema::hasTable('product_variants') && Schema::hasColumn('product_variants', 'stock_order_status')) {
+            $variants = DB::table('product_variants')
+                ->where(function ($q) {
+                    $q->whereNull('stock_order_status')
+                        ->orWhereNotIn('stock_order_status', self::RECOGNISED);
+                })
+                ->update(['stock_order_status' => 'not_allow']);
+
+            fwrite(STDOUT, 'J74 backfill: ' . $variants . ' product_variants rows made explicit' . PHP_EOL);
+        }
+    }
+
+    /**
+     * A DOCUMENTED NO-OP, and the reason is irreversibility and not laziness.
+     *
+     * After `up()` a row reads *"the merchant decided to refuse"* and no column anywhere records
+     * that it used to read *"nobody decided"*. A `down()` that wrote NULL back would hit every row
+     * that now says `not_allow` -- including the ones a merchant chose deliberately, and including
+     * every row created by the shipped web form, whose default IS `not_allow`. That is the shape
+     * that destroyed 45 `cost_price` values in this repository once: a rollback that dropped
+     * something *because* it existed.
+     */
+    public function down(): void
+    {
+        // Intentionally empty. See the docblock.
+    }
+};

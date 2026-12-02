@@ -157,6 +157,43 @@ class RefundPolicy
     public const SHIPPING_DEDUCT = 'shiping_deduct';
 
     /**
+     * Does this store require a returned item to be INSPECTED before its units go back on sale?
+     *
+     * **THE OWNER'S `J40` OF 2026-12-02**, verbatim: *"Implement return inspection and explicit
+     * restock eligibility. **Support optional inspection policies without silently blocking existing
+     * merchants.** Never restock damaged, unreceived or otherwise ineligible inventory as though it
+     * were available."*
+     *
+     * `RET-002` shipped the recorded-verdict half under `GAP-363`: a merchant who records *"damaged"*
+     * keeps those units off the shelf at all three restock doors. What it did not build was
+     * *requiring* an inspection, and the `J40` entry of `OWNER-DECISION-PACKAGE.md` recommended
+     * against it with a measurement: *"every store on the platform has zero verdicts, so mandating
+     * inspection would stop every restock everywhere on day one"*. The ruling overrules the
+     * recommendation and answers the measurement in the same sentence — the policy is **OPTIONAL**,
+     * so it stops nothing for a merchant who has not asked for it.
+     *
+     * **ABSENT IS OFF, AND THAT IS WHAT MAKES IT NON-BREAKING.** This class's own posture is
+     * default-deny for every toggle, and here default-deny means *"this store does not require
+     * inspection"* — which is the pre-ruling behaviour, byte for byte, for every store that has
+     * never saved the Refund tab. That is every store on the platform. The read failing is the same
+     * answer for the same reason.
+     *
+     * Read by `App\Services\ReturnInspection::restockEligibility()`, which is the single gate all
+     * three restock doors consult; the merchant sets it on the Settings screen's Refund tab beside
+     * the other three, and `OrderRefundController::updateStatus()` needed no change because it
+     * writes one row per posted name.
+     *
+     * **IT ALSO DECIDES THE GATE'S FAILURE DIRECTION, which nothing else in this codebase does.**
+     * `ReturnInspection` fails OPEN on an unreadable verdict table — it blocks an action rather than
+     * refusing one, so failing closed would withhold a merchant's own goods on no evidence. For a
+     * store that has switched THIS on, the direction inverts: they have said *"do not return goods
+     * to sale until somebody has looked"*, and *"I could not read whether anybody looked"* is not
+     * somebody having looked. Both halves are driven by
+     * `J40RestockEligibilityTest::test_an_unreadable_table_*`.
+     */
+    public const REQUIRE_INSPECTION = 'require_inspection';
+
+    /**
      * Is the named toggle switched on for this store?
      *
      * Default-deny: an unresolvable store, an absent row, a non-numeric value and an explicit 0

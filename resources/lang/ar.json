@@ -4980,6 +4980,7 @@
     "Inspected - can go back on sale": "تم الفحص - صالح لإعادة البيع",
     "Inspected - damaged, not for sale": "تم الفحص - تالف وغير صالح للبيع",
     "Held for inspection - not for sale": "محجوز للفحص - غير صالح للبيع",
+    "Never arrived - nothing to put back": "لم يُستلم - لا يوجد ما يُعاد للمخزون",
     "Only an item inspected and marked as able to go back on sale is returned to stock. Choose a condition, then save it.": "لا تُعاد إلى المخزون إلا المنتجات التي تم فحصها وتحديدها كصالحة لإعادة البيع. اختر الحالة ثم احفظها.",
     "Save Condition": "حفظ الحالة",
     "Choose a condition for the returned item.": "اختر حالة المنتج المرتجع.",
