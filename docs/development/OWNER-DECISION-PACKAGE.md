@@ -6607,3 +6607,72 @@ since it was raised.
 **What it blocks:** nothing today. **Status: OPEN**, and the cost of leaving it is one more exemption
 per feature that publishes prose, each of which is a route whose input is no longer stripped while
 every other route's still is — so the posture is already inconsistent and becoming more so.
+
+## AI. The decision the integrator failed to move, found by a review of the lane that raised it
+
+> **MOVED HERE 2026-12-02, LATE.** Thirteenth section letter. **`J420` was lodged correctly by its
+> lane** — written up in full as `docs/development/phase-6/PHASE-06-CONTEXTUAL-HELP-AND-ANNOUNCEMENTS.md`
+> §8.3, with the residual on `GAP-1301` and **no `J<n>` named in the gap register**, which is exactly
+> the convention: an id there is an escalation by default and requires an entry here, so naming one
+> without an entry would be a row that only LOOKS escalated. **The step that did not happen is mine.**
+> Moving a lane's question into this document is the integrator's, and I did not do it — so for part
+> of a day `app/Support/Help/MerchantAnnouncements.php` carried two docblock references telling a
+> reader that `J420` asks the owner a product question, while this document had never heard of it.
+>
+> **Nothing caught it, and that is worth recording.** `OwnerDecisionPackageIntegrityTest` reads every
+> backticked `` `J<n>` `` in the **gap register** and requires a matching entry here. `J420` is named
+> in `app/`, in a phase document and in the observability inventory — **none of which that ratchet
+> reads** — so an id can be live in shipped source with no owner-facing entry and no gate says so.
+> The register half of the convention worked perfectly; the half that depends on a person did not.
+> Found only because the lane's closing note asked me whether three residuals should stay under one
+> `J420` or become separate rows, and the id was unfamiliar.
+
+### `J420` — should the durable announcement list paginate, or should published notices age out?
+
+**Original Master Plan requirement:** `CTRL-003` — «سياسات عامة وإعلانات صيانة وسجل تغييرات»
+(*public policies, maintenance announcements and a change log*), via `GAP-1301`.
+
+**Exact question.** A merchant's own announcements are found up to `MAX_SCAN` rows of platform
+history deep. Past that their list is **incomplete, the platform is told in the log, and the merchant
+is not** — deliberately. Should the list paginate, should published announcements age out, or is the
+bound the answer?
+
+**Why there is a bound at all.** Without one a reader walks the whole table one page at a time, which
+is a self-inflicted outage on the merchant panel for a table nobody prunes. The only thing that
+removes the horizon entirely is matching the audience in SQL, which is ruled out on collation grounds
+and would be a second copy of `AnnouncementAudience::reaches()`.
+
+**Three bounds, one question, and all three are now measured.** An independent review of the lane
+that raised this corrected its own framing — the walk was **not** conditional on a reader matching
+nothing, so it was the ordinary state of a platform with a hundred published notices and some
+targeting, not an extreme. Measured on a four-page history, a quarter of it platform-wide: the panel
+read the announcement table **five times per visit** (four its own, one the layout banner's) and the
+app door **twice per call**. Both doors now ask for one screenful — **panel 2, app 1** — and the
+ceiling report is throttled to once per process, because past `MAX_SCAN` rows it fired once per
+request per merchant, and a line describing the ordinary state is a line nobody reads.
+
+**That fix added a fourth bound at a nearer number, which is why it is the same question.** The
+durable list now ends at a screenful with **no pagination and no marker** — the silent truncation
+`GAP-1300` closed for the audience case, at a different depth. And the bound is a **coarser version
+of the channel that change closed**: a caller reads `min(N, their own total among the newest
+MAX_SCAN published rows)`, so a merchant who already knows a notice was sent to them learns from its
+absence that roughly `MAX_SCAN` or more rows are newer, with a one-to-ten-query timing channel beside
+it. One bit per notice the reader already knows about — recorded, not fixed, because it is strictly
+narrower than what `GAP-1300` closed and the remedy is this decision's option (ii).
+
+| | option | what it costs |
+|---|---|---|
+| **(i)** | **Paginate the durable list**, so a merchant can page back through their own history. | A UI change on a screen that shows one page today. Removes the screenful truncation; leaves the `MAX_SCAN` horizon and the enumeration bit. |
+| **(ii)** | **Give published announcements a retention or archive rule**, so the table stops growing without bound. | Settles all three residuals at once, including the enumeration bit. But it decides that platform notices expire, which is a product statement about your own change log. |
+| **(iii)** | **Accept the bound and the log line as the answer.** | Nothing to build. A platform publishing a hundred notices between one merchant's own is in a different conversation — but a merchant's list is then quietly incomplete and only the platform knows. |
+
+**Engineering has taken no default and says so.** Option (iii) is what ships, because it is what the
+code already does, not because it was chosen.
+
+**Remaining programming after approval:** (i) a paginated list plus its pins — small-to-medium.
+(ii) a retention rule, an archive decision and a migration — medium, and it needs your retention
+period. (iii) none; close `GAP-1301` with your ruling as its disposition.
+
+**Blocks implementation or release:** **neither.** `platform_maintenance_announcements` ships empty,
+so no merchant has a screenful of their own to lose yet. The cost of leaving it is that the bound
+becomes load-bearing the first time the platform publishes in volume.

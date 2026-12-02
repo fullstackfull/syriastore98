@@ -68,10 +68,10 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **174** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **175** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed). The 175th is `J420`, section AI, which a lane lodged correctly in its phase document and the INTEGRATOR failed to move here for part of 2026-12-02 — and no gate could see it, because the integrity ratchet reads backticked ids in the GAP REGISTER and `J420` was named only in `app/`, a phase document and the observability inventory |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **152** |
-| of those, carrying a recommendation | **152** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
+| **genuinely open** | **153** |
+| of those, carrying a recommendation | **152** of **153** — the four recommendation lanes finished on 2026-12-02 and every open decision carried one, which is what the directive asked for. `J420` is the single exception and deliberately so: engineering declines to pick between paginating the announcement list and letting notices age out, because option (iii) is what ships only by virtue of being what the code already does. **The count was NOT bumped to 153 to keep the sentence tidy** — that would have claimed a recommendation that does not exist. |
 | of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
