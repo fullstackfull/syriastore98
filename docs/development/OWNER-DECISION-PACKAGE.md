@@ -6017,3 +6017,147 @@ their plan.
 to distinguish reasons. **Monetary and product; the owner's.**
 
 ---
+
+## AD. The decision raised by the 2026-12-02 refund remediation's second pass
+
+> **MOVED HERE AT INTEGRATION, 2026-12-02.** Eighth section letter allocated here in two days. The
+> lane wrote this into `docs/development/phase-4/PHASE-04-J400-SETTLED-RECOMPUTE-DOOR-DIVERGENCE.md`
+> and deliberately left `J400` **un-backticked** in its gap-register cell, because
+> `OwnerDecisionPackageIntegrityTest` requires a package entry for any `` `J<n>` `` the register
+> names — so a backticked id with no entry here would have been a row that only LOOKS escalated.
+> Same handling as `J260`/`J261` and `J370`/`J371`. Moving it and re-backticking the cell is one
+> pair of hands, which is mine.
+
+### `J400` — the settled recompute writes a fully refunded order's total UP, and the two return doors disagree by 500.00
+
+**This is a RECORDED REVENUE question, not a payout question.** No customer is paid more or less by
+it; what moves is `orders.final_price`, and that column is read as revenue by `GrossMerchandiseValue`,
+`PlatformAnalyticsFigures`, `Metric`'s money-column map, `CustomerLedgerMoney`, `TopSellersByRevenue`,
+`Customer::total_spend()`, the order and customer datatables, the order export, `ReportController` —
+**and by `CodCollectionService`, where it is the cash a driver is owed.** That last reader is why
+engineering did not simply pick the arithmetic it thought right.
+
+**Measured 2026-12-02 on the canonical 500 goods / 20 shipping / 20 tax order, paid 540.00:**
+
+| the line came back through | `orders.final_price` after the refund settles | `product_price` | `originalRecordedTotalFor()` |
+|---|---|---|---|
+| the **line-return** door (`Order::performProductReturn()`) | **520.00** | **500.00** | **1020.00** |
+| the **request** door (`AccountProfileController::order_refund_request()`) | **20.00** | **0.00** | 540.00 |
+| what `J39`-c's own comment in that branch states | **20.00** | — | — |
+
+The cause is that the recompute sums every line with no `return` check, and the two doors leave the
+lines in **different shapes**: the request door scales a refunded line's `final_price` down and banks
+`refunded_value`, so a full refund leaves 0; the line-return door stamps `return: 1` and leaves `qty`
+and `final_price` exactly as they were. So on the line-return door the refund path **raises** the
+order's recorded total by 480.00 on an order it has just refunded 540.00 of.
+
+**Why it is yours.** The fix is one line — skip flagged lines in that sum — and engineering believes
+it is right, because a returned line's remaining value is 0 and that is what the other door's own
+data already says. But it changes a figure already written on live orders and read by a dozen
+reporting surfaces plus the cash a driver is owed, so adopting it silently would move recorded
+revenue. **Status: OPEN. Blocks: nothing** — the divergence is recorded and pinned in both directions
+so it cannot drift while you decide.
+
+### What the recompute does
+
+`OrderRefundController::RefundAmonut()`'s settled branch — the `$targetStatus === STATE_REFUNDED`
+arm — sums **every** line of `orders.product_json` with no `return` check:
+
+```
+$lineTotal += (float) $line['final_price'];          // every line, flagged or not
+$grandTotal = ($lineTotal + delivery_price + $taxInTheTotal) - coupon_price;
+$order->product_price = $lineTotal;
+$order->final_price   = max(0.0, $grandTotal);
+```
+
+`J39-c`'s own comment states the intended figure in terms: *"a fully refunded order's total is its
+**delivery charge minus its coupon**"*, and `RefundSettlementCarriesTheTaxTest::
+test_the_shipping_half_of_the_residual_is_left_exactly_as_it_was` asserts **20.00** for the
+canonical order.
+
+### There are TWO return doors and they leave the lines in different shapes
+
+| door | what it writes on the line | what it writes on `orders.final_price` |
+|---|---|---|
+| `AccountProfileController::order_refund_request()` (the storefront request) | scales the line's `final_price` **down** by what it refunded and banks that part in `refunded_value` | nothing (`D3` moved the adjustment to the settlement) |
+| `Order::performProductReturn()` (the line-return door) | stamps `return: 1` and leaves `qty` and `final_price` **exactly as they were** | writes it **down** itself (540 → 240 → 40) |
+
+So the recompute's line sum is **0.00** through the first door and **500.00** through the second,
+for the same economic event.
+
+### Measured, 2026-12-02, on the canonical order
+
+500 goods / 20 shipping / 20 tax, `final_price` 540.00, `paid_amount` 540.00, no coupon; whole order
+returned, `payment_type = cod`, 540.00 settled.
+
+| | request door | line-return door | `J39-c`'s stated intent |
+|---|---|---|---|
+| `orders.final_price` after settlement | **20.00** | **520.00** | 20.00 |
+| `orders.product_price` after settlement | **0.00** | **500.00** | 0.00 |
+| `Order::originalRecordedTotalFor()` afterwards | 20.00 | **1020.00** | — |
+
+The last row is the figure `GAP-1104`'s docblock already measured at 1020.00 against a true 540.00
+and treated as a reason to harden the charge-shape question rather than to fix the writer. **The
+cause is still there.**
+
+**The platform has just refunded 540.00 of this order and raised its recorded total by 480.00.**
+
+### Why it is a revenue question and not a payout question
+
+`orders.final_price` is read as revenue by `GrossMerchandiseValue`, `PlatformAnalyticsFigures`,
+`Metric`'s money-column map, `CustomerLedgerMoney`, `TopSellersByRevenue`, `Customer::total_spend()`,
+`ActivityLog::totalspend()`, `CustomerDataTable`, `OrderDataTable`, `OrderExport`,
+`ReportController` **and `CodCollectionService` (the cash a driver is owed)** — the measured list
+carried by `RefundPolicy`'s own docblock.
+
+The PAYOUT consequence is closed twice over, which is why this is not an escalation of severity:
+`GAP-1104`'s charge-shape arm refuses to read a negative excess as *"tax on top"*, and `GAP-1103`'s
+cumulative bound subtracts a prior settled payout. What remains is the recorded figure, the driver's
+collection figure derived from it, and the reconstruction `J49`(B) rests on.
+
+### The options
+
+1. **Leave it** — the shipped behaviour, and `GAP-1106`'s standing disposition. Recorded revenue on
+   the line-return population stays 480.00 too high per fully refunded order, `originalRecordedTotalFor()`
+   stays wrong by the flagged lines, and the two doors keep answering 520.00 and 20.00 for the same
+   event. Zero work, zero risk to any live figure.
+2. **Skip flagged lines in the sum** — `if ((int) ($line['return'] ?? 0) === 1) { continue; }`. One
+   line, and it makes the line-return door agree with the request door and with `J39-c`'s stated
+   intent: `final_price` 20.00, `product_price` 0.00, reconstruction 20.00. **It changes a recorded
+   revenue figure on every future settlement through that door** — downwards, by the value of the
+   returned goods — and it changes `CodCollectionService`'s figure for an order whose goods have
+   come back. Engineering's reading is that this is the correct figure; the decision that it may be
+   written is the owner's.
+3. **Make the two doors write the same line shape** — teach the line-return door to zero a returned
+   line's `qty` and `final_price` as the request door does. **Not recommended, and the reason is
+   measured elsewhere in the tree:** `RefundIntegrityService::refundEntitlementLimit()`'s own
+   docblock records that this *"destroys the record of what was ordered, and `RefundStock`'s clamp
+   and `restorationPlan`'s bound on cancel are both built on that record."* It is a larger change
+   with a stock consequence, for the same end as option 2.
+4. **Reconcile the rows already written.** Out of scope either way: it needs a production read,
+   which incident #120 forbids bringing here, and `originalRecordedTotalFor()`'s own docblock
+   already declines to repair rows for the same reason.
+
+**What it blocks:** nothing is waiting on the answer. Options 2 and 3 both change a recorded figure
+and neither is taken.
+
+### What this lane did instead
+
+Added the missing assertion, on the door that was not asserted. `RefundCumulativeCapTest` drives the
+line-return door in five cases and asserts `delivery_price`, `limit`, `already_refunded`, `bound` and
+the refund sums — **never `orders.final_price`** — so the `J39-c` invariant was asserted on one of
+two doors, which is how the divergence survived. The new case pins **520.00 and 500.00** with this
+document's id in its failure message, beside the existing 20.00 pin on the request door, so whichever
+way the owner decides, one of the two tests says so.
+
+**ONE QUALIFICATION, BECAUSE THE REVIEW'S FRAMING UNDERSTATED WHAT ALREADY EXISTED.** The finding was
+reported as *"`RefundCumulativeCapTest` drives this exact door and never asserts `orders.final_price`,
+so the `J39-c` invariant is asserted on one of two doors"*, which is true of that file. But
+`RefundReconstructionConsistencyTest::test_a_second_refund_on_an_inclusive_order_is_not_handed_the_tax_on_top`
+already pinned **520.00** on the line-return door as `GAP-1106`'s own pin — on an INCLUSIVE-tax order
+charged 520.00, which is a different fixture from the canonical exclusive-tax 540.00 one every other
+figure in this family is quoted on, and it asserts nothing about `product_price`. So what was missing
+was narrower and more specific than "the assertion": the canonical fixture, the `product_price` half
+(which **no** case asserted at all), and the two doors measured side by side on one method so that
+the 500.00 gap is a fact rather than an inference across two test files. Both of those are now in
+that file, next to the pin they qualify.

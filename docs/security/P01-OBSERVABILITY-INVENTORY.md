@@ -520,6 +520,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: no recorded amount bounds this refund |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order charge does not decompose into its own components |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement found settled refunds on an order that records no payment |
 | `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report failed |

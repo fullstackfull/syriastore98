@@ -5788,5 +5788,7 @@
     "Your decision": "Your decision",
     "Why, if you are asking for changes": "Why, if you are asking for changes",
     "Record this decision": "Record this decision",
-    "No review has been recorded for this article yet.": "No review has been recorded for this article yet."
+    "No review has been recorded for this article yet.": "No review has been recorded for this article yet.",
+    "The amount was reduced to the value of the returned goods plus the tax paid.": "The amount was reduced to the value of the returned goods plus the tax paid.",
+    "The amount was reduced to what this order records as paid, less the refunds already settled against it.": "The amount was reduced to what this order records as paid, less the refunds already settled against it."
 }

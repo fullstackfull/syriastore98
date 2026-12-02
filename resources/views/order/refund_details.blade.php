@@ -191,8 +191,21 @@
                                                  refusal and the ceiling read. One answer, so the
                                                  disagreement is unexpressible rather than unlikely.
                                                  Absent (the order could not be loaded) means no
-                                                 box: the screen has no figures then either. --}}
-                                            @if ($refundEntitlement['shipping_offered'] ?? false)
+                                                 box: the screen has no figures then either.
+
+                                                 GAP-1221 adds the RETURN STATE, which is the axis
+                                                 GAP-1102 did not cover. The ceiling's shipping arm
+                                                 is `$wholeOrderReturned ? ... : 0.0`, so on a
+                                                 PARTIALLY returned order the server pays no
+                                                 shipping whatever the policy says -- and this box
+                                                 was on that screen, offering a control whose only
+                                                 effect is to add a delivery charge the ceiling
+                                                 then clamps away, and whose tick was recorded in
+                                                 audit_logs as a column write that never happened.
+                                                 Both keys are the entitlement's OWN answers, so
+                                                 the box and the payout still cannot disagree. --}}
+                                            @if (($refundEntitlement['shipping_offered'] ?? false)
+                                                && ($refundEntitlement['whole_order_returned'] ?? false))
                                                 @if(isset($plan->shipping_method) && $plan->shipping_method == 'on')
                                                     <div class="col-md-4">
                                                         {{-- GAP-060 / WS I4. TWO THINGS, and only the
@@ -296,22 +309,39 @@
                                      couponed order is bounded AND carries its tax; an inclusive
                                      order may be neither. So the chain below answers only the tax
                                      question, and the bound is a second sentence after it. --}}
+                                {{-- GAP-1224. THREE NIL CAUSES, NOT TWO, AND EACH NAMES A DIFFERENT
+                                     REMEDY. `BASIS_ALREADY_REFUNDED` arrived with GAP-1103 and the
+                                     server got its own refusal for it while this chain did not, so
+                                     a fully refunded order fell through to a TAX arm and the
+                                     merchant read a sentence about the order's decomposition beside
+                                     a 0.00 ceiling. This one's remedy is that there is none -- the
+                                     money has been returned -- which is exactly why it cannot share
+                                     an arm with "record the payment" or "record the total".
+
+                                     `?? false` ON EVERY FLAG. The controller populates all of them
+                                     today, so none of these is a live defect; the reads are one
+                                     missing key away from taking the screen down, and `show()`
+                                     catches every throwable and redirects with "Something Went
+                                     wrong." -- a 500 that reads as a bug rather than as a missing
+                                     disclosure. --}}
                                 <x-ss.field-help for="refund_breakdown">
-                                    @if($refundEntitlement['nothing_paid'])
+                                    @if($refundEntitlement['nothing_paid'] ?? false)
                                         {{ __('Nothing has been recorded as paid on this order, so no amount can be refunded against it yet.') }}
-                                    @elseif($refundEntitlement['no_recorded_amount'])
+                                    @elseif($refundEntitlement['no_recorded_amount'] ?? false)
                                         {{ __('This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.') }}
+                                    @elseif($refundEntitlement['already_refunded_in_full'] ?? false)
+                                        {{ __('This order has already been refunded in full, so there is nothing left to refund against it.') }}
                                     @else
-                                        @if($refundEntitlement['tax_inside_the_lines'])
+                                        @if($refundEntitlement['tax_inside_the_lines'] ?? false)
                                             {{ __('The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.') }}
-                                        @elseif($refundEntitlement['tax_not_decomposable'])
+                                        @elseif($refundEntitlement['tax_not_decomposable'] ?? false)
                                             {{ __('This order\'s goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.') }}
-                                        @elseif($refundEntitlement['includes_tax'])
+                                        @elseif($refundEntitlement['includes_tax'] ?? false)
                                             {{ __('This is a full return, so the tax recorded on the order is added to the refund automatically.') }}
                                         @else
                                             {{ __('A refund cannot exceed this amount. The tax is added only when the whole order comes back.') }}
                                         @endif
-                                        @if($refundEntitlement['bounded_by_what_was_paid'])
+                                        @if($refundEntitlement['bounded_by_what_was_paid'] ?? false)
                                             {{ __('The amount is also limited to what this order records as paid.') }}
                                         @endif
                                     @endif

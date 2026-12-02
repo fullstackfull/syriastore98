@@ -5753,5 +5753,7 @@
     "Your decision": "قرارك",
     "Why, if you are asking for changes": "السبب، إن كنت تطلب تعديلات",
     "Record this decision": "سجِّل هذا القرار",
-    "No review has been recorded for this article yet.": "لم تُسجَّل أي مراجعة لهذا المقال بعد."
+    "No review has been recorded for this article yet.": "لم تُسجَّل أي مراجعة لهذا المقال بعد.",
+    "The amount was reduced to the value of the returned goods plus the tax paid.": "خُفِّض المبلغ إلى قيمة المنتجات المرتجعة مضافًا إليها الضريبة المدفوعة.",
+    "The amount was reduced to what this order records as paid, less the refunds already settled against it.": "خُفِّض المبلغ إلى ما يسجله هذا الطلب كمدفوع، مطروحًا منه المبالغ المستردة التي سُوِّيت بالفعل مقابله."
 }
