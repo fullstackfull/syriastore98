@@ -1257,10 +1257,10 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
      * WHAT THIS PINNED BEFORE THE GATE: `Api\DashboardController::CreateReview()` runs
      * `User::where('current_store', $store->id)` and emits the `id` and `name` of every one -- the
      * merchant and their whole staff list -- to a staff member of the owning store holding no
-     * permission at all. Pinned as an admission by
-     * `AdminApiRouteBehaviouralCensus1Test::test_createreview_is_gated_on_manage_user()`, whose own
-     * premise asserted the payload really carried the roster so the admission was not read off an
-     * empty response.
+     * permission at all. Census 1 pinned that admission, with a premise asserting the payload
+     * really carried the roster so the admission could not be read off an empty response; the same
+     * case now asserts the refusal instead and keeps that premise on the owner's leg, as
+     * `AdminApiRouteBehaviouralCensus1Test::test_createreview_is_gated()`.
      *
      * LOW SEVERITY AND THE WEIGHTING IS KEPT: names only. No `customers` row is read, no e-mail,
      * no address, no login state and no write. What makes it a gap rather than a shrug is that
