@@ -8760,7 +8760,8 @@ tabulated here**: the strip still guards sinks this slice does not touch, and bo
 public. They went to the coordinator with this slice's report, and the shape is driven as a second
 probe by the test, which is a regression control on a sink that is now closed.
 
-**And `xss` is NOT on either writer's route.** It is a middleware ALIAS applied to specific groups in
+**And `xss` is NOT on either writer's route** (which is not the same as the route being unguarded:
+both carry a `store-row:` ownership rule — see the withdrawn `P1-SEC-100`). It is a middleware ALIAS applied to specific groups in
 `routes/web.php` (12 occurrences), not a global and not in the `web` group; the Marketing module
 declares its routes with `['auth', 'web', 'PlanModuleCheck:Marketing']`. So the sweep does not even
 run on `appointment-note-store/{id?}` or `contact-note-store/{id?}`.
@@ -8885,11 +8886,28 @@ Neither has a `validate()` call, a FormRequest, a cast or an enum, and neither c
 (`appointment_deatails.status` and `marketing_contacts.status` are both `string`). **Measured
 through the real route:** a value no screen offers round-trips into the column verbatim.
 
-**What is NOT known and must not be assumed.** Whether the module's own note screens offer a fixed
-set of statuses was not enumerated, so the set a rule should allow is undetermined. Do not invent
-one — `pending` is the only value this slice established (it is the column's default and the
-vendored badge's one special case, and the vendored predicate is a loose `==`, so on PHP 8 only the
-exact string `pending` takes that branch).
+**THE VOCABULARY IS SETTLED BY THE PRODUCT, AND IT IS TWO VALUES — enumerated, not invented.**
+Both note screens (`marketing::appointments.add_note`, `marketing::contacts.add_note`) offer the
+status as a pair of RADIO inputs and nothing else:
+
+| screen | the only values it can post |
+|---|---|
+| `appointments/add_note` | `pending`, `completed` |
+| `contacts/add_note` | `pending`, `completed` |
+
+And each column has exactly **two** writers in the whole module: the `note_store()` handler, and the
+migration's own `->default('pending')`. There is no third screen, no bulk action and no API writer.
+So the rule a fix should apply is the product's own set — `required|string|in:pending,completed` —
+and that is an enumeration of the shipped screens, not a vocabulary anyone invented. It is also
+consistent with the badge: the vendored branch test is `== 'pending'`, so `completed` takes the
+`bg-primary` branch, which is what the list already shows.
+
+**One implementation note that decides the vehicle.** A legitimate row can only hold `pending` or
+`completed`, because those are the only values the screens and the default produce — so a rule on
+the WRITE path breaks nothing. A model `saving` observer is a different matter: it would also judge
+every later save of a row whose `status` was put outside the set earlier (by this very defect, by an
+import, or by a test fixture), and start refusing unrelated updates to that row. A route-level rule
+or a FormRequest judges only the new value and is the safer vehicle for that reason.
 
 **Why this slice did not fix it.** Both writers are in `packages/workdo/`, which is not edited. A
 host-side rule needs a vehicle — a route middleware, a model mutator or a `saving` observer — and
@@ -8905,45 +8923,51 @@ proves exactly as well, and both repositories are public while this is open.
 
 ---
 
-## P1-SEC-100 — both Marketing `note_store()` handlers write the row named by the ROUTE ID with no tenant predicate — **OPEN; the handler-level write is MEASURED, end-to-end reachability is NOT; found while writing up `P1-SEC-99`, needs its own slice and an independent review**
+## P1-SEC-100 — **WITHDRAWN on 2026-12-03, the same day it was raised, by the lane that raised it.** It claimed the two Marketing `note_store()` handlers were a cross-tenant write. **Both routes were already guarded, already fixed, and already covered by passing tests** — the claim was an artefact of three instrument errors, and it is kept because each is a trap this project keeps paying for
 
-**Severity: S2 HIGH if reachability holds, and the reachability question is the open one** — this is
-a CROSS-TENANT write, not the within-tenant shape `P1-SEC-98` and `P1-SEC-99` have.
+**There is no finding here.** `App\Support\ModuleRouteManifest` carries
+`'POST appointment-note-store/{id?}' => 'store-row:appointment_deatails:id'` and
+`'POST contact-note-store/{id?}' => 'store-row:marketing_contacts:id'`, enforced by
+`ModuleAdministrativeRouteGuard`, whose `store-row:<table>:<param>` rule requires the row named by
+the route parameter to belong to the caller's current store. They were fixed as **`P1-SEC-87`**
+(appointment) and **`P1-SEC-84`** (contact) — evidenced by the manifest's own docblock, which names
+both ids against these tables, and by `P1-SEC-95`'s note that it reused "the vehicle P1-SEC-68,
+P1-SEC-84 and P1-SEC-87 already use". Neither has a standalone heading in this file, which is part
+of why a later reader went to the handler's source instead.
 
-Both handlers resolve their target with a bare `where('id', $id)->first()` on the model, from the route parameter, and
-then `save()`, gated only on a permission the caller holds **on their own tenant**. Neither
-`AppointmentDeatail` nor `MarketingContact` appears in `config/tenancy.php`'s `scoped_models`, and
-neither model registers a global scope — so, exactly as `CLAUDE.md` records for `GAP-242` and
-`GAP-243`, there is **no predicate at all**: not a weak one, none.
+**The control is load-bearing, and that was measured, not assumed.** Two cases already drive exactly
+the write the withdrawn claim described —
+`MarketingAppointmentOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_appointment`
+and
+`MarketingContactOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_contact`.
+Mutating the manifest proves each rule is independently covered: remove the appointment rule and
+only the appointment case fails; remove the contact rule and only the contact case fails; remove
+both and both fail; restored, both pass.
 
-**What was measured (2026-12-03, executed).** With two tenants in one database and tenant A's
-merchant signed in holding `Edit Appointment` and `Edit Marketing Contact` on their own tenant, both
-handlers were called directly — the instrument `CLAUDE.md` prescribes for a handler-level check
-behind an `abort()`ing gate — with tenant B's row ids. **Both wrote tenant B's rows**, `status` and
-`note` together, and the rows' own `store_id` stayed tenant B's. The permission check passed; there
-was nothing else to pass.
+### The three instrument errors, which are the whole value of this row
 
-**What was NOT measured, stated plainly.** The same attempt through the HTTP route was refused
-before the handler by `PlanModuleCheck` (the flash is its own `'Permission denied '`, with the
-trailing space that tells it apart from the handler's `'Permission denied.'`), because the test
-fixture's second tenant did not satisfy the plan/module entitlement and the cause was not pinned.
-That gate is a **per-caller plan entitlement, not a tenant control** — any merchant whose plan
-carries Marketing passes it — so the reasoning is that reachability holds for an entitled merchant,
-and reasoning is all it is. **It must be demonstrated before this row is sized**, and it was
-deliberately not demonstrated here: a working recipe for an unfixed cross-tenant write does not
-belong in a public repository. The probe was run and deleted, not committed; the mechanics went to
-the coordinator with this slice's report.
+1. **A DIRECT HANDLER CALL BYPASSES THE CONTROL, AND IN THIS CODEBASE THAT IS WHERE TENANCY LIVES
+   FOR A VENDORED HANDLER.** `CLAUDE.md` prescribes calling the handler directly when a check sits
+   behind an `abort()`ing middleware — and that is sound for the question *"does this handler check
+   anything itself?"*. It is the WRONG instrument for *"is this route protected?"*, because
+   `packages/workdo/` is not edited here, so a vendored handler's tenant predicate is **by design**
+   a host middleware rule and not a line in the handler. "Called directly, it wrote the row" is
+   therefore the EXPECTED reading for a correctly guarded vendored route. The two questions have
+   opposite answers on the same handler, and only one of them was asked.
+2. **A FLASH MESSAGE CANNOT NAME WHICH MIDDLEWARE ANSWERED.** The refusal observed over HTTP was
+   attributed to `PlanModuleCheck` on the strength of its flash. Measured against
+   `resources/lang/en.json`: `__('Permission denied')` resolves to `'Permission denied '` — the key
+   itself carries the trailing space — so the ownership guard's refusal and the plan gate's are the
+   **same 18 bytes**, while only the handlers' own `__('Permission denied.')` keeps its period and
+   stays distinguishable. So the flash separates MIDDLEWARE from HANDLER and nothing finer. The
+   refusal being read as "the plan gate got in the way of measuring" was the guard working. The
+   discriminator is the **positive control** the P1-SEC-95 lane already built: the same principal,
+   route and verb succeeding on a row they own — a plan-gate refusal is per route and per principal
+   and cannot refuse one and admit the other.
+3. **THE ANSWER WAS ALREADY WRITTEN DOWN IN A FILE THIS SAME CHANGE HAD EDITED.** Both dispositions
+   in `App\Support\Modules\VendoredMarketingRouteInventory` read `'guarded'` and name the rule.
+   They were read, and edited, hours earlier in this slice. The handler's source was consulted and
+   the inventory of what guards it was not.
 
-**Two things that make it worse than a status column.** The same call writes `note`, and
-`marketing::contacts.add_note` prints `{!! $contact->note !!}` (already on the `J43`/`P1-SEC-80`
-disposition-`M` list, #11 and #12) — so if reachability holds this is a cross-tenant STORED XSS into
-the victim merchant's own screen, not merely a bad status. And the lists ARE scoped
-(`MarketingContactDataTable::query()` filters on `created_by` and `store_id`), so a victim cannot see
-the row that was written to them while the attacker needs no visibility to write it: ids are
-sequential integers.
-
-**Not fixed here, and deliberately not fixed here.** It is a different defect class from the one
-this slice was scoped to (output escaping at two list cells), the writers are vendored, and a
-request-id tenant rule is the kind of change that has produced defects *in the fix* three times in
-this project. It needs its own slice, the `tenant-authz-reviewer` review, and a decision about the
-host-side vehicle shared with `P1-SEC-99`, which touches the same two handlers.
+**What survives.** Only `P1-SEC-99`: neither handler validates what it writes. That is an input
+limb, not an isolation limb, and it is unchanged by this withdrawal.
