@@ -55,6 +55,12 @@ final class DataTableRawColumnsTest extends TestCase
         'app/DataTables/SalesDownloadableProductDataTable.php' => ['order_id' => ['E'], 'product_name' => ['E'], 'attachment' => ['E']],
         'app/DataTables/StoreDataTable.php' => ['avatar' => ['E'], 'type' => ['E']],
         'app/DataTables/SupportTicketDataTable.php' => ['ticket_id' => ['E'], 'order_id' => ['E'], 'created_at' => ['S'], 'customer_id' => ['E'], 'status' => ['E']],
+        // PRD-005 (GAP-184). The vendored BundleProduct list declared both of these raw and escaped
+        // only one: the MEMBER badge called htmlspecialchars(), the PARENT cell returned the stored
+        // product name as it was. Both are rebuilt by the bound subclass, which also puts a
+        // `store_id` predicate on each product lookup -- a `bundle_products` row written before
+        // BundleProductMemberOwnershipGuard existed can name another tenant's product.
+        'app/DataTables/TenantScopedBundleProductData.php' => ['bundle_products' => ['E', 'the module\'s own badge markup, one per member, with each name through e()'], 'product_id' => ['E']],
         // P1-SEC-69 (d). The vendored Campaigns list declared these four raw and filled three of them
         // with `ucfirst($campaigns->users->name)` / `->stores->name` / `->products->name` -- a user's, a
         // store's and a PRODUCT's name, all merchant-written. The bound subclass keeps the vendored

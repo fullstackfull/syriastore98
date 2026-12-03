@@ -69,6 +69,20 @@ use Symfony\Component\HttpFoundation\Response;
  * containment deliberately does not reach (`BundleProductData`'s `Product::find()` per member, on
  * the merchant's own list screen) is named there rather than here.
  *
+ * **AND THAT MERCHANT-SIDE RESIDUAL IS NOW CLOSED TOO (2026-12-03).** `App\DataTables\TenantScopedBundleProductData`
+ * is bound over the module's DataTable in `App\Providers\AppServiceProvider` and REBUILDS
+ * `dataTable()` -- it must not delegate, because yajra keeps every registered closure and the
+ * vendored unscoped cells would still run. Both of that method's product lookups now carry a
+ * `store_id` taken from the row itself. Reading the method for that slice found two more defects in
+ * the same two lines: the PARENT cell was an unescaped raw column, and a malformed stored member
+ * list -- `'not json'`, a bare `'7'` -- was a `foreach` on a non-iterable and so a 500 for the
+ * whole screen. `BundleProductMerchantListReadTest` drives all three.
+ *
+ * WHAT IS STILL NOT CLOSED, and it is the same sentence as above: **the foreign ids are still in
+ * the table.** Every containment in this family is a READ filter. Stripping them is a data
+ * migration over live rows, which is an owner decision -- as are `PRD-005`'s flexible-bundle and
+ * pricing halves, which none of this touches.
+ *
  * ------------------------------------------------------------------------------------------------
  * SIX TARGETS, AND EACH PART OF THAT NUMBER WAS READ RATHER THAN ASSUMED.
  *

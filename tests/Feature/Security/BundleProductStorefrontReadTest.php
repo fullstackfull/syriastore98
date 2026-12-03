@@ -576,52 +576,54 @@ class BundleProductStorefrontReadTest extends SecurityTestCase
     }
 
     /**
-     * THE MERCHANT LIST SCREEN IS A NAMED RESIDUAL, AND THIS IS A SOURCE PIN RATHER THAN A
-     * MEASUREMENT — SAID AT THAT STRENGTH ON PURPOSE.
+     * THE MERCHANT LIST SCREEN WAS A NAMED RESIDUAL AND IS NOW CLOSED — AND THIS CASE IS KEPT,
+     * REWRITTEN TO ASSERT THE PROPERTY IN **BOTH** DIRECTIONS RATHER THAN DELETED.
      *
-     * `Workdo\BundleProduct\DataTables\BundleProductData::dataTable()` renders BOTH columns of the
-     * merchant's own list with a bare `\App\Models\Product::find()` per id and prints the name it
-     * finds. `query()` IS store-scoped, so only the caller's own `bundle_products` rows are listed
-     * — but a historical row of the caller's own store may NAME another tenant's product, and that
-     * product's name is then printed in a badge on their screen.
-     *
-     * **THE COMPOSER SEAM CANNOT REACH IT, and that is a property of the surface.** The names are
-     * built inside a DataTable column closure and returned in the AJAX payload, so there is no
-     * view key to be the last writer of — the seam `BundleProductStorefrontScope` uses does not
-     * exist here. Three other routes do exist, and the third is the real one:
+     * What it said when it was written, and it was true: `Workdo\BundleProduct\DataTables\BundleProductData::dataTable()`
+     * renders BOTH columns of the merchant's own list with a bare `\App\Models\Product::find()`
+     * per id and prints the name it finds. `query()` IS store-scoped, so only the caller's own
+     * `bundle_products` rows are listed — but a historical row of the caller's own store may NAME
+     * another tenant's product, and that product's name was then printed in a badge on their
+     * screen. It named three routes and said the third was the real one:
      *
      *   1. a vendored edit — CLAUDE.md §2 forbids it;
      *   2. a data migration stripping foreign member ids from live rows — an owner decision,
-     *      CLAUDE.md §2, and it is the only route that fixes the DATA rather than a renderer;
+     *      CLAUDE.md §2, and still the only route that would fix the DATA rather than a renderer.
+     *      **It is still not taken**, and the ids are still in the table;
      *   3. **binding over the DataTable class**, which `BundleProductController::index()` takes by
-     *      injection. The tenancy skill's §"A vendored module's VIEW or DATATABLE can be replaced
-     *      from the host" is explicit that this is NOT an edit of `packages/workdo/`:
-     *      `$this->app->bind(Workdo\BundleProduct\DataTables\BundleProductData::class, …)` by NAME
-     *      hands the controller a subclass, and P1-SEC-75 already does it for Helpdesk.
+     *      injection — not an edit of `packages/workdo/`, per the tenancy skill.
      *
-     * **ROUTE 3 CARRIES A MEASURED TRAP AND IS THEREFORE ITS OWN SLICE, NOT A LINE HERE.** The
-     * skill's rule 2: a subclass that calls `parent::dataTable()` and adds its own `editColumn()`
-     * **still runs every vendored closure first** — Yajra keeps them all — so a store-scoped
-     * replacement closure would be dead code while the vendored one printed the foreign name, and
-     * that exact mistake "took the operator's list down". The method has to be REBUILT and the
-     * vendored file pinned by hash (`HelpdeskRawSinksTest` is the pattern). Named at this
-     * precision so the next lane starts from the trap rather than from the idea.
+     * **ROUTE 3 IS TAKEN (`App\DataTables\TenantScopedBundleProductData`, bound in
+     * `AppServiceProvider`), AND THE TRAP IT CARRIED WAS REAL.** The skill's rule 2: a subclass
+     * that calls `parent::dataTable()` and adds its own `editColumn()` **still runs every vendored
+     * closure first** — yajra keeps them all — so a store-scoped replacement closure would be dead
+     * code while the vendored one printed the foreign name. The method is REBUILT and the vendored
+     * file pinned by hash in `tests/Unit/Packages/BundleProductRawSinksTest`. The behaviour is
+     * driven in `BundleProductMerchantListReadTest`, which also found two more defects in the same
+     * two lines: the PARENT cell was an unescaped raw column, and a malformed stored member list
+     * was a 500 for the whole screen.
      *
-     * It is pinned rather than left in prose so that an upstream change to either call site
-     * reddens and the disposition is re-read. It asserts nothing about severity: the reader is a
-     * signed-in merchant holding `Manage Bundle Product` in their own store, not the anonymous
-     * visitor the storefront half was about.
+     * **WHY THIS CASE STILL EXISTS.** CLAUDE.md §3 records the cheapest way to make a census pass
+     * being to delete a correct, measured exemption. The vendored pins below are the direction
+     * that cannot be got from the host: if upstream scopes those two `find()` calls, or renames
+     * them, the host rebuild has to be re-diffed against the new file, and the only thing that can
+     * say so is a pin on the vendored source. The host pins are the other direction — the
+     * containment is registered and does not delegate. Neither half is a severity claim: the
+     * reader is a signed-in merchant holding `Manage Bundle Product` in their own store, not the
+     * anonymous visitor the storefront half was about.
      */
-    public function test_the_merchant_list_screens_member_names_are_a_named_residual(): void
+    public function test_the_merchant_list_screens_member_names_are_contained_in_both_directions(): void
     {
         $source = $this->sourceWithoutComments(
             'packages/workdo/BundleProduct/src/DataTables/BundleProductData.php'
         );
 
+        // ── direction one: the vendored reads this containment was written against are still there
+
         $this->assertStringContainsString('$bundleProduct = \App\Models\Product::find($productId);', $source,
             'the vendored DataTable no longer resolves each MEMBER by a bare id. If upstream has '
-            . 'scoped it, this residual is closed and the disposition above can go — re-read it '
-            . 'first.');
+            . 'scoped it, the host rebuild in App\DataTables\TenantScopedBundleProductData has to '
+            . 'be re-diffed against the new method — re-read both before changing either.');
 
         $this->assertStringContainsString('$pro = \App\Models\Product::find($product->product_id);', $source,
             'the vendored DataTable no longer resolves the PARENT product by a bare id either; '
@@ -630,7 +632,31 @@ class BundleProductStorefrontReadTest extends SecurityTestCase
 
         $this->assertStringContainsString("->where('store_id',getCurrentStore())", $source,
             'premise: the DataTable\'s own `query()` is no longer store-scoped, which would make '
-            . 'this a far wider finding than the residual described above — re-measure it');
+            . 'this a far wider finding than the cell-level one that was closed — re-measure it');
+
+        // ── direction two: the host containment is registered, and it does not delegate
+
+        $provider = $this->sourceWithoutComments('app/Providers/AppServiceProvider.php');
+
+        $this->assertStringContainsString(
+            'bind(\Workdo\BundleProduct\DataTables\BundleProductData::class, \App\DataTables\TenantScopedBundleProductData::class)',
+            $provider,
+            'nothing binds the host subclass over the module\'s DataTable, so the merchant list '
+            . 'residual is open again and the vendored cells are what the controller is handed'
+        );
+
+        $host = $this->sourceWithoutComments('app/DataTables/TenantScopedBundleProductData.php');
+
+        $this->assertStringNotContainsString('parent::dataTable(', $host,
+            'the host subclass delegates to the vendored `dataTable()`, which is the measured trap: '
+            . 'yajra keeps every registered closure, so the vendored unscoped cells would run and '
+            . 'the scoped ones would be dead code'
+        );
+
+        $this->assertStringContainsString("->where('store_id', \$storeId)", $host,
+            'the host rebuild no longer puts a `store_id` predicate on a product lookup, so the '
+            . 'cells are unscoped again'
+        );
     }
 
     /** The composer is registered for the vendored view BY NAME, and asserted in both directions. */
