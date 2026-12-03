@@ -4,7 +4,7 @@
     {{ __('Appointments') }}
 @endsection
 @section('breadcrumb')
-    <li class="breadcrumb-item active" aria-current="page">{{ __('Appointments') }}</li>
+    <li aria-current="page" class="ss-breadcrumb__item">{{ __('Appointments') }}</li>
 @endsection
 @section('title')
     {{ __('Appointments') }}
@@ -32,12 +32,12 @@
                                 <div class="row ">
                                     <div class="col-auto mt-4">
                                         <a class="btn btn-sm btn-primary  btn-badge" data-bs-toggle="tooltip"
-                                            title="{{ __('Apply') }}" id="applyfilter"
+                                            title="{{ __('Apply') }}" aria-label="{{ __('Apply') }}" id="applyfilter"
                                             data-original-title="{{ __('apply') }}">
                                             <span class="btn-inner--icon"><i class="ti ti-search"></i></span>
                                         </a>
                                         <a href="#!" class="btn btn-sm btn-danger  btn-badge mr-1" data-bs-toggle="tooltip"
-                                            title="{{ __('Reset') }}" id="clearfilter"
+                                            title="{{ __('Reset') }}" aria-label="{{ __('Reset') }}" id="clearfilter"
                                             data-original-title="{{ __('Reset') }}">
                                             <span class="btn-inner--icon"><i
                                                     class="ti ti-trash-off text-white-off "></i></span>
