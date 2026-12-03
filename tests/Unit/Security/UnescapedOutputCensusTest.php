@@ -869,8 +869,26 @@ final class UnescapedOutputCensusTest extends TestCase
            off it. They were measured by making this one-figure edit and running the method to
            completion: scannableFiles 500, sites 2356, unsafe 377, safe-by-shape 1979,
            Form::/Html:: 1883, inventory 377 -- all unchanged, so the fifth file is clean rather
-           than merely undisposed. */
-        $this->assertSame(1375, count(Census::bladeFiles($this->root())),
+           than merely undisposed.
+
+           A SIXTH ARRIVED IN A MERGE AND NOT IN ANY LANE: 1375 -> 1376.
+           `resources/views/platform/official_site_link.blade.php`, added by `9ce4779d8`
+           ("P03-C-02: link the platform front door to the official Store Syria site") on the
+           l4-front lane, attributed with `git log --diff-filter=A` as the note above requires.
+           NEITHER LANE COULD HAVE SEEN THIS RED, which is what makes it worth a paragraph:
+           l6-sec set 1375 correctly for its own tree, l4-front's count was correct for ITS
+           tree, and 1376 is true only of the two together -- so the failure exists exclusively
+           in the integration, the third time this file has recorded that shape. A lane running
+           a complete green suite is therefore not evidence about this figure.
+           It holds ZERO raw prints, verified by reading the whole file rather than inferring it
+           from the other figures: its only `{{--` match is its own comment delimiter, and all
+           five prints are `{{ }}` through `__()`. The five figures below were re-measured to
+           completion on the merged tree after this one-figure edit, exactly as the paragraph
+           above prescribes, because the method still fails on the FIRST assertion and a reader
+           cannot read them off a failing run: scannableFiles 500, sites 2356, unsafe 377,
+           safe-by-shape 1979, Form::/Html:: 1883, inventory 377 -- all unchanged. 14 passed,
+           4068 assertions. */
+        $this->assertSame(1376, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
