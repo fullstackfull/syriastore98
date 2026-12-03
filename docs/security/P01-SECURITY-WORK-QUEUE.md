@@ -8326,6 +8326,73 @@ must not be edited. Stored text is unchanged; this is an output fix, as P1-SEC-7
 
 ---
 
+## P1-SEC-84 — the Marketing contact screens took their target row from the route and never asked whose it was — **FIXED; recorded here on 2026-12-03, long after the fix, because it had no heading of its own**
+
+**This heading exists because its absence caused a real cost.** `P1-SEC-84` and `P1-SEC-87` were
+fixed and were named only *inside* other entries — `P1-SEC-95`'s note about reusing "the vehicle
+P1-SEC-68, P1-SEC-84 and P1-SEC-87 already use", and the withdrawn `P1-SEC-100`'s own account of
+what went wrong. A later reader looking the ids up in this file found nothing, went to the
+handler's source instead, and raised a cross-tenant write that was already guarded, already fixed
+and already covered by passing tests. `P1-SEC-100` is kept in this file as that instrument-error
+record; this heading is the other half of the repair, and it is deliberately short: it states what
+is MEASURED in the tree today and invents no history.
+
+**What is in the tree, measured.** `App\Support\Modules\VendoredMarketingRouteInventory` carries
+five `ContactController` actions under the rule `store-row:marketing_contacts:id`, each attributed
+to `P1-SEC-84` in the manifest itself:
+
+| action | rule |
+|---|---|
+| `ContactController@edit` | `store-row:marketing_contacts:id` |
+| `ContactController@update` | `store-row:marketing_contacts:id` |
+| `ContactController@destroy` | `store-row:marketing_contacts:id` |
+| `ContactController@add_note` | `store-row:marketing_contacts:id` |
+| `ContactController@note_store` | `store-row:marketing_contacts:id` |
+
+`ModuleAdministrativeRouteGuard`'s `store-row:<table>:<param>` rule requires the row named by the
+route parameter to belong to the caller's current store, so the target is no longer whatever the
+URL says. Covered by
+`MarketingContactOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_contact`,
+and the manifest's own mutation evidence shows each rule is independently covered rather than
+carried by a sibling.
+
+**What this heading does NOT claim.** It does not restate a severity, a discovery date or a fix
+commit, because this file holds no primary record of them and `CLAUDE.md` §4.1 forbids inventing
+one. Nothing is deployed. The remaining limb of these two screens — `$request->status` written to a
+`varchar` with no validation rule — is **`P1-SEC-101`, still OPEN**, and is not closed by anything
+here.
+
+---
+
+## P1-SEC-87 — the same defect on the Marketing appointment screens — **FIXED; recorded here on 2026-12-03 for the same reason**
+
+Same vehicle, same rule family, a different table. `VendoredMarketingRouteInventory` attributes
+seven `AppointmentController` actions to `P1-SEC-87`, over `appointment_deatails` (the vendored
+spelling, kept because the column is):
+
+| action | rule |
+|---|---|
+| `AppointmentController@edit` | `store-row:appointment_deatails:appointment` |
+| `AppointmentController@show` | `store-row:appointment_deatails:appointment` |
+| `AppointmentController@update` | `store-row:appointment_deatails:appointment` |
+| `AppointmentController@destroy` | `store-row:appointment_deatails:{id,appointment}` |
+| `AppointmentController@add_note` | `store-row:appointment_deatails:id` |
+| `AppointmentController@note_store` | `store-row:appointment_deatails:id` |
+| `AppointmentController@getAppointmentDetails` | `store-row:appointment_deatails:id` |
+
+**Three of those rules guard a method the controller does not define**, and the manifest says so in
+each cell: `edit()`, `show()` and `update()` are absent from `AppointmentController`, and the rules
+are listed anyway *"because it must not depend on a method staying absent"*. That is the part worth
+carrying forward — a guard keyed on the routes a module declares, not on the methods it happens to
+implement today, survives the module gaining them in a vendored update nobody here reviews.
+
+Covered by
+`MarketingAppointmentOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_appointment`.
+The appointment screens also carry `P1-SEC-96` (two raw-print sinks, both fixed) and the same
+`P1-SEC-101` validation limb, which stays OPEN. Nothing is deployed.
+
+---
+
 ## P1-SEC-94 — the containment of the sixteen non-`LandingPage` vendored raw prints: fourteen contained, **TWO LIVE AND BOTH FIXED ON THE BRANCH 2026-11-30**; neither fix edits `packages/workdo/`
 
 **Raised by** `docs/security/J43-DISPOSITION-M-CORRECTION.md` §4, which said in as many words what
@@ -9021,8 +9088,10 @@ proves exactly as well, and both repositories are public while this is open.
 the route parameter to belong to the caller's current store. They were fixed as **`P1-SEC-87`**
 (appointment) and **`P1-SEC-84`** (contact) — evidenced by the manifest's own docblock, which names
 both ids against these tables, and by `P1-SEC-95`'s note that it reused "the vehicle P1-SEC-68,
-P1-SEC-84 and P1-SEC-87 already use". Neither has a standalone heading in this file, which is part
-of why a later reader went to the handler's source instead.
+P1-SEC-84 and P1-SEC-87 already use". **Neither had a standalone heading in this file, which is part
+of why a later reader went to the handler's source instead — both now do, added 2026-12-03 as the
+other half of this withdrawal's repair.** They state only what is measured in the tree: the
+manifest's own per-action attributions and the two ownership tests that drive them.
 
 **The control is load-bearing, and that was measured, not assumed.** Two cases already drive exactly
 the write the withdrawn claim described —
