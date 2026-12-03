@@ -306,6 +306,78 @@ class RefundReconstructionConsistencyTest extends SecurityTestCase
     }
 
     /**
+     * `J400` — THE SAME DOOR WITH THE SHIPPING BOX **TICKED**, WHICH IS WHERE THE REVIEW'S 500.00
+     * CAME FROM. Re-measured 2026-12-03.
+     * =============================================================================================
+     *
+     * **A FIGURE WITHOUT ITS REQUEST SHAPE IS NOT A MEASUREMENT.** `J400`'s record quoted
+     * `orders.final_price` **520.00** on the line-return door without saying that the merchant's
+     * *"Refund Shipping Amount"* box was UNTICKED — and a later independent financial review
+     * measured the same door at **500.00** and reported the record as stale, attributing the 20.00
+     * to *"`J39-c` removed exactly the 20.00 tax"*.
+     *
+     * NEITHER FIGURE SUPERSEDES THE OTHER AND THE STATED CAUSE IS WRONG. Measured on one fixture,
+     * both tick states, 540.00 settled:
+     *
+     *     isTrendingChecked   final_price   product_price   delivery_price   originalRecordedTotalFor()
+     *     false (unticked)      520.00         500.00           20.00              1020.00
+     *     true  (ticked)        500.00         500.00            0.00              1000.00
+     *
+     * The 20.00 between them is the **delivery charge**, which `RefundAmonut()` zeroes on a ticked
+     * refund before the recompute reads it. `J39-c`'s removal of the tax is already in BOTH
+     * readings — the pre-`J39-c` unticked figure was 540.00 — so "the tax" cannot be the
+     * difference. Correcting the record from 520.00 to 500.00 would have made it wrong and
+     * reddened the green pin above.
+     *
+     * SO THIS PINS THE OTHER STATE rather than resyncing a number: `J400`'s divergence is about
+     * the GOODS the recompute sums (500.00, unchanged in both rows and the whole of the question
+     * the owner approved excluding), and the delivery charge moves independently with a flag the
+     * merchant sets. With both pinned, neither figure can be quoted at the other's request shape.
+     *
+     * `J400` WAS APPROVED ON 2026-12-03 — *"Exclude the appropriately flagged returned/refunded
+     * lines from the erroneous recomputation"*, under a mandatory independent financial review. Both
+     * rows move to `delivery_price` alone when that lands (20.00 unticked, 0.00 ticked); these pins
+     * are what will say so, and the one above names the owner question in its message.
+     */
+    public function test_ticking_the_shipping_box_takes_the_delivery_charge_off_the_same_settled_total(): void
+    {
+        [$operator, $store] = $this->tenant();
+        $order = $this->canonicalOrder($store, finalPrice: 540, paid: 540);
+        $this->returnEveryLine($order);
+
+        $this->assertSame(
+            40.0,
+            (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'PREMISE: the same starting state as the unticked case — the line-return door wrote '
+            . 'the total down by what came back'
+        );
+
+        $settled = $this->settle(
+            $operator, $order->fresh(), $this->acceptedRefund($store, $order), '540', true
+        );
+
+        $this->assertSame(540.0, (float) ($settled['amount'] ?? 0),
+            'PREMISE: the SAME payout as the unticked case, so the two differ only in the flag. '
+            . 'Response: ' . json_encode($settled));
+
+        $row = DB::table('orders')->where('id', $order->id)->first();
+
+        $this->assertSame(0.0, (float) $row->delivery_price,
+            'PREMISE AND THE CAUSE: ticking the box zeroes the delivery charge before the '
+            . 'recompute reads it. That — not the tax — is the 20.00 between 520.00 and 500.00.');
+        $this->assertSame(500.0, (float) $row->final_price,
+            'J400: THE REVIEW\'S 500.00, and it is the TICKED request. The record\'s 520.00 is the '
+            . 'unticked one and both are correct; if you came here to resync one to the other, '
+            . 'read PHASE-04-J400-SETTLED-RECOMPUTE-DOOR-DIVERGENCE.md first.');
+        $this->assertSame(500.0, (float) $row->product_price,
+            'and the GOODS half is identical in both tick states — which is why J400 is about the '
+            . 'flagged-line sum and not about the delivery charge');
+        $this->assertSame(1000.0, Order::originalRecordedTotalFor($row),
+            'and the reconstruction adds the flagged lines a second time here too, 20.00 lower '
+            . 'than the unticked 1020.00 for the same reason');
+    }
+
+    /**
      * `J400` — THE OTHER DOOR, SIDE BY SIDE, SO THE DIVERGENCE IS ONE ASSERTION RATHER THAN TWO
      * FILES.
      *
@@ -561,9 +633,9 @@ class RefundReconstructionConsistencyTest extends SecurityTestCase
     }
 
     /** @return array<string, mixed> */
-    private function settle(User $as, Order $order, int $refundId, string $amount): array
+    private function settle(User $as, Order $order, int $refundId, string $amount, bool $tickShipping = false): array
     {
-        $response = $this->settleRaw($as, $order, $refundId, $amount);
+        $response = $this->settleRaw($as, $order, $refundId, $amount, $tickShipping);
 
         $this->assertSame(200, $response->status(),
             'PREMISE: the settlement door must have been reached. Response: ' . $response->getContent());
@@ -571,7 +643,13 @@ class RefundReconstructionConsistencyTest extends SecurityTestCase
         return (array) json_decode((string) $response->getContent(), true);
     }
 
-    private function settleRaw(User $as, Order $order, int $refundId, string $amount)
+    /**
+     * `$tickShipping` DEFAULTS TO THE SHAPE EVERY CASE HERE ALREADY DROVE — the box unticked — so
+     * adding it changes no existing measurement. It is a parameter at all because `J400`'s record
+     * quoted a figure WITHOUT saying which tick state produced it, and a later review read the same
+     * door as 20.00 lower for that reason; the two states are now driven side by side.
+     */
+    private function settleRaw(User $as, Order $order, int $refundId, string $amount, bool $tickShipping = false)
     {
         $this->actingAs($as, 'web');
 
@@ -579,7 +657,7 @@ class RefundReconstructionConsistencyTest extends SecurityTestCase
             Request::create('/', 'POST', [
                 'refundId' => $refundId,
                 'refund_amount' => $amount,
-                'isTrendingChecked' => 'false',
+                'isTrendingChecked' => $tickShipping ? 'true' : 'false',
             ]),
             $order->id
         );

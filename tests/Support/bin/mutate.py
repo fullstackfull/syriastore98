@@ -38,8 +38,24 @@ THREE WAYS A MUTATION RUN LIES, all three measured in this repository and all th
     an unexpected survivor fails, and so does a declared survivor that is now CAUGHT, because that
     means the equivalence argument written beside it no longer holds and should be re-read.
 
-Usage: a caller imports `run()` and passes a list of Mutation tuples. There is deliberately no CLI:
-a mutation list is written for one change and is not a reusable fixture.
+ 5. NOTHING EVER RUNS THE HARNESS, SO (1) AND (2) BECOME PERMANENT AND SILENT. Measured
+    2026-12-03 on the two `J39` rosters: FOUR anchors were dead -- two in each -- including the
+    revert of the `J39`-b bound, which is the single most important mutation in that set. Each
+    printed `anchor appears 0 times -- NOT APPLIED, proves nothing`, and nothing in the suite
+    executed either script: the only tests that read them ratchet the roster COUNT and some
+    docstring words, which a dead anchor does not change. So a mutation can stop measuring
+    anything the moment an unrelated change edits the line it quotes, and no gate says so. Two of
+    the four had been killed by the very fixes they were written to guard (`J49`(B) renamed an
+    argument, `GAP-1228` added a cast), and one named a test that had been renamed.
+
+    `check()` is the cheap half of the answer, meant to be called from a test: it asserts that
+    every anchor occurs EXACTLY ONCE in its file and that every filter names a method that
+    exists, which is (1) and (2) asked statically. It does not run anything, so it is seconds
+    rather than minutes and belongs in CI; the full `run()` stays a human instrument.
+
+Usage: a caller imports `run()` and passes a list of Mutation tuples, or `main()` to get
+`--check` as well. There is deliberately no general CLI: a mutation list is written for one change
+and is not a reusable fixture.
 """
 
 from __future__ import annotations
@@ -145,6 +161,79 @@ def run(mutations: list[Mutation], timeout: int = 900) -> int:
                   'beside each, do not just flip the flag: ' + '; '.join(wrongly_caught))
 
     return 1 if (survivors or wrongly_caught) else 0
+
+
+def check(mutations: list[Mutation]) -> int:
+    """Assert every anchor and every filter in a roster is still live. Returns an exit code.
+
+    THE TWO QUESTIONS `run()` ANSWERS AT RUN TIME, ASKED WITHOUT RUNNING ANYTHING -- see the fifth
+    way a run lies. A caller in the suite can afford this; it cannot afford `run()`.
+
+    It prints the roster size it read, so a test can refuse a vacuous answer: a checker that found
+    no mutations at all reports success, which is the same failure as a regex that matches nothing.
+    """
+    dead_anchors: list[str] = []
+    dead_filters: list[str] = []
+
+    for m in mutations:
+        if m.expected not in ('caught', 'survives'):
+            print(f'  !! {m.name}: expected must be "caught" or "survives", got {m.expected!r}')
+            dead_anchors.append(m.name)
+            continue
+
+        try:
+            src = open(m.path).read()
+        except OSError as problem:
+            print(f'  !! {m.name}: cannot read {m.path} -- {problem}')
+            dead_anchors.append(f'{m.name} (unreadable {m.path})')
+            continue
+
+        occurrences = src.count(m.old)
+
+        if occurrences != 1:
+            print(f'  !! {m.name}: anchor appears {occurrences} times in {m.path}'
+                  ' -- this mutation proves NOTHING')
+            dead_anchors.append(f'{m.name} (anchor x{occurrences})')
+
+        try:
+            test_src = open(m.test_file).read()
+        except OSError as problem:
+            print(f'  !! {m.name}: cannot read {m.test_file} -- {problem}')
+            dead_filters.append(f'{m.name} (unreadable {m.test_file})')
+            continue
+
+        # The METHOD, not the Pest display name -- the same rule the `filter` field documents.
+        if f'function {m.filter}(' not in test_src:
+            print(f'  !! {m.name}: {m.test_file} declares no `{m.filter}`'
+                  ' -- the filter would match no test')
+            dead_filters.append(f'{m.name} (no {m.filter})')
+
+    print(f'roster={len(mutations)} dead_anchors={len(dead_anchors)} '
+          f'dead_filters={len(dead_filters)}')
+
+    if dead_anchors:
+        print('DEAD ANCHORS: ' + '; '.join(dead_anchors))
+    if dead_filters:
+        print('DEAD FILTERS: ' + '; '.join(dead_filters))
+
+    if not dead_anchors and not dead_filters:
+        print('EVERY ANCHOR AND FILTER IS LIVE')
+
+    return 1 if (dead_anchors or dead_filters) else 0
+
+
+def main(mutations: list[Mutation], argv: list[str] | None = None) -> int:
+    """`--check` for the static half, no argument for the full run."""
+    args = sys.argv[1:] if argv is None else argv
+
+    if args == ['--check']:
+        return check(mutations)
+
+    if args:
+        print(f'usage: {sys.argv[0]} [--check]')
+        return 2
+
+    return run(mutations)
 
 
 if __name__ == '__main__':

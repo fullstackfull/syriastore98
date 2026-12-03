@@ -60,6 +60,32 @@ returned, `payment_type = cod`, 540.00 settled.
 | `orders.product_price` after settlement | **0.00** | **500.00** | 0.00 |
 | `Order::originalRecordedTotalFor()` afterwards | 20.00 | **1020.00** | — |
 
+**THE REQUEST SHAPE WAS NOT STATED, AND A LATER INDEPENDENT REVIEW READ THE SAME DOOR AS 500.00 FOR
+EXACTLY THAT REASON.** Every figure in the table is measured with the merchant's *"Refund Shipping
+Amount"* box **UNTICKED** (`isTrendingChecked = 'false'`), which is the default and the shape the
+committed pin drives. Re-measured 2026-12-03 on this same fixture, both tick states, 540.00 settled
+through the line-return door:
+
+| `isTrendingChecked` | `orders.final_price` | `orders.product_price` | `orders.delivery_price` | `originalRecordedTotalFor()` |
+|---|---|---|---|---|
+| `false` — unticked, the table above | **520.00** | 500.00 | 20.00 | 1020.00 |
+| `true` — ticked | **500.00** | 500.00 | **0.00** | 1000.00 |
+
+So **both figures are real and neither supersedes the other**: the 20.00 between them is the
+delivery charge, which `RefundAmonut()` zeroes when the box is ticked. The review's **500.00** is
+the ticked request, and the cause it gave — *"because `J39-c` removed exactly the 20.00 tax"* — is
+**not** the cause: `J39-c`'s removal of the tax is already in both readings (the pre-`J39-c` figure
+for the unticked request would have been **540.00**). The figure in the table stands as recorded;
+what was missing was the request shape beside it, and correcting 520.00 to 500.00 would have made
+this document wrong AND reddened a green pin.
+
+Both are now pinned —
+`RefundReconstructionConsistencyTest::test_the_line_return_door_records_the_full_charge_as_the_settled_total`
+drives the unticked request and
+`::test_ticking_the_shipping_box_takes_the_delivery_charge_off_the_same_settled_total` the ticked
+one — so the pair is a measurement rather than a figure a reader has to attribute to a request shape
+nobody wrote down.
+
 The last row is the figure `GAP-1104`'s docblock already measured at 1020.00 against a true 540.00
 and treated as a reason to harden the charge-shape question rather than to fix the writer. **The
 cause is still there.**

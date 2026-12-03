@@ -128,7 +128,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 SERVICE = 'app/Services/RefundIntegrityService.php'
 CONTROLLER = 'app/Http/Controllers/OrderRefundController.php'
@@ -217,8 +217,16 @@ MUTATIONS = [
     Mutation(
         '5 THE REVERT: the bound is the order total again, so an UNPAID order admits it all',
         SERVICE,
-        '[$bound, $boundSource] = $this->amountActuallyPaid($order, $orderTotal, $site);',
-        '[$bound, $boundSource] = [$orderTotal, self::BOUND_ORDER_TOTAL];',
+        # ANCHORED ON THE DESTRUCTURING AND THE METHOD NAME, NOT ON THE WHOLE STATEMENT. This read
+        # the full call including its arguments and went DEAD when `J49`(B) changed the second one
+        # from `$orderTotal` to `$recordedTotal` -- the most important mutation in this roster,
+        # silently proving nothing from then on. The arguments are left outside the anchor so an
+        # argument change cannot kill it again; the trailing `$this->amountActuallyPaid(` keeps the
+        # original call's own arguments syntactically attached, so the file still parses and the
+        # method's log line still fires -- only the BOUND is reverted, which is the mutation.
+        '[$bound, $boundSource] = $this->amountActuallyPaid(',
+        '[$bound, $boundSource] = [$orderTotal, self::BOUND_ORDER_TOTAL];\n'
+        '        $this->amountActuallyPaid(',
         FIGURE, 'test_a_delivered_but_unpaid_cod_order_can_no_longer_be_refunded',
     ),
     Mutation(
@@ -334,8 +342,13 @@ MUTATIONS = [
     Mutation(
         '15 a branch stops populating the key, which withholds the tax silently',
         SERVICE,
-        "'charge_shape' => $this->howTheTaxWasCharged($order, $orderTotal, $goods, $shipping, $tax),",
-        '/* mutation: this branch says nothing about how the tax was charged */',
+        # THE KEY IS RENAMED RATHER THAN THE WHOLE ELEMENT DELETED, so the anchor stops at the key
+        # and never names the call's arguments. This read the full element and went DEAD when
+        # `GAP-1100` changed `$shipping` to `$shippingRecorded`. Renaming the key is the same
+        # mutation as far as every reader is concerned -- `$entitlement['charge_shape'] ?? ''`
+        # answers `''`, the completion is withheld, and the premise case sees the key missing.
+        "'charge_shape' => $this->howTheTaxWasCharged(",
+        "'charge_shape_removed_by_mutation' => $this->howTheTaxWasCharged(",
         TAX, 'test_every_entitlement_says_how_the_tax_was_charged',
     ),
 
@@ -418,4 +431,4 @@ MUTATIONS = [
 
 if __name__ == '__main__':
     print(__doc__)
-    sys.exit(run(MUTATIONS))
+    sys.exit(main(MUTATIONS))
