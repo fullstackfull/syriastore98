@@ -212,10 +212,25 @@ and **the rule itself** — the owner bar ceasing to forbid emoji, which fails t
 exception cannot outlive its own authority. Sources were restored: `git status --short` is empty
 after the run.
 
-**TWO FIGURES DRIFTED AND ARE RECORDED AS MEASURED RATHER THAN QUOTED:** the row says this test
-carries **1,066** assertions and the harness **10** mutants; today they are **1,096** and **11**. The
-assertion count scales with the admin view population, so it will keep moving — neither number is
-asserted anywhere, which is why both drifted.
+**RE-VERIFIED ON AN INDEPENDENT TREE, 2026-12-03 — AND THE RE-RUN IS THE POINT, NOT A FORMALITY.**
+The runs above were taken against a `vendor/` that was a **hardlink** tree sharing inodes with
+another checkout. Hardlinks are real directory entries, so `$baseDir` resolved correctly and the
+runs were valid — but "valid because I reasoned about inodes" is not this project's standard, so it
+was re-proved rather than assumed once a genuinely independent copy existed. Measured before
+re-running: `links=1`, distinct inode, **0** shared files under `vendor/` on a **full** scan (not a
+sample), **0** `.git` directories, `App\` resolving to `/home/user/wt/l5-evid/app`. All three
+commands then reproduced **identically** — same verdicts, same assertion counts, 11 of 11 mutants
+caught, 0 survived, sources restored, `git status --short` empty. **Nothing moved**, which is the
+result worth having: it means no figure in this document was an artefact of the shared tree.
+
+**THE ASSERTION COUNT IS A DATED READING OF A DRIFTING INSTRUMENT AND MUST NOT BE QUOTED AS A
+TARGET.** It scales with the admin Blade view population — **541** views today — so it moves whenever
+a view is added or removed, and it has already moved: the row states **1,066** against the **1,096**
+both of today's runs report, and the harness is described as **10** mutants where it runs **11**.
+Neither number is asserted anywhere, which is exactly why both drifted. **So cite the instrument, not
+the number:** the claim is *"all three cases pass and every mutant is caught"*, which is stable,
+rather than any count, which is not. The transcripts above are attributed to a dated command for
+that reason — they are a record of a run, not a figure to check against.
 
 **§6'S RESIDUAL IS UNCHANGED BY THIS RUN, and that is the point of it.** All three cases pass and
 all five mutants are caught **with** the condition-1 gap present: the gate asserts `#map`'s

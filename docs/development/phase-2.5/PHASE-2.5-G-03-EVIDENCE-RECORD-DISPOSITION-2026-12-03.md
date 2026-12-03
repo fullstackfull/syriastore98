@@ -239,9 +239,19 @@ list. The census's own two mutants are caught as well (*"THE CENSUS READS NOTHIN
 CENSUS READS COMMENTS AGAIN"*), so the instrument behind §3's figures is not vacuous either. Sources
 were restored: `git status --short` is empty after the run.
 
+**RE-VERIFIED ON AN INDEPENDENT TREE, 2026-12-03.** The run above was taken against a `vendor/`
+that was a **hardlink** tree sharing inodes with another checkout; hardlinks are real directory
+entries so it was valid, but it was re-proved rather than assumed once a genuinely independent copy
+existed. Measured first: `links=1`, distinct inode, **0** shared files under `vendor/` on a full
+scan, **0** `.git` directories, `App\` resolving to this worktree. Both commands reproduced
+**identically** — 3 passed / 14 assertions, 11 of 11 mutants caught, 0 survived, sources restored,
+`git status --short` empty. **Nothing moved**, so no figure in §3 or §5 was an artefact of the shared
+tree.
+
 **ONE FIGURE DRIFTED AND IS RECORDED AS MEASURED RATHER THAN QUOTED:** the row says the harness has
 **10** mutants; today it runs **11**. Nothing asserts that number, which is why it moved — the same
-hazard this document avoids for the 85.
+hazard this document avoids for the 85, which is why the claim to carry forward is *"every mutant is
+caught"* and not a count.
 
 ## 8. The residual this disposition leaves, named rather than absorbed
 
