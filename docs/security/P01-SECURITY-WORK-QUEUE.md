@@ -8547,7 +8547,7 @@ Campaigns' `productData`, the other handler behind that rule and one that reads
 
 ---
 
-## P1-SEC-96 — the Marketing appointment screen printed an anonymous visitor's text as markup, at TWO sinks — **BOTH FIXED on the branch 2026-12-02 (the second was found by an independent review AFTER the first was written up as closed); one sibling sink on the same screen is OPEN as `P1-SEC-98`; nothing is deployed**
+## P1-SEC-96 — the Marketing appointment screen printed an anonymous visitor's text as markup, at TWO sinks — **BOTH FIXED on the branch 2026-12-02 (the second was found by an independent review AFTER the first was written up as closed); one sibling sink on the same screen was OPEN as `P1-SEC-98` and is now FIXED; nothing is deployed**
 
 **Severity: S2 HIGH.** Stored cross-site scripting into the merchant panel, written by a caller with
 no account. Live wherever `Marketing` is enabled.
@@ -8669,7 +8669,7 @@ that raised it marked it speculative.
 
 ---
 
-## P1-SEC-98 — `status` is a raw list cell on two Marketing lists and is written unvalidated from the request — **OPEN; read and verified, not executed; found by an independent review of P1-SEC-96**
+## P1-SEC-98 — `status` is a RAW LIST CELL on two Marketing lists — **the SINK is FIXED on the branch 2026-12-03 (both lists; each badge REBUILT in the bound host subclass, the vendored markup byte-for-byte unchanged); the UNVALIDATED WRITER is a second limb, split out as `P1-SEC-99` and still OPEN; found by an independent review of P1-SEC-96; nothing is deployed**
 
 **Severity: S3 MEDIUM.** Within-tenant: it needs an edit permission on your own tenant's row. The
 reader is the merchant and their colleagues, which is the staff-to-owner direction `P1-SEC-80`
@@ -8687,6 +8687,13 @@ escaped `name` and deliberately left `status` alone, and **the sentence that lic
 wrong**: the queue said `MarketingContactDataTable` was clean because `status` and `action` are
 "module-built markup". The module builds markup *around* an unescaped request-written string.
 
+**WHERE THIS SITS IN THE OWNER'S `J440` RULING (2026-12-03).** `J440` authorises retiring the
+global substring strip, but only **after** context-specific output escaping, input validation and
+equivalent protection are established at every affected sink, and explicitly not in one unverified
+change. This slice is the output-escaping half at two sinks and nothing more: **`XSS::handle()` is
+not touched**, no check is weakened, and the strip keeps running wherever it ran before. The input
+validation the same ruling requires is the separate limb, `P1-SEC-99`.
+
 **Why it is a separate slice.** The fix has to REBUILD each badge in the bound subclass (the
 vendored closure produces the `<span>` and the data in one string, so there is nothing to escape
 without re-emitting the markup), which is the work `SafeHelpdeskData` does and which
@@ -8700,3 +8707,243 @@ the badge's own markup is present (`<span`) and not escaped (`&lt;span`), which 
 the data inside it. **Measured** by simulating the future fix — the badge rebuilt with
 `e(ucfirst($row->status))` inside — and the case still passes. It is a control on the module's
 markup, which is what it was written for, and it does not stand in the way of this finding's fix.
+
+### The fix
+
+All host-side; `packages/workdo/` is not edited, which is the whole reason this is a separate slice.
+
+- **`App\DataTables\SafeMarketingAppointmentData`** (already existed for `name`) now **REBUILDS**
+  `dataTable()` instead of appending one `editColumn` to `parent::dataTable()`.
+- **`App\DataTables\SafeMarketingContactData`** is new and rebuilds
+  `MarketingContactDataTable::dataTable()` the same way. Bound by NAME in
+  `AppServiceProvider::register()`, beside the four existing bindings, so nothing loads while the
+  module is off.
+
+**The rebuild is forced, not stylistic**, and that is what made this a different change from
+P1-SEC-96's. The vendored closure emits the `<span>` and the data as ONE string, so there is nothing
+to escape without re-emitting the markup. This is the `SafeHelpdeskData` mechanism (P1-SEC-75) and
+its reasons carry over: Yajra keeps every `editColumn()` and runs them all in order, so extending
+cannot replace a cell's construction, only its last writer.
+
+**Only the data changes.** The column set, the raw-column SET, the badge's two class lists, the
+`if/else` that chooses between them and the action view are the vendored ones, copied; `e()` goes
+round what they interpolate and `(string)` is the one addition (`ucFirst(null)` is deprecated on PHP
+8.1+). The branch test keeps the vendored LOOSE `==` so the host and the module cannot disagree
+about which badge a value gets. The two `e()` calls are deliberately INLINE in each closure rather
+than delegated to a shared helper, because `DataTableRawColumnsTest` enforces an `E` reason by
+reading **that closure's** source for an `e(`.
+
+**A side effect that is the point.** P1-SEC-96's appended form declared no raw-column list, so
+`DataTableRawColumnsTest` — which keys on files that CALL the raw-column declaration — never saw it;
+an independent review was right that this bought simplicity by losing the ratchet, and
+`test_the_vendored_appointment_list_is_pinned_...` was the replacement. The rebuild declares the
+vendored set verbatim, so both files are back in that manifest with a reason per cell
+(`SafeMarketingAppointmentData` → `name`, `status`; `SafeMarketingContactData` → `status`), and the
+pin case is kept as the drift alarm on the vendored bytes the host now copies.
+
+### The payload, and the strip
+
+**The strip is accounted for rather than assumed away, and the route it is on was measured.** The
+needle list is `XSS::STRIPPED_SUBSTRINGS = ['&lt;', '&gt;', 'javascript', 'alert']`, applied with
+`str_replace()` — **case-sensitive** — after a `htmlspecialchars_decode()` that runs FIRST, so the
+two entity needles are dead for ordinary input (`&lt;img src=x&gt;` is decoded into working markup
+before the strip can see the entity). Executed against the real constant:
+
+| posted | after the sweep |
+|---|---|
+| `<img src=x onerror="prompt(1)">Contacted` — the primary probe | **unchanged**: it spells none of the four needles in any case |
+| the same probe with `alert` in place of `prompt` | **gutted** to `onerror="(1)"`, which is precisely why it is not the probe |
+
+A third shape differs from a needle only in **case** and also passes the sweep untouched. That is
+`GAP-370`/`J43`, an OPEN finding in its own right, and the worked strings are **deliberately not
+tabulated here**: the strip still guards sinks this slice does not touch, and both repositories are
+public. They went to the coordinator with this slice's report, and the shape is driven as a second
+probe by the test, which is a regression control on a sink that is now closed.
+
+**And `xss` is NOT on either writer's route.** It is a middleware ALIAS applied to specific groups in
+`routes/web.php` (12 occurrences), not a global and not in the `web` group; the Marketing module
+declares its routes with `['auth', 'web', 'PlanModuleCheck:Marketing']`. So the sweep does not even
+run on `appointment-note-store/{id?}` or `contact-note-store/{id?}`.
+
+The primary payload is therefore `<img src=x onerror="prompt(1)">Contacted`, which spells none of the
+four needles in any case and survives whether or not a route carries `xss`. The case-variant
+`<svg onload="ALERT(1)">Contacted` is driven as a SECOND probe, not the primary one: a test whose
+payload depended on that case-sensitivity would silently stop measuring anything the day `GAP-370` is
+fixed. Every write is made through the **real route** and a premise asserts the column holds the
+bytes that were posted, so a sweep that ever did eat the probe fails the premise instead of making
+the hole look closed.
+
+### Evidence
+
+**EXECUTION STATUS: EXECUTED on 2026-12-03** in `/home/user/wt/l6-sec` on
+`claude/w9-l6-sec`, against a real `vendor/` (Laravel 11.57.1), SQLite `:memory:`,
+`CACHE_STORE=array`, `APP_DEBUG=false`. Figures below are from those runs and nothing is
+extrapolated.
+
+- **The runs, all on 2026-12-03 in this worktree.**
+  `MarketingListStatusCellEscapingTest` **11 passed, 148 assertions**; the seven
+  `tests/Feature/Security/Marketing*` files together **65 passed, 699 assertions**;
+  `php artisan test --testsuite=Unit --filter='Security'` **438 passed, 1 skipped, 0 failed, 15,988
+  assertions**; `tests/Unit/Security/DataTableRawColumnsTest` green with the two new manifest
+  entries; the bin harness **20 checks, 0 failed**; and the eight-mutant matrix below, each mutant
+  killed and each restored.
+- **`tests/Feature/Security/MarketingListStatusCellEscapingTest`** — the rows are created through the
+  module's own PUBLIC forms and `status` is then written through the real `note_store` route, with
+  the module loaded by the production loader (`add_on_managers` + `user_active_modules`, both
+  asserted as premises).
+- **THE ORACLE IS THE CELL'S DOM, AND HERE THAT IS FORCED.** The `name` case next door pins "no raw
+  `<`, no raw `"`" — a property that is **false against the correct answer** for this cell, because
+  the badge the fix keeps carries a raw `<`, a raw `>` and two raw `"` of its own. Each case parses
+  the cell and asserts the ELEMENTS it builds are exactly `['span']` with the stored bytes present as
+  TEXT. Measured on the three shapes: before the fix the cell parses to `['span', 'img']` /
+  `['span', 'svg']`; after, to `['span']` with the payload intact in `textContent`.
+- **Controls, so the fix cannot pass by breaking the list:** both branches of both badges are
+  asserted with their exact vendored class lists and their `ucFirst()`ed label, and the contact
+  list's `name`, `phone` and `message` — the PUBLIC form's columns, absent from the raw set — are
+  asserted to parse to NO elements, because the rebuild re-declares that set by hand and naming one
+  of them would open a wider hole than the one being closed.
+- **Both vendored classes are pinned** by sha256 and by the structural facts the rebuild depends on
+  (the raw declaration, the closure's existence, both badge class lists, the action view's name), so
+  a module update fails the build and the prompt is to re-diff rather than to serve the host's copy
+  of last year's badge.
+- **`DataTableRawColumnsTest`** gains the two entries above; its manifest-equality ratchet asserts
+  the set in both directions.
+- **EIGHT MUTANTS, ALL KILLED — and the matrix found a real gap rather than confirming the tests.**
+  A test that cannot tell a rebuilt badge from the vendored interpolated one is worthless, so each
+  badge was mutated on its own (exact-string edits, each asserted to occur exactly once before it
+  was applied, because a mutation that silently fails to apply reads as a surviving mutant):
+
+  | mutant | killed by | failing cases |
+  |---|---|---|
+  | appointment `pending` branch, `e(` dropped | the per-branch source case ONLY | 1 |
+  | appointment else branch, `e(` dropped | both DOM cases + the source case | 3 |
+  | contact `pending` branch, `e(` dropped | the per-branch source case ONLY | 1 |
+  | contact else branch, `e(` dropped | both DOM cases + the source case | 3 |
+  | appointment `pending` badge class list drifts (`bg-info` dropped) | the badge control | 2 |
+  | contact branch predicate inverted (`==` → `!=`) | the badge control | 1 |
+  | appointment `name`, `e(` dropped (P1-SEC-96's cell, which the rebuild now carries) | the P1-SEC-96 file + the source case | 2 |
+  | contact raw set widened to `name`, `phone`, `message` | the public-form-cells control | 1 |
+
+  **ONE BADGE BRANCH IS UNREACHABLE BY ANY PAYLOAD, AND THE FIRST FORM OF THIS TEST LET TWO OF THE
+  EIGHT SURVIVE.** The vendored predicate is `$row->status == 'pending'`, and on PHP 8 a comparison
+  of two strings is a string comparison — so the ONLY value that takes the `pending` branch is the
+  exact string `pending`, which has nothing in it to escape. No payload can be routed through it,
+  and dropping `e(` there changed no rendered byte in any other case: with the appointment
+  `pending` branch unescaped the run is **1 failed, 10 passed**, and the one failure is the static
+  case added for it. The branch is still
+  worth escaping, as defence in depth against the predicate changing in a module update (a
+  `str_contains`, a `trim`, an `in_array`) that the sha256 pin would report as drift but a rebuild
+  would otherwise follow. So the instrument for it is static —
+  `test_every_badge_branch_in_both_subclasses_escapes_the_stored_status` reads each subclass with
+  comments stripped and requires an `e(` between each badge's own class-list literal and the
+  `</span>` that closes it, plus every `ucfirst()`-family call in the file wrapped. **`E` in
+  `DataTableRawColumnsTest` does not cover this**: it wants an `e(` *somewhere* in the closure, which
+  a closure escaping one of its two branches satisfies.
+- **`tests/Support/Security/bin/verify-marketing-status-badge-rebuild.php` — 20 checks, 0 failed,
+  exit 0.** A script rather than a test because it exists to run with **no `vendor/`**: it replaces
+  Yajra with a recorder and executes the real closure bytes of all four classes, the two vendored
+  `dataTable()` methods and the two host rebuilds. **Its answers are host-versus-vendored through the
+  same recorder**, never against a hard-coded expectation of what Yajra does, so if the recorder is
+  wrong about Yajra it is wrong about both sides identically and the comparison still holds — which
+  is the only way a harness with a stub in it is honest. It proves the two things a REBUILD creates
+  and the Feature test cannot report cheaply: that the host declares the vendored raw-column and
+  column sets *exactly* (`['name','status','action']`, `['status','action']`), and that both badges
+  are **byte-identical to the module's own** for an ordinary status in BOTH branches. It then drives
+  both payloads: the vendored cell parses to `['span','img']` / `['span','svg']` and the host cell to
+  `['span']` with the status intact as text. **Revert-to-red confirmed**: with `e(` removed from both
+  status closures, 8 of the 20 fail and the script exits 1; restored, exit 0. It deliberately proves
+  LESS than the Feature test and says so — it boots no application, so it reports nothing about the
+  container binding, the route middleware, the plan check or what Yajra really escapes.
+
+### What this does NOT close
+
+| | |
+|---|---|
+| **The stored rows are still RAW, and that is `P1-SEC-99`, OPEN** | this is an output filter at the two lists. `note_store()` is vendored and validates nothing and the column stays a `varchar`, so any other reader of `appointment_deatails.status` or `marketing_contacts.status` that renders HTML is still open. Split out rather than listed here because the owner's `J440` makes input validation a limb of its own, and a closed row that quietly contained an open limb would overstate this one and lose that one |
+| `marketing::contacts.add_note` prints `{!! $contact->note !!}`, and the appointment one the same | both already on the `J43`/`P1-SEC-80` disposition-`M` list (`J43-DISPOSITION-M-CONTAINMENT.md` #11 and #12), not re-opened here |
+| **There is no Marketing raw-sinks LEDGER** | `HelpdeskRawSinksTest` counts the vendored module's raw-column declarations per file so a THIRD raw list added upstream fails the Unit suite. Marketing has no equivalent; the two classes are pinned individually, which covers drift in the two known lists and not the arrival of a new one. A lead, not a finding |
+| Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-99 — both Marketing `note_store()` writers put `$request->status` on a `varchar` with no rule — **OPEN; measured, not fixed; split out of `P1-SEC-98` because the owner's `J440` makes input validation a limb of its own**
+
+**Severity: S4 LOW as it stands, and that is not the reason it matters.** The two HTML readers of
+these columns are now escaped (`P1-SEC-98`), so what is left is a data-integrity defect and a feed
+for any future raw reader. It is carried as a row of its own because **`J440` requires input
+validation, context-specific output escaping and equivalent protection at every affected sink to be
+established BEFORE the global substring strip is retired** — so this limb is a precondition of that
+retirement whatever its own severity, and folding it into `P1-SEC-98`'s closed row would have
+overstated that fix and lost this requirement.
+
+| writer | what it does | gate |
+|---|---|---|
+| `Workdo\Marketing\app\Http\Controllers\AppointmentController::note_store()` | `$appointment->status = $request->status; $appointment->note = $request->note;` | `isAbleTo('Edit Appointment')` only |
+| `Workdo\Marketing\app\Http\Controllers\ContactController::note_store()` | `$contacts->status = $request->status; $contacts->note = $request->note;` | `isAbleTo('Edit Marketing Contact')` only |
+
+Neither has a `validate()` call, a FormRequest, a cast or an enum, and neither column is constrained
+(`appointment_deatails.status` and `marketing_contacts.status` are both `string`). **Measured
+through the real route:** a value no screen offers round-trips into the column verbatim.
+
+**What is NOT known and must not be assumed.** Whether the module's own note screens offer a fixed
+set of statuses was not enumerated, so the set a rule should allow is undetermined. Do not invent
+one — `pending` is the only value this slice established (it is the column's default and the
+vendored badge's one special case, and the vendored predicate is a loose `==`, so on PHP 8 only the
+exact string `pending` takes that branch).
+
+**Why this slice did not fix it.** Both writers are in `packages/workdo/`, which is not edited. A
+host-side rule needs a vehicle — a route middleware, a model mutator or a `saving` observer — and
+choosing between them is design work with a compatibility question attached (the Flutter admin app
+and any existing stored values that are already outside whatever set is chosen). That is a slice,
+not a line.
+
+**The pin.** `MarketingListStatusCellEscapingTest::test_the_vendored_writers_store_a_status_no_screen_offers`
+is GREEN while this row is open and goes RED the day a rule lands — which is the signal to close
+this row and re-point the case at the refusal, not a regression. Its sentinel is deliberately not an
+attack string: the property is "no rule, so an unoffered value is stored", which a harmless value
+proves exactly as well, and both repositories are public while this is open.
+
+---
+
+## P1-SEC-100 — both Marketing `note_store()` handlers write the row named by the ROUTE ID with no tenant predicate — **OPEN; the handler-level write is MEASURED, end-to-end reachability is NOT; found while writing up `P1-SEC-99`, needs its own slice and an independent review**
+
+**Severity: S2 HIGH if reachability holds, and the reachability question is the open one** — this is
+a CROSS-TENANT write, not the within-tenant shape `P1-SEC-98` and `P1-SEC-99` have.
+
+Both handlers resolve their target with a bare `where('id', $id)->first()` on the model, from the route parameter, and
+then `save()`, gated only on a permission the caller holds **on their own tenant**. Neither
+`AppointmentDeatail` nor `MarketingContact` appears in `config/tenancy.php`'s `scoped_models`, and
+neither model registers a global scope — so, exactly as `CLAUDE.md` records for `GAP-242` and
+`GAP-243`, there is **no predicate at all**: not a weak one, none.
+
+**What was measured (2026-12-03, executed).** With two tenants in one database and tenant A's
+merchant signed in holding `Edit Appointment` and `Edit Marketing Contact` on their own tenant, both
+handlers were called directly — the instrument `CLAUDE.md` prescribes for a handler-level check
+behind an `abort()`ing gate — with tenant B's row ids. **Both wrote tenant B's rows**, `status` and
+`note` together, and the rows' own `store_id` stayed tenant B's. The permission check passed; there
+was nothing else to pass.
+
+**What was NOT measured, stated plainly.** The same attempt through the HTTP route was refused
+before the handler by `PlanModuleCheck` (the flash is its own `'Permission denied '`, with the
+trailing space that tells it apart from the handler's `'Permission denied.'`), because the test
+fixture's second tenant did not satisfy the plan/module entitlement and the cause was not pinned.
+That gate is a **per-caller plan entitlement, not a tenant control** — any merchant whose plan
+carries Marketing passes it — so the reasoning is that reachability holds for an entitled merchant,
+and reasoning is all it is. **It must be demonstrated before this row is sized**, and it was
+deliberately not demonstrated here: a working recipe for an unfixed cross-tenant write does not
+belong in a public repository. The probe was run and deleted, not committed; the mechanics went to
+the coordinator with this slice's report.
+
+**Two things that make it worse than a status column.** The same call writes `note`, and
+`marketing::contacts.add_note` prints `{!! $contact->note !!}` (already on the `J43`/`P1-SEC-80`
+disposition-`M` list, #11 and #12) — so if reachability holds this is a cross-tenant STORED XSS into
+the victim merchant's own screen, not merely a bad status. And the lists ARE scoped
+(`MarketingContactDataTable::query()` filters on `created_by` and `store_id`), so a victim cannot see
+the row that was written to them while the attacker needs no visibility to write it: ids are
+sequential integers.
+
+**Not fixed here, and deliberately not fixed here.** It is a different defect class from the one
+this slice was scoped to (output escaping at two list cells), the writers are vendored, and a
+request-id tenant rule is the kind of change that has produced defects *in the fix* three times in
+this project. It needs its own slice, the `tenant-authz-reviewer` review, and a decision about the
+host-side vehicle shared with `P1-SEC-99`, which touches the same two handlers.

@@ -89,7 +89,14 @@ class AppServiceProvider extends ServiceProvider
         // P1-SEC-96. The Marketing module's appointment list declares `name` in `rawColumns()` and fills it with `ucfirst($row->name)` -- and that column is written by the module's
         // PUBLIC booking form, which validates nothing, so a visitor with no account chose the markup the merchant's own screen rendered. The controller type-hints the module's
         // DataTable, so the subclass that escapes that one cell is what it is handed. Bound by NAME, for the same reason as the four above.
+        //
+        // P1-SEC-98 extended that subclass and added the one below. BOTH Marketing lists also declare `status` raw and concatenate it into their own badge, and BOTH writers --
+        // `Workdo\Marketing\app\Http\Controllers\AppointmentController::note_store()` and `Workdo\Marketing\app\Http\Controllers\ContactController::note_store()` (spelled in full: the host has a `ContactController` of its own, so a bare
+        // citation resolves to the wrong class) -- assign `$request->status` to a `varchar` column with no validation, behind one edit
+        // permission. The badge and the data arrive from the vendored closure as ONE string, so there is nothing to escape without re-emitting the markup: each subclass now
+        // REBUILDS `dataTable()` on the `SafeHelpdeskData` pattern, keeping the vendored markup and raw-column set and putting `e()` round the data.
         $this->app->bind(\Workdo\Marketing\DataTables\AppointmentDataTable::class, \App\DataTables\SafeMarketingAppointmentData::class);
+        $this->app->bind(\Workdo\Marketing\DataTables\MarketingContactDataTable::class, \App\DataTables\SafeMarketingContactData::class);
 
         // PRD-005 (GAP-184), the last of the historical bundle READ. The BundleProduct module's list is store-scoped at the ROW level (`query()` filters `store_id`) and unscoped at the CELL
         // level: both `editColumn` closures resolve a product by a BARE id (`\App\Models\Product::find()`), and `Product` is absent from `config/tenancy.php`'s `scoped_models`, so that

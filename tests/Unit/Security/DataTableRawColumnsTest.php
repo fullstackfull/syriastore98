@@ -52,6 +52,16 @@ final class DataTableRawColumnsTest extends TestCase
         'app/DataTables/ProductQuestionDataTable.php' => ['answers' => ['B']],
         'app/DataTables/RoleDataTable.php' => ['permissions' => ['V']],
         'app/DataTables/SafeHelpdeskData.php' => ['ticket_id' => ['E'], 'name' => ['E'], 'created_by' => ['E'], 'subject' => ['E'], 'category_id' => ['E'], 'status_id' => ['E']],
+        // P1-SEC-96 (`name`) and P1-SEC-98 (`status`). The two vendored Marketing lists declare these cells raw and fill
+        // them with strings nobody validates: `appointment_deatails.name` from the module's PUBLIC booking form, and both
+        // `status` columns from `note_store()`'s `$request->status` into a `varchar` behind one edit permission. Each
+        // subclass REBUILDS the vendored `dataTable()` -- the badge and the data come out of the vendored closure as one
+        // string, so there is nothing to escape without re-emitting the markup -- keeping the vendored markup, the
+        // if/else and the raw-column SET, with `e()` round what they interpolate. These two entries are the reason the
+        // rebuild declares `rawColumns()` at all: P1-SEC-96's first form appended one `editColumn` to
+        // `parent::dataTable()` and was therefore invisible to this ratchet, which keys on files that CALL `rawColumns(`.
+        'app/DataTables/SafeMarketingAppointmentData.php' => ['name' => ['E'], 'status' => ['E', 'the vendored badge re-emitted here, two branches and two class lists copied, with the stored status through e()']],
+        'app/DataTables/SafeMarketingContactData.php' => ['status' => ['E', 'the vendored badge re-emitted here, two branches and two class lists copied, with the stored status through e()']],
         'app/DataTables/SalesDownloadableProductDataTable.php' => ['order_id' => ['E'], 'product_name' => ['E'], 'attachment' => ['E']],
         'app/DataTables/StoreDataTable.php' => ['avatar' => ['E'], 'type' => ['E']],
         'app/DataTables/SupportTicketDataTable.php' => ['ticket_id' => ['E'], 'order_id' => ['E'], 'created_at' => ['S'], 'customer_id' => ['E'], 'status' => ['E']],
