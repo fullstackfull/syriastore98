@@ -1416,3 +1416,61 @@ app maps to `action_not_permitted` without clearing the session. The original co
 a *service* refusal reported by omission from `updated_fields` at the same 200 — is not retired with
 it: it is now driven on the principal for whom the two gates disagree, a holder of
 `Manage Store Setting`, who passes the door and does not satisfy `allowsManagement()`.
+
+### P4-F147 — `GET api/admin/createreview` served the store's staff roster with no permission — FIXED
+
+`Api\DashboardController::CreateReview()` answers the id and name of every `User` whose
+`current_store` is the store — the merchant and their whole staff roster — and its only control was
+`resolveOwnedStore()`, i.e. tenancy, which admits every employee of the merchant by design because
+`creatorId()` resolves a staff row to their employer.
+
+**Low severity, stated plainly.** Names and ids only: no `customers` row is read, no address,
+e-mail, mobile or login state is served, and the handler writes nothing. What makes it a finding
+rather than a shrug is that the repository had already taken the judgement on this exact data —
+`UserController::index()`, the web screen for the same roster, is gated on `Manage User`, and
+`UserController::userInfo()` records REMOVING a same-tenant limb for precisely this reason. This
+door was that roster, one projection narrower, with no permission consulted at all.
+
+Gated on **`Manage User`** through `callerMayActInStore()`, placed **below** the tenancy refusal.
+The name is the web twin's own and is seeded by `Utility.php` in both directions — as a row, and
+onto the global `admin` role every self-registered merchant holds — so a merchant can really grant
+it, where a name no row exists for would have been a permanent 403. Through `callerMayActInStore()`
+rather than a bare `isAbleTo()` because its owner limb keeps the store's own owner admitted (a
+merchant holds no permission implicitly, and refusing the owner is the regression this family has
+already produced twice) and its `MerchantPermissions` limb answers the platform operator the
+wildcard, which `isAbleTo()` alone REFUSES.
+
+**The review form's own WRITE is a different name and stays one.** `AddReview()` asks
+`Create Testimonial`, read from `TestimonialController::store()`. This gate is about the roster this
+handler discloses, not about publishing a review: the web's testimonial create screen
+(`TestimonialController::create()`) serves the category tree and no roster at all, so there is no
+web path on which `Create Testimonial` buys a staff member these names.
+
+**The two refusals stay distinguishable**, which every pin here depends on: the tenancy limb above
+answers `error()` — HTTP 200 with `{status: 0}` and `Store not found!` — while the permission gate
+is an explicit 403. No leg keys on a status code both controls could produce.
+
+**What it costs, stated rather than discovered in production.** The shipped admin app declares this
+endpoint as `createReviewUrl` in `base_api.dart` and the field is **commented out** there, which the
+generated contract manifest records (`commented: true`) — so no live app call changes behaviour, and
+`tests/Contract` is unaffected. Were the field restored, a staff member holding neither `Manage User`
+nor an owner/operator identity would see the 403 instead of the roster, which is already the web's
+own answer at `UserController::index()`.
+
+The four legs are
+`AdminApiWithinTenantPermissionTest::test_createreview_is_gated_on_manage_user()` — the platform
+operator, the store's own owner and a named colleague holding `Manage User` all admitted with the
+roster present, and the colleague's unpermissioned counterpart refused with it absent.
+
+**Falsified both ways.** Removing the gate statement re-reddens the refusal leg (the roster comes
+back at HTTP 200). Renaming the permission to one no row exists for reddens it on the GRANT leg —
+*"staff granted `Manage User` was REFUSED, so the refusal leg beside this one has no control and
+proves nothing: a gate that admits nobody passes it"* — which is the one-sided shape this family
+exists to rule out.
+
+**The census pin was inverted in the same change.** `createreview` was one of census 1's six
+`UNGATED` rows and is now one of its twenty-six gated ones, asserted with the owner's admission
+beside the refusal so that "nobody got in" cannot pass for a gate. Its catalogue row named
+`Manage Review` — a permission **no row exists for**, inert while the row was ungated because the
+permitted-principal drive is made only for a gated row — and now names what the handler asks for,
+the same correction `deletereview` needed when it was gated on 2026-11-25.

@@ -74,17 +74,17 @@ use Illuminate\Support\Facades\Schema;
  *
  * ────────────────────────────────────────────────────────────────────────── WHAT WAS MEASURED (31)
  *
- *   UNGATED — unpermissioned staff admitted (6): base_url, categoryproduct, countries,
- *     createproduct, createreview, get-currency-rates. None of the six destroys a row.
+ *   UNGATED — unpermissioned staff admitted (5): base_url, categoryproduct, countries,
+ *     createproduct, get-currency-rates. None of the five destroys a row.
  *     `get-currency-rates` is here because its READ is deliberately open; its WRITE side (it seeds
  *     thirteen `currency_rates` rows on a GET) is gated, and both halves are pinned below.
- *   GATED — unpermissioned staff refused (25): deletecategory, deletecoupon, deleteorder,
- *     deleteproduct, deleteproductbrand, deleteproductlable, deletereview/{id}, deleteshipping,
- *     deletetax, deletevariant, deliveryboysDestroy/{id}, destroyCustomer, orders/notes/delete,
- *     Top_orders, categorylist, couponlist, customer/orders, customerlist, deliveryboysIndex,
- *     get-bank-payment, get-cod-payment (permission gates); deletestore (owner-identity gate);
- *     Home, delivery-order-list, delivery-transaction (driver guard — every `User` is refused, by
- *     design).
+ *   GATED — unpermissioned staff refused (26): createreview, deletecategory, deletecoupon,
+ *     deleteorder, deleteproduct, deleteproductbrand, deleteproductlable, deletereview/{id},
+ *     deleteshipping, deletetax, deletevariant, deliveryboysDestroy/{id}, destroyCustomer,
+ *     orders/notes/delete, Top_orders, categorylist, couponlist, customer/orders, customerlist,
+ *     deliveryboysIndex, get-bank-payment, get-cod-payment (permission gates); deletestore
+ *     (owner-identity gate); Home, delivery-order-list, delivery-transaction (driver guard — every
+ *     `User` is refused, by design).
  *   VALIDATOR_FIRST — none. Every route was driven with complete, valid input, so no verdict here
  *     rests on a validator refusal.
  *   INCONCLUSIVE_FIXTURE — none. Every drive produced a decisive envelope; the fixture below exists
@@ -103,6 +103,19 @@ use Illuminate\Support\Facades\Schema;
  * that refusal mean something — a gate that refused everybody would otherwise read as a pass, which
  * is the exact mistake caught in the sibling censuses. `get-currency-rates` kept its UNGATED verdict
  * and had its write pin inverted: the seeding is now gated and the read is not.
+ *
+ * ───────────────────────────────── A NINTH ROW WAS FLIPPED FROM UNGATED TO GATED ON 2026-12-03
+ *
+ * `createreview` served the store's whole `User` roster — the merchant and every staff member, id
+ * and name — to an employee of the tenant holding NO permission, and is now gated in
+ * `Api\DashboardController::CreateReview()` on `Manage User`: the name its web twin
+ * `UserController::index()` already asks for the same roster. Its pin was inverted here rather
+ * than deleted, for the same reason the eight above were, and the WITHIN-TENANT legs this file has
+ * no principal for — a permitted staff COLLEAGUE differing from the refused one only in holding
+ * that name — are in `AdminApiWithinTenantPermissionTest::test_createreview_is_gated_on_manage_user`.
+ *
+ * **A SHRINKING UNGATED SET IS NOT A LICENCE TO PARK THE NEXT ROW IN IT.** Five is what was
+ * measured on this surface, not a budget; a row belongs there only while a drive says so.
  *
  * The gates themselves, their permission names and the twins they were read from live in
  * `AdminApiCatalogueDeletePermissionTest`, which also drives the leg this file has no principal for:
@@ -320,8 +333,9 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
                directions. It was inert while this row was UNGATED (the `ownerPermitted` drive is
                made only for a gated row), and gating the door is what made it matter. The name now
                matches the handler's gate and the web twin it was read from,
-               `TestimonialController::destroy()`. `createreview` below still names it and is still
-               ungated, so that one is still inert -- recorded, not silently changed. */
+               `TestimonialController::destroy()`. `createreview` below named it too and was still
+               ungated when that was written; it was gated on 2026-12-03 and its row now names
+               `Manage User`, so no row in this catalogue names `Manage Review` any more. */
             'deletereview' => ['delete',
                 fn ($c) => ['/api/admin/deletereview/' . $c->review->id, []],
                 fn ($c) => DB::table('testimonials')->where('id', $c->review->id)->doesntExist(),
@@ -389,8 +403,14 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
             'createproduct' => ['get',
                 fn ($c) => ['/api/admin/createproduct?store_id=' . $c->store->id, []], null, 'Create Products'],
 
+            /* `Manage User`, not `Manage Review` -- which is what this row used to name and is
+               the permission NO ROW EXISTS FOR described at `deletereview` above. It was inert
+               while this row was UNGATED, because the `ownerPermitted` drive is made only for a
+               gated row; gating the door on 2026-12-03 is what made it matter, exactly as it did
+               there. The name now matches the handler's gate and the web twin it was read from,
+               `UserController::index()`. */
             'createreview' => ['get',
-                fn ($c) => ['/api/admin/createreview?store_id=' . $c->store->id, []], null, 'Manage Review'],
+                fn ($c) => ['/api/admin/createreview?store_id=' . $c->store->id, []], null, 'Manage User'],
 
             'customerOrders' => ['get',
                 fn ($c) => ['/api/admin/customer/orders?id=' . $c->customer->id . '&store_id=' . $c->store->id, []],
@@ -865,19 +885,47 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
     }
 
     /**
-     * UNGATED. `CreateReview` returns the id and name of every `User` whose `current_store` is this
-     * store -- the merchant and their whole staff roster. Not shopper PII (no `customers` row is
-     * read and no address or e-mail is served), so it is a roster disclosure, not a PII one.
+     * GATED (was UNGATED until 2026-12-03). `CreateReview` returns the id and name of every `User`
+     * whose `current_store` is this store -- the merchant and their whole staff roster.
+     *
+     * WHAT THE PIN USED TO SAY: that roster came back to a staff member of the owning store holding
+     * NO permission at all, with tenancy as the only control -- and tenancy admits every employee
+     * of the merchant by design. Not shopper PII (no `customers` row is read, and no address, no
+     * e-mail and no login state are served), so it was a roster disclosure and a low-severity one;
+     * what made it a gap rather than a shrug is that the repository had already taken the judgement
+     * on this exact data, `UserController::index()` gating the same roster on `Manage User`.
+     *
+     * The handler now asks that name through `callerMayActInStore()`, BELOW the tenancy control, so
+     * the two refusals stay distinguishable and each leg below keys on its own: the tenancy limb
+     * answers `error()` -- HTTP 200 with `{status: 0}` and `Store not found!` -- and the permission
+     * gate an explicit 403. A status code alone could not tell them apart.
      */
-    public function test_createreview_is_ungated_for_unpermissioned_staff(): void
+    public function test_createreview_is_gated(): void
     {
-        $r = $this->assertUngatedForUnpermissionedStaff('createreview');
+        $r = $this->assertGatedForUnpermissionedStaff('createreview');
+        $this->assertSame(403, $r->code, 'the createreview refusal is no longer a 403');
+        $this->assertStringContainsString('perform this action', $r->body,
+            'the unpermissioned staff member was refused by something other than the permission '
+            . 'gate -- the tenancy limb above answers `Store not found!` at HTTP 200 -- so this row '
+            . 'is measuring the wrong control');
+        $this->assertNull(json_decode($r->body, true)['data']['users'] ?? null,
+            'the refusal envelope still carries the roster this door serves');
+        $this->assertStringNotContainsString($r->ctx->staff->name, $r->body,
+            'the refused staff member read their own name out of the refusal body');
 
-        $this->assertNotEmpty(json_decode($r->body, true)['data']['users'] ?? [],
-            'premise: the payload really does carry the store user roster');
+        $owner = $this->drive('createreview', 'owner');
+        $this->assertAdmitted($owner, 'createreview', 'bare store owner');
+        $this->assertNotEmpty(json_decode($owner->body, true)['data']['users'] ?? [],
+            'the owner was admitted and the roster came back EMPTY, so the refusal above is not '
+            . 'evidence that anything is being withheld');
 
-        $this->assertAdmitted($this->drive('createreview', 'owner'), 'createreview', 'owner');
-        $this->assertRefused($this->drive('createreview', 'foreign'), 'createreview', 'other tenant');
+        $this->assertAdmitted($this->drive('createreview', 'ownerPermitted'), 'createreview', 'permitted owner');
+
+        $foreign = $this->drive('createreview', 'foreign');
+        $this->assertRefused($foreign, 'createreview', 'other tenant');
+        $this->assertStringContainsString('Store not found', $foreign->body,
+            'a merchant of another tenant is no longer refused by the TENANCY control, so the '
+            . 'permission gate has been placed above it');
     }
 
     /**
@@ -1238,18 +1286,19 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
      */
     public function test_the_census_covers_exactly_the_thirty_one_assigned_routes(): void
     {
-        /* SIX, down from fourteen on 2026-11-25. `getCurrencyRates` is here on its READ; its
-           seeding WRITE is gated, which is why its pin is named for both halves. */
+        /* FIVE: fourteen until 2026-11-25, six until `createreview` was gated on 2026-12-03.
+           `getCurrencyRates` is here on its READ; its seeding WRITE is gated, which is why its pin
+           is named for both halves. */
         $ungated = [
-            'base_url', 'categoryproduct', 'countries', 'createproduct', 'createreview',
-            'getCurrencyRates',
+            'base_url', 'categoryproduct', 'countries', 'createproduct', 'getCurrencyRates',
         ];
 
-        /* TWENTY-FIVE, up from seventeen: the eight flipped rows are `deletecategory`,
-           `deleteproduct`, `deleteproductbrand`, `deleteproductlable`, `deletereview`,
-           `categorylist`, `getBankPayment` and `getCodPayment`. */
+        /* TWENTY-SIX, up from seventeen: the eight rows flipped on 2026-11-25 are
+           `deletecategory`, `deleteproduct`, `deleteproductbrand`, `deleteproductlable`,
+           `deletereview`, `categorylist`, `getBankPayment` and `getCodPayment`, and the ninth is
+           `createreview`, flipped on 2026-12-03. */
         $gated = [
-            'deletecategory', 'deletecoupon', 'deleteorder', 'deleteproduct', 'deleteproductbrand',
+            'createreview', 'deletecategory', 'deletecoupon', 'deleteorder', 'deleteproduct', 'deleteproductbrand',
             'deleteproductlable', 'deletereview', 'deleteshipping', 'deletetax', 'deletevariant',
             'deliveryboysDestroy', 'destroyCustomer', 'ordersNotesDelete', 'deletestore',
             'Top_orders', 'categorylist', 'couponlist', 'customerOrders', 'customerlist',
@@ -1257,8 +1306,8 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
             'Home', 'deliveryOrderList', 'deliveryTransaction',
         ];
 
-        $this->assertCount(6, $ungated);
-        $this->assertCount(25, $gated);
+        $this->assertCount(5, $ungated);
+        $this->assertCount(26, $gated);
 
         $verdicts = array_merge($ungated, $gated);
 

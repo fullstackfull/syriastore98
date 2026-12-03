@@ -4942,6 +4942,47 @@ public function ViewProduct(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY READ THE STAFF ROSTER.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * `id` and `name` of every `User` whose `current_store` is this store came back -- the
+         * merchant and their whole staff list. The only control was tenancy, and tenancy admits
+         * every employee of the merchant by design.
+         *
+         * LOW SEVERITY, STATED PLAINLY: names only. No `customers` row is read here, no e-mail, no
+         * address, no login state, and this handler writes nothing. What makes it a gap rather
+         * than a shrug is that the repository has already taken the judgement on this exact data --
+         * UserController::index() gates the same roster on `Manage User`, and
+         * UserController::userInfo() records REMOVING a same-tenant limb for precisely this reason.
+         * This door is that roster, one projection narrower.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from UserController::index(), and is seeded by
+         * Utility.php -- both as a row and onto the global `admin` role every self-registered
+         * merchant holds -- so a merchant can really grant it and a name no row exists for would
+         * have been a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the answer it already gets, and the
+         * two are distinguishable: the tenancy limb above answers error() -- HTTP 200 with
+         * `{status: 0}` and `Store not found!` -- while storePermissionDenied() is an explicit 403.
+         * Through callerMayActInStore() rather than isAbleTo(): its owner limb keeps the store's own
+         * owner admitted (a merchant holds no permission implicitly, and refusing the owner is the
+         * regression this family has already produced twice), and its MerchantPermissions limb
+         * answers the platform operator the wildcard, which isAbleTo() alone REFUSES.
+         *
+         * THE REVIEW FORM'S OWN WRITE IS A DIFFERENT NAME AND STAYS ONE: AddReview() asks
+         * `Create Testimonial`, read from TestimonialController::store(). This gate is about the
+         * roster this handler discloses, not about publishing a review -- the web's testimonial
+         * create screen (TestimonialController::create()) serves the category tree and no roster at
+         * all, so there is no web path on which `Create Testimonial` buys a staff member these
+         * names.
+         */
+        if (! $this->callerMayActInStore(['Manage User'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $ReviewData = [];
 
         $userarray = [];

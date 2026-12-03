@@ -1248,6 +1248,79 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════╗
+    // ║  21c. THE STAFF ROSTER BEHIND THE REVIEW FORM                                            ║
+    // ╚══════════════════════════════════════════════════════════════════════════════════════════╝
+
+    /**
+     * `createreview` -> `Manage User`, the name `UserController::index()` uses for the same roster.
+     *
+     * WHAT THIS PINNED BEFORE THE GATE: `Api\DashboardController::CreateReview()` runs
+     * `User::where('current_store', $store->id)` and emits the `id` and `name` of every one -- the
+     * merchant and their whole staff list -- to a staff member of the owning store holding no
+     * permission at all. Pinned as an admission by
+     * `AdminApiRouteBehaviouralCensus1Test::test_createreview_is_gated_on_manage_user()`, whose own
+     * premise asserted the payload really carried the roster so the admission was not read off an
+     * empty response.
+     *
+     * LOW SEVERITY AND THE WEIGHTING IS KEPT: names only. No `customers` row is read, no e-mail,
+     * no address, no login state and no write. What makes it a gap rather than a shrug is that
+     * this repository has already taken the judgement on this exact data --
+     * `UserController::index()` gates the roster on `Manage User`, and `UserController::userInfo()`
+     * records REMOVING a same-tenant limb for this reason, that it let a zero-permission staff
+     * member read "every colleague's name and login state -- while the sibling screens gate
+     * exactly that roster on `Manage User`". The API door is the same roster, one projection
+     * narrower.
+     *
+     * THE NAME IS SEEDED (`Utility.php`), so this is not the trap of gating on a name no row
+     * exists for, which would be a permanent 403 no merchant could grant their way out of.
+     *
+     * THE REFUSAL IS DISTINGUISHABLE FROM THIS HANDLER'S TENANCY REFUSAL, which matters because
+     * both are "the roster did not come back". The tenancy limb answers `error()` -- HTTP **200**
+     * with `{status: 0}` and `Store not found!` -- while the gate answers an explicit 403 through
+     * `storePermissionDenied()`. The assertions below name the reason and not only the outcome.
+     *
+     * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+     * admitted, since a merchant holds no permission implicitly, and its `MerchantPermissions`
+     * limb answers the platform operator the wildcard, which `isAbleTo()` alone REFUSES. Both are
+     * driven below, because a gate that refuses the owner is the regression this family has
+     * already produced twice.
+     */
+    public function test_createreview_is_gated_on_manage_user(): void
+    {
+        $path = 'createreview?store_id=' . $this->store->id;
+
+        /* THE SUBJECT, BY NAME. A colleague whose name is in the roster and is nobody's fixture
+           default, so "the roster is absent" cannot pass on a payload that never had it. */
+        $colleague = $this->staffIn($this->store);
+        $colleagueName = (string) DB::table('users')->where('id', $colleague->id)->value('name');
+        $this->assertNotSame('', $colleagueName, 'premise: the colleague has no name to disclose');
+
+        $refused = $this->read($this->staff, $path);
+        $this->assertRefusedByThePermissionGate($refused, 'createreview');
+        $this->assertStringContainsString('perform this action', $this->body($refused),
+            'the refusal is not the permission gate\'s -- this handler\'s tenancy limb answers '
+            . 'HTTP 200 with `Store not found!`, so without this the case could be measuring that');
+        $this->assertStringNotContainsString($colleagueName, (string) $refused->getContent(),
+            'ROSTER DISCLOSURE: a colleague\'s name reached a staff member holding nothing');
+
+        $permitted = $this->read($this->staffWith('Manage User'), $path);
+        $this->assertAdmitted($permitted, 'staff granted `Manage User`');
+        $this->assertStringContainsString($colleagueName, (string) $permitted->getContent(),
+            'the grant admits them and the roster is absent even then, so the absence asserted '
+            . 'above was not measuring a withheld field');
+
+        $owner = $this->read($this->merchant, $path);
+        $this->assertAdmitted($owner, 'the store owner');
+        $this->assertStringContainsString($colleagueName, (string) $owner->getContent());
+
+        $operator = User::find($this->operator->id);
+        $operator->current_store = $this->store->id;
+        $operator->save();
+
+        $this->assertAdmitted($this->read(User::find($operator->id), $path), 'the platform operator');
+    }
+
+    // ╔══════════════════════════════════════════════════════════════════════════════════════════╗
     // ║  21b. THE STORE PROFILE WRITE -- THE PUBLIC SHOP NAME                                    ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════╝
 
