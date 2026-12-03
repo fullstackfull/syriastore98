@@ -8758,7 +8758,7 @@ also how "the guard refused before the vendored outbound call" is measured rathe
 
 ---
 
-## P1-SEC-98 — `status` is a RAW LIST CELL on two Marketing lists — **the SINK is FIXED on the branch 2026-12-03 (both lists; each badge REBUILT in the bound host subclass, the vendored markup byte-for-byte unchanged); the UNVALIDATED WRITER is a second limb, split out as `P1-SEC-99` and still OPEN; found by an independent review of P1-SEC-96; nothing is deployed**
+## P1-SEC-98 — `status` is a RAW LIST CELL on two Marketing lists — **the SINK is FIXED on the branch 2026-12-03 (both lists; each badge REBUILT in the bound host subclass, the vendored markup byte-for-byte unchanged); the UNVALIDATED WRITER is a second limb, split out as `P1-SEC-101` and still OPEN; found by an independent review of P1-SEC-96; nothing is deployed**
 
 **Severity: S3 MEDIUM.** Within-tenant: it needs an edit permission on your own tenant's row. The
 reader is the merchant and their colleagues, which is the staff-to-owner direction `P1-SEC-80`
@@ -8781,7 +8781,7 @@ global substring strip, but only **after** context-specific output escaping, inp
 equivalent protection are established at every affected sink, and explicitly not in one unverified
 change. This slice is the output-escaping half at two sinks and nothing more: **`XSS::handle()` is
 not touched**, no check is weakened, and the strip keeps running wherever it ran before. The input
-validation the same ruling requires is the separate limb, `P1-SEC-99`.
+validation the same ruling requires is the separate limb, `P1-SEC-101`.
 
 **Why it is a separate slice.** The fix has to REBUILD each badge in the bound subclass (the
 vendored closure produces the `<span>` and the data in one string, so there is nothing to escape
@@ -8949,14 +8949,14 @@ extrapolated.
 
 | | |
 |---|---|
-| **The stored rows are still RAW, and that is `P1-SEC-99`, OPEN** | this is an output filter at the two lists. `note_store()` is vendored and validates nothing and the column stays a `varchar`, so any other reader of `appointment_deatails.status` or `marketing_contacts.status` that renders HTML is still open. Split out rather than listed here because the owner's `J440` makes input validation a limb of its own, and a closed row that quietly contained an open limb would overstate this one and lose that one |
+| **The stored rows are still RAW, and that is `P1-SEC-101`, OPEN** | this is an output filter at the two lists. `note_store()` is vendored and validates nothing and the column stays a `varchar`, so any other reader of `appointment_deatails.status` or `marketing_contacts.status` that renders HTML is still open. Split out rather than listed here because the owner's `J440` makes input validation a limb of its own, and a closed row that quietly contained an open limb would overstate this one and lose that one |
 | `marketing::contacts.add_note` prints `{!! $contact->note !!}`, and the appointment one the same | both already on the `J43`/`P1-SEC-80` disposition-`M` list (`J43-DISPOSITION-M-CONTAINMENT.md` #11 and #12), not re-opened here |
 | **There is no Marketing raw-sinks LEDGER** | `HelpdeskRawSinksTest` counts the vendored module's raw-column declarations per file so a THIRD raw list added upstream fails the Unit suite. Marketing has no equivalent; the two classes are pinned individually, which covers drift in the two known lists and not the arrival of a new one. A lead, not a finding |
 | Nothing is deployed | the owner's |
 
 ---
 
-## P1-SEC-99 — both Marketing `note_store()` writers put `$request->status` on a `varchar` with no rule — **OPEN; measured, not fixed; split out of `P1-SEC-98` because the owner's `J440` makes input validation a limb of its own**
+## P1-SEC-101 — both Marketing `note_store()` writers put `$request->status` on a `varchar` with no rule — **OPEN; measured, not fixed; split out of `P1-SEC-98` because the owner's `J440` makes input validation a limb of its own**
 
 **Severity: S4 LOW as it stands, and that is not the reason it matters.** The two HTML readers of
 these columns are now escaped (`P1-SEC-98`), so what is left is a data-integrity defect and a feed
@@ -9058,7 +9058,7 @@ both and both fail; restored, both pass.
    They were read, and edited, hours earlier in this slice. The handler's source was consulted and
    the inventory of what guards it was not.
 
-**What survives.** Only `P1-SEC-99`: neither handler validates what it writes. That is an input
+**What survives.** Only `P1-SEC-101`: neither handler validates what it writes. That is an input
 limb, not an isolation limb, and it is unchanged by this withdrawal.
 
 ---

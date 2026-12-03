@@ -640,7 +640,7 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
     }
 
     /**
-     * P1-SEC-99, NOT THIS FINDING: THE WRITERS STILL VALIDATE NOTHING, AND THAT IS A SEPARATE LIMB.
+     * P1-SEC-101, NOT THIS FINDING: THE WRITERS STILL VALIDATE NOTHING, AND THAT IS A SEPARATE LIMB.
      *
      * Both `note_store()` writers assign `$request->status` straight onto a `varchar` with no rule
      * and no enum, so the column holds whatever was posted. This slice fixes the two list SINKS; it
@@ -653,8 +653,8 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
      * so a value no screen offers is stored verbatim", which a harmless value proves exactly as
      * well, and this repository is public while that limb is open.
      *
-     * THIS CASE IS GREEN WHILE P1-SEC-99 IS OPEN. The day a rule, a cast or an enum lands it goes
-     * RED -- which is the signal to close P1-SEC-99 and re-point this case, not a regression.
+     * THIS CASE IS GREEN WHILE P1-SEC-101 IS OPEN. The day a rule, a cast or an enum lands it goes
+     * RED -- which is the signal to close P1-SEC-101 and re-point this case, not a regression.
      */
     public function test_the_vendored_writers_store_a_status_no_screen_offers(): void
     {
@@ -670,10 +670,10 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
 
         $this->assertSame($sentinel, (string) DB::table('appointment_deatails')->where('id', $appointment)->value('status'),
             'The appointment writer either validated the status or rewrote it. If it now validates, '
-            . 'P1-SEC-99 is closed and this case should be re-pointed at the refusal.');
+            . 'P1-SEC-101 is closed and this case should be re-pointed at the refusal.');
 
         $this->assertSame($sentinel, (string) DB::table('marketing_contacts')->where('id', $contact)->value('status'),
             'The contact writer either validated the status or rewrote it. If it now validates, '
-            . 'P1-SEC-99 is closed and this case should be re-pointed at the refusal.');
+            . 'P1-SEC-101 is closed and this case should be re-pointed at the refusal.');
     }
 }
