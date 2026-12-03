@@ -72,6 +72,15 @@ use Symfony\Component\HttpFoundation\Response;
  *                        fail closed on null). For an AJAX reader whose handler scopes by `created_by = creatorId()` and takes the store from the body:
  *                        Campaigns' `campaigns-product`, which answered a principal rooted at the operator with the OPERATOR's product names. It asks
  *                        `created_by`, not `store_id`/`current_store`, because that is the predicate the handler itself uses (P1-SEC-69 b).
+ *   tenant-store-slug:<request key>   as tenant-store:, but the store is named by its SLUG in a REQUEST key rather than by its id -- and EVERY `stores`
+ *                        row that slug matches must be the caller's own merchant tenant's, not merely the first one. Marketing's `card_cookie_consent`
+ *                        (P1-SEC-97): `Store::where('slug', '=', $request->slug)->first()` with `Store` absent from `config/tenancy.php` `scoped_models`,
+ *                        so no predicate at all, and then a line appended to `uploads/sample/<that store's slug>.csv`. A SET rather than one row because
+ *                        `slug` is a varchar under a case- and accent-insensitive collation: the row the engine hands the handler is not necessarily the
+ *                        one a single-row read hands the guard, and `ComparesRowOwnership::noMatchedRowOutsideStore()` records the measured MySQL bypass
+ *                        that shape produced once already. THE SLUG MUST ALSO BE A SINGLE PATH SEGMENT, refused FOR EVERYBODY INCLUDING THE OPERATOR
+ *                        before ownership is asked, because the slug is interpolated into a filesystem path and nothing in the application
+ *                        constrains that column's characters (`P1-SEC-99`, not fixed here) -- see slugsAreSinglePathSegments().
  *   owner:duo-setting    the operator, or the TENANT OWNER (not staff) -- and, while Duo is enforced for the store, only in a session that has
  *                        passed Duo. `duo2fa-setting` switches Duo off and re-keys it; reachable by a password-only session it made the second
  *                        factor optional (found by the P1-SEC-35 review).
@@ -117,6 +126,13 @@ class ModuleAdministrativeRouteGuard
             return $this->deny($request, false);
         }
 
+        // A SLUG THAT IS NOT A SINGLE PATH SEGMENT IS REFUSED FOR EVERYBODY, THE OPERATOR INCLUDED, and for the same reason the ticket segment above is
+        // (P1-SEC-68): the value is interpolated into a filesystem path by the handler, so a SHAPE question must be settled before a WHOSE question --
+        // the operator is admitted before any ownership rule is asked, so an operator session driving a traversing slug would reach the path untested.
+        if (str_starts_with($rule, 'tenant-store-slug:') && ! $this->slugsAreSinglePathSegments($rule, $request)) {
+            return $this->deny($request, false);
+        }
+
         if ($rule === 'auth' || $this->isOperator($user)) {
             return $next($request);
         }
@@ -134,6 +150,10 @@ class ModuleAdministrativeRouteGuard
             'settings:global' => StoreSettingsAccess::permits($user),
             default => match (true) {                                       // 'operator' and any unknown rule: fail closed
                 str_starts_with($rule, 'store-row:') => $this->ownsStoreRow($user, $rule, $route),
+                // THE MORE SPECIFIC PREFIX FIRST. `tenant-store-slug:` does not start with `tenant-store:` (the
+                // thirteenth byte is `-`, not `:`), so the order is not load-bearing today -- it is written this way
+                // so that it cannot become load-bearing if either prefix is ever shortened.
+                str_starts_with($rule, 'tenant-store-slug:') => $this->tenantOwnsStoreBySlug($user, $rule, $request),
                 str_starts_with($rule, 'tenant-store:') => $this->tenantOwnsStore($user, $rule, $request),
                 default => false,
             },
@@ -288,6 +308,131 @@ class ModuleAdministrativeRouteGuard
         }
 
         return $store !== null && (int) $store->created_by === $tenant;
+    }
+
+    /**
+     * The request value behind a `tenant-store-slug:<key>` rule, or null when the rule cannot be read the way the handler reads it.
+     *
+     * READ THE SAME WAY THE HANDLER DOES, OR REFUSE. `cardCookieConsent()` reads `$request->slug`, which resolves through `all()` --
+     * `array_replace_recursive($this->input(), $this->allFiles())` -- so a FILE part named `slug` REPLACES the value for the handler while this rule
+     * reads `input()`. That divergence is a MEASURED bypass in this codebase, not a hypothesis: `CampaignIntentOwnershipGuard` read `return_type` with
+     * `input()` while its handler read `$request->return_type`, and one multipart request skipped the whole ownership check (P1-SEC-69 c). A guard that
+     * authorises one row while the handler acts on another is the thing this class exists not to be, so the ambiguity is refused rather than reasoned
+     * about -- the same predicate, and the same `array_key_exists` rather than `hasFile`, as tenantOwnsStore(). No legitimate caller uploads a file
+     * named `slug`: the module's own cookie banner sends it as a query parameter.
+     */
+    private function namedSlug(string $rule, Request $request): ?string
+    {
+        [, $key] = array_pad(explode(':', $rule, 2), 2, null);
+
+        if (! is_string($key) || $key === '' || array_key_exists($key, $request->allFiles())) {
+            return null;
+        }
+
+        $slug = $request->input($key);
+
+        // `stores.slug` is `$table->string('slug')`, i.e. varchar(255): no row can hold more, so a longer value names nothing and also bounds the query.
+        if (! is_string($slug) || $slug === '' || strlen($slug) > 255) {
+            return null;
+        }
+
+        return $slug;
+    }
+
+    /**
+     * Is the slug -- the one asked for, and the one every row it matches actually STORES -- a single path segment?
+     *
+     * P1-SEC-97 lead (b), AND THE MEASUREMENT IS WHAT MAKES THIS A RULE RATHER THAN HARDENING. The handler interpolates the STORED slug into a
+     * path under `uploads/sample/`, and `stores.slug` carries no character rule anywhere in the application while being settable from a
+     * merchant-facing screen. So a merchant who may only reach their OWN store's consent file could still point that file outside the directory:
+     * an ownership rule does not close this, which is why it is a separate question asked in a separate place. The column half is `P1-SEC-99` and
+     * is NOT fixed here, so the mechanics are in that queue entry's hands and not written out -- this project publishes a finding with its fix.
+     *
+     * BOTH SIDES ARE JUDGED. The REQUEST value, so the guard never runs a lookup on a value it would refuse anyway; and the STORED value of every row
+     * the lookup matches, because that is the string the handler interpolates and the collation can make the two differ (`shóp` asked, `shop` stored).
+     *
+     * SEPARATORS ONLY, AND DELIBERATELY NOT A SLUG GRAMMAR. Without `/` or `\` a value cannot leave the directory, and a control byte is refused
+     * because PHP rejects NUL in a path and the rest have no place in a filename. A tighter grammar would be a lockout risk this rule has no mandate
+     * for: a slug is also the storefront's public identity (`cards/{slug}`, `api/{slug}/...`), real ones carry unicode, and this guard is not the
+     * place to decide what a slug may spell. What it refuses, nothing real spells -- a slug containing `/` cannot be matched by `cards/{slug}` either,
+     * so such a store's own card is already unreachable.
+     *
+     * Fails closed: an unreadable `stores` table or an unusable key refuses, for the reason ComparesRowOwnership::readRowStore() records.
+     */
+    private function slugsAreSinglePathSegments(string $rule, Request $request): bool
+    {
+        $slug = $this->namedSlug($rule, $request);
+
+        if ($slug === null || ! $this->isSinglePathSegment($slug)) {
+            return false;
+        }
+
+        try {
+            $stored = DB::table('stores')->where('slug', $slug)->pluck('slug')->all();
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        foreach ($stored as $value) {
+            if (! is_string($value) || ! $this->isSinglePathSegment($value)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isSinglePathSegment(string $value): bool
+    {
+        return $value !== ''
+            && preg_match('#[/\\\\]#', $value) !== 1
+            && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
+    }
+
+    /**
+     * `tenant-store-slug:<request key>`: does EVERY `stores` row whose slug that key names belong to the caller's own merchant tenant?
+     *
+     * A SET, NOT A ROW, and that is the lesson `ComparesRowOwnership::noMatchedRowOutsideStore()` was rewritten to carry. `slug` is a varchar under
+     * the project's `utf8mb4_unicode_ci`, which folds case and accents, so `WHERE slug = 'ABC'` can match several rows; the handler takes `->first()`
+     * of them with no `orderBy`, and a guard that read one row could authorise a row the handler never touches while the handler touches a row the
+     * guard never read. Asking "is any matched row foreign" makes the two see the same set whatever the collation does. An EMPTY set refuses, which
+     * also settles P1-SEC-97 lead (a) for this route as a side effect rather than as a claim: the handler dereferences `$data` with no null guard, so
+     * an unknown slug used to be a 500 and is now the guard's refusal.
+     *
+     * `created_by` AGAINST `UserPolicy::merchantTenantRoot()`, not `getCurrentStore()` equality, for the reason tenantOwnsStore() records: the question
+     * is "is this store MINE", not "is it the one I am currently working in" -- a merchant with several business cards legitimately logs consent on any
+     * of their own -- and `merchantTenantRoot()` is null for a principal rooted at the OPERATOR, so such a caller is refused rather than being handed
+     * the operator's stores.
+     *
+     * The operator never reaches here: handle() admits them before any ownership rule is asked. The SHAPE of the slug is settled before that.
+     */
+    private function tenantOwnsStoreBySlug(User $user, string $rule, Request $request): bool
+    {
+        $slug = $this->namedSlug($rule, $request);
+        $tenant = UserPolicy::merchantTenantRoot($user);
+
+        if ($slug === null || $tenant === null) {
+            return false;
+        }
+
+        try {
+            $owners = DB::table('stores')->where('slug', $slug)->pluck('created_by')->all();
+        } catch (\Throwable $e) {
+            // Fail closed on an unreadable table, for the reason ComparesRowOwnership::readRowStore records.
+            return false;
+        }
+
+        if ($owners === []) {
+            return false;
+        }
+
+        foreach ($owners as $owner) {
+            if ($this->usableId($owner) !== $tenant) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

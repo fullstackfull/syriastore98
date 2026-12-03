@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,370 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,375 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -855,8 +855,28 @@ final class UnescapedOutputCensusTest extends TestCase
            exactly that mistake once already. Measured: scannableFiles 500, sites 2356,
            unsafe 377, safe-by-shape 1979, Form::/Html:: 1883, inventory 377 -- all unchanged,
            so the four new files are clean rather than merely undisposed. */
-        $this->assertSame(1374, count(Census::bladeFiles($this->root())),
-            'the number of Blade files changed. Update the docblock figure');
+        /* 1374 -> 1375 on 2026-12-03, AND THE INTERESTING PART IS NOT THE FILE, IT IS THAT THREE
+           DIFFERENT FIGURES WERE LIVE IN THIS ONE METHOD. The file is
+           `resources/views/vendor/marketing/appointments/index.blade.php`, the host override view
+           `7950036ce` added for P1-SEC-96 without bumping this figure -- the fifth time in four days
+           that a Blade file arrived with the ratchet left behind, which the J43 cell below says in
+           its own words. It holds no raw print: its only interpolations are four `{{ Form::... }}`
+           calls, escaped, and `scannableFiles` does not list it.
+           WHAT WAS WRONG BEYOND THE COUNT: this assertion read 1374 while the PROSE MAP at the foot
+           of this method asserted that the docblock and the J43 report still contained `1,370`, and
+           they did -- so the ratchet whose whole purpose is to keep the prose from going stale was
+           itself keyed on the stale literal and passed. `d64973266`, titled "Three census figures,
+           all re-measured in full rather than one at a time", moved this integer and left that map
+           at its old value. A duplicated figure is only safe if something checks it, and this was a
+           THIRD copy checking the SECOND against a number neither of them measured. The map is now
+           built from the measurements taken in this method, so the copy is gone rather than
+           re-pointed, and the prose is the only thing left to edit.
+           ALL SIX MEASURED, not just the one that reported -- this method fails on the first
+           assertion, so the rest are unverified unless they are run deliberately: scannableFiles
+           500, sites 2356, unsafe 377, safe-by-shape 1979, Form::/Html:: 1883, inventory 377, every
+           one unchanged. So the new file is clean rather than merely undisposed. */
+        $this->assertSame(1375, count(Census::bladeFiles($this->root())),
+            'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
         $this->assertSame(2356, count($sites),
@@ -900,7 +920,25 @@ final class UnescapedOutputCensusTest extends TestCase
         $docblock = substr($source, 0, (int) strpos($source, 'final class'));
         $report   = file_get_contents($this->root() . '/docs/security/J43-OUTPUT-ESCAPING-CENSUS.md');
 
-        foreach ([1370 => 'Blade files', 500 => 'holding a raw print', 2356 => 'raw-print sites', 377 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
+        /*
+         * DERIVED, NOT RESTATED, and that is a fix rather than a tidy-up. This map used to carry its
+         * own five literals, and on 2026-12-03 the first of them had been stale for a day: it
+         * asserted that the prose still said `1,370` while the integer assertion above said 1374 and
+         * the tree held 1375. Both halves passed. A map of literals checking prose against numbers
+         * nothing measures is a third copy of a figure, which is the hazard this very map exists to
+         * catch -- so the figures now come from the measurements taken at the top of this method.
+         * The prose must still be edited by hand when a count moves, which is the intended cost; what
+         * is gone is the possibility of the three disagreeing silently.
+         */
+        $measured = [
+            count(Census::bladeFiles($this->root())) => 'Blade files',
+            count(Census::scannableFiles($this->root())) => 'holding a raw print',
+            count($sites) => 'raw-print sites',
+            count($unsafe) => 'needing a disposition',
+            count($sites) - count($unsafe) => 'safe by shape',
+        ];
+
+        foreach ($measured as $figure => $what) {
             $spelled = number_format($figure);
 
             $this->assertStringContainsString($spelled, $docblock,
