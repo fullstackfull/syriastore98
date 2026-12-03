@@ -499,6 +499,21 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
             'premise: the first period must still be running, or this measures the lapsed path'
         );
 
+        /*
+         * THE REQUEST BOUNDARY, AND WITHOUT IT THIS CASE MEASURES THE WRONG GUARD.
+         *
+         * `App\Support\Saas\GrantedPeriodLedger` is bound with `$this->app->scoped()` and keys on
+         * the exact `(subject, plan) => expiry` value THIS SCOPE wrote. The grant above wrote one,
+         * and a PHPUnit test method is a single scope -- Laravel's HTTP kernel does not forget
+         * scoped instances between two requests of one test method, only Octane and the queue
+         * worker do. So without this call the second grant reads back precisely what the first
+         * wrote, the no-double-period guard fires, and `RenewalAnchor` falls back to `now()`: the
+         * case then measures that guard rather than `J28`'s accumulation, and reads as though the
+         * owner ruling had regressed. In production the two grants are separate requests with a
+         * fresh ledger. This is the call the queue worker makes between jobs.
+         */
+        app()->forgetScopedInstances();
+
         $second = $merchant->fresh()->assignPlan($plan->id);
         $this->assertNotEmpty($second['is_success'] ?? null, 'premise: the second assignment took');
 
