@@ -636,6 +636,33 @@ class ClaudeConfigurationTest extends TestCase
          * WHAT WOULD NOT BE ACCEPTABLE, stated so the precedent is not misread: raising an
          * INVENTORY or KNOWN-OUTCOME ratchet to make a regression disappear. Those measure whether
          * the code is correct. This one measures whether a document is short.
+         *
+         * IT BIT ON 2026-12-03 AND THE LIMIT WAS NOT TOUCHED, which is the precedent the paragraph
+         * above asks for. CLAUDE.md stood at 326 by this count (325 by `wc -l`; the trailing
+         * newline is the difference, and it is worth stating because the obvious target is off by
+         * one -- `wc -l` must be 323 or fewer, not 324). THREE DUPLICATED RESTATEMENTS were removed,
+         * chosen because each is stated more fully elsewhere in the same file, so nothing the
+         * document says was lost and no claim another test reads was touched:
+         *
+         *   1. the one-line "evidence for the unreachable ones goes in `tests/Support/Security/bin/`"
+         *      bullet in section 1 -- section 3 states that rule in full, with the reason;
+         *   2. "(it creates and drops its own throwaway database)" beside the `verify-sec13`
+         *      pointer -- the SAME paragraph already says "creating and dropping its own throwaway
+         *      database" sixteen lines earlier;
+         *   3. the closing "for security-sensitive changes, use the `tenant-authz-reviewer`
+         *      subagent" -- section 6 already names it with a strictly more specific trigger list
+         *      ("authorization, tenancy, a route's middleware, an order, a payment, or a handler
+         *      that reads an id from request input").
+         *
+         * 325 -> 322 by `wc -l`, so the headroom is ONE line: adding two fails this again. That is
+         * measured rather than reasoned, by `tests/Support/bin/mutate-g1-claude-md-length-ratchet.py`.
+         * The five tests that read CLAUDE.md's content -- this file, `MasterPlanTraceabilityCountsTest`,
+         * `ClaudeMdCachableModelClaimTest`, `ClaudeMdScopedModelClaimTest` and
+         * `CachableFigureIsNotRestatedTest` -- were run together afterwards: 101 passed, 914
+         * assertions. Compress a restatement, not a measurement: the cachable totals, the
+         * scoped-model table, the per-phase figures and the admin-route-group claim are each
+         * asserted from the document, and shortening one of those is a silent lie rather than a
+         * shorter file.
          */
         $this->assertLessThan(325, count(explode("\n", $claudeMd)),
             'CLAUDE.md has grown into a second copy of docs/. It is meant to be the short list of '
