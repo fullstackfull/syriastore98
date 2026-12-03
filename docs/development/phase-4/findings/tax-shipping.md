@@ -106,6 +106,35 @@ Tax and shipping in this codebase are two separate engines joined only at checko
 
 **Why it fell:** The mechanism is real; three of the claim's four load-bearing assertions are false, including the one that sets its severity. WHAT IS TRUE. `app/Http/Controllers/Api/ApiController.php:3502` and the duplicate at `:3504` both read `$cartlist['tax_info']`. A repo-wide grep for `tax_info` returns exactly two hits in this 9,991-line file — those two reads, never a write. `cart_list`'s complete key list is `:983-998` (`tax_price`, `total_tax_price`, `tax_id`, `tax_rate`, `tax_type`, `tax_name`, …) and `tax_info` is absent. `cart_list` does call `Tax::TaxCount()` at `:922` but consumes only `tax_rate` (`:924`) and `tax_name` (`:925`), discarding the `tax_info` that `app/Models/Tax.php:56-105` builds. So `$taxes` is `''`, the shipping-off branch at `:3623-3630` leaves `$tax_price = 0`, `:3977` writes 0 to `orders.tax_price`, and the `OrderTaxDetail` loop at `:4200-4215` (guarded `if (!empty($taxes))`) never runs. FALSE #1 — AND IT INVERTS THE WHOLE FINDING. The claim says `$final_price` is `$cartlist['total_final_price']`, "which excludes tax". It does not. `total_final_price` is `$cart_final_price` (`:992`), which accumulates per-line `$final_price` at `:869` sourced from `Product::ProductPrice()` (`:768`, `:792`, `:801`, `:840`) — and `Product::ProductPrice()` ADDS the exclusive tax to the unit price at `app/Models/Product.php:418-440` (`$price = $price + $tax_price;` at `:439`, or `round($price + $tax_price)` at `:435` under `round_tax`). `total_final_price` is therefore tax-INCLUSIVE, and `orders.final_price` at `:4012`/`:4018` already carries the tax. Three independent sources confirm the arithmetic: `docs/security/P01-SECURITY-WORK-QUEUE.md:1242` tabulates "one 100.00 product + a 10% tax | 110.00 | 121.00" (`total_final_price` = 110.00); the same doc at `:1246-1247` says the 10% "is charged on a price that **already includes it**"; and `tests/Support/Security/bin/diagnose-data-integrity.php:203-205` records "Measured in the suite: a 100.00 product under a 10% tax yields final_price 110, product_price 121, tax_price 0." **No shopper is undercharged.** The defect is the ledger: `tax_price` is 0 while `product_price` double-counts (121 against a 110 charge). This matters operationally, not just rhetorically. Implementing the claim as written — make `$taxes` yield the real tax so `$tax_price` becomes non-zero — feeds `$order->final_price = max(0, $final_price + $tax_price - $coupon_price)` at `:4012`/`:4018` with an already-tax-inclusive `$final_price`, turning 
 
+**CORRECTION 2026-12-03 (`GAP-143` (a) landed; lane `m1-tax`).** Three statements above are now
+false, and one of them is the row's own disposition.
+
+1. **THE PIN IT CITES NO LONGER EXISTS UNDER THAT NAME, AND ITS CLAIM IS INVERTED.** The
+   `OrderTotalCouponTest` case whose name began *known bad* and ended *stores components that do
+   not add up* is now `OrderTotalCouponTest::test_a_taxed_order_stores_components_that_add_up`. (The
+   old name is described rather than written: `CitedTestMethodsExistTest` reads a `Class::method`
+   citation as a claim that the method exists, so quoting a removed name in that shape reddens a
+   required gate -- which it did, in this very correction's first draft.) The row cited a test whose whole purpose was
+   to record that the components do NOT reconcile; under owner ruling §1 Q2 (`net_base`) they do,
+   and the test asserts the reconciliation. A reader following the old name finds nothing.
+
+2. **THE LAST SENTENCE IS NO LONGER A WARNING, IT IS THE WORK THAT WAS DONE.** It says *"the fix
+   cannot be a key rename: making `$tax_price` non-zero without also fixing the tax-inclusive
+   `$final_price` base would overcharge every taxed order by the tax a second time (220.00 →
+   242.00)"*. That is exactly `GAP-143` (a): the base was corrected first — `ProductPrice()`'s
+   embedded band is now extracted rather than re-added, through
+   `App\Support\Commerce\SingleTaxApplication` — and `orders.tax_price` carries the applicable
+   tax. Measured on the reference fixture: 2 × 100.00 at 10% with 25.00 carriage lands
+   `final_price` **245.00**, `product_price` 200.00, `tax_price` 20.00, reconciling. The figures
+   this row quotes (110 / 121 / 0) are the PRE-CORRECTION ledger and should be read as history.
+
+3. **EVERY `ApiController.php:<n>` CITATION ABOVE IS STALE.** The file gained lines for the
+   correction. Per `CLAUDE.md`, cite the METHOD: the reads are in `ApiController::place_order()`
+   and `ApiController::ordersave()`, and the cart keys in `ApiController::cart_list()`.
+
+The row's analytical content stands — the mechanism, the `tax_info` key that is read and never
+written, and the judgement that the claim's money impact was backwards. Only the disposition moved.
+
 ### P4-F072 — REFUTED — —
 
 **CartController::get_tax_data() unscoped Product::find() leaking another tenant's sale_price**

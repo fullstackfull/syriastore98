@@ -4,11 +4,25 @@
  * GAP-121 / `P04-EV-01` (2 of 4) -- TAX BANDING, measured on real MySQL/MariaDB.
  * =================================================================================================
  *
- * THIS SCRIPT MEASURES AND DOES NOT FIX. The double-applied band is an OPEN OWNER DECISION:
- * `Gap143ShippingTaxOrderTotalsTest::test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision`
- * pins the charged total at **267.00** where a single application of the merchant's own 10% band
- * would charge **245.00**, and it is written so that a FIX fails it with the new figure rather than
- * passing unnoticed. CLAUDE.md §2 reserves "material changes to prices/payments" to the owner, and
+ * THIS SCRIPT MEASURES AND DOES NOT FIX.
+ *
+ * **CORRECTION 2026-12-03: THE OWNER DECISION THIS DOCBLOCK WAITS FOR HAS BEEN MADE, AND THE TEST
+ * IT CITED HAS BEEN RENAMED BECAUSE ITS CLAIM INVERTED.** Ruling
+ * `docs/development/OWNER-RULINGS-2026-12-03.md` §1 Q1 APPROVED the correction, and
+ * `Gap143ShippingTaxOrderTotalsTest::test_the_charged_total_applies_the_band_once_per_the_owner_ruling`
+ * now pins the charged total at **245.00**. The sentence below said the case *"is written so that a
+ * FIX fails it with the new figure rather than passing unnoticed"* -- it did exactly that, and the
+ * case was inverted in the same change as the fix.
+ *
+ * NOTHING IN THE EXECUTABLE PART OF THIS SCRIPT IS AFFECTED. The 267.00 at `:192` and the
+ * round-trip checks in SS C are claims about how MariaDB stores a `double`, measured on two
+ * literals; they do not assert what the application charges. The historical figure is kept because
+ * SS C's whole point is that the pre-correction total round-trips exactly, which is why
+ * `MetricCaveat::FLOAT_PRECISION` was withdrawn.
+ *
+ * **NOT RE-EXECUTED ON 2026-12-03**: the container of this correction has no MySQL or MariaDB
+ * server (`CLAUDE.md` SS3 -- re-measure rather than believe this), so only the prose was corrected.
+ * The historical band figures below stay as the last real-engine run left them. CLAUDE.md §2 reserves "material changes to prices/payments" to the owner, and
  * the gap register's next action for `GAP-121` asks for EVIDENCE, not a correction. So nothing here
  * changes an amount; §C makes the 22.00 concrete on the engine the money is really stored on, and
  * §D reports a second, separate finding rather than repairing it.

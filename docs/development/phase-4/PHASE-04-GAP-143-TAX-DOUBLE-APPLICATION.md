@@ -199,8 +199,12 @@ honest here, so this is both, with the emphasis chosen deliberately:
 - **The corrected derivation is committed and is executed by tests**, so the owner is shown a
   measured answer rather than a promise. A patch file nobody runs rots; this one is exercised on
   every CI run, in both tax configurations, and a mutation that breaks it is caught (8 of 8 below).
-- **It is wired into nothing, and that is asserted rather than claimed.**
-  `SingleTaxApplicationTest::test_no_order_writer_cart_reader_or_payment_service_reads_it_yet`
+- **It is wired into nothing, and that is asserted rather than claimed.** *(Superseded 2026-12-03,
+  see SS12: Q1 was approved, the derivation IS now wired in, and the census was renamed
+  `test_only_the_declared_callers_read_the_derivation` -- it enumerates the permitted callers
+  instead of asserting there are none. The paragraph is kept because the census's SHAPE, described
+  below, is the part worth copying.)*
+  `SingleTaxApplicationTest::test_only_the_declared_callers_read_the_derivation`
   enumerates the **safe** set — the only file under `app/` permitted to name the class is the class
   itself — so an unthought-of spelling (an alias, a container binding, a string handed to `app()`)
   is a finding by default. Comments are stripped with the tokenizer, and the census's own premise
@@ -282,9 +286,13 @@ Both pins record **what is**, not what should be, and both say so in their own f
 moment the owner rules, they are inverted **in the same change as the patch** — not relaxed, not
 deleted.
 
-### 7.1 `Gap143ShippingTaxOrderTotalsTest::test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision`
+### 7.1 `Gap143ShippingTaxOrderTotalsTest::test_the_charged_total_applies_the_band_once_per_the_owner_ruling`
 
-Its assertion today, verbatim:
+**RENAMED 2026-12-03 WHEN THE RULING LANDED** -- it was
+`test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision`, and this section is the
+record of a test written to be inverted by its own fix. Everything below is its PRE-RULING state.
+
+Its assertion before the correction, verbatim:
 
 ```php
         $this->assertEqualsWithDelta($charged, (float) $order->final_price, 0.0001, sprintf(
@@ -484,3 +492,177 @@ accepted Feature failures:
 The last four are the duplicated-figure class `CLAUDE.md` §3 describes: censuses whose stated totals
 have drifted from what they now measure. They are reported here because a lane that runs the blocking
 Unit gate and sees five reds needs to know they are not its own.
+
+---
+
+## 12. 2026-12-03 — THE RULING LANDED, AND WHAT THIS DOCUMENT NOW SAYS THAT IS STALE
+
+Added by lane `m1-tax` on the day the correction was applied. **Sections 1–11 above are preserved
+verbatim** — they are the pre-ruling record and the evidence the owner decided on — but several of
+their statements are now either historical or were wrong when written. Each is named here rather
+than edited in place, because a reader who checks a claim against today's code and finds it false
+should be able to see which of us was wrong and when.
+
+### 12.1 The correction is APPLIED. §5, §6 and §7's framing is historical
+
+Owner ruling `docs/development/OWNER-RULINGS-2026-12-03.md` §1: **Q1 APPROVED**, Q2 `net_base`
+APPROVED, Q3's unknown isolated as configuration, Q4 approved for independent findings.
+
+So §5's *"how it is kept inert"*, §6's *"the prepared patch — NOT APPLIED"* and §7's *"the pins to
+invert"* describe a state that no longer exists. `config/commerce.php` now holds **one** key — the
+Q3 isolated decision — and the two flags §5 describes (`enabled`, `convention`) are **gone**: the
+revert check this project requires showed nothing read either of them, and neither could honestly be
+made live (Q1 authorises no "off" state, and `gross_base` cannot satisfy Q2's reconciliation clause
+by construction).
+
+### 12.2 §7.2's expected-red list was SHORT BY THREE, and that is the useful part of this note
+
+It says *"10 failed, 18 passed"*. Applying the correction reddened **thirteen** pins, not ten. The
+three it missed are in files §7 does not mention at all:
+
+| file | case |
+|---|---|
+| `OrderTotalCouponTest` | `test_known_bad_a_taxed_order_stores_components_that_do_not_add_up` |
+| `CartTaxJurisdictionTest` | its premise, which pinned the OLD call shape |
+| `TaxBandDoubleApplicationMeasurementTest` | two further cases keyed on `shipped_charge` (see 12.3) |
+
+**The lesson is the one `CLAUDE.md` §3 records:** an expected-red list assembled by running the two
+files the author was working in is a dangerous-spellings list wearing a safe-set costume. The safe
+set is *"every test that asserts a figure this correction moves"*, and it is only findable by running
+the suite, not by reasoning about which files are relevant.
+
+### 12.3 A KEY NAME BECAME A FALSE CLAIM THE MOMENT THE CORRECTION LANDED
+
+`SingleTaxApplication::forBasket()` returned `shipped_charge` / `shipped_charge_guest`, meaning
+*"what the shipped cart charges"*. While the correction was unlanded that was the same figure as
+*"what it charged before the correction"*. Landing Q1 separated them, and two measurement cases that
+read `shipped_charge` to mean the live charge then compared **267.00 against a correctly charged
+245.00** and failed against correct code.
+
+Renamed to `pre_correction_charge` / `pre_correction_charge_guest`. `charge` is now the only key that
+answers what a shopper pays. **A name that encodes a temporal claim goes stale exactly when the thing
+it describes changes**, which is the same hazard as a line-number citation and is worth the rename.
+
+### 12.4 §2's third ground MISATTRIBUTES AN EXPRESSION, and the expression is dead anyway
+
+§2 ground 3 says:
+
+> *"`PaymentController::whatsapp()` charges 245.00. It computes
+> `$final_price = $cartlist['final_price'] - $cartlist['tax_price']` …"*
+
+**Both halves are wrong, and the conclusion is still right.** Measured 2026-12-03:
+
+* that expression is in **`getWhatsappUrl()`** (`POST /{slug}/get-massage`), not in `whatsapp()`;
+* and it is a **dead local** — assigned and never read again in that method, confirmed by scanning
+  the whole method body. The same expression occurs in `ApiController::confirm_order()`,
+  `ApiController::ordersave()` and two arms of `PaymentController`, and is dead in all four.
+
+So `whatsapp()`'s 245.00 is real and was measured, but it does not come from that expression.
+**Four dead assignments were read as a mechanism**, which is why the fifth statement of this section
+is the general one: an expression that is never read explains nothing, and a document that cites one
+sends the next reader to the wrong place to verify a correct claim.
+
+### 12.5 `whatsapp()` IS THE ONE WRITER WHERE THE EVENT ANCHOR DOES NOT WORK
+
+Not in this document before, and it cost a measured false reading inside the correction itself.
+Twelve of the fourteen order writers dispatch `AddAdditionalFields` **before** `$order->save()`, so
+anchoring the canonical `product_price` assignment on that event works. **`whatsapp()` dispatches it
+AFTER the save**, so the assignment landed on a model that had already been persisted and the row did
+not reconcile — silently, because the event still fired and the code still ran.
+
+The canonical assignment is now anchored on `OrderTotalReconciler::warnIfInconsistent()`, which is
+before the save in every writer that has one. **Cite a position by the statement that must follow it,
+not by a landmark that happens to be nearby in most copies.**
+
+### 12.6 THREE FURTHER CHECKOUT PATHS CARRIED THE SAME DEFECT AND ARE NOT IN §4's BLAST RADIUS
+
+§4.1 maps the order **writers**. Q1 is scoped to *"every affected checkout path"*, and two of those
+are not writers at all:
+
+| path | row | what it charged | now |
+|---|---|---|---|
+| every online payment gateway — `prepareFinalRequestData()`'s `cartlist_final_price`, read by ~20 arms of `PaymentService` as the amount to charge | `GAP-1397` | 267.00, then 265.00 after this correction landed, against a stored 245.00 | 245.00, asserted equal to the COD row |
+| the merchant's own till — `ProductController::addToCart()` ×3 and `PosController::store()` | `GAP-1398` | 242.00 on 2 x 100.00 at 10%, in a row that **reconciled** | 220.00 / 20.00 / 200.00, reconciling |
+| `getProductActualPrice()` in `app/Helper/helper.php` is the till's price feeder and is `ProductPrice()`, which is why the till was affected | — | — | unchanged; the till no longer re-derives from it |
+
+**`GAP-1397` is the serious one**, and it is this lane's own miss: for the window between the two
+commits the card was charged 265.00 while the ledger recorded 245.00, which is worse than both being
+wrong together. It was found by re-running §4's census **as an inverted safe-set census** — *every
+assignment to anything named `final_price` anywhere in `app/`*, comment-stripped — which is **450
+assignments, 6 mentioning a tax term**: these two defects and the four dead locals of 12.4.
+
+### 12.7 What is now measured, in one table
+
+All executed on 2026-12-03 unless marked. 2 x 100.00 of goods at a 10% band; 25.00 of carriage where
+the path has any.
+
+| path | charge | `product_price` | `tax_price` | reconciles |
+|---|---|---|---|---|
+| web COD, exclusive pricing | **245.00** | 200.00 | 20.00 | yes |
+| web COD, inclusive pricing | **225.00** | 181.82 | 18.18 | yes |
+| web COD, shopper outside the band | 245.00 | 245.00 | 0.00 | yes |
+| online gateway (payfast form), exclusive | **245.00** | — | — | equal to the COD row |
+| online gateway, inclusive | **225.00** | — | — | equal to the COD row |
+| online gateway, 50.00 flat coupon | **195.00** | — | — | equal to the COD row |
+| the relay checkout (`whatsapp`, `POST /{slug}/whatsapp`) | 245.00 | 200.00 | 20.00 | yes |
+| `api/{slug}/place-order`, shipping on | 245.00 | 200.00 | 20.00 | yes (was **HTTP 500** — `GAP-1390`) |
+| the merchant's till | **220.00** | 200.00 | 20.00 | yes |
+| the till, inclusive | **200.00** | 181.82 | 18.18 | yes |
+
+### 12.7a A CLAIM IN 12.7's OWN FIRST DRAFT WAS STALE, AND IT IS THE SECOND TIME THE SAME TABLE DID IT
+
+The relay row above read `product_price` 220.00, `tax_price` 22.00 and *"`GAP-1394` arm"* when this
+section was first written, copied from §4's pre-correction measurement. **Measured 2026-12-03 by
+`SameBasketSameResultTest`: it is 200.00 / 20.00 and it reconciles**, identical to the web COD writer
+on every component. The relay's cart read goes through the corrected readers, so the jurisdiction
+reaches it after all.
+
+The first version of that test asserted the divergence as a *"known divergence, pinned so it cannot
+change silently"* — and failed, against correct code. **A pinned "known divergence" that does not
+exist is a worse artefact than a missing assertion**, because it tells the next reader not to bother
+looking. This is the same hazard as 12.3's key name and 12.4's dead expression: a statement that was
+true before the correction, carried forward into a document written after it.
+
+### 12.9 A 500 ON A REACHABLE PAYMENT TYPE, FOUND BY DRIVING THE WRONG DOOR (`GAP-1399`)
+
+`POST /{slug}/process-order` with `payment_type=whatsapp` reaches
+`PaymentService::processWhatsapp()`, which renders `payment/whatsapp.blade.php` and raises
+*Undefined array key "wts_number"* — **HTTP 500** — for any store with no WhatsApp number
+configured. Measured with `withoutExceptionHandling()`. **PRE-EXISTING and nothing to do with this
+correction**; recorded as `GAP-1399`, record only.
+
+The relay the storefront actually posts to is its own route, `POST /{slug}/whatsapp`, gated on the
+`is_whatsapp_enabled` setting. The two are different handlers and only one of them writes an order.
+
+### 12.10 THE ASSERTION THAT PROVED THE CORRECTION WAS A TAUTOLOGY, AND ONLY THE MUTATION RUN SAID SO
+
+`SingleTaxApplicationLandedChargeTest` discharges the four citations `app/` makes to it. Its second
+case — *"the excess really was removed rather than merely relabelled"* — first read:
+
+```php
+$excess = $line['pre_correction_charge'] - $line['charge'];
+$this->assertSame($preCorrectionTotal - $excess, $landed);
+```
+
+Substitute the definitions: `(pre_correction + ship) - (pre_correction - charge) == charge + ship`.
+**It is true for every charge**, including the defect. Restoring the double application inside
+`lineComponents()` moved the landed charge to 265.00 and the case **PASSED, 13 assertions** —
+reported `SURVIVED` by `tests/Support/bin/mutate.py` while four sibling mutations were caught.
+
+The rewrite measures the second application from the figures that do *not* move with the charge
+(`pre_correction_charge - gross`, which comes from `Cart::getProductTaxAmount()` and the gross
+alone), asserts invariant 1 as an inequality (`charge <= gross` — *"never engine figure + tax"*), and
+only then asserts the landed charge is the pre-correction total minus the **whole** second
+application. All five mutations are now caught.
+
+**THE GENERAL LESSON, WHICH IS WHY IT IS RECORDED HERE AND NOT ONLY IN THE TEST:** an assertion
+whose expected value is built from the same measured quantities as its actual value can be an
+identity, and reading it does not reveal that — substituting the definitions does, and the mutation
+run does it for you. This was a money assertion on the path the owner's Q1 figures name.
+
+### 12.8 Three rows this correction does NOT close, named so they are not read as closed
+
+`GAP-1393` (a display-only third derivation with no jurisdiction filter), `GAP-1394` (a reward
+redemption recorded in no component) and `GAP-1395` (a partial-payment deposit written into
+`final_price`). Each is an owner question or an API-visible change; none is inferred here. The
+historical assessment is `PHASE-04-GAP-143-HISTORICAL-IMPACT.md`.
