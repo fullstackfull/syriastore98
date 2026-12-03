@@ -108,7 +108,7 @@ branch name does not narrow it.
 > |---|---|
 > | Laravel dev | `claude/zealous-faraday-lsli57` — Unit **8038 passed, 1 skipped, 0 failed**; Contract **74 passed** |
 > | Flutter dev | `claude/zealous-faraday-lsli57` — analyzer **248** (ceiling, never raise); `flutter test` **2446 passed, 80 skipped, 0 failed** |
-> | requirements | **386 tracked, 205 VERIFIED COMPLETE, 181 not**; project-wide **406 known, 205 verified, 201 not** |
+> | requirements | **386 tracked, 206 VERIFIED COMPLETE, 180 not**; project-wide **406 known, 206 verified, 200 not**. **CORRECTED 2026-12-02 — it read 205/181 and 205/201, stale by one in all four places, and the mechanism is the one this file warns about elsewhere: `MasterPlanTraceabilityCountsTest::test_the_handoff_document_quotes_the_matrix_figures` pins the `**Current figures (gate-enforced): …**` sentence further down this document and NOTHING pinned this cell, so the ratcheted copy stayed right while the copy an incoming session reads FIRST went stale. Do not restate these figures a third time — see `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s own status table, which is the asserted one.** |
 > | Feature suite | **RED on 2 tests, deliberately undeclared** — `expected_failures` is `{}` and they are NOT parked. They are `J68` and the gate stays red until the owner rules |
 >
 > #### WHAT IS ACTUALLY LEFT, MEASURED RATHER THAN ESTIMATED
