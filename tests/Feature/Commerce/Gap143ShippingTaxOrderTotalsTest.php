@@ -713,11 +713,19 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
      * AND THE ORDER REALLY IS THE ONE THE CLAUSE MEANS: a storefront order, for this store, for
      * this shopper, holding the seeded line.
      *
-     * `orders.product_price` IS NOT THE 200.00 OF GOODS, and that is measured rather than tolerated:
-     * it is `cart_list`'s `total_final_price`, which is **tax-inclusive** because
-     * `Product::ProductPrice()` adds the exclusive band to the unit price
-     * (`app/Models/Product.php:418-440`). 2 x (100.00 + 10%) = 220.00. The 200.00 of goods is
-     * carried separately, as the cart's `original_price`.
+     * `orders.product_price` IS THE 200.00 OF GOODS SINCE 2026-12-03, and the change is an owner
+     * decision: ruling §1 Q2 APPROVED `net_base` for newly calculated orders, in which
+     * `product_price` is *"net merchandise value before separately recorded tax"*.
+     *
+     * IT WAS THE TAX-INCLUSIVE 220.00, and this case pinned that. It was `cart_list`'s
+     * `total_final_price`, which is tax-inclusive because `Product::ProductPrice()` adds the
+     * exclusive band to the unit price (`App\Models\Product::ProductPrice()`). 2 x (100.00 + 10%)
+     * = 220.00, with the 200.00 of goods carried separately as the cart's `original_price`.
+     *
+     * THE DISPLAYED PRICE HAS NOT MOVED. `original_price` is still 200.00 and
+     * `total_final_price` is still the gross 220.00 the shopper sees; only the stored
+     * representation changed, and `App\Support\Commerce\OrderPriceComponents::productPriceFor()`
+     * derives it from figures the writer already holds so the row reconciles by identity.
      */
     public function test_premise_the_stored_order_is_this_stores_storefront_order(): void
     {
@@ -728,18 +736,28 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
         $this->assertSame((int) $this->shopper->id, (int) $order->customer_id,
             'the order is the signed-in shopper\'s');
         $this->assertEqualsWithDelta(
-            self::UNIT_PRICE * self::QTY * (1 + self::TAX_RATE / 100),
+            self::UNIT_PRICE * self::QTY,
             (float) $order->product_price,
             0.0001,
-            'orders.product_price is not the tax-INCLUSIVE 220.00 this basket prices to, so the '
-            . 'figures reconciled above are not this basket\'s: '
+            'orders.product_price is not the NET 200.00 of goods this basket prices to, so the '
+            . 'figures reconciled above are not this basket\'s. It was the tax-INCLUSIVE 220.00 '
+            . 'until owner ruling 2026-12-03 §1 Q2 approved `net_base`: '
             . var_export($order->product_price, true)
+        );
+
+        $this->assertEqualsWithDelta(
+            self::UNIT_PRICE * self::QTY * self::TAX_RATE / 100,
+            (float) $order->tax_price,
+            0.0001,
+            'orders.tax_price is not the single application of the band on the net goods, so the '
+            . '`net_base` components are not this basket\'s: ' . var_export($order->tax_price, true)
         );
     }
 
     /**
-     * GAP-143's MEASUREMENT THAT IS NOT THE ACCEPTANCE CLAUSE, AND MUST NOT BE READ AS ONE:
-     * **the band is applied twice to what the shopper is charged**, and the row still reconciles.
+     * GAP-143's CHARGE MEASUREMENT, NOW INVERTED BY THE OWNER'S RULING. It is not the acceptance
+     * clause and must not be read as one: **the band was applied twice to what the shopper was
+     * charged**, and the row still reconciled.
      *
      * MEASURED on this fixture through `POST {slug}/process-order`, `payment_type=cod`:
      *
@@ -756,23 +774,27 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
      * is **245.00**. The charge is 267.00 — 22.00 of tax the merchant never configured, collected
      * by the COD driver.
      *
-     * THIS IS THE **SAME** ARITHMETIC AS WORK-QUEUE ITEM S21.4 AND A **DIFFERENT, UNMEASURED
-     * CONSEQUENCE OF IT.** `P01-SECURITY-WORK-QUEUE.md:1246-1247` records the double count in
-     * `total_sub_price` on the API's `place_order`, where `orders.tax_price` is written **0** so the
-     * stored components do NOT add up — which is what
-     * `OrderTotalCouponTest::test_known_bad_a_taxed_order_stores_components_that_do_not_add_up`
-     * pins. The WEB cod writer is the opposite shape: `PaymentService::getProductStatus()` writes
-     * the real 22.00 into `orders.tax_price` and builds `final_price` from `total_sub_price`
-     * (`PaymentService.php:3039`, `:3112`), so the components DO add up and the double count is
-     * **charged**. No existing pin can see that, because every one of them is an "adds up" check.
+     * THIS WAS THE **SAME** ARITHMETIC AS WORK-QUEUE ITEM S21.4 AND A **DIFFERENT, UNMEASURED
+     * CONSEQUENCE OF IT.** `P01-SECURITY-WORK-QUEUE.md` records the double count in
+     * `total_sub_price` on the API's `place_order`, where `orders.tax_price` was written **0** so
+     * the stored components did NOT add up — which is what
+     * `OrderTotalCouponTest::test_a_taxed_order_stores_components_that_add_up` pinned, under its
+     * former name `test_known_bad_a_taxed_order_stores_components_that_do_not_add_up`; the 0.00 is
+     * carried as `GAP-1390` and is fixed in the same change as this one. The WEB cod writer was the
+     * opposite shape: `PaymentService::getProductStatus()` wrote the real 22.00 into
+     * `orders.tax_price` and built `final_price` from `total_sub_price`, so the components DID add
+     * up and the double count was **charged**. No existing pin could see that, because every one of
+     * them is an "adds up" check.
      *
-     * NOT FIXED HERE, AND NOT FIXABLE HERE: it changes what every taxed order is charged, which
-     * CLAUDE.md §2 reserves to the owner ("material changes to prices/payments"). The work queue
-     * already records it as an order-calculation change needing approval. This case exists so the
-     * figure stops being invisible: if it is ever fixed, this case fails with the new total and the
-     * fixer inverts it rather than relaxing it.
+     * **FIXED BY OWNER RULING 2026-12-03 §1 Q1, WHICH APPROVED EXACTLY THIS FIGURE:** *"The
+     * exclusive-tax fixture must charge 245.00, not 267.00."* It was reserved to the owner because
+     * `CLAUDE.md` §2 reserves "material changes to prices/payments", and this case existed so that
+     * the figure stopped being invisible and so that whoever fixed it had to invert this rather
+     * than relax it. That is what has happened: the case now derives BOTH totals from the fixture's
+     * own primitives, asserts the charge is the single-band one, and keeps the double-banded figure
+     * named so the historical population stays identifiable.
      */
-    public function test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision(): void
+    public function test_the_charged_total_applies_the_band_once_per_the_owner_ruling(): void
     {
         $order = $this->checkout();
 
@@ -788,25 +810,40 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
         $this->assertEqualsWithDelta(267.00, $charged, 0.0001,
             'premise: this case\'s own arithmetic says 267.00 is the double-banded figure');
 
-        $this->assertEqualsWithDelta($charged, (float) $order->final_price, 0.0001, sprintf(
-            'THE CHARGED TOTAL IS NO LONGER THE DOUBLE-BANDED %s. It is %s. If it is now %s, the '
-            . 'single-band total, then work-queue item S21.4 has been fixed on the WEB writer: '
-            . 'invert this case, and say which owner decision authorised it. If it is some third '
-            . 'figure, something else moved and this is the place to find out what.',
-            number_format($charged, 2), var_export($order->final_price, true),
-            number_format($correct, 2)
+        $this->assertEqualsWithDelta(245.00, $correct, 0.0001,
+            'premise: this case\'s own arithmetic says 245.00 is the single-band figure the owner '
+            . 'approved');
+
+        $this->assertEqualsWithDelta($correct, (float) $order->final_price, 0.0001, sprintf(
+            'THE CHARGED TOTAL IS NOT THE SINGLE-BAND %s. It is %s. If it is %s again, the '
+            . 'double-banded figure, owner ruling 2026-12-03 §1 Q1 has been undone. If it is some '
+            . 'third figure, something else moved and this is the place to find out what.',
+            number_format($correct, 2), var_export($order->final_price, true),
+            number_format($charged, 2)
         ));
 
-        /* AND THE ROW STILL RECONCILES while being wrong, which is the whole reason this needs its
-           own case beside the acceptance clause. */
+        /* THE ROW RECONCILES, AND NOW FOR THE RIGHT REASON. It reconciled while being wrong too,
+           which is why this case had to exist beside the acceptance clause at all: an "adds up"
+           check cannot tell a correct charge from an overcharge whose components agree. The
+           components are therefore asserted individually below. */
         $this->assertTrue((new OrderTotalReconciler())->reconcile([
             'product_price' => $order->product_price,
             'tax_price' => $order->tax_price,
             'delivery_price' => $order->delivery_price,
             'coupon_price' => $order->coupon_price,
         ], $order->final_price)['matches'],
-            'the double-banded row stopped reconciling, which would make the acceptance case above '
-            . 'and this one disagree about the same order');
+            'the corrected row does not reconcile, which owner ruling §1 Q2 requires of every newly '
+            . 'calculated order');
+
+        $this->assertEqualsWithDelta($goods, (float) $order->product_price, 0.0001,
+            'the merchandise component is not the 200.00 of goods: ' . var_export($order->product_price, true));
+        $this->assertEqualsWithDelta($singleBand, (float) $order->tax_price, 0.0001,
+            'the tax component is not the SINGLE band on the net goods. The pre-correction figure '
+            . 'was ' . number_format($singleBand * (1 + self::TAX_RATE / 100), 2) . ', the band on '
+            . 'the tax-inclusive base: ' . var_export($order->tax_price, true));
+        $this->assertEqualsWithDelta(self::SHIPPING_COST, (float) $order->delivery_price, 0.0001,
+            'the carriage component moved, so this is not the fixture\'s order: '
+            . var_export($order->delivery_price, true));
     }
 
     /*

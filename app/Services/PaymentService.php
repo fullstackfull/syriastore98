@@ -3206,10 +3206,17 @@ $products_weight_array[] = [
         $order->is_guest = $is_guest;
         $order->product_id = $prodduct_id_array;
         $order->product_json = json_encode($products);
-        $order->product_price = $product_price;
+        /* GAP-143 (a): `orders.product_price` was assigned here from `$product_price`
+           (`$response['total_final_price']`, the cart's tax-inclusive merchandise figure). It is
+           now derived below the `final_price` branches -- see the note there. */
         $order->coupon_price = $coupon_price;
         $order->delivery_price = $delivery_price;
         $order->tax_price = $tax_price;
+        /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+           where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+           partial-payment arms, where it is not. Null means "final_price is the basket total".
+           Declared before the branches so a new arm has to choose. */
+        $basketTotalOwed = null;
         if (!auth('customers')->user()) {
             if ($planShippingMethod == "on") {
                 $order->final_price = $total_sub_price + $delivery_price;
@@ -3223,6 +3230,10 @@ $products_weight_array[] = [
             // the module's own server-side ManageDeposit(); see
             // PaymentController::resolvePartialPaymentAmounts() for the same
             // repair on the storefront path.
+            /* GAP-1395: `final_price` on this arm is the module's DEPOSIT, not the amount owed for
+               the basket -- the remainder lives in the PartialPayments module's own tables. The
+               basket total is what the plain arm of this writer would have charged. */
+            $basketTotalOwed = $planShippingMethod == "on" ? $total_sub_price + $delivery_price : $total_sub_price;
             $order->final_price = $this->resolvePartialPaymentDeposit(
                 $request,
                 $slug,
@@ -3276,8 +3287,20 @@ $products_weight_array[] = [
                 $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
                 $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                 if ($planShippingMethod == "on") {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $total_sub_price + $delivery_price;
                     $order->final_price = RewardPointDiscount::applyTo($total_sub_price + $delivery_price, $saveRewardPrice);
                 } else {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $total_sub_price;
                     $order->final_price = RewardPointDiscount::applyTo($total_sub_price, $saveRewardPrice);
                 }
             } else {
@@ -3289,6 +3312,17 @@ $products_weight_array[] = [
             }
         }
         event(new AddAdditionalFields($order, $request->all(), $store));
+        /*
+         * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+         * MERCHANDISE, DERIVED SO THE ROW RECONCILES BY IDENTITY.
+         * See `App\Support\Commerce\OrderPriceComponents::productPriceFor()` for why it is
+         * derived rather than threaded through the cart payload, and for exactly what it equals when
+         * a discount is recorded. It cannot move a charge: `final_price` is already decided.
+         */
+        $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+            $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+        );
         $order->payment_comment = !empty($requests_data['payment_comment']) ? $requests_data['payment_comment'] : '';
         $order->payment_type = $requests_data['payment_type'];
         // DERIVED, not asserted — see App\Services\PaymentVerificationService.

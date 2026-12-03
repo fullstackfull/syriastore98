@@ -1038,6 +1038,11 @@ public function saveStoreFcmToken(Request $request)
                 'product_id' => $cart_product_data->id,
                 'category_id' => $cart_product_data->category_id,
                 'tax_id' => $cart_product_data->tax_id,
+                // GAP-143 (a) / S21.4: the decomposition asks the shipped engine what IT answers
+                // for this line and compares, so it needs the variant and the quantity the line
+                // was priced with. See SingleTaxApplication::lineComponents().
+                'variant_id' => $value->variant_id,
+                'qty' => $value->qty,
             ];
         }
 
@@ -1115,6 +1120,32 @@ public function saveStoreFcmToken(Request $request)
             (float) $cart_final_price
         );
 
+        /*
+         * GAP-143 (a) / work-queue S21.4 -- THE BAND IS EXTRACTED, NOT ADDED. Landed under the
+         * owner's ruling of 2026-12-03 (`docs/development/OWNER-RULINGS-2026-12-03.md` §1, Q1
+         * APPROVED): *"Correct the duplicated and compounded tax calculation across every affected
+         * checkout path. The exclusive-tax fixture must charge 245.00, not 267.00."*
+         *
+         * THIS LOOP WAS THE DEFECT, IN ONE ARGUMENT. `$final_price` here is the line price AFTER
+         * its share of the coupon -- and `Product::ProductPrice()` has ALREADY applied the
+         * merchant's band to it, so handing it to `getProductTaxAmount()` took the band a SECOND
+         * time, on the first one's output, and `$final_total` below added the answer. 2 x 100.00 of
+         * goods at 10% with 25.00 of carriage was charged 267.00 where 245.00 is owed, and the
+         * excess compounded as `G x r x (1 + r)`.
+         *
+         * `SingleTaxApplication::lineComponents()` answers what this line's merchandise is CHARGED
+         * and how much APPLICABLE tax is inside that charge. It computes no price: it asks the
+         * shipped engine for the line figure, inverts the engine's own expression, and -- when the
+         * figure did not come from that engine, which is what `WholesaleProduct` and
+         * `ProductPricing` produce -- reports that there is no embedded band and the tax is additive
+         * for that line, exactly as before. So no basket priced by another engine moves.
+         *
+         * `$merchandise_charge` replaces `$cart_final_price - $coupon_price` as the base of
+         * `$final_total`. The two are equal for every line the host engine priced; they differ only
+         * where another engine did, and there the tax is still added.
+         */
+        $merchandise_charge = 0.0;
+
         foreach ($coupon_lines as $line) {
             $linePrice = (float) $line['final_price'];
             $discount = $allocator->discountForLine($linePrice, $line['product_id'], $line['category_id']);
@@ -1123,10 +1154,19 @@ public function saveStoreFcmToken(Request $request)
 
             if ($line['tax_id']) {
                 $tax_id = $line['tax_id'];
-                $tax_price += Cart::getProductTaxAmount($line['tax_id'], $final_price, $store->id, $city_id, $state_id, $country, true);
-            } else {
-                $tax_price += 0;
             }
+
+            $taxSplit = \App\Support\Commerce\SingleTaxApplication::lineComponents([
+                'pre_discount' => $linePrice,
+                'discount' => $discount,
+                'product_id' => $line['product_id'],
+                'variant_id' => $line['variant_id'] ?? 0,
+                'qty' => $line['qty'] ?? 0,
+                'tax_id' => $line['tax_id'] ?? null,
+            ], $store->slug, $store->id, $country, $state_id, $city_id);
+
+            $merchandise_charge += $taxSplit['charge'];
+            $tax_price += $taxSplit['tax'];
         }
 
         $after_discount_final_price = $cart_final_price;
@@ -1155,12 +1195,14 @@ public function saveStoreFcmToken(Request $request)
             }
         }
 
-        if ($coupon_price == '') {
-            $final_total = $cart_final_price + $shipping_price + $tax_price;
-        } else {
-
-            $final_total = $cart_final_price - $coupon_price + $shipping_price + $tax_price;
-        }
+        /*
+         * GAP-143 (a) -- `+ $tax_price` IS GONE FROM BOTH ARMS. The band is inside
+         * `$merchandise_charge` already (see the tax pass above); `$tax_price` stays in the payload
+         * as the DISCLOSED applicable tax, which is what `orders.tax_price` records and what the
+         * storefront and the Flutter client print. The two arms differed only in subtracting the
+         * coupon, which `$merchandise_charge` now carries line by line, so they collapse into one.
+         */
+        $final_total = $merchandise_charge + $shipping_price;
 
         /*
          * `! $allocator->isInert()` -- P4-F062, second half, found by independent review of the
@@ -1246,6 +1288,19 @@ public function saveStoreFcmToken(Request $request)
         $cart_array['total_final_price'] = SetNumber($cart_final_price);
         $cart_array['final_price'] = SetNumber($cart_final_price);
         $cart_array['total_sub_price'] = SetNumber($final_total);
+        /*
+         * GAP-143 (a) / owner ruling §1 Q2 -- THE NET MERCHANDISE, ADDITIVE WITH `total_tax_price`.
+         *
+         * An ADDED key, so no client's reading of an existing one moves: `total_final_price` stays
+         * the gross figure the storefront prints and `total_sub_price` stays the payable. This one
+         * carries the `net_base` representation the owner approved, and the identity
+         * `net_product_price + total_tax_price + shipping == total_sub_price` is asserted by
+         * `SingleTaxApplicationLandedChargeTest`. Order writers do NOT read it -- they derive
+         * `orders.product_price` from the four components they already hold through
+         * `OrderPriceComponents::productPriceFor()`, which makes the row reconcile by identity
+         * rather than by five figures agreeing.
+         */
+        $cart_array['net_product_price'] = SetNumber(max(0.0, $merchandise_charge - $tax_price));
         $cart_array['sub_total'] = $after_discount_final_price;
         $cart_array['total_coupon_price'] = $coupon_price;
         $cart_array['shipping_original_price'] = $shipping_price;
@@ -3854,10 +3909,29 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             //     return $this->error(['message' => __('Shipping Method not found')]);
             // }
         } else {
-            $tax_price = 0;
+            /*
+             * GAP-1390 -- `orders.tax_price` WAS ALWAYS 0.00 ON THIS ARM, AND THAT IS A VAT RECORD.
+             *
+             * `$taxes` is `$cartlist['tax_info']`, A KEY `cart_list()` NEVER RETURNS -- measured:
+             * the shipping-off API order on a 10%-banded basket stored `tax_price` 0.00 beside a
+             * `product_price` that contained the band. So the loop below never ran and this arm
+             * recorded no tax for any taxed basket it ever wrote.
+             *
+             * The cart's own server-computed figure is `total_tax_price`, which is what every other
+             * writer reads through `OrderTaxResolver`. Reading it here does NOT move the charge:
+             * `final_price` on this arm is the cart's merchandise figure less the coupon, and the
+             * band is inside it already (GAP-143 (a)). It moves only what the row RECORDS, from a
+             * false 0.00 to the applicable tax -- which is also what makes the row reconcile.
+             *
+             * `tax_info` is still read when present, because `apply_coupon()` and the module carts
+             * can supply it and a non-empty value is a more specific answer than the basket total.
+             */
+            $tax_price = (new \App\Services\OrderTaxResolver())->resolve(is_array($cartlist) ? $cartlist : []);
+
             if (!empty($taxes)) {
+                $tax_price = 0;
                 foreach ($taxes as $key => $tax) {
-                    $tax_price += $tax->tax_price;
+                    $tax_price += is_object($tax) ? ($tax->tax_price ?? 0) : ($tax['tax_price'] ?? 0);
                 }
             }
         }
@@ -4226,7 +4300,8 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $order->customer_id = $customerId;
         $order->product_id = $prodduct_id_array;
         $order->product_json = json_encode($products);
-        $order->product_price = $final_sub_total_price;
+        /* GAP-143 (a): was `$final_sub_total_price`. Derived below the `final_price` branches
+           now -- see the note there. */
         $order->coupon_price = $coupon_price;
         $order->delivery_price = $delivery_price;
         $order->tax_price = $tax_price;
@@ -4260,20 +4335,72 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * which would be a credit the merchant never agreed to. `max(0, ...)` rather than a
          * refusal because apply_coupon has already accepted the coupon by this point.
          */
+        /*
+         * ===========================================================================================
+         *  GAP-1390 -- THIS ENDPOINT COULD NOT COMPLETE A SHIPPING-ON ORDER AT ALL.  `TypeError`.
+         * ===========================================================================================
+         *
+         * `$data['shipping_total_price']` comes from `CartController::get_shipping_method()` through
+         * `currency_format_with_sym()`, so it is a FORMATTED STRING -- measured `'$267.00'`, for
+         * which `is_numeric` is false and `(float)` is `0.0`. `$tax_price` beside it is a
+         * `SetNumber()` string too, so on PHP 8.3 the addition raised
+         * **`TypeError: Unsupported operand types: string + string`** -- HTTP 500 and no `orders`
+         * row, on every shipping-on API order this endpoint has ever been asked for. The
+         * shipping-OFF control writes an order on the same fixture, which is what proves the arm
+         * rather than the fixture. The stock is taken and given back
+         * (`restoreStockDecrements()`: an `order_place` and an `order_cancel` movement, net zero),
+         * so it was a dead endpoint and not a half-written state.
+         *
+         * Fixed by taking the SERVER'S OWN NUMERIC COMPONENTS instead of a display string.
+         * `$final_sub_total_price` is `$cartlist['total_sub_price']` -- the merchandise charge, with
+         * the band inside it once and no tax added (GAP-143 (a)) -- and `$delivery_price` is
+         * `get_shipping_method()`'s `total_final_price`, a number. That is exactly what
+         * `shipping_total_price` was a formatted rendering of, so the figure is the one the arm was
+         * always meant to charge; it is simply now computable.
+         *
+         * `+ $tax_price` IS GONE FROM ALL FOUR ARMS (GAP-143 (a) / owner ruling §1 Q1): the band is
+         * already inside the cart's merchandise figure and adding it again charged it twice.
+         *
+         * THE GUEST/CUSTOMER SPLIT IS KEPT although both arms are now identical, because it is
+         * `$is_guest` and the reward branch that differ elsewhere in this family of writers and
+         * collapsing it here would hide that this endpoint has no guest journey at all
+         * (`resolveStoreCustomer()` 401s first).
+         *
+         * FLOORED AT ZERO, unchanged: a discount larger than the basket must not produce a negative
+         * payable, which would be a credit the merchant never agreed to.
+         */
+        /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+           where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+           partial-payment arms, where it is not. Null means "final_price is the basket total";
+           this writer has no such arm. Declared before the branches so a new arm has to choose. */
+        $basketTotalOwed = null;
+        $ssMerchandiseCharge = (float) $final_sub_total_price;
+        $ssDeliveryCharge = (float) $delivery_price;
+
         if (!\Auth::guard('customers')->user()) {
             if ($planShippingMethod == 'on') {
-                $order->final_price = max(0, $data['shipping_total_price'] - $coupon_price);
+                $order->final_price = max(0, $ssMerchandiseCharge + $ssDeliveryCharge - $coupon_price);
             } else {
-                $order->final_price = max(0, $final_price + $tax_price - $coupon_price);
+                $order->final_price = max(0, $final_price - $coupon_price);
             }
         } else {
             if ($planShippingMethod == 'on') {
-                $order->final_price = max(0, $data['shipping_total_price'] + $tax_price - $coupon_price);
+                $order->final_price = max(0, $ssMerchandiseCharge + $ssDeliveryCharge - $coupon_price);
             } else {
-                $order->final_price = max(0, $final_price + $tax_price - $coupon_price);
+                $order->final_price = max(0, $final_price - $coupon_price);
             }
         }
         event(new AddAdditionalFields($order, $request->all(), $store));
+        /*
+         * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+         * MERCHANDISE, DERIVED SO THE ROW RECONCILES BY IDENTITY. See
+         * `App\Support\Commerce\OrderPriceComponents::productPriceFor()`. It cannot move a
+         * charge: `final_price` is already decided above.
+         */
+        $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+            $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+        );
         $order->payment_comment = $request->payment_comment;
         $order->payment_type = $request->payment_type;
         $order->payment_status = 'Unpaid';
@@ -4381,11 +4508,43 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $billing['delivery_country'] ?? null
         );
         $delivery_city_id = $deliveryGeography['city_id'];
-        if (is_string($request->billing_info)) {
-            $other_info = json_decode($request->billing_info);
-        } else {
-            $other_info = is_array($request->billing_info) ? (object) $request->billing_info : $request->billing_info;
-        }
+        /*
+         * =========================================================================================
+         *  GAP-1391 -- `get_shipping_method()` DESTROYS THE CALLER'S `billing_info` ON THE SHARED
+         *  REQUEST, AND THIS WAS THE ONLY WRITER THAT READ IT AFTERWARDS.
+         * =========================================================================================
+         *
+         * `CartController::get_shipping_method()` -- called above for the shipping-on quote -- does
+         *
+         *     $parms['billing_info']['delivery_country'] = $address->country_id;
+         *     $parms['billing_info']['delivery_state']   = $address->state_id;
+         *     $parms['billing_info']['delivery_city']    = $address->city_id;
+         *     $request->merge($parms);
+         *
+         * on a `$parms` that starts UNDEFINED. `Request::merge()` REPLACES a key, it does not merge
+         * into it, so after that call `$request->billing_info` is an array of exactly those three
+         * keys: `firstname`, `lastname`, `email`, `billing_user_telephone`, `billing_address`,
+         * `billing_postecode`, `delivery_address` and `delivery_postcode` are GONE.
+         *
+         * MEASURED, and only reachable once `GAP-1390` was fixed: this block raised
+         * `ErrorException: Undefined property: stdClass::$firstname` -- HTTP 500, an `orders` row
+         * already saved and no `order_billing_details` row. Before `GAP-1390` the `TypeError` fired
+         * first, which is why a defect of this size sat on a shipped endpoint unseen.
+         *
+         * THE FIX IS THE SIBLING WRITER'S OWN PATTERN, NOT A NEW ONE. `$billing` is the snapshot
+         * this handler already took from `$request->billing_info` BEFORE the quote ran, and the
+         * geography resolvers immediately above already read it rather than the request.
+         * `PaymentController::getProductStatus()` does the same thing for the web checkout. So
+         * this reads the one pre-mutation snapshot for all of it and the handler stops holding two
+         * different opinions about its own billing data.
+         *
+         * NOT CHANGED, DELIBERATELY: `get_shipping_method()` itself still merges. Twelve other call
+         * sites pass it a `$request`, and narrowing a vendored-shaped helper's side effect is a
+         * change to every one of them; `GAP-1391` carries that as its open limb. Nothing else reads
+         * `billing_info` after calling it -- grepped, and the web writers all snapshot first.
+         */
+        $other_info = is_array($billing) ? (object) $billing
+            : (is_string($billing) ? json_decode($billing) : $billing);
 
         $OrderBillingDetail = new OrderBillingDetail();
         $OrderBillingDetail->order_id = $order->id;
@@ -11069,7 +11228,8 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $order->is_guest = $is_guest;
         $order->product_id = isset($prodduct_id_array) ? $prodduct_id_array : '';
         $order->product_json = json_encode($order_array['product']);
-        $order->product_price = (float)$order_array['final_price'];
+        /* GAP-143 (a): was `(float) $order_array['final_price']`, the tax-inclusive merchandise
+           figure. Derived below the `final_price` expression now -- see the note there. */
         // P01-SEC-14 C3, SECOND DEFECT ON THE SAME PATH, found by re-running ordersave after the
         // coupon_info fix and watching it still return 500.
         //
@@ -11149,12 +11309,32 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * every reader on this codebase treats as shipping off. It used to be dereferenced without
          * a guard.
          */
+        /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+           where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+           partial-payment arms, where it is not. Null means "final_price is the basket total";
+           this writer has no such arm. Declared before the branches so a new arm has to choose. */
+        $basketTotalOwed = null;
         $ssShippingOn = $plan && $plan->shipping_method == 'on';
 
+        /*
+         * GAP-143 (a) -- `+ tax_price` IS GONE. `$order_array['final_price']` is
+         * `$cartlist['final_price']`, the cart's merchandise figure, which
+         * `Product::ProductPrice()` has already made tax-inclusive, so adding the band again
+         * charged it twice. Owner ruling 2026-12-03 §1 Q1. The delivery arm is untouched.
+         */
         $order->final_price = (float) $order_array['final_price']
-            + ($ssShippingOn ? (float) $order_array['delivery_charge'] : 0.0)
-            + (float) $order_array['tax']['tax_price'];
+            + ($ssShippingOn ? (float) $order_array['delivery_charge'] : 0.0);
         event(new AddAdditionalFields($order, $request->all(), $store));
+        /*
+         * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+         * MERCHANDISE, DERIVED SO THE ROW RECONCILES BY IDENTITY. See
+         * `App\Support\Commerce\OrderPriceComponents::productPriceFor()`. It cannot move a
+         * charge: `final_price` is already decided above.
+         */
+        $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+            $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+        );
         $order->payment_comment = !empty($request->payment_comment) ? $request->payment_comment : '-';
         $order->payment_type = $request->payment_type;
         // DERIVED, not asserted. This was the literal `'Paid'` on the public

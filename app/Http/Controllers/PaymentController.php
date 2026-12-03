@@ -4630,15 +4630,21 @@ public function handlePaymeraTrigger00($orderId)
         $order->is_guest = $is_guest;
         $order->product_id = $prodduct_id_array;
         $order->product_json = json_encode($products);
-        $order->product_price = $final_price;
+        /* GAP-143 (a): was `$final_price` (`$cartlist['total_final_price']`, tax-inclusive).
+           Derived below the `final_price` branches now -- see the note there. */
         $order->coupon_price = $coupon_price;
         $order->delivery_price = $delivery_price;
         $order->tax_price = $tax_price;
+        /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+           where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+           partial-payment arms, where it is not. Null means "final_price is the basket total".
+           Declared before the branches so a new arm has to choose. */
+        $basketTotalOwed = null;
         if (!auth('customers')->user()) {
             if ($plan->shipping_method == "on") {
                 $order->final_price = $final_sub_total_price;
             } else {
-                $order->final_price = $final_price + $tax_price - $coupon_price;
+                $order->final_price = $final_price - $coupon_price;
             }
         } elseif (module_is_active('PartialPayments') && \Auth::guard('customers')->user() && (isset($settings['enable_partial_payment']) && $settings['enable_partial_payment'] == 'on')) {
             // With this module active the TOTAL ITSELF used to come from the
@@ -4661,6 +4667,10 @@ public function handlePaymeraTrigger00($orderId)
                 $final_price + $tax_price - $coupon_price
             );
 
+            /* GAP-1395: `final_price` on this arm is the module's DEPOSIT, not the amount owed for
+               the basket -- the remainder lives in the PartialPayments module's own tables. The
+               basket total is what the plain arm of this writer would have charged. */
+            $basketTotalOwed = $plan->shipping_method == "on" ? $final_sub_total_price : $final_price - $coupon_price;
             $order->final_price = $partialAmounts['final_price'];
             $order->delivery_price = $partialAmounts['delivery_price'];
             \Workdo\PartialPayments\app\Models\OrderPartialPayments::OrderPartialPayments($order, $slug, $request);
@@ -4670,19 +4680,42 @@ public function handlePaymeraTrigger00($orderId)
                 $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
                 $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                 if ($plan->shipping_method == "on") {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $final_sub_total_price;
                     $order->final_price = RewardPointDiscount::applyTo($final_sub_total_price, $saveRewardPrice);
                 } else {
-                    $order->final_price = RewardPointDiscount::applyTo($final_price + $tax_price, $saveRewardPrice);
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $final_price;
+                    $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
                 }
             } else {
                 if ($plan->shipping_method == "on") {
                     $order->final_price = $final_sub_total_price;
                 } else {
-                    $order->final_price = $final_price + $tax_price - $coupon_price;
+                    $order->final_price = $final_price - $coupon_price;
                 }
             }
         }
         event(new AddAdditionalFields($order, $request->all(), $store));
+        /*
+         * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+         * MERCHANDISE, DERIVED SO THE ROW RECONCILES BY IDENTITY.
+         * See `App\Support\Commerce\OrderPriceComponents::productPriceFor()` for why it is
+         * derived rather than threaded through the cart payload, and for exactly what it equals when
+         * a discount is recorded. It cannot move a charge: `final_price` is already decided.
+         */
+        $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+            $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+        );
         $order->payment_comment = !empty($requests_data['payment_comment']) ? $requests_data['payment_comment'] : '';
         $order->payment_type = $requests_data['payment_type'];
         // DERIVED, not asserted. This was the literal `'Paid'`, with nothing
@@ -6167,10 +6200,17 @@ $result = app(\App\Services\StoreNotificationService::class)
         $order->is_guest = $is_guest;
         $order->product_id = $prodduct_id_array;
         $order->product_json = json_encode($products);
-        $order->product_price = $final_sub_total_price;
+        /* GAP-143 (a): was `$final_sub_total_price` (`$cartlist['total_sub_price']`). The relay
+           writer's row has never reconciled -- 242.00 + 22.00 + 25.00 against a charged 245.00 --
+           and deriving it below the `final_price` branches is what makes it add up. */
         $order->coupon_price = $coupon_price;
         $order->delivery_price = $delivery_price;
         $order->tax_price = $tax_price;
+        /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+           where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+           partial-payment arms, where it is not. Null means "final_price is the basket total".
+           Declared before the branches so a new arm has to choose. */
+        $basketTotalOwed = null;
         if (!auth('customers')->user()) {
             if ($planShippingMethod == "on") {
                 $order->final_price = $final_price + $delivery_price;
@@ -6217,8 +6257,20 @@ $result = app(\App\Services\StoreNotificationService::class)
 
             if ($saveRewardPrice > 0.0) {
                 if ($planShippingMethod == "on") {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $final_price + $delivery_price;
                     $order->final_price = RewardPointDiscount::applyTo($final_price + $delivery_price, $saveRewardPrice);
                 } else {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $final_price;
                     $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
                 }
             } else {
@@ -6257,6 +6309,27 @@ $result = app(\App\Services\StoreNotificationService::class)
         $order->reward_points = SetNumber($product_reward_point);
         $order->additional_note = $request->additional_note;
         $order->store_id = $store->id;
+        /*
+         * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+         * MERCHANDISE, DERIVED SO THE ROW RECONCILES BY IDENTITY.
+         * See `App\Support\Commerce\OrderPriceComponents::productPriceFor()` for why it is
+         * derived rather than threaded through the cart payload, and for exactly what it equals when
+         * a discount is recorded. It cannot move a charge: `final_price` is already decided.
+         *
+         * PLACED HERE AND NOT AT THE `AddAdditionalFields` EVENT, WHICH IS WHERE THE OTHER TWELVE
+         * WRITERS CARRY IT. THIS WRITER IS THE ONE EXCEPTION AND IT IS SILENT: this method
+         * dispatches that event AFTER `$order->save()`, where every other writer dispatches it
+         * before. A sweep anchored on the event therefore assigned a `product_price` that was never
+         * persisted -- measured, the stored relay row kept the pre-correction figure and failed the
+         * reconciliation while the charge was already correct. Anchoring on
+         * `OrderTotalReconciler::warnIfInconsistent()` instead fixes both halves at once: the row
+         * that is saved is the row that is checked, so the warn-only reconciler stops reporting a
+         * mismatch it was handed rather than one the writer built.
+         */
+        $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+            $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+        );
         // Reconcile the total against its own components before it is
         // persisted. WARN-ONLY on purpose: the two pricing branches above build
         // final_price from different bases (one adds tax and subtracts the

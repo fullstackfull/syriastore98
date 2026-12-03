@@ -354,22 +354,32 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * THE WHOLE DEFECT IN ONE MEASUREMENT, upstream of every order writer.
+     * THE CART PRIMITIVE, CORRECTED. Owner ruling 2026-12-03 §1 Q1 APPROVED.
      *
-     * `cart_list` accumulates `tax_price` by handing `Cart::getProductTaxAmount()` the line's
-     * `final_price` — which `Product::ProductPrice()` has already made TAX-INCLUSIVE — and then
-     * builds `total_sub_price` as `cart_final_price + shipping + tax_price`. So the band is in the
-     * subtotal once and in the tax figure again.
-     *
-     * Measured through `api/{slug}/cart-list` on 2 x 100.00 at 10%:
+     * WHAT IT MEASURED BEFORE THE CORRECTION, kept because it is the whole defect in one
+     * measurement and the historical impact assessment is computed from it. `cart_list` accumulated
+     * `tax_price` by handing `Cart::getProductTaxAmount()` the line's `final_price` — which
+     * `Product::ProductPrice()` has already made TAX-INCLUSIVE — and then built `total_sub_price`
+     * as `cart_final_price + shipping + tax_price`, so the band was in the subtotal once and in the
+     * tax figure again. Measured through `api/{slug}/cart-list` on 2 x 100.00 at 10%:
      *
      *     no jurisdiction posted   original 200.00  total_final_price 220.00  tax 0.00   sub 220.00
      *     jurisdiction posted      original 200.00  total_final_price 220.00  tax 22.00  sub 242.00
      *
-     * The first row is the control: it proves `total_final_price` is 220.00 BEFORE any tax figure
-     * exists, so the 220.00 cannot be read as "goods plus the tax the second column reports".
+     * WHAT IT MEASURES NOW. `total_final_price` is unchanged at 220.00 — the gross the shopper is
+     * shown does not move, which is the ruling's *"Do not silently change displayed price
+     * semantics"* — while `tax_price` is the band on the NET 200.00 (20.00, not the compounded
+     * 22.00) and `total_sub_price` is the gross merchandise plus carriage with nothing added twice.
+     *
+     * THE CONTROL IS STILL THE LOAD-BEARING HALF: with no jurisdiction posted `total_final_price`
+     * is already 220.00 while `tax_price` is 0.00, so the 220.00 cannot be read as "goods plus the
+     * tax the next column reports" — which is what made the second application a second one.
+     *
+     * AND THE NEW IDENTITY IS ASSERTED HERE, at the primitive, because every order writer inherits
+     * it: `net_product_price + tax_price + shipping == total_sub_price`. That is owner ruling §1 Q2
+     * (`net_base`) expressed in the cart payload the writers read.
      */
-    public function test_the_cart_subtotal_is_already_tax_inclusive_before_any_tax_is_added(): void
+    public function test_the_cart_applies_the_band_once_and_the_subtotal_identity_holds(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00);
 
@@ -403,13 +413,39 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
             'the subtotal did not move when the jurisdiction was posted, which is what makes the '
             . 'tax below a SECOND application rather than the first. Payload: ' . json_encode($taxed));
 
-        $this->assertEqualsWithDelta(22.00, (float) ($taxed['tax_price'] ?? -1), 0.0001,
-            'THE SECOND APPLICATION: 10% of the tax-INCLUSIVE 220.00 is 22.00, not the 20.00 the '
-            . 'merchant\'s band on 200.00 of goods comes to. Payload: ' . json_encode($taxed));
+        $this->assertEqualsWithDelta(20.00, (float) ($taxed['tax_price'] ?? -1), 0.0001,
+            'THE BAND IS APPLIED ONCE. 10% of the NET 200.00 the merchant typed is 20.00. A 22.00 '
+            . 'here is the pre-correction second application — 10% of the tax-INCLUSIVE 220.00 — '
+            . 'and means owner ruling 2026-12-03 §1 Q1 has been undone. Payload: ' . json_encode($taxed));
 
-        $this->assertEqualsWithDelta(242.00, (float) ($taxed['total_sub_price'] ?? -1), 0.0001,
-            'total_sub_price is 220.00 + 22.00, and this is the figure every order writer reads. '
+        $this->assertEqualsWithDelta(220.00, (float) ($taxed['total_sub_price'] ?? -1), 0.0001,
+            'total_sub_price is the gross merchandise with no carriage posted on this endpoint, '
+            . 'and this is the figure every order writer reads. It was 242.00 = 220.00 + 22.00. '
             . 'Payload: ' . json_encode($taxed));
+
+        /* OWNER RULING §1 Q2 — `net_base`, ASSERTED AS AN IDENTITY AT THE PRIMITIVE.
+           `net_product_price` is the key the two cart readers now answer, and it is what
+           `OrderPriceComponents::productPriceFor()` reproduces from the four figures a writer
+           holds. If this identity fails, no order writer downstream can reconcile. */
+        $this->assertEqualsWithDelta(200.00, (float) ($taxed['net_product_price'] ?? -1), 0.0001,
+            'net_product_price is the 200.00 of goods net of the band: ' . json_encode($taxed));
+
+        $this->assertEqualsWithDelta(
+            (float) ($taxed['total_sub_price'] ?? -1),
+            (float) ($taxed['net_product_price'] ?? -1) + (float) ($taxed['tax_price'] ?? -1),
+            0.0001,
+            'THE net_base IDENTITY FAILS IN THE CART PAYLOAD, so nothing downstream can reconcile: '
+            . json_encode($taxed)
+        );
+
+        /* THE Q3 RULED HALF, MEASURED ON THE CONTROL. With no jurisdiction posted the merchant's
+           band is not applicable to this shopper, so the applicable tax is 0.00 and under
+           `config('commerce.single_tax_application.non_applicable_band') === 'stays_in_price'`
+           the whole 220.00 is merchandise. The pre-correction payload recorded tax 0.00 beside a
+           price that CONTAINED the band, which is the VAT-record half of the finding. */
+        $this->assertEqualsWithDelta(220.00, (float) ($bare['net_product_price'] ?? -1), 0.0001,
+            'with no applicable band the whole displayed amount is merchandise, which is the '
+            . 'isolated `stays_in_price` reading: ' . json_encode($bare));
     }
 
     // =============================================================================================
@@ -417,10 +453,16 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * THE REGISTER'S OWN FIXTURE, RE-DRIVEN. 2 x 100.00 of goods, a 10% band, 25.00 of carriage.
-     * Stored: 220.00 / 22.00 / 25.00 / 267.00, and the row RECONCILES while being wrong.
+     * **THE OWNER'S FIRST FIGURE. 245.00, NOT 267.00.** Owner ruling 2026-12-03 §1 Q1 APPROVED:
+     * *"The exclusive-tax fixture must charge 245.00, not 267.00."*
+     *
+     * The register's own fixture, re-driven: 2 x 100.00 of goods, a 10% band, 25.00 of carriage.
+     * Before the correction this stored 220.00 / 22.00 / 25.00 / 267.00 and the row RECONCILED
+     * while being wrong, which is why no existing "adds up" check in this repository could see the
+     * defect. It now stores 200.00 / 20.00 / 25.00 / 245.00 and reconciles because the components
+     * are right, not because two wrong figures agree.
      */
-    public function test_the_stored_cod_charge_applies_the_band_twice(): void
+    public function test_the_stored_cod_charge_applies_the_band_once(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00);
 
@@ -428,41 +470,61 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
 
         $this->assertNotNull($row, 'premise: the cod checkout wrote an orders row');
 
-        $this->assertEqualsWithDelta(220.00, (float) $row->product_price, 0.0001,
-            'orders.product_price is not the tax-inclusive 220.00: ' . $this->describe($row));
-        $this->assertEqualsWithDelta(22.00, (float) $row->tax_price, 0.0001,
-            'orders.tax_price is not the 22.00 second application: ' . $this->describe($row));
-        $this->assertEqualsWithDelta(25.00, (float) $row->delivery_price, 0.0001,
-            'orders.delivery_price did not take the selected method\'s cost, so "shipping present" '
-            . 'is not true of this row: ' . $this->describe($row));
-
-        $this->assertEqualsWithDelta(267.00, (float) $row->final_price, 0.0001, sprintf(
-            'THE CHARGED TOTAL IS NO LONGER THE DOUBLE-BANDED 267.00. Row: %s. A single '
-            . 'application of the merchant\'s 10%% band on 200.00 of goods plus 25.00 of carriage '
-            . 'is 245.00. If it is 245.00 now, GAP-143 (a) / work-queue S21.4 has been fixed: '
-            . 'invert this case, say which owner decision authorised it, and invert '
-            . 'Gap143ShippingTaxOrderTotalsTest in the same change. If it is some third figure, '
-            . 'something else moved and this is the place to find out what.',
+        $this->assertEqualsWithDelta(245.00, (float) $row->final_price, 0.0001, sprintf(
+            'THE CHARGED TOTAL IS NOT THE OWNER-RULED 245.00. Row: %s. A single application of the '
+            . 'merchant\'s 10%% band on 200.00 of goods plus 25.00 of carriage is 245.00, and '
+            . 'owner ruling 2026-12-03 §1 Q1 approved exactly that figure against the '
+            . 'pre-correction 267.00. A 267.00 here means the correction has been undone; any '
+            . 'third figure means something else moved and this is the place to find out what.',
             $this->describe($row)
         ));
 
+        /* OWNER RULING §1 Q2 — `net_base`. product_price is the NET merchandise, which is the
+           200.00 the merchant typed; tax_price is the applicable tax on that net base. */
+        $this->assertEqualsWithDelta(200.00, (float) $row->product_price, 0.0001,
+            'orders.product_price is not the NET 200.00 the merchant typed. It was the '
+            . 'tax-inclusive 220.00: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(20.00, (float) $row->tax_price, 0.0001,
+            'orders.tax_price is not the single application on the net base. It was the 22.00 '
+            . 'second application: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(25.00, (float) $row->delivery_price, 0.0001,
+            'orders.delivery_price did not take the selected method\'s cost, so "shipping present" '
+            . 'is not true of this row: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(0.00, (float) $row->coupon_price, 0.0001,
+            'premise: no discount on this basket, so product_price is the net merchandise exactly '
+            . 'and not the net-plus-recorded-discount case: ' . $this->describe($row));
+
+        /* SHIPPING MUST NOT BECOME NEWLY TAXABLE — owner ruling §1 Q4, stated as a structural
+           relation rather than a second copy of the 20.00 above: the tax is the band on the
+           MERCHANDISE component alone. On this fixture the band on merchandise plus carriage would
+           be 22.50 and the band on the whole charge 24.50, so either would fail here. */
+        $this->assertEqualsWithDelta(
+            round((float) $row->product_price * 10.0 / 100.0, 2),
+            (float) $row->tax_price,
+            0.0001,
+            'THE CARRIAGE HAS BECOME TAXABLE. tax_price must be the band on product_price alone: '
+            . $this->describe($row)
+        );
+
         $this->assertTrue($this->reconcile($row)['matches'], sprintf(
-            'THE OVERCHARGING ROW STOPPED RECONCILING. That it reconciles is the finding: every '
-            . '"adds up" check in this repository answers matches:true on a charge that is 22.00 '
-            . 'too high, which is why no existing pin could see this class of defect. Verdict: %s',
-            json_encode($this->reconcile($row))
+            'THE ROW DOES NOT RECONCILE. Owner ruling §1 Q2 is explicit that final_price must '
+            . 'reconcile against the correctly defined components, and '
+            . 'OrderPriceComponents::productPriceFor() makes that an identity rather than a '
+            . 'coincidence. Verdict: %s', json_encode($this->reconcile($row))
         ));
     }
 
     /**
-     * A SECOND FIXTURE WITH DIFFERENT VALUES, so the result cannot be a coincidence of 10% on 200.
-     * 3 x 50.00 of goods, a 20% band, 15.00 of carriage.
+     * A SECOND FIXTURE WITH DIFFERENT VALUES, so the correction cannot be a coincidence of 10% on
+     * 200. 3 x 50.00 of goods, a 20% band, 15.00 of carriage.
      *
-     * AND IT SEPARATES "TWICE" FROM "COMPOUNDED", which the register's fixture does not do as
-     * sharply: the excess is 36.00, which is 20% of the tax-inclusive 180.00, not the 30.00 that a
-     * second application on the 150.00 of goods would be.
+     * IT ALSO SEPARATES "TWICE" FROM "COMPOUNDED", which the register's fixture does not do as
+     * sharply, and that distinction is the reason the correction had to invert the engine's own
+     * embedded band rather than subtract a flat second amount: the pre-correction excess here was
+     * 36.00, which is 20% of the tax-inclusive 180.00, not the 30.00 that a second application on
+     * the 150.00 of goods would have been. Stored before: 180.00 / 36.00 / 15.00 / 231.00.
      */
-    public function test_the_second_application_compounds_on_the_tax_inclusive_base(): void
+    public function test_the_band_is_applied_once_on_a_second_independent_fixture(): void
     {
         $this->seedFixture(50.00, 3, 20.0, 15.00);
 
@@ -470,23 +532,25 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
 
         $this->assertNotNull($row, 'premise: the cod checkout wrote an orders row');
 
-        $this->assertEqualsWithDelta(180.00, (float) $row->product_price, 0.0001,
-            '3 x (50.00 + 20%) is 180.00: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(150.00, (float) $row->product_price, 0.0001,
+            'orders.product_price is the NET 3 x 50.00 the merchant typed. It was the tax-inclusive '
+            . '180.00: ' . $this->describe($row));
 
-        $this->assertEqualsWithDelta(36.00, (float) $row->tax_price, 0.0001, sprintf(
-            'THE SECOND APPLICATION LANDS ON THE TAX-INCLUSIVE BASE. 20%% of 180.00 is 36.00; 20%% '
-            . 'of the 150.00 of goods would be 30.00. A 30.00 here would mean the band is applied '
-            . 'twice but not compounded, which is a different defect. Row: %s',
+        $this->assertEqualsWithDelta(30.00, (float) $row->tax_price, 0.0001, sprintf(
+            'THE BAND IS APPLIED ONCE, ON THE NET BASE. 20%% of the 150.00 of goods is 30.00. A '
+            . '36.00 here is 20%% of the tax-inclusive 180.00 — the compounded second application '
+            . 'this correction removes. Row: %s',
             $this->describe($row)
         ));
 
-        $this->assertEqualsWithDelta(231.00, (float) $row->final_price, 0.0001, sprintf(
-            'the charge is 150.00 x 1.20^2 + 15.00 = 231.00 where a single application gives '
-            . '150.00 + 30.00 + 15.00 = 195.00, an excess of 36.00. Row: %s', $this->describe($row)
+        $this->assertEqualsWithDelta(195.00, (float) $row->final_price, 0.0001, sprintf(
+            'the charge is 150.00 + 30.00 + 15.00 = 195.00. It was 150.00 x 1.20^2 + 15.00 = '
+            . '231.00, an excess of 36.00 on a basket of 150.00 of goods. Row: %s',
+            $this->describe($row)
         ));
 
         $this->assertTrue($this->reconcile($row)['matches'],
-            'this row reconciles too, on a second fixture: ' . json_encode($this->reconcile($row)));
+            'the row reconciles on a second fixture too: ' . json_encode($this->reconcile($row)));
     }
 
     // =============================================================================================
@@ -503,15 +567,23 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
      * The cart then EXTRACTS the contained share — `200.00 x 10 / 110 = 18.18`, which is the right
      * figure to DISCLOSE — and adds it to the total anyway.
      *
-     * Measured: 200.00 / 18.18 / 25.00 / 243.18, where the merchant's own configuration says the
-     * shopper owes 200.00 for the goods and 25.00 for carriage, i.e. 225.00, with 18.18 of that
-     * being tax already inside the 200.00.
+     * Measured before the correction: 200.00 / 18.18 / 25.00 / 243.18, where the merchant's own
+     * configuration says the shopper owes 200.00 for the goods and 25.00 for carriage, i.e.
+     * 225.00, with 18.18 of that being tax already inside the 200.00.
      *
-     * AND THE TWO ENDPOINTS DISAGREE ON THE SAME CHECKOUT: `shipping-method` reports the inclusive
-     * 18.18 while `get-tax-data` reports an exclusive 20.00 on the same basket, because
+     * **THE OWNER'S SECOND FIGURE. 225.00, NOT 243.18.** Owner ruling 2026-12-03 §1 Q1 APPROVED:
+     * *"the inclusive-tax fixture 225.00, not 243.18."* The ruling also binds the mechanism —
+     * *"handle tax-inclusive merchandise by extracting its contained tax correctly without
+     * charging it again"* and *"Preserve the customer-facing meaning of inclusive and exclusive
+     * prices"* — so the 18.18 is still DISCLOSED in `tax_price`, and the shopper still pays the
+     * 200.00 they were shown. Only the addition is gone.
+     *
+     * AND THE TWO ENDPOINTS STILL DISAGREE ON THE SAME CHECKOUT: `shipping-method` reports the
+     * inclusive 18.18 while `get-tax-data` reports an exclusive 20.00 on the same basket, because
      * `Tax::TaxCount()` is reached on a branch that does not test the pair the way the cart does.
+     * That is display-only and is tracked separately as `GAP-1393`; the case below it measures it.
      */
-    public function test_inclusive_pricing_adds_the_contained_tax_on_top_as_well(): void
+    public function test_inclusive_pricing_discloses_the_contained_tax_without_adding_it(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00, [
             'price_type' => 'inclusive',
@@ -530,20 +602,38 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
 
         $this->assertNotNull($row, 'premise: the cod checkout wrote an orders row');
 
-        $this->assertEqualsWithDelta(200.00, (float) $row->product_price, 0.0001,
-            'orders.product_price is the typed, tax-containing 200.00: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(225.00, (float) $row->final_price, 0.01, sprintf(
+            'THE INCLUSIVE CHARGE IS NOT THE OWNER-RULED 225.00. 200.00 of tax-containing goods '
+            . 'plus 25.00 of carriage is 225.00, and owner ruling 2026-12-03 §1 Q1 approved exactly '
+            . 'that figure against the pre-correction 243.18. Row: %s', $this->describe($row)
+        ));
+
+        /* THE CUSTOMER-FACING MEANING IS PRESERVED — the ruling's own words. The shopper pays the
+           200.00 they were shown for the goods: the contained tax is disclosed INSIDE it, not
+           added beside it. This is the assertion a reader needs to see that 225.00 is not a
+           discount. */
+        $this->assertEqualsWithDelta(
+            200.00,
+            (float) $row->product_price + (float) $row->tax_price,
+            0.01,
+            'THE SHOPPER IS NO LONGER CHARGED THE TYPED PRICE FOR THE GOODS. Under inclusive '
+            . 'pricing product_price + tax_price must be the 200.00 the merchant typed and the '
+            . 'shopper was shown: ' . $this->describe($row)
+        );
 
         $this->assertEqualsWithDelta(18.18, (float) $row->tax_price, 0.01, sprintf(
             'orders.tax_price is the share CONTAINED in the 200.00 — 200 x 10 / 110 = 18.18 — '
-            . 'which is the correct figure to disclose and the wrong one to add. Row: %s',
+            . 'which the ruling keeps as the disclosure and no longer adds. Row: %s',
             $this->describe($row)
         ));
 
-        $this->assertEqualsWithDelta(243.18, (float) $row->final_price, 0.01, sprintf(
-            'A MERCHANT ON INCLUSIVE PRICING IS OVERCHARGED BY THE CONTAINED TAX. 200.00 of '
-            . 'tax-containing goods plus 25.00 of carriage is 225.00; the charge is 243.18. This '
-            . 'is a SECOND finding beside GAP-143 (a) and a different mechanism — extraction and '
-            . 're-addition rather than compounding. Row: %s', $this->describe($row)
+        $this->assertEqualsWithDelta(181.82, (float) $row->product_price, 0.01,
+            'orders.product_price is the goods NET of the contained band, which is owner ruling '
+            . '§1 Q2 `net_base` under inclusive pricing. It was the typed 200.00: '
+            . $this->describe($row));
+
+        $this->assertTrue($this->reconcile($row)['matches'], sprintf(
+            'the inclusive row does not reconcile: %s', json_encode($this->reconcile($row))
         ));
     }
 
@@ -670,11 +760,26 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
      * writes `product_price` from `total_sub_price` (242.00) and `tax_price` 22.00, which cannot
      * produce 245.00.
      *
-     * SO THE TWO SHIPPED CHECKOUTS CHARGE DIFFERENT AMOUNTS FOR THE SAME BASKET IN THE SAME STORE —
-     * 267.00 through COD and 245.00 through the relay — and the one whose row does not reconcile is
-     * the one charging correctly. That is the fact an "adds up" check inverts.
+     * BEFORE THE CORRECTION THE TWO SHIPPED CHECKOUTS CHARGED DIFFERENT AMOUNTS FOR THE SAME
+     * BASKET IN THE SAME STORE — 267.00 through COD and 245.00 through the relay — and the one
+     * whose row did NOT reconcile was the one charging correctly. That is the fact an "adds up"
+     * check inverts, and it is why this case asserted `matches:false`.
+     *
+     * **IT NOW RECONCILES, AND THE TWO CHECKOUTS AGREE.** `J18` (owner ruling §2) requires that
+     * *"the same basket must produce the same financial result across every supported checkout and
+     * payment path"*, and `orders.product_price` comes from the one definition in
+     * `App\Support\Commerce\OrderPriceComponents::productPriceFor()` on every writer.
+     *
+     * THE PLACEMENT OF THAT CALL IN THIS WRITER IS A MEASURED FINDING OF ITS OWN, recorded here
+     * because this case is what caught it. `PaymentController::whatsapp()` dispatches
+     * `AddAdditionalFields` AFTER `$order->save()`, where the other twelve writers dispatch it
+     * BEFORE. A sweep anchored on that event therefore assigned a `product_price` this writer
+     * never persisted, and the stored relay row kept the pre-correction figure while the charge
+     * was already correct — i.e. exactly the symptom this case was written to record, arriving
+     * from a different cause. It is anchored on `OrderTotalReconciler::warnIfInconsistent()`
+     * instead, which is before the save in every writer that has one.
      */
-    public function test_the_relay_checkout_charges_the_corrected_total_and_does_not_reconcile(): void
+    public function test_the_relay_checkout_charges_the_corrected_total_and_now_reconciles(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00);
 
@@ -709,46 +814,68 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
             'premise: this is the relay writer\'s row and not some other path\'s');
 
         $this->assertEqualsWithDelta(245.00, (float) $row->final_price, 0.0001, sprintf(
-            'THE RELAY CHECKOUT NO LONGER CHARGES 245.00. The COD writer charges 267.00 for this '
-            . 'same basket, and the 245.00 here is the single-application total. If these two now '
-            . 'agree, say which one moved. Row: %s', $this->describe($row)
+            'THE RELAY CHECKOUT NO LONGER CHARGES 245.00. Row: %s', $this->describe($row)
         ));
 
-        $this->assertFalse($this->reconcile($row)['matches'], sprintf(
-            'THE RELAY ROW NOW RECONCILES. It did not: product_price 242.00 + tax 22.00 + delivery '
-            . '25.00 is 289.00 against a charged 245.00. That the correctly-charging path is the '
-            . 'one that fails the arithmetic check — and the overcharging path the one that passes '
-            . 'it — is the finding this case exists for. Verdict: %s',
+        $this->assertTrue($this->reconcile($row)['matches'], sprintf(
+            'THE RELAY ROW STILL DOES NOT RECONCILE. It held product_price 242.00 + tax 22.00 + '
+            . 'delivery 25.00 = 289.00 against a charged 245.00. Owner ruling §1 Q2 requires '
+            . 'final_price to reconcile against the components, and this writer is the one whose '
+            . 'AddAdditionalFields event fires after $order->save() — so a product_price assigned '
+            . 'at that anchor is never persisted. Verdict: %s',
             json_encode($this->reconcile($row))
         ));
+
+        /* `J18` — SAME BASKET, SAME FINANCIAL RESULT. The COD writer is measured on the identical
+           fixture by test_the_stored_cod_charge_applies_the_band_once; the components are
+           asserted here so a divergence between the two writers names itself rather than showing
+           up as a total that happens to agree. */
+        $this->assertEqualsWithDelta(200.00, (float) $row->product_price, 0.0001,
+            'the relay writer disagrees with the COD writer on the merchandise: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(20.00, (float) $row->tax_price, 0.0001,
+            'the relay writer disagrees with the COD writer on the tax: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(25.00, (float) $row->delivery_price, 0.0001,
+            'the relay writer disagrees with the COD writer on the carriage: ' . $this->describe($row));
     }
 
     // =============================================================================================
-    //  THE API WRITER — IT CANNOT COMPLETE A SHIPPING-ON ORDER AT ALL
+    //  THE API WRITER — IT COULD NOT COMPLETE A SHIPPING-ON ORDER AT ALL (`GAP-1390`)
     // =============================================================================================
 
     /**
-     * `ApiController::place_order()` THROWS ON EVERY SHIPPING-ON ORDER, AND THE STOCK IS TAKEN AND
-     * GIVEN BACK.
+     * `GAP-1390`. `ApiController::place_order()` THREW ON EVERY SHIPPING-ON ORDER, AND THE STOCK WAS
+     * TAKEN AND GIVEN BACK. It now completes at the owner-ruled total.
      *
-     * `docs/development/phase-4/findings/order-write.md` recorded this as an unmeasured lead:
-     * `$data['shipping_total_price']` comes from `CartController::get_shipping_method()` through
-     * `currency_format_with_sym()`, so it is a FORMATTED STRING. Measured here: `'$267.00'`, for
-     * which `is_numeric` is false and `(float)` is 0.0. On PHP 8.3 the branch
-     * `max(0, $data['shipping_total_price'] + $tax_price - $coupon_price)` therefore raises
+     * CONFIRMED BY EXECUTION BEFORE IT WAS FIXED, which is the only reason it is called a defect
+     * here: this case asserted `assertSame(500, ...)` and `assertSame('TypeError',
+     * $body['exception'])` and both passed, against the shipping-OFF control in the next case
+     * which wrote an order from the same fixture.
+     *
+     * THE MECHANISM. `docs/development/phase-4/findings/order-write.md` recorded it as an
+     * unmeasured lead: `$data['shipping_total_price']` comes from
+     * `CartController::get_shipping_method()` through `currency_format_with_sym()`, so it is a
+     * FORMATTED STRING — measured, `'$267.00'` — for which `is_numeric` is false and `(float)`
+     * is 0.0. On PHP 8.3 the branch
+     * `max(0, $data['shipping_total_price'] + $tax_price - $coupon_price)` therefore raised
      * `TypeError: Unsupported operand types: string + string` — HTTP 500, no `orders` row.
      *
-     * THE LEAD'S HARMFUL READING IS REFUTED. It said the throw happens *"after the stock has been
-     * taken"*. It does, but `restoreStockDecrements()` fires: `stock_movements` gains an
-     * `order_place` row AND an `order_cancel` row, and `products.product_stock` is unchanged. So
-     * this is a dead endpoint, not a half-written state — which matters, because
-     * `CLAUDE.md` is explicit that a 500 after a commit is not a refusal, and here it is one.
+     * THE LEAD'S HARMFUL READING WAS REFUTED. It said the throw happens *"after the stock has been
+     * taken"*. It did, but `restoreStockDecrements()` fired: `stock_movements` gained an
+     * `order_place` row AND an `order_cancel` row, and `products.product_stock` was unchanged. So
+     * it was a dead endpoint, not a half-written state — which matters, because `CLAUDE.md` is
+     * explicit that a 500 after a commit is not a refusal, and that one was one.
      *
-     * The shipping-OFF control is the liveness proof: the same fixture and the same request write
-     * an order and move stock 500 -> 498, so the 500 above is the shipping-on branch and not a
-     * broken fixture.
+     * THE FIX READS THE SERVER-SIDE FIGURE INSTEAD OF THE FORMATTED ONE. `$final_sub_total_price`
+     * is `$cartlist['total_sub_price']`, the merchandise charge the corrected cart built, and
+     * `$delivery_price` is the carriage — which is what `shipping_total_price` was a rendering
+     * OF. The payload key is deliberately unchanged: the Flutter admin app and the storefront both
+     * decode it, so its shape is API compatibility, and
+     * `OrderPriceComponents::productPriceFor()` refuses a formatted string rather than reading it
+     * as 0.0 so that this class of defect cannot return silently.
+     *
+     * The shipping-OFF control in the next case is still the liveness proof.
      */
-    public function test_the_api_writer_throws_on_a_shipping_on_order_and_leaves_no_state(): void
+    public function test_the_api_writer_completes_a_shipping_on_order_at_the_corrected_total(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00);
 
@@ -758,13 +885,19 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
         ]);
         $payload = json_decode($method->getContent(), true) ?? [];
 
-        $this->assertSame('$267.00', $payload['shipping_total_price'] ?? null, sprintf(
-            'THE OPERAND. place_order reads this key as a number and it is a currency-formatted '
-            . 'string. If it is numeric now the TypeError below is fixed and this case should say '
-            . 'which change fixed it. Payload: %s', json_encode($payload)
-        ));
+        /* THE OPERAND IS STILL A FORMATTED STRING, AND THAT IS DELIBERATE. `GAP-1390` was fixed by
+           stopping `place_order` from reading this key as a number, NOT by changing what
+           `get_shipping_method()` answers — which is a payload the Flutter admin app and the
+           storefront both decode, so its shape is API compatibility. The figure inside it moved
+           from '$267.00' to '$245.00' with the Q1 correction, which is why this premise asserts
+           the PROPERTY (non-numeric) and not the text. */
         $this->assertFalse(is_numeric($payload['shipping_total_price'] ?? null),
-            'premise: the operand really is non-numeric, which is what makes PHP 8 throw');
+            'premise: the operand is still non-numeric, so this case still covers the hazard. If '
+            . 'it is numeric now, the payload shape changed and that is an API-compatibility '
+            . 'question in its own right. Payload: ' . json_encode($payload));
+        $this->assertStringContainsString('245.00', (string) ($payload['shipping_total_price'] ?? ''),
+            'the formatted rendering carries the corrected 245.00, not the pre-correction 267.00: '
+            . json_encode($payload));
 
         $stockBefore = (int) DB::table('products')->where('id', $this->product->id)->value('product_stock');
         $movesBefore = (int) DB::table('stock_movements')->count();
@@ -782,37 +915,50 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
             'premise: the customer token authenticated, or this measures the middleware and not '
             . 'the handler');
 
-        $body = json_decode((string) $response->getContent(), true) ?? [];
-
-        $this->assertSame(500, $response->status(), sprintf(
-            'THE API WRITER NO LONGER THROWS ON A SHIPPING-ON ORDER. It did: TypeError at '
-            . 'ApiController::place_order, because `$data[\'shipping_total_price\']` is the string '
-            . '"$267.00". If this is 200 now the endpoint has been repaired and the charge it '
-            . 'writes needs measuring, because no shipping-on API order has ever been written. '
-            . 'Body: %s', substr((string) $response->getContent(), 0, 300)
+        $this->assertSame(200, $response->status(), sprintf(
+            'THE API WRITER STILL CANNOT COMPLETE A SHIPPING-ON ORDER. It raised '
+            . '"TypeError: Unsupported operand types: string + string" at '
+            . 'ApiController::place_order, because `$data[\'shipping_total_price\']` is a '
+            . 'currency-formatted string and the arm added it. `GAP-1390`. Body: %s',
+            substr((string) $response->getContent(), 0, 300)
         ));
 
-        $this->assertSame('TypeError', $body['exception'] ?? null,
-            'the 500 is no longer the string-arithmetic TypeError, so it is a different failure: '
-            . substr((string) $response->getContent(), 0, 300));
+        $row = $this->storedOrder();
+        $this->assertNotNull($row, 'THE SHIPPING-ON API ORDER WAS NOT WRITTEN. No shipping-on API '
+            . 'order had ever been written before this fix, so there is no historical row of this '
+            . 'shape to compare against. Body: ' . substr((string) $response->getContent(), 0, 300));
 
-        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $this->store->id)->count(),
-            'an order row survived the throw, which would be a half-written financial record');
+        $this->assertEqualsWithDelta(245.00, (float) $row->final_price, 0.0001, sprintf(
+            'THE API WRITER DOES NOT CHARGE THE SAME AS THE WEB WRITER ON THE SAME BASKET, which '
+            . 'is `J18`: *"the same basket must produce the same financial result across every '
+            . 'supported checkout and payment path"*. The COD web writer charges the owner-ruled '
+            . '245.00. Row: %s', $this->describe($row)
+        ));
+        $this->assertEqualsWithDelta(200.00, (float) $row->product_price, 0.0001,
+            'the API writer disagrees with the web writer on the merchandise: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(20.00, (float) $row->tax_price, 0.0001,
+            'the API writer disagrees with the web writer on the tax: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(25.00, (float) $row->delivery_price, 0.0001,
+            'the API writer did not record the carriage: ' . $this->describe($row));
+        $this->assertTrue($this->reconcile($row)['matches'],
+            'the API writer\'s row does not reconcile: ' . json_encode($this->reconcile($row)));
 
-        $this->assertSame($stockBefore,
+        /* THE STOCK NOW MOVES ONCE AND IS NOT GIVEN BACK, which is the liveness half: before the
+           fix the throw fired `restoreStockDecrements()` and the two compensating movements made
+           the net change zero. A net-zero here would mean the order aborted after all. */
+        $this->assertSame($stockBefore - $this->qty,
             (int) DB::table('products')->where('id', $this->product->id)->value('product_stock'),
-            'STOCK MOVED ACROSS THE THROW. It did not: the decrement is compensated. A net change '
-            . 'here is a half-written state and a finding in its own right.');
+            'the stock did not move, so the writer did not complete: ' . $this->describe($row));
 
-        $this->assertSame($movesBefore + 2, (int) DB::table('stock_movements')->count(),
-            'the two movements — order_place then order_cancel — are what make the net-zero above '
-            . 'a COMPENSATION rather than a decrement that never happened; without them this case '
-            . 'would pass whether or not the stock path was reached at all');
+        $this->assertSame($movesBefore + 1, (int) DB::table('stock_movements')->count(),
+            'there is more than one stock movement, so the decrement was compensated and the '
+            . 'order did not really complete');
 
         $this->assertSame(
-            ['order_place', 'order_cancel'],
+            ['order_place'],
             DB::table('stock_movements')->orderBy('id')->pluck('reason')->all(),
-            'the two movements are not the take and its give-back'
+            'the single movement is not the order_place take; an order_cancel beside it is the '
+            . 'pre-fix compensation this case used to record'
         );
     }
 
@@ -846,24 +992,28 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
             'premise: the stock path really is reached on this fixture, which is what makes the '
             . 'net-zero in the shipping-on case a compensation');
 
-        $this->assertEqualsWithDelta(242.00, (float) $row->product_price, 0.0001,
-            'orders.product_price is `total_sub_price` — the double-counted 242.00, which is '
-            . 'neither the 200.00 of goods nor the 220.00 charged: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(200.00, (float) $row->product_price, 0.0001,
+            'orders.product_price is the NET 200.00 of goods. It was `total_sub_price` — the '
+            . 'double-counted 242.00, which was neither the 200.00 of goods nor the 220.00 '
+            . 'charged: ' . $this->describe($row));
 
-        $this->assertEqualsWithDelta(0.00, (float) $row->tax_price, 0.0001,
-            'orders.tax_price is 0 because place_order reads `tax_info`, a key cart_list never '
-            . 'returns: ' . $this->describe($row));
+        $this->assertEqualsWithDelta(20.00, (float) $row->tax_price, 0.0001,
+            'orders.tax_price is the applicable band. It was 0.00 for EVERY API order, because '
+            . 'place_order read `tax_info` — a key `cart_list()` never returns — which is the '
+            . 'VAT-record half of `GAP-1390` and is now resolved through OrderTaxResolver: '
+            . $this->describe($row));
 
         $this->assertEqualsWithDelta(220.00, (float) $row->final_price, 0.0001, sprintf(
             'with shipping OFF the API charge is the tax-inclusive 220.00, which is the SINGLE '
-            . 'application and therefore correct for a basket with no carriage. So the API writer '
-            . 'undercharges relative to the web writer by exactly the second application. Row: %s',
+            . 'application and was therefore already correct for a basket with no carriage. The '
+            . 'correction must not have moved it. Row: %s',
             $this->describe($row)
         ));
 
-        $this->assertFalse($this->reconcile($row)['matches'],
-            'this row has never added up and that is what the existing known-bad pin records: '
-            . json_encode($this->reconcile($row)));
+        $this->assertTrue($this->reconcile($row)['matches'],
+            'THE SHIPPING-OFF API ROW STILL DOES NOT ADD UP. It never did — 242.00 + 0.00 + 0.00 '
+            . 'against a charged 220.00 — and that is what the existing known-bad pin recorded. '
+            . 'Owner ruling §1 Q2 requires it to reconcile now: ' . json_encode($this->reconcile($row)));
     }
 
     // =============================================================================================
@@ -871,13 +1021,21 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * THE CORRECTED DERIVATION ANSWERS THE FIGURE THE SHIPPED PRODUCT ANSWERS ON ITS OTHER PATHS,
-     * on the same seeded store, through the same engine.
+     * THE LANDED DERIVATION ANSWERS THE CHARGE THE SHIPPED PRODUCT NOW MAKES, on the same seeded
+     * store, through the same engine.
      *
      * Driven here rather than in the unit test because the point is that it agrees with a MEASURED
      * charge from this fixture, not that its arithmetic is self-consistent.
+     *
+     * THE KEY IT COMPARES AGAINST CHANGED WITH THE CORRECTION, AND THE OLD NAME HAD BECOME A
+     * CLAIM ABOUT HISTORY. `shipped_charge` meant "what the shipped cart charges", which was the
+     * pre-correction figure while the correction was unlanded. Landing Q1 separated the two, and
+     * this case then compared 267.00 against a correctly charged 245.00. The keys are now `charge`
+     * (what a shopper pays) and `pre_correction_charge` (what a historical row was written with,
+     * which `HistoricalTaxOverchargeReport` reads), and both are asserted here so neither can
+     * drift unnoticed.
      */
-    public function test_the_prepared_correction_answers_the_single_application_total(): void
+    public function test_the_landed_correction_answers_the_charge_the_product_now_makes(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00);
 
@@ -921,18 +1079,24 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
         $row = $this->checkout();
         $this->assertNotNull($row, 'premise: the cod checkout wrote an orders row');
 
-        $this->assertEqualsWithDelta($derivation['shipped_charge'], (float) $row->final_price, 0.0001,
-            'THE DERIVATION\'S MODEL OF THE SHIPPED CHARGE DISAGREES WITH THE SHIPPED CHARGE. It '
-            . 'computes what the cart does today from the same primitives, so a disagreement means '
-            . 'either the model or the cart has moved and the excess below is not trustworthy. '
+        $this->assertEqualsWithDelta($derivation['charge'], (float) $row->final_price, 0.0001,
+            'THE DERIVATION\'S CHARGE DISAGREES WITH WHAT THE PRODUCT CHARGES. The two cart readers '
+            . 'call this derivation line by line, so a disagreement means the derivation and the '
+            . 'cart have diverged and nothing below is trustworthy. '
             . 'Derivation: ' . json_encode($derivation) . ' Row: ' . $this->describe($row));
 
+        $this->assertEqualsWithDelta(267.00, $derivation['pre_correction_charge'], 0.0001,
+            'THE PRE-CORRECTION MODEL HAS MOVED. It must still answer the 267.00 that was really '
+            . 'charged, because the read-only historical assessment states every affected order\'s '
+            . 'excess from it and cannot be re-measured against a row that no longer exists: '
+            . json_encode($derivation));
+
         $this->assertEqualsWithDelta(22.00, $derivation['excess'], 0.0001,
-            'the overcharge on this basket is 22.00: ' . json_encode($derivation));
+            'the overcharge this correction removes on this basket is 22.00: ' . json_encode($derivation));
     }
 
-    /** The inclusive case, against the 243.18 measured above. */
-    public function test_the_prepared_correction_answers_the_inclusive_total(): void
+    /** The inclusive case, against the owner-ruled 225.00 and the 243.18 that was charged before. */
+    public function test_the_landed_correction_answers_the_inclusive_charge(): void
     {
         $this->seedFixture(100.00, 2, 10.0, 25.00, [
             'price_type' => 'inclusive',
@@ -971,12 +1135,27 @@ final class TaxBandDoubleApplicationMeasurementTest extends SecurityTestCase
             . '18.18 disclosed rather than added: ' . json_encode($derivation));
 
         $this->assertEqualsWithDelta(18.18, $derivation['excess'], 0.01,
-            'the inclusive overcharge is the whole contained share: ' . json_encode($derivation));
+            'the inclusive overcharge this correction removes is the whole contained share: '
+            . json_encode($derivation));
+
+        $this->assertEqualsWithDelta(243.18, $derivation['pre_correction_charge'], 0.01,
+            'the pre-correction inclusive model must still answer the 243.18 that was charged, or '
+            . 'the historical assessment understates the inclusive population: ' . json_encode($derivation));
+
+        /* THE GUEST READER NEVER OVERCHARGED AN INCLUSIVE BASKET, which is why the historical
+           assessment has to tell guest rows from signed-in ones. `Cart::cart_list_cookie()`
+           exempted inclusive pricing where `ApiController::cart_list()` did not. */
+        $this->assertEqualsWithDelta(225.00, $derivation['pre_correction_charge_guest'], 0.01,
+            'the guest reader\'s pre-correction inclusive charge must be the correct 225.00: '
+            . json_encode($derivation));
+        $this->assertEqualsWithDelta(0.00, $derivation['excess_guest'], 0.01,
+            'a guest inclusive basket was never overcharged, so its excess is 0.00: '
+            . json_encode($derivation));
 
         $row = $this->checkout();
         $this->assertNotNull($row, 'premise: the cod checkout wrote an orders row');
-        $this->assertEqualsWithDelta($derivation['shipped_charge'], (float) $row->final_price, 0.01,
-            'the model of the shipped inclusive charge disagrees with the shipped charge: '
+        $this->assertEqualsWithDelta($derivation['charge'], (float) $row->final_price, 0.01,
+            'the derivation\'s inclusive charge disagrees with what the product charges: '
             . json_encode($derivation) . ' Row: ' . $this->describe($row));
     }
 
