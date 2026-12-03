@@ -3787,6 +3787,47 @@ public function UpdateCoupon(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY READ THE PRODUCT FORM'S DATA.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * store's whole category tree (id and name) and every `ProductVariant` row (id and
+         * variant) came back. The only control was tenancy, which admits every employee by design.
+         *
+         * BOTH LISTS IN THIS PAYLOAD ARE GATED ELSEWHERE ON THIS SURFACE -- `CategoryList()` on
+         * `Manage Product Category` and `VariantList()` on `Manage Products` -- so the form that
+         * bundles them was the weakest door to the same two sets.
+         *
+         * THE NAME IS `Create Product`, AND IT IS NEITHER OF THOSE TWO ON PURPOSE. This handler is
+         * the API's half of `ProductController::create()`, the web product form, which renders the
+         * same screen's categories, taxes, shipping, brands and labels behind `Create Product` --
+         * deliberately the same name its own `store()` write uses, because a READ PATH MUST NOT
+         * ALLOW WHAT THE WRITE PATH FORBIDS (F160, following F157). The API's own write twin,
+         * `AddProduct()`, asks `Create Product` through this very helper. So this read is exactly
+         * as narrow as the write it feeds, and takes its name from the screen rather than from the
+         * two lists.
+         *
+         * AN ANY-OF GATE NAMING THE TWO LIST PERMISSIONS WOULD HAVE BEEN WIDER THAN BOTH LISTS:
+         * `callerMayActInStore()` is an ANY-of, so a holder of `Manage Product Category` alone
+         * would have read the variant rows `VariantList()` refuses them. One name, the screen's.
+         *
+         * `Create Product` (SINGULAR) is seeded by `Utility::addNewData()`, as a row and onto the
+         * global `admin` role every self-registered merchant holds. `Create Products` is NOT a
+         * permission in this product -- it occurs nowhere in the seeds -- which is the trap this
+         * family has already met twice: a gate on a name no row exists for is a permanent 403.
+         *
+         * The web form carries no operator branch, deliberately, because an operator could not
+         * submit it. The operator IS admitted here, through `MerchantPermissions`' wildcard limb,
+         * because their admission is a standing property of this API family -- asserted over every
+         * gate shape in it -- and `isAbleTo()` alone REFUSES them. BELOW the tenancy control, so a
+         * foreign tenant keeps the answer it already gets, and the two refusals stay
+         * distinguishable: that one is `error()`'s HTTP 200 with `{status: 0}`, this one a 403.
+         */
+        if (! $this->callerMayActInStore(['Create Product'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $ProductData = [];
 
         $categoryarray = [];
@@ -4942,6 +4983,47 @@ public function ViewProduct(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY READ THE STAFF ROSTER.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * `id` and `name` of every `User` whose `current_store` is this store came back -- the
+         * merchant and their whole staff list. The only control was tenancy, and tenancy admits
+         * every employee of the merchant by design.
+         *
+         * LOW SEVERITY, STATED PLAINLY: names only. No `customers` row is read here, no e-mail, no
+         * address, no login state, and this handler writes nothing. What makes it a gap rather
+         * than a shrug is that the repository has already taken the judgement on this exact data --
+         * UserController::index() gates the same roster on `Manage User`, and
+         * UserController::userInfo() records REMOVING a same-tenant limb for precisely this reason.
+         * This door is that roster, one projection narrower.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from UserController::index(), and is seeded by
+         * Utility.php -- both as a row and onto the global `admin` role every self-registered
+         * merchant holds -- so a merchant can really grant it and a name no row exists for would
+         * have been a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the answer it already gets, and the
+         * two are distinguishable: the tenancy limb above answers error() -- HTTP 200 with
+         * `{status: 0}` and `Store not found!` -- while storePermissionDenied() is an explicit 403.
+         * Through callerMayActInStore() rather than isAbleTo(): its owner limb keeps the store's own
+         * owner admitted (a merchant holds no permission implicitly, and refusing the owner is the
+         * regression this family has already produced twice), and its MerchantPermissions limb
+         * answers the platform operator the wildcard, which isAbleTo() alone REFUSES.
+         *
+         * THE REVIEW FORM'S OWN WRITE IS A DIFFERENT NAME AND STAYS ONE: AddReview() asks
+         * `Create Testimonial`, read from TestimonialController::store(). This gate is about the
+         * roster this handler discloses, not about publishing a review -- the web's testimonial
+         * create screen (TestimonialController::create()) serves the category tree and no roster at
+         * all, so there is no web path on which `Create Testimonial` buys a staff member these
+         * names.
+         */
+        if (! $this->callerMayActInStore(['Manage User'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $ReviewData = [];
 
         $userarray = [];
@@ -4965,6 +5047,43 @@ public function ViewProduct(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY READ THE CATALOGUE.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and
+         * `Product::select('id', 'name')` for the requested category came back. The only control
+         * was tenancy, and tenancy admits every employee of the merchant by design --
+         * `creatorId()` resolves a staff row to their employer.
+         *
+         * A PER-CATEGORY PROJECTION OF A LIST THAT IS ITSELF GATED. `ProductList()` -- the same
+         * `products` rows, unfiltered -- has asked `Manage Products` since it was written, and so
+         * does `VariantList()`. Filtering those rows by `category_id` cannot make them readable by
+         * someone the list refuses, so this door takes the list's own name and invents nothing.
+         *
+         * `Manage Products` is seeded by `Utility::addNewData()`, both as a row and onto the global
+         * `admin` role every self-registered merchant holds, so a merchant can really grant it --
+         * a name no row exists for would have been a permanent 403.
+         *
+         * `callerMayActInStore()` AND NOT `refuseWithoutPermission()`, THOUGH THE LIST TWIN USES
+         * THE LATTER: `refuseWithoutPermission()` has no owner limb, which is why the census
+         * records `couponlist` and `Top_orders` refusing the store's own BARE owner. That is a
+         * known defect, and reproducing it on a new door would be shipping it on purpose. The
+         * owner-limbed helper also answers the platform operator the wildcard through
+         * `MerchantPermissions`, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass
+         * here.
+         *
+         * ABOVE THE VALIDATOR, like `AddProduct()`'s gate on this same resource: whether the caller
+         * may read the catalogue does not depend on the shape of their input, and a validator
+         * sitting above a gate is one of the ways a refusal test passes for the wrong reason. BELOW
+         * the tenancy control, so a foreign tenant keeps the answer it already gets -- and the two
+         * refusals stay distinguishable, that one being `error()`'s HTTP 200 with `{status: 0}` and
+         * `Store not found!` while this one is an explicit 403.
+         */
+        if (! $this->callerMayActInStore(['Manage Products'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $validator = \Validator::make(
@@ -12108,6 +12227,66 @@ public function updateStoreOwnerInfo(Request $request)
         // posture resolveOwnedStore() documents at :3765-3767.
         $store = $this->resolveOwnedStore($storeId);
         if (!$store) {
+            return response()->json(['status' => 'error', 'message' => 'Permission denied.', 'data' => null], 403);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY REWRITE THE STORE PROFILE.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and
+         * `stores.name` -- the PUBLIC shop name every storefront page and every invoice prints --
+         * came back rewritten. So did the rest of the profile block: `store_email`, `store_slug`,
+         * `custom_store_url`, the address block, `currency_format`, `site_rtl`, `date_format`,
+         * `timezone`, `invoice_logo` and `store_image`. The only control was tenancy, and tenancy
+         * admits every employee of the merchant by design -- `creatorId()` resolves a staff row to
+         * their employer.
+         *
+         * FOUR CONTROLS ALREADY FIRED HERE AND NONE OF THEM REACHED THOSE FIELDS, which is why the
+         * gap survived a reading of this handler: resolveOwnedStore() above (tenancy),
+         * mayChangeOwnerIdentity() below (the owner's name, login e-mail and mobile -- P1-SEC-18),
+         * StoreSettingsAccess::deniesRestrictedWrite() below that (the `currency_name` field alone
+         * -- P1-SEC-27, and NOT the whole-post refusesRestrictedPost()), and, two calls deep inside
+         * ThemeConfigurationService::writeSettings(), ThemeEditorGate::allowsManagement() (the
+         * `social_media` field alone, whose refusal is neither a status nor an exception but a key
+         * omitted from `updated_fields` at the same HTTP 200). All four stay exactly where they
+         * are: this gate PRECEDES them, it does not replace any of them, and
+         * AdminApiWithinTenantPermissionTest drives a PERMITTED staff member at `owner_email` so
+         * that the credential axis is still measured below it.
+         *
+         * THE PREDICATE IS THE ONE THIS RESOURCE ALREADY USES, so no business rule is invented
+         * here. The READ of this same block, getStoreOwnerInfo(), is on
+         * refuseUnlessMayAdministerStoreSettings(); the sibling WRITE updateStoreLanguage() is on
+         * permitsStoreScreen(); and `currency_name`, inside this very handler, is on the same
+         * service.
+         *
+         * permitsStoreScreen() AND NOT permits(), BECAUSE THE WEB IS WIDER AND THE EVIDENCE IS
+         * THIS HANDLER'S OWN FIELDS. AppSettingController::ThemeSettings() -- the Store Setting
+         * screen, gated on permitsStoreScreen() -- writes `$store->name`, `$store->email` and
+         * `store_slug`, and AppSettingController::index() reads `invoice_logo` and `theme_image`
+         * behind `Manage Store Setting`. A staff member holding only `Manage Store Setting` may
+         * therefore already rename the store on the web, and permits() here would be NARROWER than
+         * the product -- a tighter predicate that breaks a real merchant flow is a failure mode
+         * this phase has already hit twice. Both names are driven in the test.
+         *
+         * THE PREDICATE IS STORE-BLIND AND THAT IS DELIBERATE, SAID HERE SO A REVIEWER DOES NOT HAVE
+         * TO REDISCOVER IT. StoreSettingsAccess::permits() asks isAbleTo(), which unions a user's
+         * roles with no store predicate, so a staff member granted the name in one of their
+         * employer's stores holds it in all of them. resolveOwnedStore() above has already confined
+         * them to that employer, and this file's ownedStoreIds() records the judgement that crossing
+         * between a merchant's OWN stores is not a tenancy violation. The per-store alternative,
+         * MerchantPermissions::allowsAny(), would make this WRITE narrower than the READ of the same
+         * block (getStoreOwnerInfo, on permits()) and than the sibling write updateStoreLanguage, and
+         * breaking that symmetry on one of the three doors is worse than the property it would buy.
+         *
+         * BELOW the tenancy refusal, so a foreign tenant's answer is unchanged and this door stays
+         * the non-oracle it documents above. 403 in this handler's OWN refusal shape, which its
+         * tenancy refusal and both field refusals already answer: a new reason for an existing
+         * shape is not a contract change, while a new shape -- or a 401, which force-logs-out the
+         * shipped Flutter app -- would be. The same 403 is already what a staff member sees from
+         * this endpoint on an owner-identity change.
+         */
+        if (! \App\Services\StoreSettingsAccess::permitsStoreScreen($adminUser)) {
             return response()->json(['status' => 'error', 'message' => 'Permission denied.', 'data' => null], 403);
         }
 

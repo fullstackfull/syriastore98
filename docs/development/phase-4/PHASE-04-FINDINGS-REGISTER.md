@@ -1334,3 +1334,229 @@ merchant's wallet for a channel the store had never switched on.
    the owner, and **its details are withheld from this public repository pending remediation** under
    the same owner decision that keeps `GAP-390` to `GAP-392` as placeholders. Do not read item 1
    above as closing the family.
+
+---
+
+## P4-7b — admin API authorization: the behavioural census's residual (2026-12-03)
+
+The four `AdminApiRouteBehaviouralCensus{1,2,3,4}Test` files drive three principals over 124
+`api/admin/` routes, and their declared-`UNGATED` verdicts were given a disposition each in
+`docs/development/evidence/p04-p7-01-p8-02-p8-03-classification-2026-12-01.md` §4.2. Thirteen of
+nineteen are correctly ungated and one is gated at field level by something a route-level verdict
+cannot express. The rest were reported there as findings, and **four of those routes are closed
+here, in the three findings below** — each with the predicate the SAME RESOURCE was already using
+somewhere else, a read, a sibling write, or one field of the same handler, so none of these gates
+invents a business rule.
+
+**This section does not dispose of every row in that classification.** One further route is held for
+an owner decision — its nearest web twin deliberately asks no permission, and which name it should
+ask, if any, is a business-rule question rather than an engineering one — so it is neither gated nor
+described here. Nothing below should be read as closing it.
+
+All three keep the shape this surface already refuses with: an explicit **403**, never a 401,
+because the shipped Flutter admin app force-clears its session on any 401 and would turn one denied
+action into a logout. Each is driven with four legs — the platform operator, the store's own owner
+and a staff member holding the name, all **admitted**, and an unpermissioned staff member of the
+owning store **refused** — because a gate in this family has twice refused the store's own owner,
+and a refusal-only case cannot tell a gate from a door that admits nobody.
+
+### P4-F146 — `POST api/admin/updateStoreOwnerInfo` wrote the whole store profile with no permission — FIXED
+
+The handler had four controls and none of them reached the store profile, which is why a reading of
+it did not show the gap: `resolveOwnedStore()` settled tenancy — and tenancy admits every employee
+of the merchant by design, since `creatorId()` resolves a staff row to their employer;
+`mayChangeOwnerIdentity()` (P1-SEC-18) refused a *change* to the owner's name, login e-mail and
+mobile; `StoreSettingsAccess::deniesRestrictedWrite()` refused a change to `currency_name` and to
+**that field only** (P1-SEC-27 — the handler does not use the whole-post
+`refusesRestrictedPost()`); and `ThemeEditorGate::allowsManagement()`, two calls deep inside
+`ThemeConfigurationService::writeSettings()`, refused `social_media` by **omitting the key from
+`updated_fields`** at the same HTTP 200 — a refusal that is neither a status nor an exception.
+
+Everything else the handler validates and writes had no permission consulted: `store_name` —
+`stores.name`, the public shop name every storefront page and every invoice prints — plus
+`store_email`, `store_slug`, `custom_store_url`, the address block, `currency_format`, `site_rtl`,
+`date_format`, `timezone`, `invoice_logo` and `store_image`. Measured by the census, which pinned
+the rename as an ADMISSION and read it back through `DB::table('stores')`.
+
+**Why this was a gap and not a posture.** The predicate already guarded the neighbours on this very
+resource: the READ of the same block, `getStoreOwnerInfo()` (`api/admin/getStoreInfo`), is on
+`refuseUnlessMayAdministerStoreSettings()`; the sibling WRITE `updateStoreLanguage()` is on
+`StoreSettingsAccess::permitsStoreScreen()`; and `currency_name`, inside this same handler, is on
+the same service. So the read was gated, a sibling write was gated, one field of this write was
+gated, and the public shop name was not.
+
+Gated with **`StoreSettingsAccess::permitsStoreScreen()`** — the WIDER of the two settings
+predicates (operator, then tenant owner, then `Manage Setting`, else `Manage Store Setting`) —
+placed **below** the tenancy refusal so a foreign tenant's answer is unchanged and the door stays
+the non-oracle it documents. The wider predicate is not a concession: `AppSettingController::ThemeSettings()`,
+the web Store Setting screen, writes `$store->name`, `$store->email` and `store_slug` behind exactly
+it, and `AppSettingController::index()` reads `invoice_logo` and `theme_image` behind
+`Manage Store Setting`. A gate asking `permits()` here would have been NARROWER than the product,
+which is the failure mode this phase has already hit twice.
+
+**It PRECEDES the three field controls rather than replacing any of them**, and that is asserted:
+`AdminApiWithinTenantPermissionTest::test_update_store_owner_info_is_gated_on_either_settings_screen()`
+drives a staff member who HOLDS each settings name at the owner's login e-mail and the P1-SEC-18
+refusal still answers 403 with the address unchanged. Two neighbouring P1-SEC-18 premise cases —
+"a prefilled form may resubmit the owner's stored values" and "staff keep the store-level fields" —
+had their actor moved to a principal that can still reach the write, the same repair S45/S46 record
+making when P1-SEC-27 landed; both now drive the door's refusal as well, so the narrowing is
+measured and not silent.
+
+**What it costs, stated rather than discovered in production.** A staff member holding neither
+settings name can no longer save the store-profile screen from the shipped app. That is the web's
+own answer for these columns. A merchant *owner* holds no permission implicitly and is admitted by
+the predicate's second limb; the platform operator by its first, because `isAbleTo()` alone refuses
+the operator and there is no super-admin bypass here.
+
+**Falsified both ways.** Removing the gate re-reddens the refusal leg (the rename lands, 200).
+Renaming both permission constants to names no row exists for reddens it on the GRANT leg —
+*"staff granted `Manage Setting` was REFUSED, so the refusal leg beside this one has no control"* —
+which is the one-sided shape this family exists to rule out.
+
+**Contract.** The census pin was inverted in this same change, and the Contract suite's
+`StoreOwnerInfoThemeWriteContractTest` case that drove a zero-permission staff member now asserts
+the door's 403 in the envelope this endpoint already used for its three other refusals
+(`{status: 'error', message, data: null}`) — a new REASON for an existing shape, which the shipped
+app maps to `action_not_permitted` without clearing the session. The original contract it carried —
+a *service* refusal reported by omission from `updated_fields` at the same 200 — is not retired with
+it: it is now driven on the principal for whom the two gates disagree, a holder of
+`Manage Store Setting`, who passes the door and does not satisfy `allowsManagement()`.
+
+### P4-F147 — `GET api/admin/createreview` served the store's staff roster with no permission — FIXED
+
+`Api\DashboardController::CreateReview()` answers the id and name of every `User` whose
+`current_store` is the store — the merchant and their whole staff roster — and its only control was
+`resolveOwnedStore()`, i.e. tenancy, which admits every employee of the merchant by design because
+`creatorId()` resolves a staff row to their employer.
+
+**Low severity, stated plainly.** Names and ids only: no `customers` row is read, no address,
+e-mail, mobile or login state is served, and the handler writes nothing. What makes it a finding
+rather than a shrug is that the repository had already taken the judgement on this exact data —
+`UserController::index()`, the web screen for the same roster, is gated on `Manage User`, and
+`UserController::userInfo()` records REMOVING a same-tenant limb for precisely this reason. This
+door was that roster, one projection narrower, with no permission consulted at all.
+
+Gated on **`Manage User`** through `callerMayActInStore()`, placed **below** the tenancy refusal.
+The name is the web twin's own and is seeded by `Utility.php` in both directions — as a row, and
+onto the global `admin` role every self-registered merchant holds — so a merchant can really grant
+it, where a name no row exists for would have been a permanent 403. Through `callerMayActInStore()`
+rather than a bare `isAbleTo()` because its owner limb keeps the store's own owner admitted (a
+merchant holds no permission implicitly, and refusing the owner is the regression this family has
+already produced twice) and its `MerchantPermissions` limb answers the platform operator the
+wildcard, which `isAbleTo()` alone REFUSES.
+
+**The review form's own WRITE is a different name and stays one.** `AddReview()` asks
+`Create Testimonial`, read from `TestimonialController::store()`. This gate is about the roster this
+handler discloses, not about publishing a review: the web's testimonial create screen
+(`TestimonialController::create()`) serves the category tree and no roster at all, so there is no
+web path on which `Create Testimonial` buys a staff member these names.
+
+**The two refusals stay distinguishable**, which every pin here depends on: the tenancy limb above
+answers `error()` — HTTP 200 with `{status: 0}` and `Store not found!` — while the permission gate
+is an explicit 403. No leg keys on a status code both controls could produce.
+
+**What it costs, stated rather than discovered in production.** The shipped admin app declares this
+endpoint as `createReviewUrl` in `base_api.dart` and the field is **commented out** there, which the
+generated contract manifest records (`commented: true`) — so no live app call changes behaviour, and
+`tests/Contract` is unaffected. Were the field restored, a staff member holding neither `Manage User`
+nor an owner/operator identity would see the 403 instead of the roster, which is already the web's
+own answer at `UserController::index()`.
+
+The four legs are
+`AdminApiWithinTenantPermissionTest::test_createreview_is_gated_on_manage_user()` — the platform
+operator, the store's own owner and a named colleague holding `Manage User` all admitted with the
+roster present, and the colleague's unpermissioned counterpart refused with it absent.
+
+**Falsified both ways.** Removing the gate statement re-reddens the refusal leg (the roster comes
+back at HTTP 200). Renaming the permission to one no row exists for reddens it on the GRANT leg —
+*"staff granted `Manage User` was REFUSED, so the refusal leg beside this one has no control and
+proves nothing: a gate that admits nobody passes it"* — which is the one-sided shape this family
+exists to rule out.
+
+**The census pin was inverted in the same change.** `createreview` was one of census 1's six
+`UNGATED` rows and is now one of its twenty-six gated ones, asserted with the owner's admission
+beside the refusal so that "nobody got in" cannot pass for a gate. Its catalogue row named
+`Manage Review` — a permission **no row exists for**, inert while the row was ungated because the
+permitted-principal drive is made only for a gated row — and now names what the handler asks for,
+the same correction `deletereview` needed when it was gated on 2026-11-25.
+
+### P4-F148 — `GET api/admin/categoryproduct` and `GET api/admin/createproduct` served catalogue lists that are gated one route away — FIXED
+
+Two read doors in `Api\DashboardController` whose only control was `resolveOwnedStore()`, i.e.
+tenancy, which admits every employee of the merchant by design:
+
+- **`CategoryProduct()`** answered `Product::select('id', 'name')` for a category of the store. The
+  same `products` rows unfiltered are `ProductList()`, which has asked **`Manage Products`** since it
+  was written, and `VariantList()` asks it too. A per-category projection of a gated list cannot be
+  weaker than the list, so this door now takes the list's own name.
+- **`CreateProduct()`** answered the store's whole category tree (id and name) and every
+  `ProductVariant` row (id and variant). **Both** lists are gated elsewhere on this very surface —
+  `CategoryList()` on `Manage Product Category` since 2026-11-25, `VariantList()` on
+  `Manage Products` — so the form that bundles them was the weakest door to the same two sets.
+
+**`CreateProduct()` takes `Create Product`, which is neither of those two, on purpose.** It is the
+API's half of `ProductController::create()`, the web product form, which renders the same screen's
+categories, taxes, shipping, brands and labels behind `Create Product` — *deliberately the same
+permission its own `store()` write uses*, because a read path must not allow what the write path
+forbids (F160, following F157). The API's own write twin `AddProduct()` asks `Create Product`
+through the same helper. So this read is exactly as narrow as the write it feeds, and it takes its
+name from the screen rather than from the two lists. An any-of gate naming the two list permissions
+would have been **wider than either list**: `callerMayActInStore()` is an any-of, so a holder of
+`Manage Product Category` alone would have read the variant rows `VariantList()` refuses them.
+
+**`Create Product` is singular, and the plural is not a permission in this product.**
+`Utility::addNewData()` seeds `Create Product` beside the plural `Edit Products` and
+`Delete Products`; `Create Products` occurs nowhere in the seeds. Census 1's catalogue row had named
+the plural, which was inert while the row was `UNGATED` (the permitted-principal drive is made only
+for a gated row) and would have become a permanent 403 the moment the door was gated — the same
+correction `deletereview` needed on 2026-11-25 and `createreview` needed here.
+
+**Both gates use `callerMayActInStore()`, though `ProductList()` and `VariantList()` use
+`refuseWithoutPermission()`.** That helper has no owner limb, which is why the census records
+`couponlist` and `Top_orders` refusing the store's own bare owner; reproducing a known defect on a
+new door would be shipping it on purpose. The owner-limbed helper also answers the platform operator
+the wildcard, which `isAbleTo()` alone refuses.
+
+**Placement.** Below the tenancy refusal, so a foreign tenant keeps the answer it already gets and
+the two refusals stay distinguishable (`error()`'s HTTP 200 with `{status: 0}` above, an explicit 403
+here); and **above** `CategoryProduct()`'s validator, like `AddProduct()`'s gate on the same
+resource, because whether a caller may read the catalogue does not depend on the shape of their
+input — and a validator sitting above a gate is one of the ways a refusal test passes for the wrong
+reason.
+
+**Counter-evidence, recorded rather than resolved silently.** `categoryproduct`'s nearest web
+analogue is not only `ProductController::index()`. `TestimonialController::get_product()` serves the
+same per-category product list on the web behind **a store predicate and no permission at all**, and
+its own comment says so deliberately: three features share that dropdown and any single permission
+name picked there would break it for the other two, so the question of which name it should ask, if
+any, is recorded for the owner. That is a reason not to reach for a name on *that* handler, and it
+does not transfer to this one: the API route is in no shared screen, its sibling list routes in the
+same controller already ask `Manage Products` for the same rows, and leaving it open would have made
+the API the weaker of two doors to one dataset. If the owner later rules on the web dropdown, this
+gate is the row to revisit with it.
+
+**What it costs, stated rather than discovered in production.** A staff member holding neither name
+can no longer populate a category's product picker or open the product-create form from the shipped
+app. That is the web's own answer for both screens (`ProductController::create()` refuses the form
+outright without `Create Product`). The store owner is admitted by the helper's owner limb and the
+platform operator by its wildcard limb. The two doors differ in exposure and the generated contract
+manifest says which: the shipped app declares `createProductUrl` and calls it (not commented out),
+so the product-create form is a live path and a staff member needs `Create Product` — the same name
+the web form has required since F160 — while `categoryproduct` is in **no** field of the app's
+`base_api.dart` at all, so that gate changes no live client call.
+
+**Falsified both ways, separately for each door.** Removing either gate statement re-reddens that
+door's refusal leg and leaves the other green — measured one at a time, because a single revert that
+reddens both cases proves neither. Renaming either permission to one no row exists for reddens that
+case on the **grant** leg — *"staff granted `Manage Products` was REFUSED, so the refusal leg beside
+this one has no control and proves nothing: a gate that admits nobody passes it"* — and the gate
+statement's uniqueness was asserted at each site before it was touched, since both permission names
+occur more than once in the file.
+
+**Census 1's two pins were inverted in the same change.** Its `UNGATED` set goes from six at the
+start of the day to **three** (`base_url`, `countries`, `get-currency-rates`, each open for a stated
+reason) and its gated set to twenty-eight. Each inverted pin asserts the refusal **with** the
+subject of the door read back — the product name, the category name and the variant name absent from
+the refusal and present for the owner — so neither case can pass on a payload that never carried the
+data.

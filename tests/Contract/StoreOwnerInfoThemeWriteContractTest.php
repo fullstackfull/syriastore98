@@ -71,6 +71,49 @@ class StoreOwnerInfoThemeWriteContractTest extends TestCase
         $this->staff->save();
     }
 
+    /**
+     * A COLLEAGUE OF `$this->staff` DIFFERING IN EXACTLY ONE THING: THE GRANT.
+     *
+     * Written out here rather than inherited, because this file extends `Tests\TestCase` and not
+     * `SecurityTestCase` -- a Contract test drives the shipped client's contract and must not
+     * depend on the security suite's fixtures. `Permission::firstOrCreate` because a permission
+     * name NO ROW EXISTS FOR can be held by no role, which would make the admitted leg below a
+     * permanent refusal and the assertion vacuous. `forceCreate` on the role because `create()`
+     * drops `store_id`, and `flushCache()` because `User` is `Cachable` and Laratrust reads the
+     * grant back through it.
+     */
+    private function staffHolding(string $permission): User
+    {
+        $user = User::forceCreate([
+            'name' => 'Contract Staff ' . $permission, 'email' => 'contract-' . md5($permission) . '@example.test',
+            'password' => bcrypt('x'), 'type' => 'staff',
+            'created_by' => $this->merchant->id, 'email_verified_at' => now(),
+        ]);
+        $user->current_store = $this->store->id;
+        $user->save();
+
+        $row = \App\Models\Permission::firstOrCreate(['name' => $permission], ['display_name' => $permission]);
+
+        $role = \App\Models\Role::forceCreate([
+            'name' => 'contract-role-' . $user->id,
+            'display_name' => 'Contract Role',
+            'guard_name' => 'web',
+            'created_by' => $this->merchant->id,
+            'store_id' => $this->store->id,
+        ]);
+        $role->givePermission($row);
+        $user->addRole($role);
+        $user->flushCache();
+
+        $user = User::find($user->id);
+
+        $this->assertTrue($user->isAbleTo($permission),
+            'premise: the fixture did not actually grant `' . $permission . '`, so an admitted leg '
+            . 'resting on it would prove nothing');
+
+        return $user;
+    }
+
     /** Same shape as callEndpoint(), for a principal other than the owning merchant. */
     private function callEndpointAs(User $user, array $payload): \Illuminate\Testing\TestResponse
     {
@@ -103,8 +146,8 @@ class StoreOwnerInfoThemeWriteContractTest extends TestCase
      *
      * M4-2 put every WEB theme route behind the `theme.editor` middleware, so a same-tenant,
      * zero-permission staff member was refused at `POST /theme-customize/{theme}/update`. This
-     * endpoint is the SECOND production caller of the same service and carries no such middleware
-     * (`routes/api.php:282`, `['custom.auth','AdminApiLog']`, and `AdminApiLog` only logs). The
+     * endpoint is the SECOND production caller of the same service and carried no such middleware
+     * (`routes/api.php`, `['custom.auth','AdminApiLog']`, and `AdminApiLog` only logs). The
      * service itself was still gated on `allows()` -- tenant membership -- so the exact principal
      * the owner's decision names went on rewriting `footer_repeater` on the live storefront
      * through the shipped app.
@@ -113,13 +156,32 @@ class StoreOwnerInfoThemeWriteContractTest extends TestCase
      * point: it is the ONE controlled write path, so the rule belongs where every caller passes.
      * A fix applied at the web route would have left this one open, which is how it got here.
      *
-     * THE CONTRACT IS UNCHANGED, which is why this test lives in the Contract suite: the response
-     * is still HTTP 200, `status` is still 1, and the only difference is that `social_media` is
-     * absent from `updated_fields`. No new status code, and specifically no 401 -- the shipped app
-     * forces a logout on any 401.
+     * WHAT CHANGED ON 2026-12-03, AND WHY THIS CASE IS NOW A 403 RATHER THAN A 200. The endpoint's
+     * store-profile fields (`store_name` first among them) were reachable by this same principal
+     * with no permission consulted, so the whole handler now sits behind
+     * `StoreSettingsAccess::permitsStoreScreen()`, below its tenancy refusal. A zero-permission
+     * staff member is therefore refused at the DOOR and never reaches the service.
+     *
+     * THAT IS NOT A NEW SHAPE ON THIS PATH, which is the only question this suite exists to
+     * answer. `updateStoreOwnerInfo` already answered `{status: 'error', message, data: null}` at
+     * **403** for its tenancy refusal, for an owner-identity change (P1-SEC-18) and for a
+     * `currency_name` change (P1-SEC-27) -- and the shipped app maps 403 to
+     * `action_not_permitted` and deliberately does NOT clear the session
+     * (`lib/network/network.dart`, whose own comment says doing so "would turn one denied action
+     * into a logout loop"). A new REASON for an existing shape is not a contract change. What
+     * would be one is a 401, and that is asserted against below.
+     *
+     * THE ORIGINAL CONTRACT -- a service refusal reported by OMISSION from `updated_fields` at the
+     * same 200 -- IS NOT DELETED WITH IT. It is still reachable, by the principal for whom the two
+     * gates disagree, and
+     * {@see test_a_permitted_staff_members_refused_theme_write_still_answers_200()} drives exactly
+     * that: `Manage Store Setting` passes the new door and does not satisfy
+     * `ThemeEditorGate::allowsManagement()`, which wants `Manage Themes`. Dropping this case
+     * instead would have retired the contract assertion along with the principal that used to
+     * reach it.
      */
     #[Test]
-    public function test_zero_permission_staff_no_longer_write_the_live_theme_setting(): void
+    public function test_zero_permission_staff_are_refused_at_the_door_without_a_new_shape(): void
     {
         $before = ThemeCustomize::withoutGlobalScopes()
             ->where('store_id', $this->store->id)->where('name', 'footer_repeater')->value('value');
@@ -131,7 +193,16 @@ class StoreOwnerInfoThemeWriteContractTest extends TestCase
             ],
         ]);
 
-        $response->assertStatus(200);
+        $this->assertNotSame(401, $response->status(),
+            'The door refusal answered 401, which force-clears the session in the shipped app and '
+            . 'turns a denied action into a logout.');
+        $response->assertStatus(403);
+        $this->assertSame('error', $response->json('status'),
+            'The 403 is not in the envelope this endpoint already used for its three other '
+            . 'refusals, so the shape -- and not merely the reason -- has changed.');
+        $this->assertNull($response->json('data'),
+            'The refusal envelope no longer carries a null `data`, which is what this endpoint\'s '
+            . 'tenancy and owner-identity refusals answer.');
 
         $after = ThemeCustomize::withoutGlobalScopes()
             ->where('store_id', $this->store->id)->where('name', 'footer_repeater')->value('value');
@@ -139,9 +210,53 @@ class StoreOwnerInfoThemeWriteContractTest extends TestCase
         $this->assertSame($before, $after,
             'Zero-permission staff rewrote the live storefront footer through the Flutter admin '
             . 'endpoint. M4-2 closed the web route; this is the caller it could not see.');
+    }
+
+    /**
+     * THE SERVICE-LEVEL REFUSAL, STILL REPORTED BY OMISSION AT 200 -- on the principal the two
+     * gates disagree about.
+     *
+     * `Manage Store Setting` satisfies `StoreSettingsAccess::permitsStoreScreen()`, so this caller
+     * passes the door added on 2026-12-03 and the store-profile half of the request LANDS -- which
+     * is the premise asserted below, so that the omission measured afterwards cannot be the door
+     * refusing everything. It does NOT satisfy `ThemeEditorGate::allowsManagement()`, which wants
+     * the operator, the tenant owner, or `Manage Themes`. So `writeSettings()` returns null, the
+     * key is omitted, and the status is the same 200 it always was.
+     */
+    #[Test]
+    public function test_a_permitted_staff_members_refused_theme_write_still_answers_200(): void
+    {
+        $holder = $this->staffHolding('Manage Store Setting');
+
+        $before = ThemeCustomize::withoutGlobalScopes()
+            ->where('store_id', $this->store->id)->where('name', 'footer_repeater')->value('value');
+
+        $response = $this->callEndpointAs($holder, [
+            'store_id' => $this->store->id,
+            'store_name' => 'Renamed By Store Setting Holder',
+            'social_media' => [
+                ['platform' => 'twitter', 'link' => 'https://x.com/by-settings-staff'],
+            ],
+        ]);
+
+        $this->assertNotSame(401, $response->status(),
+            'A service refusal answered 401 and would log the merchant out.');
+        $response->assertStatus(200);
+        $this->assertSame('success', $response->json('status'));
+
+        $this->assertContains('store_name', $response->json('data.updated_fields') ?? [],
+            'premise: the holder of `Manage Store Setting` was refused by the new door, so the '
+            . 'omission below would be the door and not the theme gate');
 
         $this->assertNotContains('social_media', $response->json('data.updated_fields') ?? [],
-            'The refused write was still reported to the app as an updated field.');
+            'The refused theme write was still reported to the app as an updated field.');
+
+        $after = ThemeCustomize::withoutGlobalScopes()
+            ->where('store_id', $this->store->id)->where('name', 'footer_repeater')->value('value');
+
+        $this->assertSame($before, $after,
+            'A staff member holding only the settings-screen name rewrote the live storefront '
+            . 'footer, which `ThemeEditorGate` exists to refuse.');
     }
 
     /* ======================================================= the happy path, unchanged */

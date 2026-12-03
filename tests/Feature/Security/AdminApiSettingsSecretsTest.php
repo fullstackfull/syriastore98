@@ -428,14 +428,37 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertSame($before, User::find($this->merchant->id)->{$column});
     }
 
-    /** A prefilled form resubmits the owner's CURRENT values next to a changed store name: that is not a change to the owner. */
+    /**
+     * A prefilled form resubmits the owner's CURRENT values next to a changed store name: that is
+     * not a change to the owner, and `mayChangeOwnerIdentity()` must not refuse it. That is the
+     * PREMISE of the P1-SEC-18 fix -- a change detector rather than a blanket refusal -- and it is
+     * what this case exists to pin.
+     *
+     * THE ACTOR MOVED ON 2026-12-03 AND THE PROPERTY DID NOT. The handler's store-profile fields
+     * are now behind `StoreSettingsAccess::permitsStoreScreen()`, so a staff member holding
+     * NOTHING no longer reaches this write at all and the old actor would have measured the new
+     * door instead of the change detector. Moving the actor to a principal that can still reach
+     * the write is the same repair S45/S46 record making to a neighbouring P1-SEC-18 test when
+     * P1-SEC-27 landed; the first leg below pins the new door so the move is visible rather than
+     * silent.
+     */
     public function test_staff_may_resubmit_the_owners_current_values_with_a_store_level_change(): void
     {
         $owner = User::find($this->merchant->id);
-
-        $response = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id, [
+        $payload = [
             'owner_name' => $owner->name, 'owner_email' => $owner->email, 'owner_mobile' => (string) $owner->mobile, 'store_name' => 'Prefilled Form Save',
-        ], $this->headers($this->staff));
+        ];
+
+        // The new door, on the principal that used to be this case's actor.
+        $atTheDoor = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id, $payload, $this->headers($this->staff));
+        $atTheDoor->assertStatus(403);
+        $this->assertNotSame('Prefilled Form Save', Store::find($this->store->id)->name, 'the store-profile gate did not hold');
+
+        // And the change detector, on a principal the door admits.
+        $permitted = $this->makeStaff($this->merchant);
+        $this->grantPermission($permitted, self::PERMISSION);
+
+        $response = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id, $payload, $this->headers(User::find($permitted->id)));
 
         $this->assertNotContains($response->getStatusCode(), [401, 403], $response->getContent());
         $this->assertSame('Prefilled Form Save', Store::find($this->store->id)->name);
@@ -450,13 +473,32 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertSame('Renamed Owner', User::find($this->merchant->id)->name, 'Premise: the owner\'s own update must still work. ' . substr($response->getContent(), 0, 200));
     }
 
-    public function test_staff_can_still_update_the_store_fields_that_are_not_the_owners_identity(): void
+    /**
+     * P1-SEC-18 REFUSED THE OWNER'S IDENTITY AND NOT THE STORE, and this case is the half that
+     * proves the refusal was scoped. The actor is a staff member holding the settings-screen name
+     * since 2026-12-03, because the store-profile fields are now behind
+     * `StoreSettingsAccess::permitsStoreScreen()` -- so "staff keep the store-level fields" is now
+     * "PERMITTED staff keep the store-level fields", which is what the merchant web has always
+     * said (`AppSettingController::ThemeSettings()` writes `$store->name` behind exactly that
+     * predicate). Both halves are driven, so the narrowing is measured rather than assumed.
+     */
+    public function test_permitted_staff_can_still_update_the_store_fields_that_are_not_the_owners_identity(): void
     {
+        $refused = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id,
+            ['store_name' => 'Renamed By Unpermissioned Staff'], $this->headers($this->staff));
+
+        $refused->assertStatus(403);
+        $this->assertNotSame('Renamed By Unpermissioned Staff', Store::find($this->store->id)->name,
+            'a staff member holding nothing still renamed the store');
+
+        $permitted = $this->makeStaff($this->merchant);
+        $this->grantPermission($permitted, self::PERMISSION);
+
         $response = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id,
-            ['store_name' => 'Renamed By Staff'], $this->headers($this->staff));
+            ['store_name' => 'Renamed By Staff'], $this->headers(User::find($permitted->id)));
 
         $this->assertNotContains($response->getStatusCode(), [401, 403], $response->getContent());
-        $this->assertSame('Renamed By Staff', Store::find($this->store->id)->name, 'Premise: staff keep the store-level fields. ' . substr($response->getContent(), 0, 200));
+        $this->assertSame('Renamed By Staff', Store::find($this->store->id)->name, 'Premise: permitted staff keep the store-level fields. ' . substr($response->getContent(), 0, 200));
     }
 
     public function test_the_operator_can_update_an_owners_info(): void

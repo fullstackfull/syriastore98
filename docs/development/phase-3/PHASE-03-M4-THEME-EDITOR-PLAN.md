@@ -408,9 +408,12 @@ surfaces outside the eight routes.**
 `ThemeConfigurationService::writeSettings()` gated on `allows()` — tenant membership — not
 `allowsManagement()`. M4-2 put every *web* theme route behind `theme.editor`, so a same-tenant
 zero-permission staff member was refused at `POST /theme-customize/{theme}/update`. But that service
-has a **second production caller**: `Api\DashboardController:9054`, reached by
-`POST api/admin/updateStoreOwnerInfo` (`routes/api.php:282`), whose middleware is
-`['custom.auth','AdminApiLog']` — and `AdminApiLog` only logs.
+has a **second production caller**: the `writeSettings()` call inside
+`Api\DashboardController::updateStoreOwnerInfo()`, reached by
+`POST api/admin/updateStoreOwnerInfo`, whose middleware is `['custom.auth','AdminApiLog']` — and
+`AdminApiLog` only logs. (Both ends of this sentence were line citations — `DashboardController:9054`
+and `routes/api.php:282`, the second drifted to 340 — and both are now symbols, which is the
+convention: the entry did not rot, the KEY did.)
 
 So the exact principal the owner's decision names went on rewriting `footer_repeater` — the
 storefront footer's social links — on the live storefront through the shipped Flutter app.
@@ -420,8 +423,17 @@ belongs where every caller passes; a fix applied at the web route is what let th
 the first place. The HTTP contract is unchanged — still 200, still `status: 1`, `social_media`
 simply absent from `updated_fields`, and specifically no new 401, because the shipped app forces a
 logout on one. Pinned by
-`StoreOwnerInfoThemeWriteContractTest::test_zero_permission_staff_no_longer_write_the_live_theme_setting`,
+`StoreOwnerInfoThemeWriteContractTest::test_a_permitted_staff_members_refused_theme_write_still_answers_200()`,
 falsified by reverting the predicate.
+
+**The principal that pins it moved on 2026-12-03, and the rule above did not.** The whole handler
+is now behind `StoreSettingsAccess::permitsStoreScreen()`, because its store-profile fields —
+`store_name` first among them — were reachable by a staff member holding nothing. A
+zero-permission staff member is therefore refused at the door and never reaches this service, so
+the contract above is pinned on the principal for whom the two gates still disagree: a holder of
+`Manage Store Setting`, which passes that door and does not satisfy `allowsManagement()`. The
+door's own refusal is pinned beside it by
+`::test_zero_permission_staff_are_refused_at_the_door_without_a_new_shape()`.
 
 ### The split that came out of it
 
