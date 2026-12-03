@@ -2,15 +2,31 @@
 <?php
 
 /**
- * `GAP-1229` — WHO MAY BULK-DELETE AN `order_refunds` ROW, AND WHAT DELETING ONE RE-OPENS.
+ * `GAP-1229` / `J334` — THE REFUND-RECORD DELETION PROHIBITION, COMPOSED WITH THE REAL CONTROLLER.
  * =================================================================================================
  *
- * WHY THIS IS A SCRIPT AND NOT A TEST. Every figure below measures the CURRENT, UNCHANGED
- * behaviour, the defect included. A PHPUnit test asserting it would PIN THE DEFECT AS CORRECT, and
- * `.github/known-test-outcomes.json` declares an EMPTY `expected_failures` set which its own README
- * forbids using as a parking spot. Same convention and same reasoning as
- * `measure-foreign-product-cart-read.php`. The remedy is a behaviour change on a shipped surface and
- * is proposed to the owner rather than landed, so nothing here is ratcheted yet.
+ * CLOSED BY OWNER RULING, 2026-12-03, AND THIS SCRIPT NOW MEASURES THE RULING RATHER THAN THE GAP.
+ * The ruling: *ordinary deletion of financial refund records is prohibited for merchants, staff and
+ * platform operators*, with no operator exemption; the original record and its settlement history
+ * are preserved; correction happens through explicit compensating events rather than by deleting
+ * evidence; and nothing may remove a record from the duplicate-payment check. The retention PERIOD
+ * is still an open owner question and nothing here depends on it.
+ *
+ * WHAT THIS SCRIPT WAS AND WHY IT IS KEPT. It was written to measure the OPEN behaviour, with its
+ * expectations set to the defect, because a PHPUnit test asserting that would have pinned the defect
+ * as correct and `.github/known-test-outcomes.json` declares an EMPTY failure set its own README
+ * forbids using as a parking spot. The expectations below are now the ruling's. It is not deleted
+ * and not reduced to a stub, because it is the only instrument that composes
+ * `BulkDeleteTenantGuard` with the **real vendored controller** in one process and then asks the
+ * storefront's creation guard the money question — and because an entry whose finding was addressed
+ * keeps its note.
+ *
+ * WHY IT IS STILL A SCRIPT AND NOT FOLDED INTO THE SUITE. It calls
+ * `Workdo\BulkDelete\app\Http\Controllers\BulkDeleteController` by class, which resolves only after
+ * the addon loader has run; the PHPUnit cases drive the same door over the full HTTP stack instead
+ * (`Tests\Feature\Security\RefundRecordDeletionProhibitionTest`), where the vendored class is
+ * reached through the router rather than named. The two instruments are deliberately different: a
+ * refusal measured one way and one way only is a refusal nobody has checked twice.
  *
  * PRECONDITIONS: run from the repository root with the configuration `php artisan test` uses. It
  * migrates a throwaway in-memory SQLite database, creates its own two tenants, and writes nothing
@@ -19,36 +35,19 @@
  *     php tests/Support/Security/bin/measure-bulk-delete-order-refunds-door.php
  *
  * -------------------------------------------------------------------------------------------------
- * THE CLAIM, FROM AN INDEPENDENT REVIEW OF THE REFUND/EXCHANGE GUARD
- *
- * `App\Http\Middleware\BulkDeleteTenantGuard` maps `'order-refunds' => App\Models\OrderRefund`, and
- * its `FINANCIAL_RECORDS` constant holds only `'plan-order'`. So `order-refunds` is in none of
- * `FINANCIAL_RECORDS`, `PLATFORM_GLOBAL` or `PERMISSIONS`: a merchant session may bulk-delete its
- * own refund rows with **no permission check at all**, scoped only to its tenant.
- *
- * That matters because the whole no-double-payment argument rests on `order_refunds` holding one row
- * per order, enforced by a raw `exists()` on `order_id` in
- * `AccountProfileController::order_refund_request()`. Delete the settled row and the creation guard
- * no longer sees it: a new `Processing` row, approve, pay again. `paid_amount` is deliberately
- * preserved by `OrderEntitlementReversal` (`P4-F124`), so the entitlement ceiling has not shrunk
- * either.
- *
- * -------------------------------------------------------------------------------------------------
  * WHAT THE SECTIONS MEASURE
  *
- *   A  the three list memberships, read off the booted class rather than off the source
- *   B  reachability: the route's existence with `add_on_managers` empty and with a row, and the
- *      middleware the module's own group declares
- *   C  the door driven: a merchant holding NO delete permission, its own refund row, and the
- *      cross-tenant control
- *   D  what deleting the row re-opens at the storefront's creation guard
+ *   A  the list memberships, read off the booted class rather than off the source
+ *   B  reachability — stated first, because "the door refused" means nothing about a door that was
+ *      never open: a refusal and a 404 are indistinguishable by the row that survives
+ *   C  the door driven, guard composed with the vendored controller: a merchant, its own refund
+ *      row, and the cross-tenant control
+ *   D  the duplicate-payment property the prohibition exists for, asked at the storefront's own
+ *      creation guard
  *
- * Section C composes the guard with the vendored controller directly rather than over HTTP, and that
- * is stated because CLAUDE.md records the opposite error: a handler-level check behind an
- * `abort()`ing middleware is invisible to an HTTP test. Here the middleware is the control under
- * measurement, so it is run explicitly and its answer is read. HTTP reachability for a sibling type
- * is established by `BulkDeleteTestimonialTenancyTest`, which drives `/bulk-delete` through the full
- * stack; section B re-measures the two mechanisms that test documents.
+ * Section C runs the middleware explicitly rather than over HTTP, and that is stated because
+ * CLAUDE.md records the opposite error: a handler-level check behind an `abort()`ing middleware is
+ * invisible to an HTTP test. Here the middleware IS the control under measurement.
  */
 
 use App\Http\Middleware\BulkDeleteTenantGuard;
@@ -75,7 +74,7 @@ $kernel->bootstrap();
 config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
 config(['cache.default' => 'array']);
 
-echo "GAP-1229 — the bulk-delete door over order_refunds\n";
+echo "GAP-1229 / J334 — the bulk-delete door over order_refunds, after the 2026-12-03 ruling\n";
 echo str_repeat('=', 82), "\n\n";
 
 Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
@@ -97,8 +96,8 @@ $map = (new ReflectionClass(BulkDeleteTenantGuard::class))->getConstant('MODEL_M
 
 $say('MODEL_MAP has order-refunds', array_key_exists('order-refunds', $map), true);
 $say('  and it maps to', $map['order-refunds'] ?? null, \App\Models\OrderRefund::class);
-$say('FINANCIAL_RECORDS', BulkDeleteTenantGuard::FINANCIAL_RECORDS, ['plan-order']);
-$say('order-refunds in FINANCIAL_RECORDS', in_array('order-refunds', BulkDeleteTenantGuard::FINANCIAL_RECORDS, true), false);
+$say('FINANCIAL_RECORDS', BulkDeleteTenantGuard::FINANCIAL_RECORDS, ['plan-order', 'order-refunds']);
+$say('order-refunds in FINANCIAL_RECORDS', in_array('order-refunds', BulkDeleteTenantGuard::FINANCIAL_RECORDS, true), true);
 $say('order-refunds in PLATFORM_GLOBAL', in_array('order-refunds', BulkDeleteTenantGuard::PLATFORM_GLOBAL, true), false);
 $say('order-refunds in PERMISSIONS', array_key_exists('order-refunds', BulkDeleteTenantGuard::PERMISSIONS), false);
 $say('order-refunds in CUSTOMER_KEYED', in_array('order-refunds', BulkDeleteTenantGuard::CUSTOMER_KEYED, true), false);
@@ -239,24 +238,31 @@ $response = (new BulkDeleteTenantGuard())->handle($request, static function (Req
     return (new \Workdo\BulkDelete\app\Http\Controllers\BulkDeleteController())->bulkDelete($r);
 });
 
-$say('HTTP status', $response->getStatusCode());
-/* `ownedIds()` returns STRINGS (`array_map('strval', ...)`), deliberately, so the check asks the
-   database the same coercing question the delete will. Compared as strings for that reason. */
+$say('HTTP status', $response->getStatusCode(), 403);
+$say('the refusal names the prohibition and the correction path',
+    str_contains((string) $response->getContent(), 'not permitted')
+        && str_contains((string) $response->getContent(), 'audited correction'), true);
+/* THE LIST IS NOT NARROWED, AND THAT IS THE POINT: the financial-record refusal sits AHEAD of the
+   tenant narrowing (and ahead of the operator bypass), so the guard returns before `ownedIds()` is
+   ever called. Before the ruling this read `[$refundA]` -- narrowed, then deleted. Compared as
+   strings because `ownedIds()` returns strings when it does run. */
 $say('ids the guard left for the controller',
-    array_map('strval', array_values((array) $request->input('ids'))), [(string) $refundA]);
-$say('merchant A own refund row still present', DB::table('order_refunds')->where('id', $refundA)->exists(), false);
+    array_map('strval', array_values((array) $request->input('ids'))),
+    [(string) $refundA, (string) $refundB]);
+$say('merchant A own refund row still present', DB::table('order_refunds')->where('id', $refundA)->exists(), true);
 $say('merchant B refund row still present (cross-tenant control)',
     DB::table('order_refunds')->where('id', $refundB)->exists(), true);
 
 echo "\n";
-echo "  THE TENANCY HALF IS CLOSED, TWICE: the guard replaced `ids` with the caller's own rows, and\n";
-echo "  `OrderRefund` is in `scoped_models`, so the vendored `whereIn('id', ...)->delete()` carries a\n";
-echo "  `store_id` predicate as well. WHAT IS OPEN IS AUTHORIZATION: no permission was held and the\n";
-echo "  row is gone. Every other merchant-data type on this door asks one (`PERMISSIONS`, 26 entries).\n\n";
+echo "  THE AUTHORIZATION HALF IS NOW CLOSED BY PROHIBITION rather than by a permission: the guard\n";
+echo "  refuses this type to every principal, so no permission can unlock it and the operator is not\n";
+echo "  exempt. The tenancy half was already closed twice independently -- the guard narrows `ids`\n";
+echo "  when it reaches that step, and `OrderRefund` is in `scoped_models`, so the vendored\n";
+echo "  `whereIn('id', ...)->delete()` would carry a `store_id` predicate as well.\n\n";
 
 // ───────────────────────────────────────────────────────────── D. WHAT IT RE-OPENS
 
-echo "D. WHAT THE DELETED ROW RE-OPENS AT THE STOREFRONT'S CREATION GUARD\n\n";
+echo "D. THE DUPLICATE-PAYMENT PROPERTY, AT THE STOREFRONT'S OWN CREATION GUARD\n\n";
 
 $guardSees = static function ($orderId): bool {
     /* The creation guard's own statement, copied from
@@ -265,19 +271,20 @@ $guardSees = static function ($orderId): bool {
     return DB::table('order_refunds')->where('order_id', $orderId)->exists();
 };
 
-$say('store A: a refund row existed for the order before the delete', true, true);
-$say('store A: the creation guard now sees a refund for that order', $guardSees($orderA->id), false);
+$say('store A: a refund row existed for the order before the attempt', true, true);
+$say('store A: the creation guard STILL sees a refund for that order', $guardSees($orderA->id), true);
 $say('store B: the control still sees one', $guardSees($orderB->id), true);
 
 $ledger = DB::table('store_order_financials')->where('order_id', $orderA->id)->first();
-$say('store A: store_order_financials.paid_amount survives the delete',
+$say('store A: store_order_financials.paid_amount is preserved either way',
     $ledger === null ? 'no ledger row in this fixture' : (string) $ledger->paid_amount);
 
 echo "\n";
-echo "  So the one-row-per-order premise is removable by the party the row is evidence against, with\n";
-echo "  no permission, and `paid_amount` is deliberately preserved (`P4-F124`) so the entitlement\n";
-echo "  ceiling does not shrink with it. That is the money consequence, and it is why this is a\n";
-echo "  financial-record question rather than a tenancy one.\n\n";
+echo "  So the one-row-per-order premise survives the attempt, which is the whole reason the ruling\n";
+echo "  treats this as a financial-record question rather than a tenancy one: `paid_amount` is\n";
+echo "  deliberately preserved (`P4-F124`), so the entitlement ceiling would NOT have shrunk to stop\n";
+echo "  a second payout had the premise gone with the row. The correction path\n";
+echo "  (App\\Services\\RefundRecordCorrection) annotates and never removes, for the same reason.\n\n";
 
 echo str_repeat('=', 82), "\n";
 printf("%d unexpected reading(s).\n", $fail);
