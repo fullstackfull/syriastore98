@@ -1,7 +1,7 @@
 # Phase 03 `03-C` Official Website — the four rows, separated
 
-**Date:** 2026-12-01 · **Branch:** `wk/store` · **Rows:** `P03-C-01`, `P03-C-02`, `P03-C-03`,
-`P03-C-05`
+**Date:** 2026-12-01, with a second pass on `P03-C-02` dated 2026-12-03 (§2.4) · **Branch:**
+`wk/store`, then `claude/w9-l4-front` · **Rows:** `P03-C-01`, `P03-C-02`, `P03-C-03`, `P03-C-05`
 
 All four were previously handed back as *"escalated"*. That word was doing the work of **three
 different answers**, which is why this file exists: a row blocked on a **decision**, a row blocked
@@ -13,12 +13,17 @@ three different people, and only one of them was ever mine.
 | row | what actually blocks it | who unblocks it | state after this change |
 |---|---|---|---|
 | `P03-C-01` | a **decision** — approve or reject an architectural deviation already built and documented | **the owner** | unchanged; the question is below in §1, answerable yes/no |
-| `P03-C-02` | **engineering**, and it was not what the row said | **done, in this change** | the owner's choice is now expressible; **the choice itself is still theirs and nothing moved by default** |
+| `P03-C-02` | **engineering** — and the row's TWO branches needed two different answers | **branch B done; see §2.4** | the landing page now links to the official site, so the island is reachable. **Branch A — should `/` *be* the official site — is still the owner's, as one switch** |
 | `P03-C-03` | **content** — published contact details, approved legal text | **the owner** | unchanged. **No copy was written.** §3 lists exactly what is owed |
 | `P03-C-05` | **engineering was already done** (2026-11-26); **three decisions** remain | **the owner** | unchanged; §4 states the three |
 
 **So: one row is engineering and is now closed on the engineering half; three are waiting on the
 owner, and §5 puts all of their questions in one place so they can be answered in one sitting.**
+
+**Amended 2026-12-03 (§2.4):** `P03-C-02`'s engineering half was *not* closed by the first pass.
+The pass made the owner's branch expressible and left the row's **other** branch — the link —
+unbuilt, having read it as an operator action. That branch is now implemented and the island is
+reachable; the owner's question is unchanged and unanswered.
 
 ---
 
@@ -126,6 +131,133 @@ The sixteen: `SIGNUP`, `color`, `favicon`, `footer_text`, `home_banner`, `home_d
 here because it is the front door, and because it is why `PlatformFrontDoorTest` has to seed sixteen
 rows to assert a 200 — chasing them one 500 at a time is what the enumeration replaced.
 
+### 2.4 THE DECISION, TAKEN: the second branch is implemented (2026-12-03)
+
+**§2.2 above measured the module correctly and then drew the wrong conclusion from it, and this
+section is the correction.** That an operator *can* add a `custom` nav item whose slug is
+`/platform` is true, re-read in the module's source and unchanged. **It answers a different
+question.** The row's gap is *"seven well-built, well-tested pages that **no visitor path
+reaches**"* — a statement about what a visitor gets, not about what an operator could arrange. A
+capability nobody has configured links to nothing, so after §2's change the island was still
+unlinked on every installation, and `P03-D-01`'s only recorded gap — *"nothing outside
+`resources/views/platform/` links to `/platform/docs`"* — was still true as well.
+
+So the row stood with **neither** of its two branches realised: the first was a switch nobody had
+flipped, the second a capability nobody had used.
+
+**WHY THIS NEEDED NO OWNER DECISION, WHICH IS THE WHOLE REASON IT COULD BE TAKEN HERE.** The row
+*names* both branches rather than asking an open question, and they are not equivalent in what they
+cost:
+
+| branch | what it changes | whose call |
+|---|---|---|
+| **A** — `/platform` becomes what `/` serves | **moves the front page of every installation.** `platform_front_door` is seeded nowhere, so flipping its default would replace the operator's configured landing page — 28 settings, a nav tree, a plan section — with no operator action, and would require deleting `test_the_default_is_unchanged_with_no_front_door_setting`, a check that exists precisely to record that nothing moved | **the owner's.** Already filed as question 2 in §5 and as group **A** in `PHASE-03-BLOCKED-DISPOSITIONS.md`. Unchanged by this section |
+| **B** — the landing page links to it | **additive and reversible.** `/` serves byte-for-byte what it served before and gains a section with four links | **engineering's**, which is why it is done |
+
+**B is implemented. A is untouched and remains the owner's single switch.** The two compose: if the
+owner later answers A with *yes*, the link simply lives on a page that is no longer the front door,
+and the official site is the front door instead. Nothing has to be undone either way.
+
+**HOW IT REACHES A VENDORED PAGE WITHOUT EDITING ONE.**
+`App\View\Composers\LandingPageOfficialSiteLink` pushes
+`resources/views/platform/official_site_link.blade.php` into the `@stack('campaignsPage')` that
+`landing-page::layouts.landingpage` already renders in its own content flow, registered by name in
+`ViewServiceProvider` beside the two composers that already narrow vendored module views.
+`packages/workdo/` is not edited. **This is the surface's native extension point rather than a
+trick:** `Workdo\Campaigns\app\Providers\ViewComposer` reaches the same stack the same way from the
+module's own provider, and stacks concatenate, so Campaigns' content is unaffected whether or not
+that module is installed.
+
+The layout offers exactly **two** host-usable extension points, measured in its own source — that
+stack, and `@include('layouts.cookie_consent')`, which is a host view but is a cookie banner. A
+verbatim override view under `resources/views/vendor/landing-page/` is the other host route in
+principle (P1-SEC-75 uses it for two Helpdesk views) and is the wrong trade here: the layout is
+**784 lines** and would duplicate §2.3's **sixteen unguarded settings subscripts** into first-party
+code — each of them a 500 on a missing row — in order to add four anchors.
+
+**THE ROUTE GUARD IS NOT DEFENSIVE NOISE.** The composer returns without pushing unless all four
+route names resolve. `/` is the front door and §2.3 already records that it is one missing settings
+row from a white error page; a composer that threw would add a second way to break it, for every
+anonymous visitor at once. The worst case is now that the section is absent, which is the state
+this change improves on rather than a new failure.
+
+**WHAT THE SECTION'S STYLES HAD TO ANSWER, because none of it is cosmetic:**
+
+- **The official site's own stylesheets are not loaded on the landing page** — `store-syria-ds.css`
+  and `store-syria-platform.css` are linked by `platform.layout`, not by the vendored layout — so
+  every `var(--ss-*)` would resolve to nothing. The component carries the design system's measured
+  hex values scoped to its own custom properties, each with the contrast figure that was measured
+  for it.
+- **`style-dark.css` is loaded whenever `cust_darklayout` is on and sets
+  `h1,h2,h3,h4,h5,h6,p,span { color: var(--bs-white) !important }` on bare elements.** The two
+  colour declarations carry an `!important` to outrank it — a class selector plus `!important` beats
+  a bare element selector plus `!important` — and a test asserts they still have it.
+  **THIS BULLET SAID THE OVERRIDE ANSWERS THE 1.00:1 WHITE-ON-WHITE FAILURE, AND THE BROWSER RUN
+  BELOW REFUTED THAT.** It does not, because the dark block redefines `--ss-ofs-surface` as well as
+  the text tokens: the card darkens WITH the text, so the two cannot end up white on white.
+  Measured both ways — with the flags removed, Chromium paints the heading and the lede at
+  **14.23:1 each** in dark (that is `--bs-white` on the dark card) against **11.81:1** and
+  **6.17:1** with them. All four readings clear 4.5, so the override is **not** the difference
+  between pass and fail. What it really protects is the HIERARCHY: without it the vendored rule
+  flattens the heading and the deliberately muted lede to one identical white, which no contrast
+  gate can see — and is why the test asserts the declarations and not a ratio.
+- **The landing page's direction comes from the `SITE_RTL` setting, not from the locale**, so an
+  Arabic reader can meet either `dir` value. Logical properties only, asserted.
+- **No selector styles a bare element**, which is the design system's standing rule and is what
+  makes a block loaded inside somebody else's page safe. Asserted per selector.
+
+**THE FOUR COMBINATIONS, AND WHAT KIND OF MEASUREMENT THIS IS.** The landing page's direction and
+theme are two SETTINGS, not the reader's locale or OS: `SITE_RTL` chooses `style-rtl.css` over
+`style.css`, and `cust_darklayout` adds `style-dark.css` and the `landing-dark` body class. So the
+four combinations are `SITE_RTL` × `cust_darklayout`, and the section answers all four from one set
+of bytes — logical properties for the two directions, the `.landing-dark` prefix for the two themes.
+
+The figures below were first computed from the declared hex values. **THEY ARE NOW MEASURED IN
+CHROMIUM ON THE FOUR RENDERED DOCUMENTS, and every one matched the computation to the hundredth** —
+`tests/Support/bin/render-landing-front-door.php` produces the captures and
+`tests/Support/bin/measure-landing-front-door-contrast.cjs` reads them: **4 captures, 200 text runs
+enumerated, 24 inside `.ss-ofs`, 0 undecidable, 0 pages that would not settle, 0 findings below the
+WCAG 1.4.3 floor**, with `APP_DEBUG=false` asserted on every capture before it was written. The
+browser capture this section used to say was owed is therefore **discharged**:
+
+| pair | light | dark | threshold |
+|---|---|---|---|
+| heading on card | 16.88:1 | 11.81:1 | 4.5 |
+| lede on card | 6.42:1 | 6.17:1 | 4.5 |
+| primary button label on its fill | 6.42:1 | 8.96:1 | 4.5 |
+| primary button label, hover fill | 8.08:1 | 8.96:1 | 4.5 |
+| quiet button label on card | 8.08:1 | 6.80:1 | 4.5 |
+| quiet button BORDER on card | 3.38:1 | 3.68:1 | **3.0** (1.4.11) |
+
+**WHICH ROWS THE BROWSER CONFIRMED, AND WHICH IT CANNOT.** Four of the six are text runs and were
+read in Chromium in all four combinations, matching the computed figure exactly: heading
+(16.88 / 11.81), lede (6.42 / 6.17), primary button label (6.42 / 8.96), quiet button label
+(8.08 / 6.80). The other two are **still computed only, and the instrument is the reason, not an
+omission**: the hover row needs a `:hover` state that a static capture does not carry, and the
+border row is a NON-TEXT boundary under 1.4.11, which a text-node walk does not enumerate at all.
+Saying so matters more than the figures — this project's record is that the dangerous reading is the
+one presented as measured when its instrument could not see it.
+
+Worst reading **6.17:1** against the 4.5 text threshold. **The last row is the one that was wrong
+first and is worth keeping:** the quiet buttons originally took the card's decorative border
+colour, 1.33:1 and 1.26:1 — fine for an edge and **not** fine for the boundary of a control that
+WCAG 1.4.11 asks to be identifiable. They now take the design system's `--ss-border-strong`, whose
+own comment already carried the dark figure. The card's own edge is still the decorative token and
+is deliberately not held to 3:1.
+
+**WHAT CHANGED, AND WHAT DID NOT.** `/` serves the same view, under the same conditions, with the
+same two settings deciding it. No migration, no new table, no money or stock path, no public API
+change, nothing in `packages/workdo/`, and no change to `platform_front_door`'s default.
+
+**THE ROW'S STATUS IS NOT PROMOTED, and that is deliberate.** Its *Expected behaviour* reads *"a
+visitor arriving at the platform's front door **sees** the official Store Syria site"* — which is
+branch A, and branch A is the owner's. What closes here is the *Gap*: the pages are no longer
+unreachable. `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s row is updated to say exactly that and
+keeps `PARTIALLY IMPLEMENTED`, so no per-phase figure moves and group **A** in
+`PHASE-03-BLOCKED-DISPOSITIONS.md` is still correct: one owner decision remains, and it is the same
+one.
+
+
 ---
 
 ## 3. `P03-C-03` — content, and none of it was written
@@ -185,7 +317,7 @@ first.
 | # | row | question | if no answer comes |
 |---|---|---|---|
 | 1 | `C-01` | Approve the official site being first-party Blade pages rather than LandingPage content? | the row stays `PARTIALLY IMPLEMENTED` on a deviation nobody has ruled on |
-| 2 | `C-02` | Should `/` serve the official Store Syria site? (It is now a switch — see §2.1.) | `/` keeps serving the vendored WorkDo landing page, and the official site stays reachable only by URL or by an operator-configured nav link |
+| 2 | `C-02` | Should `/` serve the official Store Syria site? (It is now a switch — see §2.1.) | `/` keeps serving the vendored WorkDo landing page, **which since §2.4 links to the official site**, so the pages are reachable in one click either way. The question is only whether they are the front door |
 | 3 | `C-03` | Supply published contact details, ar + en. | the contact page keeps saying details are being confirmed |
 | 4 | `C-03` | Supply approved legal text for the five documents, ar + en. | five legal pages keep saying they are not published |
 | 5 | `C-05` | Accept official-site content living outside git with no audit trail? May editing be delegated to a non-operator? | the editor ships with its capability unconfirmed |
@@ -204,7 +336,29 @@ decision.** Questions 3 and 4 are the two where **engineering must not act**, an
 | `app/Http/Controllers/SettingController.php` | persist the choice, including the unchecked case |
 | `resources/views/setting/brand_setting.blade.php` | the operator's switch, super-admin gated |
 | `resources/lang/{en,ar}.json` | one new label, both locales |
-| `tests/Feature/Platform/PlatformFrontDoorTest.php` | 7 cases |
+| `tests/Feature/Platform/PlatformFrontDoorTest.php` | 7 cases, then 6 more in §2.4's pass — **13** |
+
+Added by §2.4's pass (2026-12-03), all host-side:
+
+| file | why |
+|---|---|
+| `app/View/Composers/LandingPageOfficialSiteLink.php` | pushes the link into the stack the vendored layout renders |
+| `app/Providers/ViewServiceProvider.php` | registers that composer by name, beside the two already there |
+| `resources/views/platform/official_site_link.blade.php` | the section itself, with its own scoped styles |
+| `resources/lang/ar.json` | four new strings; the fifth key already had a translation |
+| `tests/Support/bin/render-landing-front-door.php` | the four captures, every premise asserted before each is written |
+| `tests/Support/bin/measure-landing-front-door-contrast.cjs` | the browser half; reads the captures in Chromium |
+| `tests/Support/bin/measure-storefront-text-contrast-live.cjs` | **one added line**: `INSTRUMENT` is now exported |
+
+**THE EXPORT IS THE WHOLE POINT OF THAT LAST ROW.** The compositing walk, the `.phpdebugbar`
+exclusion by ancestor, the `rendered()` test, the undecidable reasons and the positive control are
+`require`d from the storefront harness, not copied — so a change to the walk changes this
+measurement too instead of leaving it on a quietly older instrument. `floorFor()` comes from the
+same file, `contrast()`/`rgba()` from `check-storefront-keyboard-live.cjs` and `makeSettler()` from
+`measure-superadmin-premium-live.cjs`, each for a named reason in the new harness's docblock. The
+positive control was driven: **4 of 4 captures report a planted failure**, so a clean result from
+this instrument means something. `StorefrontTextContrastFindingsTest`'s ratchet over that file
+asserts four limbs are PRESENT; adding an export removes none, and it passes.
 
 **No change to `/`'s behaviour by default, no migration, no new table, no money or stock path, no
 public API change, and nothing in `packages/workdo/`.**

@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 372 lines
+### `warning` — 373 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -559,6 +559,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/WorkspacePreferences.php` | WorkspacePreferences could not store a preference durably. |
 | `app/Support/Channels/ChannelCatalogue.php` | a sales channel was not registered |
 | `app/Support/Channels/ChannelDataOwnership.php` | a channel sync was not allowed to overwrite a field the platform owns |
+| `app/Support/Channels/ExternalOrderImport.php` | a repeat channel order sighting was not timestamped |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
@@ -614,6 +615,43 @@ the table exists and the write fails, which is a real database problem worth see
 **Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
 when the channel import ledger disagrees with `zid_orders`, alongside
 `tests/Feature/Commerce/ZidExternalOrderImportTest` and `tests/Unit/Commerce/ExternalOrderImportTest`.
+
+
+### The row added 2026-12-03 (`CHAN-001`…`CHAN-004` obligation 4, the ledger's fail-closed guard), with its destination and reader
+
+`app/Support/Channels/ExternalOrderImport.php` — *a repeat channel order sighting was not
+timestamped*
+
+**Why it exists, and it is the smaller half of a defect fix.** `claim()`'s `catch (QueryException)`
+was **unconditional**, so every database error on the INSERT answered `already_imported` — with no
+row written and nothing logged. Since the class is the gate a second importer uses, that answer
+makes the importer SKIP the order: a silently dropped external order rather than a duplicate, which
+is the worse of the two because a duplicate is visible. The fix reaches `already_imported` only
+through a row it has SEEN, and reports anything else at `error` as
+*a channel order import could not be claimed and is NOT a duplicate* — `error` being the level this
+inventory deliberately does not enumerate, and stated here so a reader of this row knows the louder
+line exists beside it.
+
+**THIS row is the bookkeeping half.** Once the row is known to exist the answer is settled, so
+moving `last_seen_at` is isolated: letting a failed timestamp write turn a known duplicate into a
+refusal would reopen the defect from the other side and admit the duplicate the class exists to
+refuse. What is lost when this fires is a stale `last_seen_at`, nothing more — and an unreported
+stale timestamp is a data-quality loss nobody could ever account for, which is why it is not
+swallowed. `first_seen_at` is never touched on a repeat by design.
+
+**It carries the channel code and the external order id, and the engine's message.** No tenant, no
+customer, no total: the failing statement is the `last_seen_at` UPDATE, whose bindings are two
+timestamps and the three key columns. **The `error` line beside it is different and is said here
+rather than left to be found** — its message is the failing INSERT's, so it echoes that statement's
+bindings, `store_id` among them. That is a tenant id and nothing else; no name, address or amount
+reaches either line. `store_id` is NULL for every row the one channel that imports orders writes
+today, so in practice there is nothing there to carry.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a ledger row's `last_seen_at` disagrees with the channel's own event history, alongside
+`tests/Unit/Commerce/ExternalOrderImportTest`.
 
 
 ### The three rows added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 2, the OUTBOUND door), with their destination and reader

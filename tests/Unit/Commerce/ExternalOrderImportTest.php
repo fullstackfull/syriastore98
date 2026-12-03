@@ -6,6 +6,7 @@ use App\Support\Channels\ExternalOrderImport;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -239,8 +240,176 @@ final class ExternalOrderImportTest extends TestCase
             ExternalOrderImport::ALREADY_IMPORTED,
             ExternalOrderImport::UNAVAILABLE,
             ExternalOrderImport::REFUSED_NO_EXTERNAL_ID,
+            ExternalOrderImport::REFUSED_WRITE_FAILED,
         ];
 
         $this->assertSame($outcomes, array_values(array_unique($outcomes)));
+    }
+
+    // ---- FAIL CLOSED: "ALREADY IMPORTED" MUST MEAN A ROW IS REALLY THERE ------------------- //
+
+    /*
+     * ═══════════════════════════════════════════════════════════════════════════════════════════
+     *  AN UNCONDITIONAL `catch (QueryException)` ANSWERED "ALREADY IMPORTED" FOR EVERY DATABASE
+     *  ERROR, AND THAT IS FAIL-OPEN IN THE DIRECTION THAT LOSES AN ORDER.  (found 2026-12-03)
+     * ═══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `claim()`'s design is right and the file argues it well: INSERT and read the unique index's
+     * refusal as the answer, because read-then-insert races. **But the catch was not narrowed to
+     * that refusal.** Any `QueryException` on the INSERT was answered `already_imported` -- with no
+     * row written and nothing logged.
+     *
+     * WHY THAT IS A MONEY-ADJACENT DEFECT RATHER THAN UNTIDINESS. The class's own header states
+     * what it is for: *"A new importer gets the guarantee from the index here, through an INSERT
+     * that is allowed to fail rather than a read-then-write."* So `claim()` IS the gate for any
+     * second importer, and an importer told `already_imported` **skips the order**. A guard that
+     * answers "we already have this" when nothing was recorded does not produce a duplicate; it
+     * produces a **dropped external order**, silently, which is worse, because a duplicate is
+     * visible and a missing order is not.
+     *
+     * THE SHAPES THAT REACH IT, each a real refusal that is not the dedup key's:
+     *
+     *   - a **data-too-long** value. `channel_store_id` and `external_order_id` are `varchar(191)`;
+     *     on MySQL in strict mode a longer provider reference is an error. **This one CANNOT be
+     *     shown in this suite** -- SQLite's type affinity enforces no length, which is exactly the
+     *     class of MySQL defect CLAUDE.md records SQLite hiding -- so it is named here and the
+     *     portable instrument below stands in for it;
+     *   - a **deadlock or lock-wait timeout** under concurrency, which is the condition this class
+     *     exists to be correct under;
+     *   - a column missing after a partial migration, or any other `NOT NULL` refusal.
+     *
+     * AND THE EVIDENCE WAS ALREADY IN HAND AND DISCARDED: the `update()` in the catch block
+     * matched **zero rows** in every one of those cases and the method still returned
+     * `already_imported`.
+     *
+     * THE INSTRUMENT. A second unique index on `external_order_id` alone makes the INSERT fail for
+     * a reason that is **not** the dedup key -- two different shops' order `9001` have different
+     * key tuples, so neither is a duplicate by the key that decides. It is deterministic, portable,
+     * and it stands for the whole class: *a refusal the dedup key did not cause.*
+     *
+     * THE FIX IS ENGINE-AGNOSTIC AND DOES NOT PARSE A SQLSTATE: the only way to `already_imported`
+     * is now a row that is really present. Anything else is `refused_write_failed`, logged, and a
+     * caller cannot read it as a duplicate -- {@see ExternalOrderImport::isDuplicate()} is the
+     * discriminator and names only the one outcome.
+     */
+
+    /** Make the INSERT fail for a reason that is not the dedup key's. */
+    private function addAForeignUniqueIndex(): void
+    {
+        Schema::table(ExternalOrderImport::TABLE, function ($table) {
+            $table->unique(['external_order_id'], 'eoi_test_foreign_unique');
+        });
+    }
+
+    public function test_a_refusal_the_dedup_key_did_not_cause_is_not_answered_as_a_duplicate(): void
+    {
+        $this->assertSame(
+            ExternalOrderImport::CLAIMED,
+            $this->ledger()->claim('zid', 'shop-1', '9001')
+        );
+
+        $this->addAForeignUniqueIndex();
+
+        /* A DIFFERENT shop's order 9001. By the key that decides -- (channel, channel_store_id,
+           external_order_id) -- this is NOT a duplicate; only the foreign index refuses it. */
+        $outcome = $this->ledger()->claim('zid', 'shop-2', '9001');
+
+        $this->assertNotSame(ExternalOrderImport::ALREADY_IMPORTED, $outcome,
+            'claim() answered `already_imported` for an INSERT the dedup key did not refuse. '
+            . 'Nothing was recorded, so an importer that trusts this answer SKIPS a real external '
+            . 'order -- a dropped order rather than a duplicate, and silent.');
+
+        $this->assertSame(ExternalOrderImport::REFUSED_WRITE_FAILED, $outcome);
+
+        $this->assertFalse(ExternalOrderImport::isDuplicate($outcome),
+            'isDuplicate() is the discriminator a second importer uses, and it must name only the '
+            . 'one outcome that means a row really exists.');
+
+        /* AND THE LEDGER DID NOT QUIETLY GAIN A ROW EITHER. */
+        $this->assertSame(0, DB::table(ExternalOrderImport::TABLE)
+            ->where('channel_store_id', 'shop-2')->count());
+    }
+
+    /**
+     * THE OTHER DIRECTION, WITHOUT WHICH THE CASE ABOVE COULD BE SATISFIED BY REFUSING EVERYTHING.
+     *
+     * A genuine duplicate -- the same key tuple a second time -- must still answer
+     * `already_imported`, and `isDuplicate()` must agree. A fix that made every refusal
+     * `refused_write_failed` would pass the test above and destroy the obligation.
+     */
+    public function test_a_real_duplicate_still_answers_already_imported_with_the_foreign_index_present(): void
+    {
+        $this->assertSame(
+            ExternalOrderImport::CLAIMED,
+            $this->ledger()->claim('zid', 'shop-1', '9001')
+        );
+
+        $this->addAForeignUniqueIndex();
+
+        $outcome = $this->ledger()->claim('zid', 'shop-1', '9001');
+
+        $this->assertSame(ExternalOrderImport::ALREADY_IMPORTED, $outcome,
+            'the same key tuple twice is a duplicate and must be answered as one, foreign index or '
+            . 'not. If this is now a refusal, the fix traded the obligation for the guard.');
+
+        $this->assertTrue(ExternalOrderImport::isDuplicate($outcome));
+
+        $this->assertSame(1, DB::table(ExternalOrderImport::TABLE)->count());
+    }
+
+    /**
+     * THE DISCRIMINATOR NAMES EXACTLY ONE OUTCOME, asserted over the whole vocabulary.
+     *
+     * The enumerate-the-safe-set discipline: a test that only checked the two outcomes it had in
+     * mind would be silent about the next one somebody adds, and the dangerous mistake is a NEW
+     * outcome being read as a duplicate. Every constant is driven, so an addition has to come here.
+     */
+    public function test_only_already_imported_counts_as_a_duplicate(): void
+    {
+        $duplicate = [];
+
+        foreach ([
+            ExternalOrderImport::CLAIMED,
+            ExternalOrderImport::ALREADY_IMPORTED,
+            ExternalOrderImport::UNAVAILABLE,
+            ExternalOrderImport::REFUSED_NO_EXTERNAL_ID,
+            ExternalOrderImport::REFUSED_WRITE_FAILED,
+        ] as $outcome) {
+            if (ExternalOrderImport::isDuplicate($outcome)) {
+                $duplicate[] = $outcome;
+            }
+        }
+
+        $this->assertSame([ExternalOrderImport::ALREADY_IMPORTED], $duplicate,
+            'exactly one outcome may mean "do not import this order". Any other one reading as a '
+            . 'duplicate drops a real order.');
+    }
+
+    /**
+     * A REFUSED WRITE IS REPORTED, because an unreported one is indistinguishable from a duplicate
+     * in every log the operator has.
+     *
+     * `ZidProcessEvents::recordExternalImport()` already catches `\Throwable` and logs a warning,
+     * but `claim()` never threw here -- it returned a cheerful `already_imported` -- so that
+     * handler saw nothing. The level is `error`: a channel order that could not be claimed is a
+     * possible lost order, and `warning` is this codebase's level for a recorded degradation.
+     */
+    public function test_a_refused_write_is_logged(): void
+    {
+        $this->ledger()->claim('zid', 'shop-1', '9001');
+        $this->addAForeignUniqueIndex();
+
+        Log::shouldReceive('error')
+            ->once()
+            ->withArgs(function (string $message, array $context = []) {
+                return str_contains($message, 'channel order import')
+                    && ($context['channel_code'] ?? null) === 'zid'
+                    && ($context['external_order_id'] ?? null) === '9001';
+            });
+
+        $this->assertSame(
+            ExternalOrderImport::REFUSED_WRITE_FAILED,
+            $this->ledger()->claim('zid', 'shop-2', '9001')
+        );
     }
 }

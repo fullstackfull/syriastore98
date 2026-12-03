@@ -5772,5 +5772,10 @@
     "You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.": "طلبت عدداً من الوحدات أكبر مما يسجّله هذا المنتج كمرتجع. وسعر المنتج البديل هو المبلغ الإجمالي للوحدات المُرسَلة.",
     "The exchange could not be recorded. Nothing was changed.": "لم يتم تسجيل الاستبدال. لم يتغيّر شيء.",
     "Require an inspection before returned items go back on sale": "اشتراط فحص المنتجات المرتجعة قبل إعادتها إلى البيع",
-    "When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour.": "عند تشغيل هذا الخيار، يبقى المنتج المرتجع خارج مخزونك القابل للبيع حتى يسجّل أحدهم حالته كصالحة لإعادة البيع. ويُسجَّل الإرجاع نفسه في الحالتين. اتركه موقوفاً للإبقاء على السلوك الحالي."
+    "When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour.": "عند تشغيل هذا الخيار، يبقى المنتج المرتجع خارج مخزونك القابل للبيع حتى يسجّل أحدهم حالته كصالحة لإعادة البيع. ويُسجَّل الإرجاع نفسه في الحالتين. اتركه موقوفاً للإبقاء على السلوك الحالي.",
+    "The official Store Syria site": "موقع ستور سوريا الرسمي",
+    "What the platform does, what it costs, and how to start — with the documentation centre in Arabic and English.": "ما الذي تقوم به المنصّة، وكم تكلفتها، وكيف تبدأ — مع مركز الوثائق بالعربية والإنجليزية.",
+    "Go to the official site": "انتقل إلى الموقع الرسمي",
+    "Plans and prices": "الباقات والأسعار",
+    "Documentation centre": "مركز الوثائق"
 }

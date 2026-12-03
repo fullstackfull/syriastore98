@@ -41,6 +41,24 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
          */
         View::composer(\App\View\Composers\MarketingCardStoreText::VIEWS, \App\View\Composers\MarketingCardStoreText::class);
 
+        /*
+         * `P03-C-02` -- THE OFFICIAL STORE SYRIA SITE IS AN UNREFERENCED ISLAND, AND THIS IS THE
+         * LINK TO IT.
+         *
+         * The row's gap is "seven well-built, well-tested pages that no visitor path reaches". Its
+         * `Next action` names two branches -- `/platform` becomes what `/` serves, or the landing
+         * page links to it -- and this is the second. The first is already a one-switch operator
+         * choice (`platform_front_door`, `HomeController::Landing`) and is the owner's to take;
+         * this one moves nothing, so it needs no decision. `PHASE-03-C-FAMILY-DISPOSITIONS.md` §2
+         * records both halves.
+         *
+         * Registered by NAME for the same reason as the two composers above, and the composer
+         * pushes into the `@stack('campaignsPage')` that the vendored layout already renders --
+         * `packages/workdo/` is not edited, and the Campaigns module reaches the same stack the
+         * same way from its own provider. The composer's own docblock has the rest.
+         */
+        View::composer(\App\View\Composers\LandingPageOfficialSiteLink::VIEWS, \App\View\Composers\LandingPageOfficialSiteLink::class);
+
         View::composer(['front_end.layouts.app', 'main_file', 'front_end.pages.*', 'front_end.Auth.*'], function ($view) {
             // PHASE 03 M0 -- THE GUARD BELOW USED TO SIT FOUR LINES FURTHER DOWN, AND SO HAD NEVER
             // ONCE EXECUTED.

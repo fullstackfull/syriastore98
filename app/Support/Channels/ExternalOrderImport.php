@@ -4,6 +4,7 @@ namespace App\Support\Channels;
 
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Log;
 
 /**
  * `P04-CH-01` OBLIGATION 4 — «استيراد الطلبات الخارجية دون تكرار.»
@@ -39,6 +40,22 @@ use Illuminate\Database\QueryException;
  * production: two deliveries handled concurrently both read "absent" and both insert.
  * {@see claim()} therefore INSERTS and reads a unique violation as {@see ALREADY_IMPORTED}. The
  * guarantee is the index named in the migration, which is why this is a table and not a set.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ * AND THE GUARD FAILS CLOSED: "ALREADY IMPORTED" MEANS A ROW IS REALLY THERE  (2026-12-03)
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * The catch above was **unconditional** until 2026-12-03, so every database error on the INSERT —
+ * a data-too-long provider reference, a deadlock, a column missing after a partial migration —
+ * answered {@see ALREADY_IMPORTED} with no row written and nothing logged. Since this class is the
+ * gate a second importer uses, that answer makes the importer SKIP the order: **a silently dropped
+ * external order, not a duplicate**, and the worse of the two because a duplicate is visible.
+ *
+ * {@see claim()} now reaches that answer only through a row it has SEEN. Anything else is
+ * {@see REFUSED_WRITE_FAILED}, logged at `error`, and {@see isDuplicate()} is the discriminator so
+ * a caller cannot read a refusal as a duplicate. The check is *does the row exist*, not *which
+ * SQLSTATE* — a per-driver error-code list is the dangerous-spellings census this project has been
+ * caught by repeatedly, and it would be wrong on the next engine.
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  * IT DECIDES NOTHING FOR ZID
@@ -85,8 +102,28 @@ final class ExternalOrderImport
 
     public const REFUSED_NO_EXTERNAL_ID = 'refused_no_external_id';
 
+    /**
+     * The INSERT was refused by something that is NOT the dedup key, so nothing is recorded and
+     * NOTHING IS KNOWN about whether this order was imported before. See {@see claim()}.
+     */
+    public const REFUSED_WRITE_FAILED = 'refused_write_failed';
+
     public function __construct(private readonly ConnectionInterface $db)
     {
+    }
+
+    /**
+     * THE ONLY OUTCOME THAT MEANS "DO NOT IMPORT THIS ORDER". Use this rather than comparing.
+     *
+     * An importer's natural shape is `if (! claimed) { skip; }`, and that is the bug: `unavailable`
+     * and both refusals are *"the ledger could not answer"*, not *"we already have it"*. Treating
+     * them as a duplicate drops a real external order, which is worse than a duplicate because a
+     * duplicate is visible. `ExternalOrderImportTest::test_only_already_imported_counts_as_a_duplicate`
+     * drives every constant, so a new outcome cannot default into meaning "skip".
+     */
+    public static function isDuplicate(string $outcome): bool
+    {
+        return $outcome === self::ALREADY_IMPORTED;
     }
 
     public function available(): bool
@@ -96,6 +133,10 @@ final class ExternalOrderImport
 
     /**
      * Claim an external order. {@see CLAIMED} the first time, {@see ALREADY_IMPORTED} after that.
+     *
+     * AND {@see REFUSED_WRITE_FAILED} WHEN THE INSERT WAS REFUSED BY SOMETHING ELSE, which is not
+     * the same answer and must not be treated as one — nothing is recorded and nothing is known.
+     * Use {@see isDuplicate()} rather than `!== CLAIMED` to decide whether to skip an order.
      *
      * `$storeId` is the StoreSyria tenant where one is known and NULL where the channel store is
      * not tied to one. It is RECORDED and is not part of the key: the channel's own identifiers are
@@ -137,18 +178,96 @@ final class ExternalOrderImport
             return self::CLAIMED;
         } catch (QueryException $e) {
             /*
-             * THE EXPECTED PATH FOR A REPEAT, not an error. The unique index refused it, which is
-             * the answer. `last_seen_at` moves and `first_seen_at` deliberately does NOT: the
-             * ledger's value is partly in saying when an order first arrived, and a repeat sighting
-             * that rewrote it would destroy that.
+             * ══════════════════════════════════════════════════════════════════════════════════
+             *  "ALREADY IMPORTED" IS ONLY TRUE IF THE ROW IS REALLY THERE.  (fixed 2026-12-03)
+             * ══════════════════════════════════════════════════════════════════════════════════
+             *
+             * A unique violation IS the answer for a repeat, and that design is right. **But this
+             * catch used to be unconditional**, so EVERY database error on the INSERT was answered
+             * `already_imported` -- with no row written and nothing logged.
+             *
+             * THAT IS FAIL-OPEN IN THE DIRECTION THAT LOSES AN ORDER. This class's own header
+             * states what it is for: a second importer gets its guarantee here, through an INSERT
+             * that is allowed to fail. An importer told `already_imported` SKIPS the order. So the
+             * failure mode was not a duplicate -- it was a silently dropped external order, which
+             * is worse, because a duplicate is visible and a missing order is not.
+             *
+             * The shapes that reach here and are NOT the dedup key: a **data-too-long** value
+             * (`channel_store_id` and `external_order_id` are `varchar(191)`, and on MySQL in
+             * strict mode a longer provider reference is an error -- SQLite enforces no length, so
+             * that one cannot be shown in the suite at all); a **deadlock or lock-wait timeout**
+             * under the very concurrency this class exists to be correct under; a column missing
+             * after a partial migration; any other `NOT NULL` refusal.
+             *
+             * AND THE EVIDENCE WAS ALREADY IN HAND AND THROWN AWAY: the `update()` below matched
+             * **zero rows** in every one of those cases, and the method returned
+             * `already_imported` regardless.
+             *
+             * THE TEST IS THE ROW, NOT THE SQLSTATE. Parsing a driver error code would be a
+             * per-engine census of exactly the kind that is always short by one spelling -- this
+             * project's own standing lesson. Asking whether the row exists is engine-agnostic and
+             * answers the question that actually matters. Under a race it is still correct: the
+             * winner's row is committed by the time the loser's violation fires, so the loser sees
+             * it; and a deadlock, where no row appears, reads as "unknown" rather than as a
+             * duplicate, which is the fail-closed answer.
              */
-            $this->db->table(self::TABLE)
+            if (! $this->rowExists($channelCode, $channelStoreId, $externalOrderId)) {
+                Log::error('a channel order import could not be claimed and is NOT a duplicate', [
+                    'channel_code' => $channelCode,
+                    'channel_store_id' => $channelStoreId,
+                    'external_order_id' => $externalOrderId,
+                    'exception' => get_class($e),
+                    'message' => $e->getMessage(),
+                ]);
+
+                return self::REFUSED_WRITE_FAILED;
+            }
+
+            /*
+             * THE ROW IS THERE, SO THIS IS A REPEAT. `last_seen_at` moves and `first_seen_at`
+             * deliberately does NOT: the ledger's value is partly in saying when an order first
+             * arrived, and a repeat sighting that rewrote it would destroy that.
+             *
+             * The touch is isolated because the ANSWER no longer depends on it. The row exists, so
+             * this IS a duplicate whether or not the timestamp can be moved; letting a failed
+             * bookkeeping write turn a known duplicate into `refused_write_failed` would reopen
+             * the defect from the other side and admit the duplicate this class exists to refuse.
+             */
+            try {
+                $this->db->table(self::TABLE)
+                    ->where('channel_code', $channelCode)
+                    ->where('channel_store_id', $channelStoreId)
+                    ->where('external_order_id', $externalOrderId)
+                    ->update(['last_seen_at' => now(), 'updated_at' => now()]);
+            } catch (QueryException $touchFailed) {
+                Log::warning('a repeat channel order sighting was not timestamped', [
+                    'channel_code' => $channelCode,
+                    'external_order_id' => $externalOrderId,
+                    'message' => $touchFailed->getMessage(),
+                ]);
+            }
+
+            return self::ALREADY_IMPORTED;
+        }
+    }
+
+    /**
+     * Is the claim really on record? The one question that separates a duplicate from a failure.
+     *
+     * ITS OWN FAILURE IS ANSWERED `false`, which keeps the whole path fail-closed: a connection
+     * that has gone away cannot produce `already_imported`, because the only route to that answer
+     * is a row this method SAW.
+     */
+    private function rowExists(string $channelCode, string $channelStoreId, string $externalOrderId): bool
+    {
+        try {
+            return $this->db->table(self::TABLE)
                 ->where('channel_code', $channelCode)
                 ->where('channel_store_id', $channelStoreId)
                 ->where('external_order_id', $externalOrderId)
-                ->update(['last_seen_at' => now(), 'updated_at' => now()]);
-
-            return self::ALREADY_IMPORTED;
+                ->exists();
+        } catch (QueryException $e) {
+            return false;
         }
     }
 
