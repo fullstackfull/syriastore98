@@ -860,7 +860,14 @@ final class UnescapedOutputCensusTest extends TestCase
            `resources/views/vendor/marketing/appointments/index.blade.php`, in `7950036ce`
            ("Review fixes on the marketing-module inventory"), which is the P1-SEC-96 commit --
            so a slice whose whole subject was an unescaped print left this census stale, and the
-           red was still sitting on the base branch a day later. Attributed by
+           red was still sitting on the base branch a day later. It is NOT an ancestor of
+           `d64973266`, the commit that set 1374, so it is genuinely drift rather than a
+           mis-attribution of the kind the note above records twice.
+           ONE FILE BROKE THREE UNIT GATES AT ONCE, which is the part worth carrying: it is the
+           P1-SEC-75 VERBATIM override of a vendored Marketing screen, and `BreadcrumbContractTest`
+           and `IconOnlyControlNameTest` went red on the same file -- the defects were always in
+           the VENDORED markup, and copying it into `resources/views/` is what first exposed it to
+           the host's design ratchets. Attributed by
            `git log --diff-filter=A` rather than by guessing at the day's merges, which is the
            mistake the note above records twice. It holds ZERO `{!!` prints, verified directly and
            not inferred from the other figures -- and that distinction is this comment's own

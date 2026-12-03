@@ -67,8 +67,18 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 163, `price` = 74, `final_price` = 57, `variant_id` = 63,
+ *     `product_id` = 163, `price` = 74, `final_price` = 59, `variant_id` = 63,
  *     **`quantity` = 57 and `qty` = 35**, in 26 and 16 distinct files respectively.
+ *
+ * (ONE MOVED AGAIN ON 2026-12-03 — `final_price` 57 → 59 — and the two new sites are NOT order-line
+ * writers. Both are in `app/Support/Commerce/SingleTaxApplication.php`: the `final_price` key of the
+ * `CONVENTION_GROSS` and `CONVENTION_NET` component maps in its diagnostic return shape, which
+ * compares what each tax convention's component map WOULD look like. That file is `GAP-143 (a)` /
+ * `S21.4`, a correction prepared and deliberately not landed, so neither site puts a product line on
+ * an order — the same category as the `CHAN-001`…`CHAN-004` batch below, and the reason the
+ * reassurance there is repeated here rather than assumed. ALL SIX were re-measured, not just the one
+ * the test reported: it stops at its first failure, so correcting one figure can go red again on the
+ * next run. The other five hold, and so do the 26 and 16 file counts.)
  *
  * (THREE MOVED AGAIN LATER ON 2026-12-02, AND UNLIKE THE BATCH BELOW SOME OF THESE *ARE*
  * ORDER-LINE WRITERS, so do not reuse that reassurance: `product_id` 155 → 163,

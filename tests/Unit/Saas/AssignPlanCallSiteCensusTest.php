@@ -122,16 +122,23 @@ final class AssignPlanCallSiteCensusTest extends TestCase
                 . '`assertPlanActivationEnabled(\'paymentwall\')` defaults to false and no '
                 . 'Paymentwall SDK is in composer.json -- but the shape is safe on its own.)',
         ],
-        'app/Http/Controllers/PaystackPaymentController.php::getPaymentStatus()' => [
-            'calls' => 2,
-            'disposition' => self::MUTUALLY_EXCLUSIVE,
-            'why' => 'THE REPLAY-REPAIR BRANCH ALWAYS RETURNS. The first call is inside '
-                . '`if ($paystackExistingOrder !== null)` -> `if ($paystackSameBuyer && '
-                . '$paystackSamePlan)`, and BOTH outcomes of the `if ($assignPlan[\'is_success\'])` '
-                . 'that follows it are a `return redirect()`, so the normal path\'s call below the '
-                . 'guard block is unreachable from there. NOT TOUCHED BY THIS WORK: a concurrent '
-                . 'lane owns this file for a separate free-renewal hole.',
-        ],
+        /*
+         * `PaystackPaymentController.php::getPaymentStatus()` WAS DECLARED HERE AND IS NOT ANY MORE.
+         *
+         * Its row described a replay-repair branch -- `if ($paystackExistingOrder !== null)` ->
+         * `if ($paystackSameBuyer && $paystackSamePlan)` -> an unconditional `assignPlan` -> a
+         * `return redirect()` either way -- and said "NOT TOUCHED BY THIS WORK: a concurrent lane
+         * owns this file for a separate free-renewal hole." That lane landed. `GAP-442` replaced the
+         * whole inline branch with a delegation to `GuardsPlanActivation::refusePlanActivationReplay()`
+         * via `paystackReplayAnswer()`, which REFUSES a replayed reference instead of re-granting on
+         * it, so the second call is gone and the method holds exactly one.
+         *
+         * The row therefore outlived its site, which this census's own failure message says to
+         * delete -- a declaration about code that is gone sends the next reader to the wrong place.
+         * It is NOT simply dropped, though: a bare deletion leaves the set comparison guarding only
+         * the direction where a call comes BACK, and says nothing if the last grant disappears. The
+         * site moves to `REPAIRED` instead, which pins it at exactly one call in both directions.
+         */
         'app/Http/Middleware/SetLocate.php::handle()' => [
             'calls' => 2,
             'disposition' => self::MUTUALLY_EXCLUSIVE,
@@ -148,9 +155,28 @@ final class AssignPlanCallSiteCensusTest extends TestCase
     ];
 
     /**
-     * The ten methods whose redundant second call was DELETED, each now pinned at exactly one.
+     * EVERY METHOD THAT ONCE HELD TWO CALLS AND NOW HOLDS EXACTLY ONE, pinned at that one.
      *
-     * Every one had the same shape: `$u->assignPlan($plan->id)` → `if ($assignPlan['is_success'])`
+     * The map is the enumeration, so no total is restated here: this docblock said "the ten
+     * methods" while the array held eleven, which is the duplicated-figure hazard CLAUDE.md §4
+     * records, in a file whose whole subject is a census.
+     *
+     * ENTRIES ARRIVE FROM TWO DIFFERENT REPAIRS AND THE DISTINCTION MATTERS WHEN READING ONE.
+     *
+     *   - The 2026-12-02 `J28` sweep: ten `BOTH_EXECUTE` sites whose redundant second call was
+     *     deleted, plus `FlutterwaveController::addpayment()`, whose second call was `UNREACHABLE`
+     *     (dead after an unconditional `return`) and was deleted for the same reason — a `return`
+     *     moved by the next change would have woken a double grant with no other symptom. Those
+     *     eleven all had the shape described below.
+     *   - `GAP-442`: `PaystackPaymentController::getPaymentStatus()`, whose second call was NOT a
+     *     same-path duplicate but a mutually-exclusive replay-repair branch that re-granted on a
+     *     spent reference. It was not deleted — the branch was REPLACED by a delegation to the
+     *     shared `GuardsPlanActivation::refusePlanActivationReplay()`, which refuses. So the
+     *     shape paragraph below does not describe it; what it shares with the others, and the only
+     *     thing this map asserts, is that the method holds exactly one call and must keep holding
+     *     exactly one.
+     *
+     * The eleven sweep sites each had the same shape: `$u->assignPlan($plan->id)` → `if ($assignPlan['is_success'])`
      * → a `PlanOrder` row → `$u->assignPlan($plan->id)` again, identical receiver and identical
      * argument, on one path, for one purchase. Nothing between the two calls changed what the
      * second would do: the only `plan_id` written between them is `'plan_id' => $plan->id` inside
@@ -169,6 +195,7 @@ final class AssignPlanCallSiteCensusTest extends TestCase
         'app/Http/Controllers/CoingateController.php::coingatePaymentPrepare()' => 'if ($price <= 0) branch',
         'app/Http/Controllers/FlutterwaveController.php::addpayment()' => 'if ($price <= 0) branch; this one was UNREACHABLE, dead after a return',
         'app/Http/Controllers/MolliePaymentController.php::planPayWithMollie()' => 'if ($price <= 0) branch; the instance the owner verified by hand',
+        'app/Http/Controllers/PaystackPaymentController.php::getPaymentStatus()' => 'GAP-442, not the J28 sweep: the replay-repair branch that re-granted on a spent reference was replaced by the shared refusal, so the one remaining call is the first-purchase grant',
         'app/Http/Controllers/PaytabsController.php::PaytabsPaymentPrepare()' => 'if ($price <= 0) branch',
         'app/Http/Controllers/PaytrController.php::PlanpayWithPaytr()' => 'free branch of the coupon path',
         'app/Http/Controllers/SkrillPaymentController.php::planPayWithSkrill()' => 'if ($price <= 0) branch',
@@ -271,12 +298,17 @@ final class AssignPlanCallSiteCensusTest extends TestCase
     }
 
     /**
-     * THE TEN REPAIRED SITES HOLD EXACTLY ONE CALL EACH.
+     * EVERY REPAIRED SITE HOLDS EXACTLY ONE CALL.
      *
      * Separate from the census above because it is a different claim: that census says "no NEW
      * double caller", this one says "the ones that had it have not got it back". A re-introduction
      * at one of these sites would otherwise only be caught by the set comparison, whose failure
      * message would not say that this exact site had already been fixed once.
+     *
+     * AND IT IS THE ONLY GUARD ON THE OPPOSITE DIRECTION, which is why a site that stops being a
+     * multi-caller is moved here rather than merely struck off above. The set comparison can only
+     * notice a call arriving; `assertArrayHasKey` below is what notices the LAST grant leaving, and
+     * a plan purchase that activates nothing is the opposite defect rather than a safer one.
      */
     #[Test]
     public function test_every_repaired_site_still_assigns_the_plan_exactly_once(): void

@@ -239,8 +239,9 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
      * Both halves are vendored -- the controller builds the string, the view prints it -- so the
      * seam is the P1-SEC-75 override view, which Laravel's `loadViewsFrom($path, 'marketing')`
      * resolves from `resources/views/vendor/marketing/` BEFORE the module's own copy. The override
-     * is a verbatim copy with ONE expression changed, `.html(...)` to `.text(...)`, and
-     * `test_the_override_view_differs_from_the_vendored_one_only_in_the_print` pins that.
+     * is a verbatim copy of it; this print, `.html(...)` to `.text(...)`, is the change THIS case
+     * exists for, and `test_the_override_view_differs_from_the_vendored_one_only_in_the_named_expressions`
+     * pins it alongside the three later design-system changes it names.
      */
     public function test_the_calendar_does_not_write_an_event_title_into_the_dom_as_html(): void
     {
@@ -288,8 +289,39 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
      * P1-SEC-75 rule 1: an override view is a VERBATIM copy and a test pins it equal to the
      * vendored one except the changed expressions, so a module update FAILS the build instead of
      * silently serving the old markup.
+     *
+     * THE OVERRIDE NOW CHANGES FOUR EXPRESSIONS, NOT ONE, AND THE PIN NAMES EACH OF THEM.
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     * This method's name and its docblock both said "the print", singular, and that was true while
+     * the security fix was the only reason the copy existed. It is no longer: the module's screen
+     * renders through the HOST `layouts/app.blade.php`, so it inherits the host's
+     * `<x-ss.breadcrumb>` and the host's design ratchets, and it was failing two of them.
+     *
+     *   - `Tests\Unit\Ui\BreadcrumbContractTest` (F151): the screen's `@section('breadcrumb')`
+     *     carried Bootstrap's `breadcrumb-item`, whose `::before` injects its own `/` beside the
+     *     component's pseudo-element — TWO separators — and whose colour is byte-identical in
+     *     `style.css` and `style-dark.css`, measured at 3.35:1 on the dark page token.
+     *   - `Tests\Unit\Ui\IconOnlyControlNameTest` (P2.5-DESIGN-J): `#applyfilter` and
+     *     `#clearfilter` are icon-only and named themselves with `title` alone. Bootstrap's
+     *     Tooltip moves `title` into `data-bs-original-title` and leaves `title` EMPTY, so both
+     *     were announced as nothing.
+     *
+     * WHY THE FIX IS HERE AND NOT AN EXEMPTION. `BreadcrumbContractTest` exempts the two
+     * verbatim-pinned Helpdesk views BY NAME, and one of them really does carry `breadcrumb-item`,
+     * so exempting this path too was available and is what the convention literally says. It was
+     * NOT taken, because it would record a rendered dark-mode contrast failure and two silently
+     * unnamed controls as permanently acceptable in the merchant admin. P1-SEC-75 rule 1 pins the
+     * copy "except the changed expressions" — plural — so carrying first-party changes is within
+     * the rule; what the rule requires is that each one be NAMED here, which is what follows.
+     *
+     * AND THE PIN IS STRICTLY STRONGER THAN THE ONE IT REPLACES. The old form substituted once and
+     * then asserted only that the result DIFFERED from the vendored source — a single `assertNotSame`
+     * that one surviving substitution satisfies for all of them. Each expression is now required to
+     * occur EXACTLY ONCE in the vendored file before it is substituted, so a module update that
+     * moves, duplicates or removes any one of the four fails here naming that expression, instead
+     * of being absorbed by the others.
      */
-    public function test_the_override_view_differs_from_the_vendored_one_only_in_the_print(): void
+    public function test_the_override_view_differs_from_the_vendored_one_only_in_the_named_expressions(): void
     {
         $vendored = base_path('packages/workdo/Marketing/src/resources/views/appointments/index.blade.php');
         $override = base_path('resources/views/vendor/marketing/appointments/index.blade.php');
@@ -297,19 +329,36 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
         $this->assertFileExists($vendored);
         $this->assertFileExists($override);
 
-        $expected = str_replace(
-            '$("#commanModel .modal-title").html(e.event.title);',
-            '$("#commanModel .modal-title").text(e.event.title);',
-            (string) file_get_contents($vendored)
-        );
+        /* vendored expression => what the override deliberately says instead, and why. */
+        $substitutions = [
+            // P1-SEC-75: an anonymous visitor's booking name reaches this title verbatim.
+            '$("#commanModel .modal-title").html(e.event.title);'
+                => '$("#commanModel .modal-title").text(e.event.title);',
+            // F151: the design system's breadcrumb item, so one separator and a per-theme token.
+            '<li class="breadcrumb-item active" aria-current="page">{{ __(\'Appointments\') }}</li>'
+                => '<li aria-current="page" class="ss-breadcrumb__item">{{ __(\'Appointments\') }}</li>',
+            // P2.5-DESIGN-J: a name the Tooltip plugin cannot take away, translated like the title.
+            'title="{{ __(\'Apply\') }}" id="applyfilter"'
+                => 'title="{{ __(\'Apply\') }}" aria-label="{{ __(\'Apply\') }}" id="applyfilter"',
+            'title="{{ __(\'Reset\') }}" id="clearfilter"'
+                => 'title="{{ __(\'Reset\') }}" aria-label="{{ __(\'Reset\') }}" id="clearfilter"',
+        ];
 
-        $this->assertNotSame((string) file_get_contents($vendored), $expected,
-            'The vendored file no longer contains the print this override exists to change, so the '
-            . 'substitution above matched nothing and the comparison below is vacuous.');
+        $expected = (string) file_get_contents($vendored);
+
+        foreach ($substitutions as $from => $to) {
+            $this->assertSame(1, substr_count($expected, $from),
+                'The vendored view no longer contains exactly one `' . $from . '`, so that '
+                . 'substitution matched nothing (or matched twice) and the comparison below would '
+                . 'be vacuous for it. Re-read the module\'s copy and re-apply the change.');
+
+            $expected = str_replace($from, $to, $expected);
+        }
 
         $this->assertSame($expected, (string) file_get_contents($override),
-            'The override view is no longer the vendored file with ONLY that one print changed. Either the '
-            . 'module was updated (re-copy it and re-apply the one change) or the override has drifted.');
+            'The override view is no longer the vendored file with ONLY the four named expressions '
+            . 'changed. Either the module was updated (re-copy it and re-apply each change above) '
+            . 'or the override has drifted.');
     }
 
     /**
