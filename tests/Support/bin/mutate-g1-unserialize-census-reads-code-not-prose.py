@@ -23,8 +23,8 @@ WHY A REWRITE THAT NARROWS A SECURITY CENSUS NEEDS FOUR MUTATIONS, NOT ONE.
        from the classifier must redden the fixture case.
 
   4.   AND PROSE MUST STILL BE UNABLE TO MOVE IT -- declared `expected='survives'`, which is the
-       whole point. The note in the inventory is made to look MORE like a real call (given an
-       argument instead of a bare `()`), and the census must not notice. The harness checks a
+       whole point. A string literal naming an UNRESTRICTED call is added to a real file in `app/`,
+       and the census must not notice. The harness checks a
        declared survivor in both directions: if a later change makes prose count again, this is
        reported as DECLARED SURVIVOR NOW CAUGHT rather than passing quietly. A mutation that is
        expected to be caught could not express this claim at all.
@@ -48,7 +48,6 @@ from mutate import Mutation, run  # noqa: E402
 TEST = 'tests/Unit/Security/UnserializeInAppNamesItsAllowedClassesTest.php'
 ENCRYPTER = 'app/Support/Security/ObjectFreeEncrypter.php'
 SETTINGS = 'app/Http/Controllers/SettingController.php'
-INVENTORY = 'app/Support/Modules/VendoredMarketingRouteInventory.php'
 
 CENSUS = 'test_every_unserialize_call_in_app_names_the_classes_it_may_build'
 FIXTURE = 'test_the_scan_reads_calls_and_not_prose_about_them'
@@ -83,11 +82,27 @@ MUTATIONS = [
     ),
 
     # ---- 4: prose cannot move it, and that is DECLARED -----------------------------------------
+    #
+    # ANCHORED ON THE ENCRYPTER, NOT ON THE INVENTORY NOTE THAT TRIGGERED THE FAILURE, and the
+    # reason is a live one rather than a preference. A concurrent lane closed the same red by
+    # REWORDING that note -- the other of the two available repairs -- so an anchor quoting its
+    # text would stop occurring the moment either change merged, and the harness would report
+    # "anchor appears 0 times -- NOT APPLIED, proves nothing" as a fresh red at integration. A
+    # mutation that adds its OWN string literal to a file nothing else in this area touches cannot
+    # be de-anchored by anybody's rewording, and it makes the same claim about the same tree.
+    #
+    # AND THE PROSE DELIBERATELY DOES NOT CONTAIN `allowed_classes`. If it did, a census that HAD
+    # read the string literal would have found a restricted call and survived too -- the two
+    # readings would agree and the mutation could not tell them apart, which is the trap the
+    # project skill records as "the test cannot tell the two readings apart". As written, a census
+    # that read it would flag an UNRESTRICTED call and be CAUGHT, so survival means one thing only.
     Mutation(
-        name='the inventory note is made to look more like a real call (prose must not count)',
-        path=INVENTORY,
-        old='unserialize()s a plaintext HTTP response',
-        new='unserialize(the bytes) of a plaintext HTTP response',
+        name='a string literal naming an unrestricted call is added to app/ (prose must not count)',
+        path=ENCRYPTER,
+        old="return unserialize($decrypted, ['allowed_classes' => false]);",
+        new="$proseAboutThisCall = 'this class exists because unserialize($bytes) builds any class';\n"
+            "\n"
+            "        return unserialize($decrypted, ['allowed_classes' => false]);",
         test_file=TEST,
         filter=CENSUS,
         expected='survives',
