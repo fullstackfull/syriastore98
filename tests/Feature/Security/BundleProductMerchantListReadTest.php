@@ -557,6 +557,75 @@ final class BundleProductMerchantListReadTest extends SecurityTestCase
     }
 
     /**
+     * A ROW WHOSE `store_id` IS **ZERO** PRINTS NO NAME EITHER — AND THIS CASE EXISTS BECAUSE A
+     * MUTANT SURVIVED WITHOUT IT.
+     *
+     * `storeIdOf()` refuses twice: NULL at the first check, and a non-positive integer at the
+     * second. Only the first was driven, so replacing the second refusal with a fallback —
+     * `return $storeId > 0 ? $storeId : 1;` — **survived the whole of this file and the Unit
+     * suite**, and that fallback is a cross-tenant read: it would print store 1's product names
+     * for a row that belongs to nobody. `bundle_products.store_id` is an `unsignedBigInteger`, so
+     * zero is a value the column can hold.
+     *
+     * THE PREMISE BELOW IS WHAT MAKES THE CASE ABLE TO FAIL. A refusal assertion on a row whose
+     * products a fallback could not find anyway proves nothing: "refused" and "not there" look
+     * the same. So the products this row names must be findable by the two fallbacks a wrong
+     * implementation would reach for — a hard-coded `1`, or `getCurrentStore()` — and both land on
+     * this merchant's own store, whose id is asserted rather than assumed.
+     */
+    public function test_a_row_whose_store_is_zero_prints_no_name(): void
+    {
+        $this->enable();
+
+        [$merchant, $store] = $this->makeTenant();
+
+        $parent = $this->productIn($store, 'ORDINARY PARENT');
+        $member = $this->productIn($store, 'ORDINARY MEMBER ONE');
+
+        $rowId = $this->historicalRow((int) $store->id, (int) $merchant->id, (int) $parent->id,
+            [(int) $member->id]);
+
+        $this->assertSame(1, (int) $store->id,
+            'premise: this is no longer the first store of a fresh `RefreshDatabase` database, so '
+            . 'a hard-coded `1` fallback would not find this row\'s products and the refusal '
+            . 'below could not be told apart from "there was nothing to find"');
+        $this->assertSame((int) $store->id, (int) $merchant->current_store,
+            'premise: `getCurrentStore()` no longer answers with this store, so the OTHER fallback '
+            . 'a wrong implementation would reach for is not covered either');
+
+        DB::table('bundle_products')->where('id', $rowId)->update(['store_id' => 0]);
+        $this->flushBundleCache();
+
+        $this->assertSame(0, (int) DB::table('bundle_products')->where('id', $rowId)->value('store_id'),
+            'premise: the row\'s `store_id` is not zero, so this is not the branch being measured');
+
+        $row = $this->rowFromTheTable($rowId);
+
+        $this->actingAs($merchant->fresh());
+
+        $table = $this->hostTable();
+
+        $this->assertSame('', $table->parentNameFor($row),
+            'a row whose `store_id` is ZERO printed a parent name. Zero is not a store, so the '
+            . 'only safe answer is nothing — a fallback here reads another tenant\'s catalogue.');
+        $this->assertSame([], $table->memberNamesFor($row),
+            'a row whose `store_id` is ZERO printed a member name');
+
+        /* AND THE CONTROL: the same row, with its real store back, DOES print — so the two
+           assertions above cannot be passing because the fixture was never findable. */
+        DB::table('bundle_products')->where('id', $rowId)->update(['store_id' => (int) $store->id]);
+        $this->flushBundleCache();
+
+        $restored = $this->rowFromTheTable($rowId);
+
+        $this->assertSame('ORDINARY PARENT', $table->parentNameFor($restored),
+            'CONTROL: the row does not print its parent even with its own `store_id` back, so the '
+            . 'refusals above say nothing about the zero branch');
+        $this->assertSame(['ORDINARY MEMBER ONE'], $table->memberNamesFor($restored),
+            'CONTROL: the row does not print its member even with its own `store_id` back');
+    }
+
+    /**
      * THE SAME TWO HELPERS, ON A ROW THAT **DOES** SAY WHOSE IT IS — so the case above cannot pass
      * because the helpers answer empty for everything.
      */
