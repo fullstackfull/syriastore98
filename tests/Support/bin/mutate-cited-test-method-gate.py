@@ -49,7 +49,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 GATE = 'tests/Unit/Governance/CitedTestMethodsExistTest.php'
 OLD_GATE = 'tests/Unit/Governance/CitedMethodsExistTest.php'
@@ -136,8 +136,12 @@ MUTATIONS = [
         name="9. the OLD gate's universe is reverted to `app/` alone -- DECLARED SURVIVOR: the loss "
              'is a silent skip, so that test cannot see its own blind spot return',
         path=OLD_GATE,
-        old="        $roots = array_merge(\n            $this->phpFilesIn(base_path('app')),\n            $this->phpFilesIn(base_path('tests')),\n            $this->phpFilesIn(base_path('database'))\n        );",
-        new="        $roots = $this->phpFilesIn(base_path('app'));",
+        # RE-POINTED 2026-12-03. The anchor named `phpFilesIn($path)`; the helper is now
+        # `filesIn($path, $extension)`, so the mutation had been applying to NOTHING and
+        # printing "anchor appears 0 times" where nobody was reading. Found by `--check`,
+        # which this file could not run until it stopped calling `run()` directly.
+        old="        $roots = array_merge(\n            $this->filesIn(base_path('app'), 'php'),\n            $this->filesIn(base_path('tests'), 'php'),\n            $this->filesIn(base_path('database'), 'php')\n        );",
+        new="        $roots = $this->filesIn(base_path('app'), 'php');",
         test_file=OLD_GATE,
         filter='test_every_cited_method_exists_on_the_class_the_citation_names',
         expected='survives',
@@ -145,4 +149,4 @@ MUTATIONS = [
 ]
 
 if __name__ == '__main__':
-    sys.exit(run(MUTATIONS))
+    sys.exit(main(MUTATIONS))

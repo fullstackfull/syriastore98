@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 SCREEN = 'tests/Feature/Control/PlatformFeatureControlScreenTest.php'
 OVERVIEW_TEST = 'tests/Feature/Control/FeatureControlOverviewTest.php'
@@ -94,13 +94,18 @@ MUTATIONS = [
     Mutation(
         name='a transition on an undeclared key invents the flag',
         path=CONTROLLER,
+        # RE-POINTED 2026-12-03. Owner ruling `J47` inserted a `disclose` branch between this
+        # guard and the `disable` one, so the anchor matched nothing and the mutation had been
+        # proving nothing. The following branch is part of the anchor ON PURPOSE: the guard's own
+        # three lines occur TWICE in this controller (the release path and the targeting path),
+        # so an anchor on the guard alone is ambiguous and `mutate.py` would refuse it.
         old="""        if (! $this->isDeclared($key)) {
             return redirect()->route('platform.feature_control.index')
                 ->with('error', __('No feature carries that key. Declare it before releasing it.'));
         }
 
-        if ($action === 'disable') {""",
-        new="""        if ($action === 'disable') {""",
+        if ($action === 'disclose') {""",
+        new="""        if ($action === 'disclose') {""",
         test_file=SCREEN,
         filter='test_releasing_a_key_nobody_declared_is_refused_and_creates_nothing',
     ),
@@ -345,4 +350,4 @@ MUTATIONS = [
 ]
 
 if __name__ == '__main__':
-    sys.exit(run(MUTATIONS))
+    sys.exit(main(MUTATIONS))
