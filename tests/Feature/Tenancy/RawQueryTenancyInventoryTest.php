@@ -989,7 +989,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            it is. `Product` carries no `SoftDeletes`, so the two spellings select the same rows.
            Recorded because "a raw query became Eloquent" is the improvement this assertion's own
            message asks to see written down. */
-        $this->assertSame(['app' => 328, 'packages' => 45], $perDir,
+        /* GAP-143 (a) / `GAP-1399`+: 328 -> 329 in `app/` on 2026-12-03. ONE
+               `DB::table('orders')` statement in
+               `App\Services\HistoricalTaxOverchargeReport::forStore()`, the READ-ONLY
+               historical impact assessment the owner's ruling required (*"Prepare a
+               read-only impact assessment"*). It carries `->where('store_id', $storeId)`
+               at the call site, which is why the `orders` unscoped half below does NOT
+               move, and `HistoricalTaxOverchargeReportTest` asserts the read-only
+               property twice -- by comment-stripped source census over a closed list of
+               forbidden names, and behaviourally with `DB::listen()` requiring every
+               statement's verb be `select` or `pragma`. Raw rather than Eloquent
+               DELIBERATELY: `Order` is `Cachable`, and an assessment of what is stored
+               must not read a cache that a later Eloquent write would have flushed. */
+        $this->assertSame(['app' => 329, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1176,8 +1188,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            assertion above carries the argument table by table; this is its sum and must move with
            it or one of the two is measuring nothing.
            371 -> 372 [2026-12-02, `PRD-005` / `GAP-184`]: the one new `bundle_products` statement,
-           same single site as the per-directory delta above and for the reason recorded there. */
-        $this->assertSame(373, array_sum($perDir));
+           same single site as the per-directory delta above and for the reason recorded there.
+           373 -> 374 [2026-12-03, `GAP-143` (a)]: the one new `orders` statement in
+           `HistoricalTaxOverchargeReport::forStore()`, same single site as the per-directory
+           delta above and for the reason recorded there. */
+        $this->assertSame(374, array_sum($perDir));
     }
 
     /**
@@ -1432,7 +1447,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                derive the tenant, keyed on the primary key -- so a `store_id` predicate there would
                be circular, exactly as for the reversal's existing derivation read. It is what makes
                the referral path's other reads scoped. */
-            'orders' => [14, 2],
+            /* 14 -> 15 on 2026-12-03, unscoped UNCHANGED at 2: the `GAP-143` historical
+               impact assessment's one read, which filters on `store_id` at the call site.
+               See the note above the per-directory total. */
+            'orders' => [15, 2],
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -1879,7 +1897,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // total. The other nine of the eleven address their table through a constant.
         // 247 -> 248 on 2026-12-02 [`PRD-005` / `GAP-184`]: the one new `bundle_products` site,
         // which names its table by a literal and so reaches this attributable subtotal too.
-        $this->assertSame(249, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 249 -> 250 on 2026-12-03 [`GAP-143` (a)]: the one new `orders` site in
+        // `HistoricalTaxOverchargeReport::forStore()`, which names its table by a literal and so
+        // reaches this attributable subtotal too. Its `store_id` predicate is at the call site,
+        // so the unscoped half of the `orders` row above does NOT move.
+        $this->assertSame(250, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
