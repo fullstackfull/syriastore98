@@ -199,11 +199,38 @@ final class SingleTaxApplicationTest extends TestCase
      */
     public function test_only_the_declared_callers_read_the_derivation(): void
     {
-        /* MAY COMPUTE THE CHARGE. The two cart readers, plus the class itself. */
+        /*
+         * MAY COMPUTE THE CHARGE. The two storefront cart readers, the two TILL readers, plus the
+         * class itself.
+         *
+         * THE TILL JOINED THIS LIST ON 2026-12-03 (`GAP-1398`) AND THAT IS AN ADDITION TO A
+         * DELIBERATELY SHORT LIST, so the reason is recorded where the list is: the merchant's own
+         * counter is a checkout path the owner's Q1 names, it carried the same double application,
+         * and the only way to correct it without a second pricing engine is for it to call this
+         * derivation like the carts do. It calls `counterLineComponents()`, whose contract is that
+         * a counter sale has no destination — see that method for why the rate is the embedded one
+         * and not a jurisdiction's.
+         *
+         * `HistoricalTaxOverchargeReport` IS ALSO HERE AND IT IS NOT A CHECKOUT PATH, which is
+         * worth stating because it looks like the violation this list exists to catch. It is the
+         * read-only historical assessment (owner ruling §1's historical-orders boundary) and it
+         * calls exactly one method, `pricingIsInclusive()`, to tell the already-correct guest
+         * population from the overcharged one (`GAP-1392`). It computes no charge and performs no
+         * write — `HistoricalTaxOverchargeReportTest` asserts both, by source and behaviourally.
+         *
+         * `payableForGateway()` in `PaymentController` (`GAP-1397`) states what an online gateway
+         * is asked to charge and is deliberately NOT here: it computes no tax of its own, reusing
+         * the order writer's expression over figures the cart already returned. It names this class
+         * only in a docblock, and this census strips comments, so it does not appear — which is the
+         * right answer and is recorded so a reader does not "fix" the list by adding it.
+         */
         $mayCompute = [
             self::SERVICE_PATH,
             'app/Http/Controllers/Api/ApiController.php',   // cart_list(), the signed-in reader
             'app/Models/Cart.php',                          // cart_list_cookie(), the guest reader
+            'app/Http/Controllers/ProductController.php',   // addToCart()/updateCart(), the till's two feeders
+            'app/Http/Controllers/PosController.php',       // the till screen and the printed receipt
+            'app/Services/HistoricalTaxOverchargeReport.php', // read-only; pricingIsInclusive() only
         ];
 
         /* MAY RECORD THE COMPONENTS. The order writers, plus the class itself. `ApiController` is
@@ -220,6 +247,8 @@ final class SingleTaxApplicationTest extends TestCase
             'app/Http/Controllers/NMIPayController.php',
             'app/Http/Controllers/PaiementProPaymentController.php',
             'app/Http/Controllers/PayUPaymentController.php',
+            /* `GAP-1398`: the till's writer records the ruled components like the other fourteen. */
+            'app/Http/Controllers/PosController.php',
         ];
 
         $computeReaders = [];

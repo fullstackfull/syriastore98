@@ -5226,25 +5226,47 @@ $Product->cost_price = $request->cost_price;
         $tax_option = TaxOption::where('store_id', $store_id->id)
 		->pluck('value', 'name')->toArray();
 
-        $Tax = Tax::where('id', $product->tax_id)->where('store_id', $store_id->id)->first();
-        $tax_price = 0;
+        /*
+         * `GAP-1398` / owner ruling 2026-12-03 §1 Q1 — THE TILL APPLIED THE MERCHANT'S BAND TWICE.
+         *
+         * `$productprice` is `getProductActualPrice()`, i.e. `Product::ProductPrice()`, which has
+         * ALREADY embedded the band. The loop this replaces derived the band again from that gross
+         * figure (`$method->tax_rate * $productprice / 100`) and `$subtotal` added it. MEASURED
+         * 2026-12-03 through `GET addToCart/{id}/pos_{store}`: a 100.00 product at 10% built a line
+         * of 121.00 and a sale of 242.00 for two units, where 110.00 and 220.00 are owed.
+         *
+         * `SingleTaxApplication::counterLineComponents()` answers what this line is CHARGED and how
+         * much applicable tax is INSIDE that charge, at the till's own un-filtered rate — see its
+         * docblock for why the rate is the embedded one and not a jurisdiction's. It prices nothing:
+         * it asks the shipped engine for the line figure and inverts the engine's own expression,
+         * and when the figure did not come from that engine it reports no embedded band and the tax
+         * stays additive, exactly as before. So no line another engine priced moves.
+         *
+         * The tax_info rows and the cashier's badges are unchanged in SHAPE; their amounts are now
+         * the contained share rather than a second derivation.
+         */
+        $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+            'pre_discount' => (float) $productprice,
+            'discount' => 0.0,
+            'product_id' => $product->id,
+            'variant_id' => $variant->id ?? ($product->variant_id ?? 0),
+            'qty' => 1,
+            'tax_id' => $product->tax_id,
+        ], $store->slug, $store_id->id);
+
+        $tax_price = (float) $tillComponents['tax'];
         $product_tax = '';
-        if((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including'))
-        {
-            if ($Tax && count($Tax->tax_methods()) > 0) {
-                foreach ($Tax->tax_methods() as $mkey => $method) {
-                    $amount = $method->tax_rate * $productprice / 100;
-                    $tax_price += $amount;
-                    $cart_array['tax_info'][$mkey]["tax_name"] = $method->name;
-                    $cart_array['tax_info'][$mkey]["tax_type"] = $method->tax_rate;
-                    $cart_array['tax_info'][$mkey]["tax_amount"] = $amount;
-                    $product_tax .= !empty($method) ? "<span class='badge bg-primary'>" . e($method->name) . ' (' . e($method->tax_rate) . '%)' . "</span><br>" : '';
-                    $cart_array['tax_info'][$mkey]["id"] = $method->id;
-                    $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($amount);
-                }
-            }
+
+        foreach ($tillComponents['methods'] as $mkey => $method) {
+            $cart_array['tax_info'][$mkey]["tax_name"] = $method['name'];
+            $cart_array['tax_info'][$mkey]["tax_type"] = $method['rate'];
+            $cart_array['tax_info'][$mkey]["tax_amount"] = $method['amount'];
+            $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+            $cart_array['tax_info'][$mkey]["id"] = $method['id'];
+            $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($method['amount']);
         }
-        $subtotal = $productprice + $tax_price;
+
+        $subtotal = (float) $tillComponents['charge'];
         $cart            = session()->get($session_key);
         // Handle digital product images
         if ($product->product_type === 'digital' && module_is_active('DigitalProduct')) {
@@ -5366,41 +5388,46 @@ $Product->cost_price = $request->cost_price;
             $cart[$id]['quantity']++;
             $cart[$id]['id'] = $id;
 
-            $subtotal = $cart[$id]["orignal_price"] * $cart[$id]["quantity"];
-            $tax = 0;
-            $taxes            = !empty($cart[$id]["tax"]) ? $cart[$id]["tax"] : '';
-
-            $Tax = Tax::where('id', $cartProduct->tax_id)->where('store_id', $store_id->id)->first();
-            $tax_price = 0;
-            $product_tax = '';
+            /*
+             * `GAP-1398`, THE SECOND COPY. This branch is reached on every unit after the first, so
+             * fixing only the first-add computation above would leave every real till sale of two
+             * or more items wrong — which is why `PosTillSingleTaxApplicationTest` drives both.
+             *
+             * The arithmetic it replaces was the same second application on the LINE total:
+             * `$price = orignal_price x quantity` (already gross) and then `+ $tax_price` derived
+             * from that gross. MEASURED: 242.00 for two 100.00 units at 10%, against 220.00.
+             *
+             * THE DEAD BRANCHES ARE GONE WITH IT, and their removal changes no figure. `$tax` was
+             * initialised to 0 and never assigned, so `$subtotal + $tax` was `$subtotal`; and the
+             * `!empty($taxes)` arm chose between "gross + second application" and "gross", i.e.
+             * between the defect and the correct charge, on whether the PREVIOUS add had recorded a
+             * tax. Both arms are now one figure: the charge.
+             */
             $price = $cart[$id]["orignal_price"] * $cart[$id]["quantity"];
-            if((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including'))
-            {
-                if ($Tax && count($Tax->tax_methods()) > 0) {
-                    foreach ($Tax->tax_methods() as $mkey => $method) {
-                        $amount = $method->tax_rate * $price / 100;
-                        $tax_price += $amount;
-                        $cart_array['tax_info'][$mkey]["tax_name"] = $method->name;
-                        $cart_array['tax_info'][$mkey]["tax_type"] = $method->tax_rate;
-                        $cart_array['tax_info'][$mkey]["tax_amount"] = $amount;
-                        $product_tax .= !empty($method) ? "<span class='badge bg-primary'>" . e($method->name) . ' (' . e($method->tax_rate) . '%)' . "</span><br>" : '';
-                        $cart_array['tax_info'][$mkey]["id"] = $method->id;
-                        $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($amount);
-                    }
-                }
+
+            $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                'pre_discount' => (float) $price,
+                'discount' => 0.0,
+                'product_id' => $cartProduct->id ?? $id,
+                'variant_id' => $cart[$id]['variant_id'] ?? 0,
+                'qty' => (int) $cart[$id]["quantity"],
+                'tax_id' => $cartProduct->tax_id ?? null,
+            ], $store->slug, $store_id->id);
+
+            $tax_price = (float) $tillComponents['tax'];
+            $product_tax = '';
+
+            foreach ($tillComponents['methods'] as $mkey => $method) {
+                $cart_array['tax_info'][$mkey]["tax_name"] = $method['name'];
+                $cart_array['tax_info'][$mkey]["tax_type"] = $method['rate'];
+                $cart_array['tax_info'][$mkey]["tax_amount"] = $method['amount'];
+                $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+                $cart_array['tax_info'][$mkey]["id"] = $method['id'];
+                $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($method['amount']);
             }
 
-            if (!empty($taxes)) {
-                $productprice          = $cart[$id]["orignal_price"] *  (float)$cart[$id]["quantity"];
-                $subtotal = $productprice +  $tax_price;
-            } else {
-
-                $productprice          = $cart[$id]["orignal_price"] ?? 0;
-                $subtotal = $productprice  *  (float)$cart[$id]["quantity"];
-            }
+            $subtotal = (float) $tillComponents['charge'];
             $cart[$id]["total_orignal_price"] = $subtotal;
-
-            $cart[$id]["total_orignal_price"]         = $subtotal + $tax;
             $cart[$id]["originalquantity"] = $originalquantity;
             $cart[$id]["tax"]      = $tax_price;
             if ((($product->track_stock != 0 && $originalquantity < $cart[$id]['quantity']) || ($product->track_stock == 0 && $product->stock_status == 'out_of_stock')) && $session_key != 'pos_' . getCurrentStore()) {
@@ -5487,7 +5514,6 @@ $Product->cost_price = $request->cost_price;
             if ($quantity && !empty($quantity)) {
 
                 $cart[$id]["quantity"] = $quantity;
-                $taxes            = !empty($cart[$id]["tax"]) ? $cart[$id]["tax"] : '';
 
                 $price = ($cart[$id]["orignal_price"] ?? 0) * $quantity;
 
@@ -5519,32 +5545,40 @@ $Product->cost_price = $request->cost_price;
                     );
                 }
 
-                $Tax = Tax::where('store_id', $store_id->id)->where('id', $product->tax_id)->first();
-                $tax_price = 0;
+                /*
+                 * `GAP-1398`, THE THIRD COPY — the cashier changing a line's quantity. Same defect,
+                 * same correction as `addToCart()`'s two: `$price` is `orignal_price x quantity`
+                 * and `orignal_price` is `Product::ProductPrice()`, which already contains the
+                 * band, so deriving `rate x price / 100` and adding it charged it twice. All three
+                 * branches it replaces added the same second application (the `!empty($taxes)` arm
+                 * and its `else` differ only in how they recompute the same gross), so they
+                 * collapse into the one charge.
+                 *
+                 * `$tax_option` above is now unread here. It is LEFT IN PLACE rather than removed:
+                 * the inclusive decision it carried is made inside
+                 * `SingleTaxApplication::pricingIsInclusive()` from the same two rows, and deleting
+                 * the query would move every line below it in a file that line-keyed inventories
+                 * cite (`CLAUDE.md`: a removal breaks a line-keyed census just as badly as an
+                 * insertion).
+                 */
+                $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                    'pre_discount' => (float) $price,
+                    'discount' => 0.0,
+                    'product_id' => $product->id,
+                    'variant_id' => $cart[$id]['variant_id'] ?? 0,
+                    'qty' => (int) $quantity,
+                    'tax_id' => $product->tax_id,
+                ], $store_id->slug, $store_id->id);
+
+                $tax_price = (float) $tillComponents['tax'];
                 $product_tax = '';
-                if((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including'))
-                {
-                    if ($Tax) {
-                        if (count($Tax->tax_methods()) > 0) {
-                            foreach ($Tax->tax_methods() as $mkey => $method) {
-                                $tax_price += $method->tax_rate * $price / 100;
-                                $product_tax .= !empty($Tax) ? "<span class='badge bg-primary'>" . e($method->name) . ' (' . e($method->tax_rate) . '%)' . "</span><br>" : '';
-                            }
-                        }
-                    }
+
+                foreach ($tillComponents['methods'] as $method) {
+                    $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
                 }
 
-                $subtotal = $price + $tax_price;
+                $subtotal = (float) $tillComponents['charge'];
                 $cart[$id]["tax"] = $tax_price;
-                $producttax = 0;
-                if (!empty($taxes)) {
-                    $productprice          = $cart[$id]["orignal_price"] *  (float)$quantity;
-                    $subtotal = $productprice +  $tax_price;
-                } else {
-                    $productprice          = $cart[$id]["orignal_price"] ?? 0;
-                    $subtotal = ($productprice  *  (float) $quantity) + $tax_price;
-                }
-
                 $cart[$id]["total_orignal_price"] = $subtotal;
             }
 

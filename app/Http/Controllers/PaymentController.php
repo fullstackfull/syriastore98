@@ -3042,6 +3042,71 @@ public function handlePaymeraTrigger00($orderId)
     }
 
     /**
+     * THE AMOUNT AN ONLINE GATEWAY IS ASKED TO CHARGE — the order writer's own expression, so one
+     * basket cannot produce two financial results.
+     *
+     * `GAP-1397`. Owner ruling 2026-12-03 §2 `J18`: *"The same basket must produce the same
+     * financial result across every supported checkout and payment path"*, and *"NO PARALLEL
+     * PRICING ENGINE"*. Nothing here prices anything: every term is either a key of the cart
+     * payload this handler was already handed or a figure it has already computed.
+     *
+     * WHAT THE ORDER WRITER DOES, quoted from `PaymentService::getProductStatus()`:
+     *
+     *     $total_sub_price = $response['total_sub_price'];          // the cart's merchandise charge
+     *     $order->final_price = $total_sub_price + $delivery_price; // plan shipping on
+     *     ... then RewardPointDiscount::applyTo(), then the partial-payment deposit
+     *
+     * `total_sub_price` is `cart_list()`'s `$merchandise_charge + $shipping_price`, i.e. the band
+     * applied ONCE and the basket coupon already allocated line by line. So the merchandise base
+     * and the carriage are taken from exactly there.
+     *
+     * THE ONE TERM THAT IS NOT IN THE CART PAYLOAD IS THE REWARD REDUCTION, and recovering it is
+     * why this is five lines rather than one. `getCartData()` hands `$cartlist_final_price` through
+     * `processRewardPoints()` and `processOrder()` then hands it through `processCoupon()`, so by
+     * the time it reaches here it is `gross - reward - coupon`. `processCoupon()` merged its own
+     * `coupon_price` into the request (`$request->merge((array) $couponData)`), so the reward is
+     * the remainder:
+     *
+     *     reward = gross - coupon_price - cartlist_final_price
+     *
+     * and the payable is `merchandise + carriage - reward`. Measured on the payfast form by
+     * `GatewayPayableSingleTaxApplicationTest`, each case also asserted equal to what the COD leg
+     * records for the same basket:
+     *
+     *     plain 2 x 100.00 @10% + 25.00 carriage      245.00   (was 265.00; 267.00 pre-`GAP-143`)
+     *     inclusive pricing, same basket              225.00   (was 243.18)
+     *     a 0% band, same basket                      225.00   (unchanged by this fix)
+     *     a 50.00 flat coupon on that basket          195.00   = the order writer's 170.00 + 25.00
+     *
+     * THE REWARD TERM IS NOT SEPARATELY MEASURED ON THIS PATH, AND THAT IS STATED RATHER THAN
+     * IMPLIED: `processRewardPoints()` is behind `module_is_active('RewardClubPoint')`, which needs
+     * an `add_on_managers` row and an owner activation the fixture above does not seed, so no case
+     * here drives it. With the module off the term is identically 0 — `$cartlist_final_price` is
+     * then `gross - coupon_price` and the subtraction cancels, which the four rows above do
+     * exercise. `RewardRedemptionCheckoutGateTest` covers the writer's own reward arm.
+     *
+     * WHY NOT SIMPLY DROP `+ $tax_price`. For a line another engine priced -- `WholesaleProduct`,
+     * `ProductPricing` -- `SingleTaxApplication::lineComponents()` reports no embedded band and the
+     * tax stays ADDITIVE, so the cart's `total_sub_price` exceeds the gross by that tax while
+     * `$cartlist_final_price` does not. Dropping the term alone would then ask the gateway for less
+     * than the order records. Taking the base from `total_sub_price` is right in both cases, which
+     * is the whole reason to reuse the writer's figure instead of patching the arithmetic.
+     *
+     * NOT FLOORED ANYWHERE ELSE: `J18` requires that *"the payable amount cannot become negative"*,
+     * and a reward larger than the basket would otherwise do it.
+     */
+    private function payableForGateway(Request $request, $cartlist, $cartlist_final_price, $delivery_price): float
+    {
+        $merchandise = (float) ($cartlist['total_sub_price'] ?? 0);
+        $gross = (float) ($cartlist['final_price'] ?? 0);
+        $couponPrice = (float) ($request->coupon_price ?? 0);
+
+        $reward = max(0.0, round($gross - $couponPrice - (float) $cartlist_final_price, 2));
+
+        return max(0.0, round($merchandise + (float) $delivery_price - $reward, 2));
+    }
+
+    /**
      * Prepare final request data.
      *
      * RETURNS A REFUSAL, OR NULL. The `pending_payment` limb below can discover that the balance the
@@ -3056,7 +3121,27 @@ public function handlePaymeraTrigger00($orderId)
         $new_array = [
             'shipping_final_price' => $delivery_price,
             'tax_price' => $tax_price,
-            'cartlist_final_price' => $cartlist_final_price + $delivery_price + $tax_price,
+            /*
+             * `GAP-1397` / owner ruling 2026-12-03 §1 Q1 and §2 `J18` -- `+ $tax_price` IS GONE,
+             * AND THIS KEY IS THE AMOUNT EVERY ONLINE GATEWAY CHARGES THE CARD.
+             *
+             * `App\Services\PaymentService` reads `$request['cartlist_final_price']` in twenty-odd
+             * gateway arms as the payable. It read `gross goods + carriage + tax` while the gross
+             * ALREADY CONTAINED the band `Product::ProductPrice()` embedded -- the same second
+             * application `GAP-143` (a) removed from the cart and the fourteen order writers, left
+             * standing here because that commit's census keyed on `$order->final_price = ` and this
+             * is a REQUEST KEY, not a writer. Measured on `POST {slug}/process-order`,
+             * `payment_type=payfast`, 2 x 100.00 at 10% with 25.00 of carriage: the gateway form's
+             * hidden `amount` was 267.00 before `GAP-143` (a) and 265.00 after it, against a stored
+             * `orders.final_price` of 245.00 for the same basket on the COD path. The card and the
+             * ledger disagreed, which is worse than both being wrong together.
+             *
+             * `payableForGateway()` IS THE ORDER WRITER'S OWN EXPRESSION, not a second derivation
+             * -- see its docblock.
+             */
+            'cartlist_final_price' => $this->payableForGateway(
+                $request, $cartlist, $cartlist_final_price, $delivery_price
+            ),
             'cartlist' => $cartlist,
             'billing_info' => is_string($request->billing_info) ? (array)json_decode($request->billing_info) : $request->billing_info
         ];

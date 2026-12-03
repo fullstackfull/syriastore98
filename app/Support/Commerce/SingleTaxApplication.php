@@ -248,7 +248,8 @@ final class SingleTaxApplication
         $countryId = null,
         $stateId = null,
         $cityId = null,
-        ?bool $inclusive = null
+        ?bool $inclusive = null,
+        ?float $applicableRate = null
     ): array {
         $inclusive ??= self::pricingIsInclusive($storeId);
 
@@ -279,7 +280,25 @@ final class SingleTaxApplication
         }
 
         $embeddedRate = self::embeddedRateForTax($taxId);
-        $applicableRate = self::jurisdictionRateFor($taxId, $storeId, $countryId, $stateId, $cityId, $inclusive);
+
+        /*
+         * `$applicableRate` IS NORMALLY THE JURISDICTION'S ANSWER, AND IS PASSED IN BY EXACTLY ONE
+         * CALLER: THE MERCHANT'S TILL (`GAP-1398`).
+         *
+         * A counter sale has no destination. `ProductController::addToCart()` and
+         * `PosController::store()` apply `Tax::tax_methods()` with NO jurisdiction filter -- the
+         * same set `ProductPrice()` embeds -- because there is no shipping address to filter
+         * against, and that is the till's existing rate choice, not a new one. Handing those
+         * handlers the jurisdiction filter's answer would make it 0 for every method that names a
+         * country (the filter requires a match on ids a till sale does not have), so the till would
+         * charge the gross while RECORDING no tax: a false VAT record, and a worse defect than the
+         * one being corrected. The owner's Q3 is explicit that a statutory position must not be
+         * invented, so the till's rate is preserved rather than reinterpreted.
+         *
+         * Nothing else may pass it. `SingleTaxApplicationTest::test_only_the_declared_callers_read_the_derivation`
+         * enumerates the callers, and the storefront readers pass nothing here.
+         */
+        $applicableRate ??= self::jurisdictionRateFor($taxId, $storeId, $countryId, $stateId, $cityId, $inclusive);
 
         /*
          * WHAT THE PRE-CORRECTION CODE CHARGED FOR THIS LINE, derived here rather than copied from a
@@ -441,6 +460,60 @@ final class SingleTaxApplication
             'pre_correction_charge_guest' => $preCorrectionChargeGuest,
             'notes' => $notes,
         ];
+    }
+
+    /**
+     * A COUNTER SALE'S LINE — the merchant's own till, which has no destination to filter a
+     * jurisdiction against. `GAP-1398`.
+     *
+     * THE RATE IS THE EMBEDDED ONE, DELIBERATELY, AND THAT IS NOT A NEW TAX POLICY. The till walks
+     * `Tax::tax_methods()` with no jurisdiction predicate today — the same set `ProductPrice()`
+     * embeds — so taking the embedded rate preserves the till's existing choice and changes only
+     * the one thing the owner ruled on: the band is applied ONCE. Handing the till the
+     * jurisdiction filter's answer would read 0 for every method that names a country, so the till
+     * would charge the gross and record no tax; owner ruling §1 Q3 forbids inventing a statutory
+     * position, and that would be inventing one.
+     *
+     * EVERYTHING ELSE IS `lineComponents()`. This adds no arithmetic of its own beyond splitting
+     * the contained total across the methods for the cashier's display, which is proportional to
+     * each method's rate and sums exactly to `tax`.
+     *
+     * @param  array{pre_discount: float|int|string, discount?: float|int|string, product_id: int|string, variant_id?: int|string|null, qty: int|string, tax_id?: int|string|null}  $line
+     * @return array<string, mixed>  `lineComponents()`'s keys plus `methods`, a list of
+     *                               `{id, name, rate, amount}` for display
+     */
+    public static function counterLineComponents(array $line, string $slug, $storeId): array
+    {
+        $taxId = $line['tax_id'] ?? null;
+        $embeddedRate = empty($taxId) ? 0.0 : self::embeddedRateForTax($taxId);
+
+        $components = self::lineComponents(
+            $line, $slug, $storeId, null, null, null, null, $embeddedRate
+        );
+
+        $components['methods'] = [];
+
+        if (empty($taxId) || $embeddedRate <= 0.0 || abs((float) $components['tax']) <= 0.0) {
+            return $components;
+        }
+
+        $tax = Tax::find($taxId);
+
+        foreach (($tax ? $tax->tax_methods() : []) as $key => $method) {
+            $rate = (float) $method->tax_rate;
+
+            $components['methods'][$key] = [
+                'id' => $method->id,
+                'name' => $method->name,
+                'rate' => $method->tax_rate,
+                /* PROPORTIONAL TO THE RATE, not re-derived from the price: the contained total is
+                   already correct and a second derivation per method would reintroduce exactly the
+                   rounding-and-basis divergence this class exists to remove. */
+                'amount' => (float) $components['tax'] * $rate / $embeddedRate,
+            ];
+        }
+
+        return $components;
     }
 
     /**
