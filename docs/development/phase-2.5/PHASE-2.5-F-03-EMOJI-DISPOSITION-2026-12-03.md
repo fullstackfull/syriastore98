@@ -184,11 +184,41 @@ comment stripping, same positive control — **10 assertions, all passing, 541 a
 offenders**; plus the library and stylesheet measurements in §3 and §4 read directly from
 `public/assets/js/svgMap.min.js` and `public/assets/css/svgMap.min.css`.
 
-**NOT executed:** `php artisan test --filter=NoEmojiAsInterfaceIconTest`, and
-`tests/Support/bin/mutate-p25-f03-g03-ratchets.py`, which drives PHPUnit. There is no `vendor/` in
-this worktree; the `composer install` running in a sibling directory failed (`EXIT=1`, 12 packages
-including `laravel/framework` and `phpunit/phpunit`, reported as four *"reference is not a tree — maybe the tag was recreated"* git checkouts and one *"Failed to extract … unzip: cannot find or open ….zip"*, i.e. a download that never landed; a `--prefer-source` install is the remedy in use); and no PHPUnit
-exists anywhere on the box. **A reproduction through the same reader is not the gate passing**, and
-the row's own 2026-12-01 independent re-run — *3 tests pass from a separate worktree* — remains the
-last recorded PHPUnit execution. A lane with a working install should run that one filter and record
-it against this document, together with the §6 assertion if it is taken.
+**EXECUTED LATER THE SAME DAY, once a working dependency tree became available — so the limitation
+this section first recorded is DISCHARGED rather than standing.** The container had no `vendor/` and
+no PHPUnit while the disposition was written; a `--prefer-source` install in a sibling directory then
+completed and was hardlinked into this worktree (`cp -al`, **not** a symlink: composer's
+`autoload_psr4.php` derives `$baseDir` from `__DIR__`, so a symlink would have loaded `App\` and
+`Tests\` from the other tree — verified after linking that `App\` resolves to
+`/home/user/wt/l5-evid/app`).
+
+```
+$ php artisan test --filter=NoEmojiAsInterfaceIconTest
+  ✓ premise the owner bar still carries the rule and the scan reads views
+  ✓ no admin view draws an emoji
+  ✓ the only library drawn emoji stays decoration inside an aria hidden picture
+  Tests:    3 passed (1096 assertions)        exit 0
+
+$ python3 tests/Support/bin/mutate-p25-f03-g03-ratchets.py
+  11 mutants, ALL CAUGHT                      exit 0
+```
+
+**The five mutants that attack this requirement's exception are each caught by name, which is what
+makes option (a) safe rather than merely convenient:** an emoji used as a navigation icon in the
+admin sidebar; a flag emoji written into the country report as real markup; **condition 1 gone** (the
+map stops being `aria-hidden`); **condition 2 gone** both ways (the report stops rendering the
+readable chart, and the chart component's captioned table removed); a **second** emoji map appearing;
+and **the rule itself** — the owner bar ceasing to forbid emoji, which fails the premise, so the
+exception cannot outlive its own authority. Sources were restored: `git status --short` is empty
+after the run.
+
+**TWO FIGURES DRIFTED AND ARE RECORDED AS MEASURED RATHER THAN QUOTED:** the row says this test
+carries **1,066** assertions and the harness **10** mutants; today they are **1,096** and **11**. The
+assertion count scales with the admin view population, so it will keep moving — neither number is
+asserted anywhere, which is why both drifted.
+
+**§6'S RESIDUAL IS UNCHANGED BY THIS RUN, and that is the point of it.** All three cases pass and
+all five mutants are caught **with** the condition-1 gap present: the gate asserts `#map`'s
+`aria-hidden` and the glyph goes into a body-level tooltip, so an `opacity: 0` change to
+`svgMap.min.css` would still pass. A green gate is not evidence against §6; it is the reason §6 had to
+be found by reading the library rather than by running the test.

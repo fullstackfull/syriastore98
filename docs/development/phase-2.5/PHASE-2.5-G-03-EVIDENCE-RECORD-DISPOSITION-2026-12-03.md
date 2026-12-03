@@ -212,18 +212,36 @@ asserts, which is a reconciliation to be made with that suite runnable; it was n
 3. The ratchet's three assertions computed directly from its own `UNDER_RECORDING` and `NO_RECORD`
    constants against the census JSON — the four empty diffs in §4.
 
-**NOT executed, and this is a limitation of the container rather than of the row:**
-`php artisan test --filter=EvidenceDirectoriesRecordWhatTheyVouchForTest` **could not be run**, and
-neither could `tests/Support/bin/mutate-p25-f03-g03-ratchets.py`, which drives PHPUnit. There is no
-`vendor/` directory in this worktree, the `composer install` running in a sibling directory failed
-(`EXIT=1`; `laravel/framework` and `phpunit/phpunit` among 12 packages, reported as four *"reference is not a tree — maybe the tag was recreated"* git checkouts and one *"Failed to extract … unzip: cannot find or open ….zip"*, i.e. a download that never landed; a `--prefer-source` install is the remedy in use), and no PHPUnit exists anywhere on the box. The three assertions were therefore reproduced
-arithmetically from the test's own declared constants and the census it reads — which is the same
-data through the same reader, and is **not** the same thing as the gate passing. **A lane with a
-working install should run that filter once and record it against this document**; nothing in the
-disposition depends on an unexecuted claim, and the four empty diffs in §4 are what the gate
-compares.
+**EXECUTED LATER THE SAME DAY, once a working dependency tree became available — so the limitation
+this section first recorded is DISCHARGED rather than standing.** The container had no `vendor/` and
+no PHPUnit at all while the disposition was written; a `--prefer-source` install in a sibling
+directory then completed and was hardlinked into this worktree (`cp -al`, **not** a symlink:
+composer's `autoload_psr4.php` derives `$baseDir` from `__DIR__`, so a symlink would have loaded
+`App\` and `Tests\` from the other tree — verified after linking that `App\` resolves to
+`/home/user/wt/l5-evid/app`).
 
----
+```
+$ php artisan test --filter=EvidenceDirectoriesRecordWhatTheyVouchForTest
+  ✓ premise the census still reads the evidence base
+  ✓ no new directory under records or lacks a record
+  ✓ every declared directory still has the defect it was declared for
+  Tests:    3 passed (14 assertions)          exit 0
+
+$ python3 tests/Support/bin/mutate-p25-f03-g03-ratchets.py
+  11 mutants, ALL CAUGHT                      exit 0
+```
+
+Both of this requirement's mutants are among them and both are caught: *"A DIRECTORY THAT HAS A
+RECORD IS DECLARED AS HAVING NONE (a stale exemption)"* and *"a declared under-recorder is dropped
+from the list while still under-recording"* — which is the pair that makes the enumerated exemption
+load-bearing rather than decorative, and the reason §4 points at the test instead of copying its
+list. The census's own two mutants are caught as well (*"THE CENSUS READS NOTHING"*, *"THE ARABIC
+CENSUS READS COMMENTS AGAIN"*), so the instrument behind §3's figures is not vacuous either. Sources
+were restored: `git status --short` is empty after the run.
+
+**ONE FIGURE DRIFTED AND IS RECORDED AS MEASURED RATHER THAN QUOTED:** the row says the harness has
+**10** mutants; today it runs **11**. Nothing asserts that number, which is why it moved — the same
+hazard this document avoids for the 85.
 
 ## 8. The residual this disposition leaves, named rather than absorbed
 
