@@ -31,11 +31,17 @@ use Tests\Feature\Security\SecurityTestCase;
  *     (`$cat['id'] == $category->id ? 'disabled'`), so **a descendant is selectable and is
  *     refused on submit**. Nothing on the screen said so.
  *
- *   - `coupon.discount_amount` — `CouponController::store()` refuses when
- *     `$discountAmount >= $minimumSpend` for any non-percentage type, and the view's own
- *     JavaScript checks `discountAmount > minimumSpend`. **The two do not agree on the boundary**:
- *     a discount EQUAL to the minimum spend passes the client check and is refused by the server.
- *     The help states the server's rule, because the server is what decides.
+ *   - `coupon.discount_amount` — `CouponController::store()` and the view's own guard disagreed
+ *     about the boundary (`>=` on the server, `>` in the browser), so a discount EQUAL to the
+ *     minimum spend passed the client check and was refused by the server. The help states the
+ *     server's rule, because the server is what decides.
+ *
+ *     **THE SERVER'S RULE CHANGED ON 2026-12-03 AND THESE SENTENCES CHANGED WITH IT** — owner
+ *     rulings `J180` (a discount may EQUAL the minimum spend) and `J181` (a blank maximum means no
+ *     maximum; a maximum of zero is refused). The whole point of this file is that the screen
+ *     states what the server does, so a ruling that moves the server moves these three sentences:
+ *     `App\\Support\\Commerce\\CouponSpendRule` is the one expression of the rule and
+ *     `Tests\\Feature\\Commerce\\CouponSpendLimitRulingTest` is what measures it.
  *
  *   - `coupon.coupon_limit` — sits beside `coupon_limit_user` and `coupon_limit_x_item`, and on
  *     `coupon/edit.blade.php` it is labelled just `Limit`. Three numeric limits in one column with
@@ -89,18 +95,18 @@ class ResidualFormFieldHelpTest extends SecurityTestCase
            help not being an orphan, and both languages -- which is the bar the other five were
            brought up to and the reason this list has one home. */
         'coupon create' => [
-            'discount_amount' => 'below both',
+            'discount_amount' => 'may equal the minimum spend',
             'coupon_limit' => 'by everyone together',
             'coupon_expiry_date' => 'last day',
             'minimum_spend' => 'no spend limits at all',
-            'maximum_spend' => 'required once you set a minimum spend',
+            'maximum_spend' => 'A maximum of zero is not a limit',
         ],
         'coupon edit' => [
-            'discount_amount' => 'below both',
+            'discount_amount' => 'may equal the minimum spend',
             'coupon_limit' => 'by everyone together',
             'coupon_expiry_date' => 'last day',
             'minimum_spend' => 'no spend limits at all',
-            'maximum_spend' => 'required once you set a minimum spend',
+            'maximum_spend' => 'A maximum of zero is not a limit',
         ],
         'attribute create' => ['name' => 'Size or Color'],
         'attribute edit' => ['name' => 'Size or Color'],
@@ -111,14 +117,14 @@ class ResidualFormFieldHelpTest extends SecurityTestCase
     /** Every help sentence, as the literal `__()` is passed. One home, so the views cannot drift. */
     private const SENTENCES = [
         'Leave this as None for a top level category. A category cannot be placed under itself or under one of its own sub categories.',
-        'For Percentage this is a share of the order between 1 and 100. For the other types it is an amount, and it must be below both the minimum and the maximum spend.',
+        'For Percentage this is a share of the order between 1 and 100. For the other types it is an amount: it may equal the minimum spend but must stay below the maximum spend.',
         'How many times this coupon may be used in total, by everyone together. The next field limits one customer.',
         'The last day the coupon works. Customers cannot use it after this date.',
         'What the customer chooses between, such as Size or Color. You add the values themselves as options afterwards.',
         'One value a customer can choose for this attribute, such as Medium or Red. Add one option for each value you sell.',
         // GAP-525.
-        'The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.',
-        'The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.',
+        'The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must not be more than it.',
+        'The highest order total this coupon applies to. Leave it empty for no maximum. A maximum of zero is not a limit and is refused; if you set one, the discount must be less than it.',
     ];
 
     /** The merchant, their store, and every permission these eight handlers ask for. */

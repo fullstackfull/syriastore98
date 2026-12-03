@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 372 lines
+### `warning` — 373 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -222,6 +222,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
 | `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not be released; it will expire on its own. |
 | `app/Http/Controllers/Api/ApiController.php` | Coupon refused: the basket could not be priced |
+| `app/Http/Controllers/Api/ApiController.php` | Coupon refused: its stored maximum spend is not a usable limit |
 | `app/Http/Controllers/Api/ApiController.php` (2 of 3) | order: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/ApiController.php` | place_order refused: basket names a product this store does not sell |
 | `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront order intake refused as a duplicate submission |
@@ -586,6 +587,46 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The row added 2026-12-03 (owner ruling `J181`, a coupon's unusable spend ceiling), with its destination and reader
+
+`app/Http/Controllers/Api/ApiController.php` — *Coupon refused: its stored maximum spend is not a
+usable limit*
+
+**Why it exists.** The owner ruled on 2026-12-03 (`J181`, option B) that a blank or absent
+`coupons.maximum_spend` means **no maximum** and that **zero must never mean unlimited**. Until that
+ruling a stored `0` WAS unlimited at eligibility, because the shipped condition was
+`$coupon->maximum_spend == null` and `0 == null` is TRUE in PHP. So the reading had to change — and
+the same ruling says historical values must not be reinterpreted **silently**.
+
+This line is how the change is not silent. Every refusal that rests on a stored maximum which is not
+a usable ceiling says so, with the value, so a merchant's row can be found and corrected rather than
+guessed at. `App\Support\Commerce\CouponSpendRule`'s docblock records why an unusable ceiling is
+refused rather than read as "a ceiling of zero": both readings refuse the same baskets, and refusing
+declines to decide what the merchant meant. **No migration rewrites a stored value.**
+
+**What it carries, and what it does not.** The store, the coupon id and the stored `maximum_spend`
+— which is the whole of what a human needs to fix the row. No basket, no customer and no discount
+figure: this is a configuration fault, not a transaction.
+
+**Expected to mean a row written before the ruling, not an attack.** The save path now refuses a
+zero ceiling for **every** coupon type, above the `percentage` exemption and above the
+blank-minimum gate, so no new ambiguous row can be created through the product. A firing therefore
+names a pre-ruling row or a direct database write. `warning` rather than `info` because a coupon the
+merchant believes is live is being refused, and the merchant will ask why.
+
+**How many such rows exist is a read-only question and is answered separately.**
+`tests/Support/Security/bin/report-ambiguous-coupon-maximum-spend.php` counts them against whatever
+database it is pointed at and writes nothing. It is a script and not a test because the answer is a
+property of a deployment, not of the code.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a coupon stopped applying, alongside
+`tests/Feature/Commerce/CouponSpendLimitRulingTest`, which drives all three states of the maximum
+through both cart readers and the save path.
+
 
 ### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 4, the import ledger), with its destination and reader
 

@@ -78,12 +78,12 @@
     <div class="form-group col-md-6">
         {{ Form::label('minimum_spend', __('Minimum spend'), ['class' => 'form-label']) }}
         {{ Form::number('minimum_spend', old('minimum_spend'), ['class' => 'form-control', 'aria-describedby' => 'minimum_spend-help']) }}
-        <x-ss.field-help for="minimum_spend">{{ __('The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must be less than it.') }}</x-ss.field-help>
+        <x-ss.field-help for="minimum_spend">{{ __('The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must not be more than it.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
         {{ Form::label('maximum_spend', __('Maximum spend'), ['class' => 'form-label']) }}
         {{ Form::number('maximum_spend', old('maximum_spend'), ['class' => 'form-control', 'aria-describedby' => 'maximum_spend-help']) }}
-        <x-ss.field-help for="maximum_spend">{{ __('The highest order total this coupon applies to. A maximum spend is required once you set a minimum spend, and the discount must be less than it.') }}</x-ss.field-help>
+        <x-ss.field-help for="maximum_spend">{{ __('The highest order total this coupon applies to. Leave it empty for no maximum. A maximum of zero is not a limit and is refused; if you set one, the discount must be less than it.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
         {{-- P02-D9 / P02-I2 -- THE HELP STATES THE SERVER'S RULE, AND THE SERVER AND THIS VIEW'S
@@ -96,7 +96,7 @@
              1..100 the script toggles is the percentage case and was stated nowhere either. --}}
         {{ Form::label('discount_amount', __('Discount'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
         {{ Form::number('discount_amount', old('discount_amount'), ['class' => 'form-control', 'required' => 'required', 'min' => '1', 'max' => '100', 'step' => '0.01', 'aria-describedby' => 'discount_amount-help']) }}
-        <x-ss.field-help for="discount_amount">{{ __('For Percentage this is a share of the order between 1 and 100. For the other types it is an amount, and it must be below both the minimum and the maximum spend.') }}</x-ss.field-help>
+        <x-ss.field-help for="discount_amount">{{ __('For Percentage this is a share of the order between 1 and 100. For the other types it is an amount: it may equal the minimum spend but must stay below the maximum spend.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
         {{-- P02-D9 / P02-I2 -- three numeric limits sit in this column (`coupon_limit`,

@@ -181,22 +181,59 @@ class ApiController extends Controller
      * agree with this one, because ripping them out of a ~700-line method is a far larger change
      * than closing the hole.
      *
-     * 0 IS TREATED AS UNSET, deliberately and for compatibility: the original condition was
-     * `$coupon->maximum_spend == null`, and in PHP `0 == null` is TRUE, so a zero threshold has
-     * always meant "no threshold" here. Changing that would start refusing baskets that are
-     * accepted today.
+     * 0 WAS TREATED AS UNSET AND NO LONGER IS -- OWNER RULING `J181`, 2026-12-03.
+     *
+     * The original condition was `$coupon->maximum_spend == null`, and `0 == null` is TRUE in PHP,
+     * so a zero maximum had always meant "no maximum" here. The owner ruled that **zero must never
+     * mean unlimited**, so it cannot. What a stored zero MEANT is not decided here either: the
+     * coupon is refused with a reason naming the configuration, and
+     * `App\Support\Commerce\CouponSpendRule`'s docblock records why that is the reading rather
+     * than "a literal ceiling of zero".
+     *
+     * THE DECISION ITSELF IS NOT HERE. It is `CouponSpendRule::spendRangeRefusal()`, which
+     * `CouponBasketAllocator::spendIsOutOfRange()` also asks, so the shopper-facing refusal and the
+     * cart preview's arithmetic cannot disagree about whether a coupon applies. This method owns
+     * only the WORDING, because these messages are currency-formatted for one store.
+     *
+     * THE NESTED LEGACY COMPARISONS BELOW STILL READ `$coupon->maximum_spend == null` DIRECTLY, and
+     * that is safe rather than overlooked: this gate runs FIRST and is now strictly stricter than
+     * they are, so a value they would admit is already refused and a value they would refuse is
+     * refused here too. Checked case by case for all three states of the maximum.
      */
     private function couponSpendRefusal($coupon, float $baseline, $store): ?string
     {
         $maximum = $coupon->maximum_spend;
         $minimum = $coupon->minimum_spend;
 
-        if ($maximum !== null && (float) $maximum != 0.0 && $baseline > (float) $maximum) {
+        $reason = \App\Support\Commerce\CouponSpendRule::spendRangeRefusal(
+            $minimum, $maximum, $baseline
+        );
+
+        if ($reason === \App\Support\Commerce\CouponSpendRule::OUT_OF_RANGE_MAXIMUM_NOT_A_CEILING) {
+            /*
+             * SURFACED, NOT SILENT. The ruling forbids reinterpreting a historical value without
+             * surfacing it, so every refusal that rests on an unusable stored maximum says so --
+             * with the value, so a merchant's row can be found and corrected. The read-only census
+             * of how many such rows exist is
+             * `tests/Support/Security/bin/report-ambiguous-coupon-maximum-spend.php`.
+             */
+            \Illuminate\Support\Facades\Log::warning('Coupon refused: its stored maximum spend is not a usable limit', [
+                'store_id' => $store->id ?? null,
+                'coupon_id' => $coupon->id ?? null,
+                'maximum_spend' => (string) $maximum,
+                'note' => 'Owner ruling J181: zero never means unlimited. The intended limit cannot '
+                    . 'be recovered from the row, so the coupon is refused rather than guessed.',
+            ]);
+
+            return __('This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.');
+        }
+
+        if ($reason === \App\Support\Commerce\CouponSpendRule::OUT_OF_RANGE_ABOVE_MAXIMUM) {
             return ' The maximum spend for this coupon is '
                 . (currency_format_with_sym($maximum, $store->id) ?? SetNumberFormat($maximum)) . '.';
         }
 
-        if ($minimum !== null && (float) $minimum != 0.0 && $baseline < (float) $minimum) {
+        if ($reason === \App\Support\Commerce\CouponSpendRule::OUT_OF_RANGE_BELOW_MINIMUM) {
             return ' The minimum spend for this coupon is '
                 . (currency_format_with_sym($minimum, $store->id) ?? SetNumberFormat($minimum)) . '.';
         }
