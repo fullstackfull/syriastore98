@@ -1,7 +1,13 @@
 <?php
 /**
- * The two rows `check-category-parent-options-live.cjs` and `check-coupon-spend-guard-live.cjs`
+ * The two rows `check-category-parent-options-live.cjs` and `check-client-server-agreement-live.cjs`
  * need, and that `database/seed-p2dev.php` does not create. Idempotent.
+ *
+ * THE SECOND NAME WAS `check-coupon-spend-guard-live.cjs` UNTIL 2026-12-03, AND NO SUCH FILE HAS
+ * EVER EXISTED -- the coupon guard's live check lives inside `check-client-server-agreement-live.cjs`.
+ * Four first-party files cited the phantom; all four were corrected on 2026-12-03. A citation to a
+ * tool that is not there reads as evidence and is not, and this one was load-bearing: a reader
+ * seeding these fixtures would have gone looking for the harness they are for.
  *
  *   1. A GRANDCHILD CATEGORY. The seed has `Textiles` (root) and `Scarves & Shawls` (its child),
  *      so "the self and its direct children" and "the self and its whole subtree" would be the
@@ -10,6 +16,12 @@
  *      observable.
  *   2. A FLAT COUPON, so `coupon/edit` is reachable at all. The seed creates none, and the edit
  *      form is half of GAP-525: its guard was a separate copy of the create form's.
+ *
+ *      Its `maximum_spend` is deliberately a POSITIVE number and not zero. Owner ruling `J181`
+ *      (2026-12-03) settled that a stored zero is never an unlimited ceiling, so a coupon seeded
+ *      with zero would be refused on the shopper side and would make the live harness's spend
+ *      rows measure the refusal instead of the rule. A fixture must not encode the ambiguous
+ *      state the ruling exists to end.
  *
  * `store_id` is FORCE-FILLED on the coupon: `Coupon::$fillable` omits it (and both spend
  * columns), so a mass-assigned fixture lands with `store_id = null`, which

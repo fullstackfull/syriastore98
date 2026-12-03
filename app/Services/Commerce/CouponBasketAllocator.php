@@ -53,10 +53,22 @@ use App\Models\Cart;
  * in `ApiController::apply_coupon`, and a coupon the basket did not qualify for still reduced the
  * cart's figure, and so the order's total, while `orders.coupon_price` stayed 0.
  *
- * The reading of those two columns is `ApiController::couponSpendRefusal()`'s, verbatim: a null or
- * **zero** limit is NO limit. Both columns default to 0, so reading 0 as "a limit of zero" would
- * silently refuse every coupon in the catalogue —
- * `MultiLineCouponArithmeticTest::test_a_zero_spend_limit_is_no_limit` is the guard.
+ * The reading of those two columns is `App\\Support\\Commerce\\CouponSpendRule`'s — asked, not
+ * copied — and owner ruling `J181` (2026-12-03) changed half of it: a null maximum is no maximum,
+ * and a **zero** maximum is no longer unlimited. `CouponSpendLimitRulingTest` drives all three
+ * states through both cart readers.
+ *
+ * **AND THE REASON THE OLD READING WAS DEFENDED WITH WAS FALSE.** This docblock said "both columns
+ * default to 0, so reading 0 as a limit of zero would silently refuse every coupon in the
+ * catalogue", and `MultiLineCouponArithmeticTest`'s zero-limit case repeated it.
+ * `database/migrations/2023_12_29_092412_create_coupons_table.php` declares both columns
+ * `integer()->nullable()` with **no default**, so an unfilled maximum is NULL, not 0 — which is
+ * exactly the distinction the ruling turns on. `CLAUDE.md` §1: the migrations are not the schema
+ * and a migration's wording is not its column, so it was checked against the migration AND against
+ * the booted schema (`PRAGMA table_info('coupons')`: `notnull=0`, `default=NULL` for both) rather
+ * than believed in either direction. That reading is SQLite's, which is the engine the suite runs
+ * on; no MySQL is installed in this container, re-measured 2026-12-03, so the MySQL default is
+ * taken from the same `nullable()` blueprint and not from a server.
  */
 final class CouponBasketAllocator
 {
@@ -133,8 +145,18 @@ final class CouponBasketAllocator
     }
 
     /**
-     * `ApiController::couponSpendRefusal()`'s reading, which this deliberately mirrors rather than
-     * reinterprets: a null limit is no limit, and so is a limit of **0** — the column default.
+     * THE SHARED SPEND PREDICATE, ASKED RATHER THAN MIRRORED — `App\\Support\\Commerce\\CouponSpendRule`.
+     *
+     * This method used to carry a COPY of `ApiController::couponSpendRefusal()`'s two comparisons,
+     * with a comment saying it mirrored them. Owner ruling `J181` (2026-12-03) changed what a
+     * stored zero maximum means, and a copy is how the shopper's refusal and the cart preview's
+     * arithmetic come to disagree — the failure P1-ORD-01 review item (A) already paid for. So the
+     * reading now comes from the one class both readers and the save path ask, and this method is
+     * the boolean the allocator needs.
+     *
+     * A null limit is still no limit. A **zero** maximum is no longer no limit: see
+     * `CouponSpendRule::maximumState()` and its docblock for why it is refused rather than read as
+     * a ceiling of zero, and for why the MINIMUM's zero is untouched.
      */
     public static function spendIsOutOfRange($coupon, float $baseline): bool
     {
@@ -142,18 +164,11 @@ final class CouponBasketAllocator
             return false;
         }
 
-        $maximum = $coupon->maximum_spend;
-        $minimum = $coupon->minimum_spend;
-
-        if ($maximum !== null && (float) $maximum != 0.0 && $baseline > (float) $maximum) {
-            return true;
-        }
-
-        if ($minimum !== null && (float) $minimum != 0.0 && $baseline < (float) $minimum) {
-            return true;
-        }
-
-        return false;
+        return \App\Support\Commerce\CouponSpendRule::spendRangeRefusal(
+            $coupon->minimum_spend,
+            $coupon->maximum_spend,
+            $baseline
+        ) !== null;
     }
 
     /**

@@ -47,21 +47,28 @@ const GRANDCHILD = 5;
 const SIBLING_ROOTS = [2, 3];
 
 /**
- * THE COUPON TRUTH TABLE, the same nine rows the Feature test drives at the server, minus the
- * percentage row (which the browser exempts by type and is covered separately below).
+ * THE COUPON TRUTH TABLE, the same rows the Feature test drives at the server, minus the
+ * percentage rows (the browser exempts by type, and that is covered separately below).
  *
  * `blocked` is what the SERVER does, measured in
  * `CouponSpendGuardAgreesWithTheServerTest::test_the_servers_spend_boundary_is_what_this_file_claims_it_is`.
  * The browser agreeing with it is the whole question.
+ *
+ * UPDATED 2026-12-03 FOR THE OWNER'S RULINGS `J180` AND `J181`
+ * (`docs/development/OWNER-RULINGS-2026-12-03.md` §3-§4). Three rows changed and one is new:
+ * a discount EQUAL to the minimum spend is now allowed, a BLANK maximum now means no maximum, and
+ * a maximum typed as ZERO is refused with its own wording -- "zero must never mean unlimited".
  */
 const SPEND_ROWS = [
     { label: 'below both', discount: '5', min: '10', max: '100', blocked: false },
-    { label: 'discount EQUALS the minimum', discount: '10', min: '10', max: '100', blocked: true },
+    { label: 'discount EQUALS the minimum', discount: '10', min: '10', max: '100', blocked: false },
     { label: 'discount above the minimum', discount: '11', min: '10', max: '100', blocked: true },
     { label: 'discount EQUALS the maximum', discount: '5', min: '10', max: '5', blocked: true },
     { label: 'discount above the maximum', discount: '5', min: '10', max: '3', blocked: true },
-    { label: 'maximum left BLANK', discount: '5', min: '10', max: '', blocked: true },
+    { label: 'maximum left BLANK', discount: '5', min: '10', max: '', blocked: false },
+    { label: 'maximum typed as ZERO', discount: '5', min: '10', max: '0', blocked: true },
     { label: 'minimum left BLANK', discount: '5', min: '', max: '', blocked: false },
+    { label: 'minimum BLANK and maximum ZERO', discount: '5', min: '', max: '0', blocked: true },
 ];
 
 (async () => {
@@ -254,11 +261,20 @@ const SPEND_ROWS = [
                     '#commanModel .modal-content [data-ss-coupon-spend-rule]')
                     .getAttribute('data-ss-coupon-spend-rule')));
 
+                /*
+                 * THE FOUR BOOLEANS ARE THE OWNER'S RULINGS IN THE ONLY FORM THE BROWSER READS.
+                 * `minimumIsExclusive` and `maximumIsRequired` were both `true` until `J180` and
+                 * `J181`; `zeroMaximumIsRefused` is new with `J181`; `maximumIsExclusive` is the
+                 * boundary the owner did NOT rule on and is still `true`.
+                 */
                 r.check(`${leg.id} · coupon ${form.which} · the contract carries the server's boundaries`,
                     contract.exemptType === 'percentage'
-                    && contract.minimumIsExclusive === true && contract.maximumIsRequired === true,
+                    && contract.minimumIsExclusive === false && contract.maximumIsRequired === false
+                    && contract.maximumIsExclusive === true && contract.zeroMaximumIsRefused === true,
                     JSON.stringify(contract),
-                    `exempt=${contract.exemptType} minExclusive=${contract.minimumIsExclusive} maxRequired=${contract.maximumIsRequired}`);
+                    `exempt=${contract.exemptType} minExclusive=${contract.minimumIsExclusive} `
+                    + `maxRequired=${contract.maximumIsRequired} maxExclusive=${contract.maximumIsExclusive} `
+                    + `zeroMaxRefused=${contract.zeroMaximumIsRefused}`);
 
                 r.check(`${leg.id} · coupon ${form.which} · the refusal wording is in ${leg.lang}`,
                     (leg.lang === 'ar') === /[؀-ۿ]/.test(contract.minimumMessage),

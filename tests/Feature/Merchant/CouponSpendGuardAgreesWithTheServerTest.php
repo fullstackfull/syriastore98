@@ -23,7 +23,10 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  *     if (couponType !== 'percentage' && discountAmount > minimumSpend) { … }
  *
- * THREE DISAGREEMENTS, each of which lets a submission the server will refuse leave the browser:
+ * THREE DISAGREEMENTS, each of which let a submission the server would refuse leave the browser.
+ * **They are stated here as they were MEASURED IN 2026-10, which is before the owner's rulings
+ * moved two of the three boundaries** — see the section headed by those rulings below. The
+ * disagreements are the reason this file exists; they are not a description of today's server:
  *
  *   1. **EQUAL.** `>=` on the server, `>` in the browser. A discount of exactly the minimum spend
  *      passed the client and was refused. This is the one carried into this slice by name.
@@ -42,12 +45,26 @@ use Tests\Feature\Security\SecurityTestCase;
  * this AJAX-modal path cannot carry the typed input back even if it were flashed.
  *
  * ------------------------------------------------------------------------------------------------
- * **THE SERVER'S RULE IS NOT CHANGED BY THIS SLICE, AND THAT IS DELIBERATE.** What a coupon may be
- * is a business rule, and three of these boundaries are arguable — a discount equal to the minimum
- * spend reads like it should be allowed, and a mandatory maximum spend reads like an accident. They
- * are raised for the owner as `J180` and `J181`. Until the owner answers, the server's behaviour is
- * the product's behaviour, and the only defect engineering may close is the client **lying about
- * it**.
+ * **THE OWNER ANSWERED ON 2026-12-03, AND THE SERVER MOVED** — `docs/development/OWNER-RULINGS-2026-12-03.md`
+ * §3 (`J181`, option B) and §4 (`J180`). What a coupon may be is a business rule, and two of the
+ * three boundaries above were the arguable ones:
+ *
+ *   1. **EQUAL is now ALLOWED** (`J180`), so the row that gave this file its name flips from
+ *      refused to accepted and the browser guard's `>` was right all along — for the wrong reason,
+ *      which is why it is now rendered from the contract rather than left as it was.
+ *   2. **A BLANK MAXIMUM is now NO MAXIMUM** (`J181` option B), so the refusal with no stated cause
+ *      is gone.
+ *   3. **A MAXIMUM OF ZERO IS REFUSED, FOR EVERY TYPE** (`J181`: "zero must never mean
+ *      unlimited"), which is a boundary that did not exist before and is the reason two rows of the
+ *      table are new. It is asked ABOVE the `percentage` exemption because eligibility reads that
+ *      column for every type, so the save path must judge it for every type or the four surfaces
+ *      the ruling names cannot agree.
+ *
+ * The third boundary — a discount equal to the MAXIMUM spend — was not ruled on and is unchanged.
+ *
+ * `Tests\Feature\Commerce\CouponSpendLimitRulingTest` carries the rest of the ruling: the three
+ * states of the maximum at ELIGIBILITY, the persistence of a blank as NULL, and the four negatives
+ * of a zero-payable checkout.
  *
  * ------------------------------------------------------------------------------------------------
  * **HOW THIS FILE AVOIDS BEING A SECOND STATEMENT OF THE SAME BELIEF.** The truth table below is
@@ -56,7 +73,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * `App\Support\Commerce\CouponSpendRule`, the single first-party expression of the rule that the
  * controller now refuses with AND the view now renders its thresholds from, so a change to either
  * side moves both. The browser's own execution of the guard is measured separately and cannot live
- * in this suite — `docs/development/phase-2/tools/check-coupon-spend-guard-live.cjs`, because CI
+ * in this suite — `docs/development/phase-2/tools/check-client-server-agreement-live.cjs`, because CI
  * installs no Node (`.github/workflows/ci.yml` has no `setup-node`), so a test that shelled out to
  * it would be red in CI rather than informative.
  */
@@ -99,14 +116,17 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
     {
         return [
             'flat, discount below both'        => ['type' => 'flat', 'discount' => '5',  'min' => '10', 'max' => '100', 'refusal' => null],
-            'flat, discount EQUALS the minimum' => ['type' => 'flat', 'discount' => '10', 'min' => '10', 'max' => '100', 'refusal' => 'Minimum'],
+            'flat, discount EQUALS the minimum' => ['type' => 'flat', 'discount' => '10', 'min' => '10', 'max' => '100', 'refusal' => null],
             'flat, discount above the minimum' => ['type' => 'flat', 'discount' => '11', 'min' => '10', 'max' => '100', 'refusal' => 'Minimum'],
             'flat, discount EQUALS the maximum' => ['type' => 'flat', 'discount' => '5',  'min' => '10', 'max' => '5',   'refusal' => 'Maximum'],
             'flat, discount above the maximum' => ['type' => 'flat', 'discount' => '5',  'min' => '10', 'max' => '3',   'refusal' => 'Maximum'],
-            'flat, maximum left BLANK'         => ['type' => 'flat', 'discount' => '5',  'min' => '10', 'max' => '',    'refusal' => 'Maximum'],
+            'flat, maximum left BLANK'         => ['type' => 'flat', 'discount' => '5',  'min' => '10', 'max' => '',    'refusal' => null],
+            'flat, maximum typed as ZERO'      => ['type' => 'flat', 'discount' => '5',  'min' => '10', 'max' => '0',   'refusal' => 'ZeroMaximum'],
             'flat, minimum left BLANK'         => ['type' => 'flat', 'discount' => '5',  'min' => '',   'max' => '',    'refusal' => null],
-            'fixed product discount, EQUALS the minimum' => ['type' => 'fixed product discount', 'discount' => '10', 'min' => '10', 'max' => '100', 'refusal' => 'Minimum'],
-            'percentage is exempt from the whole block' => ['type' => 'percentage', 'discount' => '10', 'min' => '10', 'max' => '3', 'refusal' => null],
+            'flat, minimum BLANK and maximum ZERO' => ['type' => 'flat', 'discount' => '5', 'min' => '', 'max' => '0',  'refusal' => 'ZeroMaximum'],
+            'fixed product discount, EQUALS the minimum' => ['type' => 'fixed product discount', 'discount' => '10', 'min' => '10', 'max' => '100', 'refusal' => null],
+            'percentage is exempt from the discount/spend comparison' => ['type' => 'percentage', 'discount' => '10', 'min' => '10', 'max' => '3', 'refusal' => null],
+            'percentage is NOT exempt from the zero maximum' => ['type' => 'percentage', 'discount' => '10', 'min' => '10', 'max' => '0', 'refusal' => 'ZeroMaximum'],
         ];
     }
 
@@ -164,6 +184,14 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
             return 'Maximum';
         }
 
+        /* `J181`'s own refusal. A THIRD reason, so the table can tell "the ceiling is unusable"
+           from "the discount exceeds the ceiling" -- two facts the old pair of messages could not
+           separate, which is the family CLAUDE.md records as a refusal asserted without its
+           reason. */
+        if (str_contains($error, __('A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.'))) {
+            return 'ZeroMaximum';
+        }
+
         $this->fail('the row was refused by something that is not the spend guard: ' . $error);
     }
 
@@ -208,11 +236,12 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
                 $row['max'] === '' ? null : $row['max'],
             );
 
-            $expected = $server === null
-                ? null
-                : ($server === 'Minimum'
-                    ? __('Discount amount is bigger than Minimum spend')
-                    : __('Discount amount is bigger than Maximum spend'));
+            $expected = match ($server) {
+                null => null,
+                'Minimum' => __('Discount amount is bigger than Minimum spend'),
+                'Maximum' => __('Discount amount is bigger than Maximum spend'),
+                'ZeroMaximum' => __('A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.'),
+            };
 
             $this->assertSame($expected, $refusal,
                 "CouponSpendRule disagrees with the running handler on: {$label}");
@@ -270,6 +299,30 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
         return ['create' => $create->getContent(), 'edit' => $edit->getContent()];
     }
 
+    /**
+     * THE CONTRACT'S BOOLEANS ARE THE RULE THE BROWSER APPLIES, so they are asserted by VALUE.
+     *
+     * A message assertion cannot see a flipped boolean: the guard would refuse the same wording for
+     * the opposite input. These four are the owner's rulings in the only form the browser reads, and
+     * the guard has no boundary of its own to fall back on.
+     */
+    public function test_the_contract_states_the_boundaries_the_owner_ruled_on(): void
+    {
+        $contract = \App\Support\Commerce\CouponSpendRule::clientContract();
+
+        $this->assertFalse($contract['minimumIsExclusive'],
+            'J180 allows a discount EQUAL to the minimum spend, so the browser must not refuse it');
+        $this->assertFalse($contract['maximumIsRequired'],
+            'J181 option B makes a blank maximum spend mean NO maximum, so the browser must not '
+            . 'demand one');
+        $this->assertTrue($contract['zeroMaximumIsRefused'],
+            'J181: zero must NEVER mean unlimited, so the browser must refuse a zero ceiling rather '
+            . 'than letting it through to be read as no ceiling');
+        $this->assertTrue($contract['maximumIsExclusive'],
+            'a discount equal to the MAXIMUM spend is still refused -- the owner ruled on the '
+            . 'minimum only, and relaxing the maximum too would be an unruled business change');
+    }
+
     public function test_both_forms_carry_the_servers_thresholds_rather_than_their_own(): void
     {
         $contract = \App\Support\Commerce\CouponSpendRule::clientContract();
@@ -285,8 +338,22 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
             }
 
             $this->assertStringNotContainsString('discountAmount > minimumSpend', $html,
-                "the {$which} form still carries the OLD guard, which lets a discount equal to "
-                . 'the minimum spend through');
+                "the {$which} form still carries the ORIGINAL copied guard, which stated its own "
+                . 'boundary instead of the contract\'s');
+
+            /* AND THE WORDING THAT STATED THE PRE-RULING BOUNDARIES IS GONE FROM THE PAGE. Owner
+               rulings J180/J181 moved the server; a form still telling the merchant that an equal
+               discount is refused, or that a maximum is mandatory, is the client lying about the
+               server again -- which is the whole of GAP-525. */
+            foreach ([
+                'A discount equal to it is refused',
+                'a maximum spend is required once a minimum spend is set',
+                'A maximum spend is required once you set a minimum spend',
+            ] as $retired) {
+                $this->assertStringNotContainsString($retired, $html,
+                    "the {$which} form still states a boundary the owner removed on 2026-12-03: "
+                    . $retired);
+            }
         }
     }
 
@@ -346,8 +413,10 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
         $ar = json_decode((string) file_get_contents($root . '/resources/lang/ar.json'), true);
 
         foreach ([
-            'The discount must be less than the minimum spend. A discount equal to it is refused.',
-            'The discount must be less than the maximum spend, and a maximum spend is required once a minimum spend is set.',
+            'The discount must not be more than the minimum spend. A discount equal to it is allowed.',
+            'The discount must be less than the maximum spend.',
+            'A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.',
+            'This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.',
         ] as $key) {
             $this->assertArrayHasKey($key, $en, 'en.json is missing: ' . $key);
             $this->assertArrayHasKey($key, $ar, 'ar.json is missing: ' . $key);
@@ -360,6 +429,7 @@ final class CouponSpendGuardAgreesWithTheServerTest extends SecurityTestCase
         $contract = \App\Support\Commerce\CouponSpendRule::clientContract();
         $this->assertArrayHasKey($contract['minimumMessage'], $en);
         $this->assertArrayHasKey($contract['maximumMessage'], $en);
+        $this->assertArrayHasKey($contract['zeroMaximumMessage'], $en);
     }
 
     public function test_the_guard_is_in_one_place_so_the_two_forms_cannot_drift(): void
