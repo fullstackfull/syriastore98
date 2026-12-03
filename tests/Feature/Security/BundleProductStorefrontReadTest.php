@@ -649,8 +649,10 @@ class BundleProductStorefrontReadTest extends SecurityTestCase
 
         $this->assertStringNotContainsString('parent::dataTable(', $host,
             'the host subclass delegates to the vendored `dataTable()`, which is the measured trap: '
-            . 'yajra keeps every registered closure, so the vendored unscoped cells would run and '
-            . 'the scoped ones would be dead code'
+            . 'yajra keeps every registered closure, so the vendored unscoped cells would RUN -- '
+            . 'querying for nothing, and turning a malformed stored member list into a 500 for the '
+            . 'whole screen. The later closure does win the printed value, so delegating is a crash '
+            . 'and a waste rather than a leak'
         );
 
         $this->assertStringContainsString("->where('store_id', \$storeId)", $host,

@@ -31,9 +31,12 @@ use PHPUnit\Framework\TestCase;
  *      every view — a new one, or one that moved, is a read to classify;
  *   3. that the host's rebuild does not call `parent::dataTable()`, which is the measured trap:
  *      yajra keeps EVERY registered closure, so the vendored unscoped `\App\Models\Product::find()`
- *      cells would run and a scoped closure added after them would be dead code. The tenancy
- *      skill's rule 2 records that exact mistake taking the operator's list down next door in
- *      Helpdesk.
+ *      cells would RUN -- querying for nothing, and turning a malformed stored member list into a
+ *      500 for the whole screen. Corrected 2026-12-03: a scoped closure added after them is NOT
+ *      dead code, because `DataProcessor::editColumns()` runs every closure and the later one wins
+ *      the printed value. The crash path is the reason to rebuild, not value precedence. The
+ *      tenancy skill's rule 2 records that exact mistake taking the operator's list down next door
+ *      in Helpdesk.
  *
  * A failure here is not a bug in the host. It is the module changing under replacements that were
  * written against the old one: read the module's diff, update the host's copy, then update this
@@ -185,8 +188,10 @@ final class BundleProductRawSinksTest extends TestCase
 
         $this->assertStringNotContainsString('parent::dataTable(', $host,
             'the host subclass delegates to the vendored `dataTable()`. Yajra keeps every closure '
-            . 'that is registered, so the vendored `\\App\\Models\\Product::find()` cells would run '
-            . 'and the scoped ones added after them would be dead code.');
+            . 'that is registered, so the vendored `\\App\\Models\\Product::find()` cells would RUN: '
+            . 'they query for nothing, and a malformed stored member list becomes a 500 for the '
+            . 'whole screen. (The later closure DOES win the printed value -- so delegating is a '
+            . 'crash and a waste, not a leak. Rebuild the method.)');
 
         $vendored = self::code(self::MODULE . '/DataTables/BundleProductData.php');
 
