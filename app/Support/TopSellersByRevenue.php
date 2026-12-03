@@ -67,8 +67,26 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 163, `price` = 74, `final_price` = 57, `variant_id` = 63,
- *     **`quantity` = 57 and `qty` = 35**, in 26 and 16 distinct files respectively.
+ *     `product_id` = 171, `price` = 74, `final_price` = 60, `variant_id` = 73,
+ *     **`quantity` = 57 and `qty` = 45**, in 26 and 19 distinct files respectively.
+ *
+ * (FOUR MOVED ON 2026-12-03 WITH THE `GAP-143` SINGLE-TAX CORRECTION, AND UNLIKE THE
+ * 2026-12-02 BATCH BELOW EVERY ONE OF THE 29 NEW SITES *IS* A CART- OR ORDER-LINE WRITER:
+ * `product_id` 163 -> 171, `variant_id` 63 -> 73, `qty` 35 -> 45 and `final_price` 59 -> 60,
+ * while `price` and `quantity` held. They are the line descriptor each cart, till and API
+ * reader now hands `SingleTaxApplication::lineComponents()` instead of re-deriving the band
+ * from a tax-inclusive figure -- `ProductController` 9, `PosController` 6, `ApiController` 5,
+ * `Cart` 5, `SingleTaxApplication` 3 -- plus one `final_price` in
+ * `HistoricalTaxOverchargeReport`'s read-only row shape. Measured per file with the census's
+ * OWN definition on the merge base and on this head, not by counting the diff's `+` lines:
+ * a diff count cannot tell a moved line from a new one, and this file's history already
+ * records a grep over-counting by 3 against the same census.
+ *
+ * **AND `final_price` WAS ALREADY STALE BEFORE THIS BRANCH, so this ratchet was red on
+ * arrival rather than reddened here:** the merge base `37bd9ac2c` states 57 and measures 59.
+ * `claude/wizardly-turing-yx6ndm` has since corrected that one copy to 59, so an integrator
+ * resolving a conflict on this line reads 60 as that 59 plus this slice's single new site,
+ * and takes 171 / 73 / 45 as final -- the other three base figures did not move.)
  *
  * (THREE MOVED AGAIN LATER ON 2026-12-02, AND UNLIKE THE BATCH BELOW SOME OF THESE *ARE*
  * ORDER-LINE WRITERS, so do not reuse that reassurance: `product_id` 155 → 163,

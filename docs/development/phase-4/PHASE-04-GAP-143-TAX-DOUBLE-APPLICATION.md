@@ -660,14 +660,48 @@ whose expected value is built from the same measured quantities as its actual va
 identity, and reading it does not reveal that — substituting the definitions does, and the mutation
 run does it for you. This was a money assertion on the path the owner's Q1 figures name.
 
-### 12.11 THE TWO WRITERS THAT DO NOT USE THE HELPER, AND WHY NO NEW ROW WAS RAISED FOR THEM
+### 12.11 THE WRITERS THAT DO NOT USE THE HELPER, AND WHY NO NEW ROW WAS RAISED FOR THEM
 
 Censusing the WRITERS of `orders.product_price` — not its readers, which is the census that
-mattered — gives **26 call sites now going through `OrderPriceComponents::productPriceFor()`**
-across 11 files, and **two that do not**: `OrderRefundController::CancelRefundStatus()` and
-`::RefundAmonut()`, which RECOMPUTE the column from `product_json`'s line `final_price` values.
+mattered — gives **13 call sites going through `OrderPriceComponents::productPriceFor()` across 11
+files** (`Api\ApiController` and `PaymentController` twice each; `PosController`, `PaymentService`,
+`AuthorizeNetPaymnetController`, `CinetPayController`, `EasebuzzController`,
+`KhaltiPaymnetController`, `NMIPayController`, `PaiementProPaymentController` and
+`PayUPaymentController` once each), and **four writers that do not**.
 
-Those lines are **gross** — the band is inside them, unchanged by this correction, which moved what
+**THIS PARAGRAPH SAID 26 UNTIL 2026-12-03, AND THE FIGURE WAS A COMMENT-READING GREP** — the trap
+`CLAUDE.md` §3 records eight instances of, landing in the same section as §12.10's tautology, and
+both are the same failure: a measurement that was not measuring what it said.
+`grep -ro 'productPriceFor(' app` answers **29**; the same count with comments stripped by
+`token_get_all()` answers **14**, which is 13 calls plus the one declaration. **So 15 of the 29 are
+docblock prose about the helper, most of it written by this slice.** The figure now carries its
+definition, like every other number here: occurrences of `OrderPriceComponents::productPriceFor(`
+or `self::productPriceFor(` in `*.php` under `app/`, comments stripped. `packages/workdo/` holds
+zero, as it must.
+
+**OF THE FOUR NON-HELPER WRITERS, ONLY THE TWO REFUND DOORS NEED A CHANGE:**
+
+* `OrderRefundController::CancelRefundStatus()` and `::RefundAmonut()` RECOMPUTE the column from
+  `product_json`'s line `final_price` values. These are the two the rest of this section is about.
+* `OrderController::store()` (the merchant-admin manual order) and
+  `Api\DashboardController::createOrderViaApi()` (the admin app's order form) **need none, and the
+  reason is measured rather than assumed:** both build the column as `$item['price'] * $qty` from
+  the merchant's own typed unit price, so `Product::ProductPrice()` is never reached and no band is
+  ever embedded; `tax_price` is separately posted and validated; and `OrderController` already
+  reconciles the posted total against those components through `OrderTotalReconciler`. The column is
+  therefore ALREADY the ruled net merchandise value on both, and routing them through the helper
+  would recover the same number out of the reconciler's own identity. A manual order performs no tax
+  derivation — the merchant states the tax — so Q1's *"every affected checkout path"* does not reach
+  it. **Stated because the absence of a change is the claim that needs evidence**, and a reader
+  counting order writers will find these two.
+
+Two further non-helper writes are not new-order writers at all, and are listed so the census is
+closed rather than sampled: `OrderReplacement` copies the ORIGINAL order's stored value onto the
+replacement — a historical figure, which §1 Q2 forbids reinterpreting — and
+`StoreCurrencyConversionService` re-expresses a stored row in another currency, preserving whatever
+representation that row holds.
+
+The refund doors' line values are **gross** — the band is inside them, unchanged by this correction, which moved what
 is CHARGED and what the order COLUMNS mean and not the per-line payload the storefront prints. So
 the recomputation writes a gross sum into the column owner ruling §1 Q2 defines as *"net merchandise
 value before separately recorded tax"*, and then adds `orders.tax_price` to rebuild the total: on
@@ -698,3 +732,40 @@ statutory tax obligations"*).
 redemption recorded in no component) and `GAP-1395` (a partial-payment deposit written into
 `final_price`). Each is an owner question or an API-visible change; none is inferred here. The
 historical assessment is `PHASE-04-GAP-143-HISTORICAL-IMPACT.md`.
+### 12.13 A RATCHET KEYED ON A KEY *NAME* IS INVISIBLE TO A PER-FILE IMPACT CHECK — ONE WENT RED
+
+**Measured 2026-12-03, after the four commits above were written.**
+`Tests\Unit\Metrics\ProductLineKeySpellingCensusTest` asserts the six figures that
+`App\Support\TopSellersByRevenue`'s docblock and `TopSellersRevenueAccuracyTest`'s docblock both
+state: every place a quoted literal equal to `product_id`, `price`, `final_price`, `variant_id`,
+`quantity` or `qty` is followed by `=>` anywhere under `app/` and `packages/workdo/`, tokenised.
+
+This correction hands every cart, till and API reader a LINE DESCRIPTOR —
+`['product_id' => …, 'variant_id' => …, 'qty' => …]` — instead of re-deriving the band from a
+tax-inclusive figure, which added **29 such sites**: `product_id` 163 → 171, `variant_id` 63 → 73,
+`qty` 35 → 45, and one `final_price` in the read-only report, 59 → 60. `price` and `quantity` held.
+Per file: `ProductController` 9, `PosController` 6, `Api\ApiController` 5, `Cart` 5,
+`SingleTaxApplication` 3, `HistoricalTaxOverchargeReport` 1. Both docblocks are corrected, with the
+attribution in `TopSellersByRevenue`'s own.
+
+**WHY THIS MATTERS BEYOND THE EDIT: the usual impact check cannot see it.** The way a lane finds
+which ratchets its change moved is to ask which tests name the FILES it touched. This census names
+no file in this diff — its key is a KEY NAME, so it is reddened by any writer anywhere that spells
+one of six strings. It was found only by classifying all eight failures of the full
+`--testsuite=Unit` run one at a time, instead of trusting the cheaper check that *"none of the
+failing tests' files are in my diff"*, which was true and useless.
+
+**AND THE SAME TEST WAS ALREADY RED BEFORE THIS BRANCH, which is why that check fails in the other
+direction too.** §11 above lists it among the seven pre-existing failures on `79c331138`, and that
+was accurate: at this branch's merge base `37bd9ac2c` the census measures `final_price` = 59 against
+a stated 57. So the FIRST failing key differs by tree — `final_price` at the merge base,
+`product_id` at this head — and a lane reading §11 would correctly conclude the red was not its own
+while half of it had just become its own. `claude/wizardly-turing-yx6ndm` has since corrected that
+one copy to 59, so an integrator resolving the conflict on that line reads **60** as the base's 59
+plus this slice's single new site, and takes 171 / 73 / 45 as final; the other three base figures
+did not move.
+
+**The measurement used the census's own definition**, re-implemented from its `census()` and run
+over a `git archive` of the merge base and of this head, per file — not by counting the diff's `+`
+lines. A diff count cannot tell a moved line from a new one, and `TopSellersByRevenue`'s own
+docblock already records a grep over-counting by 3 against this same census on 2026-12-02.

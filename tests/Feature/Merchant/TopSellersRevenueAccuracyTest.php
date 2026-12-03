@@ -999,9 +999,16 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 163, `price` = 74, `final_price` = 57,
-     * `variant_id` = 63, `quantity` = 57, `qty` = 35. A reader that knows one spelling silently
+     * comments do not count): `product_id` = 171, `price` = 74, `final_price` = 60,
+     * `variant_id` = 73, `quantity` = 57, `qty` = 45. A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.
+     *
+     * Four moved on 2026-12-03 with the `GAP-143` single-tax correction -- `product_id`
+     * 163 -> 171, `variant_id` 63 -> 73, `qty` 35 -> 45, `final_price` 59 -> 60 -- and this
+     * time every new site IS a cart- or order-line writer: the line descriptor each cart, till
+     * and API reader now hands `SingleTaxApplication::lineComponents()`. `TopSellersByRevenue`'s
+     * own docblock carries the per-file attribution and the note that `final_price` was stale
+     * by 2 before that branch began.
      *
      * Three moved from 152 / 70 / 57 on 2026-12-02 and **not one of the eight new sites writes an
      * order line**: they are `CHAN-001`…`CHAN-004`'s channel work — log-context keys,

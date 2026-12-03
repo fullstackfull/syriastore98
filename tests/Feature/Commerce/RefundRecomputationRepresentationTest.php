@@ -31,6 +31,18 @@ use Tests\Feature\Security\SecurityTestCase;
  * in the shape of a register row. Owner ruling §1 Q4 says *"Do not absorb unrelated defects into a
  * single closed row"*; it does not say to split one defect across two.
  *
+ * **AND THAT DECISION REACHES THE ASSERTION PROSE TOO, which is where it was first broken.** Two
+ * messages below minted a fresh id in the 1400 block — one this file had just finished arguing
+ * should not exist. `CitedGapIdsAreRegisteredTest` caught it and is right to: *"an id is a promise
+ * that a row somewhere says what it means"*, so naming one in a failure message commits the
+ * register to a row as surely as writing the row would. The fix was to delete the id, not to
+ * register it; the findings here are carried by `GAP-1106` and `J400`, and this file names those.
+ *
+ * **THE ID IS DELIBERATELY NOT SPELLED OUT IN THIS PARAGRAPH, and that is not fastidiousness:**
+ * that census READS COMMENTS, so a note explaining the removal, written with the literal in it,
+ * leaves the gate exactly as red as the citation did — measured here, one run apart. It is the
+ * trap `CLAUDE.md` §3 records eight instances of, arriving inside the repair for itself.
+ *
  * -------------------------------------------------------------------------------------------------
  * WHAT THIS FILE ADDS THAT `J400` DOES NOT STATE
  * -------------------------------------------------------------------------------------------------
@@ -186,8 +198,8 @@ class RefundRecomputationRepresentationTest extends SecurityTestCase
         );
 
         $this->assertSame(round((float) $row->final_price, 2), $sum,
-            'premise: the row reconciles. If it does NOT, the finding is larger than `GAP-1401` '
-            . 'describes and the row must be widened: product ' . $row->product_price . ' + tax '
+            'premise: the row reconciles. If it does NOT, the finding is larger than this case '
+            . 'describes and the `GAP-1106` row must be widened: product ' . $row->product_price . ' + tax '
             . $row->tax_price . ' + delivery ' . $row->delivery_price . ' - coupon '
             . $row->coupon_price . ' = ' . $sum . ' against final_price ' . $row->final_price);
 
@@ -200,7 +212,7 @@ class RefundRecomputationRepresentationTest extends SecurityTestCase
 
         $this->assertTrue($reconciliation['matches'] ?? false,
             'THE SHIPPED RECONCILER ANSWERS CLEAN ON A ROW WHOSE `product_price` CONTAINS ITS OWN '
-            . 'TAX. That is the point of `GAP-1401`: the instrument a reviewer would reach for is '
+            . 'TAX. That is the point of this case: the instrument a reviewer would reach for is '
             . 'blind to it, because the handler builds the total from the components it is about to '
             . 'store. Answer: ' . json_encode($reconciliation));
     }
