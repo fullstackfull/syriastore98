@@ -32,16 +32,26 @@ use Tests\Feature\Security\SecurityTestCase;
  * single closed row"*; it does not say to split one defect across two.
  *
  * **AND THAT DECISION REACHES THE ASSERTION PROSE TOO, which is where it was first broken.** Two
- * messages below minted a fresh id in the 1400 block — one this file had just finished arguing
- * should not exist. `CitedGapIdsAreRegisteredTest` caught it and is right to: *"an id is a promise
- * that a row somewhere says what it means"*, so naming one in a failure message commits the
- * register to a row as surely as writing the row would. The fix was to delete the id, not to
- * register it; the findings here are carried by `GAP-1106` and `J400`, and this file names those.
+ * messages below minted `GAP-1401` — an id this file had just finished arguing should not exist,
+ * and which no register row defined. `CitedGapIdsAreRegisteredTest` caught it and is right to:
+ * *"an id is a promise that a row somewhere says what it means"*, so naming one in a failure
+ * message commits the register to a row as surely as writing the row would. The fix was to delete
+ * the id; the findings here are carried by `GAP-1106` and `J400`, and this file names those.
  *
- * **THE ID IS DELIBERATELY NOT SPELLED OUT IN THIS PARAGRAPH, and that is not fastidiousness:**
- * that census READS COMMENTS, so a note explaining the removal, written with the literal in it,
- * leaves the gate exactly as red as the citation did — measured here, one run apart. It is the
- * trap `CLAUDE.md` §3 records eight instances of, arriving inside the repair for itself.
+ * **AND THEN THE NUMBER WAS TAKEN, WHICH IS THE REUSABLE LESSON AND NOT A TIDINESS NOTE.** Within
+ * the hour this same lane found an unrelated defect — `orders.coupon_price` recording a discount
+ * the server never subtracted — and registered it AS `GAP-1401`. So the id in the two deleted
+ * messages now resolves, to something this file is not about: a reader following it would land on
+ * a coupon component, not on the refund representation question. An id minted in prose and left
+ * unregistered is not merely undefined, it is *available*, and the next writer takes it. That is a
+ * stronger reason not to name one than the gate is.
+ *
+ * **THE COMMENT-READING MEASUREMENT, recorded because it was real at the time even though the
+ * paragraph above may now spell the id safely:** that census reads COMMENTS, so the first draft of
+ * this note explained the removal with the literal in it and left the gate exactly as red as the
+ * citation had — measured here, one run apart. It is the trap `CLAUDE.md` §3 records eight
+ * instances of, arriving inside the repair for itself. The literal is tolerable now only because
+ * the row exists; while it did not, the note had to describe the id without naming it.
  *
  * -------------------------------------------------------------------------------------------------
  * WHAT THIS FILE ADDS THAT `J400` DOES NOT STATE
