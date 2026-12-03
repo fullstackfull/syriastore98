@@ -855,7 +855,21 @@ final class UnescapedOutputCensusTest extends TestCase
            exactly that mistake once already. Measured: scannableFiles 500, sites 2356,
            unsafe 377, safe-by-shape 1979, Form::/Html:: 1883, inventory 377 -- all unchanged,
            so the four new files are clean rather than merely undisposed. */
-        $this->assertSame(1374, count(Census::bladeFiles($this->root())),
+        /* 1374 -> 1375 ON 2026-12-03, AND IT IS ONE FILE THAT BROKE THREE UNIT GATES AT ONCE.
+           `7950036ce` added `resources/views/vendor/marketing/appointments/index.blade.php`, the
+           P1-SEC-75 override of a vendored Marketing screen -- a VERBATIM copy of the module's view
+           with one print changed. It is NOT an ancestor of `d64973266`, the commit that set 1374,
+           so it is genuinely the drift rather than a mis-attribution of the kind the note above
+           records. `BreadcrumbContractTest` and `IconOnlyControlNameTest` were red on the same file,
+           because copying a module's markup into `resources/views/` is what first exposes it to the
+           host's design ratchets -- the defects were always in the vendored view.
+           CHECKED, NOT ASSUMED, which is what the note above exists to insist on: the view holds
+           ZERO raw prints -- no `{!! !!}`, no `<?=`, no `<?php echo`. Every print is `{{ }}`, and
+           its `Form::label`/`Form::date` calls sit inside escaped echoes rather than raw ones, so
+           the file is not even scannable. ALL SIX figures were re-measured by RUNNING this method
+           after the bump rather than by re-implementing the census beside it: the other five hold,
+           so `scannableFiles`, `sites`, `unsafe`, safe-by-shape and `Form::`/`Html::` do not move. */
+        $this->assertSame(1375, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
