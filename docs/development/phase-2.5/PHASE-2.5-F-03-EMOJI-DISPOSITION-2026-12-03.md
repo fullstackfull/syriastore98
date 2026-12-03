@@ -187,7 +187,7 @@ offenders**; plus the library and stylesheet measurements in §3 and §4 read di
 **NOT executed:** `php artisan test --filter=NoEmojiAsInterfaceIconTest`, and
 `tests/Support/bin/mutate-p25-f03-g03-ratchets.py`, which drives PHPUnit. There is no `vendor/` in
 this worktree; the `composer install` running in a sibling directory failed (`EXIT=1`, 12 packages
-including `laravel/framework` and `phpunit/phpunit`, on a stale Composer git cache); and no PHPUnit
+including `laravel/framework` and `phpunit/phpunit`, reported as four *"reference is not a tree — maybe the tag was recreated"* git checkouts and one *"Failed to extract … unzip: cannot find or open ….zip"*, i.e. a download that never landed; a `--prefer-source` install is the remedy in use); and no PHPUnit
 exists anywhere on the box. **A reproduction through the same reader is not the gate passing**, and
 the row's own 2026-12-01 independent re-run — *3 tests pass from a separate worktree* — remains the
 last recorded PHPUnit execution. A lane with a working install should run that one filter and record

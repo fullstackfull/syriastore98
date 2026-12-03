@@ -216,8 +216,7 @@ asserts, which is a reconciliation to be made with that suite runnable; it was n
 `php artisan test --filter=EvidenceDirectoriesRecordWhatTheyVouchForTest` **could not be run**, and
 neither could `tests/Support/bin/mutate-p25-f03-g03-ratchets.py`, which drives PHPUnit. There is no
 `vendor/` directory in this worktree, the `composer install` running in a sibling directory failed
-(`EXIT=1`; `laravel/framework` and `phpunit/phpunit` among 12 packages, on a stale Composer git
-cache), and no PHPUnit exists anywhere on the box. The three assertions were therefore reproduced
+(`EXIT=1`; `laravel/framework` and `phpunit/phpunit` among 12 packages, reported as four *"reference is not a tree — maybe the tag was recreated"* git checkouts and one *"Failed to extract … unzip: cannot find or open ….zip"*, i.e. a download that never landed; a `--prefer-source` install is the remedy in use), and no PHPUnit exists anywhere on the box. The three assertions were therefore reproduced
 arithmetically from the test's own declared constants and the census it reads — which is the same
 data through the same reader, and is **not** the same thing as the gate passing. **A lane with a
 working install should run that filter once and record it against this document**; nothing in the
