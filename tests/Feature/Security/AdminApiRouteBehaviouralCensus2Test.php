@@ -195,7 +195,11 @@ class AdminApiRouteBehaviouralCensus2Test extends SecurityTestCase
             ['getActivePaymentMethods', 'UNGATED', 200, true, true, self::TENANT_REFUSED,
                 'Which gateways the store has switched on.'],
             ['getAvailableLanguages', 'UNGATED', 200, true, true, self::TENANT_REFUSED,
-                'Declared TWICE in routes/api.php (:254 and :322); the later wins, same middleware.'],
+                'Declared TWICE in routes/api.php; the later declaration WINS and silently replaces the
+                 earlier, per CLAUDE.md. Measured against the booted router 2026-12-03: exactly ONE
+                 route survives at api/admin/getAvailableLanguages and both declarations carry the
+                 same [custom.auth, AdminApiLog], so the replacement drops nothing here. The line
+                 numbers this reason used to cite had both drifted; the count is the durable fact.'],
             ['getCurrenciesApi', 'UNGATED', 200, true, true, self::TENANT_REFUSED, 'Store currencies and rates.'],
             ['getCurrentLanguageAndCurrency', 'UNGATED', 200, true, true, self::TENANT_REFUSED, 'Current pair.'],
             ['indexAllPlan', 'UNGATED', 200, true, true, self::TENANT_REFUSED,
@@ -963,6 +967,100 @@ class AdminApiRouteBehaviouralCensus2Test extends SecurityTestCase
 
         $this->assertArrayHasKey('cost_price', $ownerBody['data']['Product']);
         $this->assertSame('42.00', $ownerBody['data']['Product']['cost_price']);
+    }
+
+    /**
+     * `indexAllPlan` IS A SELF-READ, AND UNTIL 2026-12-03 NOTHING ASSERTED WHAT THE STAFF MEMBER
+     * RECEIVES. The row above records the verdict UNGATED and the envelope 200, which together say
+     * only that the route admits an unpermissioned staff member — not whether admitting them
+     * discloses anything. The disposition rests on every payload value being derived from the
+     * CALLER: `Api\DashboardController::indexAllPlan()` reads `Plan::where('id', $user->plan_id)`,
+     * `$user->plan_expire_date`, `$user->trial_plan`, `$user->requested_plan`, and counts its three
+     * usage figures with `where('created_by', $user->id)`. A claim that load-bearing should be
+     * asserted rather than read, so this case asserts it.
+     *
+     * THE DIFFERENTIAL IS THE WHOLE POINT. The fixture product carries `created_by = merchantA`, so
+     * for the SAME `store_id` the owner's usage is 1 and the staff member's is 0. Asserting only
+     * the staff member's 0 would pass against a handler that counts nothing at all, and asserting
+     * only that both are admitted would pass against a handler that hands the staff member the
+     * owner's figures.
+     *
+     * The plan is seeded because `Plan::where('id', $user->plan_id)->where('is_disable', 1)` returns
+     * null when `users.plan_id` is null — and `$planData` is then null for BOTH principals, so the
+     * comparison below would be two nulls, which is the shape of an assertion that passes for the
+     * wrong reason. `is_disable` is asserted as a premise for the same reason:
+     * `AdminApiCurrentPlanZeroLimitTest` records that the limits block is built only for a plan
+     * with `is_disable = 1`.
+     *
+     * The route's own tenancy limb (`resolveOwnedStore()`) is NOT re-measured here; the row above
+     * already carries `TENANT_REFUSED` from the three-principal drive.
+     */
+    public function test_indexAllPlan_hands_each_caller_their_own_plan_usage_and_not_the_owners(): void
+    {
+        $w = $this->world();
+
+        $plan = \App\Models\Plan::create([
+            'name' => 'Census-' . $this->uniqueFixtureRef(),
+            'price' => 10,
+            'duration' => 'Month',
+            // NOT NULL with no default, per AdminApiCurrentPlanZeroLimitTest.
+            'themes' => '',
+            'max_products' => 50,
+            'max_stores' => 5,
+            'max_users' => 10,
+            'storage_limit' => '100',
+            'description' => 'a census plan with real limits, so the usage figures have a denominator',
+        ]);
+
+        $this->assertSame(1, (int) $plan->fresh()->is_disable,
+            'PREMISE: the handler builds the limits block only for a plan with is_disable = 1, so a '
+            . 'plan that does not default to 1 never reaches the figures this case compares.');
+
+        foreach (['merchantA', 'staffA'] as $key) {
+            $principal = User::find($w[$key]->id);
+            $principal->plan_id = $plan->id;
+            $principal->save();
+        }
+
+        // `User` is Cachable, so the two writes above must be flushed or the handler's
+        // `Auth::user()->plan_id` answers from the pre-write row.
+        (new User)->flushCache();
+
+        $staffBody = $this->drive(User::find($w['staffA']->id), 'indexAllPlan')->json();
+        $ownerBody = $this->drive(
+            $this->asProductionMerchant(User::find($w['merchantA']->id)),
+            'indexAllPlan'
+        )->json();
+
+        $this->assertSame(1, $staffBody['status'], 'the staff member was refused, so this case '
+            . 'measures a refusal rather than what an admitted staff member receives');
+        $this->assertSame(1, $ownerBody['status']);
+        $this->assertSame($staffBody['data']['store_id'], $ownerBody['data']['store_id'],
+            'the two principals read different stores, so the comparison below is not a differential');
+
+        // PREMISE: both resolved a plan. Without this the two `used` figures could both be absent.
+        $this->assertNotNull($staffBody['data']['current_plan'],
+            'PREMISE: the staff member resolved no plan, so the figures below are not being compared');
+        $this->assertNotNull($ownerBody['data']['current_plan']);
+        // Cast: `users.plan_id` serialises as a STRING here, so `assertSame($plan->id, ...)`
+        // compares 1 with '1' and fails on type while saying nothing about the claim. Measured.
+        $this->assertSame((int) $plan->id, (int) $staffBody['data']['current_user_plan']['plan_id']);
+        $this->assertSame((int) $plan->id, (int) $ownerBody['data']['current_user_plan']['plan_id']);
+
+        // THE CLAIM: the figures are the caller's own.
+        $this->assertIsInt($ownerBody['data']['current_plan']['limits']['products']['used'],
+            'the usage figures stopped being integers, so the comparisons below would compare types');
+        $this->assertSame(1, $ownerBody['data']['current_plan']['limits']['products']['used'],
+            'PREMISE: the fixture product is no longer counted against its creator, so the 0 below '
+            . 'would prove nothing about whose figures these are');
+        $this->assertSame(0, $staffBody['data']['current_plan']['limits']['products']['used'],
+            'indexAllPlan handed an unpermissioned staff member the OWNER\'s product usage. The '
+            . 'UNGATED verdict is dispositioned as correctly-ungated only because every value in '
+            . 'this payload is the caller\'s own; if that stops being true the verdict needs a gate.');
+        $this->assertSame(0, $staffBody['data']['current_plan']['limits']['users']['used'],
+            'the staff member received the tenant\'s user count rather than their own');
+        $this->assertSame(0, $staffBody['data']['current_plan']['limits']['stores']['used'],
+            'the staff member received the tenant\'s store count rather than their own');
     }
 
     // =============================================================================================
