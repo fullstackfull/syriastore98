@@ -94,10 +94,13 @@ use Workdo\BundleProduct\DataTables\BundleProductData;
  *     resolve the foreign name before the fix narrows it, so a case cannot pass because the
  *     fixture never reached the defect.
  *   * **The Yajra trap is driven, not assumed.** A subclass that called `parent::dataTable()` and
- *     added its own `editColumn()` would still run every vendored closure first (yajra keeps them
- *     all), so a scoped replacement closure would be dead code while the vendored one printed the
- *     foreign name. `test_the_rebuilt_method_does_not_run_the_vendored_closures` asserts the
- *     rebuild in both directions.
+ *     added its own `editColumn()` would still run every vendored closure (yajra keeps them all),
+ *     so the vendored unscoped `Product::find()` would query for nothing and a malformed stored
+ *     member list would still be a 500 for the whole screen. Corrected 2026-12-03 against vendor
+ *     source: the scoped closure would NOT be dead code and the foreign name would NOT be printed,
+ *     because `DataProcessor::editColumns()` runs every closure and the LATER one wins the value.
+ *     `test_the_rebuilt_method_does_not_run_the_vendored_closures` asserts the rebuild in both
+ *     directions.
  */
 final class BundleProductMerchantListReadTest extends SecurityTestCase
 {
@@ -374,6 +377,138 @@ final class BundleProductMerchantListReadTest extends SecurityTestCase
         $this->assertStringContainsString('MEMBER OF MINE', $body,
             'POSITIVE CONTROL: the row is not in the draw at all, so the refusal above may only '
             . 'mean the whole bundle stopped being listed');
+    }
+
+    /**
+     * THE SEARCH BOX IS A SUBSTRING ORACLE OVER THE FOREIGN NAME, AND THE CELL FIX DOES NOT CLOSE IT.
+     *
+     * Found by `tenant-authz-reviewer` on this very diff, which is the point: the printed name was
+     * contained and the *question* was not. `filterColumn('product_id', …)` was kept verbatim from
+     * the vendored class on the stated grounds that yajra attaches it with `addNestedWhereQuery`
+     * and so "can only ever narrow the already-scoped `query()`". That is true ABOUT ROWS and
+     * irrelevant to the leak: narrowing is itself the answer. The row either comes back or it does
+     * not, so `recordsFiltered` answers *"does store B's product name contain <kw>"* for any
+     * historical row of the caller's own store, and iterating keywords rebuilds exactly the name
+     * `parentNameFor()` refuses to print.
+     *
+     * `whereHas('product', …)` reaches `Product`, which is ABSENT from `config/tenancy.php`'s
+     * `scoped_models`, so `StoreScope::isActiveFor()` short-circuits and the subquery carries no
+     * `store_id` for ANY principal — the same reason the cells needed a predicate.
+     *
+     * Driven through the GLOBAL search box, not a per-column one: `QueryDataTable::globalSearch()`
+     * rejects a column only when it is blacklisted AND has no filterColumn, then calls
+     * `applyFilterColumn()`, so the box a merchant actually types in reaches this closure.
+     *
+     * The positive control is load-bearing twice over: it proves the search channel still works at
+     * all (otherwise a predicate that broke search entirely would read as a fix), and it proves the
+     * fix is a TENANT predicate rather than a blanket refusal of parent-name search.
+     */
+    public function test_the_search_box_does_not_answer_questions_about_a_foreign_parents_name(): void
+    {
+        $this->enable();
+
+        [$merchantA, $storeA] = $this->makeTenant();
+        [, $storeB] = $this->makeTenant();
+
+        $theirParent = $this->productIn($storeB, 'FOREIGNPARENTXYZ');
+        $mine = $this->productIn($storeA, 'MEMBER OF MINE');
+
+        $rowId = $this->historicalRow((int) $storeA->id, (int) $merchantA->id,
+            (int) $theirParent->id, [(int) $mine->id]);
+
+        $this->assertSame((int) $storeA->id,
+            (int) DB::table('bundle_products')->where('id', $rowId)->value('store_id'),
+            'premise: the row is not store A\'s, so `query()` would not list it and nothing '
+            . 'below measures the search channel');
+
+        $this->assertSame('FOREIGNPARENTXYZ',
+            $this->asTheVendoredClosureResolvesIt((int) $theirParent->id),
+            'premise: the vendored expression did not resolve the foreign parent, so there is no '
+            . 'name for the search box to answer about');
+
+        $this->entitle($merchantA);
+
+        $this->assertSame(0, $this->filteredCountFor($merchantA->fresh(), 'FOREIGNPARENTXYZ'),
+            'the search box answered a question about ANOTHER tenant\'s product name: the row came '
+            . 'back for a keyword that appears only in store B\'s `products.name`, so the name is '
+            . 'recoverable substring by substring even though the cell no longer prints it');
+    }
+
+    /**
+     * THE POSITIVE CONTROL, AND IT IS A SEPARATE TEST FOR A MEASURED REASON.
+     *
+     * Without this case the one above passes just as well if the predicate breaks parent-name
+     * search outright, which would be a different defect wearing the fix's clothes. The first
+     * version of the predicate was validated against exactly that risk and the control caught it.
+     *
+     * IT CANNOT SHARE A TEST METHOD WITH THE REFUSAL. Yajra binds its request reader
+     * (`Yajra\DataTables\Utilities\Request`) as a container SINGLETON, and the container is not
+     * rebuilt between two `$this->get()` calls inside one test method -- so a second draw reuses
+     * the FIRST draw's parsed `search[value]`. Measured: with `$keyword = 'OWNPARENTXYZ'` the
+     * emitted SQL bound `%FOREIGNPARENTXYZ%`, and the control therefore failed against a CORRECT
+     * predicate. That is the memoised-container pollution `systematic-debugging`'s
+     * `root-cause-tracing.md` names for this codebase, and it reads exactly like a broken fix.
+     * One draw per test.
+     */
+    public function test_the_search_box_still_finds_the_merchants_own_parent_name(): void
+    {
+        $this->enable();
+
+        [$merchantA, $storeA] = $this->makeTenant();
+
+        $ownParent = $this->productIn($storeA, 'OWNPARENTXYZ');
+        $mine = $this->productIn($storeA, 'MEMBER OF MINE');
+
+        $this->historicalRow((int) $storeA->id, (int) $merchantA->id, (int) $ownParent->id,
+            [(int) $mine->id]);
+
+        $this->entitle($merchantA);
+
+        $this->assertSame(1, $this->filteredCountFor($merchantA->fresh(), 'OWNPARENTXYZ'),
+            'the tenant predicate on the parent-name filter refuses the merchant\'s OWN parent '
+            . 'too, so searching the list by product name no longer works at all');
+    }
+
+    /**
+     * `recordsFiltered` for one global-search draw.
+     *
+     * The column set is spelled out because `globalSearch()` iterates the REQUEST's columns, not
+     * `getColumns()`: a draw that declares no searchable `product_id` never reaches the closure
+     * under test and would make this case vacuous in the safe direction.
+     */
+    private function filteredCountFor(User $user, string $keyword): int
+    {
+        $query = http_build_query([
+            'draw' => 1,
+            'start' => 0,
+            'length' => 100,
+            'columns' => [
+                ['data' => 'product_id', 'name' => 'product_id', 'searchable' => 'true',
+                    'orderable' => 'true', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'bundle_products', 'name' => 'bundle_products', 'searchable' => 'true',
+                    'orderable' => 'true', 'search' => ['value' => '', 'regex' => 'false']],
+            ],
+            'search' => ['value' => $keyword, 'regex' => 'false'],
+        ]);
+
+        $response = $this->actingAs($user)->get(self::URI . '?' . $query, [
+            'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+        ]);
+
+        $this->assertSame(200, $response->getStatusCode(),
+            'premise: the search draw did not answer. Body: '
+            . substr(strip_tags((string) $response->getContent()), 0, 300));
+
+        $body = (string) $response->getContent();
+        $decoded = json_decode($body, true);
+
+        $this->assertIsArray($decoded, 'premise: the search draw is not JSON. Body: '
+            . substr(strip_tags($body), 0, 300));
+        $this->assertArrayHasKey('recordsFiltered', $decoded,
+            'premise: the draw carries no `recordsFiltered`, so a count of 0 means nothing. Body: '
+            . substr(strip_tags($body), 0, 300));
+
+        return (int) $decoded['recordsFiltered'];
     }
 
     /** A member id stored as a STRING is narrowed the same way — the shipped form posts strings. */
@@ -728,8 +863,10 @@ final class BundleProductMerchantListReadTest extends SecurityTestCase
 
         $this->assertStringNotContainsString('parent::dataTable(', $host,
             'the host subclass delegates to the vendored `dataTable()`. Yajra keeps every closure '
-            . 'that is registered, so the vendored unscoped `Product::find()` cells would run and '
-            . 'the scoped ones added after them would be dead code. Rebuild the method.');
+            . 'that is registered, so the vendored unscoped `Product::find()` cells would RUN: they '
+            . 'query for nothing, and a malformed stored member list becomes a 500 for the whole '
+            . 'screen. (The later closure wins the printed value, so this is a crash and a waste '
+            . 'rather than a leak.) Rebuild the method.');
 
         $vendored = $this->sourceWithoutComments(
             'packages/workdo/BundleProduct/src/DataTables/BundleProductData.php'

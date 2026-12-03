@@ -199,11 +199,30 @@ final class BundleProductMemberIdsTest extends TestCase
     }
 
     /** The keys are a list, so a caller may `foreach` it without reindexing. */
+    /**
+     * THIS CASE COULD NOT FAIL UNTIL 2026-12-03, AND THE INPUT IS THE WHOLE REASON.
+     *
+     * It used to pass `'["all","5","all","9"]'`. `array_unique()` preserves keys, so a hole can
+     * only appear when a DUPLICATE precedes a later unique value -- and in that input the two valid
+     * entries are already at keys 0 and 1 before `array_unique` ever runs. Deleting
+     * `array_values(...)` from the implementation left this case GREEN, measured, so the property
+     * in its own name was unpinned while reading as covered. Found by an independent review of the
+     * diff that introduced it.
+     *
+     * `'["5","5","9"]'` is the shape that can fail: `[5, 5, 9]` -> `array_unique` -> `[0 => 5,
+     * 2 => 9]`, whose keys `assertSame` rejects. The duplicate-collapse case below asserts the
+     * VALUES; this one asserts the KEYS, and only this input distinguishes them.
+     */
     public function test_the_answer_is_always_a_list(): void
     {
-        $ids = BundleProductMemberIds::fromStored('["all","5","all","9"]');
+        $ids = BundleProductMemberIds::fromStored('["5","5","9"]');
+
+        $this->assertSame([5, 9], $ids,
+            'premise: the duplicate did not collapse, so the key question below is not the one '
+            . 'this case means to ask');
 
         $this->assertSame([0, 1], array_keys($ids),
-            'the answer has holes in its keys, so a caller indexing it positionally would skip');
+            'the answer has holes in its keys, so a caller indexing it positionally would skip. '
+            . '`array_unique()` preserves keys: without `array_values()` this is [0 => 5, 2 => 9]');
     }
 }

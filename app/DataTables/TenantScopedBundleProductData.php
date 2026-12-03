@@ -86,9 +86,21 @@ use Yajra\DataTables\EloquentDataTable;
  * The tenancy skill's rule 2 records this as a measured mistake: *"a subclass that calls
  * `parent::dataTable()` and adds `editColumn()`s still RUNS every vendored closure first (yajra
  * keeps them all): a null-safe `?->` in the new closure was dead code and the vendored
- * `$ticket->createdBy->name` took the operator's list down."* A scoped `editColumn` added after
- * the vendored one would be dead code while the vendored unscoped `find()` printed the foreign
- * name. `BundleProductMerchantListReadTest::test_the_rebuilt_method_does_not_run_the_vendored_closures`
+ * `$ticket->createdBy->name` took the operator's list down."*
+ *
+ * **WHAT DELEGATING WOULD ACTUALLY COST, CORRECTED 2026-12-03 AGAINST VENDOR SOURCE.** This
+ * paragraph used to say a scoped `editColumn` added after the vendored one "would be dead code
+ * while the vendored unscoped `find()` printed the foreign name". That is BACKWARDS, and an
+ * independent review of this very diff caught it. `DataTableAbstract::editColumn()` APPENDS to
+ * `columnDef['edit'][]` without keying on the column name, and `DataProcessor::editColumns()`
+ * compiles and `Arr::set`s EVERY registered closure in order -- so both closures run and the
+ * LATER definition wins the printed value. Delegating would therefore not have leaked the name.
+ * It would still have been wrong, for the reason the skill's own example is about: the vendored
+ * closure RUNS, so its unscoped `Product::find()` queries execute for nothing and its
+ * `foreach (json_decode(...))` over a malformed stored list still raises the warning
+ * `HandleExceptions` promotes -- a 500 for the whole screen. The crash path alone justifies the
+ * rebuild; the value-precedence story never did.
+ * `BundleProductMerchantListReadTest::test_the_rebuilt_method_does_not_run_the_vendored_closures`
  * asserts that in both directions, and `tests/Unit/Packages/BundleProductRawSinksTest` pins the
  * vendored file by hash so an upstream change prompts a re-diff rather than silently leaving this
  * copy behind.
@@ -124,17 +136,33 @@ use Yajra\DataTables\EloquentDataTable;
  * Removing them is a data migration over live rows, which is an owner decision.
  *
  * =================================================================================================
- *  THE ONE WAY THIS IS NOT BYTE-IDENTICAL TO THE VENDORED CELL FOR A ROW NOBODY SHOULD HAVE
+ *  THE TWO WAYS THIS IS NOT BYTE-IDENTICAL TO THE VENDORED CELL
  * =================================================================================================
  *
- * A stored member list that names the SAME id twice printed two badges and now prints one:
- * {@see \App\Support\Commerce\BundleProductMemberIds::fromStored()} de-duplicates, because the
- * storefront reader it is shared with has to put the ids to one `whereIn`. Stated rather than left
- * to be discovered. The shipped form is a multi-select and cannot post a duplicate, so this is a
- * row no legitimate write produces; printing one badge for one member is also the better answer.
- * It is the only difference for a bundle whose every part belongs to the caller's store, and
+ * This section said "THE ONE WAY" and named only the first until 2026-12-03, while
+ * `memberNamesFor()`'s own docblock already stated the second -- two docblocks in one file
+ * disagreeing, which an independent review caught. The method-level one was right.
+ *
+ * 1. A stored member list that names the SAME id twice printed two badges and now prints one:
+ *    {@see \App\Support\Commerce\BundleProductMemberIds::fromStored()} de-duplicates, because the
+ *    storefront reader it is shared with has to put the ids to one `whereIn`. The shipped form is a
+ *    multi-select and cannot post a duplicate, so this is a row no legitimate write produces;
+ *    printing one badge for one member is also the better answer.
+ *
+ * 2. A member whose PRODUCT ROW HAS BEEN DELETED printed an empty `<span class="badge …"></span>`
+ *    with its `<br>` and now prints nothing at all. Unlike (1) this is a perfectly legitimate
+ *    state: the module does not clean `bundle_products` when a product is deleted, so any store
+ *    that has ever deleted a bundled product holds such a row. An empty badge is not information,
+ *    so dropping it is the better answer here too -- but it is a REAL rendering change on
+ *    ordinary data, not an impossible row, which is why pretending there was only one difference
+ *    was the worse error of the two.
+ *
+ * Those are the only differences for a bundle whose every part belongs to the caller's store, and
  * `BundleProductMerchantListReadTest::test_an_ordinary_bundle_is_left_exactly_as_it_was` is the
- * control on the rest.
+ * control on the rest. The EXPORT and PRINT sinks are a separate matter, recorded at
+ * `dataTable()`: `?action=csv|excel|pdf|print` reaches the same closures, so the parent column now
+ * carries HTML entities into a spreadsheet cell where the vendored closure put the raw name. Same
+ * trade as `TenantScopedCampaignsData`; escaping conditionally would be worse.
  */
 final class TenantScopedBundleProductData extends BundleProductData
 {
@@ -151,8 +179,24 @@ final class TenantScopedBundleProductData extends BundleProductData
      * closures and requires an `e(` in each cell that claims to escape, and a helper that returned
      * pre-escaped markup would satisfy nobody reading the closure.
      *
-     * `filterColumn('product_id', …)` is the vendored one, unchanged: yajra attaches it with
-     * `addNestedWhereQuery`, so it can only ever narrow the already-scoped `query()`.
+     * `filterColumn('product_id', …)` IS CHANGED, and the sentence that stood here was the defect.
+     * It said the closure "can only ever narrow the already-scoped `query()`" and was therefore
+     * safe. That is true about ROWS and irrelevant to the leak, because NARROWING IS ITSELF THE
+     * ANSWER: the row comes back or it does not, so `recordsFiltered` answered *"does store B's
+     * product name contain <kw>"* for any historical row of the caller's own store, rebuilding
+     * substring by substring exactly the name the cell above refuses to print. Found by
+     * `tenant-authz-reviewer` on this diff -- the printed value was contained and the question was
+     * not -- and then driven: the search box returned the row for a keyword present only in the
+     * foreign `products.name`. `whereHas('product', …)` reaches `Product`, absent from
+     * `scoped_models`, so the subquery carried no `store_id` for any principal.
+     *
+     * The predicate is `whereColumn`, not a third `getCurrentStore()` call: yajra's subquery is
+     * already correlated to `bundle_products`, so comparing the two columns keeps the filter in
+     * exact agreement with the cell's own row-derived tenant and costs nothing for a bundle whose
+     * parent is the caller's own. `BundleProductMerchantListReadTest::test_the_search_box_does_not
+     * _answer_questions_about_a_foreign_parents_name` drives the GLOBAL search box, with a positive
+     * control on the merchant's own parent name so that breaking search outright cannot read as a
+     * fix.
      */
     public function dataTable(QueryBuilder $query): EloquentDataTable
     {
@@ -173,7 +217,8 @@ final class TenantScopedBundleProductData extends BundleProductData
             })
             ->filterColumn('product_id', function ($query, $keyword) {
                 $query->whereHas('product', function ($q) use ($keyword) {
-                    $q->where('name', 'like', "%{$keyword}%");
+                    $q->where('name', 'like', "%{$keyword}%")
+                        ->whereColumn('products.store_id', 'bundle_products.store_id');
                 });
             })
             ->rawColumns(['action', 'product_id', 'bundle_products']);
