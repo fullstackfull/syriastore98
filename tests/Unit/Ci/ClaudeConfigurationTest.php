@@ -1396,4 +1396,63 @@ class ClaudeConfigurationTest extends TestCase
             }
         }
     }
+
+    /**
+     * `/tenant-check` MUST NOT RESTATE THE SIZE OF THE KNOWN-OUTCOME SETS.
+     *
+     * It did, and it was wrong: "2 accepted failures and 17 accepted skips" against a manifest that
+     * declared **0 and 1** by 2026-12-03. Nothing asserted it, which is the whole hazard -- the same
+     * shape as the eleven docblocks that carried a stale model-caching figure and the per-phase
+     * requirement totals that were wrong by 22 requirements. A duplicated figure is only safe if
+     * something checks it, and the cheaper fix for a figure that has no reason to be duplicated is
+     * to delete the copy and assert that it stays deleted.
+     *
+     * TWO HALVES, because either alone can pass for the wrong reason. The command must still POINT
+     * at the manifest (otherwise "no figure" is satisfied by a file that says nothing at all), and
+     * it must state no count of accepted failures or skips -- in digits or spelled out, since a
+     * dangerous-spellings list is always short by the one nobody thought of and "two" evades
+     * `\d+`.
+     */
+    public function test_the_tenant_check_command_reads_the_outcome_counts_rather_than_restating_them(): void
+    {
+        $relative = '.claude/commands/tenant-check.md';
+        $source = (string) file_get_contents($this->root() . '/' . $relative);
+
+        $this->assertNotSame('', $source, $relative . ' is empty.');
+
+        // PREMISE: it still sends the reader to the manifest. Without this the assertion below is
+        // satisfied by a command file that simply stopped mentioning the gate.
+        $this->assertStringContainsString('.github/known-test-outcomes.json', $source,
+            $relative . ' no longer names the manifest, so a reader has nowhere to read the '
+            . 'accepted-outcome sets from. Point at the file instead of quoting its contents.');
+
+        $numeral = '\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|'
+            . 'thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty';
+
+        /* `\b` IN FRONT OF THE ALTERNATION, because without it `none` matches `one` one character
+           in and the whole pattern turns on text that is not a numeral at all. Found by this
+           assertion firing on the very sentence that records why the figure was deleted -- the
+           census-reads-its-own-prose trap arriving inside the fix for it. */
+        $pattern = '/\b(?:' . $numeral . ')\s+(?:accepted|declared|expected|known)\s+'
+            . '(?:test\s+)?(?:failure|skip)/i';
+
+        $this->assertSame(0, preg_match($pattern, $source, $m),
+            $relative . ' states a count of accepted failures or skips (' . ($m[0] ?? '') . '). '
+            . 'That figure lives in .github/known-test-outcomes.json and drifts the moment a '
+            . 'declared outcome is resolved; the command already carries a one-line `php -r` that '
+            . 'reads it. Delete the copy -- do not update it.');
+
+        // And the manifest's CURRENT figures must not appear as that prose either, which catches a
+        // writer who "corrects" the copy instead of removing it.
+        $manifest = json_decode(
+            (string) file_get_contents($this->root() . '/.github/known-test-outcomes.json'),
+            true
+        );
+
+        $this->assertIsArray($manifest['expected_failures'] ?? null,
+            'The manifest no longer carries an `expected_failures` list, so this ratchet is '
+            . 'measuring nothing. Re-point it at whatever replaced the key.');
+        $this->assertIsArray($manifest['expected_skips'] ?? null,
+            'The manifest no longer carries an `expected_skips` list.');
+    }
 }

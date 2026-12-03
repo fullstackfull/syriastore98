@@ -36,9 +36,22 @@ php artisan test --testsuite=Contract
 ```
 
 **3. The known-outcome gate**, whenever the whole Feature suite was run. The suite is **not green
-and is not meant to be**: it carries 2 accepted failures and 17 accepted skips declared by name in
-`.github/known-test-outcomes.json`. Reading "2 failed" as a problem is a misreading; the gate is
-what decides.
+and is not meant to be**: it carries an accepted failure set and an accepted skip set, declared by
+name in `.github/known-test-outcomes.json`. Reading a non-zero "failed" line as a problem is a
+misreading; the gate is what decides.
+
+**The sizes of those two sets are deliberately not written here.** Until 2026-12-03 this file
+quoted them — it said two and seventeen — against a manifest that by then declared no failures at
+all and a single skip. A duplicated figure nothing asserts is the hazard `CLAUDE.md` §3 records for
+the model-caching census and the per-phase requirement totals, and for a figure with no reason to be
+duplicated the cheap fix is to delete the copy rather than to chase it. Read the counts out of the
+manifest at the moment you need them:
+
+```bash
+php -r '$j = json_decode(file_get_contents(".github/known-test-outcomes.json"), true);
+  printf("%d accepted failures, %d accepted skips\n",
+    count($j["expected_failures"]), count($j["expected_skips"]));'
+```
 
 ```bash
 php artisan test --testsuite=Feature \
