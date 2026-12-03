@@ -457,6 +457,22 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P05-MKT-ANA' => ['P05-12' => 'a reference — credits the row that first measured `orders.is_guest`, whose own text carries the cited fact; nothing is routed to it'],
         'P06-04' => ['P06-08' => 'cites the id RANGE P06-01…P06-08 in a statement about the recovered mapping'],
         'P06-06' => ['P2.5-A-01' => 'cites the design-system decision slice whose finding it builds on'],
+
+        /*
+         * A ROW RECORDING THAT IT CLOSED ANOTHER ROW'S GAP, arriving 2026-12-03. `P03-D-01` is
+         * `VERIFIED COMPLETE` and its `Gap` bullet carried one bounded residual it could not fix
+         * itself: *"discoverability from outside the platform site is bounded by P03-C-02 --
+         * nothing outside resources/views/platform/ links to /platform/docs"*. `P03-C-02`'s
+         * branch-B change -- the official-site section pushed into the vendored landing page --
+         * links to `platform.docs.index`, so that residual is discharged, and `P03-D-01`'s bullet
+         * now says so.
+         *
+         * NOTHING IS OWED FROM `P03-D-01` AND NOTHING IS ROUTED TO IT. The naming runs the other
+         * way from this census's defect: the completed row is named as the thing this change
+         * FINISHED, which is why the two bullets have to agree. If `P03-D-01`'s `Gap` is ever
+         * reopened, this sentence is what has to be re-argued rather than deleted.
+         */
+        'P03-C-02' => ['P03-D-01' => 'records a closure — its branch-B link discharged `P03-D-01`\'s one bounded `Gap` residual (nothing outside resources/views/platform/ linked to /platform/docs); nothing is routed to or owed from that row'],
     ];
 
     private static function root(): string
