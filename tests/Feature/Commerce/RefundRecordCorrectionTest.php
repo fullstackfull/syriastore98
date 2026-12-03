@@ -404,7 +404,95 @@ class RefundRecordCorrectionTest extends SecurityTestCase
         $refund = OrderRefund::withoutGlobalScopes()->findOrFail($refundId);
         $this->assertSame(
             ['first: wrong line', 'second: wrong amount'],
-            array_column((new RefundRecordCorrection())->corrections($refund), 'reason')
+            array_column((new RefundRecordCorrection())->corrections($refund, $merchant), 'reason')
+        );
+    }
+
+    /**
+     * THE READER REFUSES A PRINCIPAL WHO MAY NOT READ A REFUND TRAIL.
+     *
+     * The read-side counterpart of the three write-door cases above. `corrections()` gates itself
+     * rather than borrowing a door's gate, for the reason point 3 of the service's docblock gives:
+     * it has no caller in `app/`, so there is no door whose gate it could inherit. A gate with no
+     * refusal assertion is a claim rather than a measurement, so all three principals are driven.
+     *
+     * THE OPERATOR IS CHECKED FIRST AND SEPARATELY, because `permissions_as_gates` is false and
+     * `isAbleTo()` ALONE REFUSES THE PLATFORM OPERATOR -- a check written in the other order
+     * refuses the one principal who must never be refused, and no permission grant would fix it.
+     * That is why the operator leg holds no `grantPermission()` call: it would hide the ordering.
+     */
+    public function test_the_correction_reader_refuses_a_principal_without_the_permission(): void
+    {
+        [$merchant, $store] = $this->tenant();
+        $refundId = $this->settledRefund($store, $this->order($store, $this->shopper($store)));
+        $refund = OrderRefund::withoutGlobalScopes()->findOrFail($refundId);
+        $reader = new RefundRecordCorrection();
+
+        /* REFUSED FIRST, before any grant, so the green leg below cannot be the default. */
+        try {
+            $reader->corrections($refund, $merchant);
+            $this->fail('a principal with no refund permission read a refund correction trail');
+        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+            $this->assertStringContainsString('Manage Order Refund Request', $e->getMessage());
+        }
+
+        /* PERMITTED once granted. The user is re-read because Laratrust caches the role relation
+           on the instance that existed before the grant -- the same reason every case above does. */
+        $this->grantPermission($merchant, 'Manage Order Refund Request');
+        $this->assertSame([], $reader->corrections($refund, User::find($merchant->id)));
+
+        /* THE OPERATOR IS ADMITTED WITH NO GRANT AT ALL, which `isAbleTo()` alone would refuse. */
+        $operator = $this->makePlatformAdmin(['current_store' => $store->id]);
+        $this->assertSame([], $reader->corrections($refund, $operator));
+    }
+
+    /**
+     * A CORRECTION FILED UNDER ANOTHER STORE IS NOT READ BACK, which is the predicate earning its
+     * place rather than merely being present.
+     *
+     * WHY THIS IS DRIVEN WITH A HAND-WRITTEN ROW AND NOT WITH TWO TENANTS. `audit_logs.subject_id`
+     * is an `order_refunds` primary key, so two stores can never hold the same one and a
+     * two-tenant test would pass with or without the `store_id` predicate -- it would assert the
+     * uniqueness of an auto-increment column and call it isolation. The row this inserts is the
+     * contamination the census names in its own failure message: an event for THIS subject filed
+     * under a different store, which is the shape every pre-attribution row has (all under store
+     * 1). Without the predicate it is returned as part of this refund's trail.
+     */
+    public function test_the_reader_excludes_a_correction_filed_under_another_store(): void
+    {
+        [$merchant, $store] = $this->tenant();
+        $refundId = $this->settledRefund($store, $this->order($store, $this->shopper($store)));
+        $this->grantPermission($merchant, 'Manage Order Refund Request');
+        $merchant = User::find($merchant->id);
+
+        $this->assertSame(200, $this->correctAs($merchant, $refundId, 'the real one')->status());
+
+        /* The same subject, a different store. `store_id` is the only cell that differs from a
+           genuine row, so nothing but the predicate can tell them apart. */
+        DB::table('audit_logs')->insert([
+            'action' => RefundRecordCorrection::ACTION,
+            'store_id' => $store->id + 7,
+            'subject_type' => OrderRefund::class,
+            'subject_id' => $refundId,
+            'old_values' => json_encode(['refund_status' => 'Refunded']),
+            'new_values' => json_encode(['correction_reason' => 'filed under another store']),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        /* Premise: the contaminating row really is in the table, or the exclusion below is
+           asserting nothing at all. */
+        $this->assertSame(2, DB::table('audit_logs')
+            ->where('action', RefundRecordCorrection::ACTION)
+            ->where('subject_id', $refundId)
+            ->count(), 'premise: the second row was not inserted');
+
+        $refund = OrderRefund::withoutGlobalScopes()->findOrFail($refundId);
+
+        $this->assertSame(
+            ['the real one'],
+            array_column((new RefundRecordCorrection())->corrections($refund, $merchant), 'reason'),
+            "a correction filed under another store was returned as part of this refund's trail"
         );
     }
 

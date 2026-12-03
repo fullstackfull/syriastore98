@@ -710,9 +710,27 @@ final class ReferralRewards
             return 0.0;
         }
 
-        // Already reversed? The trail is the record, for the reason the docblock gives.
+        /*
+         * Already reversed? The trail is the record, for the reason the docblock gives.
+         *
+         * NARROWED BY `store_id` AS WELL AS BY SUBJECT, and the predicate is defence rather than
+         * a behaviour change. `AuditLog` is in NO global scope and is not `Cachable`, so a read
+         * keyed on `subject_id` alone trusts that no other tenant's row can carry this order's id
+         * -- true today, and not a property this class controls. `$storeId` here is the one read
+         * out of `orders.store_id` above, which is also what `AuditAttribution::storeFor()` filed
+         * the row under, so the two agree by construction.
+         *
+         * SAFE ON EXISTING DATA, MEASURED RATHER THAN ASSUMED -- and the question mattered,
+         * because a miss here reverses a commission TWICE. The census that asked for this
+         * predicate warns that historical audit rows are all filed under store 1, which would
+         * make a store-scoped read miss them; `referral.commission.reversed` is declared only in
+         * this class, added 2026-12-02, and the string appears nowhere else in `app/`,
+         * `database/` or `packages/`, so NO row of this action predates the attribution fix and
+         * there is nothing under store 1 to miss.
+         */
         $reversed = AuditLog::query()
             ->where('action', self::REVERSED)
+            ->where('store_id', $storeId)
             ->where('subject_type', Order::class)
             ->where('subject_id', $orderId)
             ->exists();
@@ -988,8 +1006,19 @@ final class ReferralRewards
      */
     private static function referrerWhoWasPaid(int $storeId, int $orderId, int $code): ?Customer
     {
+        /*
+         * NARROWED BY `store_id` for the reason {@see self::reverse()} gives at its own read: the
+         * audit table is unscoped, and `$storeId` is the caller's authoritatively-derived store,
+         * which is what the row was filed under. `referral.commission.granted` is likewise new in
+         * this class and written nowhere else, so no store-1 historical row is excluded by it.
+         *
+         * A MISS HERE IS ALREADY SAFE, unlike the one in `reverse()`: this method falls back to
+         * `referrerFor()`, the documented old behaviour, so the predicate cannot turn a found
+         * referrer into a wrong one -- only into the fallback.
+         */
         $granted = AuditLog::query()
             ->where('action', self::GRANTED)
+            ->where('store_id', $storeId)
             ->where('subject_type', Order::class)
             ->where('subject_id', $orderId)
             ->orderBy('id')

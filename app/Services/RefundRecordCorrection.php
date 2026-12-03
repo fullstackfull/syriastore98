@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\OrderRefund;
 use App\Models\User;
+use App\Policies\UserPolicy;
+use Illuminate\Auth\Access\AuthorizationException;
 
 /**
  * `J334` — THE CORRECTION PATH THAT REPLACES DELETING A REFUND RECORD. Owner ruling, 2026-12-03.
@@ -47,10 +49,22 @@ use App\Models\User;
  *    The gap this class fills is the TERMINAL record — `Refunded`, or an already-cancelled row —
  *    which that machine cannot reach and which deletion was therefore the only tool for.
  *
- * 3. **IT DOES NOT DECIDE WHO MAY CALL IT.** `OrderRefundController::canManageRefunds()` is the one
- *    place this controller's six refund doors ask that question, operator-first because
- *    `permissions_as_gates` is false and `isAbleTo()` alone REFUSES the platform operator. A second
- *    copy of that decision here would be a second thing to drift.
+ * 3. **THE WRITE DOES NOT DECIDE WHO MAY CALL IT; THE READ DOES.**
+ *    `OrderRefundController::canManageRefunds()` is the one place this controller's six refund
+ *    doors ask that question, operator-first because `permissions_as_gates` is false and
+ *    `isAbleTo()` alone REFUSES the platform operator. A second copy of that decision would be a
+ *    second thing to drift, so {@see self::record()} still holds none and is gated by its door.
+ *
+ *    **`corrections()` IS DIFFERENT AND NOW CARRIES ITS OWN CHECK, which is a correction to this
+ *    paragraph rather than a restatement of it.** It is a READER, and the owner's instruction that
+ *    `AuditAttributionTest` enforces is specifically *"ensure any future audit reader enforces
+ *    proper authorization"*. It also has NO caller in `app/` -- it is a read-back API waiting for
+ *    a screen -- so there is no door whose gate it could borrow: the exemption that exists for a
+ *    reader gated elsewhere (`READERS_GATED_BY_A_CALLER`) requires a real calling file that names
+ *    the gate, and asserts `assertGreaterThan(0, $callersSeen)` precisely so a dead reader cannot
+ *    be waved through. Gating the reader in place is therefore the only honest answer, and the
+ *    duplication argument above does not reach it: a reader nobody calls cannot inherit a
+ *    decision from a caller that does not exist.
  *
  * 4. **IT ADDS NO TABLE, NO COLUMN AND NO MODEL.** `AuditLog::record()` is the mechanism this
  *    application already uses for refund attribution; `audit_logs` is one of the models that is NOT
@@ -227,17 +241,80 @@ class RefundRecordCorrection
      * correction is a second row and the first is still readable. That is what makes the trail
      * evidence rather than a status field with extra steps.
      *
-     * KEYED ON THE SUBJECT, not on a store. The record passed in is one the caller has already
-     * scoped; adding a `store_id` predicate here would be a second, weaker copy of that check and
-     * would hide any event written before `AuditAttribution` started filing rows under the
-     * subject's own store.
+     * KEYED ON THE SUBJECT **AND ON ITS STORE**, and the second half is a correction. The first
+     * form keyed on the subject alone and argued that a `store_id` predicate would be "a second,
+     * weaker copy" of the caller's scoping and would hide pre-attribution rows. Both halves of
+     * that were wrong here:
+     *
+     *   * `AuditLog` is in NO global scope and is not `Cachable`, so the subject id is the ONLY
+     *     thing standing between this read and another tenant's row. That is not a copy of the
+     *     caller's check, it is the only check at this layer, and `null_tenant => 'open'` means a
+     *     principal who resolves no tenant can hand in a subject nothing scoped.
+     *   * NOTHING IS HIDDEN, measured rather than reasoned: `refund.record.corrected` is declared
+     *     only in this class, added 2026-12-03, and the string appears nowhere else in `app/`,
+     *     `database/` or `packages/` -- so no row of this action predates `AuditAttribution`, and
+     *     there is no store-1 historical row for the predicate to exclude. The write files the row
+     *     under the subject's own store ({@see \App\Support\Audit\AuditAttribution::storeFor()},
+     *     subject first), which is the same value read back here.
+     *
+     * AND IT REFUSES A PRINCIPAL WHO MAY NOT READ A REFUND TRAIL -- see point 3 of the class
+     * docblock for why this reader gates itself while the write does not. Operator FIRST, because
+     * `isAbleTo()` alone refuses the platform operator.
+     *
+     * THE OPERATOR LIMB GOES THROUGH {@see UserPolicy::isOperator()} RATHER THAN A FOURTH
+     * HAND-SPELLED COMPARISON, and the first form here did not -- it read
+     * `strtolower(trim((string) $actor->type)) === 'super admin'`, the spelling `CLAUDE.md` §1
+     * prescribes. An independent review measured that against the door this method claims
+     * agreement with, and it was **LOOSER**: `canManageRefunds()` reaches `isOperator()`, which is
+     * `rtrim` of SPACE ONLY to match MySQL's PAD SPACE, so `' super admin'` (leading space) and
+     * `"super admin\t"` were admitted HERE and refused THERE -- and refused by the engine, which
+     * is what makes the asymmetry a defect rather than a preference. `OperatorCheckCensusTest`
+     * cannot see it either way: all three of its patterns want `type` followed directly by the
+     * comparison, and a `trim()` wrapper puts `))` in between, so CI was green in both spellings.
+     * Precedent is genuinely divided (`AuditAttribution` and `RolePolicy::isPlatformAdmin()` use
+     * the `trim` form) -- but this method's stated goal is agreeing with `canManageRefunds()`, and
+     * the shared helper is the only thing that delivers that and keeps delivering it.
+     *
+     * A ZERO OR NULL `store_id` ON THE REFUND READS BACK AS AN EMPTY TRAIL, not as an error:
+     * `(int) null` is `0` and no audit row is filed under store 0. Unreachable through
+     * `recordCorrection()`, whose resolver requires a `store_id` match, but `config/tenancy.php`
+     * records that legacy NULL/0 rows may exist in a deployment, so such a screen would say "no
+     * corrections" rather than fail. That is the safe direction and is left as it is.
+     *
+     * @param  OrderRefund  $refund  a record the CALLER has already established belongs to it --
+     *                               the same contract {@see record()} states, and for the same
+     *                               reason. THIS METHOD'S GATE IS A PERMISSION CHECK, NOT AN
+     *                               OWNERSHIP ONE, and its `store_id` predicate keys on the
+     *                               SUBJECT's store, which keeps a contaminated audit row out of
+     *                               this refund's trail but can never become a tenant check on the
+     *                               caller. A screen that resolves the refund itself must resolve
+     *                               it through `OrderRefundController::findRefundInCurrentStore()`
+     *                               or an equivalent: staff of store B holding `Manage Order Refund
+     *                               Request` with an empty `current_store` pass the gate, and the
+     *                               global scope does not save them, because `getCurrentStore()`
+     *                               resolves nothing for staff and `null_tenant => 'open'` then
+     *                               adds no predicate. Do NOT reach for
+     *                               `OrderRefund::isOwnedByCurrentStore()` instead: it fails closed
+     *                               for the platform operator by design, which would remove the
+     *                               operator correction path that is one of the three reasons
+     *                               `J334` was escalated in the first place.
+     * @param  User  $actor  the principal reading the trail
+     *
+     * @throws AuthorizationException when the actor may not read refund records
      *
      * @return list<array{id: int, reason: string, actor_id: int|null, recorded_at: string|null, refund_status_at_the_time: string|null, refund_amount_at_the_time: float|null}>
      */
-    public function corrections(OrderRefund $refund): array
+    public function corrections(OrderRefund $refund, User $actor): array
     {
+        if (! UserPolicy::isOperator($actor) && ! $actor->isAbleTo('Manage Order Refund Request')) {
+            throw new AuthorizationException(
+                'Reading a refund correction trail requires the Manage Order Refund Request permission.'
+            );
+        }
+
         return AuditLog::query()
             ->where('action', self::ACTION)
+            ->where('store_id', (int) $refund->getRawOriginal('store_id'))
             ->where('subject_type', OrderRefund::class)
             ->where('subject_id', (int) $refund->id)
             ->orderBy('id')
