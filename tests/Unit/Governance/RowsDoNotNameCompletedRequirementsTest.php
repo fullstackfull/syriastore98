@@ -178,6 +178,22 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          */
         'P03-M7-01' => ['P03-B-02' => 'cites it as the PRECEDENT for promoting on engineering plus evidence while human visual acceptance stays a separate, open state — "Same shape as `P03-B-02`"'],
 
+        /* ADDED 2026-12-03 BY THE INTEGRATOR, AND IT IS THIS CENSUS'S CASE 2 ARRIVING EXACTLY AS
+           THE DOCBLOCK PREDICTED: a row was promoted in one lane while another lane's row went on
+           naming it, so the pair existed only in the MERGE of the two and no lane's own green suite
+           could see it. `P2.5-F-04` became `VERIFIED COMPLETE`; `P2.5-G-03` cites it for the rule
+           about WHO OWNS A PROMOTION, quoting F-04's own words -- *"whether it moves is a promotion
+           decision, which is not engineering's"*.
+
+           Read before touching: this is a citation of REASONING, not a claim about `P2.5-F-04`'s
+           state, and nothing is owed from that row. F-04's promotion does not stale it -- if
+           anything it confirms the precedent, since an integrator is what eventually moved F-04.
+           The sentence was checked against the document rather than declared on its shape: the
+           alternative reading, that `P2.5-G-03` routes a residual to F-04, is false. The one thing
+           that would require re-argument rather than deletion is `P2.5-G-03` itself being
+           promoted, because then the sentence explaining why it stays would no longer be true. */
+        'P2.5-G-03' => ['P2.5-F-04' => 'cites it as the PRECEDENT for who owns a promotion decision, quoting F-04 — "whether it moves is a promotion decision, which is not engineering\'s"'],
+
         'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
         'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
 
