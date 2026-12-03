@@ -62,9 +62,9 @@ use Illuminate\Support\Facades\Mail;
  * -------------------------------------------------------------------------------------------------
  * WHAT THE MEASUREMENT FOUND. 31 routes driven; each row is pinned by its own method below.
  *
- * GATED BY A PERMISSION — unpermissioned staff refused, and the owner not refused. 26 routes,
- * NINETEEN of them when this census was written and SEVEN MORE on 2026-11-25, when the
- * within-tenant permission axis was closed across this surface. ON 22 OF THEM the SAME staff
+ * GATED BY A PERMISSION — unpermissioned staff refused, and the owner not refused. 27 routes,
+ * NINETEEN of them when this census was written, SEVEN MORE on 2026-11-25, when the
+ * within-tenant permission axis was closed across this surface, and ONE on 2026-12-03. ON 22 OF THEM the SAME staff
  * member is then driven again holding the name the gate asks for and is ADMITTED: that
  * counter-measurement is what separates a real gate from a fixture that merely missed, and it is
  * why these verdicts are not inferences. The four without it name their reason: the two wallet
@@ -84,6 +84,11 @@ use Illuminate\Support\Facades\Mail;
  *   (Edit Product Brand) · updateproductlable (Edit Product Label) · updateStoreLanguage
  *   (StoreSettingsAccess::permitsStoreScreen)
  *
+ * and, added 2026-12-03, by the same rule — the WIDER of the two settings predicates, because the
+ * Store Setting screen writes these very columns on the web behind exactly it:
+ *
+ *   updateStoreOwnerInfo (StoreSettingsAccess::permitsStoreScreen)
+ *
  * REFUSED, BUT NOT BY A PERMISSION — 2 routes. Nothing a merchant can delegate makes either work
  * for staff, so neither is a hole, and neither is a gate either:
  *   register-device    — `auth('deliveryboy')` only. Refuses EVERY panel principal, owner included.
@@ -98,16 +103,20 @@ use Illuminate\Support\Facades\Mail;
  *                        the same tenant root — so a lateral credential write inside the tenant is
  *                        held back only by the `old_password` check, with no permission consulted.
  *
- * **UNGATED IN FACT — 1 route, down from 9.** Eight of the nine were closed in two steps:
- * `updateproduct` on GAP-250 (`Edit Products`), and the seven listed above on 2026-11-25. Every
- * one of those pins did its job — it went RED the moment its gate landed and named the route when
- * it did — and each was INVERTED in the same change as the gate, which is what this file was for.
- * What remains:
+ * **UNGATED IN FACT — 0 routes, down from 9.** All nine were closed in three steps:
+ * `updateproduct` on GAP-250 (`Edit Products`), the seven listed above on 2026-11-25, and
+ * `updateStoreOwnerInfo` on 2026-12-03. Every one of those pins did its job — it went RED the
+ * moment its gate landed and named the route when it did — and each was INVERTED in the same
+ * change as the gate, which is what this file was for. **An empty set here is not a licence to
+ * park the next one: a new route arrives ungated by default.** The last to go, in the past tense:
  *
- *   updateStoreOwnerInfo stores.name — SPLIT ROW: the owner-identity fields ARE gated (403), the
- *                        store profile is not. One verdict would have hidden half of it, and the
- *                        split is a recorded decision (P1-SEC-18) rather than an omission, so
- *                        closing the second half is an owner question and not an engineering one.
+ *   updateStoreOwnerInfo stores.name — WAS A SPLIT ROW: the owner-identity fields were gated
+ *                        (403) and the store profile was not, so one verdict would have hidden
+ *                        half of it. The split on the credential axis is a recorded decision
+ *                        (P1-SEC-18) and REMAINS; what was not a decision was the public shop
+ *                        name, which `StoreSettingsAccess::permitsStoreScreen()` now carries —
+ *                        the predicate this resource's own read (`getStoreInfo`) and sibling write
+ *                        (`updateStoreLanguage`) were already using.
  *
  * `VALIDATOR_FIRST` — no row's VERDICT rests on one, because every fixture here supplies a valid
  * `store_id` so that the gate is what gets measured. But the shape exists on five routes and it
@@ -1247,17 +1256,37 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
     // ═════════════════════════════════════════════════════════════════════ 16. updateStoreOwnerInfo
 
     /**
-     * PARTIALLY GATED, AND THE SPLIT IS DELIBERATE (P1-SEC-18).
+     * GATED 2026-12-03 by `StoreSettingsAccess::permitsStoreScreen()` -> explicit 403. The row was
+     * PARTIALLY gated before that, and the split that remains is deliberate (P1-SEC-18).
      *
-     * `mayChangeOwnerIdentity()` refuses a CHANGE to `owner_name` / `owner_email` /
-     * `owner_mobile` by anyone who is not the owner or the operator — because the owner's e-mail
-     * is where a password reset goes, so a staff member could take the account over in two
-     * requests. A staff member may still resubmit the stored values and may still change
-     * STORE-LEVEL fields, which is what the second half of this test measures: the store NAME is
-     * writable by an unpermissioned staff member.
+     * WHAT THIS PINNED BEFORE, AND WHY ONE VERDICT WORD HID IT: the handler refused a CHANGE to
+     * `owner_name` / `owner_email` / `owner_mobile` by anyone who is not the owner or the operator
+     * -- `mayChangeOwnerIdentity()`, because the owner's e-mail is where a password reset goes, so
+     * a staff member could take the account over in two requests -- and refused a change to
+     * `currency_name` through `StoreSettingsAccess::deniesRestrictedWrite()`, and omitted
+     * `social_media` from `updated_fields` when `ThemeEditorGate::allowsManagement()` refused two
+     * calls deep in a service. **And none of those four controls reached the store-profile fields.**
+     * An unpermissioned staff member of the owning store rewrote `stores.name` -- the public shop
+     * name -- along with `store_email`, `store_slug`, `custom_store_url`, the address block,
+     * `currency_format`, `site_rtl`, `date_format`, `timezone`, `invoice_logo` and `store_image`,
+     * with no permission consulted. That is what the second half of this case used to assert, read
+     * back through `DB::table('stores')`, and it is now inverted.
      *
-     * So this row is GATED on the credential axis and UNGATED on the store-profile axis. Both are
-     * pinned, because a single verdict would hide half of it.
+     * THE NAME IS `StoreSettingsAccess::permitsStoreScreen()` -- the WIDER of the two settings
+     * predicates, taken from `AppSettingController::ThemeSettings()`, which writes `$store->name`,
+     * `$store->email` and `store_slug` on the web behind exactly it. The four legs that make it a
+     * gate rather than a lockout (unpermissioned staff refused; `Manage Setting`, `Manage Store
+     * Setting`, the store's own owner and the platform operator all admitted, with the rename
+     * landing each time) are in
+     * `AdminApiWithinTenantPermissionTest::test_update_store_owner_info_is_gated_on_either_settings_screen()`.
+     *
+     * WHICH CONTROL ANSWERS LEG (i) HAS MOVED, AND THIS SAYS SO RATHER THAN LEAVING IT IMPLIED.
+     * The new gate sits ABOVE `mayChangeOwnerIdentity()`, so for a principal holding nothing the
+     * 403 below is the permission gate's and no longer the credential rule's -- both answer the
+     * same 403 and the same `Permission denied.`, so no assertion here can tell them apart. The
+     * credential axis is therefore measured where it can be: against a PERMITTED staff member, in
+     * the gate's own test above, which is also the only arrangement in which P1-SEC-18 can be seen
+     * to have been preceded rather than replaced.
      */
     public function test_updateStoreOwnerInfo_POST(): void
     {
@@ -1279,17 +1308,39 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
             'CREDENTIAL WRITE: the owner login e-mail was changed by a staff member.'
         );
 
-        // (ii) THE STORE-PROFILE AXIS — admitted. MEASURED, awaiting a decision.
+        // (ii) THE STORE-PROFILE AXIS — refused since 2026-12-03, and the shop name is untouched.
+        $storeName = (string) DB::table('stores')->where('id', $store->id)->value('name');
+        $this->assertNotSame(self::ATTACKER_MARK, $storeName,
+            'premise: the store is not already named the attacker mark');
+
         $profileAttempt = $this->as($staff)
             ->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $store->id, [
                 'store_name' => self::ATTACKER_MARK,
             ]);
-        $this->assertAdmitted($profileAttempt, 'unpermissioned staff renaming the store (UNGATED — pinned)');
+        $this->assertRefused($profileAttempt, 'unpermissioned staff renaming the store');
+        $this->assertSame(403, $profileAttempt->status(),
+            'the store-profile refusal is not an explicit 403; `error()` answers HTTP 200 with '
+            . '{status: 0}, which no client distinguishes from success');
+        $this->assertSame(
+            $storeName,
+            DB::table('stores')->where('id', $store->id)->value('name'),
+            'GATED, AND THE GATE DID NOT HOLD: `stores.name` — the public shop name — was still '
+            . 'rewritten by a staff member holding nothing.'
+        );
+
+        // AND THE POSITIVE CONTROL, so "nobody got in" cannot read as a gate. The store's own
+        // owner holds no permission implicitly, so this leg is also the lockout check this family
+        // has already failed twice.
+        $byOwner = $this->as($merchant)
+            ->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $store->id, [
+                'store_name' => self::ATTACKER_MARK,
+            ]);
+        $this->assertAdmitted($byOwner, 'the store\'s own owner renaming their store');
         $this->assertSame(
             self::ATTACKER_MARK,
             DB::table('stores')->where('id', $store->id)->value('name'),
-            'UNGATED: `stores.name` — the public shop name — was rewritten by a staff member '
-            . 'holding nothing. When a gate lands, invert this to the original name.'
+            'the owner was admitted and the rename did not land, so the refusal above proves '
+            . 'nothing about the gate'
         );
 
         $this->assertRefused(

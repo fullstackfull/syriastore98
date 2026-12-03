@@ -1248,6 +1248,139 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════╗
+    // ║  21b. THE STORE PROFILE WRITE -- THE PUBLIC SHOP NAME                                    ║
+    // ╚══════════════════════════════════════════════════════════════════════════════════════════╝
+
+    /**
+     * `updateStoreOwnerInfo` -> `StoreSettingsAccess::permitsStoreScreen()`, below the tenancy
+     * refusal.
+     *
+     * WHAT THIS PINNED BEFORE THE GATE (measured by the behavioural route census, and pinned in
+     * `AdminApiRouteBehaviouralCensus4Test::test_updateStoreOwnerInfo_POST()` as an ADMISSION):
+     * an unpermissioned staff member of the owning store rewrote `stores.name` -- the PUBLIC shop
+     * name, which every storefront page and every invoice prints -- together with the rest of the
+     * store-profile block: `store_email`, `store_slug`, `custom_store_url`, the address block,
+     * `currency_format`, `site_rtl`, `date_format`, `timezone`, `invoice_logo` and `store_image`.
+     * No permission was consulted for any of them.
+     *
+     * FOUR CONTROLS ALREADY FIRED AND NONE OF THEM REACHED THOSE FIELDS, which is why one verdict
+     * word hid the gap: `DashboardController::resolveOwnedStore()` (tenancy),
+     * `DashboardController::mayChangeOwnerIdentity()` (the owner's name, login e-mail and mobile --
+     * P1-SEC-18), `StoreSettingsAccess::deniesRestrictedWrite()` (the `currency_name` field alone,
+     * P1-SEC-27) and, two calls deep in `ThemeConfigurationService::writeSettings()`,
+     * `ThemeEditorGate::allowsManagement()` (the `social_media` field alone, whose refusal is
+     * neither a status nor an exception but a key OMITTED from `updated_fields` at the same HTTP
+     * 200). All four are still in place and still below this gate for every principal it admits,
+     * and the second of them is driven below so that this gate cannot have REPLACED it.
+     *
+     * `permitsStoreScreen()` AND NOT `permits()`, FOR THE SAME REASON `updateStoreLanguage` CHOSE
+     * IT, and the evidence is this handler's own fields: `AppSettingController::ThemeSettings()` --
+     * the Store Setting screen, behind `permitsStoreScreen()` -- writes `$store->name`,
+     * `$store->email` and `store_slug`, and `AppSettingController::index()` reads `invoice_logo`
+     * and `theme_image` behind `Manage Store Setting`. So a staff member holding only
+     * `Manage Store Setting` may already rename the store on the web, and a gate asking `permits()`
+     * here would be NARROWER than the product -- the failure mode this phase has hit twice. Both
+     * names are driven below for that reason.
+     *
+     * THE READ OF THE SAME BLOCK IS ALREADY GATED, one case above: `getStoreInfo` on
+     * `refuseUnlessMayAdministerStoreSettings()`. So naming a predicate here invents no business
+     * rule -- the read, the sibling write `updateStoreLanguage` and one field of this very write
+     * were all already using one.
+     *
+     * 403 IN THE SHAPE THIS HANDLER ALREADY USES (`{status: 'error', message, data: null}`), which
+     * is what its tenancy refusal and both field refusals answer. A new REASON for an existing
+     * shape is not a contract change; a new shape, or a 401, would be -- the shipped Flutter app
+     * force-clears its session on any 401.
+     */
+    public function test_update_store_owner_info_is_gated_on_either_settings_screen(): void
+    {
+        $original = (string) $this->value('stores', (int) $this->store->id, 'name');
+        $this->assertNotSame(self::MARK, $original, 'premise: the store is not already named the mark');
+
+        $ownerEmail = (string) DB::table('users')->where('id', $this->merchant->id)->value('email');
+        $this->assertNotSame('', $ownerEmail, 'premise: the owner has no login e-mail to protect');
+
+        /*
+         * EVERY LEG GETS ITS OWN FIXTURE STATE. The name is put back before each drive, so an
+         * "it did not change" assertion cannot be satisfied by a previous leg having already
+         * written the mark, and an "it changed" assertion cannot be satisfied by a leftover.
+         * `flushCache()` because `Store` is `Cachable` and the raw reset would otherwise leave the
+         * handler's own Eloquent read serving the pre-reset row for the rest of the test.
+         */
+        $call = function (User $u, string $name) use ($original) {
+            DB::table('stores')->where('id', $this->store->id)->update(['name' => $original]);
+            (new Store)->flushCache();
+
+            return $this->send($u, 'updateStoreOwnerInfo?store_id=' . $this->store->id,
+                ['store_name' => $name]);
+        };
+
+        $refused = $call($this->staff, self::MARK);
+        $this->assertRefusedByThePermissionGate($refused, 'updateStoreOwnerInfo');
+        $this->assertSame($original, (string) $this->value('stores', (int) $this->store->id, 'name'),
+            'the PUBLIC shop name was rewritten by a staff member of the owning store holding no '
+            . 'permission at all');
+
+        foreach (['Manage Setting', 'Manage Store Setting'] as $granted) {
+            $holder = $this->staffWith($granted);
+
+            $this->assertAdmitted($call($holder, self::MARK), 'staff granted `' . $granted . '`');
+            $this->assertSame(self::MARK, (string) $this->value('stores', (int) $this->store->id, 'name'),
+                'the holder of `' . $granted . '` was admitted and the rename did not land, so the '
+                . 'refusal above is not evidence of a gate');
+
+            /* AND P1-SEC-18 IS STILL BELOW THIS GATE RATHER THAN REPLACED BY IT: the same permitted
+               principal still may not change the owner's login e-mail, which is where a password
+               reset goes. Without this leg the new gate could have been placed so that it swallowed
+               the credential axis, and nothing would have said so. */
+            $identity = $this->send($holder, 'updateStoreOwnerInfo?store_id=' . $this->store->id,
+                ['owner_email' => 'attacker-within-tenant@example.test']);
+
+            $this->assertSame(403, $identity->status(),
+                '`' . $granted . '` now carries the owner-identity change that P1-SEC-18 refuses: '
+                . $this->body($identity));
+            $this->assertSame($ownerEmail, (string) DB::table('users')->where('id', $this->merchant->id)->value('email'),
+                'CREDENTIAL WRITE: the owner login e-mail was changed by a staff member');
+        }
+
+        $this->assertAdmitted($call($this->merchant, self::MARK), 'the store owner');
+        $this->assertSame(self::MARK, (string) $this->value('stores', (int) $this->store->id, 'name'),
+            'the store\'s own owner was admitted and their rename did not land');
+
+        /* THE PLATFORM OPERATOR. `isAbleTo()` alone REFUSES them -- there is no super-admin bypass
+           here -- so a gate whose operator limb is not first is a lockout and not a tightening.
+           `StoreSettingsAccess::permits()`'s FIRST limb is the `users.type` comparison, and this
+           leg is what says so rather than a sentence claiming it. */
+        $operator = User::find($this->operator->id);
+        $operator->current_store = $this->store->id;
+        $operator->save();
+
+        $this->assertAdmitted($call(User::find($operator->id), self::MARK), 'the platform operator');
+        $this->assertSame(self::MARK, (string) $this->value('stores', (int) $this->store->id, 'name'),
+            'the platform operator was admitted and the rename did not land');
+
+        /*
+         * AND THE PREMISE THE NEW CALL'S `?User` TYPE HINT RESTS ON. `custom.auth` logs a token's
+         * owner into whichever guard matches its TOKENABLE CLASS, and only the `User` arm calls
+         * `auth()->login()` -- the default guard -- so `auth()->user()` here is a `User` or null and
+         * `StoreSettingsAccess::permitsStoreScreen()` can never be handed a `Customer` or a
+         * `DeliveryBoy`. That is read off `CustomAuth`, and this leg is what measures it: a real
+         * driver token answers the handler's own pre-existing "Unauthorized." and NOT a TypeError
+         * dressed up as a 500. Asserted on the REASON, because a 500 and a refusal are both
+         * "the rename did not land".
+         */
+        $byDriver = $this->as($this->driver())
+            ->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id,
+                ['store_name' => 'Renamed By A Driver']);
+
+        $this->assertLessThan(500, $byDriver->status(),
+            'a driver token crashed this handler rather than being refused by it: ' . $this->body($byDriver));
+        $this->assertSame('Unauthorized.', $byDriver->json('message'),
+            'a driver token is no longer refused by the handler\'s own unauthenticated check, so the '
+            . 'new gate may be receiving a principal that is not a `User`: ' . $this->body($byDriver));
+    }
+
+    // ╔══════════════════════════════════════════════════════════════════════════════════════════╗
     // ║  22. THE ORDER DOCUMENT, AND THE SELF-SERVICE LEG THAT MUST SURVIVE IT                   ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════╝
 

@@ -12111,6 +12111,66 @@ public function updateStoreOwnerInfo(Request $request)
             return response()->json(['status' => 'error', 'message' => 'Permission denied.', 'data' => null], 403);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY REWRITE THE STORE PROFILE.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and
+         * `stores.name` -- the PUBLIC shop name every storefront page and every invoice prints --
+         * came back rewritten. So did the rest of the profile block: `store_email`, `store_slug`,
+         * `custom_store_url`, the address block, `currency_format`, `site_rtl`, `date_format`,
+         * `timezone`, `invoice_logo` and `store_image`. The only control was tenancy, and tenancy
+         * admits every employee of the merchant by design -- `creatorId()` resolves a staff row to
+         * their employer.
+         *
+         * FOUR CONTROLS ALREADY FIRED HERE AND NONE OF THEM REACHED THOSE FIELDS, which is why the
+         * gap survived a reading of this handler: resolveOwnedStore() above (tenancy),
+         * mayChangeOwnerIdentity() below (the owner's name, login e-mail and mobile -- P1-SEC-18),
+         * StoreSettingsAccess::deniesRestrictedWrite() below that (the `currency_name` field alone
+         * -- P1-SEC-27, and NOT the whole-post refusesRestrictedPost()), and, two calls deep inside
+         * ThemeConfigurationService::writeSettings(), ThemeEditorGate::allowsManagement() (the
+         * `social_media` field alone, whose refusal is neither a status nor an exception but a key
+         * omitted from `updated_fields` at the same HTTP 200). All four stay exactly where they
+         * are: this gate PRECEDES them, it does not replace any of them, and
+         * AdminApiWithinTenantPermissionTest drives a PERMITTED staff member at `owner_email` so
+         * that the credential axis is still measured below it.
+         *
+         * THE PREDICATE IS THE ONE THIS RESOURCE ALREADY USES, so no business rule is invented
+         * here. The READ of this same block, getStoreOwnerInfo(), is on
+         * refuseUnlessMayAdministerStoreSettings(); the sibling WRITE updateStoreLanguage() is on
+         * permitsStoreScreen(); and `currency_name`, inside this very handler, is on the same
+         * service.
+         *
+         * permitsStoreScreen() AND NOT permits(), BECAUSE THE WEB IS WIDER AND THE EVIDENCE IS
+         * THIS HANDLER'S OWN FIELDS. AppSettingController::ThemeSettings() -- the Store Setting
+         * screen, gated on permitsStoreScreen() -- writes `$store->name`, `$store->email` and
+         * `store_slug`, and AppSettingController::index() reads `invoice_logo` and `theme_image`
+         * behind `Manage Store Setting`. A staff member holding only `Manage Store Setting` may
+         * therefore already rename the store on the web, and permits() here would be NARROWER than
+         * the product -- a tighter predicate that breaks a real merchant flow is a failure mode
+         * this phase has already hit twice. Both names are driven in the test.
+         *
+         * THE PREDICATE IS STORE-BLIND AND THAT IS DELIBERATE, SAID HERE SO A REVIEWER DOES NOT HAVE
+         * TO REDISCOVER IT. StoreSettingsAccess::permits() asks isAbleTo(), which unions a user's
+         * roles with no store predicate, so a staff member granted the name in one of their
+         * employer's stores holds it in all of them. resolveOwnedStore() above has already confined
+         * them to that employer, and this file's ownedStoreIds() records the judgement that crossing
+         * between a merchant's OWN stores is not a tenancy violation. The per-store alternative,
+         * MerchantPermissions::allowsAny(), would make this WRITE narrower than the READ of the same
+         * block (getStoreOwnerInfo, on permits()) and than the sibling write updateStoreLanguage, and
+         * breaking that symmetry on one of the three doors is worse than the property it would buy.
+         *
+         * BELOW the tenancy refusal, so a foreign tenant's answer is unchanged and this door stays
+         * the non-oracle it documents above. 403 in this handler's OWN refusal shape, which its
+         * tenancy refusal and both field refusals already answer: a new reason for an existing
+         * shape is not a contract change, while a new shape -- or a 401, which force-logs-out the
+         * shipped Flutter app -- would be. The same 403 is already what a staff member sees from
+         * this endpoint on an owner-identity change.
+         */
+        if (! \App\Services\StoreSettingsAccess::permitsStoreScreen($adminUser)) {
+            return response()->json(['status' => 'error', 'message' => 'Permission denied.', 'data' => null], 403);
+        }
+
         // P1-SEC-18 (found by the F5 review). resolveOwnedStore() admits the owner's STAFF, and everything below writes
         // `owner_name`, `owner_email` and `owner_mobile` onto the OWNER's user row -- the owner's login email is where a password
         // reset goes, so a staff member could take the account over in two requests. The owner's identity is the owner's (and the

@@ -1334,3 +1334,85 @@ merchant's wallet for a channel the store had never switched on.
    the owner, and **its details are withheld from this public repository pending remediation** under
    the same owner decision that keeps `GAP-390` to `GAP-392` as placeholders. Do not read item 1
    above as closing the family.
+
+---
+
+## P4-7b — admin API authorization: the behavioural census's residual (2026-12-03)
+
+The four `AdminApiRouteBehaviouralCensus{1,2,3,4}Test` files drive three principals over 124
+`api/admin/` routes, and their declared-`UNGATED` verdicts were given a disposition each in
+`docs/development/evidence/p04-p7-01-p8-02-p8-03-classification-2026-12-01.md` §4.2. Thirteen of
+nineteen are correctly ungated and one is gated at field level by something a route-level verdict
+cannot express. The rest were reported there as findings and are closed here, each with the
+predicate the SAME RESOURCE was already using somewhere else — a read, a sibling write, or one
+field of the same handler — so none of these gates invents a business rule.
+
+All three keep the shape this surface already refuses with: an explicit **403**, never a 401,
+because the shipped Flutter admin app force-clears its session on any 401 and would turn one denied
+action into a logout. Each is driven with four legs — the platform operator, the store's own owner
+and a staff member holding the name, all **admitted**, and an unpermissioned staff member of the
+owning store **refused** — because a gate in this family has twice refused the store's own owner,
+and a refusal-only case cannot tell a gate from a door that admits nobody.
+
+### P4-F146 — `POST api/admin/updateStoreOwnerInfo` wrote the whole store profile with no permission — FIXED
+
+The handler had four controls and none of them reached the store profile, which is why a reading of
+it did not show the gap: `resolveOwnedStore()` settled tenancy — and tenancy admits every employee
+of the merchant by design, since `creatorId()` resolves a staff row to their employer;
+`mayChangeOwnerIdentity()` (P1-SEC-18) refused a *change* to the owner's name, login e-mail and
+mobile; `StoreSettingsAccess::deniesRestrictedWrite()` refused a change to `currency_name` and to
+**that field only** (P1-SEC-27 — the handler does not use the whole-post
+`refusesRestrictedPost()`); and `ThemeEditorGate::allowsManagement()`, two calls deep inside
+`ThemeConfigurationService::writeSettings()`, refused `social_media` by **omitting the key from
+`updated_fields`** at the same HTTP 200 — a refusal that is neither a status nor an exception.
+
+Everything else the handler validates and writes had no permission consulted: `store_name` —
+`stores.name`, the public shop name every storefront page and every invoice prints — plus
+`store_email`, `store_slug`, `custom_store_url`, the address block, `currency_format`, `site_rtl`,
+`date_format`, `timezone`, `invoice_logo` and `store_image`. Measured by the census, which pinned
+the rename as an ADMISSION and read it back through `DB::table('stores')`.
+
+**Why this was a gap and not a posture.** The predicate already guarded the neighbours on this very
+resource: the READ of the same block, `getStoreOwnerInfo()` (`api/admin/getStoreInfo`), is on
+`refuseUnlessMayAdministerStoreSettings()`; the sibling WRITE `updateStoreLanguage()` is on
+`StoreSettingsAccess::permitsStoreScreen()`; and `currency_name`, inside this same handler, is on
+the same service. So the read was gated, a sibling write was gated, one field of this write was
+gated, and the public shop name was not.
+
+Gated with **`StoreSettingsAccess::permitsStoreScreen()`** — the WIDER of the two settings
+predicates (operator, then tenant owner, then `Manage Setting`, else `Manage Store Setting`) —
+placed **below** the tenancy refusal so a foreign tenant's answer is unchanged and the door stays
+the non-oracle it documents. The wider predicate is not a concession: `AppSettingController::ThemeSettings()`,
+the web Store Setting screen, writes `$store->name`, `$store->email` and `store_slug` behind exactly
+it, and `AppSettingController::index()` reads `invoice_logo` and `theme_image` behind
+`Manage Store Setting`. A gate asking `permits()` here would have been NARROWER than the product,
+which is the failure mode this phase has already hit twice.
+
+**It PRECEDES the three field controls rather than replacing any of them**, and that is asserted:
+`AdminApiWithinTenantPermissionTest::test_update_store_owner_info_is_gated_on_either_settings_screen()`
+drives a staff member who HOLDS each settings name at the owner's login e-mail and the P1-SEC-18
+refusal still answers 403 with the address unchanged. Two neighbouring P1-SEC-18 premise cases —
+"a prefilled form may resubmit the owner's stored values" and "staff keep the store-level fields" —
+had their actor moved to a principal that can still reach the write, the same repair S45/S46 record
+making when P1-SEC-27 landed; both now drive the door's refusal as well, so the narrowing is
+measured and not silent.
+
+**What it costs, stated rather than discovered in production.** A staff member holding neither
+settings name can no longer save the store-profile screen from the shipped app. That is the web's
+own answer for these columns. A merchant *owner* holds no permission implicitly and is admitted by
+the predicate's second limb; the platform operator by its first, because `isAbleTo()` alone refuses
+the operator and there is no super-admin bypass here.
+
+**Falsified both ways.** Removing the gate re-reddens the refusal leg (the rename lands, 200).
+Renaming both permission constants to names no row exists for reddens it on the GRANT leg —
+*"staff granted `Manage Setting` was REFUSED, so the refusal leg beside this one has no control"* —
+which is the one-sided shape this family exists to rule out.
+
+**Contract.** The census pin was inverted in this same change, and the Contract suite's
+`StoreOwnerInfoThemeWriteContractTest` case that drove a zero-permission staff member now asserts
+the door's 403 in the envelope this endpoint already used for its three other refusals
+(`{status: 'error', message, data: null}`) — a new REASON for an existing shape, which the shipped
+app maps to `action_not_permitted` without clearing the session. The original contract it carried —
+a *service* refusal reported by omission from `updated_fields` at the same 200 — is not retired with
+it: it is now driven on the principal for whom the two gates disagree, a holder of
+`Manage Store Setting`, who passes the door and does not satisfy `allowsManagement()`.
