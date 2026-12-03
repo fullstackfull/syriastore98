@@ -189,10 +189,18 @@ this change improves on rather than a new failure.
   hex values scoped to its own custom properties, each with the contrast figure that was measured
   for it.
 - **`style-dark.css` is loaded whenever `cust_darklayout` is on and sets
-  `h1,h2,h3,h4,h5,h6,p,span { color: var(--bs-white) !important }` on bare elements.** A heading or
-  paragraph here therefore inherits white in dark mode whatever it sits on — the 1.00:1
-  white-on-white failure `CLAUDE.md` records. The colour declarations keep an `!important` for that
-  reason and a test asserts they still have it, because dropping it fails nothing else.
+  `h1,h2,h3,h4,h5,h6,p,span { color: var(--bs-white) !important }` on bare elements.** The two
+  colour declarations carry an `!important` to outrank it — a class selector plus `!important` beats
+  a bare element selector plus `!important` — and a test asserts they still have it.
+  **THIS BULLET SAID THE OVERRIDE ANSWERS THE 1.00:1 WHITE-ON-WHITE FAILURE, AND THE BROWSER RUN
+  BELOW REFUTED THAT.** It does not, because the dark block redefines `--ss-ofs-surface` as well as
+  the text tokens: the card darkens WITH the text, so the two cannot end up white on white.
+  Measured both ways — with the flags removed, Chromium paints the heading and the lede at
+  **14.23:1 each** in dark (that is `--bs-white` on the dark card) against **11.81:1** and
+  **6.17:1** with them. All four readings clear 4.5, so the override is **not** the difference
+  between pass and fail. What it really protects is the HIERARCHY: without it the vendored rule
+  flattens the heading and the deliberately muted lede to one identical white, which no contrast
+  gate can see — and is why the test asserts the declarations and not a ratio.
 - **The landing page's direction comes from the `SITE_RTL` setting, not from the locale**, so an
   Arabic reader can meet either `dir` value. Logical properties only, asserted.
 - **No selector styles a bare element**, which is the design system's standing rule and is what
@@ -204,10 +212,13 @@ theme are two SETTINGS, not the reader's locale or OS: `SITE_RTL` chooses `style
 four combinations are `SITE_RTL` × `cust_darklayout`, and the section answers all four from one set
 of bytes — logical properties for the two directions, the `.landing-dark` prefix for the two themes.
 
-Every foreground/background pair in the section is one it **declares itself**, so the ratios are
-computed from the declared hex values rather than probed out of a DOM — stated plainly, because
-`CLAUDE.md` is right that a probe of INHERITED or composited colour is not an instrument, and a
-browser capture of this section is still owed:
+The figures below were first computed from the declared hex values. **THEY ARE NOW MEASURED IN
+CHROMIUM ON THE FOUR RENDERED DOCUMENTS, and every one matched the computation to the hundredth** —
+`tests/Support/bin/render-landing-front-door.php` produces the captures and
+`tests/Support/bin/measure-landing-front-door-contrast.cjs` reads them: **4 captures, 200 text runs
+enumerated, 24 inside `.ss-ofs`, 0 undecidable, 0 pages that would not settle, 0 findings below the
+WCAG 1.4.3 floor**, with `APP_DEBUG=false` asserted on every capture before it was written. The
+browser capture this section used to say was owed is therefore **discharged**:
 
 | pair | light | dark | threshold |
 |---|---|---|---|
@@ -217,6 +228,15 @@ browser capture of this section is still owed:
 | primary button label, hover fill | 8.08:1 | 8.96:1 | 4.5 |
 | quiet button label on card | 8.08:1 | 6.80:1 | 4.5 |
 | quiet button BORDER on card | 3.38:1 | 3.68:1 | **3.0** (1.4.11) |
+
+**WHICH ROWS THE BROWSER CONFIRMED, AND WHICH IT CANNOT.** Four of the six are text runs and were
+read in Chromium in all four combinations, matching the computed figure exactly: heading
+(16.88 / 11.81), lede (6.42 / 6.17), primary button label (6.42 / 8.96), quiet button label
+(8.08 / 6.80). The other two are **still computed only, and the instrument is the reason, not an
+omission**: the hover row needs a `:hover` state that a static capture does not carry, and the
+border row is a NON-TEXT boundary under 1.4.11, which a text-node walk does not enumerate at all.
+Saying so matters more than the figures — this project's record is that the dangerous reading is the
+one presented as measured when its instrument could not see it.
 
 Worst reading **6.17:1** against the 4.5 text threshold. **The last row is the one that was wrong
 first and is worth keeping:** the quiet buttons originally took the card's decorative border
@@ -326,6 +346,19 @@ Added by §2.4's pass (2026-12-03), all host-side:
 | `app/Providers/ViewServiceProvider.php` | registers that composer by name, beside the two already there |
 | `resources/views/platform/official_site_link.blade.php` | the section itself, with its own scoped styles |
 | `resources/lang/ar.json` | four new strings; the fifth key already had a translation |
+| `tests/Support/bin/render-landing-front-door.php` | the four captures, every premise asserted before each is written |
+| `tests/Support/bin/measure-landing-front-door-contrast.cjs` | the browser half; reads the captures in Chromium |
+| `tests/Support/bin/measure-storefront-text-contrast-live.cjs` | **one added line**: `INSTRUMENT` is now exported |
+
+**THE EXPORT IS THE WHOLE POINT OF THAT LAST ROW.** The compositing walk, the `.phpdebugbar`
+exclusion by ancestor, the `rendered()` test, the undecidable reasons and the positive control are
+`require`d from the storefront harness, not copied — so a change to the walk changes this
+measurement too instead of leaving it on a quietly older instrument. `floorFor()` comes from the
+same file, `contrast()`/`rgba()` from `check-storefront-keyboard-live.cjs` and `makeSettler()` from
+`measure-superadmin-premium-live.cjs`, each for a named reason in the new harness's docblock. The
+positive control was driven: **4 of 4 captures report a planted failure**, so a clean result from
+this instrument means something. `StorefrontTextContrastFindingsTest`'s ratchet over that file
+asserts four limbs are PRESENT; adding an export removes none, and it passes.
 
 **No change to `/`'s behaviour by default, no migration, no new table, no money or stock path, no
 public API change, and nothing in `packages/workdo/`.**

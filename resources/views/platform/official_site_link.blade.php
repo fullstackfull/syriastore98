@@ -31,11 +31,25 @@
     That is the design system's standing rule and the reason it is safe to load globally. Here it
     is also load-bearing in the other direction: the landing page pulls in the module's
     `style-dark.css` whenever the operator's `cust_darklayout` is on, and that file sets
-    `h1,h2,h3,h4,h5,h6,p,span { color: var(--bs-white) !important }` on BARE ELEMENTS. So a
-    heading or paragraph here inherits white in dark mode no matter what background it sits on --
-    which is exactly the 1.00:1 white-on-white failure CLAUDE.md records. The `!important` on the
-    colour declarations below is what answers it: a class selector plus `!important` outranks a
-    bare element selector plus `!important`.
+    `h1,h2,h3,h4,h5,h6,p,span { color: var(--bs-white) !important }` on BARE ELEMENTS. The
+    `!important` on the two colour declarations below is what outranks it -- a class selector plus
+    `!important` beats a bare element selector plus `!important`.
+
+    WHAT THAT OVERRIDE IS AND IS NOT FOR -- MEASURED IN CHROMIUM, BOTH WAYS, AND THE FIRST VERSION
+    OF THIS COMMENT OVER-CLAIMED IT. It said the override answers the 1.00:1 white-on-white failure
+    CLAUDE.md records. It does not, and the reason is three lines below this one: the dark block
+    redefines `--ss-ofs-surface` as well as the text tokens, so the card goes dark WITH the text
+    and the two cannot end up white on white. Removing both flags and re-running
+    `tests/Support/bin/measure-landing-front-door-contrast.cjs` paints the title and the lede at
+    **14.23:1** each in dark -- `--bs-white` on the dark card -- against **11.81:1** and **6.17:1**
+    with them. Every one of those four readings clears the 4.5 floor, so the override is NOT the
+    difference between pass and fail.
+
+    IT IS STILL LOAD-BEARING, FOR THE HIERARCHY: without it the vendored rule flattens the heading
+    and the deliberately muted lede to the SAME pure white -- 14.23:1 and 14.23:1 is one colour,
+    not two -- and the typographic distinction the section is built on is gone in dark mode only.
+    That is a real regression and an invisible one to any contrast gate, which is why the
+    companion test asserts the two declarations rather than a ratio.
 
     DARK MODE IS THE OPERATOR'S SETTING, NOT THE READER'S OS.
     Keyed on `body.landing-dark`, which the layout sets from `cust_darklayout`. A

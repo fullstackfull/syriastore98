@@ -602,4 +602,8 @@ if (require.main === module) {
     });
 }
 
-module.exports = { floorFor };
+/* `INSTRUMENT` is exported for the same reason `contrast()` is REQUIRED above rather than copied:
+   a second copy of the compositing walk would be a different thing under test. The landing-page
+   front-door harness (`measure-landing-front-door-contrast.cjs`) injects THIS source, so a change
+   to the walk changes that measurement too instead of leaving it quietly on an older instrument. */
+module.exports = { floorFor, INSTRUMENT };
