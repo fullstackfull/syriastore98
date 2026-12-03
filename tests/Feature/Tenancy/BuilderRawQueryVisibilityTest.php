@@ -345,13 +345,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                statement's verb be `select` or `pragma`. Raw rather than Eloquent
                DELIBERATELY: `Order` is `Cachable`, and an assessment of what is stored
                must not read a cache that a later Eloquent write would have flushed. */
-            ['app' => 329, 'packages' => 45],
+            /* 329 -> 331 on 2026-12-03: the two `stores`-by-slug reads P1-SEC-97/99 added to
+               `ModuleAdministrativeRouteGuard`, which are security controls rather than new
+               exposure. The reasoning is in `OwnedPathRawQueryInventoryTest`'s 47 -> 49 note and
+               the sibling total's own note; it is not restated here. */
+            ['app' => 331, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
-            . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 326, packages => 45]`. A disagreement means one of the '
-            . 'two moved, and the blind-spot figures below are measured against nothing until it is '
-            . 'resolved. Do NOT adjust this to match: find out which census changed.'
+            . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
+            . 'A disagreement means one of the two moved, and the blind-spot figures below are '
+            . 'measured against nothing until it is resolved. Do NOT adjust this to match: find out '
+            . 'which census changed. THIS MESSAGE USED TO QUOTE THE SIBLING\'S FIGURE and it had '
+            . 'gone stale by three -- it said 326 against a live 329 -- in a file whose very next '
+            . 'docblock says no count is restated in it because the three that were had all gone '
+            . 'stale. A failure message is prose, so nothing checked it.'
         );
     }
 

@@ -234,17 +234,23 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // line quoted back.
             'app/Http/Middleware/ModuleResourceOwnershipGuard.php' => 'tenant',
             'app/Http/Middleware/Concerns/ComparesRowOwnership.php' => 'comparison',
-            // P1-SEC-04's ModuleAdministrativeRouteGuard. 'comparison', for the same reason as the sibling guards: its SEVEN raw reads
+            // P1-SEC-04's ModuleAdministrativeRouteGuard. 'comparison', for the same reason as the sibling guards: its NINE raw reads
             // (campaigns, helpdesk_tickets, email_templates, user_email_templates, the caller's own store for the Duo rule, -- added by
-            // P1-SEC-69 b -- the `stores` row a POST body names for the `tenant-store:` rule, and -- added by P1-SEC-95 -- the EXISTENCE of
-            // the `stores` row a ROUTE parameter names for the new `store-row:stores:` rule) fetch the OWNER of the row the request NAMES
+            // P1-SEC-69 b -- the `stores` row a POST body names for the `tenant-store:` rule, -- added by P1-SEC-95 -- the EXISTENCE of
+            // the `stores` row a ROUTE parameter names for the `store-row:stores:` rule, and -- added by P1-SEC-97/99 -- the two `stores`
+            // reads BY SLUG: every stored slug the request's slug matches, for the path-segment SHAPE rule, and every matched row's
+            // `created_by`, for the `tenant-store-slug:` OWNERSHIP rule) fetch the OWNER of the row the request NAMES
             // - created_by / user_id - so that the caller's tenant (UserPolicy::merchantTenantRoot(), User::creatorId()) can be compared with
             // it and the request REFUSED. A store_id predicate would collapse "another tenant's row" into "no such row" and these module
             // tables (campaigns, helpdesk_tickets) have no store_id to put one on. The tenant compared against is never read from the request.
             // The seventh is the one read here that fetches no owner: a `stores` row IS its own store, so what it asks is only whether the row
-            // exists, and the comparison that follows is `getCurrentStore($user->id)` -- again never from the request.
-            // (This comment said FIVE until the sixth was added, and SIX until the seventh; the count is part of the claim, so it moves with
-            // the code.)
+            // exists, and the comparison that follows is `getCurrentStore($user->id)` -- again never from the request. The EIGHTH fetches no
+            // owner either and is not an ownership question at all: it reads the stored `slug` of every row the request's slug matches and asks
+            // whether each is a single path segment, because the handler interpolates the STORED value into a path and the collation can make the
+            // two differ. The NINTH is the ownership half of the same rule, compared against UserPolicy::merchantTenantRoot() with an empty match
+            // set refusing. Both fail closed on an unreadable table, like every other read in the file.
+            // (This comment said FIVE until the sixth was added, SIX until the seventh and SEVEN until the eighth and ninth; the count is part of
+            // the claim, so it moves with the code.)
             'app/Http/Middleware/ModuleAdministrativeRouteGuard.php' => 'comparison',
             // P1-SEC-69 (c)'s CampaignIntentOwnershipGuard, the same shape again. Its three raw reads answer "may this caller name this store
             // and these products" for the Campaigns gateway-return handler, which takes both from a caller-supplied JSON blob: one `stores`
@@ -618,7 +624,29 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            request. Raw rather than Eloquent because `Store` is not in `config/tenancy.php`
            `scoped_models`, so no model read would be the engine's own answer. The count is raised
            because the site is real and accounted for, not to make this pass. */
-        $this->assertCount(47, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 47 -> 49 [2026-12-03, P1-SEC-97 lead (b) and the `tenant-store-slug:` rule]: TWO sites, both in
+           ModuleAdministrativeRouteGuard, both already classified 'comparison' above, and both reading `stores`
+           BY SLUG rather than by id:
+             slugsAreSinglePathSegments()  the stored `slug` of every row the request's slug matches, checked for
+                                           `/`, `\` and control bytes -- the SHAPE question, asked of the stored
+                                           value because that is the string the handler interpolates into a path
+                                           under `uploads/sample/` and `utf8mb4_unicode_ci` can make the asked-for
+                                           and stored values differ.
+             tenantOwnsStoreBySlug()       the `created_by` of every matched row, compared with
+                                           UserPolicy::merchantTenantRoot(); an EMPTY match set refuses, and a
+                                           single foreign owner refuses the whole request.
+           NEITHER TAKES A STORE_LESS_BY_DESIGN EXEMPTION, for the reason the sixth and seventh did not: the row IS
+           the store, so a `store_id` predicate on it would compare the column with itself. What makes them safe is
+           that the slug is matched as a SET rather than a row (the handler takes `->first()` of the same set with no
+           `orderBy`, so a guard reading one row could authorise a row the handler never touches) and that the value
+           compared against comes from the caller's tenant root, never from the request. Both are wrapped in a
+           try/catch that returns false, so an unreadable table refuses. Raw rather than Eloquent because `Store` is
+           not in `config/tenancy.php` `scoped_models` -- a model read would add no predicate and would not be the
+           engine's own answer. Driven by `ModuleAdministrativeRouteGuardTest` and
+           `MarketingConsentLogOwnershipTest`. The count is raised because the sites are real and accounted for, not
+           to make this pass. The COLUMN half -- `stores.slug` has no character rule anywhere in the application --
+           is `P1-SEC-99` and is NOT closed by these two reads. */
+        $this->assertCount(49, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry
