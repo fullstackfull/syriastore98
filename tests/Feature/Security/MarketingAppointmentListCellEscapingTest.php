@@ -38,6 +38,14 @@ use Illuminate\Support\Facades\Schema;
  * the column set, `rawColumns` and the status badge's markup stay the vendored ones, and a case
  * below asserts the badge is still rendered as markup so that escaping the data cannot quietly
  * escape the module's own HTML.
+ *
+ * P1-SEC-98 THEN CLOSED THE `status` CELL OF THIS SAME LIST, and that changed this file's premise
+ * in one way worth reading before editing it. `SafeMarketingAppointmentData` no longer APPENDS an
+ * `editColumn` to `parent::dataTable()`: it REBUILDS the method, because the vendored `status`
+ * closure emits the badge and the data as one string and there is nothing to escape without
+ * re-emitting the markup. The cases here are unchanged and still pass -- `name` is escaped the same
+ * way and the badge is still the module's -- but the pin case below now pins a rebuild rather than
+ * an append, and `MarketingListStatusCellEscapingTest` holds the `status` evidence.
  */
 final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
 {
@@ -167,23 +175,31 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
     }
 
     /**
-     * THE VENDORED LIST CLASS IS PINNED, because the subclass gives up the ratchet that would
-     * otherwise notice a module update.
+     * THE VENDORED LIST CLASS IS PINNED, because the host now re-emits its markup.
      *
-     * `SafeMarketingAppointmentData` calls `parent::dataTable()` and declares no `rawColumns()` of
-     * its own, so `DataTableRawColumnsTest` -- which keys on files that CALL `rawColumns(` -- never
-     * sees it. That is a deliberate trade (rebuilding the method would duplicate the vendored badge
-     * and the action view, which is what P1-SEC-75 rule 2 warns about), and an independent review
-     * was right that it buys simplicity by losing the ratchet. This is the replacement, and it
-     * pins the two STRUCTURAL FACTS the subclass depends on as well as the bytes, because a hash
-     * alone says only "something changed":
+     * The first form of this pin existed for a different reason, and the reason is worth keeping
+     * because it is what P1-SEC-98 changed. `SafeMarketingAppointmentData` used to call
+     * `parent::dataTable()` and declare no `rawColumns()` of its own, so `DataTableRawColumnsTest`
+     * -- which keys on files that CALL `rawColumns(` -- never saw it; an independent review was
+     * right that this bought simplicity by losing the ratchet, and this case was the replacement.
+     * P1-SEC-98's `status` fix made the rebuild unavoidable (the vendored closure emits the badge
+     * and the data as ONE string), so the subclass now declares the raw set and the ratchet holds
+     * an entry with a reason for each of its cells again. BOTH pins are kept: that one is a
+     * manifest the Unit suite enforces, this one is the drift alarm on the vendored bytes the host
+     * copied.
+     *
+     * The hash alone says only "something changed", so this also pins the two STRUCTURAL FACTS the
+     * subclass depends on:
      *
      *   - the vendored list still names `name` in its raw-column set, so escaping that cell is
      *     still necessary;
-     *   - it still defines its own closure for `name`, so the appended `editColumn` is still the
-     *     LAST writer rather than the only one.
+     *   - it still defines its own closure for `name`, so the rebuild is still a rebuild of
+     *     something rather than the sole writer of a cell the module stopped formatting.
      *
-     * A module update changes the hash and the build asks somebody to re-read both.
+     * The `status`-specific facts -- the badge's two class lists and its raw declaration -- are
+     * pinned in `MarketingListStatusCellEscapingTest`, next to the code that re-emits them.
+     *
+     * A module update changes the hash and the build asks somebody to re-read all of it.
      */
     public function test_the_vendored_appointment_list_is_pinned_and_still_has_the_shape_the_subclass_assumes(): void
     {
@@ -194,14 +210,16 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
         $source = str_replace("\r\n", "\n", (string) file_get_contents($path));
 
         $this->assertSame('d31303c7ff527b6522ab15d4a9e7ccd0dc93ccd3a45e68c687bcdf735c2da7ed', hash('sha256', $source),
-            'The vendored AppointmentDataTable changed. App\\DataTables\\SafeMarketingAppointmentData appends one '
-            . 'editColumn() to its output and assumes two things about it (below). Re-read the file, re-check both, '
-            . 'then update this hash -- do not update the hash first.');
+            'The vendored AppointmentDataTable changed. App\\DataTables\\SafeMarketingAppointmentData REBUILDS its '
+            . 'dataTable() and re-emits its badge markup and action view verbatim, and assumes two things about it '
+            . '(below). Re-diff the two methods, re-check both facts, then update this hash -- do not update the hash '
+            . 'first.');
 
         $this->assertMatchesRegularExpression('/\$rowColumn\s*=\s*\[\s*\x27name\x27\s*,/', $source,
             'The vendored list no longer declares `name` as its first raw column, so the premise of the override has changed.');
         $this->assertStringContainsString("editColumn('name'", $source,
-            'The vendored list no longer defines its own closure for `name`; the subclass assumes it is appending AFTER one.');
+            'The vendored list no longer defines its own closure for `name`, so the rebuild is no longer a rebuild of '
+            . 'something: re-read what the module now does with that cell before keeping the host copy.');
     }
 
     /**
@@ -297,6 +315,14 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
     /**
      * The module's OWN markup must survive. Escaping the data by escaping the whole cell would
      * break the badge, and this is the assertion that tells the two apart.
+     *
+     * KEPT UNCHANGED THROUGH P1-SEC-98, and the review's claim that it would stand in that fix's
+     * way is REFUTED BY EXECUTION. It was said to *pin* this cell as markup, so escaping the data
+     * inside it would read as a regression. It does not: it asserts the BADGE's own markup is
+     * present (`<span`) and not escaped (`&lt;span`), which says nothing about the data inside. The
+     * badge is now rebuilt in the host subclass with `e(ucFirst($row->status))` inside it, and this
+     * case passes unaltered -- measured, not argued. It is a control on the module's markup, which
+     * is what it was written for.
      */
     public function test_the_status_badge_is_still_rendered_as_markup(): void
     {

@@ -854,8 +854,23 @@ final class UnescapedOutputCensusTest extends TestCase
            the other five were unverified, and the note above records the integrator making
            exactly that mistake once already. Measured: scannableFiles 500, sites 2356,
            unsafe 377, safe-by-shape 1979, Form::/Html:: 1883, inventory 377 -- all unchanged,
-           so the four new files are clean rather than merely undisposed. */
-        $this->assertSame(1374, count(Census::bladeFiles($this->root())),
+           so the four new files are clean rather than merely undisposed.
+
+           A FIFTH ARRIVED AND REDDENED THE BLOCKING UNIT SUITE: 1374 -> 1375.
+           `resources/views/vendor/marketing/appointments/index.blade.php`, in `7950036ce`
+           ("Review fixes on the marketing-module inventory"), which is the P1-SEC-96 commit --
+           so a slice whose whole subject was an unescaped print left this census stale, and the
+           red was still sitting on the base branch a day later. Attributed by
+           `git log --diff-filter=A` rather than by guessing at the day's merges, which is the
+           mistake the note above records twice. It holds ZERO `{!!` prints, verified directly and
+           not inferred from the other figures -- and that distinction is this comment's own
+           standing warning arriving again: this method fails on the FIRST assertion, so the five
+           figures below it were never evaluated on the failing run and could not have been read
+           off it. They were measured by making this one-figure edit and running the method to
+           completion: scannableFiles 500, sites 2356, unsafe 377, safe-by-shape 1979,
+           Form::/Html:: 1883, inventory 377 -- all unchanged, so the fifth file is clean rather
+           than merely undisposed. */
+        $this->assertSame(1375, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
