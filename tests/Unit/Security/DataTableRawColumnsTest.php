@@ -23,6 +23,19 @@ use PHPUnit\Framework\TestCase;
  *
  * Source-level on purpose and limited to what source can say: it reads `rawColumns([...])` and the closures after PHP's own tokenizer has removed the comments, so a column named in a
  * comment is not counted and a commented-out `e(` does not satisfy (3).
+ *
+ * `E` MEANS "THERE IS AN `e(` SOMEWHERE IN THIS CLOSURE", AND A HALF-ESCAPED CLOSURE SATISFIES IT.
+ * Measured 2026-12-03 on the two Marketing badge rebuilds (P1-SEC-98): each closure has an
+ * `if/else` producing two spans, and dropping `e(` from ONE branch leaves the other `e(` in place,
+ * so this test still passes. Two mutants survived it for exactly that reason, and the branch that
+ * went unescaped was the one no payload can reach -- the vendored predicate is `== 'pending'`, and
+ * on PHP 8 a comparison of two strings is a string comparison, so only the exact string `pending`
+ * takes it and there is nothing in that value to escape. A DOM test over the rendered cell cannot
+ * see it either. So for a multi-branch cell, `E` here is necessary and NOT sufficient, and the
+ * structural check belongs beside it:
+ * `MarketingListStatusCellEscapingTest::test_every_badge_branch_in_both_subclasses_escapes_the_stored_status`
+ * requires an `e(` between each badge's own class-list literal and the `</span>` that closes it.
+ * Do not read an `E` entry as a statement that every branch of that cell escapes.
  */
 final class DataTableRawColumnsTest extends TestCase
 {
