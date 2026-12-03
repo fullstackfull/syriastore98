@@ -193,14 +193,29 @@ foreach ($slices as $id => $slice) {
             }
         }
 
-        $harnessHit = null;
+        /*
+         * EVERY MATCHING HARNESS, NOT THE FIRST ONE `glob()` RETURNS.
+         *
+         * This loop used to `break` on the first hit, so a subject with two mutation rosters was
+         * reported as having one -- and WHICH one depended on alphabetical order. Measured
+         * 2026-12-03: adding `mutate-audit-reader-store-scope.py` silently replaced
+         * `mutate-j334-refund-record-protection.py` in `P5-16`'s list, because the new name sorts
+         * first. Nothing was wrong with the table's own cell (it means "there is an artefact to
+         * run", which stayed true) but the list below it reads as the artefacts and had quietly
+         * lost one. That is this project's recorded census failure -- reporting one site where
+         * there are several -- arriving in a generator written to avoid hand-typed figures.
+         */
+        $harnessHits = [];
 
         foreach ($harnesses as $rel => $source) {
             if (preg_match($pattern, $source) === 1) {
-                $harnessHit = $rel;
-                break;
+                $harnessHits[] = $rel;
             }
         }
+
+        sort($harnessHits);
+
+        $harnessHit = $harnessHits === [] ? null : $harnessHits;
 
         if ($testHit === null) {
             $withoutTest[] = $name;
@@ -373,7 +388,11 @@ $lines[] = '';
 $lines[] = '## The falsification artefacts, by slice';
 $lines[] = '';
 $lines[] = 'Listed with the identifier that mapped each one, so a reader can check the mapping rather than';
-$lines[] = 'trust it.';
+$lines[] = 'trust it. EVERY matching harness is listed, not one per identifier: the selection used to stop at';
+$lines[] = 'the first `glob()` hit, which made the list depend on alphabetical order and silently dropped a';
+$lines[] = 'roster when a second one matching the same identifier arrived. The TEST column is still one';
+$lines[] = 'representative per identifier by design -- a class name can appear in hundreds of test files, and';
+$lines[] = 'the cell asks whether there is something to run, not for a bibliography.';
 $lines[] = '';
 
 foreach ($ordered as $id) {
@@ -385,8 +404,10 @@ foreach ($ordered as $id) {
 
     $lines[] = sprintf('- **`%s`** — %s', $id, $s['title']);
 
-    foreach ($s['withHarness'] as $name => $rel) {
-        $lines[] = sprintf('  - `%s` (mapped by `%s`)', $rel, $name);
+    foreach ($s['withHarness'] as $name => $rels) {
+        foreach ((array) $rels as $rel) {
+            $lines[] = sprintf('  - `%s` (mapped by `%s`)', $rel, $name);
+        }
     }
 }
 $lines[] = '';

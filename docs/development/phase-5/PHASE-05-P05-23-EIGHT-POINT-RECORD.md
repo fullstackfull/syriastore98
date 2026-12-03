@@ -111,18 +111,34 @@ for a slice and that no test file mentions at all.
 ## The falsification artefacts, by slice
 
 Listed with the identifier that mapped each one, so a reader can check the mapping rather than
-trust it.
+trust it. EVERY matching harness is listed, not one per identifier: the selection used to stop at
+the first `glob()` hit, which made the list depend on alphabetical order and silently dropped a
+roster when a second one matching the same identifier arrived. The TEST column is still one
+representative per identifier by design -- a class name can appear in hundreds of test files, and
+the cell asks whether there is something to run, not for a bibliography.
 
 - **`P5-4`** — Merchant analytics dashboard
   - `tests/Support/bin/mutate-p05-19-metric-scope-census.py` (mapped by `GrossMerchandiseValue`)
   - `tests/Support/bin/mutate-p0503e-reconciliation-state.py` (mapped by `NetFinancialReceipts`)
 - **`P5-6`** — Retention and repeat purchase — **COMPLETE (metric 2026-11-17, surface 2026-11-20)**
   - `tests/Support/bin/mutate-disable-path-actor-census.py` (mapped by `OrderObserver`)
+  - `tests/Support/bin/mutate-downgrade-actor-census.py` (mapped by `OrderObserver`)
+  - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `OrderObserver`)
+  - `tests/Support/bin/mutate-p01d2-durable-claim.py` (mapped by `OrderObserver`)
 - **`P5-7`** — Platform/operator reporting — **COMPLETE (2026-11-20)**
   - `tests/Support/bin/mutate-gap356-category-listing.py` (mapped by `HomeController`)
+  - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `HomeController`)
+  - `tests/Support/bin/mutate-sec26-no-principal-bag.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-iam001.py` (mapped by `PlatformAnalyticsController`)
+  - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsController`)
+  - `tests/Support/bin/mutate-p0518-handler-depth.py` (mapped by `PlatformAnalyticsController`)
   - `tests/Support/bin/mutate-p0514-figure-parity.py` (mapped by `PlatformAnalyticsFigures`)
+  - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-ctrl-operator-screen.py` (mapped by `PlatformOperatorOnly`)
+  - `tests/Support/bin/mutate-ctrl003-announcements.py` (mapped by `PlatformOperatorOnly`)
+  - `tests/Support/bin/mutate-iam001.py` (mapped by `PlatformOperatorOnly`)
+  - `tests/Support/bin/mutate-nav004.py` (mapped by `PlatformOperatorOnly`)
+  - `tests/Support/bin/mutate-p0518-handler-depth.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-p0518-analytics-controller-census.py` (mapped by `ReportPermission`)
 - **`P5-9`** — Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision**
   - `tests/Support/bin/mutate-p0511-loyalty-point-figures.py` (mapped by `LoyaltyPointFigures`)
@@ -130,10 +146,22 @@ trust it.
 - **`P5-13`** — D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED**
   - `tests/Support/bin/mutate-mkt005-ledger.py` (mapped by `NormaliseRewardRedemptionFlag`)
   - `tests/Support/bin/mutate-gap389-relay-channel.py` (mapped by `PaymentController`)
+  - `tests/Support/bin/mutate-j4-shared-capture-predicate.py` (mapped by `PaymentController`)
+  - `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-b2-identity-and-finding4.py` (mapped by `PaymentService`)
+  - `tests/Support/bin/mutate-j63-payment-refusal-correlation.py` (mapped by `PaymentService`)
+  - `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` (mapped by `PaymentService`)
+  - `tests/Support/bin/mutate-payment-path-logging.py` (mapped by `PaymentService`)
 - **`P5-16`** — D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE**
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
+  - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j334-refund-record-protection.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-j39-authz-review.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-j39-batch-five.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-p01-c5-restoration-bound.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-p4f093-refund-notification.py` (mapped by `refund`)
 - **`P5-15`** — D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN**
   - `tests/Support/bin/mutate-d1-recovery-activation.py` (mapped by `ConsentLedgerCensusTest`)
 
