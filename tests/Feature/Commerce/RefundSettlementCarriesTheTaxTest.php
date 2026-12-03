@@ -207,49 +207,210 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
     }
 
     /**
-     * `NEW 3` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — A WHOLE RETURN REACHED THROUGH THE
-     * STOREFRONT'S OWN RETURN PATH CAN **NEVER** SATISFY `whole_order_returned`.
+     * `GAP-398`(B) — **THE RESIDUAL `NEW 3` RECORDED IS NOT THERE, AND THE PIN THAT STOOD HERE
+     * MODELLED A SHAPE NEITHER RETURN DOOR WRITES.** Re-measured 2026-12-03.
      * ============================================================================================
      *
-     * `$wholeOrderReturned = $everyLineEmpty && $returnedUnits > 0`, and `$everyLineEmpty` requires
-     * every line's `qty` to be exactly **0** (`null` is deliberately not empty). But
-     * `Order::performProductReturn()` — behind `POST api/{slug}/product-return` — writes the return
-     * flags and writes `final_price` DOWN (`$final_price = $original_total - $return_price`, then
-     * `$Order->final_price = SetNumber($final_price)`) and **never zeroes a line's `qty`**: read by
-     * walking its body, where the only `qty` references are the two stock-restore calls.
+     * WHAT STOOD HERE, kept rather than deleted because this project records that a figure was
+     * wrong and why. `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return` asserted
+     * that a whole return reached through the storefront's own path can **never** satisfy
+     * `whole_order_returned`, on the argument that `$everyLineEmpty` requires every line's `qty` to
+     * be exactly 0 while `Order::performProductReturn()` never zeroes one. Both halves of that
+     * argument are still true. **The conclusion is not**, because the predicate no longer reads
+     * `qty` alone: the `$flaggedReturned` branch satisfies a line by its `return` flag, and that
+     * branch IS the `J49`(B) fix — which the service's own docblock records in the PAST tense
+     * (*"before this branch `$anyCounter` was FALSE for every such order"*, 500.00 shortfall) while
+     * `GAP-398`(B) went on quoting the shortfall as live.
      *
-     * So an order whose units all came back through that door is not a whole-order return as far
-     * as the entitlement is concerned. **BOTH the shipping arm and the tax arm are withheld**, and
-     * `charge_shape` additionally reads `charge_does_not_decompose`, because the written-down
-     * `final_price` no longer reconciles with the order's own components in either way this
-     * platform knows how to charge tax.
+     * AND THE PIN'S FIXTURE WAS NOT EITHER DOOR'S OUTPUT. It wrote `refunded_qty` and
+     * `refunded_value` with `qty` left intact and **no `return` flag** — the request door's
+     * counters on the line door's quantities. MEASURED on the canonical 500 goods / 20 shipping /
+     * 20 tax order, through this file's own fixtures:
      *
-     * MEASURED HERE, on goods 500 (3 + 2 units) / shipping 20 / tax 20, every unit returned through
-     * that path and `final_price` written down to 340 — **and there are TWO populations, which the
-     * review's single figure did not separate:**
+     *     shape                                                  whole   goods   ship    tax    limit    basis
+     *     the line door (`return: 1`, qty and final_price kept)   true    500.00  20.00  20.00  540.00   returned_goods_shipping_and_tax
+     *     the request door (counters, qty 0, final_price 0)       true    500.00  20.00  20.00  540.00   returned_goods_shipping_and_tax
+     *     the pin's own fixture (counters, qty kept, no flag)     false   500.00   0.00   0.00  500.00   returned_goods
      *
-     *     population            whole   goods   shipping   tax   limit    basis               short by
-     *     ledger row, paid 540  false   500.00   0.00      0.00  500.00   returned_goods        40.00
-     *     NO ledger row         false   500.00   0.00      0.00  340.00   amount_actually_paid 200.00
+     * So **both real doors already qualify and already pay the shipping and the tax**, and the pin
+     * was asserting a 40.00 shortfall against a fixture that reaches the platform through nothing.
+     * A pin on a shape no writer produces is not a pin on a behaviour: it cannot redden when the
+     * behaviour it names changes, and it reddens when something unrelated touches the predicate.
      *
-     * The review's **340.00** is the second row: the historical no-ledger-row population, where the
-     * bound is `orders.final_price_no_financial_row` and the written-down total bounds the refund
-     * as well. With a ledger row the goods ceiling stands at 500.00 and the shortfall is the
-     * shipping plus the tax.
+     * THE THREE CASES BELOW REPLACE IT: one per door, driving the door ITSELF rather than a
+     * hand-built imitation of its output, plus the historical shape kept as a pin on the
+     * predicate's own posture (`null` is not empty) with its provenance stated. `GAP-398`(B)'s row
+     * and §9 of `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md` are corrected
+     * to match, with the historical claim marked historical rather than removed.
      *
-     * **A SHORTFALL, NEVER AN OVER-REFUND**, and consistent with the conservative posture `J39`
-     * took everywhere else: nothing here pays out more than the customer paid. But the owner's
-     * ruling — *"a full refund must include the applicable tax actually paid"* — **is not met for
-     * this population**, so it is on the record rather than argued away. Recorded as `NEW 3` in §7
-     * of `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md` and on `GAP-398`.
+     * **WHAT IS LEFT, AND BOTH ITEMS ARE DIFFERENT FACTS FROM THE ONE THE ROW RECORDS.**
      *
-     * NOT FIXED HERE, DELIBERATELY. The candidate fix is to make `performProductReturn()` zero a
-     * fully returned line's `qty`, or to make `$everyLineEmpty` read `refunded_qty >= qty` instead.
-     * Either CHANGES WHAT IS PAID OUT — upward — on a live population, and that is the owner's
-     * decision, not an engineering one. This pins the present behaviour so the change cannot be
-     * made quietly, exactly as the `GAP-398` pin above does for the other direction.
+     *   1. A POS order reaches NEITHER door —
+     *      {@see test_a_pos_order_reaches_neither_return_door_and_keeps_its_whole_recorded_total} —
+     *      so it never becomes a whole-order return at all; and because the no-counter fallback
+     *      hands it its whole recorded total, which already contains the tax that was charged,
+     *      there is no shortfall there.
+     *   2. **A REAL SHORTFALL DOES REMAIN, AND IT IS `GAP-1111`, NOT THIS ROW.** The line door with
+     *      no `store_order_financials` row qualifies and computes all three arms, and is then
+     *      clamped to the written-down total — 40.00 on a 540.00 order —
+     *      {@see test_the_line_doors_whole_order_return_is_still_clamped_with_no_ledger_row}. That
+     *      is the `J39`-b BOUND, it is with the owner on `GAP-1111`, and raising it pays out more.
+     *      The request door is NOT in that population
+     *      ({@see test_the_request_door_is_not_clamped_by_a_missing_ledger_row}), which `GAP-1111`
+     *      does not say. So the honest statement is: the MECHANISM `GAP-398`(B) named is closed,
+     *      and the money question that remains belongs to a different row.
+     *
+     * `GAP-398`(A) — whether the completion should require the payout to be a full refund — is
+     * untouched by any of this and stays with the owner.
      */
-    public function test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return(): void
+    public function test_the_line_return_door_is_a_whole_order_return_and_pays_the_shipping_and_the_tax(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+
+        foreach ([501, 502] as $productId) {
+            $returned = Order::product_return([
+                'product_id' => $productId, 'variant_id' => 0, 'order_id' => $order->id,
+            ]);
+
+            $this->assertSame('success', (string) ($returned['status'] ?? ''),
+                'PREMISE: the REAL door has to accept the line, or this case measures a fixture. '
+                . json_encode($returned));
+        }
+
+        $lines = (array) json_decode(
+            (string) DB::table('orders')->where('id', $order->id)->value('product_json'), true
+        );
+
+        /*
+         * THE DOOR'S OWN OUTPUT, ASSERTED RATHER THAN ASSUMED — this is what the replaced pin got
+         * wrong. Every line carries `return: 1`; `qty` and `final_price` are UNTOUCHED; and neither
+         * counter is written. If any of that changes, the cases below are measuring a different
+         * door and have to be rewritten against it.
+         */
+        foreach ($lines as $at => $line) {
+            $this->assertSame(1, (int) ($line['return'] ?? 0), "line $at carries the return flag");
+            $this->assertArrayNotHasKey('refunded_qty', $line, "line $at: the line door writes no counter");
+            $this->assertArrayNotHasKey('refunded_value', $line, "line $at: nor a value counter");
+        }
+
+        $this->assertSame([3, 2], array_map(fn ($line) => (int) $line['qty'], $lines),
+            'and the ordered quantities are left exactly as they were — which is WHY the predicate '
+            . 'has to read the flag, and why reading `qty` alone produced the GAP-398(B) claim');
+        $this->assertSame(
+            40.0,
+            (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'PREMISE: the door wrote the total DOWN by what came back (540.00 - 500.00). The '
+            . 'reconstruction in `Order::originalRecordedTotalFor()` is therefore load-bearing for '
+            . 'every figure below, which is the J49(B) half of this.'
+        );
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertTrue((bool) $entitlement['whole_order_returned'],
+            'THE CORRECTION ITSELF. The line-return door DOES produce a whole-order return — the '
+            . '`$flaggedReturned` branch satisfies the line by its flag. GAP-398(B) recorded the '
+            . 'opposite, from before that branch existed.');
+        $this->assertSame(20.0, (float) $entitlement['shipping'],
+            'so the shipping arm is PAID, not withheld');
+        $this->assertSame(20.0, (float) $entitlement['tax'],
+            'and so is the tax the customer actually paid — the owner ruling GAP-398(B) said was '
+            . 'unmet for this population');
+        $this->assertSame(500.0, (float) $entitlement['goods'], 'the goods are the whole order');
+        $this->assertSame(540.0, (float) $entitlement['limit'],
+            'and the ceiling is the whole charge, not the 500.00 the replaced pin asserted');
+        $this->assertSame(
+            RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
+            (string) $entitlement['basis'],
+            'and the basis NAMES all three components, rather than `returned_goods`'
+        );
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            (string) $entitlement['charge_shape'],
+            'and the reconstructed total reconciles with the components, so the completion in '
+            . '`settlementAmount()` can fire. The replaced pin asserted `charge_does_not_decompose` '
+            . 'here, which is what a written-down total gives WITHOUT the reconstruction.'
+        );
+    }
+
+    /**
+     * THE SECOND DOOR, whose output is the one the replaced pin's fixture half-imitated: the
+     * request door zeroes `qty` AND `final_price` and banks both in counters.
+     *
+     * Driven through `acceptedWholeOrderReturn()`, i.e. the storefront POST and the merchant's
+     * acceptance, so the counters are the ones `order_refund_request()` really computes.
+     */
+    public function test_the_request_door_is_a_whole_order_return_and_pays_the_shipping_and_the_tax(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+
+        $this->acceptedWholeOrderReturn($store, $order);
+
+        $lines = (array) json_decode(
+            (string) DB::table('orders')->where('id', $order->id)->value('product_json'), true
+        );
+
+        foreach ($lines as $at => $line) {
+            $this->assertSame(0, (int) $line['qty'], "line $at: the request door zeroes the quantity");
+            $this->assertSame(0.0, (float) $line['final_price'], "line $at: and the line price");
+            $this->assertGreaterThan(0, (int) ($line['refunded_qty'] ?? 0), "line $at: counters are written");
+            $this->assertGreaterThan(0.0, (float) ($line['refunded_value'] ?? 0), "line $at: value counter too");
+            $this->assertSame(0, (int) ($line['return'] ?? 0), "line $at: and NO return flag — that is the other door");
+        }
+
+        $this->assertSame(
+            540.0,
+            (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'PREMISE, AND IT IS THE DIFFERENCE BETWEEN THE DOORS: this one leaves the order total '
+            . 'alone, so no reconstruction is needed and `charge_shape` decomposes directly.'
+        );
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertTrue((bool) $entitlement['whole_order_returned'],
+            'the request door produces a whole-order return through the `qty === 0` half of the '
+            . 'predicate');
+        $this->assertSame(20.0, (float) $entitlement['shipping'], 'the shipping arm is paid');
+        $this->assertSame(20.0, (float) $entitlement['tax'], 'and the tax arm');
+        $this->assertSame(500.0, (float) $entitlement['goods'], 'from the counters, not the lines');
+        $this->assertSame(540.0, (float) $entitlement['limit'], 'the whole charge');
+        $this->assertSame(
+            RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
+            (string) $entitlement['basis']
+        );
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            (string) $entitlement['charge_shape']
+        );
+    }
+
+    /**
+     * THE HISTORICAL SHAPE, KEPT AS A PIN ON THE PREDICATE'S OWN POSTURE AND LABELLED AS NOT BEING
+     * EITHER DOOR'S OUTPUT.
+     * ============================================================================================
+     *
+     * This is the fixture the replaced pin built: the request door's counters with the line door's
+     * quantities and no flag. **No writer in this application produces it** — asserted above, in
+     * both directions, by driving each door and reading what it wrote — so this case makes NO claim
+     * about a live population. What it does pin is the predicate's deliberate posture: a line that
+     * still reports a remaining quantity is NOT empty, whatever its counters say, and
+     * `$everyLineEmpty` is not `refunded_qty >= qty`.
+     *
+     * THAT POSTURE IS A MONEY RULE, which is why it keeps a pin: loosening it is one of the two
+     * candidate remedies `GAP-398`(B) named, it pays out MORE (the shipping and the tax on an order
+     * whose lines still report goods in the customer's hands), and it is the owner's decision
+     * rather than an engineering one. `tests/Support/bin/mutate-j39-authz-review.py`'s mutation
+     * `P3` applies exactly that loosening and this case is its control.
+     *
+     * The ledger-row and no-ledger-row figures are kept from the replaced pin, because the two
+     * populations really do answer differently and one figure would describe neither.
+     */
+    public function test_the_shape_gap_398_b_recorded_is_written_by_neither_return_door(): void
     {
         [, $store] = $this->operatorWhoMayRefund();
         $order = $this->paidOrder($store);
@@ -266,17 +427,12 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             $line['refunded_qty'] = $line['qty'] ?? 0;
             $line['refunded_value'] = $line['final_price'] ?? 0;
             $units += (int) ($line['qty'] ?? 0);
-            /*
-             * `qty` is deliberately LEFT ALONE, because that is the finding: this is what
-             * `Order::performProductReturn()` leaves behind. Zeroing it here would make the
-             * fixture a different door's output and the case would prove nothing.
-             */
+            /* `qty` left alone and NO `return` flag — which is what makes this nobody's output. */
         }
         unset($line);
 
-        $this->assertGreaterThan(0, $units, 'PREMISE: units really came back');
+        $this->assertGreaterThan(0, $units, 'PREMISE: the counters say units came back');
 
-        /* What that door writes: the flags, and `final_price` down by the returned value. */
         DB::table('orders')->where('id', $order->id)->update([
             'product_json' => json_encode($lines),
             'final_price' => 340,
@@ -287,22 +443,23 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         );
 
         $this->assertFalse((bool) $withLedger['whole_order_returned'],
-            'THE FINDING ITSELF. If this is now true, `performProductReturn()` has started zeroing '
-            . 'a returned line\'s `qty` (or `$everyLineEmpty` has been loosened) -- which PAYS OUT '
-            . 'MORE on a live population and is the owner decision recorded on GAP-398. Say so '
-            . 'rather than resyncing this pin.');
+            'A line that still reports a remaining quantity is not empty, whatever its counters '
+            . 'say. If this is now true, `$everyLineEmpty` has been loosened to `refunded_qty >= '
+            . 'qty` — which PAYS OUT MORE and is the owner decision recorded on GAP-398(B). Say so '
+            . 'rather than resyncing this pin. NOTE: this shape is not written by either return '
+            . 'door; the two cases above drive those, and both DO qualify.');
         $this->assertSame(0.0, (float) $withLedger['shipping'], 'the shipping arm is withheld');
         $this->assertSame(0.0, (float) $withLedger['tax'], 'and so is the tax arm');
         $this->assertSame(500.0, (float) $withLedger['limit'],
-            'with a ledger row the ceiling is the returned goods: 500.00 against components of '
-            . '540.00, a 40.00 shortfall');
+            'with a ledger row the ceiling is the counters alone: 500.00');
         $this->assertSame(
             RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
             (string) $withLedger['charge_shape'],
-            'and the written-down total no longer reconciles with the components either way'
+            'and a total written down with no flagged line to reconstruct from no longer '
+            . 'reconciles with the components either way'
         );
 
-        /* THE SECOND POPULATION, which is the one the review's 340.00 belongs to. */
+        /* THE SECOND POPULATION: no ledger row, so the written-down total bounds it as well. */
         DB::table('store_order_financials')->where('order_id', $order->id)->delete();
 
         $noLedger = app(RefundIntegrityService::class)->refundEntitlementLimit(
@@ -310,10 +467,141 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         );
 
         $this->assertSame(340.0, (float) $noLedger['limit'],
-            'the historical no-ledger-row population is bounded by the WRITTEN-DOWN order total as '
-            . 'well, so the shortfall is 200.00 rather than 40.00. Separating the two is the point: '
-            . 'one figure for both would describe neither.');
+            'the historical no-ledger-row population is bounded by the written-down order total as '
+            . 'well. Separating the two is the point: one figure would describe neither.');
         $this->assertFalse((bool) $noLedger['whole_order_returned']);
+    }
+
+    /**
+     * THE ONE REAL SHAPE THAT REACHES NO WHOLE-ORDER RETURN — AND IT LOSES NO TAX, WHICH IS WHY IT
+     * IS NOT `GAP-398`(B)'s RESIDUAL BY ANOTHER NAME.
+     * ============================================================================================
+     *
+     * A POS order's lines are `{name, quantity, price}` with no `product_id` and no `qty`
+     * (`PosController`), so:
+     *
+     *   * `Order::linesAreReturnable()` refuses them and the LINE door answers *"This order cannot
+     *     be returned from here."* — the refusal P1-INV-15 (A) added rather than a 500; and
+     *   * the REQUEST door's own per-line check reads `$line['qty']`, absent here, so any requested
+     *     quantity exceeds it and **no `order_refunds` row is written at all**.
+     *
+     * So no POS order can carry a return counter or a return flag, and `whole_order_returned` is
+     * false for every one of them. MEASURED, and the second half is the part that matters: the
+     * no-counter fallback hands such an order its **whole recorded total**, which already contains
+     * the tax that was charged, so a POS refund is bounded by 540.00 rather than by a 500.00 goods
+     * ceiling. There is no tax shortfall to report.
+     *
+     * Asserted here because "a shape that cannot reach the predicate" and "a shape that loses the
+     * customer's tax" are two different statements, and `GAP-398`(B) conflated them.
+     */
+    public function test_a_pos_order_reaches_neither_return_door_and_keeps_its_whole_recorded_total(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store, [], [
+            ['name' => 'Counter sale', 'quantity' => 2, 'price' => 250],
+        ]);
+
+        $throughTheLineDoor = Order::product_return([
+            'product_id' => 501, 'variant_id' => 0, 'order_id' => $order->id,
+        ]);
+
+        $this->assertSame('error', (string) ($throughTheLineDoor['status'] ?? ''),
+            'the line door refuses a POS order rather than half-returning it');
+        $this->assertSame(
+            __('This order cannot be returned from here.'),
+            (string) ($throughTheLineDoor['message'] ?? ''),
+            'AND BY ITS OWN REASON: `linesAreReturnable()` refused the SHAPE. A different refusal '
+            . 'here (not delivered, already returned, no store_id) would mean this case measured '
+            . 'a different gate — the "assert the reason, not just the refusal" rule.'
+        );
+
+        $shopper = Customer::where('id', $order->customer_id)->withoutGlobalScopes()->first();
+
+        $this->actingAs($shopper, 'customers')
+            ->post('/' . $store->slug . '/order-refund-request/' . $order->id, [
+                'order_id' => $order->id, 'product_refund_id' => [501], 'quantity' => [2],
+                'return_price' => ['P'], 'product_sub_total' => 500,
+                'refund_reason' => 'Other', 'custom_refund_reason' => 'x',
+            ])->assertStatus(302);
+
+        $this->assertSame(
+            0,
+            DB::table('order_refunds')->where('order_id', $order->id)->count(),
+            'and the request door wrote no refund row either, so no counter can exist'
+        );
+        $this->assertSame(
+            json_encode([['name' => 'Counter sale', 'quantity' => 2, 'price' => 250]]),
+            (string) DB::table('orders')->where('id', $order->id)->value('product_json'),
+            'and the lines are untouched by both doors'
+        );
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertFalse((bool) $entitlement['whole_order_returned'],
+            'so a POS order never reaches the whole-order predicate');
+        $this->assertSame(
+            RefundIntegrityService::BASIS_ORDER_TOTAL,
+            (string) $entitlement['basis'],
+            'it takes the no-counter fallback'
+        );
+        $this->assertSame(540.0, (float) $entitlement['limit'],
+            'AND THAT IS THE WHOLE RECORDED CHARGE, tax included — so the shortfall GAP-398(B) '
+            . 'describes does not arise here. A goods ceiling would have been 0.00.');
+    }
+
+    /**
+     * THE `return` FLAG SATISFIES A LINE WHOSE QUANTITY CANNOT BE READ — which corrects a sentence
+     * in `refundEntitlementLimit()`'s own docblock that is now true only of an UNFLAGGED line.
+     *
+     * That docblock says *"A line whose `qty` is not a readable number counts as NOT empty, so an
+     * unreadable shape WITHHOLDS the shipping rather than granting it"*. True before the
+     * `$flaggedReturned` branch, and true today for a line with no flag. For a FLAGGED line the
+     * flag decides, and the unreadable quantity contributes no units rather than withholding the
+     * arm — which is the conservative direction for the UNIT count and the permissive one for the
+     * ceiling, so it is worth asserting rather than inferring.
+     *
+     * Both unreadable shapes are driven, because `isset(...) && is_numeric(...)` answers `null` for
+     * an ABSENT key and for a non-numeric one by two different limbs.
+     */
+    public function test_the_return_flag_satisfies_a_line_whose_quantity_is_unreadable(): void
+    {
+        foreach (['absent' => null, 'non-numeric' => '3abc'] as $label => $quantity) {
+            [, $store] = $this->operatorWhoMayRefund();
+            $order = $this->paidOrder($store);
+
+            $lines = (array) json_decode(
+                (string) DB::table('orders')->where('id', $order->id)->value('product_json'), true
+            );
+
+            $lines[0]['return'] = 1;
+            $lines[1]['return'] = 1;
+
+            if ($quantity === null) {
+                unset($lines[0]['qty']);
+            } else {
+                $lines[0]['qty'] = $quantity;
+            }
+
+            DB::table('orders')->where('id', $order->id)->update([
+                'product_json' => json_encode($lines),
+                'final_price' => 40,
+            ]);
+
+            $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+                DB::table('orders')->where('id', $order->id)->first()
+            );
+
+            $this->assertTrue((bool) $entitlement['whole_order_returned'],
+                $label . ': the flag satisfies the line, so the unreadable quantity does not '
+                . 'withhold the arms');
+            $this->assertSame(20.0, (float) $entitlement['shipping'], $label . ': shipping paid');
+            $this->assertSame(20.0, (float) $entitlement['tax'], $label . ': tax paid');
+            $this->assertSame(2, (int) $entitlement['returned_units'],
+                $label . ': and the unreadable quantity contributes NO units — 2 from the readable '
+                . 'line alone, never 5. An unreadable shape must not invent a unit.');
+        }
     }
 
     /**
@@ -529,6 +817,183 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             . 'into the payload; only this assertion refuses one, which is why it is here rather '
             . 'than implied by the two.'
         );
+    }
+
+    /**
+     * **CONDITION 5 — A COUPON THAT EXACTLY EQUALS THE TAX. MEASURED, PINNED, **NOT CHANGED**, AND
+     * THE DEFECT AS DESCRIBED DOES NOT REPRODUCE — WHAT IS LEFT IS A MONEY DECISION.**
+     * ============================================================================================
+     *
+     * THE SHAPE. Goods 500, shipping 20, tax 20, coupon 20, so `orders.final_price` is **520** and
+     * `excess = cents(500 + 20 + 20) - cents(520) = 2000`, which equals the coupon in cents. The
+     * `excess === $coupon` arm is tested first — deliberately, because an order whose coupon equals
+     * its tax satisfies the exclusive expression — so `charge_shape` reads `CHARGE_TAX_ON_TOP`. The
+     * merchant then UNTICKS "Refund Shipping Amount" and posts the goods-only figure the screen
+     * yields, 500.00.
+     *
+     * MEASURED through the real door on both policy settings, with a no-coupon CONTROL (this test):
+     *
+     *     store policy   coupon   posted   tick   settled  tax_added  delivery_price after  basis
+     *     shiping_deduct on   20   500.00   no    520.00     20.00           20.00          amount_actually_paid
+     *     shiping_deduct on   20   520.00   yes   520.00      0.00            0.00          amount_actually_paid
+     *     shiping_deduct off  20   500.00   no    520.00     20.00           20.00          returned_goods_and_tax
+     *     CONTROL: no coupon   0   500.00   no    520.00     20.00           20.00          returned_goods_and_tax
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHAT THE MEASUREMENT SAYS, AND IT IS NOT WHAT THE FINDING SAID
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * (1) **IT IS THE SAME BEHAVIOUR AS THE NO-COUPON CONTROL**, which is already committed, pinned
+     *     and green ({@see test_a_goods_only_posted_figure_comes_back_with_the_tax_and_not_the_shipping}).
+     *     The coupon changes no branch: a goods-only posted figure is completed with the recorded
+     *     tax and the shipping is not refunded, with or without it. So there is no coupon-specific
+     *     classification defect to fix — the `excess === coupon` ordering is doing exactly what its
+     *     docblock says.
+     *
+     * (2) **THE MERCHANT'S TICK IS HONOURED AS A SHIPPING DECISION.** `orders.delivery_price` is
+     *     left at 20.00 — the box was unticked — and the 20.00 that was added is the recorded tax.
+     *     Nothing reaches the shipping column.
+     *
+     * (3) **AND NOTHING IS OVER-REFUNDED.** The customer paid 520.00 and 520.00 came back. The
+     *     clamp's own basis says so: `amount_actually_paid` with the ceiling at the charge.
+     *
+     * (4) **"THE COUPON HAD ALREADY CONSUMED THE TAX" IS NOT A FACT THIS PLATFORM HOLDS.** Nothing
+     *     records WHICH component a flat coupon discounted — not `product_json`, which carries no
+     *     tax key in either cart, and not `order_tax_details`, which is a breakdown of the same
+     *     order-level figure. Every docblock in {@see \App\Services\RefundIntegrityService} refuses
+     *     to apportion one, in terms: *"a guessed share written into a money column is worse than
+     *     an unapportioned one."* So "the coupon consumed the tax" is one reading of 520.00; "the
+     *     coupon consumed 20.00 of the goods" is another, and the order's own columns do not
+     *     choose. `tax_added: 20.00` is true of the recorded columns, which is what
+     *     *"use the original recorded order amounts"* asks the engine to use.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHAT **IS** REAL, AND WHY IT IS THE OWNER'S AND NOT AN ENGINEERING CORRECTION
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * In the no-coupon control the merchant RETAINS the 20.00 of shipping they charged (paid
+     * 540.00, refunded 520.00). Here they retain **nothing** (paid 520.00, refunded 520.00),
+     * because the coupon had already reduced the charge to goods + tax. So the economic effect of
+     * unticking the shipping box is different on a couponed order, and a merchant reading the
+     * screen would not expect that.
+     *
+     * **THE "FIX" IS A PAYOUT REDUCTION AND THE CUSTOMER PAYS FOR IT.** Making the unticked box win
+     * here means settling **500.00** against 520.00 collected on a return of every unit — the
+     * customer loses 20.00 on a full return. That is a change to what is paid out, which is
+     * reserved to the owner in this project **even as a tightening**, and it runs against `J1`'s
+     * *"Preserve statutory and customer refund rights"* and `J39`-a's *"a full refund must include
+     * the applicable tax actually paid"*. `J371` is the nearest authority and points the same way:
+     * *"merchants must confirm their actual shipping-refund policy once; do not assume old stored
+     * settings represent intent."*
+     *
+     * SO THIS PINS WHAT HAPPENS, in both the couponed shape and the control, so the decision cannot
+     * be made by a quiet edit — the same instrument, and the same reason, as the `GAP-398` pins
+     * above it. It is not an endorsement. The owner question is recorded with these figures rather
+     * than answered here, and the minimal remedy that costs no money is named with it: the settled
+     * `audit_logs` row carries `tax_added` and `charge_shape` but **not the order's own
+     * `coupon_price`**, so from the row alone a 20.00 completion on an uncouponed order and one on
+     * an order whose unapportioned coupon equals its tax are indistinguishable — which is
+     * CONDITION 2's own argument one step further out.
+     */
+    public function test_pin_a_coupon_equal_to_the_tax_still_completes_and_keeps_the_shipping_on_the_order(): void
+    {
+        /* label => [coupon, the store's disclosed shipping policy, the expected basis] */
+        $shapes = [
+            'coupon equals the tax, policy on' => [20, true, RefundIntegrityService::BASIS_AMOUNT_PAID],
+            'coupon equals the tax, policy off' => [20, false, RefundIntegrityService::BASIS_GOODS_AND_TAX],
+            /* THE CONTROL, and it is what makes this case a measurement rather than a story: if
+               the couponed rows differ from this one, the coupon moved a branch. */
+            'CONTROL no coupon, policy off' => [0, false, RefundIntegrityService::BASIS_GOODS_AND_TAX],
+        ];
+
+        foreach ($shapes as $label => [$coupon, $offersShipping, $expectedBasis]) {
+            [$operator, $store] = $this->operatorWhoMayRefund();
+
+            if (! $offersShipping) {
+                /* `RefundPolicy::allows()` is default-deny, so removing the row is the disclosed
+                   "shipping is deducted" answer rather than an absent fixture. */
+                DB::table('order_refund_settings')->where('store_id', $store->id)->delete();
+            }
+
+            $charged = 540 - $coupon;
+
+            $order = $this->paidOrder($store, ['coupon_price' => $coupon, 'final_price' => $charged]);
+            $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+            $this->assertSame((float) $charged, $this->paidAmountOf($order),
+                $label . ' PREMISE: the ledger records the couponed charge as collected, so the '
+                . 'bound is the charge and not the gross 540.00.');
+
+            $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+                DB::table('orders')->where('id', $order->id)->first()
+            );
+
+            $this->assertSame(
+                RefundIntegrityService::CHARGE_TAX_ON_TOP,
+                (string) $entitlement['charge_shape'],
+                $label . ': PREMISE AND THE SUBJECT — the `excess === $coupon` arm answers first, '
+                . 'so a coupon equal to the tax reads as EXCLUSIVE. If this ever reads '
+                . '`tax_already_inside_the_lines` the arms have been reordered, which would '
+                . 'withhold the tax from every such order instead.'
+            );
+            $this->assertSame(20.0, (float) $entitlement['tax'],
+                $label . ': and the tax arm is the whole recorded tax');
+
+            /* THE GOODS-ONLY FIGURE THE SCREEN POSTS WITH THE BOX UNTICKED. */
+            $posted = $this->screenWouldPost($operator, $order, $refundId, false);
+
+            $this->assertSame('500', $posted,
+                $label . ': PREMISE — the screen posts the returned goods and NOTHING ELSE. All '
+                . 'three shapes post the same bytes, which is what makes the control a control: '
+                . 'the coupon does not reach the cell, so the completion is the only thing that '
+                . 'can move the figure. (Bare `500`, with no currency symbol, because the symbol '
+                . 'is written into the cell by `updateFinalPrice()` on the TICKED path only — '
+                . '{@see test_the_figure_the_screen_posts_comes_back_with_the_tax_included} posts '
+                . '`$520.00` for exactly that reason. Measured both ways rather than assumed.)');
+
+            $paid = $this->settle($operator, $order, $refundId, $posted, false);
+            $row = $this->settledAuditPayload();
+
+            $this->assertSame(520.0, (float) ($paid['amount'] ?? 0),
+                $label . ': THE PIN. 500.00 posted, 520.00 settled. On the couponed rows that is '
+                . 'the WHOLE charge, so the merchant retains none of the shipping they charged '
+                . 'even though they unticked the box — which is the owner question, not a defect '
+                . 'to be fixed here: settling 500.00 instead would take 20.00 off a customer who '
+                . 'returned every unit. If you changed this, that is a payout change and it needs '
+                . 'the owner.');
+            $this->assertSame(20.0, (float) ($row['tax_added'] ?? 0),
+                $label . ': and the audit row records the recorded tax as what was added');
+            $this->assertSame($expectedBasis, (string) ($row['cap_basis'] ?? ''),
+                $label . ': AND BY ITS OWN REASON. The two couponed rows reach 520.00 by different '
+                . 'routes — the clamp against what was paid with the policy on, and the '
+                . 'goods-and-tax ceiling with it off — so a case asserting only the figure would '
+                . 'pass with either arm broken.');
+            $this->assertFalse((bool) ($paid['capped'] ?? true),
+                $label . ': and the merchant is not told their own figure was reduced');
+
+            /*
+             * THE MERCHANT'S TICK, HONOURED AS A SHIPPING DECISION — which is the half of the
+             * finding that does NOT reproduce. The shipping column is untouched, so what the
+             * completion added is the tax and not the shipping.
+             */
+            $this->assertSame(
+                20.0,
+                (float) DB::table('orders')->where('id', $order->id)->value('delivery_price'),
+                $label . ': `orders.delivery_price` is LEFT AT 20.00 because the box was unticked. '
+                . 'Zeroing it is what `RefundAmonut()` does on a TICKED refund, and it is the only '
+                . 'way the shipping arm can be refunded twice — so this assertion is what '
+                . 'distinguishes "the tax was added" from "the shipping was refunded under the '
+                . 'name of tax".'
+            );
+
+            /* AND NEVER MORE THAN WHAT ARRIVED, which is the invariant none of this may touch. */
+            $this->assertLessThanOrEqual($this->paidAmountOf($order), (float) $paid['amount'],
+                $label . ': A PAYOUT ABOVE WHAT THE LEDGER RECORDS AS COLLECTED WOULD BE A DEFECT '
+                . 'rather than a decision. Nothing in this pin may be read as licence to exceed '
+                . 'it.');
+            $this->assertLessThanOrEqual((float) ($row['cap_limit'] ?? 0), (float) $paid['amount'],
+                $label . ': nor above the ceiling its own audit row records');
+        }
     }
 
     /**
@@ -918,6 +1383,214 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             540.0,
             (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount')
         );
+    }
+
+    /**
+     * **CONDITION 4 — EVERY CASE IN THIS FILE DROVE THE SETTLEMENT BY DIRECT CALL, SO NOTHING
+     * ASSERTED THE COMPLETED PAYOUT OVER THE REAL ROUTE.**
+     * ============================================================================================
+     *
+     * MEASURED 2026-12-03: this file holds **zero** route drives — every case goes through
+     * {@see settleRaw()}, i.e. `(new OrderRefundController())->RefundAmonut(Request::create(...))`.
+     * Seven other test files reach `RefundAmonut` and all seven do the same; **not one of them
+     * mentions `tax_added`.** `J39`-a asked for evidence that does not rest on direct-call tests,
+     * and the review supplied it by hand, which is evidence that expires. This is that case,
+     * committed.
+     *
+     * WHAT A DIRECT CALL CANNOT SEE, stated because it is the whole reason for the case rather
+     * than a style preference: `Route::post('/refund-amount/{id}')` sits inside
+     * `Route::middleware(['auth', 'xss', 'setlocate', 'verified'])` with `themelanguage` of its
+     * own. A direct call runs none of them. So a direct-call suite is green whether the route
+     * exists, whether `auth` admits the principal, whether `verified` refuses them, and whether
+     * `XSS::handle()` rewrites the posted figure on the way in.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * A MERCHANT, NOT THE OPERATOR — AND THE PREMISE IS ASSERTED BECAUSE IT IS COUNTER-INTUITIVE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * This application is on **Laratrust with `permissions_as_gates => false`**, so
+     * `$user->can('Manage Order Refund Request')` is **ALWAYS false** and `isAbleTo()` is the real
+     * question; and there is **no super-admin bypass**, so `isAbleTo()` alone REFUSES the platform
+     * operator and `canManageRefunds()` has to test the operator FIRST. Both halves are asserted
+     * below as premises, in both directions, because a case that drove only the operator would
+     * pass with the permission limb deleted and a case that drove only a permission holder would
+     * pass with the operator limb deleted. {@see test_the_operator_is_not_locked_out_by_the_spelling_of_their_type}
+     * holds the other side.
+     *
+     * AND THE OPERATOR WOULD NOT HAVE REACHED THE HANDLER ANYWAY. `XSS::handle()`'s updater gate
+     * fires for `type == 'super admin'` ONLY and redirects to `LaravelUpdater::welcome` under
+     * `RefreshDatabase`, where every module migration is pending — so an operator-driven HTTP case
+     * needs `satisfyUpdaterGate()` and a merchant-driven one does not. That asymmetry is exactly
+     * why this case uses the merchant: it is the principal whose HTTP path is real.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHAT IS READ AND HOW
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     *   * THE FIGURE IS THE SCREEN'S OWN, currency symbol and all, as `$("td.refunded_amount
+     *     b").text()` yields it — `'$500.00'` with the shipping box unticked and `'$520.00'` with
+     *     it ticked, which {@see screenWouldPost()} measures. Both are posted, because those are
+     *     the only two figures a shipped client can send.
+     *   * THE STORED AMOUNT IS READ THROUGH `DB::table()`. `OrderRefund` is `Cachable`, so an
+     *     Eloquent read can serve an in-memory instance rather than the row.
+     *   * AND ITS PRESENCE IS ASKED THROUGH `withoutGlobalScopes()`. `OrderRefund` IS one of the
+     *     eleven models `config/tenancy.php` really scopes, so a plain `OrderRefund::find()` in a
+     *     test answers against whichever tenant happens to be resolved rather than against the
+     *     table — which is how a cart test once reported a store-B row deleted while the raw table
+     *     still held it.
+     *   * THE AUDIT ROW CARRIES `tax_added`, which is the only durable record that the payout grew
+     *     server-side. A direct-call case asserting the JSON alone would pass with the audit field
+     *     dropped.
+     */
+    public function test_a_merchant_settles_the_completed_figure_over_the_real_route(): void
+    {
+        /* posted (exactly what the screen's cell yields) => [the completed payout, the tax added] */
+        $reachable = [
+            'shipping unticked' => ['$500.00', false, 520.0, 20.0],
+            'shipping ticked' => ['$520.00', true, 540.0, 20.0],
+        ];
+
+        foreach ($reachable as $label => [$posted, $tickShipping, $expected, $expectedTax]) {
+            [$merchant, $store] = $this->merchantWhoMayRefund();
+
+            /*
+             * THE PREMISES, in both directions. A merchant who is not the operator, who holds the
+             * permission through Laratrust, and for whom Laravel's own Gate answers false.
+             */
+            $this->assertNotSame('super admin', strtolower(trim((string) $merchant->type)),
+                'PREMISE: the principal must NOT be the platform operator, or this case is a '
+                . 'second copy of the operator case and the permission limb is untested.');
+            $this->assertTrue($merchant->isAbleTo('Manage Order Refund Request'),
+                'PREMISE: and they must really hold the permission, through Laratrust');
+            $this->assertFalse($merchant->can('Manage Order Refund Request'),
+                'PREMISE, AND IT IS THE LOCAL FACT THAT BITES: `permissions_as_gates` is false in '
+                . 'this application, so Laravel\'s Gate answers FALSE for a permission the user '
+                . 'holds. If this ever becomes true somebody has enabled the bridge, and every '
+                . '`isAbleTo()` call in the refund stack should be re-read before it is trusted.');
+
+            $order = $this->paidOrder($store);
+            $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+            $this->assertSame(
+                540.0,
+                $this->paidAmountOf($order),
+                $label . ' PREMISE: the ledger records the whole charge as collected, so `J39`-b\'s '
+                . 'bound is 540.00 and the completion is not measuring the clamp.'
+            );
+
+            /*
+             * EVERY OTHER REFUND ROW IN THE TABLE, before the post — asked with NO tenant
+             * predicate, which is the only form in which the question is about the table. The
+             * second iteration's store already has the first iteration's settled row, so "no
+             * other row exists" is the wrong question; "nothing else moved" is the right one.
+             */
+            $othersBefore = \App\Models\OrderRefund::withoutGlobalScopes()
+                ->where('id', '!=', $refundId)
+                ->orderBy('id')
+                ->get(['id', 'store_id', 'order_id', 'refund_status', 'refund_amount'])
+                ->map(fn ($row) => $row->only(['id', 'store_id', 'order_id', 'refund_status', 'refund_amount']))
+                ->all();
+
+            /* THE REAL ROUTE, as the page's own script posts to it. */
+            $this->actingAs($merchant, 'web');
+
+            $response = $this->post(route('refund.amount', $order->id), [
+                'refundId' => $refundId,
+                'refund_amount' => $posted,
+                'isTrendingChecked' => $tickShipping ? 'true' : 'false',
+            ]);
+
+            $this->assertNotSame(404, $response->getStatusCode(),
+                $label . ': THE ROUTE HAS TO EXIST. A 404 satisfies every row assertion below it, '
+                . 'which is this repository\'s second recorded way a regression test passes for '
+                . 'the wrong reason.');
+            $this->assertNotSame(302, $response->getStatusCode(),
+                $label . ': and the principal has to get PAST `auth`, `xss`, `setlocate`, '
+                . '`verified` and `themelanguage`. A redirect here is the middleware answering, '
+                . 'not the handler — the `GAP-307` trap, which no status-code assertion on a 200 '
+                . 'can distinguish from a refusal.');
+            $response->assertOk();
+
+            $body = (array) $response->json();
+
+            $this->assertSame('Refunded', (string) ($body['status'] ?? ''),
+                $label . ': PREMISE: an offline payment settles rather than awaiting a gateway');
+            $this->assertSame($expected, (float) ($body['amount'] ?? 0),
+                $label . ': `J39`-a over the REAL ROUTE — the server completes the figure the '
+                . 'screen posted with the tax the customer paid. Nothing committed asserted this '
+                . 'through the route before 2026-12-03.');
+            $this->assertFalse((bool) ($body['capped'] ?? true),
+                $label . ': and the merchant is not told their figure was reduced — it was '
+                . 'completed, not capped');
+            $this->assertStringContainsString('tax', (string) ($body['message'] ?? ''),
+                $label . ': and they are told the tax was added, because a payout that silently '
+                . 'grew is as bad as one that silently shrank');
+
+            /* THE STORED FIGURE, RAW — `OrderRefund` is `Cachable`. */
+            $stored = DB::table('order_refunds')->where('id', $refundId)->first();
+
+            $this->assertNotNull($stored, $label . ': PREMISE: the refund row is still there');
+            $this->assertSame($expected, (float) $stored->refund_amount,
+                $label . ': and what the customer is owed — the figure the audit trail shows and '
+                . 'the ledger reverses — is the tax-inclusive one, read from the table rather than '
+                . 'through a cached model');
+            $this->assertSame('Refunded', (string) $stored->refund_status,
+                $label . ': and the row is terminal, so it cannot be settled a second time');
+
+            /*
+             * AND THE ROW IS THIS STORE'S, ASKED WITHOUT THE GLOBAL SCOPE — the only form in which
+             * that question is about the table. Both directions: the row IS found for this store
+             * and NO row exists for any other.
+             */
+            $settled = \App\Models\OrderRefund::withoutGlobalScopes()
+                ->where('id', $refundId)
+                ->first();
+
+            $this->assertNotNull($settled,
+                $label . ': the settled row is in the table, asked with no tenant predicate at all');
+            $this->assertSame((int) $store->id, (int) $settled->store_id,
+                $label . ': and it belongs to the store whose merchant settled it');
+            $this->assertSame(
+                1,
+                \App\Models\OrderRefund::withoutGlobalScopes()
+                    ->where('order_id', $order->id)
+                    ->count(),
+                $label . ': exactly one refund row exists for this order, so the figures above are '
+                . 'not an aggregate of two'
+            );
+            $this->assertSame(
+                $othersBefore,
+                \App\Models\OrderRefund::withoutGlobalScopes()
+                    ->where('id', '!=', $refundId)
+                    ->orderBy('id')
+                    ->get(['id', 'store_id', 'order_id', 'refund_status', 'refund_amount'])
+                    ->map(fn ($row) => $row->only(['id', 'store_id', 'order_id', 'refund_status', 'refund_amount']))
+                    ->all(),
+                $label . ': AND NO OTHER ROW IN THE TABLE MOVED — not its status and not its '
+                . 'amount. Asked through `withoutGlobalScopes()` because `OrderRefund` is one of '
+                . 'the eleven models that really is scoped, so a plain read answers for whichever '
+                . 'tenant happens to be resolved rather than for the table: an absence assertion '
+                . 'made through the scope passes whether or not the rows are there.'
+            );
+
+            /* THE AUDIT FIELD, which is the only durable record that the figure grew. */
+            $audit = $this->settledAuditPayload();
+
+            $this->assertSame($expectedTax, (float) ($audit['tax_added'] ?? 0),
+                $label . ': `audit_logs` records WHAT WAS ADDED and not merely the total. Without '
+                . 'this field a completed payout and a merchant who posted the larger figure by '
+                . 'hand are byte-identical in the audit trail.');
+            $this->assertSame($expected, (float) ($audit['refund_amount'] ?? 0),
+                $label . ': and the audit row\'s own `refund_amount` is the payout');
+            $this->assertSame($posted, (string) ($audit['requested_amount'] ?? ''),
+                $label . ': while `requested_amount` keeps what the client actually sent, symbol '
+                . 'and all. The two keys together are what make a server-side completion '
+                . 'reconstructible from `audit_logs` alone; either one by itself cannot say that '
+                . 'the figure grew.');
+            $this->assertLessThanOrEqual((float) ($audit['cap_limit'] ?? 0), $expected,
+                $label . ': A PAYOUT ABOVE THE CEILING ITS OWN AUDIT ROW RECORDS WOULD BE A DEFECT '
+                . 'rather than a decision — `F11`. `min($amount + $tax, $limit)` is what holds it.');
+        }
     }
 
     /*
@@ -2299,7 +2972,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 49],
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 58],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
@@ -2376,14 +3049,14 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
         $declared = preg_match_all('/^    Mutation\($/m', $list);
 
-        $this->assertSame(27, $declared,
+        $this->assertSame(28, $declared,
             'THE AUTHORIZATION REVIEW\'S MUTATION COUNT MOVED. That is allowed — but the '
             . 'script\'s own docstring quotes it, so both move together. Counted in the list: '
             . $declared);
 
-        $this->assertStringContainsString('TWENTY-SEVEN one-change mutations', $docstring,
+        $this->assertStringContainsString('TWENTY-EIGHT one-change mutations', $docstring,
             'the docstring states the count it holds');
-        $this->assertStringContainsString('26 CAUGHT and ONE DECLARED SURVIVOR', $docstring,
+        $this->assertStringContainsString('27 CAUGHT and ONE DECLARED SURVIVOR', $docstring,
             'and the outcome, which is the half that was wrong');
 
         /* The declared survivor, with its argument, by name. */
@@ -2406,6 +3079,119 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             'the superseded count may be recorded as an error, never restated as the count');
     }
 
+    /**
+     * **NOTHING IN THE SUITE EVER EXECUTED EITHER `J39` MUTATION ROSTER, SO A DEAD ANCHOR WAS
+     * PERMANENT AND SILENT.** Condition 2 of the third independent financial review.
+     * ============================================================================================
+     *
+     * MEASURED 2026-12-03, against both committed rosters: **FOUR of the 58 anchors were dead**,
+     * two in each file, each printing `anchor appears 0 times -- NOT APPLIED, proves nothing`:
+     *
+     *     roster                        entry  what it controls                        killed by
+     *     mutate-j39-batch-five.py      5      the `J39`-b bound revert                `J49`(B) renamed an argument
+     *     mutate-j39-batch-five.py      15     every branch populates `charge_shape`   `GAP-1100` renamed a variable
+     *     mutate-j39-authz-review.py    X1b    both tenant controls at the resolver    `GAP-1228` added an `(int)` cast
+     *     mutate-j39-authz-review.py    P3     `GAP-398`(B)'s candidate remedy         the case it named was replaced
+     *
+     * Entry 5 is the single most important mutation in the set — it restores the bound that
+     * shipped, so without it nothing proves the `J39`-b revert is observable at all. **Two of the
+     * four were killed by the very fixes they were written to guard**, which is the shape worth
+     * carrying: a mutation anchored on a line of the code it attacks dies when that code is
+     * improved, and dies QUIETLY.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHY THE EXISTING RATCHETS COULD NOT SEE IT
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * {@see test_the_documents_quote_the_real_mutation_count} and
+     * {@see test_the_authorization_review_script_quotes_its_real_mutation_count} read the roster
+     * COUNT and some docstring words. A dead anchor changes neither: the entry is still there, the
+     * `Mutation(` line is still counted, and the docstring still claims it is caught. So both
+     * ratchets were green over four controls that measured nothing — the "a census keyed on the
+     * wrong question" shape, with the right question being *does this anchor still occur*.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * IT ASKS THE HARNESS, RATHER THAN RE-IMPLEMENTING THE HARNESS
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The rosters are Python, and their anchors are assembled from module constants, `+` and
+     * `.replace()` — so a PHP parse of them would be a second, weaker copy of `mutate.py`'s own
+     * reading, which is the duplicated-implementation hazard CLAUDE.md records for the brace
+     * walker. `mutate.py` grew a `--check` mode instead: it asks the two questions `run()` asks at
+     * run time (every anchor occurs EXACTLY ONCE; every filter names a method that exists) without
+     * running anything, so it is seconds rather than the minutes a full run costs. This case drives
+     * it, the same way `Phase03CoverageMatrixIsGeneratedTest` drives its generator's `--check`.
+     *
+     * **THE FILTER HALF IS NOT PADDING.** `P3`'s filter named a case that no longer exists, and
+     * PHPUnit exits 0 when `--filter` selects nothing — the second way a mutation run lies, already
+     * measured in this repository six times in one sitting. A dead filter and a dead anchor are the
+     * same defect wearing different clothes.
+     *
+     * AND IT REFUSES A VACUOUS ANSWER. A checker that read no mutations at all would report
+     * success, so the roster size is parsed out of the output and asserted — which is also what
+     * keeps this case honest if a roster is ever renamed out from under it.
+     */
+    public function test_every_j39_mutation_anchor_and_filter_is_still_live(): void
+    {
+        /* roster => the number of mutations `--check` must report having read. */
+        $rosters = [
+            'tests/Support/bin/mutate-j39-batch-five.py' => 31,
+            'tests/Support/bin/mutate-j39-authz-review.py' => 28,
+        ];
+
+        foreach ($rosters as $roster => $expected) {
+            $path = base_path($roster);
+
+            $this->assertFileExists($path,
+                'PREMISE: the roster is COMMITTED. A mutation run nobody else can repeat is an '
+                . 'assertion, which is what `F9` was.');
+
+            $output = [];
+            $status = 0;
+            exec('cd ' . escapeshellarg(base_path()) . ' && python3 -I '
+                . escapeshellarg($roster) . ' --check 2>&1', $output, $status);
+
+            $report = implode("\n", $output);
+
+            /*
+             * THE SUMMARY LINE FIRST, because the harness prints its own module docstring before
+             * it — and that docstring DISCUSSES dead anchors at length. A census over the whole
+             * output would be satisfied, or broken, by prose about the thing it measures, which is
+             * the trap CLAUDE.md records eight times. The figures are read from the one line the
+             * checker emits for a machine.
+             */
+            $this->assertMatchesRegularExpression(
+                '/^roster=(\d+) dead_anchors=(\d+) dead_filters=(\d+)$/m',
+                $report,
+                $roster . ': `--check` printed no summary line, so this case measured nothing. '
+                . 'Read the output rather than trusting the exit code.' . "\n" . $report
+            );
+
+            preg_match('/^roster=(\d+) dead_anchors=(\d+) dead_filters=(\d+)$/m', $report, $figures);
+
+            $this->assertSame($expected, (int) $figures[1],
+                $roster . ' holds ' . $figures[1] . ' mutations and this case expects ' . $expected
+                . '. THE ROSTER MOVED, which is allowed — but then '
+                . '`test_the_documents_quote_the_real_mutation_count` has a figure to move too, and '
+                . 'a roster this case reads as EMPTY would pass every assertion below it.');
+
+            $this->assertSame(0, (int) $figures[2],
+                $roster . ': ' . $figures[2] . ' anchor(s) occur zero or several times in the file '
+                . 'they name, so those mutations are NOT APPLIED and prove nothing — a control that '
+                . 'cannot fail. Re-point each on something stable: a method signature or one '
+                . 'distinctive statement, never a block of code the next refactor will reword. '
+                . 'Do NOT delete the entry; a mutation removed because it stopped applying is how a '
+                . "mutation report becomes a formality.\n" . $report);
+
+            $this->assertSame(0, (int) $figures[3],
+                $roster . ': ' . $figures[3] . ' filter(s) name a test method that does not exist. '
+                . 'PHPUnit exits 0 when `--filter` selects nothing, so such a mutation reports '
+                . "SURVIVED against a run that executed no test at all.\n" . $report);
+
+            $this->assertSame(0, $status,
+                $roster . ': `--check` exited ' . $status . ". \n" . $report);
+        }
+    }
     /**
      * `F8` — THE MUTATION COUNT DISAGREED IN THREE PLACES, AND NOTHING CHECKED ANY OF THEM.
      *
@@ -2862,6 +3648,168 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
                     . 'having been wrong, never as a claim. Found: ' . $claim);
             }
         }
+
+        /*
+         * (4) AND THE REDUCTION FIGURE, WHICH THIS CASE DID NOT LOOK AT UNTIL 2026-12-03 — AND IT
+         *     WAS WRONG IN THE OWNER'S OWN DECISION PACKAGE BY A FACTOR OF TWO.
+         *     ────────────────────────────────────────────────────────────────────────────────────
+         *
+         *     `OWNER-DECISION-PACKAGE.md`'s `J39`-d row got the PERCENTAGE right, named the
+         *     committed generator, explained `F9` — and then quoted, as *"no money moves"*, a
+         *     ROUNDING of the SUPERSEDED uncommitted generator's largest reduction: half the
+         *     committed generator's figure, in the same sentence that corrects the percentage
+         *     beside it, while the right figure appears twice elsewhere in the same document. So
+         *     the two halves of one measurement drifted apart inside one row, and the assertions
+         *     above could not see it: they asserted that `14.68` is PRESENT and forbade two
+         *     markdown spellings of the stale percentage.
+         *
+         *     **A LIST OF WRONG SPELLINGS TO FORBID IS ALWAYS SHORT BY THE ONE NOBODY THOUGHT
+         *     OF** — CLAUDE.md's own lesson from the concatenation census that reported one
+         *     dynamic raw-SQL site where there were fifteen. `assertStringNotContainsString` over
+         *     two phrasings is a dangerous-spellings list wearing a safe-set costume: it passes
+         *     for `9.1e-13`, for `9.095e-13`, for a figure rounded differently, and for a figure
+         *     attached to a word nobody listed. (And the digits are not written in this
+         *     docblock either, for the reason the paragraph below gives.)
+         *
+         *     SO THIS ENUMERATES THE SAFE SET INSTEAD. Every scientific-notation literal in each
+         *     file is read — not the ones near a chosen word, and not a hunt for a known-bad digit
+         *     string — and the SET must equal what the file is declared to be allowed to say. A
+         *     figure nobody anticipated is caught by DEFAULT, because it is not in the set; a
+         *     figure that disappears is caught too, which a forbid-list can never do.
+         *
+         *     WHY SOME FILES DECLARE MORE THAN ONE, stated so the sets read as deliberate:
+         *       * the CURRENT figure, which every one of them must carry;
+         *       * the SUPERSEDED one, which survives on purpose as the record of having been wrong
+         *         — this project inverts a wrong figure rather than deleting it;
+         *       * the generator's own two DISTRIBUTION figures — one for goods capped at 999.99
+         *         and one for goods to 9999.99 — which are the measurement that makes "roughly a
+         *         seventh" a statement about three runs rather than a hedge;
+         *       * one figure that is not this measurement at all — the MySQL harness drives a
+         *         triple whose float sum exceeds its own recorded total — declared rather than
+         *         excluded by a pattern, because an exclusion keyed on a word is the defect again.
+         *
+         *     THIS FILE IS IN THE SET IT CHECKS, AND A SET COMPARISON IS SELF-MATCHING IN A WAY
+         *     THE OLD FORBID-LIST WAS NOT — measured on the first run, which failed naming this
+         *     file with the union of every figure it declares for the other six. A declaration
+         *     site cannot be censused as a claim site. So the census of THIS file excludes this
+         *     method's own body, by brace matching rather than by a character window, for the
+         *     reason {@see statementAt()} records; and the digits stay out of the prose above, so
+         *     what remains of this file is its genuine claim — the triple pinned by
+         *     {@see test_the_bound_does_not_fire_on_a_binary_representation_difference}.
+         */
+        $allowed = [
+            /* The service's clamp docblock: the current figure and the superseded one. */
+            'app/Services/RefundIntegrityService.php' => ['1.81899e-12', '9.095e-13'],
+            /* This file, with the declaration below excluded — so what is censused is the one
+               claim it really makes, in `test_the_bound_does_not_fire_on_a_binary_representation_difference`'s
+               docblock: the committed figure and the superseded one. */
+            'tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php' => ['1.81899e-12', '9.095e-13'],
+            /* Plus §'s own driven triple, which is a fixture and not this measurement. */
+            'tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php' => ['1.1e-13', '1.81899e-12', '9.095e-13'],
+            /* The owner's package: the current figure, the superseded one, and the ROUNDING of the
+               superseded one that stood in the J39-d row as a current measurement until
+               2026-12-03. It is kept there as the record of having been wrong, which is why it is
+               declared rather than forbidden — and why the figure it was wrong ABOUT is asserted
+               present in the same row below. */
+            'docs/development/OWNER-DECISION-PACKAGE.md' => ['1.81899e-12', '9.095e-13', '9.1e-13'],
+            /* The completion document carries the distribution measurements as well. */
+            'docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md' => [
+                '1.81899e-12', '1.82e-12', '2.27e-13', '9.09e-13', '9.095e-13',
+            ],
+            /* The GAP register's own J39 row. */
+            'docs/development/MASTER-PLAN-GAP-REGISTER.md' => ['1.81899e-12', '9.095e-13'],
+            /* And the generator, whose docblock is where the distribution argument lives. */
+            'tests/Support/Security/bin/measure-refund-bound-cents-incidence.php' => ['1.82e-12', '2.27e-13'],
+        ];
+
+        /*
+         * THE GENERATOR IS THE ONE FILE THAT MUST **NOT** QUOTE THE FIGURE, and the first run of
+         * this case asserted that it must — which is the duplicated-figure hazard arriving in the
+         * assertion written to stop it. It COMPUTES the largest reduction and prints it; a copy of
+         * the answer in its own source would be a second thing to drift, and the source of truth
+         * would then have two. Its declared set is its distribution argument alone.
+         */
+        $produces = 'tests/Support/Security/bin/measure-refund-bound-cents-incidence.php';
+
+        $current = '1.81899e-12';
+
+        $this->assertStringContainsString(
+            'largest spurious reduction: ' . $current,
+            (string) shell_exec('cd ' . escapeshellarg(base_path()) . ' && php '
+                . escapeshellarg('tests/Support/Security/bin/measure-refund-bound-cents-incidence.php')
+                . ' 2>&1'),
+            'THE GENERATOR ITSELF IS THE SOURCE OF TRUTH FOR THIS FIGURE, so it is RUN rather than '
+            . 'read. That is the one thing the percentage half of this case deliberately does not '
+            . 'do — a percentage is a statistical property of a distribution — but the largest '
+            . 'reduction at a FIXED seed and distribution is a deterministic number, and the whole '
+            . 'defect was a quotation of it nobody could check. ~10s.'
+        );
+
+        foreach ($allowed as $relative => $figures) {
+            $text = (string) file_get_contents(base_path($relative));
+
+            if ($relative === 'tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php') {
+                /* The declaration site, removed before the census — see the docblock. Brace
+                   matching, so it cannot silently stop covering the array as the array grows. */
+                $declaration = $this->methodBodyByBraces(
+                    $text, 'test_the_documents_quote_the_committed_incidence_generator'
+                );
+
+                $this->assertNotSame('', $declaration,
+                    'PREMISE: the declaration above has to be FOUND before it can be excluded. An '
+                    . 'empty body here would leave this file censused as its own claim site, which '
+                    . 'is the shape that failed this case\'s first run.');
+
+                $text = str_replace($declaration, '', $text);
+            }
+
+            preg_match_all('/[0-9]+(?:\.[0-9]+)?[eE]-[0-9]+/', $text, $found);
+
+            $measured = array_values(array_unique($found[0]));
+            sort($measured);
+            sort($figures);
+
+            $this->assertSame($figures, $measured,
+                $relative . ' quotes scientific-notation figures this case does not know about, or '
+                . 'has lost one it is declared to carry. THE SET IS ENUMERATED ON PURPOSE rather '
+                . 'than a list of wrong spellings being forbidden: a forbid-list is always short by '
+                . 'the one nobody thought of, which is how `9.1e-13` sat in the owner\'s decision '
+                . 'package. If you added a figure, declare it here WITH its generator and its '
+                . 'distribution; if you removed one, say whether it was a claim or a record of '
+                . 'having been wrong. Measured: ' . implode(', ', $measured));
+
+            if ($relative === $produces) {
+                $this->assertNotContains($current, $measured,
+                    'the generator must not hard-code the figure it measures — see the note at '
+                    . '`$produces`. It prints it, and the run above is what this case reads it '
+                    . 'from.');
+
+                continue;
+            }
+
+            $this->assertContains($current, $measured,
+                $relative . ' no longer carries the committed generator\'s largest spurious '
+                . 'reduction. Every file that QUOTES this measurement quotes the SAME run — the '
+                . 'percentage and the reduction are two halves of one answer, and they drifted '
+                . 'apart inside a single table row.');
+        }
+
+        /* AND THE ROW THE DEFECT WAS IN SAYS IT NOW, not merely somewhere in the document. */
+        $package = (string) file_get_contents(base_path('docs/development/OWNER-DECISION-PACKAGE.md'));
+        $rows = array_values(array_filter(
+            explode("\n", $package),
+            fn ($line) => str_contains($line, '`J39`-d three cleanups')
+        ));
+
+        $this->assertCount(1, $rows,
+            'PREMISE: the `J39`-d decision row is still one line of the decision table. A '
+            . 'whole-document search would have passed throughout the defect, because the correct '
+            . 'figure was already elsewhere in the file.');
+        $this->assertStringContainsString($current, $rows[0],
+            'the `J39`-d row quotes the committed generator\'s largest spurious reduction. It '
+            . 'quoted a rounding of the SUPERSEDED generator\'s instead — in the same sentence '
+            . 'that corrects the percentage — and this assertion is scoped to the row for exactly '
+            . 'that reason.');
 
         /* And the generator's own docblock keeps all three side by side, which is what makes
            "roughly a seventh" a statement about three runs rather than a hedge. `$stale` is
@@ -3330,5 +4278,136 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         return (float) DB::table('store_order_financials')
             ->where('order_id', $order->id)
             ->value('paid_amount');
+    }
+
+
+    /**
+     * `GAP-1111` — THE ONE REAL SHAPE THAT IS STILL SHORT, AND IT IS SHORT FOR A DIFFERENT REASON
+     * THAN `GAP-398`(B) RECORDED.
+     * ============================================================================================
+     *
+     * The correction above establishes that both doors QUALIFY: `whole_order_returned` is true and
+     * the shipping and tax arms are computed. That is the whole of `GAP-398`(B), and it is closed.
+     *
+     * It is not the whole of the money. Measured 2026-12-03 on the same canonical order, the line
+     * door with **no `store_order_financials` row**:
+     *
+     *     whole_order_returned  true          goods 500.00   shipping 20.00   tax 20.00
+     *     basis                 amount_actually_paid          (the CLAMP, not the components)
+     *     bound                 orders.final_price_no_financial_row    bound_amount 40.00
+     *     limit                 40.00         paid_ceiling_applied true
+     *     settling a posted 540 -> amount 40.00, capped true, tax_added 0.00
+     *
+     * So the arms are PAID and then clamped away: the `J39`-b bound's no-row arm has only
+     * `orders.final_price` to read, and the line door has written it DOWN to what is still owed.
+     * **A 500.00 shortfall, and it is `GAP-1111`, which is with the owner** — the question there
+     * being whether a `Paid` order with no ledger row may be bounded by the RECONSTRUCTED total
+     * instead, and how a COD order collected AFTER the return is then to be told apart. Raising
+     * the bound pays out more, so it is not an engineering call, and this case therefore pins the
+     * CURRENT figure. **Do not resync it.** If it moves, the owner has ruled and the ruling is the
+     * thing to cite.
+     *
+     * Note what is NOT wrong here: nothing exceeds the bound, `capped` is honest, and `tax_added`
+     * is 0.00 rather than a figure the payout does not contain.
+     */
+    public function test_the_line_doors_whole_order_return_is_still_clamped_with_no_ledger_row(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+
+        foreach ([501, 502] as $productId) {
+            $returned = Order::product_return([
+                'product_id' => $productId, 'variant_id' => 0, 'order_id' => $order->id,
+            ]);
+            $this->assertSame('success', (string) ($returned['status'] ?? ''),
+                'PREMISE: the real door accepted the line. ' . json_encode($returned));
+        }
+
+        DB::table('store_order_financials')->where('order_id', $order->id)->delete();
+
+        $this->assertSame(0, DB::table('store_order_financials')->where('order_id', $order->id)->count(),
+            'PREMISE: this is the historical no-ledger-row population');
+        $this->assertSame(
+            40.0,
+            (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'PREMISE: and the door has written the recorded total DOWN, which is the only figure '
+            . 'the no-row arm of the bound has to read'
+        );
+
+        $service = app(RefundIntegrityService::class);
+        $entitlement = $service->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        /* The QUALIFICATION is fine — this is what separates GAP-1111 from GAP-398(B). */
+        $this->assertTrue((bool) $entitlement['whole_order_returned'],
+            'it IS a whole-order return even here, so the GAP-398(B) mechanism is not what is '
+            . 'short: the arms below are computed, not withheld');
+        $this->assertSame(20.0, (float) $entitlement['shipping'], 'the shipping arm is computed');
+        $this->assertSame(20.0, (float) $entitlement['tax'], 'and so is the tax arm');
+        $this->assertSame(
+            RefundIntegrityService::BASIS_AMOUNT_PAID,
+            (string) $entitlement['basis'],
+            'and the basis then names the CLAMP rather than the three components, which is the '
+            . 'honest half: the ceiling really is the bound here, not the arms'
+        );
+
+        /* THE BOUND is what clamps it, and that is the open owner question. */
+        $this->assertSame(40.0, (float) $entitlement['limit'],
+            'GAP-1111: the no-row arm of the J39-b bound reads the written-down total, so a '
+            . 'customer who returned every unit of a 540.00 order is entitled to 40.00. This is '
+            . 'WITH THE OWNER. Do not resync this figure — if it has moved, cite the ruling.');
+        $this->assertSame('orders.final_price_no_financial_row', (string) $entitlement['bound'],
+            'and the bound NAMES the arm, so the reason is reconstructible from the audit record');
+        $this->assertTrue((bool) $entitlement['paid_ceiling_applied'],
+            'and the clamp is declared rather than silent');
+
+        $settled = $service->settlementAmount(540.0, $entitlement);
+
+        $this->assertSame(40.0, (float) $settled['amount'], 'the payout is the clamp');
+        $this->assertTrue((bool) $settled['capped'], 'and it is reported as capped');
+        $this->assertSame(0.0, (float) $settled['tax_added'],
+            'and NO tax is claimed to have been added, because none was: a `tax_added` the payout '
+            . 'does not contain would be a false financial record, which is the half of this that '
+            . 'is already right');
+    }
+
+    /**
+     * AND THE SECOND DOOR IS NOT IN `GAP-1111`'s POPULATION AT ALL, which that row does not say.
+     *
+     * `order_refund_request()` zeroes the LINES and leaves `orders.final_price` alone, so the
+     * no-row arm reads an intact 540.00 and the ceiling is the whole charge. Measured 2026-12-03:
+     * limit 540.00, bound `orders.final_price_no_financial_row`, `paid_ceiling_applied` FALSE.
+     *
+     * So the 500.00 shortfall is a consequence of the LINE door writing the total down, not of the
+     * missing ledger row by itself — which is worth knowing before anyone sizes the population.
+     */
+    public function test_the_request_door_is_not_clamped_by_a_missing_ledger_row(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+
+        $this->acceptedWholeOrderReturn($store, $order);
+
+        DB::table('store_order_financials')->where('order_id', $order->id)->delete();
+
+        $this->assertSame(
+            540.0,
+            (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'PREMISE: this door leaves the recorded total alone — that is the whole difference'
+        );
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertTrue((bool) $entitlement['whole_order_returned']);
+        $this->assertSame('orders.final_price_no_financial_row', (string) $entitlement['bound'],
+            'PREMISE: it IS on the no-row arm, so this is the same arm GAP-1111 is about');
+        $this->assertSame(540.0, (float) $entitlement['limit'],
+            'and the arm is harmless here, because the figure it reads was never written down');
+        $this->assertFalse((bool) $entitlement['paid_ceiling_applied'],
+            'so no clamp is applied at all');
+        $this->assertSame(20.0, (float) $entitlement['tax'], 'and the tax is payable in full');
     }
 }

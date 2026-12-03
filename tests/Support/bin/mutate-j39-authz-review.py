@@ -3,7 +3,7 @@
 THE MANDATORY AUTHORIZATION REVIEW OF `wk/money` — MUTATIONS FOR ITS THREE FINDINGS, ITS NIT AND
 THE TWO CENSUS CORRECTIONS THAT FELL OUT OF THEM.
 
-TWENTY-SEVEN one-change mutations, 26 CAUGHT and ONE DECLARED SURVIVOR, each applied alone, run, and
+TWENTY-EIGHT one-change mutations, 27 CAUGHT and ONE DECLARED SURVIVOR, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime and clears
 compiled Blades, because three earlier runs in this repository lied for want of that).
 
@@ -76,7 +76,20 @@ GROUPED BY THE FINDING THEY ATTACK.
          the other pin reddens for the same reason. (P4) gives the refund screen an editable amount
          input, which is what would make (A) reachable by an ordinary merchant instead of by a
          hand-crafted POST -- the premise that keeps the row non-blocking, asserted rather than
-         assumed.
+         assumed. (P5) IS CONDITION 5's, ADDED 2026-12-03: it reads a flat coupon as having
+         consumed the recorded tax, which is the candidate remedy for an order whose coupon equals
+         its tax. The couponed rows of that pin then settle 500.00 against 520.00 collected on a
+         return of every unit, and the UNCOUPONED control is untouched -- which is what makes the
+         pin a measurement of the coupon rather than of the completion in general.
+
+         (P3)'S FILTER MOVED ON 2026-12-03 and the entry did not. It named
+         `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, replaced because
+         its fixture modelled a shape neither return door writes -- both real doors DO qualify and
+         DO pay the shipping and the tax, measured. Its successor pins the same predicate posture
+         on the same fixture with that provenance stated, and `P3` now names it. The filter had
+         been dead, which no roster-count ratchet can see; `mutate.py --check` and
+         `RefundSettlementCarriesTheTaxTest::test_every_j39_mutation_anchor_and_filter_is_still_live`
+         are what say so now.
 
   THE CENSUSES  (C1-C4). (C1) and (C2) drop the `store_id` predicate from `J39`-b's ledger read and
          are caught INDEPENDENTLY by the service-layer census and the per-table census -- which is
@@ -96,7 +109,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 CONTROLLER = 'app/Http/Controllers/OrderRefundController.php'
 POLICY = 'app/Services/RefundPolicy.php'
@@ -163,9 +176,14 @@ AUDIT_SHAPE = "            'charge_shape' => (string) ($entitlement['charge_shap
 COMPLETION_GATE = ('        if ($amount > 0 && $wholeOrder && $tax > 0 '
                    '&& $chargeShape === self::CHARGE_TAX_ON_TOP) {')
 
-EVERY_LINE_EMPTY = """            if ($remaining === null || $remaining > 0) {
-                $everyLineEmpty = false;
-            }"""
+# THE RESOLVER'S SIGNATURE. See `X1b` for why the anchor is the signature and not the body.
+FIND_REFUND_HEAD = ('    protected function findRefundInCurrentStore($refundId): ?OrderRefund'
+                    '\n    {')
+
+# ONE DISTINCTIVE STATEMENT rather than the `if` around it: this was the three-line block and
+# went DEAD when the block became an `elseif` of the `$flaggedReturned` arm. The loosening is
+# expressed by guarding the assignment, which is the same change to the predicate.
+EVERY_LINE_EMPTY = '                $everyLineEmpty = false;'
 
 HIDDEN_PRICE_INPUT = ('<input type="hidden" value="{{ $data[\'return_price\'] }}" '
                       'class="product_refund_price">')
@@ -277,11 +295,14 @@ MUTATIONS = [
     Mutation(
         'X1b BOTH tenant controls go: the predicate and OrderRefund\'s StoreScope',
         CONTROLLER,
-        """        return OrderRefund::where('id', $refundId)
-            ->where('store_id', $storeId)
-            ->first();""",
-        """        return OrderRefund::withoutGlobalScopes()->where('id', $refundId)
-            ->first();""",
+        # ANCHORED ON THE METHOD'S OWN SIGNATURE, which is the one text in it that cannot drift.
+        # This read the resolver's whole return statement and went DEAD when `GAP-1228` added the
+        # `(int)` cast to it. An early return ahead of the body removes BOTH controls -- no
+        # `store_id` predicate and no `StoreScope` -- which is exactly what the name says; the rest
+        # of the method becomes unreachable, which PHP accepts.
+        FIND_REFUND_HEAD,
+        FIND_REFUND_HEAD
+        + "\n        return OrderRefund::withoutGlobalScopes()->where('id', $refundId)->first();",
         BELONGS, CROSS_STORE,
     ),
     Mutation(
@@ -296,6 +317,14 @@ MUTATIONS = [
         'X3  GAP-390\'s mismatch guard is removed  [DECLARED SURVIVOR: attribution control]',
         CONTROLLER, MISMATCH_GUARD, '',
         BELONGS, CROSS_STORE,
+        # DECLARED TO THE HARNESS AND NOT ONLY TO THE READER. `DECLARED_SURVIVORS` below is prose:
+        # it told a human which entry was meant to survive while this script's exit code stayed
+        # permanently 1, so a REAL survivor arriving here would have been invisible -- the fourth
+        # way a mutation run lies, in `mutate.py`'s own docstring, in the file that quotes it.
+        # With `expected` set, the harness checks the set in BOTH directions: an undeclared
+        # survivor fails, and an X3 that becomes CAUGHT fails too, which is the condition the
+        # argument above actually cares about.
+        expected='survives',
     ),
 
     # ---- THE CENSUSES ------------------------------------------------------------------------
@@ -357,14 +386,29 @@ MUTATIONS = [
     Mutation(
         'P3  $everyLineEmpty is loosened to refunded_qty >= qty (one of the candidate remedies)',
         INTEGRITY, EVERY_LINE_EMPTY,
-        """            $returnedAll = isset($line['refunded_qty'], $line['qty'])
-                && is_numeric($line['refunded_qty']) && is_numeric($line['qty'])
-                && (float) $line['refunded_qty'] >= (float) $line['qty'];
-
-            if (! $returnedAll && ($remaining === null || $remaining > 0)) {
-                $everyLineEmpty = false;
-            }""",
-        FIGURE, 'test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return',
+        """                if (! (isset($line['refunded_qty'], $line['qty'])
+                    && is_numeric($line['refunded_qty']) && is_numeric($line['qty'])
+                    && (float) $line['refunded_qty'] >= (float) $line['qty'])) {
+                    $everyLineEmpty = false;
+                }""",
+        # THE CONTROL MOVED WITH THE PIN IT CONTROLS. It named
+        # `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, which was replaced
+        # on 2026-12-03 because its fixture modelled a shape neither return door writes. The case
+        # below pins the same predicate posture on the same fixture, with its provenance stated.
+        FIGURE, 'test_the_shape_gap_398_b_recorded_is_written_by_neither_return_door',
+    ),
+    Mutation(
+        # CONDITION 5's CONTROL. The pin it attacks measures a couponed order and an UNCOUPONED
+        # control side by side, so the mutation has to separate them: this one reads a flat coupon
+        # as having consumed the recorded tax, which is the candidate remedy's direction. The
+        # couponed rows then settle 500.00 instead of 520.00 -- 20.00 off a customer who returned
+        # every unit -- and the control is untouched. That is a PAYOUT change and therefore the
+        # owner's; the mutation exists so it cannot be made by a quiet edit.
+        'P5  a flat coupon is read as consuming the recorded tax (CONDITION 5 candidate)',
+        INTEGRITY,
+        '[$tax, $taxSource] = $wholeOrderReturned',
+        "[$tax, $taxSource] = $wholeOrderReturned && (float) ($order->coupon_price ?? 0) <= 0.0",
+        FIGURE, 'test_pin_a_coupon_equal_to_the_tax_still_completes_and_keeps_the_shipping_on_the_order',
     ),
     Mutation(
         'P4  the refund screen grows an editable amount input (what makes GAP-398 reachable)',
@@ -376,8 +420,13 @@ MUTATIONS = [
 ]
 
 # `X3` must SURVIVE: see the docstring. It is the one entry whose survival is the evidence.
+# KEPT AS THE READER'S INDEX, and no longer the only statement of it: `X3` itself now carries
+# `expected='survives'`, so the harness enforces this list rather than merely being described by
+# it. `RefundSettlementCarriesTheTaxTest::test_the_authorization_review_script_quotes_its_real_mutation_count`
+# asserts this line, and `test_every_j39_mutation_anchor_and_filter_is_still_live` asserts that
+# the two agree.
 DECLARED_SURVIVORS = ['X3']
 
 if __name__ == '__main__':
     print(__doc__)
-    sys.exit(run(MUTATIONS))
+    sys.exit(main(MUTATIONS))

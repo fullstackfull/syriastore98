@@ -34,8 +34,13 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * The shortfall on record was *"short by **40.00** where a payment of 540 is recorded, and by
  * **200.00** where no payment record exists"*, taken from a **synthetic** fixture that writes the
- * `refunded_qty`/`refunded_value` counters and leaves `qty` alone
- * (`RefundSettlementCarriesTheTaxTest::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`).
+ * `refunded_qty`/`refunded_value` counters and leaves `qty` alone. That fixture lived in a pin of
+ * `RefundSettlementCarriesTheTaxTest` whose name was
+ * `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return` — **REMOVED 2026-12-03**,
+ * so the name is written here without the `Class::method` citation shape on purpose: it resolves to
+ * nothing and `CitedTestMethodsExistTest` is right to say so. A shape no writer produces cannot pin
+ * a behaviour. The fixture itself survives, relabelled, as
+ * `RefundSettlementCarriesTheTaxTest::test_the_shape_gap_398_b_recorded_is_written_by_neither_return_door`.
  *
  * DRIVEN THROUGH THE REAL DOOR INSTEAD — `Order::product_return()` on both lines of the canonical
  * 500 goods / 20 shipping / 20 tax order — the door writes something else again, and the answer is

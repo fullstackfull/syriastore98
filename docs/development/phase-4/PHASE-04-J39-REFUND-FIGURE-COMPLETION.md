@@ -1106,7 +1106,9 @@ as the two pins `J39` later **inverted** when the owner ruled. It is not an endo
   records the full amount collected while the order's total records less. Corrected in the docblock.
   **The half that keeps the arm safe is confirmed:** it sits inside `if ($paid > 0)`, verified by
   walking the enclosure, so it can never reopen `BOUND_NOTHING_PAID`.
-* **`NEW 3` — a split-path whole return can never satisfy `whole_order_returned`.** `$everyLineEmpty`
+* **`NEW 3` — ~~a split-path whole return can never satisfy `whole_order_returned`~~ — SUPERSEDED
+  2026-12-03; the correction is the blockquote at the end of this bullet and the claim below it is
+  HISTORICAL.** `$everyLineEmpty`
   requires every line's `qty` to be exactly 0, and `Order::performProductReturn()` writes the return
   flags and `final_price` but **never zeroes a line's `qty`** (read by walking its body: the only
   `qty` references are the two stock-restore calls). So **both** the shipping arm and the tax arm are
@@ -1126,10 +1128,69 @@ as the two pins `J39` later **inverted** when the owner ruled. It is not an endo
   bounds the refund as well. **A shortfall, never an over-refund**, and consistent with the
   conservative posture `J39` took everywhere else; but the owner's *"a full refund must include the
   applicable tax actually paid"* **is not met for this population**, so it is on the record rather
-  than argued away. Pinned by
-  `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`. **Not fixed:** the candidate
-  remedies (zero a fully returned line's `qty`, or read `refunded_qty >= qty`) both pay out **more**
-  on a live population, which is the owner's call. On `GAP-398` with these figures.
+  than argued away. **Not fixed:** the candidate remedies (zero a fully returned line's `qty`, or
+  read `refunded_qty >= qty`) both pay out **more** on a live population, which is the owner's call.
+
+  > **CORRECTED 2026-12-03 — THE RESIDUAL ABOVE IS NOT THERE, AND THE FIXTURE IT WAS MEASURED ON IS
+  > NEITHER RETURN DOOR'S OUTPUT.** The paragraph above is left standing because this project records
+  > that a figure was wrong and why; everything in it is superseded by what follows.
+  >
+  > The two premises are still true — `$everyLineEmpty` does require a readable `qty` of 0, and
+  > `performProductReturn()` does leave `qty` alone. **The conclusion is not**, because the predicate
+  > no longer reads `qty` alone: `refundEntitlementLimit()`'s `$flaggedReturned` branch satisfies a
+  > line by its `return` flag instead, and that branch **is** the `J49`(B) fix. The service's own
+  > docblock records the 500.00 shortfall in the PAST tense (*"before this branch `$anyCounter` was
+  > FALSE for every such order"*) while this entry and `GAP-398`(B) went on quoting it as live.
+  >
+  > And the pin's fixture wrote `refunded_qty`/`refunded_value` with `qty` left intact and **no
+  > `return` flag** — the request door's counters on the line door's quantities, which no writer in
+  > this application produces. Re-measured on the canonical 500 / 20 / 20 order by driving each door
+  > ITSELF rather than imitating its output:
+  >
+  > | shape | whole | goods | shipping | tax | limit | basis | `charge_shape` |
+  > |---|---|---|---|---|---|---|---|
+  > | the LINE door (`Order::product_return()`, both lines) | **true** | 500.00 | **20.00** | **20.00** | **540.00** | `returned_goods_shipping_and_tax` | `tax_charged_on_top_of_the_lines` |
+  > | the REQUEST door (`order_refund_request()`, whole order) | **true** | 500.00 | **20.00** | **20.00** | **540.00** | `returned_goods_shipping_and_tax` | `tax_charged_on_top_of_the_lines` |
+  > | the two composed on one order | **true** | 500.00 | 20.00 | 20.00 | 540.00 | `returned_goods_shipping_and_tax` | `tax_charged_on_top_of_the_lines` |
+  > | a flagged line whose `qty` is absent or non-numeric | **true** | 500.00 | 20.00 | 20.00 | 540.00 | `returned_goods_shipping_and_tax` | `tax_charged_on_top_of_the_lines` |
+  > | a genuine PARTIAL return (one line of two) | false | 300.00 | 0.00 | 0.00 | 300.00 | `returned_goods` | `charge_does_not_decompose` |
+  > | **the pin's own fixture** (counters, `qty` kept, no flag) | false | 500.00 | 0.00 | 0.00 | 500.00 | `returned_goods` | `charge_does_not_decompose` |
+  >
+  > So **both real doors already qualify and already pay the shipping and the tax**, with or without
+  > a coupon (a 5.00 coupon gives 535.00, clamped by `amount_actually_paid`, tax still 20.00). The
+  > line door's 540.00 depends on `Order::originalRecordedTotalFor()` reconstructing the total it
+  > wrote down — which is why the `J49`(B) reconstruction is load-bearing here and why the pin,
+  > measuring a shape with no flagged line to reconstruct from, saw `charge_does_not_decompose`.
+  >
+  > **WHAT REMAINS — TWO THINGS, AND NEITHER IS THE MECHANISM RECORDED ABOVE.**
+  >
+  > **(i) A POS order reaches NEITHER door** — `linesAreReturnable()` refuses it at the line door
+  > (*"This order cannot be returned from here."*) and the request door's own per-line check reads an
+  > absent `qty`, so **no `order_refunds` row is written at all** — so it never becomes a whole-order
+  > return. It loses no tax either: the no-counter fallback hands it its **whole recorded total**,
+  > 540.00, which already contains the tax charged.
+  >
+  > **(ii) A 500.00 SHORTFALL IS STILL REAL, AND IT IS `GAP-1111`.** Measured the same day, the LINE
+  > door on an order with **no `store_order_financials` row**: `whole_order_returned` **true**, goods
+  > 500.00, shipping 20.00, tax 20.00 — all three arms computed — and then `limit` **40.00**, bound
+  > `orders.final_price_no_financial_row`, `paid_ceiling_applied` **true**, `basis`
+  > `amount_actually_paid`; settling a posted 540.00 pays **40.00**, `capped` true, `tax_added`
+  > **0.00**. So the arms are earned and clamped away by the `J39`-b bound's no-row arm, which has
+  > only the written-down total to read. **That is a BOUND question, it is on `GAP-1111`, and it is
+  > with the owner** — raising it pays out more on a live population.
+  >
+  > **The request door is not in that population at all**, which `GAP-1111` does not say: it leaves
+  > `orders.final_price` intact, so the same arm reads 540.00 and applies no clamp. The shortfall is
+  > a consequence of the LINE door writing the total down, not of the missing row by itself — worth
+  > knowing before anyone sizes the population. Both halves are pinned
+  > (`::test_the_line_doors_whole_order_return_is_still_clamped_with_no_ledger_row`,
+  > `::test_the_request_door_is_not_clamped_by_a_missing_ledger_row`).
+  >
+  > The replaced pin is now four cases that drive the doors themselves plus the POS shape, and the
+  > historical fixture is kept as a pin on the predicate's deliberate posture (`null` is not empty;
+  > `$everyLineEmpty` is not `refunded_qty >= qty`) with its provenance stated —
+  > `RefundSettlementCarriesTheTaxTest::test_the_line_return_door_is_a_whole_order_return_and_pays_the_shipping_and_the_tax`
+  > and its three siblings. `GAP-398`(**A**) is untouched by all of this and remains with the owner.
 
 ### Where that leaves the branch
 
@@ -1145,3 +1206,12 @@ of this section: `GAP-398` carries two money questions — the partial payout th
 tax, and the split-path whole return that receives neither shipping nor tax — and **both are pinned
 rather than answered.** Integration does not decide them; it carries them forward with their
 figures attached. Integration itself is the coordinator's call, not this document's.
+
+**AMENDED 2026-12-03: `GAP-398` CARRIES **ONE** MONEY QUESTION, NOT TWO.** (B) — the split-path
+whole return — was re-measured by driving each return door itself, and **both doors already qualify
+and already pay the shipping and the tax**; the shape the residual was measured on is written by
+neither. See the correction inside `NEW 3` above. (A) stands exactly as recorded and is still the
+owner's. **This does not mean the money is settled:** a 500.00 shortfall on the line door with no
+ledger row is real, measured and pinned — but it is the `J39`-b BOUND, carried on **`GAP-1111`**,
+which was already with the owner before this correction. Moving a residual to the row that actually
+owns it is the point of the exercise, not a reduction in what is open.

@@ -262,7 +262,7 @@ completeness" is about.**
 | `J39`-a scope | **"Complete it: the figure must carry the tax."** | Add the tax term **server-side** so a full refund's amount INCLUDES the recorded tax, rather than relying on a client to send it. Needs its own regression tests, Arabic and English strings, and **a further independent financial review of the new figure** — explicitly not to be shipped on the existing `J39` tests, which drive the handler directly and did not catch this. |
 | `J39`-b the bound | **"Clamp against what was actually paid."** | Read `store_order_financials.paid_amount` — written once at order creation, `decimal(15,2)` in production, never updated by any refund path (verified). Implements the ruling's last sentence literally. **Measured gap being closed:** a delivered, `Unpaid`, `cod` order admits **540.00** while `paid_amount` is **0.00**, and neither refund door reads `payment_status` anywhere. Must fail closed for an order with no financial row **without** refusing legitimate refunds on historical ones. |
 | `J39`-c the residual | **"Drop tax from the recomputation on a full refund."** | On the `Refunded` branch, stop adding `tax_price` back into the recomputed total when the whole order came back. **Measured:** the platform pays 540.00 and leaves `orders.final_price` at **40.00** — exactly delivery + tax — and that residual **doubled** from 20.00 with the `J39` change, while `orders.final_price` is what revenue reporting reads. The **shipping** half of the same residual is pre-existing and stays, by this decision's own wording. |
-| `J39`-d three cleanups | **"Fix all three as engineering corrections."** | (a) Compare the clamp at two decimal places or in cents — it fires spuriously on **roughly a seventh** of taxed full returns -- **14.68%** over 40,000 consistent synthetic orders at seed 20261130, by the committed generator `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`; the 14.40% this row quoted until 2026-12-01 came from a generator that was never committed and the review's own returned 16.54%, so only the order of magnitude is distribution-free (`F9`); no money moves (largest reduction 9.1e-13) but it writes a misleading `cap_basis` into `audit_logs` and emits a warning naming three causes that apply to none of them, and that warning is the control's only observability. (b) Document and test the partial-return clamp as deliberate — it applies there too, which the docblock and tests present as whole-order-only. (c) Correct the `is_numeric` claim: `TAX_WITHHELD_UNREADABLE` is dead on the live path because `$casts['tax_price'] => 'float'` runs first. |
+| `J39`-d three cleanups | **"Fix all three as engineering corrections."** | (a) Compare the clamp at two decimal places or in cents — it fires spuriously on **roughly a seventh** of taxed full returns -- **14.68%** over 40,000 consistent synthetic orders at seed 20261130, by the committed generator `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`; the 14.40% this row quoted until 2026-12-01 came from a generator that was never committed and the review's own returned 16.54%, so only the order of magnitude is distribution-free (`F9`); no money moves (largest spurious reduction **1.81899e-12** by that same generator — this row read *"largest reduction 9.1e-13"* until 2026-12-03, a ROUNDING of the superseded uncommitted generator's 9.095e-13 and wrong by a factor of two, quoted as a current measurement in the same sentence that corrects the percentage beside it; the superseded figure survives below as the record of having been wrong, and the reduction is bounded by the double's spacing at the magnitudes drawn rather than by the sample size, so it is quoted WITH its generator or not at all) but it writes a misleading `cap_basis` into `audit_logs` and emits a warning naming three causes that apply to none of them, and that warning is the control's only observability. (b) Document and test the partial-return clamp as deliberate — it applies there too, which the docblock and tests present as whole-order-only. (c) Correct the `is_numeric` claim: `TAX_WITHHELD_UNREADABLE` is dead on the live path because `$casts['tax_price'] => 'float'` runs first. |
 
 **`J39` therefore stays PARTIALLY IMPLEMENTED until (a) lands and is reviewed.** It must not be
 recorded as VERIFIED COMPLETE on the ceiling alone; doing so is the silent scope reduction §4.1
@@ -2548,11 +2548,33 @@ return, and the shipping and tax be paid on it?
 
 **Full evidence, with the measurements and why neither was decided here:** `GAP-398` in
 `MASTER-PLAN-GAP-REGISTER.md`, and §9 of
-`docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`. The present behaviour of both
-is pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`
-and `::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, and the reviewer's own
-suggested change for (A) was driven against that pin to confirm it reddens — so answering this
-entry either way is a visible, tested change rather than a quiet one.
+`docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`. (A)'s present behaviour is
+pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`,
+and the reviewer's own suggested change for (A) was driven against that pin to confirm it reddens —
+so answering this entry either way is a visible, tested change rather than a quiet one.
+
+> **PART (B) OF THIS ENTRY IS WITHDRAWN, 2026-12-03 — IT WAS ALREADY ANSWERED AND ALREADY SHIPPED
+> WHEN IT WAS ASKED, AND NOTHING ABOVE IT IN THIS ENTRY DESCRIBES CURRENT BEHAVIOUR.** Re-measured
+> by driving each return door itself rather than imitating its output: the LINE door
+> (`Order::product_return()`) and the REQUEST door (`order_refund_request()`) **both** give
+> `whole_order_returned` **true**, shipping **20.00**, tax **20.00** and a ceiling of **540.00** on
+> the canonical 500 / 20 / 20 order. The `$flaggedReturned` branch in
+> `RefundIntegrityService::refundEntitlementLimit()` satisfies a returned line by its `return` flag
+> instead of its quantity, and that branch is the `J49`(B) fix whose before/after table this same
+> document already carries under `J260`. The figures (B) quotes came from a hand-built fixture that
+> writes the request door's counters onto the line door's quantities with no `return` flag — a shape
+> **no writer in this application produces** — and the pin that held it, whose name was
+> `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return` (written without the
+> `Class::method` citation shape because it was REMOVED and now resolves to nothing), is replaced by
+> five cases that drive the doors themselves. **There is nothing for you to decide in (B).**
+>
+> **WHAT IS REAL AND STILL YOURS IS NOT THIS QUESTION.** On an order with **no**
+> `store_order_financials` row the line door's whole-order return is clamped to the written-down
+> total — a **500.00 shortfall**, measured again on 2026-12-03 (limit 40.00, `capped` true,
+> `tax_added` 0.00, bound `orders.final_price_no_financial_row`) — exactly as `J260`'s second table
+> row says. That is the `J39`-b bound, carried on `GAP-1111`, and the REQUEST door is not in its
+> population at all because it leaves `orders.final_price` intact. **(A) is untouched by all of
+> this** and is still the live question in this entry.
 
 **Recommendation (added 2026-12-02 by the integrator, because the recommendation pass's four ranges
 did not cover this entry and the directive asks for one per decision).** The two halves get
@@ -6170,6 +6192,17 @@ returned, `payment_type = cod`, 540.00 settled.
 | `orders.final_price` after settlement | **20.00** | **520.00** | 20.00 |
 | `orders.product_price` after settlement | **0.00** | **500.00** | 0.00 |
 | `Order::originalRecordedTotalFor()` afterwards | 20.00 | **1020.00** | — |
+
+**EVERY FIGURE ABOVE IS THE *"Refund Shipping Amount"* BOX **UNTICKED**, AND THAT WAS NOT WRITTEN
+DOWN — a later independent review read the same door as 500.00 for exactly that reason.** Re-measured
+2026-12-03 on this fixture, both tick states, 540.00 settled through the line-return door: unticked
+`final_price` **520.00** with `delivery_price` 20.00, ticked **500.00** with `delivery_price` 0.00.
+**Both are real and neither supersedes the other** — the 20.00 between them is the delivery charge,
+which `RefundAmonut()` zeroes on a ticked refund. The cause the review gave (*"`J39-c` removed
+exactly the 20.00 tax"*) is not the cause: that removal is already in both readings, the pre-`J39-c`
+unticked figure having been 540.00. So this row stands as recorded and both figures are now pinned,
+in `RefundReconstructionConsistencyTest`; the full note is in
+`docs/development/phase-4/PHASE-04-J400-SETTLED-RECOMPUTE-DOOR-DIVERGENCE.md`.
 
 The last row is the figure `GAP-1104`'s docblock already measured at 1020.00 against a true 540.00
 and treated as a reason to harden the charge-shape question rather than to fix the writer. **The
