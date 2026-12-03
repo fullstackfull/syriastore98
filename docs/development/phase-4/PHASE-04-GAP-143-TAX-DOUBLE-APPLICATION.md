@@ -769,3 +769,43 @@ did not move.
 over a `git archive` of the merge base and of this head, per file — not by counting the diff's `+`
 lines. A diff count cannot tell a moved line from a new one, and `TopSellersByRevenue`'s own
 docblock already records a grep over-counting by 3 against this same census on 2026-12-02.
+### 12.14 TWO TESTS THIS LANE DID NOT TOUCH WENT RED, AND BOTH WERE RIGHT (`GAP-1401`)
+
+**The sweep of `tests/Feature/{Security,Commerce,Tenancy}` and `tests/Unit/Tenancy` answered 4
+failed / 1 skipped / 11,641 passed (104,209 assertions) in 2,693.89s. Three of the four were this
+lane's, none of them in a file this lane had edited**, which is the argument for running a wide
+sweep rather than a per-slice set.
+
+**(a) `GAP-1401` — A RECORDED DISCOUNT THE SERVER DID NOT SUBTRACT WAS BEING ADDED BACK INTO THE
+MERCHANDISE.** `ResidualSafetyCorrectionsTest::test_an_accepted_coupon_cannot_zero_the_order_total`
+and `::test_the_confirmation_preview_agrees_with_what_order_save_records` both read
+`orders.product_price` as *"the basket total this order was built from"* — which it WAS before §1 Q2
+made it net merchandise — and both read **107.00** on a 100.00 basket. Measured through
+`order-save`: `final_price` 100.00, `coupon_price` 7.00, `product_price` 107.00. `ordersave()`
+accepts `apply_coupon()`'s answer when it is positive and not larger than the basket; for the one
+coupon type that path accepts, the answer comes back UNDISCOUNTED, so the basket loses nothing and
+the handler's own `$ssCouponChargedDiscount` is correctly 0.0 — while `orders.coupon_price` keeps the
+coupon's configured number by an earlier package's deliberate choice. The writer now hands the helper
+*the discount the basket really lost*. **The row then does not reconcile, and that is the point:**
+writing 107.00 balances the identity and silences the only instrument that would ever name the lying
+component. Both halves pinned by `RecordedCouponDoesNotInflateMerchandiseTest` (3 of 3 mutations
+caught, one of them proving the fix is not merely *"pass zero"*), and the two Residual cases went
+green **without being edited**, which is how one can tell whose defect it was.
+
+**(b) THE STRIPE PAYMENT SHEET'S PREMISE WAS A DESCRIPTION OF THE DEFECT, and its own message said
+what to do.** `PaymentSheetAmountAuthorityTest` asserted `total_sub_price == 121.00` with the note
+*"If the platform has been fixed, this test should be re-derived rather than adjusted."* It has been:
+that key now reads 110.00, **so the two cart keys agree for a carriage-free basket and writing
+110.00 in place of 121.00 would have left a test that cannot tell the two keys apart at all.** The
+distinguishing power was restored from the property that is still true and is the handler's own
+stated reason for its choice — `total_sub_price` is settable by the payer through
+`shipping_final_price` (measured: 500 → 610.00, −999 → −889.00) and `total_final_price` is not — so
+the re-derived case now POSTS that key to the payment sheet and asserts the amount stays 11000. Two
+mutations caught, including switching the handler to the key the payer can move, which the old
+premise could no longer catch. The handler's five-figure measured table is annotated rather than
+deleted, because it is why the key was chosen; three of its five figures are pre-correction and now
+say so.
+
+**(c) `PlanActivationRailguardTest`'s premise failure is NOT this lane's** — zero lines of this diff
+name `assignPlan`, `plan_expire_date` or `RenewalAnchor`, it reproduces in isolation at the merge
+base, and the integrated tree has since fixed it (`J28`).

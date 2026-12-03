@@ -9706,6 +9706,24 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         //     orders.product_price          121.00
         //     orders.tax_price                0.00
         //
+        // THREE OF THOSE FIVE FIGURES ARE PRE-CORRECTION AS OF 2026-12-03, AND THE TABLE IS KEPT
+        // BECAUSE IT IS WHY THIS KEY WAS CHOSEN. `GAP-143` (a) / owner ruling §1 Q1 and Q2 landed:
+        // the band is applied ONCE, so for this same fixture `total_sub_price` is now 110.00 (the
+        // corrected basket charge plus carriage, measured), and under the ruled `net_base`
+        // representation the order records `product_price` as the net merchandise with the
+        // applicable tax beside it in `tax_price` instead of 121.00 / 0.00. `total_final_price`
+        // and `orders.final_price` are unchanged at 110.00, so THE KEY THIS HANDLER CHARGES AND
+        // THE AMOUNT IT SENDS ARE UNCHANGED -- nothing below this comment moved.
+        //
+        // AND THE REASON FOR THE CHOICE SURVIVED THE CORRECTION, which is the part worth stating:
+        // the two keys now agree for a carriage-free basket, so "it matches the order" no longer
+        // distinguishes them, and what does is that `total_sub_price` is still SETTABLE BY THE
+        // PAYER through `shipping_final_price` (measured 2026-12-03 on the same fixture: 500 gives
+        // 610.00, -999 gives -889.00) while `total_final_price` is not. The re-derived
+        // `PaymentSheetAmountAuthorityTest::test_the_amount_matches_what_the_order_records_as_owed`
+        // now posts that key to this endpoint and asserts the amount stays 11000; a mutation that
+        // switches this line to `total_sub_price` is caught by it.
+        //
         // So `total_final_price` is the figure that matches the order, and `total_sub_price`
         // double-counts the tax: the per-line price is already tax-inclusive, and `$final_total`
         // (built at 757-762) adds `$tax_price` -- itself computed on the already-taxed line total --
@@ -11331,9 +11349,24 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * `App\Support\Commerce\OrderPriceComponents::productPriceFor()`. It cannot move a
          * charge: `final_price` is already decided above.
          */
+        /*
+         * `GAP-1401` -- THE COUPON COMPONENT IS THE DISCOUNT THE BASKET REALLY LOST, NOT THE
+         * COLUMN. `$order->coupon_price` carries the coupon's CONFIGURED number, which this
+         * handler records even when `apply_coupon()` returned an unreduced total and the guard
+         * above therefore charged full price (`P4-F135`'s note: it KEEPS the configured number).
+         * Handing that column to the identity added back a discount nobody gave: MEASURED through
+         * `order-save` on a 100.00 basket with a 7.00 `fixed product discount` coupon --
+         * final_price 100.00, coupon_price 7.00, product_price **107.00**, merchandise worth more
+         * than the goods. `$ssCouponChargedDiscount` is the same handler's own figure for *the
+         * discount the basket really loses* (0.0 here), so the recorded merchandise is 100.00 and
+         * the row's disagreement with `coupon_price` is left VISIBLE for
+         * `OrderTotalReconciler` to report rather than balanced away inside merchandise.
+         * Both directions asserted by
+         * `Tests\Feature\Commerce\RecordedCouponDoesNotInflateMerchandiseTest`.
+         */
         $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
             $basketTotalOwed ?? $order->final_price,
-                $order->tax_price, $order->delivery_price, $order->coupon_price
+                $order->tax_price, $order->delivery_price, $ssCouponChargedDiscount
         );
         $order->payment_comment = !empty($request->payment_comment) ? $request->payment_comment : '-';
         $order->payment_type = $request->payment_type;
