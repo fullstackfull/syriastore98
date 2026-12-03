@@ -160,6 +160,42 @@ final class VendoredMarketingRouteInventoryTest extends TestCase
         $this->assertTrue(Inventory::isOwnershipRule('tenant-store:store_id'));
         $this->assertTrue(Inventory::isOwnershipRule('owner:campaign'));
         $this->assertTrue(Inventory::isOwnershipRule('settings:store'));
+
+        // P1-SEC-97's rule type, and it needs its own entry: `tenant-store-slug:` does NOT start with
+        // `tenant-store:` (the thirteenth byte is `-`, not `:`), so the prefix list would have read it
+        // as unknown -- i.e. as NOT an ownership rule -- and the inventory would have reported the
+        // consent route ungated while the guard was enforcing it.
+        $this->assertTrue(Inventory::isOwnershipRule('tenant-store-slug:slug'));
+    }
+
+    /**
+     * P1-SEC-97, ASSERTED BY ROUTE because the handler's disposition cannot carry it.
+     *
+     * `StoreController@cardCookieConsent` stays `residual` -- it `unserialize()`s a plaintext
+     * `http://ip-api.com` response, which is P1-SEC-77 (d) and the owner's -- so
+     * `test_every_handler_declared_guarded_is_ownership_gated_on_every_route_that_reaches_it` does
+     * not look at it, and dropping it to `guarded` to get that assertion would take the open
+     * unserialize off the printed residual list. The project's rule is never to silence a residual by
+     * deleting its entry, so the ownership half is asserted here instead, keyed on the uri.
+     */
+    public function test_the_consent_route_carries_the_slug_ownership_rule(): void
+    {
+        $consent = array_values(array_filter(
+            $this->rows(),
+            fn ($r) => str_ends_with((string) $r['action'], 'StoreController@cardCookieConsent')
+        ));
+
+        $this->assertNotSame([], $consent,
+            'The cookie-consent route is no longer in the booted table for these modules, so P1-SEC-97\'s '
+            . 'rule is asserting nothing. If the module dropped the route, remove this case WITH the rule.');
+
+        foreach ($consent as $row) {
+            $this->assertSame('tenant-store-slug:slug', $row['rule'],
+                $row['key'] . ': the cookie-consent route no longer carries P1-SEC-97\'s rule, so an entitled '
+                . "merchant can drive ANOTHER TENANT's GDPR consent log again. Rule: " . ($row['rule'] ?? 'NONE'));
+            $this->assertTrue($row['ownership_gated'],
+                $row['key'] . ': the rule is declared but the inventory does not read it as an ownership rule.');
+        }
     }
 
     /**
@@ -271,11 +307,36 @@ final class VendoredMarketingRouteInventoryTest extends TestCase
      */
     public function test_the_inventory_document_quotes_the_measured_counts(): void
     {
-        $path = dirname(__DIR__, 3) . '/docs/development/phase-5/PHASE-05-MARKETING-MODULE-AUTHENTICATED-ROUTE-INVENTORY.md';
+        /*
+         * BOTH DOCUMENTS, because there are two copies of these counts and this assertion read one.
+         * `PHASE-05-P05-09-AUTHENTICATED-ROUTE-INVENTORY.md` quotes the same per-module table as the
+         * executed evidence for the P05-09 row, and until 2026-12-03 nothing checked it -- which is
+         * the hazard this assertion exists for, one document further out. Each document is read with
+         * the SAME row strings, so neither can drift from the measurement or from the other.
+         */
+        $base = dirname(__DIR__, 3) . '/docs/development/phase-5/';
+
+        // The delivered inventory: it carries the per-module table, the disposition tally and the
+        // UNACCOUNTED FOR row.
+        $path = $base . 'PHASE-05-MARKETING-MODULE-AUTHENTICATED-ROUTE-INVENTORY.md';
 
         $this->assertFileExists($path, 'The inventory document is gone; these counts have no reader.');
 
         $doc = (string) file_get_contents($path);
+
+        // EVERY DOCUMENT THAT QUOTES THE PER-MODULE TABLE, READ SEPARATELY. The P05-09 evidence
+        // document quotes the same five columns as its executed figures, and nothing checked that
+        // copy until 2026-12-03. Each is asserted on its own content and NOT on the concatenation of
+        // the two: a concatenated haystack passes when the row is in EITHER document, which is weaker
+        // than reading one of them and would have left this second copy free to drift -- the very
+        // thing a second copy of a figure is dangerous for.
+        $quoting = [$path => $doc];
+
+        foreach (['PHASE-05-P05-09-AUTHENTICATED-ROUTE-INVENTORY.md'] as $also) {
+            $this->assertFileExists($base . $also, "A document quoting these counts is gone: {$also}");
+            $quoting[$base . $also] = (string) file_get_contents($base . $also);
+        }
+
         $rows = $this->rows();
 
         // ---- table 1: per-module counts -----------------------------------------------------
@@ -295,8 +356,12 @@ final class VendoredMarketingRouteInventoryTest extends TestCase
 
         foreach ($measured as $module => $m) {
             $line = '| ' . $module . ' | ' . implode(' | ', [$m['routed'], $m['route_auth'], $m['auth'], $m['gated'], $m['plan']]) . ' |';
-            $this->assertStringContainsString($line, $doc,
-                "The document's per-module row for {$module} is not the measurement. Expected:\n  {$line}");
+
+            foreach ($quoting as $where => $content) {
+                $this->assertStringContainsString($line, $content,
+                    basename($where) . "'s per-module row for {$module} is not the measurement. Expected:\n  {$line}");
+            }
+
             $seen++;
         }
 
@@ -310,8 +375,11 @@ final class VendoredMarketingRouteInventoryTest extends TestCase
             array_sum(array_column($measured, 'plan')),
         ];
 
-        $this->assertStringContainsString('| **total** | **' . implode('** | **', $totals) . '** |', $doc,
-            "The document's total row is not the measurement. Expected: | **total** | **" . implode('** | **', $totals) . '** |');
+        foreach ($quoting as $where => $content) {
+            $this->assertStringContainsString('| **total** | **' . implode('** | **', $totals) . '** |', $content,
+                basename($where) . "'s total row is not the measurement. Expected: | **total** | **"
+                . implode('** | **', $totals) . '** |');
+        }
 
         // ---- table 2: the disposition tally --------------------------------------------------
         $tally = [];

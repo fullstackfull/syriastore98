@@ -223,7 +223,11 @@ class RouteCensusGateTest extends TestCase
         foreach (ModuleRouteManifest::ADMINISTRATIVE as $key => $rule) {
             $known = in_array($rule, self::RULES, true)
                 || preg_match('/^store-row:[a-z_]+:\w+$/', $rule) === 1
-                || preg_match('/^tenant-store:\w+$/', $rule) === 1;
+                || preg_match('/^tenant-store:\w+$/', $rule) === 1
+                // `tenant-store-slug:<request key>`: the store is named by its SLUG in a request key rather
+                // than by its id. A SEPARATE pattern and not a widening of the one above, so that a rule
+                // spelled `tenant-store-slugx:` is still unknown and still fails closed here.
+                || preg_match('/^tenant-store-slug:\w+$/', $rule) === 1;
 
             $this->assertTrue($known, "{$key} has an unknown rule '{$rule}': the guard would fail it closed for everyone but the operator.");
         }

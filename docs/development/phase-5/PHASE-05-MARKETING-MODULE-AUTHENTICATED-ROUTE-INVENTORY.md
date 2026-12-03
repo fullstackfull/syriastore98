@@ -1,6 +1,10 @@
 # The authenticated-route inventory of the three vendored marketing modules
 
 **`P05-09`'s residual.** Measured 2026-12-02 on branch `claude/w8-mktroutes`.
+**Followed up 2026-12-03 on branch `claude/w9-l1-mkt`**, which closed the two findings this inventory
+handed over open (`P1-SEC-97`, `P1-SEC-98`), corrected `P1-SEC-97`'s severity by measurement and
+opened `P1-SEC-99` — see §6c. The companion evidence document is
+`PHASE-05-P05-09-AUTHENTICATED-ROUTE-INVENTORY.md`.
 
 Every figure here is produced by
 `tests/Support/Security/bin/inventory-marketing-module-routes.php` from the **booted route table**
@@ -66,8 +70,8 @@ scanner is the same hazard as a second copy of a figure.
 |---|---|---|---|---|---|
 | BoostSales | 11 | 0 | 9 | 1 | 0 |
 | Campaigns | 81 | 0 | 55 | 25 | 36 |
-| Marketing | 76 | 62 | 62 | 40 | 62 |
-| **total** | **168** | **62** | **126** | **66** | **98** |
+| Marketing | 76 | 62 | 62 | 41 | 62 |
+| **total** | **168** | **62** | **126** | **67** | **98** |
 
 - **routed** — rows in the booted table, one per verb, HEAD folded into GET.
 - **route-level `auth`** — the route itself carries an authentication middleware.
@@ -122,7 +126,7 @@ are exactly these eleven handlers:
 | `StoreController::saveseo` | 1 | `principal` |
 | `StoreController::saveCookiesetting` | 1 | `principal` |
 | `StoreController::cardpdf` | 1 | `storefront` |
-| `StoreController::cardCookieConsent` | 1 | `residual` (`P1-SEC-77` §d **and `P1-SEC-97`**) |
+| `StoreController::cardCookieConsent` | 1 | `residual` (`P1-SEC-77` §d only; **`P1-SEC-97` is now gated** by `tenant-store-slug:slug`) |
 | `ContactController::index` | 2 | `principal` |
 | `AppointmentController::index` | 1 | `principal` |
 | `AppointmentController::create` | 1 | `inert` |
@@ -137,21 +141,78 @@ are exactly these eleven handlers:
    **Already recorded and already the owner's** (`P1-SEC-77` §d): the first-party copy was fixed and
    `UnserializeInAppNamesItsAllowedClassesTest` keeps `app/` clean, but this one is in
    `packages/workdo/` and needs the override pattern or an owner decision.
-2. **`P1-SEC-97`, which this document's first form got wrong**, and an independent review caught it.
-   The note said the consent row "is keyed on the posted `{slug}`'s own store, which is the
-   storefront shape". **There is no slug in the route.** `GET card_cookie_consent` carries
-   `Authenticate` and `PlanModuleCheck:Marketing` (measured), and the handler resolves
+2. **`P1-SEC-97` — CLOSED host-side 2026-12-03**, and this document's first form got it wrong twice,
+   which is worth keeping in both directions. The original note said the consent row "is keyed on
+   the posted `{slug}`'s own store, which is the storefront shape"; **there is no slug in the
+   route**, and an independent review caught that. `GET card_cookie_consent` carries `Authenticate`
+   and `PlanModuleCheck:Marketing` (measured), and the handler resolves
    `Store::where('slug', $request->slug)->first()` — request-keyed, with `Store` absent from
-   `scoped_models`, so no predicate at all — then appends a line to
-   `uploads/sample/<that store's slug>.csv`. That is the **`P1-SEC-95` shape on an authenticated
-   route**: an entitled merchant can append to another tenant's GDPR consent file by naming its
-   slug, gated only on that store's own `is_gdpr_enabled` and `cookie_logging`. **Open**: the rule
-   it needs is keyed on a request SLUG, which this manifest has no vocabulary for, and the same
-   handler is held by item 1. A path-traversal lead through the STORED slug is recorded in the queue
-   as speculative and unchased.
+   `scoped_models`, so no predicate at all. It now carries the new rule type
+   `tenant-store-slug:slug`, which asks the question in two parts: the slug's **shape** (a single
+   path segment, refused for everybody **including the operator**, because the value is interpolated
+   into a filesystem path) and then its **owner** (every `stores` row the slug matches belongs to
+   the caller's own merchant tenant — a set, not a row, because `slug` is a varchar under a case-
+   and accent-insensitive collation and the handler takes `->first()` of whatever matches). Executed
+   in `tests/Feature/Security/MarketingConsentLogOwnershipTest`; the ownership half is asserted by
+   **route** in `VendoredMarketingRouteInventoryTest::test_the_consent_route_carries_the_slug_ownership_rule`,
+   because the handler's disposition stays `residual` for item 1 and that case would otherwise not
+   look at it.
+
+   **AND THE FINDING'S SEVERITY IS CORRECTED, DOWNWARD, BY MEASUREMENT.** The queue described a live
+   cross-tenant append. It is **not live**, for a reason no reading of the tenancy question would
+   surface: line 2115 of that handler calls `GetDeviceType($_SERVER['HTTP_USER_AGENT'])` as a **bare
+   function**, and `GetDeviceType` exists in this codebase only as a static method on the module's
+   own `Store` model — which the same controller spells `VcardStore::GetDeviceType()` correctly at
+   three other call sites. Measured by a comment-stripped tokenizer census over the whole repository:
+   **zero** free-function definitions of that name and exactly **one** bare call to it, and the only
+   `autoload.files` entry is `app/Helper/helper.php`, which does not define it. So the handler throws
+   `Error: Call to undefined function GetDeviceType()` **before** the ip-api read and **before** the
+   `file_put_contents`.
+
+   **AND THAT IS THE SECOND OF TWO REASONS, NOT THE ONLY ONE — the correction came from running the
+   handler, not reading it.** The undefined call sits inside a gate on `$data->is_gdpr_enabled` and
+   `gdpr_text.cookie_logging`, and **nothing in this repository creates either column**: no host
+   migration names them and the module's own `stores` migration adds twelve columns of which neither
+   is one (measured: with every Marketing migration applied, `stores` has 23 columns and neither of
+   these two). An absent Eloquent attribute is null, so the gate is false for every store and every
+   slug and everything below it is unreachable. The append is therefore latent behind **two
+   independent changes**, a schema change and a vendored code change — not "one line away", which is
+   what this paragraph said when it was written from source alone.
+   `MarketingConsentLogOwnershipTest::test_the_consent_write_is_unreachable_for_two_independent_reasons_and_both_are_pinned`
+   pins both premises separately, so whichever one a future change removes, the build names the
+   severity to re-read.
+
+   **What IS reachable, measured by calling the handler directly:** **two** answers for any slug —
+   HTTP 200 with the body `"error"` when the slug resolves a row (any tenant's), and a 500 on
+   `$data->slug` when it resolves none (the queue's lead (a), confirmed). The signal is slug
+   EXISTENCE only; **there is no GDPR-configuration oracle, because neither configuration is
+   representable**, which this paragraph also used to claim. A slug is the storefront's own public
+   identity, so the value of the signal is low — what makes this worth closing is that an
+   authenticated merchant reached a handler acting on another tenant's row with no ownership
+   predicate at all, and that one of the two answers is a server error.
+
+   **The speculative path-traversal lead (b) was measured and is real: `P1-SEC-99`.** There is no
+   character rule on `stores.slug` anywhere in the application and the column is settable from a
+   merchant-facing screen, so a merchant can hold a slug that is not a single path segment for their
+   **own** store — which an ownership rule does not close. The shape limb does, at this sink. It is
+   filed as its own finding because the column is untouched. Measured alongside it: this handler is
+   the **only** site in `app/` or `packages/workdo/` that interpolates a store slug into a filesystem
+   path, so with the sink closed nothing reads such a slug as a path today. The column half is not
+   fixed here, so it is stated rather than spelled out.
+
+   **One consequence is disclosed rather than hidden.** The route's `auth` + plan check mean the
+   module's own cookie banner cannot log an **anonymous** card visitor's consent at all, so the
+   feature is already inert for the audience a GDPR consent log exists for. After this rule, a
+   signed-in entitled merchant who accepts cookies on **another** merchant's business card no longer
+   has that consent logged. Whether the route should be anonymous instead is a product and compliance
+   decision about a vendored route and is **the owner's**, named in §8.
 
 It is counted here so the residual total is not silently zero; the gate asserts there is **exactly
 one** residual handler and that its note names a queue id, so a new one cannot arrive unnoticed.
+**The disposition stays `residual` deliberately**: item 1 is genuinely open and the owner's, and
+dropping the handler to `guarded` to collect the generic ownership assertion would take the open
+`unserialize()` off the printed residual list — the project's rule is never to silence a residual by
+deleting its entry.
 
 ## 5. The two `P05-09` plan-gating claims, refined
 
@@ -230,6 +291,61 @@ the file to a census's exception list, and that is what was done. The sharper le
 comments" is not the whole defence; a census over source also reads every string your data structure
 holds.
 
+## 6c. What the 2026-12-03 follow-up changed (the two open findings this inventory handed over)
+
+The inventory was delivered with `P1-SEC-97` and `P1-SEC-98` **open**, both found by independent
+reviews of its own fixes. Both are now closed host-side, and closing them corrected two statements
+this document and the queue had made.
+
+**`P1-SEC-97`** — §4's residual item 2 carries it: a new manifest rule type
+`tenant-store-slug:slug`, and the finding's severity corrected downward by measurement (the write is
+unreachable behind an undefined-function call, so it is latent rather than live) while the
+cross-tenant **oracle** it leaves is real and is what the rule actually closes today.
+
+**`P1-SEC-98` — `status` is a raw cell on BOTH Marketing lists, and the sentences that licensed
+leaving it were wrong on both.** `P1-SEC-96`'s fix escaped the appointment list's `name` and left
+`status` on the stated ground that its cell is "markup the MODULE builds from
+`$appointmentDetails->status`"; the queue called the sibling `MarketingContactDataTable` *clean*
+because `status` and `action` are "module-built markup". The module builds markup **around** an
+unescaped string, and both writers — `AppointmentController::note_store()` and
+`Workdo\Marketing\app\Http\Controllers\ContactController::note_store()` — do `$row->status = $request->status` with no validation, into a
+`varchar` that is not an enum, behind one edit permission each. So a staff member holding
+`Edit Appointment` or `Edit Marketing Contact` chose the markup their colleagues' and their owner's
+list renders: the staff-to-owner direction `P1-SEC-80` round 3 established.
+
+Closed by rebuilding the badge in the bound subclass, which is what that cell needs and what an
+appended `editColumn` could not do for `name`: the vendored closure returns the `<span>` and the data
+as **one string**, so there is nothing to escape without re-emitting the markup. The classes, the
+spacing and the `== "pending"` branch stay the vendored ones; only the label goes through `e()`.
+`App\DataTables\Concerns\RebuildsMarketingStatusBadge` holds the **one** copy, because the markup is
+identical in both vendored files and two copies of it is the duplication hazard
+`ComparesRowOwnership` exists to record. `App\DataTables\SafeMarketingContactData` is new and is
+bound beside the appointment one in `AppServiceProvider`. Executed in
+`tests/Feature/Security/MarketingStatusCellEscapingTest`, which writes each status through the
+**module's own route** rather than inserting it, because "a holder of one edit permission can store
+this" is half the finding.
+
+**The write side is deliberately not validated**, and the reason is the project's own rule rather
+than convenience: validate where it is **printed**, not only where it is written — other handlers
+write the same table and rows exist from before any rule (`CLAUDE.md`, `P1-SEC-80` round 3). A write
+rule would also change what a shipped merchant surface accepts.
+
+**The SAFE SET of `status` sinks on these two screens was enumerated, not guessed**, because
+`P1-SEC-96` was first written up as closed while a second print of the same string was still live.
+Read: both DataTable cells (the two fixed here); `appointments/action.blade.php` and
+`contacts/action.blade.php` (no status printed); `appointments/add_note.blade.php` and
+`contacts/add_note.blade.php` (`@if` comparisons, no print); `calender-modal.blade.php` (all `{{ }}`,
+no status); and `get_appointment_data()`'s calendar event, whose `title` carries the booker's name
+and **no** status. One further `.html(e.event.title)` sink exists in
+`appointments/calender.blade.php` and is **not reachable**: the only method that renders that view is
+`AppointmentController::getCalenderAllData()`, which is **routed nowhere** — measured across every
+module route file and the host's.
+
+**`P1-SEC-99` is new, and is the queue's speculative lead (b) measured.** The consent filename is
+built from the **stored** slug, and `stores.slug` carries no character rule anywhere in the
+application, so a merchant could point their own store's consent file outside `uploads/sample/`. The
+shape limb of the new rule closes it at this sink; the column is untouched and is the finding.
+
 ## 7. Reproducing it
 
 ```bash
@@ -253,3 +369,13 @@ whatever it finds: it is an inventory, not a gate. The gate is the test.
   across 54 handlers in 21 modules** as leads; this inventory executes the three the `P05-09` row
   names and nothing else. The Marketing handlers that scan listed are now all dispositioned here.
 - **Deployment.** Nothing here is deployed and no migration is involved.
+- **Whether the cookie-consent endpoint should be anonymous.** `GET card_cookie_consent` sits behind
+  `auth` + `PlanModuleCheck:Marketing`, so the module's own banner cannot log an **anonymous** card
+  visitor's consent — the audience a GDPR consent log exists for. Moving it is a change to a vendored
+  route's access and to what consent records exist, i.e. a product and compliance decision, and it is
+  **the owner's**. The rule added for `P1-SEC-97` neither makes nor pre-empts it; it only stops one
+  tenant driving another's log. Engineering's note: as it stands the feature produces consent records
+  only for entitled merchants browsing cards, which is not the population the artefact is for.
+- **Whether `stores.slug` should have a character rule.** `P1-SEC-99` is closed at the consent sink
+  only. A rule on the column would touch every slug writer and the storefront's public identity, and
+  no census of those writers was made here.

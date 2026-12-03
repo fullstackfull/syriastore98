@@ -48,6 +48,23 @@ class ModuleAdministrativeRouteGuardTest extends SecurityTestCase
         return 987654321;
     }
 
+    /**
+     * A `stores` SLUG no fixture here creates, and a single path segment.
+     *
+     * BOTH PROPERTIES ARE LOAD-BEARING, AND ONE VALUE SERVES BOTH CASES -- which is better than the
+     * `$wellFormedLink` precedent below and worth saying why. A `tenant-store-slug:` rule asks two
+     * questions in two places: the SHAPE of the slug, before the operator is admitted, and then its
+     * OWNER. A single path segment therefore gets the operator THROUGH the shape limb (what the
+     * operator case asks), while naming no row makes the owner set empty and refuses a merchant at
+     * the OWNERSHIP limb (what the ownership case asks) rather than at the shape limb. Without this,
+     * the operator case fails on a value that is not a slug at all, and the merchant case would pass
+     * for the shape reason while claiming to measure ownership.
+     */
+    private static function slugNobodyOwns(): string
+    {
+        return 'no-store-has-this-slug-p1sec97';
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -99,6 +116,13 @@ class ModuleAdministrativeRouteGuardTest extends SecurityTestCase
          */
         if (is_string($rule) && str_starts_with($rule, 'store-row:stores:')) {
             $segment = (string) self::storeNobodyOwns();
+        }
+
+        // A `tenant-store-slug:<key>` rule reads its value from a REQUEST KEY and not from the uri -- there
+        // is no slug in the route -- so the value goes in the body. See slugNobodyOwns() for why one value
+        // is right for both the operator case and the ownership case.
+        if (is_string($rule) && str_starts_with($rule, 'tenant-store-slug:')) {
+            $body += [explode(':', $rule, 2)[1] => self::slugNobodyOwns()];
         }
 
         return $this->call($method, rtrim($this->path($uri, $segment), '/') ?: '/', $body);
@@ -160,7 +184,12 @@ class ModuleAdministrativeRouteGuardTest extends SecurityTestCase
         foreach (ModuleRouteManifest::ADMINISTRATIVE as $key => $rule) {
             if (in_array($rule, ['operator', 'owner:campaign', 'owner:campaign-route', 'owner:helpdesk-ticket', 'owner:helpdesk-ticket-link', 'owner:email-template'], true)
                 || str_starts_with($rule, 'store-row:')
-                || str_starts_with($rule, 'tenant-store:')) {
+                // BOTH PREFIXES, SPELLED OUT. `tenant-store-slug:` does not start with `tenant-store:`
+                // (the thirteenth byte is `-`, not `:`), so a provider that named only the shorter one
+                // would silently leave the newer rule type out of this case -- which is how a rule gets
+                // added with no merchant-refusal coverage here at all.
+                || str_starts_with($rule, 'tenant-store:')
+                || str_starts_with($rule, 'tenant-store-slug:')) {
                 $out[$key] = [$key, $rule];
             }
         }
@@ -190,6 +219,13 @@ class ModuleAdministrativeRouteGuardTest extends SecurityTestCase
         $this->assertFalse(\Illuminate\Support\Facades\DB::table('stores')->where('id', self::storeNobodyOwns())->exists(),
             'The fixture now creates the store this harness uses as "nobody\'s", so every store-row:stores: case below is vacuous.');
         $this->assertNotSame(self::storeNobodyOwns(), (int) $store->id, 'Same premise, from the other side.');
+
+        // The same premise for the `tenant-store-slug:` keys, from both sides: the slug send() uses must
+        // name NO store, or the owner set is not empty and the refusal below could be somebody's ownership.
+        $this->assertFalse(\Illuminate\Support\Facades\DB::table('stores')->where('slug', self::slugNobodyOwns())->exists(),
+            'The fixture now creates a store with the slug this harness uses as "nobody\'s", so every '
+            . 'tenant-store-slug: case below is vacuous.');
+        $this->assertNotSame(self::slugNobodyOwns(), (string) $store->slug, 'Same premise, from the other side.');
 
         $this->assertNotSame('REACHED', $this->send($key)->getContent(), "{$key} ({$rule}): a merchant reached it with no row of theirs.");
     }

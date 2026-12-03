@@ -209,6 +209,49 @@ final class ModuleRouteManifest
         'PATCH campaigns/campaigns/{campaign}' => 'auth',
         'PUT campaigns/campaigns/{campaign}' => 'auth',
         'GET campaigns/campaigns/{campaign}/edit' => 'auth',
+        /*
+         * P1-SEC-97 -- THE MARKETING COOKIE-CONSENT LOG, KEYED ON A SLUG THE CALLER CHOOSES.
+         *
+         * Found by an independent review of P1-SEC-95, on a handler the `P05-09` authenticated-route
+         * inventory had dispositioned as "keyed on the posted {slug}'s own store, which is the
+         * storefront shape". THERE IS NO SLUG IN THE ROUTE. `GET card_cookie_consent` is declared
+         * inside Marketing's `['auth', 'web', 'PlanModuleCheck:Marketing']` group -- so the only
+         * principals who can reach it at all are signed-in merchant-side users entitled to
+         * Marketing -- and `Workdo\Marketing\app\Http\Controllers\StoreController::cardCookieConsent()` resolves
+         *
+         *     Store::where('slug', '=', $request->slug)->first()
+         *
+         * then appends a consent line to `base_path() . '/uploads/sample/' . $data->slug . '.csv'`.
+         * The host `Store` model is absent from `config/tenancy.php` `scoped_models`, so that is the
+         * whole of the predicate: none. An entitled merchant could append attacker-shaped consent
+         * rows (their IP, the date, a filtered cookie level, and the device, browser and language
+         * their own User-Agent and Accept-Language headers spell) to ANY other store's GDPR consent
+         * file, gated only on THAT store's `is_gdpr_enabled` and `cookie_logging`.
+         *
+         * `tenant-store-slug:slug` IS A NEW RULE TYPE AND IT HAD TO BE, which is why this sat open:
+         * every other rule in this file keys on a route parameter or a body id, and this handler
+         * keys on a SLUG in the request. The rule asks the question in the two parts the handler
+         * splits it into -- the slug's SHAPE (a single path segment, refused for everybody including
+         * the operator, because it is interpolated into a path) and then its OWNER (every `stores`
+         * row the slug matches belongs to the caller's own merchant tenant). See
+         * ModuleAdministrativeRouteGuard::slugsAreSinglePathSegments() and tenantOwnsStoreBySlug().
+         *
+         * WHAT THIS DELIBERATELY DOES NOT DECIDE. The route's `auth` + plan check mean the module's
+         * own cookie banner cannot log an ANONYMOUS card visitor's consent at all, which is the
+         * audience a GDPR consent log exists for -- so the feature is already inert for everybody
+         * but an entitled merchant. Whether that route should be anonymous instead is a product and
+         * compliance decision about a vendored route, and it is handed to the owner rather than
+         * taken here; this rule only stops one tenant writing into another's file. The remaining
+         * consequence is stated rather than hidden: a signed-in entitled merchant who accepts
+         * cookies on ANOTHER merchant's business card no longer has that consent logged.
+         *
+         * The handler is still a `residual` in `VendoredMarketingRouteInventory` on a DIFFERENT
+         * axis -- it `unserialize()`s a plaintext `http://ip-api.com` response (P1-SEC-77 d), which
+         * is the owner's and is not an ownership question.
+         *
+         * EXECUTED, red before this entry: tests/Feature/Security/MarketingConsentLogOwnershipTest.
+         */
+        'GET card_cookie_consent' => 'tenant-store-slug:slug',
         'POST club-point-setting' => 'settings:store',
         /*
          * P1-SEC-84 -- THE MARKETING CONTACT ROWS, WHICH WERE REACHABLE BY ID FOR ANY TENANT.

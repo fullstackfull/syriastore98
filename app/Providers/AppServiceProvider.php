@@ -105,6 +105,14 @@ class AppServiceProvider extends ServiceProvider
         // vendored unscoped cells would still run) and leaves the vendored `query()`, columns and HTML builder alone. Bound by NAME, for the same reason as the five above.
         $this->app->bind(\Workdo\BundleProduct\DataTables\BundleProductData::class, \App\DataTables\TenantScopedBundleProductData::class);
 
+        // P1-SEC-98. The SAME module declares `status` raw on BOTH its appointment and its contact list and builds its own badge markup around
+        // `ucFirst($row->status)` -- while `AppointmentController::note_store()` and `Workdo\Marketing\app\Http\Controllers\ContactController::note_store()` each write `$row->status =
+        // $request->status` unvalidated into a `varchar` that is not an enum, behind one edit permission. So a staff member chose the markup their
+        // owner's list renders (the staff-to-owner direction P1-SEC-80 round 3 established). P1-SEC-96's fix escaped `name` and deliberately left
+        // `status`, on a stated reason that did not hold: the module builds markup AROUND the request-written string. The appointment subclass above
+        // now rebuilds that badge too; this is the contact list's, which had no override at all. Bound by NAME, like the five above.
+        $this->app->bind(\Workdo\Marketing\DataTables\MarketingContactDataTable::class, \App\DataTables\SafeMarketingContactData::class);
+
         /*
          * GAP-138 / P04-P5-04. Three VENDORED payment services ask Tap to POST the Benefit charge --
          * amount, currency, the payer's name and email, and the charge id the return paths treat as
