@@ -241,7 +241,16 @@ class TopSalesReportPairingTest extends TestCase
             'periodTo' => '',
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => null,
-        ]))->middleware(['web', 'auth']);
+            /* MERGED THE WAY THE HANDLER MERGES IT, not restated as two more literals.
+               `ReportSavedPeriod` arrived on a different branch and added `periodScreen` and
+               `savedPeriods` to this view; this closure stated the handler's payload as a frozen
+               list, so after the merge the Blade read an undefined variable -- HTTP 500, and a
+               failure that existed in NEITHER branch's own suite. Calling the same helper the
+               handler calls means a THIRD key cannot reopen it: `viewData()` is the contract, and
+               `+` keeps the keys above authoritative exactly as `ReportController` does. */
+        ] + \App\Support\Analytics\ReportSavedPeriod::viewData(
+            \App\Support\Analytics\ReportSavedPeriod::TOP_FIVE
+        )))->middleware(['web', 'auth']);
 
         $html = $this->actingAs($this->merchant)->get('/__top5_render')->assertOk()->getContent();
 
