@@ -37,9 +37,23 @@ class OrderRefundController extends Controller
      * on a seeded row, which is the defect class that locked the finance surface
      * out for everybody.
      */
-    protected function canManageRefunds(): bool
+    /**
+     * `$user` IS OPTIONAL AND ADDITIVE, added 2026-12-03, and every one of the six existing call
+     * sites passes nothing and is unchanged in behaviour.
+     *
+     * It exists because `recordCorrection()` resolves its principal on the `web` guard EXPLICITLY
+     * — CLAUDE.md's rule, because `CustomAuth` can leave the DEFAULT guard set to `customers` or
+     * `deliveryboy`, and the actor this door writes into an audit row must be the same object the
+     * door authorised. Reading `auth()` here and `auth('web')` there would be two readings that can
+     * disagree, which is the shape of "a guard that authorises one principal while the handler acts
+     * as another". Passing the principal in is how the two become one reading.
+     *
+     * It does NOT weaken the gate: a caller can only pass a principal it has already resolved, and
+     * the operator and permission limbs below are untouched.
+     */
+    protected function canManageRefunds(?\App\Models\User $user = null): bool
     {
-        $user = auth()->user();
+        $user ??= auth()->user();
 
         if ($user === null) {
             return false;
@@ -3024,6 +3038,103 @@ class OrderRefundController extends Controller
             'amount' => $amount,
             'capped' => $capped['capped'],
             'message' => $message
+        ]);
+    }
+    /**
+     * `J334` — RECORD A COMPENSATING CORRECTION AGAINST A REFUND RECORD. Owner ruling, 2026-12-03.
+     *
+     * THE RULING ASKS FOR TWO THINGS AND THIS IS THE SECOND. Ordinary deletion of a financial
+     * refund record is prohibited for merchants, staff and platform operators
+     * ({@see \App\Http\Middleware\BulkDeleteTenantGuard::FINANCIAL_RECORDS}); in its place,
+     * *"a restricted, audited correction mechanism that annotates or corrects through explicit
+     * compensating events rather than deleting evidence"*.
+     *
+     * WHAT IT CHANGES IN THE WORLD: one row in `audit_logs` and nothing else. The record, its
+     * status, its amount, its line breakdown and both its timestamps are left exactly as they
+     * were — a rewritten `updated_at` alone would make a settled refund look re-settled — and the
+     * record stays visible to every reader of `order_refunds`, which is the owner's explicit
+     * constraint: *"do not introduce soft-delete or archive behaviour that removes records from the
+     * duplicate-payment check."* {@see \App\Services\RefundRecordCorrection} carries the reasoning
+     * and the measurement.
+     *
+     * IT DOES NOT RESTORE REFUND ELIGIBILITY, deliberately. The storefront's one-row-per-order
+     * `exists()` is what makes a second payout on an order unreachable, while
+     * `store_order_financials.paid_amount` is preserved by design (`P4-F124`) so the entitlement
+     * ceiling would not shrink to stop one. A correction that re-opened the order would be the
+     * forbidden behaviour under a different name.
+     *
+     * ── THREE THINGS IN THE ORDER BELOW, EACH FOR A RECORDED REASON ──────────────────────────────
+     *
+     * THE PRINCIPAL IS RESOLVED ON THE `web` GUARD EXPLICITLY, AND THE SAME OBJECT IS AUTHORISED
+     * AND RECORDED. `auth()->user()` reads the DEFAULT guard, which `CustomAuth` can leave set to
+     * `customers` or `deliveryboy`; a door that authorised one reading and attributed another could
+     * write a `customers` id into a column that means a `users` row, or authorise a principal it
+     * does not name. So the principal is read once, as a `User`, and handed to both
+     * `canManageRefunds()` and the audit write. A non-`User` is refused rather than attributed null.
+     *
+     * AUTHORIZATION IS `canManageRefunds()`, WHICH IS OPERATOR-FIRST. `permissions_as_gates` is
+     * false in this application and there is no super-admin bypass, so `isAbleTo()` alone REFUSES
+     * the platform operator — and an operator with no correction path at all was one of the three
+     * reasons `J334` was escalated rather than landed. That helper is also the one place the six
+     * refund doors ask this question; a second copy here would be a second thing to drift.
+     *
+     * THE TARGET COMES FROM THE ROUTE, NOT FROM THE BODY. `$id` is a METHOD ARGUMENT, so it reads
+     * the route parameter and a posted `id` key cannot change it — `Request::__get` resolves
+     * `all()` before route parameters, which is the opposite answer and this codebase's recorded
+     * trap. `findRefundInCurrentStore()` then parses it with `FILTER_VALIDATE_INT` and applies the
+     * tenant predicate, and answers 404 rather than 403 so the refusal does not confirm that an id
+     * exists in some other store.
+     *
+     * THE WRITE FAILING IS A REFUSAL, NOT A SWALLOWED FAULT — and that is the one place this door
+     * differs from `recordRefundAction()`. There, the audit insert describes a commit that has
+     * already happened, so a throw is caught and the action stands. Here the audit row IS the
+     * operation: if it does not land, nothing happened, there is no half-written state, and
+     * answering 200 would tell a merchant their correction was recorded when it was not. The log
+     * line is `error` rather than `warning` or `critical`, which keeps it out of
+     * `docs/security/P01-OBSERVABILITY-INVENTORY.md`'s declared set: it is a recording fault, not
+     * a control firing.
+     *
+     * @param  Request  $request  carrying `reason`, the stated cause
+     * @param  mixed  $id  the refund record's id, from the ROUTE
+     */
+    public function recordCorrection(Request $request, $id)
+    {
+        $actor = auth('web')->user();
+
+        if (! $actor instanceof \App\Models\User || ! $this->canManageRefunds($actor)) {
+            return $this->refundDenied('Permission denied.', 403);
+        }
+
+        $refund = $this->findRefundInCurrentStore($id);
+
+        if (! $refund) {
+            return $this->refundDenied('Refund request not found.', 404);
+        }
+
+        $corrections = new \App\Services\RefundRecordCorrection();
+
+        $reason = $corrections->normaliseReason($request->input('reason'));
+
+        if ($reason === null) {
+            return $this->refundDenied('A correction must state its reason.', 422);
+        }
+
+        try {
+            $event = $corrections->record($refund, $reason, $actor);
+        } catch (\Throwable $e) {
+            \Log::error('A refund record correction could not be recorded; nothing was changed', [
+                'refund_id' => $refund->id ?? null,
+                'order_id' => $refund->order_id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $this->refundDenied('The correction could not be recorded.', 500);
+        }
+
+        return response()->json([
+            'correction_id' => (int) $event->id,
+            'refund_status' => $refund->refund_status,
+            'message' => __('The correction was recorded. The refund record itself is unchanged.'),
         ]);
     }
 }

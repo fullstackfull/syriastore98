@@ -26,12 +26,19 @@ undescribed until fixed"*. A ruling on such a question cannot be stated without 
 currently wrong, and five of them in one list is a far better reading order for an attacker than the
 same facts scattered through a 657 KB register.
 
-**So they are recorded confidentially and are NOT reproduced here**, by id only: `J334`, `J410`,
-`J430`, `J431`, `J440`. The engineering lanes that implement them hold the full ruling directly. Each
-will be published **with its fix**, which is when publishing it stops being a disclosure. Nothing has
-been renamed, encoded or moved to get it past a classifier — it is simply not here.
+**So they are recorded confidentially and are NOT reproduced here**, by id only: `J410`, `J430`,
+`J431`, `J440`. The engineering lanes that implement them hold the full ruling directly. Each will be
+published **with its fix**, which is when publishing it stops being a disclosure. Nothing has been
+renamed, encoded or moved to get it past a classifier — it is simply not here.
 
-The fifteen rulings below invent no exploitation detail and are published in full.
+**`J334` WAS THE FIFTH AND IS NOW PUBLISHED, which is this mechanism working rather than an
+exception to it.** It was withheld on 2026-12-03 while the financial-record-protection defect it
+answers was unremediated; the remediation landed the same day, so the condition stated here — *with
+its fix* — is met, and the ruling is in §5 in full. **The withheld list is therefore four**, and a
+reader comparing this paragraph against the commit that created this file, which says five, is
+looking at the right thing: the count falls as each fix ships, so follow the ids and not the number.
+
+The rulings below invent no exploitation detail and are published in full.
 
 ---
 
@@ -93,10 +100,28 @@ checkout may be supported **only through the existing authorized financial rules
 negative payable totals, fabricated payment captures, wallet credits, or unintended free shipping.
 Keep **percentage and fixed** discounts correctly distinguished. **Complete together with `J181`.**
 
-## 5. `J334` — refund-record protection
+## 5. `J334` — refund-record protection · **option D APPROVED, with option A as the immediate floor**
 
-**Ruled on 2026-12-03. Recorded confidentially — see §0.** The implementing lane holds the
-ruling in full. It will be published with its fix.
+**Withheld on 2026-12-03 under §0 and PUBLISHED HERE WITH ITS FIX**, which is the condition §0 set.
+The implementation and its evidence are
+`docs/development/phase-4/PHASE-04-J334-REFUND-RECORD-PROTECTION.md`.
+
+**Prohibit ordinary deletion of financial refund records by merchants, staff AND platform
+operators** — all three principals, and **there is no operator exemption here**. **Preserve the
+original financial record and settlement history.** Provide a **restricted, audited correction
+mechanism** that annotates or corrects through **explicit compensating events rather than deleting
+evidence**. **Preserve permanent idempotency and duplicate-refund protection**, and **do not
+introduce soft-delete or archive behaviour that removes records from the duplicate-payment check.**
+**No automatic financial-record deletion** until a legally appropriate retention policy is explicitly
+approved; **no historical deletion is authorized.** **Complete the immediate prohibition without
+waiting for the final retention period.**
+
+**STILL OPEN, AND NO DEFAULT HAS BEEN TAKEN: the retention period.** There is deliberately no
+configured number, no expiry, no scheduled deletion and no command anywhere in the implementation, so
+nothing can become policy by being the value somebody typed first. What a ruling on it would have to
+settle is set out in §5 of the phase document above.
+
+**Gate: a mandatory independent financial AND security review.** Not held.
 
 ## 6. `J370` — missing payment ledger · **preserve the conservative refusal**
 

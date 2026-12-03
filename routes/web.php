@@ -2962,6 +2962,27 @@ Route::get(
       ->middleware('themelanguage');
   Route::post('refund-settings', [OrderRefundController::class, 'updateStatus'])->name('refund.settings')->middleware('themelanguage');
 
+  /*
+   * `J334` — THE CORRECTION PATH THAT REPLACES DELETING A REFUND RECORD. Owner ruling, 2026-12-03.
+   *
+   * Ordinary deletion of a financial refund record is prohibited for merchants, staff and platform
+   * operators (`BulkDeleteTenantGuard::FINANCIAL_RECORDS`); the ruling asks for *"a restricted,
+   * audited correction mechanism that annotates or corrects through explicit compensating events
+   * rather than deleting evidence"* in its place. This is that door. It appends one `audit_logs`
+   * row and changes nothing on the record, so the record stays visible to the duplicate-payment
+   * check — which is the owner's explicit constraint.
+   *
+   * `{id}` IS THE REFUND RECORD and the handler takes it as a METHOD ARGUMENT, so it reads the
+   * route parameter and a posted `id` key cannot redirect it. Deliberately NOT `->whereNumber()`:
+   * `findRefundInCurrentStore()` already parses with `FILTER_VALIDATE_INT` and answers 404 for
+   * anything else, which keeps the refusal in one place and shaped like its siblings'.
+   *
+   * No `destroy` route is added here or anywhere, and none may be: the prohibition is the point.
+   */
+  Route::post('refund-correction/{id}', [OrderRefundController::class, 'recordCorrection'])
+      ->name('refund.correction')
+      ->middleware('themelanguage');
+
   Route::post('product-page-setting', [AppSettingController::class, 'product_page_setting'])->name('product.page.setting');
 
   /*
