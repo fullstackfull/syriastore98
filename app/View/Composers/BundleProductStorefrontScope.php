@@ -262,48 +262,19 @@ final class BundleProductStorefrontScope
     /**
      * The member ids out of the stored JSON list.
      *
-     * The column is a `string`, and the controller stores `json_encode($request->bundle_products)`
-     * over a form's `bundle_products[]`, so the ids arrive as STRINGS. A value that is not a
-     * whole positive number is dropped rather than coerced: `(int) 'all'` is 0 and `(int) '7abc'`
-     * is 7, and neither is an id anybody stored.
+     * DELEGATED, AND IT USED TO BE A PRIVATE COPY HERE. The merchant's own list screen now reads
+     * the same column (`App\DataTables\TenantScopedBundleProductData`), and this decoding has two
+     * edges that were each got wrong once -- a zero-padded `"07"` is a real id and must not be
+     * dropped, and `'7abc'` must not be coerced to 7. A second copy is how one of them comes back,
+     * so the rules live in one place and both readers call it.
      *
-     * `ctype_digit` RATHER THAN `(string) (int) $value === $value`, which was the first draft and
-     * is wrong in the direction that costs a merchant a member: it drops a zero-padded `"07"`,
-     * which is a product id the module could store and which `ctype_digit` reads correctly as 7.
-     * Dropping is the safe direction, so it would never have shown up as a security defect — only
-     * as a member silently missing from a legitimate bundle.
-     *
-     * Nothing here is a tenant control: every id this returns is still put to a query carrying an
+     * Nothing there is a tenant control: every id it returns is still put to a query carrying an
      * explicit `store_id`.
      *
      * @return array<int, int>
      */
     private function memberIds(?string $stored): array
     {
-        if ($stored === null || trim($stored) === '') {
-            return [];
-        }
-
-        $decoded = json_decode($stored, true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
-
-        $ids = [];
-
-        foreach ($decoded as $value) {
-            if (! is_int($value) && ! (is_string($value) && ctype_digit(trim($value)))) {
-                continue;
-            }
-
-            $id = (int) trim((string) $value);
-
-            if ($id > 0) {
-                $ids[] = $id;
-            }
-        }
-
-        return array_values(array_unique($ids));
+        return \App\Support\Commerce\BundleProductMemberIds::fromStored($stored);
     }
 }

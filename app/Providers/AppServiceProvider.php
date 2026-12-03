@@ -91,6 +91,13 @@ class AppServiceProvider extends ServiceProvider
         // DataTable, so the subclass that escapes that one cell is what it is handed. Bound by NAME, for the same reason as the four above.
         $this->app->bind(\Workdo\Marketing\DataTables\AppointmentDataTable::class, \App\DataTables\SafeMarketingAppointmentData::class);
 
+        // PRD-005 (GAP-184), the last of the historical bundle READ. The BundleProduct module's list is store-scoped at the ROW level (`query()` filters `store_id`) and unscoped at the CELL
+        // level: both `editColumn` closures resolve a product by a BARE id (`\App\Models\Product::find()`), and `Product` is absent from `config/tenancy.php`'s `scoped_models`, so that
+        // reaches every tenant's catalogue. A row written before BundleProductMemberOwnershipGuard existed can name another tenant's product -- as a member or as the PARENT -- so the
+        // merchant's own list printed that tenant's product name. The subclass REBUILDS `dataTable()` (it must not call parent::dataTable(): yajra keeps every registered closure, so the
+        // vendored unscoped cells would still run) and leaves the vendored `query()`, columns and HTML builder alone. Bound by NAME, for the same reason as the five above.
+        $this->app->bind(\Workdo\BundleProduct\DataTables\BundleProductData::class, \App\DataTables\TenantScopedBundleProductData::class);
+
         /*
          * GAP-138 / P04-P5-04. Three VENDORED payment services ask Tap to POST the Benefit charge --
          * amount, currency, the payer's name and email, and the charge id the return paths treat as
