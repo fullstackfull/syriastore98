@@ -320,8 +320,31 @@ class OrderSourceWriterCensusTest extends TestCase
 
                     $value = trim($m[2]);
 
+                    /*
+                     * THE SAFE SET GAINED A THIRD MEMBER ON 2026-12-03, AND THE REASON IS THAT THIS
+                     * REGEX CANNOT TELL A WRITE FROM A READ.
+                     *
+                     * `/order_source'?\s*(=>|=)\s*(.+?)[,;]/` matches `'order_source' =>
+                     * $row->order_source` -- an array ENTRY in a report payload, copying a value
+                     * out of a row it just selected. `App\Services\HistoricalTaxOverchargeReport`
+                     * (`GAP-143` (a)'s read-only historical assessment, which persists nothing and
+                     * runs only `select`) was the first such site and this census called it a
+                     * writer of a bare string.
+                     *
+                     * COPYING A STORED VALUE IS SAFE FOR THIS CENSUS'S OWN REASON. The hazard it
+                     * guards is a bare STRING LITERAL -- `'store_front'`, `'POS'` -- reaching the
+                     * column as an unrecognised value the label map answers NULL for. A value read
+                     * off an existing row is whatever vocabulary that row already holds, so it
+                     * cannot introduce a new spelling; `OrderReplacement` carries a source forward
+                     * exactly this way and is legitimate.
+                     *
+                     * NARROW ON PURPOSE: only a property read of THIS column (`$x->order_source`)
+                     * qualifies. `$x->source`, a method call or a variable still fail, because none
+                     * of those is evidence that the value came from the vocabulary.
+                     */
                     $ok = str_contains($value, 'Order::SOURCE_')
-                        || str_contains($value, 'null');
+                        || str_contains($value, 'null')
+                        || (bool) preg_match('/^\$[A-Za-z_][A-Za-z0-9_]*->order_source$/', $value);
 
                     if (! $ok) {
                         $bad[$relative . ':' . ($i + 1)] = $value;

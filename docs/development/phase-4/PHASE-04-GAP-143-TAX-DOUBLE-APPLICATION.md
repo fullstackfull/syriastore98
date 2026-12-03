@@ -609,7 +609,7 @@ the path has any.
 | the merchant's till | **220.00** | 200.00 | 20.00 | yes |
 | the till, inclusive | **200.00** | 181.82 | 18.18 | yes |
 
-### 12.7a A CLAIM IN 12.7's OWN FIRST DRAFT WAS STALE, AND IT IS THE SECOND TIME THE SAME TABLE DID IT
+### 12.8 A CLAIM IN 12.7'S OWN FIRST DRAFT WAS STALE, AND IT IS THE SECOND TIME THE SAME TABLE DID IT
 
 The relay row above read `product_price` 220.00, `tax_price` 22.00 and *"`GAP-1394` arm"* when this
 section was first written, copied from §4's pre-correction measurement. **Measured 2026-12-03 by
@@ -660,7 +660,39 @@ whose expected value is built from the same measured quantities as its actual va
 identity, and reading it does not reveal that — substituting the definitions does, and the mutation
 run does it for you. This was a money assertion on the path the owner's Q1 figures name.
 
-### 12.8 Three rows this correction does NOT close, named so they are not read as closed
+### 12.11 THE TWO WRITERS THAT DO NOT USE THE HELPER, AND WHY NO NEW ROW WAS RAISED FOR THEM
+
+Censusing the WRITERS of `orders.product_price` — not its readers, which is the census that
+mattered — gives **26 call sites now going through `OrderPriceComponents::productPriceFor()`**
+across 11 files, and **two that do not**: `OrderRefundController::CancelRefundStatus()` and
+`::RefundAmonut()`, which RECOMPUTE the column from `product_json`'s line `final_price` values.
+
+Those lines are **gross** — the band is inside them, unchanged by this correction, which moved what
+is CHARGED and what the order COLUMNS mean and not the per-line payload the storefront prints. So
+the recomputation writes a gross sum into the column owner ruling §1 Q2 defines as *"net merchandise
+value before separately recorded tax"*, and then adds `orders.tax_price` to rebuild the total: on
+the reference order the kept unit's band is counted twice.
+
+**NO NEW REGISTER ROW WAS RAISED, AND THAT IS THE DISCIPLINED ANSWER RATHER THAN THE LAZY ONE.**
+That handler is already carried by `J400`
+(`docs/development/phase-4/PHASE-04-J400-SETTLED-RECOMPUTE-DOOR-DIVERGENCE.md`), an extension of the
+open `GAP-1106`, which pins BOTH return doors and states that changing what a settled refund writes
+to `orders.final_price` is reserved to the owner because it is recorded revenue. A second row for
+the same handler would put one decision in two places and leave two pins to invert when the owner
+rules — the duplicated-figure hazard in the shape of a register row. Owner ruling §1 Q4 forbids
+absorbing *unrelated* defects into one row; it does not ask for one defect to be split across two.
+
+**WHAT WAS ADDED IS THE PART `J400` DOES NOT STATE**, in
+`tests/Feature/Commerce/RefundRecomputationRepresentationTest`: `J400` measures the two doors'
+FIGURES, and this measures the REPRESENTATION plus the fact that **`OrderTotalReconciler` answers
+CLEAN** on the recomputed row. The handler builds `final_price` from the four components it is about
+to store, so the identity holds whatever the components mean — the instrument a reviewer reaches for
+is blind to it, and nothing else in the suite would notice. The remedy is an owner decision either
+way: reducing `tax_price` contradicts `P1-INV-15` (C) and moves a refund ceiling, and leaving it
+charges the whole original tax on half the goods, which is a VAT question (§1 Q3, *"Do not invent
+statutory tax obligations"*).
+
+### 12.12 Three rows this correction does NOT close, named so they are not read as closed
 
 `GAP-1393` (a display-only third derivation with no jurisdiction filter), `GAP-1394` (a reward
 redemption recorded in no component) and `GAP-1395` (a partial-payment deposit written into
