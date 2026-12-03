@@ -6901,6 +6901,22 @@ stated cause.
 
 ### `J334` — may a merchant delete its own refund records, and under what retention rule?
 
+> **DECIDED 2026-12-03 — option D APPROVED, with option A as the immediate floor, and IMPLEMENTED
+> the same day and published with its fix** (`OWNER-RULINGS-2026-12-03.md` §5,
+> `docs/development/phase-4/PHASE-04-J334-REFUND-RECORD-PROTECTION.md`). Deletion of a financial
+> refund record is prohibited for merchants, staff **and** the platform operator, with no operator
+> exemption; the original record and its settlement history are preserved; and an audited correction
+> path annotates through explicit compensating events instead. Nothing that hides a record from the
+> duplicate-payment check was introduced, which the ruling forbids by name.
+>
+> **THE RETENTION PERIOD IS NOT SETTLED AND NO DEFAULT WAS TAKEN.** The ruling asked for the
+> prohibition to be completed without waiting for it, so the implementation carries no expiry, no
+> scheduled deletion and no command. **Gate: a mandatory independent financial AND security review —
+> not held.**
+>
+> The question below is left exactly as it was asked. This file is the register of the *questions*,
+> and an answered one is still the record of what was put to you and why.
+
 **Original Master Plan requirement:** the refund-record obligations under `P04-P6` / `RET-005`, via
 `GAP-1229`, and your standing instruction of 2026-11-11.
 
