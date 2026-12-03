@@ -333,7 +333,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                delimiter as prose inside the comment closed it early and broke the file a FOURTH
                time -- which is the same class as the censuses here that read their own explanatory
                text, arriving in the sentence that was describing it. */
-            ['app' => 328, 'packages' => 45],
+            /* GAP-143 (a) / `GAP-1399`+: 328 -> 329 in `app/` on 2026-12-03. ONE
+               `DB::table('orders')` statement in
+               `App\Services\HistoricalTaxOverchargeReport::forStore()`, the READ-ONLY
+               historical impact assessment the owner's ruling required (*"Prepare a
+               read-only impact assessment"*). It carries `->where('store_id', $storeId)`
+               at the call site, which is why the `orders` unscoped half below does NOT
+               move, and `HistoricalTaxOverchargeReportTest` asserts the read-only
+               property twice -- by comment-stripped source census over a closed list of
+               forbidden names, and behaviourally with `DB::listen()` requiring every
+               statement's verb be `select` or `pragma`. Raw rather than Eloquent
+               DELIBERATELY: `Order` is `Cachable`, and an assessment of what is stored
+               must not read a cache that a later Eloquent write would have flushed. */
+            ['app' => 329, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '

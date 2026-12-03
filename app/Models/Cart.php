@@ -776,6 +776,11 @@ class Cart extends Model
                     'product_id' => $cart_product_data->id,
                     'category_id' => $cart_product_data->category_id,
                     'tax_id' => $cart_product_data->tax_id ?? null,
+                    // GAP-143 (a) / S21.4: the decomposition asks the shipped engine what IT
+                    // answers for this line and compares, so it needs the variant and the quantity
+                    // the line was priced with. See SingleTaxApplication::lineComponents().
+                    'variant_id' => $cart_value->variant_id,
+                    'qty' => $cart_value->qty,
                 ];
             }
         }
@@ -861,16 +866,47 @@ class Cart extends Model
             (float) $cart_final_price
         );
 
+        /*
+         * GAP-143 (a) / work-queue S21.4 -- THE BAND IS EXTRACTED, NOT ADDED. The guest twin of the
+         * change in `ApiController::cart_list()`, landed under the owner's ruling of 2026-12-03
+         * (`docs/development/OWNER-RULINGS-2026-12-03.md` §1, Q1 APPROVED).
+         *
+         * `Product::ProductPrice()` has already applied the merchant's band to `$linePrice`, so
+         * handing that figure to `getProductTaxAmount()` took the band a SECOND time and
+         * `$final_total` below added the answer. `SingleTaxApplication::lineComponents()` answers
+         * what this line's merchandise is CHARGED and how much APPLICABLE tax is inside it, by
+         * inverting the shipped engine's own expression -- and reports NO embedded band, so that the
+         * tax stays additive exactly as before, for any line another engine priced
+         * (`WholesaleProduct`, `ProductPricing`).
+         *
+         * THIS ARM ALSO CLOSES THE GUEST / SIGNED-IN ASYMMETRY. The total below carried
+         * `($is_inclusive_tax ? 0 : $tax_price)` while the signed-in cart carried no exemption at
+         * all, so a shopper who signed in was charged the contained share on top and the same
+         * shopper who did not was charged correctly. Neither reader adds the band now, inclusive or
+         * exclusive, so the exemption is unconditional and the asymmetry cannot come back.
+         */
+        $merchandise_charge = 0.0;
+
         foreach ($coupon_lines as $line) {
             $linePrice = (float) $line['final_price'];
             $discount = $allocator->discountForLine($linePrice, $line['product_id'], $line['category_id']);
             $coupon_price += $discount;
-            $linePrice = max(0.0, $linePrice - $discount);
 
             if (!empty($line['tax_id'])) {
                 $tax_id = $line['tax_id'];
-                $tax_price += self::getProductTaxAmount($line['tax_id'], $linePrice, $store->id, $city_id, $state_id, $country, true);
             }
+
+            $taxSplit = \App\Support\Commerce\SingleTaxApplication::lineComponents([
+                'pre_discount' => $linePrice,
+                'discount' => $discount,
+                'product_id' => $line['product_id'],
+                'variant_id' => $line['variant_id'] ?? 0,
+                'qty' => $line['qty'] ?? 0,
+                'tax_id' => $line['tax_id'] ?? null,
+            ], $store->slug, $store->id, $country, $state_id, $city_id);
+
+            $merchandise_charge += $taxSplit['charge'];
+            $tax_price += $taxSplit['tax'];
         }
 
         $after_discount_final_price = $cart_final_price;
@@ -888,16 +924,24 @@ class Cart extends Model
             $tax_price = round($tax_price);
         }
 
-        // Check if tax is inclusive
-        $tax_option = TaxOption::where('store_id', $store_id)->pluck('value', 'name')->toArray();
-        $is_inclusive_tax = isset($tax_option['price_type']) && $tax_option['price_type'] == 'inclusive' && isset($tax_option['shop_price']) && $tax_option['shop_price'] == 'including';
-        
-        // For inclusive tax, don't add tax to total but keep tax_price for display
-        if ($coupon_price == '') {
-            $final_total = $cart_final_price - $coupon_price + $shipping_price + ($is_inclusive_tax ? 0 : $tax_price);
-        } else {
-            $final_total = ($cart_final_price - $coupon_price) + $shipping_price + ($is_inclusive_tax ? 0 : $tax_price);
-        }
+        /*
+         * GAP-143 (a): the second `tax_options` read and the `is_inclusive_tax` flag it filled are
+         * GONE WITH THE EXPRESSION THEY GATED. The flag's only reader was the total below, which no
+         * longer adds the band in either configuration, and
+         * `SingleTaxApplication::pricingIsInclusive()` is now the one definition of the inclusive
+         * PAIR -- ten sites in `app/` test `price_type` and `shop_price` together and a second copy
+         * of that reading is how they drift. A dead flag beside a money total reads like a control
+         * and is worse than no flag.
+         */
+        /*
+         * GAP-143 (a) -- THE TAX IS NEVER ADDED, INCLUSIVE OR EXCLUSIVE. `$merchandise_charge`
+         * carries the band already (see the tax pass above) and `$tax_price` stays in the payload as
+         * the DISCLOSED applicable tax. The `$is_inclusive_tax ? 0 :` exemption that used to stand
+         * here is now unconditional and lives in the decomposition, which is why the guest and
+         * signed-in carts can no longer disagree about it. The two arms differed only in subtracting
+         * the coupon, which `$merchandise_charge` carries line by line, so they collapse into one.
+         */
+        $final_total = $merchandise_charge + $shipping_price;
 
         // The guest twin of GAP-241/GAP-245: the lines actually handed back, not the raw cart
         // rows. See the note above the re-index.
@@ -911,6 +955,12 @@ class Cart extends Model
         $cart_array['tax_id'] = $tax_id ?? null;
         $cart_array['total_coupon_price'] = SetNumber($coupon_price);
         $cart_array['total_sub_price'] = SetNumber($final_total);
+        /*
+         * GAP-143 (a) / owner ruling §1 Q2 -- THE NET MERCHANDISE, ADDITIVE WITH `total_tax_price`.
+         * An ADDED key; the guest twin of the one in `ApiController::cart_list()`, and the same
+         * reasoning. No existing key's meaning moves.
+         */
+        $cart_array['net_product_price'] = SetNumber(max(0.0, $merchandise_charge - $tax_price));
         $cart_array['coupon_code'] =  $data['coupon_code'] ?? null;
         $cart_array['shipping_original_price'] = $shipping_price;
             
@@ -1342,22 +1392,22 @@ class Cart extends Model
              * here said only "THIS CHANGES WHAT SHOPPERS ARE CHARGED ... DOWNWARD". That is true for
              * one caller and false for the other:
              *
-             *   * `Cart::cart_list_cookie` (the GUEST cart) adds `($is_inclusive_tax ? 0 : $tax_price)`
-             *     to its total and says "keep tax_price for display". Under inclusive pricing the
-             *     charge is therefore bit-identical and what moves is the tax the order RECORDS and
-             *     DISPLAYS -- `orders.tax_price`, `order_tax_details.tax_final_amount`: a shopper
-             *     matching no jurisdiction now shows 0.00 where it showed the sum of every method's
-             *     embedded share (the 7.67 measured above). A change to a VAT record on an unchanged
-             *     charge.
+             *   * BOTH CART READERS, AS OF `GAP-143` (a) AND THE OWNER'S RULING OF 2026-12-03:
+             *     NEITHER ADDS THIS FIGURE TO THE TOTAL ANY MORE. The band is inside the line price
+             *     the engine produced and the correction EXTRACTS it rather than adding it, so a
+             *     figure this method answers moves what the order RECORDS and DISPLAYS --
+             *     `orders.tax_price`, `order_tax_details.tax_final_amount` -- and reaches the charge
+             *     only through a line no host-engine price explains (see
+             *     `SingleTaxApplication::lineComponents()`, which keeps the additive treatment for
+             *     exactly those). A shopper matching no jurisdiction now shows 0.00 where it showed
+             *     the sum of every method's embedded share (the 7.67 measured above).
              *
-             *   * `ApiController::cart_list` (the SIGNED-IN customer's cart) adds `$tax_price` to
-             *     `total_sub_price` with NO inclusive exemption (`ApiController.php`, the two
-             *     `$final_total = ... + $tax_price` lines), and the cod / bank-transfer writer
-             *     records that key as `orders.final_price`. So there the swept figure WAS in the
-             *     charged amount, and the charge falls by it. For a signed-in shopper who DOES match
-             *     a jurisdiction nothing changes -- including that cart's pre-existing addition of
-             *     a tax the inclusive price already contains, which this change does not touch and
-             *     which is recorded as its own owner item rather than fixed here.
+             *     WHAT THIS PARAGRAPH SAID UNTIL THEN, kept because the asymmetry is a finding in
+             *     its own right (`GAP-1392`): the guest reader exempted inclusive pricing and the
+             *     signed-in reader did not, so a shopper who signed in was charged the contained
+             *     share on top of a price that already held it and the same shopper who did not was
+             *     charged correctly -- 243.18 against 225.00 on the reference basket. The exemption
+             *     is now unconditional and lives in one place, so the two readers cannot disagree.
              *
              * THE OTHER CALLERS, read one by one rather than assumed (paths under `packages/workdo/`
              * are vendored and are NOT edited here):

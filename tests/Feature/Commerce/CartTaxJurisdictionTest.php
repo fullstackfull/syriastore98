@@ -7,6 +7,7 @@ use App\Models\TaxMethod;
 use App\Models\TaxOption;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -53,6 +54,8 @@ use Tests\TestCase;
  */
 class CartTaxJurisdictionTest extends TestCase
 {
+    use StripsSourceComments;
+
     private const STORE = 77;
     private const SUBTOTAL = 100.00;
     private const TAX_GROUP = 5;
@@ -175,22 +178,50 @@ class CartTaxJurisdictionTest extends TestCase
             . 'never entered — not because the restriction works.');
     }
 
-    /** Both cart readers ask for the jurisdiction rules, so this arithmetic is the live one. */
+    /**
+     * Both cart readers reach the jurisdiction rules, so this arithmetic is the live one.
+     *
+     * THE CALL MOVED ON 2026-12-03 AND THIS CASE HAD TO MOVE WITH IT (`GAP-143` (a), owner ruling
+     * §1 Q1). Each reader used to call `Cart::getProductTaxAmount(..., true)` itself; both now go
+     * through `App\Support\Commerce\SingleTaxApplication::lineComponents()`, which makes the same
+     * call with the same `$flag` inside `jurisdictionRateFor()`. The claim is unchanged — this
+     * suite measures the mode the product uses — so the case asserts the chain rather than the
+     * old spelling: both readers call the derivation, and the derivation makes the call.
+     *
+     * **AND IT IS COMMENT-STRIPPED, WHICH THE OLD FORM WAS NOT AND NEEDED TO BE.** After the
+     * correction `ApiController` carries the literal
+     * `Cart::getProductTaxAmount(..., $city_id, $state_id, $country, true)` INSIDE A DOCBLOCK
+     * explaining a neighbouring handler, which the old regex matches. So the old form would have
+     * gone on passing for that file on prose alone — `CLAUDE.md` §3's census-reads-comments trap,
+     * arriving in the case whose job is to keep the suite honest.
+     */
     public function test_premise_both_cart_readers_ask_for_the_jurisdiction_rules(): void
     {
         foreach ([
             'app/Models/Cart.php' => 'the guest cart reader',
             'app/Http/Controllers/Api/ApiController.php' => 'the authenticated cart reader',
         ] as $file => $what) {
-            $source = (string) file_get_contents(base_path($file));
+            $source = $this->sourceWithoutComments(base_path($file));
 
-            $this->assertMatchesRegularExpression(
-                '/getProductTaxAmount\([^;]*,\s*true\s*\)/',
+            $this->assertStringContainsString(
+                'SingleTaxApplication::lineComponents(',
                 $source,
-                $what . ' no longer calls getProductTaxAmount() with $flag = true, so this suite '
-                . 'is measuring a mode nothing uses — re-read it before trusting it'
+                $what . ' no longer goes through SingleTaxApplication::lineComponents(), so this '
+                . 'suite may be measuring a mode nothing uses — re-read it before trusting it'
             );
         }
+
+        $derivation = $this->sourceWithoutComments(
+            base_path('app/Support/Commerce/SingleTaxApplication.php')
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/getProductTaxAmount\([^;]*,\s*true\s*\)/',
+            $derivation,
+            'the derivation both cart readers now call no longer asks getProductTaxAmount() with '
+            . '$flag = true, so the jurisdiction filter this suite measures is not the one the '
+            . 'product reaches'
+        );
     }
 
     /**

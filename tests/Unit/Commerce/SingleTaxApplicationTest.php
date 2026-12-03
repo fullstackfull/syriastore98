@@ -15,29 +15,44 @@ use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
- * `GAP-143` (a) / `S21.4` — THE PREPARED CORRECTION IS CORRECT, AND IT IS INERT.
+ * `GAP-143` (a) / `S21.4` — THE CORRECTION IS CORRECT, AND IT IS LANDED.
  * =================================================================================================
  *
  * The charge measurements live in `Tests\Feature\Commerce\TaxBandDoubleApplicationMeasurementTest`,
  * driven through the shipped checkout. This file asserts the three things that file cannot:
  *
- *   1. **THE CORRECTION IS NOT LANDED.** `config('commerce.single_tax_application.enabled')` is
- *      false, and **nothing under `app/` reads `SingleTaxApplication`**. `CLAUDE.md` §2 reserves
- *      "material changes to prices/payments" to the owner, and the gap register says so for this
- *      row in as many words. So "prepared, not landed" is a measured property here rather than a
- *      sentence in a docblock — if a later change wires it into a writer, THIS test fails and
- *      somebody has to say which owner decision authorised it.
+ *   1. **THE CORRECTION IS LANDED AND UNCONDITIONAL, AND ONLY THE DECLARED CALLERS READ IT.**
+ *      Owner ruling 2026-12-03 {S}1 Q1 APPROVED the corrected charge and Q2 the `net_base`
+ *      representation, so NEITHER IS A FLAG: there is no authorised state in which the
+ *      pre-correction charge is restored, and `gross_base` cannot satisfy Q2's reconciliation
+ *      clause. The pin this replaces asserted the opposite — "prepared, not landed" — because
+ *      `CLAUDE.md` §2 reserves "material changes to prices/payments" to the owner and the gap
+ *      register said so for this row in as many words. The ruling is the decision it was waiting
+ *      for, and `config/commerce.php` cites it.
+ *
+ *      TWO FLAGS DID EXIST FOR PART OF THIS CHANGE AND BOTH WERE DEAD; the revert check is what
+ *      found them, and a case here now asserts that no key under `commerce.single_tax_application`
+ *      goes unread. That is the generalisation worth keeping: on a money path a dead switch is a
+ *      false statement about the system and a deployer who sets it believes a charge moved.
+ *
+ *      AND THE CALLER CENSUS IS NOT RELAXED EITHER. It now enumerates the DECLARED CALLERS — a
+ *      closed, named safe set — so a further file reading this derivation still fails, which is
+ *      the half that matters once the charge really moves. `CLAUDE.md` §3's rule is that a census
+ *      hunting for something dangerous is always short by the spelling nobody thought of, so the
+ *      safe set is the list and everything else is a finding by default.
  *
  *      The census strips comments with the tokenizer (`StripsSourceComments`), because `CLAUDE.md`
  *      §3 records eight occasions on which prose about the thing a census measures satisfied or
- *      broke that census. The class's own file is excluded by path, by name, for the obvious
+ *      broke that census. The class's own file is in the safe set, by path, for the obvious
  *      reason; its own docblock names it and must be able to.
  *
  *   2. **THE TWO CONVENTIONS' TRADE-OFF IS REAL AND MEASURED**, against the shipped
  *      `OrderTotalReconciler` rather than against a restatement of addition: under `net_base` the
  *      corrected components reconcile, under `gross_base` they do not — because the tax is inside
- *      `product_price` — so choosing `gross_base` means `OrderTotalReconciler`'s component map has
- *      to change as well. That is a cost the owner should see priced, not discovered afterwards.
+ *      `product_price` — so choosing `gross_base` would mean `OrderTotalReconciler`'s component
+ *      map had to change as well. The owner chose `net_base` (ruling §1 Q2) and this case is why
+ *      that choice costs nothing downstream; it is kept in both directions so the alternative the
+ *      owner declined stays priced rather than forgotten.
  *
  *   3. **THE `round_tax` CAVEAT**, which the correction cannot remove and must not hide: with
  *      `round_tax = 1` the engine rounds the tax-inclusive line to a whole unit, so the base the
@@ -51,25 +66,95 @@ final class SingleTaxApplicationTest extends TestCase
 
     private const SERVICE_PATH = 'app/Support/Commerce/SingleTaxApplication.php';
 
+    private const COMPONENTS_PATH = 'app/Support/Commerce/OrderPriceComponents.php';
+
     // =============================================================================================
-    //  1. PREPARED, NOT LANDED
+    //  1. LANDED, BY OWNER RULING, AND READ ONLY BY THE DECLARED CALLERS
     // =============================================================================================
 
-    public function test_the_corrected_charge_is_not_enabled(): void
+    /**
+     * THE ONE SETTING THIS CORRECTION HAS, PINNED TO THE CLAUSE OF THE RULING THAT ISOLATED IT.
+     *
+     * Q1 (the corrected charge) and Q2 (`net_base`) are APPROVED and therefore UNCONDITIONAL —
+     * there is no flag for either, and the case below asserts that there is none. Q3 is the only
+     * clause the owner deliberately did not settle, so it is the only setting.
+     */
+    public function test_the_isolated_jurisdiction_decision_is_still_the_conservative_default(): void
     {
-        $this->assertFalse(SingleTaxApplication::isLanded(),
-            'THE CORRECTED CHARGE IS ENABLED. `config/commerce.php` ships `enabled => false` '
-            . 'because this changes what every taxed order is charged, which CLAUDE.md §2 reserves '
-            . 'to the owner. If the owner has ruled, invert this case and cite the decision; do not '
-            . 'relax it.');
+        /* Ruling §1 Q3: *"where the actual legal requirement is unknown, isolate that
+           configuration decision"*. `stays_in_price` moves no charge the ruling's own figures
+           name; `removed_from_price` would charge an out-of-jurisdiction shopper 225.00 instead of
+           245.00, which is a further reduction for a case Q1 does not cover. */
+        $this->assertFalse(SingleTaxApplication::nonApplicableBandIsRemovedFromPrice(),
+            'THE OUT-OF-JURISDICTION READING HAS BEEN SWITCHED ON. Which reading is right is the '
+            . 'owner\'s question under ruling §1 Q3 and it is NOT answered by Q1: it changes what '
+            . 'an excluded shopper pays. If the owner has now ruled, invert this and cite the '
+            . 'decision; do not relax it.');
 
-        $this->assertFalse(SingleTaxApplication::bandIsJurisdictionConditional(),
-            'the out-of-jurisdiction reading has been switched on, and which reading is right is '
-            . 'the owner\'s question (see the service docblock)');
+        /* AND IT IS GENUINELY LOAD-BEARING, which is the half a flag pin usually leaves out. The
+           two readings must DISAGREE somewhere reachable, or this assertion is about a dead
+           setting -- see the case below for why that is not hypothetical. The divergence itself is
+           measured on a real fixture by
+           `TaxBandDoubleApplicationMeasurementTest::test_the_two_readings_diverge_only_outside_the_bands_jurisdiction`. */
+        config()->set('commerce.single_tax_application.non_applicable_band',
+            SingleTaxApplication::BAND_REMOVED_FROM_PRICE);
 
-        $this->assertSame(SingleTaxApplication::CONVENTION_GROSS, SingleTaxApplication::convention(),
-            'the stored-component convention has been changed. Both conventions produce the same '
-            . 'charge and different records, so this is a decision about the merchant\'s reports.');
+        $this->assertTrue(SingleTaxApplication::nonApplicableBandIsRemovedFromPrice(),
+            'the setting cannot be moved at all, so the default above is not a decision');
+
+        config()->set('commerce.single_tax_application.non_applicable_band',
+            SingleTaxApplication::BAND_STAYS_IN_PRICE);
+    }
+
+    /**
+     * NO FLAG MAY EXIST THAT NOTHING READS, AND THIS CASE IS HERE BECAUSE TWO DID.
+     *
+     * `config/commerce.php` shipped `enabled` and `convention` for part of this change and the
+     * REVERT CHECK exposed them: setting `enabled => false` reddened exactly one assertion — the
+     * one about the flag itself — while all twelve measured charges stayed corrected, because
+     * nothing consulted it. A dead switch is a false statement about the system, and a dangerous
+     * one on a money path: a deployer who sets it believes a charge moved when it has not.
+     *
+     * So the ratchet is structural rather than a list of the two names that were wrong. Every key
+     * under `commerce.single_tax_application` must be named in source under `app/`, with comments
+     * stripped by the tokenizer — because `CLAUDE.md` §3 records eight occasions on which prose
+     * about the thing a census measures satisfied that census, and this config file's own prose
+     * names both of the dead keys at length.
+     */
+    public function test_the_configuration_carries_no_flag_that_nothing_reads(): void
+    {
+        $keys = array_keys((array) config('commerce.single_tax_application', []));
+
+        $this->assertNotSame([], $keys,
+            'premise: there is at least one key to check, or this case passes vacuously');
+
+        $appSource = '';
+
+        foreach ($this->phpFilesUnder(base_path('app')) as $path) {
+            $appSource .= $this->sourceWithoutComments($path);
+        }
+
+        $this->assertStringContainsString('commerce.single_tax_application', $appSource,
+            'premise: the census can see this config namespace being read at all');
+
+        $dead = [];
+
+        foreach ($keys as $key) {
+            if (! str_contains($appSource, 'commerce.single_tax_application.' . $key)) {
+                $dead[] = $key;
+            }
+        }
+
+        $this->assertSame([], $dead, sprintf(
+            'CONFIG KEY(S) THAT NOTHING UNDER `app/` READS: %s. Either wire the key up or delete '
+            . 'it. On a money path a dead flag is worse than no flag: a deployer who sets it '
+            . 'believes a charge moved when it has not, and this exact defect shipped here for '
+            . 'part of GAP-143 (a) before the revert check caught it. Note that neither `enabled` '
+            . 'nor `convention` may be re-added and wired: owner ruling §1 Q1 authorises no state '
+            . 'in which the pre-correction charge is restored, and Q2 binds `final_price` to '
+            . 'reconcile, which `gross_base` cannot do.',
+            implode(', ', $dead)
+        ));
     }
 
     /**
@@ -83,46 +168,135 @@ final class SingleTaxApplicationTest extends TestCase
         $source = $this->sourceWithoutComments(base_path('config/commerce.php'));
 
         $this->assertStringNotContainsString('env(', $source,
-            'config/commerce.php now reads an environment variable. These flags govern what a '
+            'config/commerce.php now reads an environment variable. This setting governs what a '
             . 'shopper is charged; an env var moves that with no diff, no review and no owner '
             . 'decision. Put the value in the file.');
     }
 
     /**
-     * NOTHING ON A MONEY PATH READS THE PREPARED DERIVATION.
+     * ONLY THE TWO CART READERS COMPUTE THE CHARGE, AND ONLY THE FOURTEEN ORDER WRITERS RECORD IT.
      *
-     * The safe set is enumerated rather than the dangerous one, as `CLAUDE.md` §3 requires: the
-     * ONLY file under `app/` permitted to name this class is the class itself. Anything else is a
-     * finding by default, so a spelling nobody thought of — an alias, a `::class` in a container
-     * binding, a string handed to `app()` — is caught rather than missed.
+     * THE SAFE SET IS ENUMERATED RATHER THAN THE DANGEROUS ONE, as `CLAUDE.md` §3 requires: a list
+     * of dangerous spellings is always short by the one nobody thought of, so anything not named
+     * below is a finding BY DEFAULT and an alias, a `::class` in a container binding or a string
+     * handed to `app()` is caught rather than missed.
+     *
+     * WHY THE SEPARATION IS THE THING BEING ASSERTED, and not merely who calls what. There are two
+     * classes and they do different jobs:
+     *
+     *   `SingleTaxApplication`   computes WHAT IS CHARGED. Only the two cart readers may call it,
+     *                            because `J18` requires one pricing path: *"NO PARALLEL PRICING
+     *                            ENGINE"*. An order writer that computed its own tax would be a
+     *                            second engine however correct its arithmetic, and the same basket
+     *                            would stop producing the same result across checkouts.
+     *
+     *   `OrderPriceComponents`   records HOW IT IS REPRESENTED (`net_base`, ruling §1 Q2). Every
+     *                            order writer may call it, and the point of its being one function
+     *                            is that it cannot disagree with itself across fourteen writers.
+     *
+     * So a cart reader appearing in the second list, or a writer in the first, is the failure this
+     * case exists to catch — not just an unexpected file.
      */
-    public function test_no_order_writer_cart_reader_or_payment_service_reads_it_yet(): void
+    public function test_only_the_declared_callers_read_the_derivation(): void
     {
-        $readers = [];
+        /*
+         * MAY COMPUTE THE CHARGE. The two storefront cart readers, the two TILL readers, plus the
+         * class itself.
+         *
+         * THE TILL JOINED THIS LIST ON 2026-12-03 (`GAP-1398`) AND THAT IS AN ADDITION TO A
+         * DELIBERATELY SHORT LIST, so the reason is recorded where the list is: the merchant's own
+         * counter is a checkout path the owner's Q1 names, it carried the same double application,
+         * and the only way to correct it without a second pricing engine is for it to call this
+         * derivation like the carts do. It calls `counterLineComponents()`, whose contract is that
+         * a counter sale has no destination — see that method for why the rate is the embedded one
+         * and not a jurisdiction's.
+         *
+         * `HistoricalTaxOverchargeReport` IS ALSO HERE AND IT IS NOT A CHECKOUT PATH, which is
+         * worth stating because it looks like the violation this list exists to catch. It is the
+         * read-only historical assessment (owner ruling §1's historical-orders boundary) and it
+         * calls exactly one method, `pricingIsInclusive()`, to tell the already-correct guest
+         * population from the overcharged one (`GAP-1392`). It computes no charge and performs no
+         * write — `HistoricalTaxOverchargeReportTest` asserts both, by source and behaviourally.
+         *
+         * `payableForGateway()` in `PaymentController` (`GAP-1397`) states what an online gateway
+         * is asked to charge and is deliberately NOT here: it computes no tax of its own, reusing
+         * the order writer's expression over figures the cart already returned. It names this class
+         * only in a docblock, and this census strips comments, so it does not appear — which is the
+         * right answer and is recorded so a reader does not "fix" the list by adding it.
+         */
+        $mayCompute = [
+            self::SERVICE_PATH,
+            'app/Http/Controllers/Api/ApiController.php',   // cart_list(), the signed-in reader
+            'app/Models/Cart.php',                          // cart_list_cookie(), the guest reader
+            'app/Http/Controllers/ProductController.php',   // addToCart()/updateCart(), the till's two feeders
+            'app/Http/Controllers/PosController.php',       // the till screen and the printed receipt
+            'app/Services/HistoricalTaxOverchargeReport.php', // read-only; pricingIsInclusive() only
+        ];
+
+        /* MAY RECORD THE COMPONENTS. The order writers, plus the class itself. `ApiController` is
+           in both lists because it holds a cart reader AND two writers (place_order, ordersave). */
+        $mayRecord = [
+            self::COMPONENTS_PATH,
+            'app/Http/Controllers/Api/ApiController.php',
+            'app/Http/Controllers/PaymentController.php',
+            'app/Services/PaymentService.php',
+            'app/Http/Controllers/AuthorizeNetPaymnetController.php',
+            'app/Http/Controllers/CinetPayController.php',
+            'app/Http/Controllers/EasebuzzController.php',
+            'app/Http/Controllers/KhaltiPaymnetController.php',
+            'app/Http/Controllers/NMIPayController.php',
+            'app/Http/Controllers/PaiementProPaymentController.php',
+            'app/Http/Controllers/PayUPaymentController.php',
+            /* `GAP-1398`: the till's writer records the ruled components like the other fourteen. */
+            'app/Http/Controllers/PosController.php',
+        ];
+
+        $computeReaders = [];
+        $recordReaders = [];
 
         foreach ($this->phpFilesUnder(base_path('app')) as $path) {
             $relative = ltrim(str_replace(base_path(), '', $path), '/');
-
-            if ($relative === self::SERVICE_PATH) {
-                continue;
-            }
-
             $source = $this->sourceWithoutComments($path);
 
             if (str_contains($source, 'SingleTaxApplication')) {
-                $readers[] = $relative;
+                $computeReaders[] = $relative;
+            }
+
+            if (str_contains($source, 'OrderPriceComponents')) {
+                $recordReaders[] = $relative;
             }
         }
 
-        $this->assertSame([], $readers, sprintf(
-            'THE PREPARED CORRECTION IS WIRED INTO %d FILE(S) UNDER `app/`: %s. It must be wired '
-            . 'into nothing until the owner rules, because calling it from a cart reader or an '
-            . 'order writer changes what every taxed order is charged. The prepared wiring is a '
-            . 'diff in docs/development/phase-4/PHASE-04-GAP-143-TAX-DOUBLE-APPLICATION.md and is '
-            . 'not applied. If the owner HAS ruled, this case is the one to invert, in the same '
-            . 'change as the two charge pins.',
-            count($readers), implode(', ', $readers)
+        sort($mayCompute);
+        sort($mayRecord);
+        sort($computeReaders);
+        sort($recordReaders);
+
+        $this->assertSame($mayCompute, $computeReaders, sprintf(
+            'THE SET OF FILES THAT COMPUTE THE TAXED CHARGE HAS CHANGED. Declared: %s. Found: %s. '
+            . 'An ADDITION is a second pricing path, which owner ruling §2 (`J18`) forbids in as '
+            . 'many words — *"NO PARALLEL PRICING ENGINE"* — and is how the same basket starts '
+            . 'producing different totals on different checkouts. A REMOVAL means a cart reader '
+            . 'stopped correcting the band and is charging the pre-correction total again. Either '
+            . 'way, say which owner decision authorised it; do not edit the list to match.',
+            implode(', ', $mayCompute), implode(', ', $computeReaders)
         ));
+
+        $this->assertSame($mayRecord, $recordReaders, sprintf(
+            'THE SET OF ORDER WRITERS RECORDING `net_base` COMPONENTS HAS CHANGED. Declared: %s. '
+            . 'Found: %s. A REMOVAL is the one that matters: that writer has gone back to '
+            . 'assigning `orders.product_price` from some figure of its own, and owner ruling §1 Q2 '
+            . 'requires `final_price` to reconcile against the components on every newly '
+            . 'calculated order.',
+            implode(', ', $mayRecord), implode(', ', $recordReaders)
+        ));
+
+        /* AND THE SEPARATION ITSELF, stated so the two lists cannot quietly converge: no file may
+           compute the charge unless it is a declared cart reader. */
+        foreach ($computeReaders as $relative) {
+            $this->assertContains($relative, $mayCompute,
+                'a file computes the taxed charge without being a declared cart reader: ' . $relative);
+        }
     }
 
     /** The census above can see a reader at all — otherwise it passes for the wrong reason. */
@@ -183,7 +357,10 @@ final class SingleTaxApplicationTest extends TestCase
         $this->assertEqualsWithDelta(22.00, $derivation['second_application'], 0.0001,
             'the model of what the shipped cart adds today: ' . json_encode($derivation));
         $this->assertEqualsWithDelta(245.00, $derivation['charge'], 0.0001, json_encode($derivation));
-        $this->assertEqualsWithDelta(267.00, $derivation['shipped_charge'], 0.0001, json_encode($derivation));
+        $this->assertEqualsWithDelta(267.00, $derivation['pre_correction_charge'], 0.0001,
+            'the pre-correction model must keep answering the 267.00 that was really charged, '
+            . 'because the read-only historical assessment states each affected order\'s excess '
+            . 'from it: ' . json_encode($derivation));
         $this->assertEqualsWithDelta(22.00, $derivation['excess'], 0.0001, json_encode($derivation));
     }
 

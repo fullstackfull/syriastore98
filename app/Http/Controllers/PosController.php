@@ -263,27 +263,46 @@ class PosController extends Controller
                     $product = Product::find($value['product_id']);
                     $subtotal = $value['orignal_price'] * $value['quantity'];
 
-                    $Tax =  Tax::where('id', $product->tax_id)->where('store_id', getCurrentStore())->first();
-                    $tax_price = 0;
-                    $product_tax = '';
-                    if ((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including')) {
-                        if ($Tax && count($Tax->tax_methods()) > 0) {
-                            foreach ($Tax->tax_methods() as $key1 => $value1) {
-                                $amount = $subtotal * $value1->tax_rate / 100;
-                                //$cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                                //$product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . e($value1->name) . ' (' . e($value1->tax_rate) . '%)' . "</span><br>" : '';
-                                $tax_price += $amount;
+                    /*
+                     * `GAP-1398`, THE TILL SCREEN'S OWN DERIVATION -- the amount the cashier reads
+                     * off the Tax column and tells the customer.
+                     *
+                     * It derived `$subtotal x rate / 100` where `$subtotal` is
+                     * `orignal_price x quantity`, i.e. the GROSS that already contains the band:
+                     * 22.00 on 2 x 100.00 at 10% where 20.00 is contained. So the screen disagreed
+                     * with the order the very next request writes.
+                     *
+                     * THE FIGURE NOW COMES FROM THE SESSION LINE, which is where
+                     * `ProductController::addToCart()` records the contained share and where
+                     * `store()` sums it. One definition, and the screen cannot drift from the sale.
+                     * The per-method breakdown is the same shape; `counterLineComponents()` splits
+                     * the contained total across the methods proportionally.
+                     *
+                     * `$subtotal + $tax_price` BELOW WAS A DEAD LOCAL and is gone: the row prints
+                     * `$value['total_orignal_price']` and `$mainsubtotal` accumulates that same key,
+                     * so the addition reached no figure. Removed because it is the defect's shape
+                     * and a reader would have trusted it.
+                     */
+                    $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                        'pre_discount' => (float) $subtotal,
+                        'discount' => 0.0,
+                        'product_id' => $value['product_id'] ?? ($product->id ?? 0),
+                        'variant_id' => $value['variant_id'] ?? 0,
+                        'qty' => (int) $value['quantity'],
+                        'tax_id' => $product->tax_id ?? null,
+                    ], $store->slug, getCurrentStore());
 
-                                $cart_array['tax_info'][$key1]["tax_name"] = $value1->name;
-                                $cart_array['tax_info'][$key1]["tax_type"] = $value1->tax_rate;
-                                $cart_array['tax_info'][$key1]["tax_amount"] = $amount;
-                                $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . e($value1->name) . ' (' . e($value1->tax_rate) . '%)' . "</span><br>" : '';
-                                $cart_array['tax_info'][$key1]["id"] = $value1->id;
-                                $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                            }
-                        }
+                    $tax_price = (float) ($value['tax'] ?? $tillComponents['tax']);
+                    $product_tax = '';
+
+                    foreach ($tillComponents['methods'] as $key1 => $method) {
+                        $cart_array['tax_info'][$key1]["tax_name"] = $method['name'];
+                        $cart_array['tax_info'][$key1]["tax_type"] = $method['rate'];
+                        $cart_array['tax_info'][$key1]["tax_amount"] = $method['amount'];
+                        $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+                        $cart_array['tax_info'][$key1]["id"] = $method['id'];
+                        $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($method['amount']);
                     }
-                    $subtotal = $subtotal + $tax_price;
 
                     $sales['data'][$key]['name']       = $value['name'];
                     $sales['data'][$key]['quantity']   = $value['quantity'];
@@ -572,17 +591,56 @@ class PosController extends Controller
                 $pos->is_guest = $is_guest;
                 $pos->product_id = $product_id;
                 $pos->product_json = json_encode($sales);
-                $pos->final_price = ($loopPrice + $tax_amount - (float)$discount) ?? $price;
+                /*
+                 * `GAP-1398` / owner ruling 2026-12-03 §1 Q1 and Q2 — THE TILL CHARGED THE BAND
+                 * TWICE AND RECORDED MERCHANDISE FROM REQUEST INPUT.
+                 *
+                 * `+ $tax_amount` IS GONE. `$loopPrice` is `Σ orignal_price x quantity`, and
+                 * `orignal_price` is `getProductActualPrice()` -- `Product::ProductPrice()` -- which
+                 * has already embedded the merchant's band. `$tax_amount` is `Σ $value['tax']`, the
+                 * applicable tax CONTAINED in that charge now that
+                 * `ProductController::addToCart()` records the contained share rather than a second
+                 * derivation. Adding it charged the band again. MEASURED 2026-12-03 on 2 x 100.00
+                 * at 10%: stored `final_price` 242.00, `tax_price` 22.00, `product_price` 220.00 --
+                 * a row that RECONCILED perfectly while the shopper was overcharged 22.00.
+                 *
+                 * `product_price` IS NOW THE RULED `net_base` FIGURE and comes from the one
+                 * definition the other fourteen writers use. The branch it replaces was wrong in
+                 * both arms: the exclusive arm wrote `$loopPrice`, the GROSS, which under Q2 must be
+                 * the net merchandise before separately recorded tax; and the inclusive arm wrote
+                 * `$price`, which is `floatval($request->price)` -- **a figure the client posted**.
+                 * MEASURED on an inclusive store: `product_price` 0.00 beside a `final_price` of
+                 * 200.00, because the test posted no `price`. A merchant's own ledger took its
+                 * merchandise value from the browser.
+                 *
+                 * THE DISCOUNT IS `coupon_price`, UNCHANGED, and `PosController`'s own clamp above
+                 * (`$request->discount <= $mainsubtotal`) still bounds it, so the payable cannot go
+                 * negative -- `J18`.
+                 */
+                $pos->final_price = max(0.0, round($loopPrice - (float) $discount, 2));
 
-
-                if ((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including')) {
-                    $pos->product_price = $loopPrice;
-                } else {
-                    $pos->product_price = $price;
-                }
                 $pos->coupon_price = (float)$discount;
-                $pos->delivery_price = '';
+                /*
+                 * `GAP-1398`. WAS THE EMPTY STRING, AND THAT IS WHY THE TILL ROW COULD NOT
+                 * RECONCILE AT ALL. Owner ruling §1 Q2 binds `final_price` to reconcile against the
+                 * components; `OrderTotalReconciler` refuses `''` as
+                 * `component_not_representable:delivery_price` and answers `matches: false` for
+                 * every till sale ever written, correct or not -- so the one instrument that would
+                 * have caught the double application here was blind to this writer by construction.
+                 *
+                 * `orders.delivery_price` is `float NULLABLE DEFAULT 0` (the 2024_01_23 migration),
+                 * so MySQL has been coercing this to 0.0 on the way in and nothing in `app/`,
+                 * `packages/` or `resources/` compares the column with `''` -- both grepped. A till
+                 * sale has no carriage, and 0 is that fact rather than the absence of one.
+                 */
+                $pos->delivery_price = 0;
                 $pos->tax_price = $tax_amount;
+                $pos->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+                    $loopPrice,
+                    $pos->tax_price,
+                    0,
+                    $pos->coupon_price
+                );
                 /*
                  * F146. THE LITERAL, NOT `__('POS')`.
                  *
@@ -841,25 +899,43 @@ class PosController extends Controller
             foreach ($sess as $key => $value) {
                 $subtotal = $value['orignal_price'] * $value['quantity'];
 
-                $Tax = Tax::where('store_id', $store->id)->first();
-                $tax_price = 0;
-                $product_tax = '';
-                if (!empty($value['tax']) && (isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including')) {
-                    if ($Tax && count($Tax->tax_methods()) > 0) {
-                        foreach ($Tax->tax_methods() as $key1 => $value1) {
+                /*
+                 * `GAP-1398`, THE PRINTED RECEIPT'S COPY. Same defect, same correction as the till
+                 * screen's block above: it derived the band from the gross and printed 22.00 where
+                 * 20.00 is contained, on the piece of paper the customer keeps.
+                 *
+                 * TWO DIFFERENCES FROM THAT BLOCK ARE PRESERVED RATHER THAN TIDIED: this one
+                 * resolved `Tax::where('store_id', ...)->first()` -- the store's FIRST tax group
+                 * rather than the product's own, which is a separate pre-existing defect (a store
+                 * with two tax classes printed the wrong one's rates) -- and it required
+                 * `!empty($value['tax'])`. Taking the tax class from the PRODUCT fixes the first as
+                 * a consequence of using the one derivation; the second is kept as the session
+                 * figure's own `?? 0`, so a line recorded with no tax still prints none.
+                 *
+                 * `$subtotal + $tax_price` below was a dead local here too and is gone.
+                 */
+                $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                    'pre_discount' => (float) $subtotal,
+                    'discount' => 0.0,
+                    'product_id' => $value['product_id'] ?? 0,
+                    'variant_id' => $value['variant_id'] ?? 0,
+                    'qty' => (int) $value['quantity'],
+                    'tax_id' => \App\Models\Product::find($value['product_id'] ?? 0)->tax_id ?? null,
+                ], $store->slug, $store->id);
 
-                            $amount = $subtotal * $value1->tax_rate / 100;
-                            $tax_price += $amount;
-                            $cart_array['tax_info'][$key1]["tax_name"] = $value1->name;
-                            $cart_array['tax_info'][$key1]["tax_type"] = $value1->tax_rate;
-                            $cart_array['tax_info'][$key1]["tax_amount"] = $amount;
-                            $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . e($value1->name) . ' (' . e($value1->tax_rate) . '%)' . "</span><br>" : '';
-                            $cart_array['tax_info'][$key1]["id"] = $value1->id;
-                            $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                        }
+                $tax_price = (float) ($value['tax'] ?? 0);
+                $product_tax = '';
+
+                if (! empty($value['tax'])) {
+                    foreach ($tillComponents['methods'] as $key1 => $method) {
+                        $cart_array['tax_info'][$key1]["tax_name"] = $method['name'];
+                        $cart_array['tax_info'][$key1]["tax_type"] = $method['rate'];
+                        $cart_array['tax_info'][$key1]["tax_amount"] = $method['amount'];
+                        $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+                        $cart_array['tax_info'][$key1]["id"] = $method['id'];
+                        $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($method['amount']);
                     }
                 }
-                $subtotal = $subtotal + $tax_price;
 
                 $sales['data'][$key]['name']       = $value['name'];
                 $sales['data'][$key]['quantity']   = $value['quantity'];
