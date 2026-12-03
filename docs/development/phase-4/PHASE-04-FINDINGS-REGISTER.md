@@ -1343,9 +1343,15 @@ The four `AdminApiRouteBehaviouralCensus{1,2,3,4}Test` files drive three princip
 `api/admin/` routes, and their declared-`UNGATED` verdicts were given a disposition each in
 `docs/development/evidence/p04-p7-01-p8-02-p8-03-classification-2026-12-01.md` §4.2. Thirteen of
 nineteen are correctly ungated and one is gated at field level by something a route-level verdict
-cannot express. The rest were reported there as findings and are closed here, each with the
-predicate the SAME RESOURCE was already using somewhere else — a read, a sibling write, or one
-field of the same handler — so none of these gates invents a business rule.
+cannot express. The rest were reported there as findings, and **four of those routes are closed
+here, in the three findings below** — each with the predicate the SAME RESOURCE was already using
+somewhere else, a read, a sibling write, or one field of the same handler, so none of these gates
+invents a business rule.
+
+**This section does not dispose of every row in that classification.** One further route is held for
+an owner decision — its nearest web twin deliberately asks no permission, and which name it should
+ask, if any, is a business-rule question rather than an engineering one — so it is neither gated nor
+described here. Nothing below should be read as closing it.
 
 All three keep the shape this surface already refuses with: an explicit **403**, never a 401,
 because the shipped Flutter admin app force-clears its session on any 401 and would turn one denied
@@ -1474,3 +1480,83 @@ beside the refusal so that "nobody got in" cannot pass for a gate. Its catalogue
 `Manage Review` — a permission **no row exists for**, inert while the row was ungated because the
 permitted-principal drive is made only for a gated row — and now names what the handler asks for,
 the same correction `deletereview` needed when it was gated on 2026-11-25.
+
+### P4-F148 — `GET api/admin/categoryproduct` and `GET api/admin/createproduct` served catalogue lists that are gated one route away — FIXED
+
+Two read doors in `Api\DashboardController` whose only control was `resolveOwnedStore()`, i.e.
+tenancy, which admits every employee of the merchant by design:
+
+- **`CategoryProduct()`** answered `Product::select('id', 'name')` for a category of the store. The
+  same `products` rows unfiltered are `ProductList()`, which has asked **`Manage Products`** since it
+  was written, and `VariantList()` asks it too. A per-category projection of a gated list cannot be
+  weaker than the list, so this door now takes the list's own name.
+- **`CreateProduct()`** answered the store's whole category tree (id and name) and every
+  `ProductVariant` row (id and variant). **Both** lists are gated elsewhere on this very surface —
+  `CategoryList()` on `Manage Product Category` since 2026-11-25, `VariantList()` on
+  `Manage Products` — so the form that bundles them was the weakest door to the same two sets.
+
+**`CreateProduct()` takes `Create Product`, which is neither of those two, on purpose.** It is the
+API's half of `ProductController::create()`, the web product form, which renders the same screen's
+categories, taxes, shipping, brands and labels behind `Create Product` — *deliberately the same
+permission its own `store()` write uses*, because a read path must not allow what the write path
+forbids (F160, following F157). The API's own write twin `AddProduct()` asks `Create Product`
+through the same helper. So this read is exactly as narrow as the write it feeds, and it takes its
+name from the screen rather than from the two lists. An any-of gate naming the two list permissions
+would have been **wider than either list**: `callerMayActInStore()` is an any-of, so a holder of
+`Manage Product Category` alone would have read the variant rows `VariantList()` refuses them.
+
+**`Create Product` is singular, and the plural is not a permission in this product.**
+`Utility::addNewData()` seeds `Create Product` beside the plural `Edit Products` and
+`Delete Products`; `Create Products` occurs nowhere in the seeds. Census 1's catalogue row had named
+the plural, which was inert while the row was `UNGATED` (the permitted-principal drive is made only
+for a gated row) and would have become a permanent 403 the moment the door was gated — the same
+correction `deletereview` needed on 2026-11-25 and `createreview` needed here.
+
+**Both gates use `callerMayActInStore()`, though `ProductList()` and `VariantList()` use
+`refuseWithoutPermission()`.** That helper has no owner limb, which is why the census records
+`couponlist` and `Top_orders` refusing the store's own bare owner; reproducing a known defect on a
+new door would be shipping it on purpose. The owner-limbed helper also answers the platform operator
+the wildcard, which `isAbleTo()` alone refuses.
+
+**Placement.** Below the tenancy refusal, so a foreign tenant keeps the answer it already gets and
+the two refusals stay distinguishable (`error()`'s HTTP 200 with `{status: 0}` above, an explicit 403
+here); and **above** `CategoryProduct()`'s validator, like `AddProduct()`'s gate on the same
+resource, because whether a caller may read the catalogue does not depend on the shape of their
+input — and a validator sitting above a gate is one of the ways a refusal test passes for the wrong
+reason.
+
+**Counter-evidence, recorded rather than resolved silently.** `categoryproduct`'s nearest web
+analogue is not only `ProductController::index()`. `TestimonialController::get_product()` serves the
+same per-category product list on the web behind **a store predicate and no permission at all**, and
+its own comment says so deliberately: three features share that dropdown and any single permission
+name picked there would break it for the other two, so the question of which name it should ask, if
+any, is recorded for the owner. That is a reason not to reach for a name on *that* handler, and it
+does not transfer to this one: the API route is in no shared screen, its sibling list routes in the
+same controller already ask `Manage Products` for the same rows, and leaving it open would have made
+the API the weaker of two doors to one dataset. If the owner later rules on the web dropdown, this
+gate is the row to revisit with it.
+
+**What it costs, stated rather than discovered in production.** A staff member holding neither name
+can no longer populate a category's product picker or open the product-create form from the shipped
+app. That is the web's own answer for both screens (`ProductController::create()` refuses the form
+outright without `Create Product`). The store owner is admitted by the helper's owner limb and the
+platform operator by its wildcard limb. The two doors differ in exposure and the generated contract
+manifest says which: the shipped app declares `createProductUrl` and calls it (not commented out),
+so the product-create form is a live path and a staff member needs `Create Product` — the same name
+the web form has required since F160 — while `categoryproduct` is in **no** field of the app's
+`base_api.dart` at all, so that gate changes no live client call.
+
+**Falsified both ways, separately for each door.** Removing either gate statement re-reddens that
+door's refusal leg and leaves the other green — measured one at a time, because a single revert that
+reddens both cases proves neither. Renaming either permission to one no row exists for reddens that
+case on the **grant** leg — *"staff granted `Manage Products` was REFUSED, so the refusal leg beside
+this one has no control and proves nothing: a gate that admits nobody passes it"* — and the gate
+statement's uniqueness was asserted at each site before it was touched, since both permission names
+occur more than once in the file.
+
+**Census 1's two pins were inverted in the same change.** Its `UNGATED` set goes from six at the
+start of the day to **three** (`base_url`, `countries`, `get-currency-rates`, each open for a stated
+reason) and its gated set to twenty-eight. Each inverted pin asserts the refusal **with** the
+subject of the door read back — the product name, the category name and the variant name absent from
+the refusal and present for the owner — so neither case can pass on a payload that never carried the
+data.

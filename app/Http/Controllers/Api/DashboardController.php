@@ -3787,6 +3787,47 @@ public function UpdateCoupon(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY READ THE PRODUCT FORM'S DATA.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * store's whole category tree (id and name) and every `ProductVariant` row (id and
+         * variant) came back. The only control was tenancy, which admits every employee by design.
+         *
+         * BOTH LISTS IN THIS PAYLOAD ARE GATED ELSEWHERE ON THIS SURFACE -- `CategoryList()` on
+         * `Manage Product Category` and `VariantList()` on `Manage Products` -- so the form that
+         * bundles them was the weakest door to the same two sets.
+         *
+         * THE NAME IS `Create Product`, AND IT IS NEITHER OF THOSE TWO ON PURPOSE. This handler is
+         * the API's half of `ProductController::create()`, the web product form, which renders the
+         * same screen's categories, taxes, shipping, brands and labels behind `Create Product` --
+         * deliberately the same name its own `store()` write uses, because a READ PATH MUST NOT
+         * ALLOW WHAT THE WRITE PATH FORBIDS (F160, following F157). The API's own write twin,
+         * `AddProduct()`, asks `Create Product` through this very helper. So this read is exactly
+         * as narrow as the write it feeds, and takes its name from the screen rather than from the
+         * two lists.
+         *
+         * AN ANY-OF GATE NAMING THE TWO LIST PERMISSIONS WOULD HAVE BEEN WIDER THAN BOTH LISTS:
+         * `callerMayActInStore()` is an ANY-of, so a holder of `Manage Product Category` alone
+         * would have read the variant rows `VariantList()` refuses them. One name, the screen's.
+         *
+         * `Create Product` (SINGULAR) is seeded by `Utility::addNewData()`, as a row and onto the
+         * global `admin` role every self-registered merchant holds. `Create Products` is NOT a
+         * permission in this product -- it occurs nowhere in the seeds -- which is the trap this
+         * family has already met twice: a gate on a name no row exists for is a permanent 403.
+         *
+         * The web form carries no operator branch, deliberately, because an operator could not
+         * submit it. The operator IS admitted here, through `MerchantPermissions`' wildcard limb,
+         * because their admission is a standing property of this API family -- asserted over every
+         * gate shape in it -- and `isAbleTo()` alone REFUSES them. BELOW the tenancy control, so a
+         * foreign tenant keeps the answer it already gets, and the two refusals stay
+         * distinguishable: that one is `error()`'s HTTP 200 with `{status: 0}`, this one a 403.
+         */
+        if (! $this->callerMayActInStore(['Create Product'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $ProductData = [];
 
         $categoryarray = [];
@@ -5006,6 +5047,43 @@ public function ViewProduct(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS -- WHO INSIDE THE STORE MAY READ THE CATALOGUE.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and
+         * `Product::select('id', 'name')` for the requested category came back. The only control
+         * was tenancy, and tenancy admits every employee of the merchant by design --
+         * `creatorId()` resolves a staff row to their employer.
+         *
+         * A PER-CATEGORY PROJECTION OF A LIST THAT IS ITSELF GATED. `ProductList()` -- the same
+         * `products` rows, unfiltered -- has asked `Manage Products` since it was written, and so
+         * does `VariantList()`. Filtering those rows by `category_id` cannot make them readable by
+         * someone the list refuses, so this door takes the list's own name and invents nothing.
+         *
+         * `Manage Products` is seeded by `Utility::addNewData()`, both as a row and onto the global
+         * `admin` role every self-registered merchant holds, so a merchant can really grant it --
+         * a name no row exists for would have been a permanent 403.
+         *
+         * `callerMayActInStore()` AND NOT `refuseWithoutPermission()`, THOUGH THE LIST TWIN USES
+         * THE LATTER: `refuseWithoutPermission()` has no owner limb, which is why the census
+         * records `couponlist` and `Top_orders` refusing the store's own BARE owner. That is a
+         * known defect, and reproducing it on a new door would be shipping it on purpose. The
+         * owner-limbed helper also answers the platform operator the wildcard through
+         * `MerchantPermissions`, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass
+         * here.
+         *
+         * ABOVE THE VALIDATOR, like `AddProduct()`'s gate on this same resource: whether the caller
+         * may read the catalogue does not depend on the shape of their input, and a validator
+         * sitting above a gate is one of the ways a refusal test passes for the wrong reason. BELOW
+         * the tenancy control, so a foreign tenant keeps the answer it already gets -- and the two
+         * refusals stay distinguishable, that one being `error()`'s HTTP 200 with `{status: 0}` and
+         * `Store not found!` while this one is an explicit 403.
+         */
+        if (! $this->callerMayActInStore(['Manage Products'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $validator = \Validator::make(

@@ -15,7 +15,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * THE WITHIN-TENANT PERMISSION AXIS ON TWENTY-TWO `api/admin/*` DOORS.
+ * THE WITHIN-TENANT PERMISSION AXIS ON TWENTY-SIX `api/admin/*` DOORS.
  * =================================================================================================
  *
  * WHAT THIS AXIS IS, AND WHY IT IS NOT THE ONE THE EARLIER WORK CLOSED. The cross-tenant axis on
@@ -1320,6 +1320,157 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
         $this->assertAdmitted($this->read(User::find($operator->id), $path), 'the platform operator');
     }
 
+    /**
+     * `categoryproduct` -- EVERY PRODUCT ID AND NAME IN ONE CATEGORY, AND THE UNFILTERED LIST OF
+     * THE SAME ROWS IS GATED.
+     *
+     * `CategoryProduct()` served `Product::select('id', 'name')` for a category of the store with
+     * tenancy as its only control, while `ProductList()` -- the same rows, unfiltered -- has asked
+     * `Manage Products` since it was written. A per-category projection of a gated list cannot be
+     * weaker than the list, so this takes the list's own name.
+     *
+     * THE GATE IS ABOVE THE VALIDATOR, like `AddProduct()`'s on the same resource: the permission
+     * question does not depend on the shape of the input, and a validator sitting above a gate is
+     * one of the ways this file records a case passing for the wrong reason. The input below is
+     * complete and valid regardless, so no leg here rests on that ordering.
+     */
+    public function test_categoryproduct_is_gated_on_manage_products(): void
+    {
+        $category = \App\Models\Category::forceCreate([
+            'name' => 'Cat ' . $this->uniqueFixtureRef(),
+            'slug' => 'cat-' . $this->uniqueFixtureRef(),
+            'parent_id' => 0, 'trending' => 0, 'status' => 1, 'store_id' => $this->store->id,
+        ]);
+
+        /* THE SUBJECT, BY NAME, and nobody's fixture default -- so "the catalogue is absent" cannot
+           pass on a payload that never carried it. */
+        $productName = 'Unlisted Line ' . $this->uniqueFixtureRef();
+        \App\Models\Product::forceCreate([
+            'name' => $productName,
+            'slug' => 'unlisted-' . $this->uniqueFixtureRef(),
+            'description' => 'x', 'price' => 10, 'track_stock' => 0, 'trending' => 0,
+            'stock_status' => 'in_stock', 'product_stock' => 5, 'product_type' => null,
+            'status' => 1, 'variant_product' => 0,
+            'category_id' => $category->id,
+            'store_id' => $this->store->id, 'created_by' => $this->merchant->id,
+        ]);
+
+        $path = 'categoryproduct?store_id=' . $this->store->id . '&category_id=' . $category->id;
+
+        $refused = $this->read($this->staff, $path);
+        $this->assertRefusedByThePermissionGate($refused, 'categoryproduct');
+        $this->assertStringContainsString('perform this action', $this->body($refused),
+            'the refusal is not the permission gate\'s -- this handler\'s tenancy limb and its '
+            . 'validator both answer HTTP 200 through `error()`, so without this the case could be '
+            . 'measuring either of them');
+        $this->assertStringNotContainsString($productName, (string) $refused->getContent(),
+            'CATALOGUE DISCLOSURE: a product name reached a staff member holding nothing');
+
+        $permitted = $this->read($this->staffWith('Manage Products'), $path);
+        $this->assertAdmitted($permitted, 'staff granted `Manage Products`');
+        $this->assertStringContainsString($productName, (string) $permitted->getContent(),
+            'the grant admits them and the catalogue is STILL absent, so the absence asserted '
+            . 'above was not measuring a withheld field');
+
+        $owner = $this->read($this->merchant, $path);
+        $this->assertAdmitted($owner, 'the store owner');
+        $this->assertStringContainsString($productName, (string) $owner->getContent());
+
+        $operator = User::find($this->operator->id);
+        $operator->current_store = $this->store->id;
+        $operator->save();
+
+        $this->assertAdmitted($this->read(User::find($operator->id), $path), 'the platform operator');
+    }
+
+    /**
+     * `createproduct` -- THE PRODUCT FORM'S OWN DATA, AND BOTH LISTS IN IT ARE GATED ELSEWHERE.
+     *
+     * `CreateProduct()` served the store's whole category tree (id and name) and every
+     * `ProductVariant` row (id and variant) with tenancy as its only control. Both lists are gated
+     * on this same surface -- `CategoryList()` on `Manage Product Category` since 2026-11-25, and
+     * `VariantList()` on `Manage Products` -- so the form that bundles them was the weakest door to
+     * the same two sets.
+     *
+     * THE NAME IS `Create Product`, AND IT IS NEITHER OF THOSE TWO ON PURPOSE. This handler is the
+     * API's half of `ProductController::create()`, which renders the same form's categories, taxes,
+     * shipping, brands and labels behind `Create Product` -- deliberately the same name its own
+     * `store()` write uses, because *a read path must not allow what the write path forbids*
+     * (F160/F157). The API's write twin `AddProduct()` asks `Create Product` through this very
+     * helper. So the read is exactly as narrow as the write it serves, and invents nothing. An
+     * any-of gate naming the two list permissions would have been WIDER than both lists: a holder
+     * of `Manage Product Category` alone would have read the variant rows that `VariantList()`
+     * refuses them.
+     *
+     * The web form carries no operator branch, deliberately, because an operator could not submit
+     * it; the operator IS admitted here, by `callerMayActInStore()`'s wildcard limb, because the
+     * platform operator's admission is a standing property of this API family that
+     * `test_the_platform_operator_is_still_admitted_by_every_gate_shape` asserts over every gate
+     * shape in it. A gate that refuses the operator is the lockout this project has already shipped
+     * once.
+     */
+    public function test_createproduct_is_gated_on_create_product(): void
+    {
+        $categoryName = 'Unlisted Group ' . $this->uniqueFixtureRef();
+        $category = \App\Models\Category::forceCreate([
+            'name' => $categoryName,
+            'slug' => 'unlisted-group-' . $this->uniqueFixtureRef(),
+            'parent_id' => 0, 'trending' => 0, 'status' => 1, 'store_id' => $this->store->id,
+        ]);
+
+        $product = \App\Models\Product::forceCreate([
+            'name' => 'Prod ' . $this->uniqueFixtureRef(),
+            'slug' => 'prod-' . $this->uniqueFixtureRef(),
+            'description' => 'x', 'price' => 10, 'track_stock' => 0, 'trending' => 0,
+            'stock_status' => 'in_stock', 'product_stock' => 5, 'product_type' => null,
+            'status' => 1, 'variant_product' => 1,
+            'category_id' => $category->id,
+            'store_id' => $this->store->id, 'created_by' => $this->merchant->id,
+        ]);
+
+        $variantName = 'Unlisted Variant ' . $this->uniqueFixtureRef();
+        \App\Models\ProductVariant::forceCreate([
+            'product_id' => $product->id,
+            'variant' => $variantName,
+            'sku' => 'SKU-' . $this->uniqueFixtureRef(),
+            'price' => 10, 'stock' => 3, 'store_id' => $this->store->id,
+        ]);
+
+        $path = 'createproduct?store_id=' . $this->store->id;
+
+        $refused = $this->read($this->staff, $path);
+        $this->assertRefusedByThePermissionGate($refused, 'createproduct');
+        $this->assertStringContainsString('perform this action', $this->body($refused),
+            'the refusal is not the permission gate\'s -- this handler answers HTTP 200 through '
+            . '`error()` when the store does not resolve, when the store has no category and when '
+            . 'the theme json is missing, so without this the case could be measuring any of them');
+        $this->assertStringNotContainsString($categoryName, (string) $refused->getContent(),
+            'CATEGORY TREE DISCLOSURE: a category name reached a staff member holding nothing');
+        $this->assertStringNotContainsString($variantName, (string) $refused->getContent(),
+            'VARIANT DISCLOSURE: a variant name reached a staff member holding nothing -- '
+            . '`VariantList()` refuses them the same rows');
+
+        $permitted = $this->read($this->staffWith('Create Product'), $path);
+        $this->assertAdmitted($permitted, 'staff granted `Create Product`');
+        $this->assertStringContainsString($categoryName, (string) $permitted->getContent(),
+            'the grant admits them and the category tree is STILL absent, so the absence asserted '
+            . 'above was not measuring a withheld field');
+        $this->assertStringContainsString($variantName, (string) $permitted->getContent(),
+            'the grant admits them and the variant list is STILL absent -- the payload this door '
+            . 'was measured on carries both lists, and a case that proves only one leaves the '
+            . 'other with no control');
+
+        $owner = $this->read($this->merchant, $path);
+        $this->assertAdmitted($owner, 'the store owner');
+        $this->assertStringContainsString($categoryName, (string) $owner->getContent());
+
+        $operator = User::find($this->operator->id);
+        $operator->current_store = $this->store->id;
+        $operator->save();
+
+        $this->assertAdmitted($this->read(User::find($operator->id), $path), 'the platform operator');
+    }
+
     // ╔══════════════════════════════════════════════════════════════════════════════════════════╗
     // ║  21b. THE STORE PROFILE WRITE -- THE PUBLIC SHOP NAME                                    ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════╝
@@ -1593,7 +1744,7 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════╗
-    // ║  THE PLATFORM OPERATOR IS NOT LOCKED OUT BY ANY OF THE TWENTY-TWO GATES                  ║
+    // ║  THE PLATFORM OPERATOR IS NOT LOCKED OUT BY ANY OF THE TWENTY-SIX GATES                  ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════╝
 
     /**
@@ -1608,6 +1759,13 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
      * `addproduct` is deliberately NOT in this list: the platform operator does not write a
      * merchant's catalogue (F206, an owner decision), so that door refuses them ABOVE this gate
      * and `OperatorCatalogueWriteTest` pins it.
+     *
+     * THE FOUR DOORS GATED ON 2026-12-03 ADD NO FOURTH SHAPE, and each drives the operator in its
+     * own case rather than here, so this one stays three representative doors instead of growing a
+     * leg per door: `createreview`, `categoryproduct` and `createproduct` are shape (i), and
+     * `updateStoreOwnerInfo` reaches the operator through shape (ii) -- `permitsStoreScreen()` is
+     * `permits()` widened by one more permission name, so the operator limb it answers on is
+     * `permits()`' own first limb.
      */
     public function test_the_platform_operator_is_still_admitted_by_every_gate_shape(): void
     {

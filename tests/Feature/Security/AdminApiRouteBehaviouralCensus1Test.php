@@ -74,17 +74,19 @@ use Illuminate\Support\Facades\Schema;
  *
  * ────────────────────────────────────────────────────────────────────────── WHAT WAS MEASURED (31)
  *
- *   UNGATED — unpermissioned staff admitted (5): base_url, categoryproduct, countries,
- *     createproduct, get-currency-rates. None of the five destroys a row.
- *     `get-currency-rates` is here because its READ is deliberately open; its WRITE side (it seeds
- *     thirteen `currency_rates` rows on a GET) is gated, and both halves are pinned below.
- *   GATED — unpermissioned staff refused (26): createreview, deletecategory, deletecoupon,
- *     deleteorder, deleteproduct, deleteproductbrand, deleteproductlable, deletereview/{id},
- *     deleteshipping, deletetax, deletevariant, deliveryboysDestroy/{id}, destroyCustomer,
- *     orders/notes/delete, Top_orders, categorylist, couponlist, customer/orders, customerlist,
- *     deliveryboysIndex, get-bank-payment, get-cod-payment (permission gates); deletestore
- *     (owner-identity gate); Home, delivery-order-list, delivery-transaction (driver guard — every
- *     `User` is refused, by design).
+ *   UNGATED — unpermissioned staff admitted (3): base_url, countries, get-currency-rates. None of
+ *     the three destroys a row, and each is ungated for a stated reason rather than by omission:
+ *     `base_url` and `countries` take no store and no id, and `get-currency-rates` is here because
+ *     its READ is deliberately open; its WRITE side (it seeds thirteen `currency_rates` rows on a
+ *     GET) is gated, and both halves are pinned below.
+ *   GATED — unpermissioned staff refused (28): categoryproduct, createproduct, createreview,
+ *     deletecategory, deletecoupon, deleteorder, deleteproduct, deleteproductbrand,
+ *     deleteproductlable, deletereview/{id}, deleteshipping, deletetax, deletevariant,
+ *     deliveryboysDestroy/{id}, destroyCustomer, orders/notes/delete, Top_orders, categorylist,
+ *     couponlist, customer/orders, customerlist, deliveryboysIndex, get-bank-payment,
+ *     get-cod-payment (permission gates); deletestore (owner-identity gate); Home,
+ *     delivery-order-list, delivery-transaction (driver guard — every `User` is refused, by
+ *     design).
  *   VALIDATOR_FIRST — none. Every route was driven with complete, valid input, so no verdict here
  *     rests on a validator refusal.
  *   INCONCLUSIVE_FIXTURE — none. Every drive produced a decisive envelope; the fixture below exists
@@ -104,7 +106,7 @@ use Illuminate\Support\Facades\Schema;
  * is the exact mistake caught in the sibling censuses. `get-currency-rates` kept its UNGATED verdict
  * and had its write pin inverted: the seeding is now gated and the read is not.
  *
- * ───────────────────────────────── A NINTH ROW WAS FLIPPED FROM UNGATED TO GATED ON 2026-12-03
+ * ─────────────────────────────── THREE MORE ROWS WERE FLIPPED FROM UNGATED TO GATED ON 2026-12-03
  *
  * `createreview` served the store's whole `User` roster — the merchant and every staff member, id
  * and name — to an employee of the tenant holding NO permission, and is now gated in
@@ -114,7 +116,17 @@ use Illuminate\Support\Facades\Schema;
  * no principal for — a permitted staff COLLEAGUE differing from the refused one only in holding
  * that name — are in `AdminApiWithinTenantPermissionTest::test_createreview_is_gated_on_manage_user`.
  *
- * **A SHRINKING UNGATED SET IS NOT A LICENCE TO PARK THE NEXT ROW IN IT.** Five is what was
+ * `categoryproduct` served `Product::select('id', 'name')` for a category, and `createproduct` the
+ * store's whole category tree and every `ProductVariant` row -- each with tenancy as its only
+ * control, and each a projection of a list this very surface already gates: `ProductList()` and
+ * `VariantList()` ask `Manage Products`, `CategoryList()` asks `Manage Product Category`. They are
+ * now gated in `Api\DashboardController` on `Manage Products` and on `Create Product` -- the
+ * latter the name `ProductController::create()` and the API's own write twin `AddProduct()` both
+ * ask for the same form, because a read path must not allow what the write path forbids. Their
+ * within-tenant legs are in `AdminApiWithinTenantPermissionTest::test_categoryproduct_is_gated_on_manage_products`
+ * and `::test_createproduct_is_gated_on_create_product`.
+ *
+ * **A SHRINKING UNGATED SET IS NOT A LICENCE TO PARK THE NEXT ROW IN IT.** Three is what was
  * measured on this surface, not a budget; a row belongs there only while a drive says so.
  *
  * The gates themselves, their permission names and the twins they were read from live in
@@ -400,8 +412,15 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
             'couponlist' => ['get',
                 fn ($c) => ['/api/admin/couponlist?store_id=' . $c->store->id, []], null, 'Manage Coupon'],
 
+            /* `Create Product`, SINGULAR, and the plural this row used to name is NOT A PERMISSION
+               IN THIS PRODUCT -- `Utility::addNewData()` seeds `Create Product` alongside the
+               plural `Edit Products` and `Delete Products`, and `Create Products` occurs nowhere.
+               It was inert while this row was UNGATED, because the `ownerPermitted` drive is made
+               only for a gated row; gating the door on 2026-12-03 is what made it matter. The name
+               now matches the handler's gate, the web twin `ProductController::create()` and the
+               API's own write twin `AddProduct()`. */
             'createproduct' => ['get',
-                fn ($c) => ['/api/admin/createproduct?store_id=' . $c->store->id, []], null, 'Create Products'],
+                fn ($c) => ['/api/admin/createproduct?store_id=' . $c->store->id, []], null, 'Create Product'],
 
             /* `Manage User`, not `Manage Review` -- which is what this row used to name and is
                the permission NO ROW EXISTS FOR described at `deletereview` above. It was inert
@@ -855,11 +874,34 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
             . 'permission gate has been placed above it');
     }
 
-    /** UNGATED. Every product id and name in a category. Tenant-only. */
-    public function test_categoryproduct_is_ungated_for_unpermissioned_staff(): void
+    /**
+     * GATED (was UNGATED until 2026-12-03). Every product id and name in a category.
+     *
+     * WHAT THE PIN USED TO SAY: that list came back to a staff member of the owning store holding
+     * NO permission at all, with tenancy as the only control -- while `ProductList()`, the same
+     * `products` rows unfiltered, has asked `Manage Products` since it was written. A per-category
+     * projection of a gated list cannot be weaker than the list, so the door now takes the list's
+     * own name. The gate sits ABOVE this handler's validator, like `AddProduct()`'s on the same
+     * resource, so the refusal below cannot be a validator's.
+     */
+    public function test_categoryproduct_is_gated(): void
     {
-        $this->assertUngatedForUnpermissionedStaff('categoryproduct');
-        $this->assertAdmitted($this->drive('categoryproduct', 'owner'), 'categoryproduct', 'owner');
+        $r = $this->assertGatedForUnpermissionedStaff('categoryproduct');
+        $this->assertSame(403, $r->code, 'the categoryproduct refusal is no longer a 403');
+        $this->assertStringContainsString('perform this action', $r->body,
+            'the unpermissioned staff member was refused by something other than the permission '
+            . 'gate -- the tenancy limb and the validator both answer HTTP 200 through `error()` -- '
+            . 'so this row is measuring the wrong control');
+        $this->assertStringNotContainsString($r->ctx->product->name, $r->body,
+            'the refusal body still carries the catalogue this door serves');
+
+        $owner = $this->drive('categoryproduct', 'owner');
+        $this->assertAdmitted($owner, 'categoryproduct', 'bare store owner');
+        $this->assertStringContainsString($owner->ctx->product->name, $owner->body,
+            'the owner was admitted and the catalogue came back WITHOUT their product, so the '
+            . 'refusal above is not evidence that anything is being withheld');
+
+        $this->assertAdmitted($this->drive('categoryproduct', 'ownerPermitted'), 'categoryproduct', 'permitted owner');
         $this->assertRefused($this->drive('categoryproduct', 'foreign'), 'categoryproduct', 'other tenant');
     }
 
@@ -876,11 +918,45 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
             'premise: countries is reference data and serves every authenticated caller');
     }
 
-    /** UNGATED. The category and variant pickers for the product-create form. Tenant-only. */
-    public function test_createproduct_is_ungated_for_unpermissioned_staff(): void
+    /**
+     * GATED (was UNGATED until 2026-12-03). The category and variant pickers for the
+     * product-create form.
+     *
+     * WHAT THE PIN USED TO SAY: the store's whole category tree and every `ProductVariant` row came
+     * back to a staff member holding NO permission -- both of them lists this surface gates
+     * elsewhere, `CategoryList()` on `Manage Product Category` and `VariantList()` on
+     * `Manage Products`, so the form that bundles them was the weakest door to the same two sets.
+     *
+     * The name is `Create Product`, which is neither of those two on purpose: this is the API's
+     * half of `ProductController::create()`, gated there on the same name its own `store()` write
+     * uses, and the API's write twin `AddProduct()` asks it too. A read path must not allow what
+     * the write path forbids, and an any-of gate naming the two list permissions would have been
+     * WIDER than either list.
+     */
+    public function test_createproduct_is_gated(): void
     {
-        $this->assertUngatedForUnpermissionedStaff('createproduct');
-        $this->assertAdmitted($this->drive('createproduct', 'owner'), 'createproduct', 'owner');
+        $r = $this->assertGatedForUnpermissionedStaff('createproduct');
+        $this->assertSame(403, $r->code, 'the createproduct refusal is no longer a 403');
+        $this->assertStringContainsString('perform this action', $r->body,
+            'the unpermissioned staff member was refused by something other than the permission '
+            . 'gate -- this handler answers HTTP 200 through `error()` for a missing store, an '
+            . 'empty category list and a missing theme json alike -- so this row is measuring the '
+            . 'wrong control');
+        $this->assertStringNotContainsString($r->ctx->category->name, $r->body,
+            'the refusal body still carries the category tree this door serves');
+        $this->assertStringNotContainsString($r->ctx->variant->variant, $r->body,
+            'the refusal body still carries the variant rows `VariantList()` refuses them');
+
+        $owner = $this->drive('createproduct', 'owner');
+        $this->assertAdmitted($owner, 'createproduct', 'bare store owner');
+        $this->assertStringContainsString($owner->ctx->category->name, $owner->body,
+            'the owner was admitted and the tree came back WITHOUT their category, so the refusal '
+            . 'above is not evidence that anything is being withheld');
+        $this->assertStringContainsString($owner->ctx->variant->variant, $owner->body,
+            'the owner was admitted and the variant list came back WITHOUT their variant, so the '
+            . 'second absence asserted above has no control either');
+
+        $this->assertAdmitted($this->drive('createproduct', 'ownerPermitted'), 'createproduct', 'permitted owner');
         $this->assertRefused($this->drive('createproduct', 'foreign'), 'createproduct', 'other tenant');
     }
 
@@ -1286,19 +1362,19 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
      */
     public function test_the_census_covers_exactly_the_thirty_one_assigned_routes(): void
     {
-        /* FIVE: fourteen until 2026-11-25, six until `createreview` was gated on 2026-12-03.
-           `getCurrencyRates` is here on its READ; its seeding WRITE is gated, which is why its pin
-           is named for both halves. */
+        /* THREE: fourteen until 2026-11-25, six until 2026-12-03, when `createreview`,
+           `categoryproduct` and `createproduct` were gated. `getCurrencyRates` is here on its
+           READ; its seeding WRITE is gated, which is why its pin is named for both halves. */
         $ungated = [
-            'base_url', 'categoryproduct', 'countries', 'createproduct', 'getCurrencyRates',
+            'base_url', 'countries', 'getCurrencyRates',
         ];
 
-        /* TWENTY-SIX, up from seventeen: the eight rows flipped on 2026-11-25 are
+        /* TWENTY-EIGHT, up from seventeen: the eight rows flipped on 2026-11-25 are
            `deletecategory`, `deleteproduct`, `deleteproductbrand`, `deleteproductlable`,
-           `deletereview`, `categorylist`, `getBankPayment` and `getCodPayment`, and the ninth is
-           `createreview`, flipped on 2026-12-03. */
+           `deletereview`, `categorylist`, `getBankPayment` and `getCodPayment`, and the three
+           flipped on 2026-12-03 are `createreview`, `categoryproduct` and `createproduct`. */
         $gated = [
-            'createreview', 'deletecategory', 'deletecoupon', 'deleteorder', 'deleteproduct', 'deleteproductbrand',
+            'categoryproduct', 'createproduct', 'createreview', 'deletecategory', 'deletecoupon', 'deleteorder', 'deleteproduct', 'deleteproductbrand',
             'deleteproductlable', 'deletereview', 'deleteshipping', 'deletetax', 'deletevariant',
             'deliveryboysDestroy', 'destroyCustomer', 'ordersNotesDelete', 'deletestore',
             'Top_orders', 'categorylist', 'couponlist', 'customerOrders', 'customerlist',
@@ -1306,8 +1382,8 @@ class AdminApiRouteBehaviouralCensus1Test extends SecurityTestCase
             'Home', 'deliveryOrderList', 'deliveryTransaction',
         ];
 
-        $this->assertCount(5, $ungated);
-        $this->assertCount(26, $gated);
+        $this->assertCount(3, $ungated);
+        $this->assertCount(28, $gated);
 
         $verdicts = array_merge($ungated, $gated);
 
