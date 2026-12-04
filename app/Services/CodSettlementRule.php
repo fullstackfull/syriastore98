@@ -365,6 +365,104 @@ final class CodSettlementRule
      *
      * @param  object  $event  a row from `cod_collection_events`
      */
+    /**
+     * DOES THE EVIDENCE POLICY LET A CALLER CHOOSE A WEAKER RULE? `J410` LIMB 2, 2026-12-04.
+     * =============================================================================================
+     *
+     * OWNER RULING `J410` / `J270`: *"Never trust a caller-selected collector type as authority ...
+     * Prevent replay, duplicate collection, cross-tenant attribution and **collector-type
+     * substitution**."*
+     *
+     * THE AUTHORITY HALF IS CLOSED AND THIS IS THE OTHER ONE. Option D means naming a type cannot
+     * grant that type's authority -- a merchant cannot self-attest as a courier, and
+     * {@see self::collectorAuthorityRefusal()} refuses it. But the type ALSO selects which evidence
+     * rule applies, at {@see self::evidenceCarriesATraceableReference()} and
+     * {@see self::evidenceIsAuthoritative()}, and at the merchant door the type is request input
+     * (`CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES`). So a per-collector policy is only
+     * as strong as its weakest self-selectable cell: raise `evidence_reference_digits.courier` to
+     * six, leave `merchant` at one, and six digits are not required of anybody, because the same
+     * collection can be recorded as `merchant`.
+     *
+     * WHAT THIS METHOD DOES, AND WHY IT IS THE RIGHT INSTRUMENT. It returns a sentence naming any
+     * such weakness, or null. `config/cod.php` is a COMMITTED file, so the owner's edit arrives
+     * through git and CI -- which makes a ratchet the enforcement point and a runtime refusal the
+     * wrong tool: refusing a legitimate collection because a config cell is lopsided would invent a
+     * restriction on a money path to punish a documentation problem.
+     * {@see \Tests\Unit\Commerce\CodEvidencePolicyAsymmetryTest} fails the build instead, naming
+     * the pair and the remedy, so the owner raising one cell is told at once that the other must
+     * rise with it -- or that they accept the substitution, which is a decision they may take
+     * knowingly by raising both to the floor they want.
+     *
+     * WHAT IT CANNOT PREVENT, STATED PLAINLY BECAUSE A GUARD THAT OVERSTATES ITSELF IS WORSE THAN
+     * NONE. A merchant whose courier collected the cash can record the event as a `merchant`
+     * collection with themselves as collector, and nothing in this system knows otherwise: the only
+     * other signal is `orders.deliveryboy_id`, and an assigned order whose cash the MERCHANT took at
+     * the counter is an ordinary, legitimate case. That substitution grants no authority the
+     * merchant lacked and produces the same money, so what it costs is the accuracy of the
+     * collector-liability trail -- not a wallet. Detecting it would need a second attestation, which
+     * is the courier confirmation surface this ruling already provides and cannot be made mandatory
+     * without closing the merchant workflow the same ruling preserves.
+     *
+     * @return string|null a sentence naming the weakest pair, or null when the policy is monotonic
+     */
+    public static function evidencePolicyAsymmetry(): ?string
+    {
+        $selectable = CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES;
+
+        if (count($selectable) < 2) {
+            // Nothing to substitute BETWEEN. A door that writes one literal type cannot be played.
+            return null;
+        }
+
+        $findings = [];
+
+        foreach ($selectable as $claimed) {
+            $claimedDigits = (int) config('cod.evidence_reference_digits.' . $claimed, 1);
+            $claimedKinds = (array) config('cod.authoritative_evidence.' . $claimed, []);
+
+            foreach (CodCollectionService::COLLECTOR_TYPES as $other) {
+                if ($other === $claimed) {
+                    continue;
+                }
+
+                $otherDigits = (int) config('cod.evidence_reference_digits.' . $other, 1);
+
+                if ($claimedDigits < $otherDigits) {
+                    $findings[] = sprintf(
+                        'evidence_reference_digits.%s is %d while .%s is %d, and a caller may label '
+                        . 'an event `%s`, so %d digits are not actually required of anybody',
+                        $claimed, $claimedDigits, $other, $otherDigits, $claimed, $otherDigits
+                    );
+                }
+
+                /*
+                 * THE KINDS HALF IS THE SAME WEAKNESS IN A DIFFERENT SHAPE, and the asymmetry that
+                 * matters is "a list exists for one and not for the other": an EMPTY cell means no
+                 * kind is required at all, so a filled `courier` beside an empty `merchant` is
+                 * escapable by relabelling. Two non-empty lists are NOT compared -- their contents
+                 * are the owner's vocabulary for two different collectors and neither is weaker in
+                 * any sense this code can judge.
+                 */
+                if ($claimedKinds === [] && (array) config('cod.authoritative_evidence.' . $other, []) !== []) {
+                    $findings[] = sprintf(
+                        'authoritative_evidence.%s is filled while .%s is empty, and a caller may '
+                        . 'label an event `%s`, so that vocabulary is escapable by relabelling',
+                        $other, $claimed, $claimed
+                    );
+                }
+            }
+        }
+
+        if ($findings === []) {
+            return null;
+        }
+
+        return 'the cash-collection evidence policy is weaker than it reads, because the collector '
+            . 'type is caller-selectable at the merchant door (`J410` limb 2): '
+            . implode('; ', $findings)
+            . '. Raise the weaker cell to match, or accept the substitution knowingly.';
+    }
+
     public static function evidenceCarriesATraceableReference($event): bool
     {
         $collectorType = strtolower(trim((string) ($event->collector_type ?? '')));
@@ -473,8 +571,20 @@ final class CodSettlementRule
         $type = strtolower(trim((string) ($event->collector_type ?? '')));
 
         /*
-         * ONE LIMB THIS DOES **NOT** CLOSE, STATED HERE BECAUSE THE PARAGRAPH BELOW READS AS IF IT
-     * DID (F4 of the independent review, 2026-12-03). The collector type binds AUTHORITY -- naming
+         * ONE LIMB THIS METHOD DOES NOT CLOSE, AND WHICH IS NOW ENFORCED ELSEWHERE AS FAR AS IT CAN
+     * BE (F4 of the independent review, 2026-12-03; limb closed 2026-12-04).
+     *
+     * **WHAT IS NOW PREVENTED:** the asymmetry. {@see self::evidencePolicyAsymmetry()} reports any
+     * configuration in which a collector type a caller can SELECT has a weaker evidence rule than
+     * one they cannot, and `Tests\Unit\Commerce\CodEvidencePolicyAsymmetryTest` fails the build on
+     * it in both directions. So the scenario the review described — `courier` raised to six digits
+     * while `merchant` stays at one, requiring six of nobody — can no longer be introduced quietly.
+     * **WHAT REMAINS, AND IS NOT PREVENTABLE HERE:** a merchant whose courier took the cash may
+     * still record it as a `merchant` collection. That grants no authority they lacked and produces
+     * the same money, so it costs trail accuracy rather than a wallet; detecting it would need a
+     * second attestation, which is exactly the courier confirmation surface this ruling provides
+     * and which cannot be made mandatory without closing the merchant workflow the same ruling
+     * preserves. The collector type binds AUTHORITY -- naming
      * `courier` cannot grant a courier's authority -- but it also SELECTS WHICH EVIDENCE RULE
      * APPLIES, and at the merchant door the type is still request input. So if the owner raises
      * `cod.evidence_reference_digits.courier` to six while `merchant` stays at one (the config

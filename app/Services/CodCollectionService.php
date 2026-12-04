@@ -128,6 +128,28 @@ class CodCollectionService
      */
     public const RECORDER_TYPES = ['user', 'deliveryboy'];
 
+    /**
+     * THE COLLECTOR TYPES A CALLER CAN PUT ON AN EVENT BY ASKING. `J410` limb 2.
+     *
+     * MEASURED, NOT ASSUMED, AND THE TWO DOORS DIFFER. `CodCollectionController::store()` passes
+     * `$validated['collector_type']` through, so a merchant may label their event with ANY of
+     * {@see self::COLLECTOR_TYPES}. `Api\CodCourierConfirmationController::confirm()` writes the
+     * literal `'courier'` and reads no type from its caller. So the self-selectable set is the
+     * whole vocabulary, and it is stated as its own constant rather than as "all of them" because
+     * the day a door is narrowed, THIS is the list that should shrink -- and the asymmetry guard
+     * below gets weaker automatically and correctly when it does.
+     *
+     * WHY THIS IS NOT A DEFECT ON ITS OWN. A merchant recording that a COURIER took the cash is a
+     * workflow the owner's ruling keeps open (*"An unconfirmed collection may remain pending"*),
+     * so the door cannot force the type to `merchant`. What the type must not do is let the caller
+     * pick a WEAKER evidence rule, and that is what {@see
+     * \App\Services\CodSettlementRule::evidencePolicyAsymmetry()} prevents.
+     *
+     * @see \App\Services\CodSettlementRule::collectorAuthorityRefusal() for the AUTHORITY half,
+     *      which option D closed: naming a type cannot grant that type's authority.
+     */
+    public const SELF_SELECTABLE_COLLECTOR_TYPES = self::COLLECTOR_TYPES;
+
     /** Money comparison tolerance, matching PaymentVerificationService::codMayBeSettled(). */
     private const AMOUNT_TOLERANCE = 0.005;
 

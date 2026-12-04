@@ -155,10 +155,14 @@ return [
     |     `CodSettlementRule::collectorAuthorityRefusal()`) and by any kinds the
     |     owner declares above.
     |
-    | AND A PER-COLLECTOR FLOOR IS ONLY AS STRONG AS ITS LOWEST CELL WHILE THE MERCHANT DOOR
-    | ACCEPTS A CALLER-CHOSEN `collector_type` (F4 of the 2026-12-03 review). Raising `courier` to
-    | six while `merchant` stays at one does not make six digits necessary: a merchant may record
-    | the same collection as `merchant` and clear the lower cell. The money outcome is the same
+    | A PER-COLLECTOR FLOOR IS ONLY AS STRONG AS ITS LOWEST CELL WHILE THE MERCHANT DOOR ACCEPTS A
+    | CALLER-CHOSEN `collector_type` (F4 of the 2026-12-03 review) -- **SO RAISING ONE CELL ALONE IS
+    | NOW A BUILD FAILURE, NOT A SILENT WEAKNESS.** Raising `courier` to six while `merchant` stays
+    | at one does not make six digits necessary: a merchant may record the same collection as
+    | `merchant` and clear the lower cell. `CodSettlementRule::evidencePolicyAsymmetry()` reports
+    | exactly that pair and `CodEvidencePolicyAsymmetryTest` fails on it, naming the cell to raise.
+    | **Raise them together and any floor you like is accepted** -- the guard forbids no policy, only
+    | one a caller can step around. The money outcome is the same
     | either way -- a merchant attesting their own store's collection is authorised -- so what the
     | substitution costs is the accuracy of the collector-liability trail, not the wallet. It is
     | `J410`'s second limb and `CodSettlementRule::collectorAuthorityRefusal()` carries the full

@@ -32,7 +32,33 @@ second limb of the already-open owner question `J270`.**
 > `collector_type` this document reports is still caller-chosen on the merchant door — it simply no
 > longer confers the authority of the type it names, which is the ruling's first sentence.
 >
-> **THE MECHANICAL NOTE IN "One mechanical note for whoever words the kinds" IS NOW HISTORY.** The
+> ## LIMB 2 CLOSED AS FAR AS CODE REACHES (2026-12-04)
+>
+> The owner's ruling of 2026-12-03 named two things to prevent: a caller-selected type being trusted
+> as **authority**, and **collector-type substitution**. Option D closed the first. The second has a
+> preventable half and an unpreventable one, and they are now separated rather than reported as one
+> open item.
+>
+> **PREVENTED.** The collector type also selects which *evidence rule* applies, so a per-collector
+> policy was only as strong as its weakest self-selectable cell.
+> `App\Services\CodSettlementRule::evidencePolicyAsymmetry()` reports any such weakness — a lower
+> digit floor, or an empty `authoritative_evidence` cell beside a filled one — keyed on
+> `App\Services\CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES`, which is measured against what
+> `CodCollectionController::store()` really accepts rather than assumed to be "all three".
+> `tests/Unit/Commerce/CodEvidencePolicyAsymmetryTest` asserts it in both directions, including on the
+> exact configuration `config/cod.php`'s own header suggests. It forbids no policy: cells raised
+> together are accepted.
+>
+> **NOT PREVENTED, and stated so the limb is not read as fully closed.** A merchant whose courier
+> collected the cash may record a `merchant` collection. No authority is gained and the money is
+> identical; what is lost is the accuracy of the collector-liability trail. The only other signal is
+> `orders.deliveryboy_id`, and an assigned order whose cash the merchant took at the counter is an
+> ordinary case, so the signal cannot carry a refusal. A second attestation would detect it — that is
+> the courier confirmation surface this ruling provides — and making it mandatory would close the
+> merchant workflow the same ruling preserves. **That is an owner trade, not an engineering one, and
+> it is not taken here.**
+>
+>> **THE MECHANICAL NOTE IN "One mechanical note for whoever words the kinds" IS NOW HISTORY.** The
 > `evidence` field is exempt from `XSS::STRIPPED_SUBSTRINGS` (`XSS::PRESERVED_KEYS`), under the same
 > ruling and with its render-path premise asserted by
 > `Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest`. This document's own conclusion — that
