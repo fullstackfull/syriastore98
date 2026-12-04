@@ -332,6 +332,19 @@ run_one verify-sec13-migration-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=sec13_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
 
+# J74 / INV-004 -- SEC13's sibling, and the one place in this roster where a PREPARED migration is
+# actually EXECUTED. The suite cannot run it: TestDatabaseGuard aborts any PHPUnit run whose
+# connection is not sqlite, and SQLite is the engine that cannot answer the question, because its
+# string comparison is byte-exact while MySQL's is collation-dependent. The draft's whole safety
+# case is that the reader and the migration pick out the SAME set of rows; those two predicates are
+# written in different languages and disagree about leading whitespace and about case. This drives
+# every stored shape through both, before and after a real up(), and reports each disagreement.
+# It does NOT move the draft into database/migrations/ -- it requires it by path, and re-asserts
+# the undiscoverability afterwards, so a run cannot leave it one `artisan migrate` from a database.
+run_one verify-j74-legacy-backorder-backfill-on-mysql \
+  "J74_MYSQL_SOCKET=${SOCK}" "J74_MYSQL_HOST=${HOST}" "J74_MYSQL_PORT=${PORT}" \
+  "J74_MYSQL_DATABASE=j74_verify" "J74_MYSQL_USERNAME=${USER_NAME}" "J74_MYSQL_PASSWORD=${PASS}"
+
 # GAP-962 -- referral money in `integer` columns. A sibling of SEC13 in the exact sense that
 # matters: both are findings SQLite's type affinity makes structurally invisible, and SEC13 is the
 # one that proves the class is real. This one measures the consequence rather than asserting it --
