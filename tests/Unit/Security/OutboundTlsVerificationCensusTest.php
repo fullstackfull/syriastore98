@@ -25,43 +25,63 @@ use Tests\Support\StripsSourceComments;
  *   - a site that has been REPAIRED but is still declared below also fails it, so the list shrinks
  *     honestly instead of carrying entries that are no longer true.
  *
- * It is therefore a RECORD OF REMAINING RISK, not a clean bill. **Sixteen functions across eleven
- * files, setting twenty-one options**, are declared, and each is a real exposure that has not been
- * closed.
+ * It is therefore **a record that the population is now EMPTY, asserted in both directions** --
+ * which is a different claim from "clean", because what it says is that no file under `app/` sets a
+ * disabling value today and that a new one cannot arrive unnoticed.
  *
- * THIS PARAGRAPH SAID "TWENTY-ONE SITES" UNTIL 2026-12-04, WHICH CONFLATED TWO DIFFERENT COUNTS
- * AND NOTHING ASSERTED EITHER. Twenty-one is the number of `CURLOPT_SSL_VERIFY*` / `verify`
- * OPTIONS; the number of functions is **sixteen**, because five of them set `VERIFYPEER` and
- * `VERIFYHOST` on the same handle. A security record that says "twenty-one sites, each a real
- * exposure" overstates the number of code paths by five, and the body of this very docblock
- * already did the arithmetic correctly (*"five of them are inside `app/Libraries/Easebuzz/`"* plus
- * *"eleven more are the `planPayWith…`/`process…` pairs"* = sixteen). CLAUDE.md §3's rule applies
- * to a security figure exactly as it does to a coverage one: a duplicated figure is only safe if
- * something checks it. {@see self::test_the_declared_population_is_the_size_this_file_states()}
- * now checks all three, so the next edit to `DECLARED` cannot leave this prose behind.
+ * ## THE WHOLE FIRST-PARTY POPULATION WAS REPAIRED ON 2026-12-04, AND HOW IT GOT HERE MATTERS
  *
- * The two that were closed on 2026-12-04 are absent from the list by construction — that is how
- * the second direction works:
+ * This docblock said *"**Sixteen functions across eleven files, setting twenty-one options**, are
+ * declared, and each is a real exposure that has not been closed"*, and gave this reason for not
+ * closing them:
  *
- *     CinetPayController::getPaymentStatus()   `CURLOPT_SSL_VERIFYPEER => true` + `VERIFYHOST => 2`
- *     App\Xendit\HttpClient\GuzzleClient       `'verify' => true`
+ *     "Turning verification on in a channel that has never had it can break a live integration
+ *      against a provider with a misconfigured chain, and that is a production-affecting change the
+ *      owner reserves."
  *
- * ## WHY THOSE TWO FIRST, AND WHY THE REST ARE A SEPARATE SWEEP
+ * **THE OWNER UNRESERVED IT, on 2026-12-04:** *"Require valid certificate verification for payment
+ * and settlement channels. Do not disable certificate validation as a compatibility workaround. Use
+ * provider-supported trust configuration. Where credentials or provider certificates are
+ * unavailable, identify the precise dependency."* So all sixteen are repaired: `VERIFYPEER` true
+ * and `VERIFYHOST` 2 passed EXPLICITLY at every curl site, `'verify' => true` at both Guzzle ones,
+ * and no `CURLOPT_CAINFO` anywhere -- the trust anchor is the operating system's store, which is
+ * the provider-supported configuration and the one thing a deployment can manage without a code
+ * change.
  *
- * Those two are the channels that answer *"was this paid?"*. A rewritten response there turns an
- * unpaid order into a paid one — the attacker does not need to steal anything, only to answer. The
- * twenty-one below are initiation and settlement calls: they leak a credential and can be
- * redirected, which is serious, but none of them is the oracle a gateway-return handler trusts.
+ * `DECLARED` is therefore empty and the three figures are zero. **An empty declaration is not a
+ * weaker test than a full one here**: `test_the_set_of_sites_that_disable_tls_verification_is_exactly_what_is_declared()`
+ * compares the measured set against it, so any new site fails the build, and
+ * `test_the_repaired_verification_channels_do_not_reappear()` asserts both halves at each repaired
+ * file -- the disabling form absent AND a truthful form present, because asserting only the absence
+ * passes equally well if somebody deletes the option altogether.
  *
- * Repairing them is not a one-line sweep, which is why it is not done here and is recorded instead:
- * five of them are inside `app/Libraries/Easebuzz/`, a third-party SDK dropped into `app/` whose
- * `_curlCall()` is shared by payment, payout, refund and two transaction-query entry points, and
- * eleven more are the `planPayWith…`/`process…` pairs where the host and the service each build
- * their own handle. Turning verification on in a channel that has never had it can break a live
- * integration against a provider with a misconfigured chain, and that is a production-affecting
- * change the owner reserves. The disposition sits with the `#137` findings register,
- * `docs/development/AUDIT-137-FINDINGS-REGISTER.md` §2.2, where this residual is recorded as
- * owner-reserved rather than open-and-unowned.
+ * ## WHAT IS NOT REPAIRED, AND IS NOT THIS CENSUS'S TO REPAIR
+ *
+ * **Twelve sites in three VENDORED modules**, which this project may not edit
+ * (`packages/workdo/`, CLAUDE.md §2):
+ *
+ *     packages/workdo/Campaigns/src/app/Services/CampaignsPaymentService.php     :1074 :1383 :1658 :1757
+ *     packages/workdo/Donation/src/app/Services/DonationPaymentService.php       :1098 :1408 :1663 :1762
+ *     packages/workdo/LotteryPrizes/src/app/Services/LotteryPaymentService.php   :1099 :1410 :1666 :1764
+ *
+ * They are the same four providers again (Aamarpay, Nepalste, Paiementpro, CinetPay), each module
+ * carrying its own copy of `PaymentService`'s initiation calls for its own product. Line numbers
+ * are given because a vendored file is cited for a human to read, not keyed for a ratchet -- this
+ * census scans `app/` only, deliberately, so that it cannot be reddened by a vendor update nobody
+ * here controls. The disposition is in `docs/development/AUDIT-137-FINDINGS-REGISTER.md`.
+ *
+ * ## WHAT WAS AND WAS NOT VERIFIED, SAID PLAINLY
+ *
+ * **No outbound call was made to any provider to test these changes, deliberately.** This container
+ * has egress and `https_proxy` set, and a lane acting on a document that claimed otherwise sent a
+ * fabricated bearer token to a live payment provider (CLAUDE.md §3). What is verified is the SOURCE:
+ * every site passes a truthful value, and nothing pins a certificate or overrides the trust store.
+ * **The precise remaining dependency**, which the ruling asks to be named: whether each provider's
+ * live endpoint presents a chain the OS store accepts is a property of that provider on the day,
+ * observable only from a deployment that holds that provider's sandbox credential. Three of the
+ * eleven hosts are reachable only with a merchant account (Easebuzz, Aamarpay, Paiementpro). If one
+ * of them does present a broken chain, the provider-supported remedy is a `CURLOPT_CAINFO` bundle
+ * supplied by that provider, never a return to `=> 0`.
  *
  * ## HOW IT IS KEYED
  *
@@ -87,27 +107,8 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * @var array<string,int>
      */
     private const DECLARED = [
-        // ---- initiation: the host's plan/checkout entry points -------------------------------
-        'app/Http/Controllers/AamarpayController.php::paywithaamarpay' => 1,
-        'app/Http/Controllers/CinetPayController.php::planPayWithCinetpay' => 1,
-        'app/Http/Controllers/CinetPayController.php::Payment' => 1,
-        'app/Http/Controllers/NepalstePaymnetController.php::planPayWithnepalste' => 1,
-        'app/Http/Controllers/PaiementProPaymentController.php::planPayWithPaiementpro' => 1,
-        'app/Http/Controllers/SSLCommerzPaymentController.php::planPayWithSSLCommerz' => 1,
-
-        // ---- the same five providers, again, from the service ---------------------------------
-        'app/Services/PaymentService.php::processAamarPay' => 1,
-        'app/Services/PaymentService.php::processNepalste' => 1,
-        'app/Services/PaymentService.php::processPaiementpro' => 1,
-        'app/Services/PaymentService.php::processCinetPay' => 1,
-        'app/Services/PaymentService.php::processSSLCommerz' => 1,
-
-        // ---- the Easebuzz SDK's single shared caller, copied into five files ------------------
-        'app/Libraries/Easebuzz/payment.php::_curlCall' => 2,
-        'app/Libraries/Easebuzz/payout.php::_curlCall' => 2,
-        'app/Libraries/Easebuzz/refund.php::_curlCall' => 2,
-        'app/Libraries/Easebuzz/transaction.php::_curlCall' => 2,
-        'app/Libraries/Easebuzz/transaction_date.php::_curlCall' => 2,
+        // EMPTY SINCE 2026-12-04. Every first-party site is repaired; see REPAIRED below and the
+        // docblock for the twelve VENDORED sites this census deliberately does not scan.
     ];
 
     /**
@@ -118,17 +119,104 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * many FILES hold them, and how many OPTIONS are set (higher, because five functions set
      * `VERIFYPEER` and `VERIFYHOST` on the same handle).
      */
-    private const DECLARED_FUNCTIONS = 16;
+    private const DECLARED_FUNCTIONS = 0;
 
-    private const DECLARED_FILES = 11;
+    private const DECLARED_FILES = 0;
 
-    private const DECLARED_OPTIONS = 21;
+    private const DECLARED_OPTIONS = 0;
 
-    /** The two channels repaired on 2026-12-04; neither may reappear in the census. */
+    /**
+     * EVERY CHANNEL REPAIRED ON 2026-12-04; none may reappear in the census.
+     *
+     * The first two are the gateway-status oracles repaired earlier that day. The rest are the
+     * sixteen initiation and settlement calls `DECLARED` used to hold, repaired once the owner
+     * unreserved them -- see the docblock.
+     */
     private const REPAIRED = [
+        // the two channels that answer "was this paid?"
         'app/Http/Controllers/CinetPayController.php::getPaymentStatus',
         'app/Xendit/HttpClient/GuzzleClient.php::__construct',
+
+        // initiation: the host's plan/checkout entry points
+        'app/Http/Controllers/AamarpayController.php::paywithaamarpay',
+        'app/Http/Controllers/CinetPayController.php::planPayWithCinetpay',
+        'app/Http/Controllers/CinetPayController.php::Payment',
+        'app/Http/Controllers/NepalstePaymnetController.php::planPayWithnepalste',
+        'app/Http/Controllers/PaiementProPaymentController.php::planPayWithPaiementpro',
+        'app/Http/Controllers/SSLCommerzPaymentController.php::planPayWithSSLCommerz',
+
+        // the same five providers, again, from the service
+        'app/Services/PaymentService.php::processAamarPay',
+        'app/Services/PaymentService.php::processNepalste',
+        'app/Services/PaymentService.php::processPaiementpro',
+        'app/Services/PaymentService.php::processCinetPay',
+        'app/Services/PaymentService.php::processSSLCommerz',
+
+        // the Easebuzz SDK's single shared caller, copied into five files
+        'app/Libraries/Easebuzz/payment.php::_curlCall',
+        'app/Libraries/Easebuzz/payout.php::_curlCall',
+        'app/Libraries/Easebuzz/refund.php::_curlCall',
+        'app/Libraries/Easebuzz/transaction.php::_curlCall',
+        'app/Libraries/Easebuzz/transaction_date.php::_curlCall',
     ];
+
+    /**
+     * THE POSITIVE HALF, PER FILE: what each repaired file must still be seen to SET.
+     *
+     * Asserting only that the disabling form is gone passes just as well if somebody deletes the
+     * option entirely. cURL's own default for `VERIFYPEER` is on, so that is not a disaster, but
+     * `VERIFYHOST` without an explicit `2` is the half that is easy to lose -- and a default is not
+     * evidence, which is this census's whole premise.
+     *
+     * Keyed by FILE rather than by function because the spelling is what is asserted and several
+     * files hold more than one repaired function; a per-function key would need the brace walk this
+     * census does not do.
+     *
+     * @var array<string, list<string>>
+     */
+    private const REPAIRED_EVIDENCE = [
+        'app/Http/Controllers/AamarpayController.php' => [
+            'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
+        ],
+        'app/Http/Controllers/CinetPayController.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+        ],
+        'app/Http/Controllers/NepalstePaymnetController.php' => [
+            'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
+        ],
+        'app/Http/Controllers/PaiementProPaymentController.php' => [
+            'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
+        ],
+        'app/Http/Controllers/SSLCommerzPaymentController.php' => [
+            "'verify' => true",
+        ],
+        'app/Services/PaymentService.php' => [
+            'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+            "'verify' => true",
+        ],
+        'app/Libraries/Easebuzz/payment.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+        ],
+        'app/Libraries/Easebuzz/payout.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+        ],
+        'app/Libraries/Easebuzz/refund.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+        ],
+        'app/Libraries/Easebuzz/transaction.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+        ],
+        'app/Libraries/Easebuzz/transaction_date.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
+        ],
+        'app/Xendit/HttpClient/GuzzleClient.php' => [
+            "'verify' => true",
+        ],
+    ];
+
+    /** No `CURLOPT_CAINFO`, so the trust anchor is the OS store rather than a pinned bundle. */
+    private const NO_PINNED_BUNDLE = 'CURLOPT_CAINFO';
 
     /**
      * THE SAFE SET IS "SETS IT TO SOMETHING TRUTHFUL", SO AN UNTHOUGHT-OF SPELLING IS CAUGHT.
@@ -218,10 +306,20 @@ class OutboundTlsVerificationCensusTest extends TestCase
 
         $docblock = (string) file_get_contents(__FILE__);
 
-        $this->assertStringContainsString('Sixteen functions across eleven', $docblock,
+        $this->assertStringContainsString('`DECLARED` is therefore empty and the three figures are zero', $docblock,
             'PREMISE: the docblock no longer states the population in the form this case reads. '
             . 'If the wording changed, re-point this assertion; if the figures changed, the three '
             . 'constants above and the docblock must move together.');
+
+        /*
+         * AND THE DOCBLOCK MUST STILL CARRY THE HISTORY, because an empty census reads like a
+         * codebase that never had the exposure. The sentence it quotes is the one this file used to
+         * assert, so losing it loses the record of twenty-one real exposures.
+         */
+        $this->assertStringContainsString('Sixteen functions across eleven', $docblock,
+            'the docblock no longer records what the population WAS. An empty census with no '
+            . 'history reads as "this never happened", and the twenty-one repaired options are the '
+            . 'evidence the `#137` audit found something.');
     }
 
     public function test_the_set_of_sites_that_disable_tls_verification_is_exactly_what_is_declared(): void
@@ -251,42 +349,47 @@ class OutboundTlsVerificationCensusTest extends TestCase
         ));
     }
 
-    /** The two repaired channels stay repaired. */
+    /** Every repaired channel stays repaired -- the disabling form absent, a truthful one present. */
     #[Test]
-    public function test_the_two_repaired_verification_channels_do_not_reappear(): void
+    public function test_the_repaired_verification_channels_do_not_reappear(): void
     {
         $measured = $this->measuredSites();
 
         foreach (self::REPAIRED as $site) {
             $this->assertArrayNotHasKey($site, $measured, sprintf(
-                '`%s` disables TLS verification again. That channel answers "was this payment '
-                . 'successful?" -- an intercepted connection can simply SAY yes, and the gateway '
-                . 'return handler believes it.',
+                '`%s` disables TLS verification again. The request carries the merchant\'s API '
+                . 'credential and the response is what this application believes about whether '
+                . 'money moved -- an intercepted connection can read the first and rewrite the '
+                . 'second.',
                 $site
             ));
         }
 
         /*
-         * AND THE POSITIVE HALF: each repaired file must still SET the option truthfully. Asserting
-         * only the absence of the disabling form passes just as well if somebody deletes the option
-         * entirely -- and cURL's own default for `VERIFYPEER` is on, so that is not a disaster, but
-         * `VERIFYHOST` without an explicit `2` is the half that is easy to lose, and a default is
-         * not evidence.
+         * THE POSITIVE HALF. See REPAIRED_EVIDENCE for why the absence alone is not enough: an
+         * option deleted outright leaves `VERIFYHOST` to a default, and this census exists to say
+         * that a default is not evidence.
          */
-        $cinetpay = $this->sourceWithoutComments('app/Http/Controllers/CinetPayController.php');
+        foreach (self::REPAIRED_EVIDENCE as $file => $spellings) {
+            $code = $this->sourceWithoutComments($file);
 
-        $this->assertStringContainsString('CURLOPT_SSL_VERIFYPEER => true', $cinetpay,
-            '`CinetPayController` no longer asserts peer verification explicitly on its '
-            . 'payment-status channel.');
+            foreach ($spellings as $spelling) {
+                $this->assertStringContainsString($spelling, $code, sprintf(
+                    '`%s` no longer asserts `%s` explicitly. Peer verification alone accepts a '
+                    . 'VALID certificate for the WRONG host, and an option that is merely absent '
+                    . 'is a default rather than a decision.',
+                    $file, $spelling
+                ));
+            }
 
-        $this->assertStringContainsString('CURLOPT_SSL_VERIFYHOST => 2', $cinetpay,
-            '`CinetPayController` no longer asserts hostname verification on its payment-status '
-            . 'channel. Peer verification alone accepts a VALID certificate for the WRONG host.');
-
-        $this->assertStringContainsString("'verify' => true",
-            $this->sourceWithoutComments('app/Xendit/HttpClient/GuzzleClient.php'),
-            'the Xendit client no longer verifies. It is the single client every Xendit call uses, '
-            . 'so this is one line covering the whole integration.');
+            $this->assertStringNotContainsString(self::NO_PINNED_BUNDLE, $code, sprintf(
+                '`%s` now pins its own CA bundle. That may be the provider-supported remedy for a '
+                . 'provider with a broken chain, but it is a trust decision with an expiry date '
+                . 'and it must be taken deliberately, with the provider named -- not arrive as '
+                . 'part of a sweep.',
+                $file
+            ));
+        }
     }
 
     // =============================================================================================

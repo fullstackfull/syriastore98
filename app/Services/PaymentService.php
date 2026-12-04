@@ -2175,7 +2175,20 @@ private function processPaymera00000($request, $slug)
 
             curl_setopt($ch, CURLOPT_POSTFIELDS, $fields_string);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER, false`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             $url_forward = str_replace('"', '', stripslashes(curl_exec($ch)));
             curl_close($ch);
             $this->redirect_to_merchant($url_forward);
@@ -4336,7 +4349,20 @@ private function webhook(
             \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachmentStore($slug, $request);
         }
         $ch = curl_init();
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+        /*
+         * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+         * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+         * channels. Do not disable certificate validation as a compatibility workaround. Use
+         * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYHOST, false`, so any interceptor
+         * could present their own certificate and both read the merchant's credential and REWRITE
+         * the answer. libcurl's defaults are already these two values, but a default is not
+         * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+         * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+         * set, so the trust anchor is the operating system's own store -- the provider-supported
+         * configuration, and the one thing a deployment can manage without a code change.
+         */
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $parameters);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -4799,7 +4825,20 @@ private function webhook(
         curl_setopt($ch, CURLOPT_HEADER, FALSE);
         curl_setopt($ch, CURLOPT_POST, TRUE);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, FALSE);
+        /*
+         * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+         * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+         * channels. Do not disable certificate validation as a compatibility workaround. Use
+         * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER, FALSE`, so any interceptor
+         * could present their own certificate and both read the merchant's credential and REWRITE
+         * the answer. libcurl's defaults are already these two values, but a default is not
+         * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+         * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+         * set, so the trust anchor is the operating system's own store -- the provider-supported
+         * configuration, and the one thing a deployment can manage without a code change.
+         */
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         $response = curl_exec($ch);
 
         curl_close($ch);
@@ -4943,7 +4982,20 @@ private function webhook(
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($data),
-            CURLOPT_SSL_VERIFYPEER => 0,
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER => 0`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => array(
                     "content-type:application/json"
                 ),
@@ -5837,7 +5889,19 @@ private function webhook(
                 'form_params' => $sslcommerz_data,
                 'timeout' => 30,
                 'connect_timeout' => 30,
-                'verify' => false,
+                /*
+                 * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+                 * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+                 * channels. Do not disable certificate validation as a compatibility workaround. Use
+                 * provider-supported trust configuration."* This site set `'verify' => false`, so any interceptor
+                 * could present their own certificate and both read the merchant's credential and REWRITE
+                 * the answer. libcurl's defaults are already these two values, but a default is not
+                 * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+                 * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+                 * set, so the trust anchor is the operating system's own store -- the provider-supported
+                 * configuration, and the one thing a deployment can manage without a code change.
+                 */
+                'verify' => true,
             ]);
 
             $body = $response->getBody();
