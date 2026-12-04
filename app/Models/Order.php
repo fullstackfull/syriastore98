@@ -843,13 +843,63 @@ if ($order_status == 'cancel') {
                 $return['message'] = 'Order status changed.';
                 return $return;
             }
+            /*
+             * `#137` AUDIT, 2026-12-04 -- A MODULE ARM MAY ONLY ANSWER FOR A STATUS IT HANDLED.
+             * =====================================================================================
+             *
+             * BOTH ARMS USED TO `return` WHATEVER THE MODULE HANDED BACK, AND BOTH MODULES FALL OFF
+             * THE END OF THEIR OWN METHOD FOR EVERY STATUS THEY DO NOT RECOGNISE. Measured in the
+             * vendored source: `PartialPaymentsController::ManageOrderStatus()` returns `$return`
+             * only inside `if ($order_status == 'partial_paid')`, with no `else` and no trailing
+             * return, so it is `null` for everything else; `PreOrder\PreOrder::ManageOrderStatus()`
+             * has the identical shape around `'pre_order'`.
+             *
+             * THE PARTIAL-PAYMENTS ARM IS NOT GATED ON THE STATUS WORD, so with that module active
+             * it caught EVERY unmatched status and returned `null` -- which is exactly the HTTP 500
+             * `F81` was written to close, arriving by a different route:
+             *
+             *     OrderController::order_status_change()   if ($responce['status'] == 'success')
+             *     Api\ApiController::order_status_change() if ($date['status'] == 'success')
+             *
+             * are both bare dereferences (`Api\DashboardController::statusChange()` was separately
+             * hardened with `?? null` and is unaffected). `F81`'s own default arm, forty lines
+             * below, was therefore UNREACHABLE on any store with PartialPayments enabled -- the
+             * single point of enforcement its closure note relies on ("a return rather than three
+             * guards, because nothing is written on this path").
+             *
+             * AND IT SHADOWED A PAID MODULE'S FEATURE. The `pre_order` arm sits BELOW the
+             * PartialPayments arm, so with both modules active `delivered=pre_order` could never
+             * reach `PreOrder::ManageOrderStatus()` and the Pre Order status was dead -- against
+             * standing principle 2, "preserve existing WorkDo functionality".
+             *
+             * THE FIX IS TO ASK WHETHER THE MODULE ANSWERED, not to guess which words it owns.
+             * Keying on `'partial_paid'` here would put the module's vocabulary in two places and
+             * drift the day the module adds a word; asking the shape of the answer cannot drift,
+             * and a module that starts handling a second status keeps working with no edit here.
+             * Both arms get it, because the second has the same shape and only its position saved
+             * it. Nothing is written on an unanswered path -- the order is read at the top and
+             * every writing branch returns -- so falling through changes nothing but the REPORT,
+             * which is the whole of `F81`.
+             *
+             * Found by the `#137` engineering audit, not by the suite: `OrderStatusUnknownValueTest`
+             * is the `F81` ratchet and inserts no `add_on_managers` row, so `module_is_active()` is
+             * false for the whole file and neither arm is ever entered. That is CLAUDE.md section 1's
+             * structural module blindness, and `Tests\Feature\Security\OrderStatusModuleArmFallThroughTest`
+             * now drives both arms with the row present.
+             */
             if (module_is_active('PartialPayments')) {
                 $return = \Workdo\PartialPayments\app\Http\Controllers\PartialPaymentsController::ManageOrderStatus($date);
-                return $return;
+
+                if (is_array($return) && isset($return['status'])) {
+                    return $return;
+                }
             }
             if ($order_status == 'pre_order' && module_is_active('PreOrder')) {
                 $return = \Workdo\PreOrder\app\Models\PreOrder::ManageOrderStatus($date);
-                return $return;
+
+                if (is_array($return) && isset($return['status'])) {
+                    return $return;
+                }
             }
 
             /*

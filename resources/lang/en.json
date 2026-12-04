@@ -5814,5 +5814,6 @@
     "The discount must not be more than the minimum spend. A discount equal to it is allowed.": "The discount must not be more than the minimum spend. A discount equal to it is allowed.",
     "The discount must be less than the maximum spend.": "The discount must be less than the maximum spend.",
     "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.": "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.",
-    "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it."
+    "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.",
+    "Pre-order settings are managed from the Pre Order screen.": "Pre-order settings are managed from the Pre Order screen."
 }

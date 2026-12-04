@@ -499,7 +499,7 @@ class PayUPaymentController extends Controller
                 $delivery_charge = $del_charge->get_shipping_method($request, $slug);
                 $content = $delivery_charge->getContent();
                 $data = json_decode($content, true);
-                $delivery_price = $data['shipping_final_price'];
+                $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
                 $tax_price = $requests_data['tax_price'] ?? 0;
             } 
             // else {
@@ -597,7 +597,20 @@ class PayUPaymentController extends Controller
 
                                     }
                                 }
-                                if($ProductStock->stock <= $settings['out_of_stock_threshold'] ?? '0')
+                                /*
+                                 * `#137` AUDIT, 2026-12-04 -- the `??` precedence defect, FIVE
+                                 * sites in this method. `$a <= $b ?? '0' && $c` is parsed
+                                 * `($a <= $b) ?? ('0' && $c)`, so the `&&` clause is dead; see
+                                 * `Api\ApiController::cart_list()` for the full account and the
+                                 * measurement. Here the dead clause is
+                                 * `stock_order_status == 'notify_customer'`, so the back-in-stock
+                                 * mail went to the ordering customer for EVERY product at or below
+                                 * the threshold rather than only those the merchant flagged for it.
+                                 * Notification only -- no money path -- which is why this is the
+                                 * low-severity half of the same repair.
+                                 * Pinned by `Tests\Unit\Commerce\CoalescePrecedenceCensusTest`.
+                                 */
+                                if($ProductStock->stock <= ($settings['out_of_stock_threshold'] ?? '0'))
                                 {
                                     if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock",json_decode($settings['notification'] ?? '[]')))
                                     {
@@ -624,7 +637,7 @@ class PayUPaymentController extends Controller
 
                                     }
                                 }
-                                if($datas->product_stock <= $settings['out_of_stock_threshold'] ?? '0')
+                                if($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0'))
                                 {
                                     if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock",json_decode($settings['notification'] ?? '[]')))
                                     {
@@ -634,7 +647,7 @@ class PayUPaymentController extends Controller
                                         }
                                     }
                                 }
-                                if($datas->product_stock <= $settings['out_of_stock_threshold'] ?? '0' && $datas->stock_order_status == 'notify_customer')
+                                if($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $datas->stock_order_status == 'notify_customer')
                                 {
                                     //Stock Mail
                                     $order_email = $billing['email'];
@@ -690,7 +703,7 @@ class PayUPaymentController extends Controller
                                 }
                             }
 
-                            if($Product->product_stock <= $settings['out_of_stock_threshold'] ?? '0')
+                            if($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0'))
                             {
                                 if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock",json_decode($settings['notification'] ?? '[]')))
                                 {
@@ -701,7 +714,7 @@ class PayUPaymentController extends Controller
                                 }
                             }
 
-                            if($Product->product_stock <= $settings['out_of_stock_threshold'] ?? '0' && $Product->stock_order_status == 'notify_customer')
+                            if($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $Product->stock_order_status == 'notify_customer')
                             {
                                 //Stock Mail
                                 $order_email = $billing['email'];

@@ -249,7 +249,38 @@ class Cart extends Model
         $Carts = $cart_Cookie = Cookie::get('cart');
         $shipping_price_1 = $data['shipping_final_price'] ?? 0;
 
-        $shipping_price = (int)$shipping_price_1;
+        /*
+         * `#137` AUDIT, 2026-12-04 -- `(int)` TRUNCATED THE CARRIAGE, AND THE GATEWAY WAS CHARGED
+         * THE UNTRUNCATED FIGURE.
+         * =========================================================================================
+         *
+         * MEASURED: `(int) 25.5` is **25**. `$final_total` built from it becomes
+         * `total_sub_price`, which the gateway-return handlers write to `orders.final_price`, while
+         * the amount actually captured came from `PaymentController::payableForGateway()` --
+         * `round($merchandise + (float) $delivery_price - $reward, 2)`, never truncated. The two
+         * then disagree by up to 0.99, and `PaymentVerificationService::resolveOrderPaymentStatus()`
+         * compares them through `OrderTotalReconciler::amountsMatch()`, which is EXACT minor-unit
+         * equality with no tolerance, by design.
+         *
+         * SO A GOOD CAPTURE LANDED `Pending`. On `khalti`, `nmi` and `paymera` -- the enforced
+         * types -- a successful 125.50 charge recorded 125.00, failed the comparison, and
+         * `OrderObserver::created()` credits the wallet only for an order already Paid, so **the
+         * merchant was never credited for money the shopper really paid**. On the other payment
+         * types the order was Paid and the 0.50 simply left the ledger.
+         *
+         * FRACTIONS ARE ORDINARY, NOT A TYPO. `ShippingMethodController` validates `cost` with
+         * `'required'` and no numeric rule, and the Delivery Syria arm computes `weight * cost`,
+         * so `cost = '8.50'` over 3 kg is 25.50.
+         *
+         * WHY NO TEST CAUGHT IT: every end-to-end shipping fixture in the suite uses an
+         * integer-valued cost -- `Gap143ShippingTaxOrderTotalsTest` and
+         * `ShippingAndTaxReconciliationTest` both use 25.00, `ForeignProductShippingQuoteTest`
+         * uses '7.00' -- which makes `(int)` a no-op. The only fractional costs in the suite are in
+         * `ShippingMethodTenancyTest`, which never places an order.
+         * `Tests\Feature\Commerce\ShippingComponentFidelityTest` uses 25.50 for exactly this
+         * reason.
+         */
+        $shipping_price = (float) $shipping_price_1;
         $coupon_amount = 0;
         Session::forget('coupon_price');
         if (empty($Carts)) {

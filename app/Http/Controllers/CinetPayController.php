@@ -426,6 +426,49 @@ class CinetPayController extends Controller
         }
     }
 
+    /**
+     * THE AUTHORITATIVE "WAS THIS PAID?" ANSWER, AND IT USED TO ARRIVE OVER AN UNAUTHENTICATED
+     * CHANNEL. `#137` AUDIT, 2026-12-04.
+     * =============================================================================================
+     *
+     * `CURLOPT_SSL_VERIFYPEER => 0` meant the certificate chain was never checked, so **anyone able
+     * to answer for `api-checkout.cinetpay.com` could write this method's answer** -- a hostile
+     * resolver, a DNS or ARP answer, an egress proxy, or a self-signed certificate. And
+     * {@see self::return_url()} activates a subscription plan on `$response_body['code'] == '00'`
+     * from this call and nothing else: no payment is initiated anywhere on that path, so an
+     * attacker who could answer for the host activated the dearest plan for nothing. The
+     * credential cost is one registered, verified account, because registration is open and
+     * `RegisteredUserController` writes `type = 'admin'`.
+     *
+     * THE HAZARD CLASS IS THIS REPOSITORY'S OWN, AND THE WORDS ARE
+     * {@see \App\Services\PaytmTransactionVerifier}'s: the Paytm SDK disabled the same two
+     * options, so *"anyone able to answer for `securegw.paytm.in` ... can return
+     * `{"STATUS":"TXN_SUCCESS",...}` and this class would have called it VERIFIED. A verification
+     * whose answer the attacker can write is not a verification."* That transport was rewritten
+     * with `'verify' => true` passed EXPLICITLY so it is assertable from source. The identical
+     * disabled option sat here and in `App\Xendit\HttpClient\GuzzleClient` and nothing
+     * generalised the fix; `Tests\Feature\Security\OutboundVerificationChannelCensusTest` now
+     * enumerates the safe set so a third instance cannot be written quietly.
+     *
+     * BOTH OPTIONS ARE PASSED EXPLICITLY AND POSITIVELY, for the same reason Paytm's are: a
+     * default is not evidence, and `CURLOPT_SSL_VERIFYHOST => 2` is the half that would otherwise
+     * accept a validly-chained certificate issued for ANY hostname -- which a free certificate for
+     * an attacker-owned domain satisfies.
+     *
+     * WHAT A DEPLOYMENT MUST CONFIRM. Enabling verification can only ever turn a silently-forged
+     * answer into a connection error, never the reverse; but if the host's CA bundle cannot build a
+     * chain to CinetPay's certificate the rail stops working rather than lying. That check belongs
+     * on the live host (`curl -sSI https://api-checkout.cinetpay.com/v2/payment/check`) and is in
+     * the closure package's production checklist, not here.
+     *
+     * THE 25 CREDENTIAL-BEARING INITIATION CALLS in `PaymentService`, `AamarpayController`,
+     * `NepalstePaymnetController`, `SSLCommerzPaymentController`, `PaiementProPaymentController`,
+     * this controller's own initiation arm and `app/Libraries/Easebuzz/*` are the SAME defect one
+     * step less sharp -- they leak the merchant's gateway secret rather than letting an attacker
+     * write a verification -- and are a separate, lower-priority sweep recorded in the gap
+     * register. They are not changed here, because a gateway initiation that stops connecting is a
+     * shopper-visible outage and each one wants its own production confirmation.
+     */
     public function getPaymentStatus($data)
     {
         $curl = curl_init();
@@ -439,7 +482,8 @@ class CinetPayController extends Controller
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($data),
-            CURLOPT_SSL_VERIFYPEER => 0,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => array(
                 "content-type:application/json"
             ),
@@ -763,7 +807,7 @@ class CinetPayController extends Controller
                     $delivery_charge = $del_charge->get_shipping_method($request, $slug);
                     $content = $delivery_charge->getContent();
                     $data = json_decode($content, true);
-                    $delivery_price = $data['shipping_final_price'];
+                    $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
                     $tax_price = $requests_data['tax_price'] ?? 0;
                 } 
                 // else {

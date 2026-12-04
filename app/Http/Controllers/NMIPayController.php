@@ -610,21 +610,74 @@ class NMIPayController extends Controller
             }
             $delivery_price = 0;
             if ($planShippingMethod == 'on') {
-                if (isset($requests_data['shipping_final_price'])) {
-                    $delivery_price = $requests_data['shipping_final_price'];
-                } else {
-                    if (!empty($request->method_id)) {
-                        $del_charge = new CartController();
-                        $delivery_charge = $del_charge->get_shipping_method($request, $slug);
-                        $content = $delivery_charge->getContent();
+                /*
+                 * `#137` AUDIT, 2026-12-04 -- THE CLIENT SHORT-CIRCUIT IS DELETED HERE, AS IT
+                 * ALREADY WAS IN THE CANONICAL PATH, AND THIS HANDLER WAS THE ONE THE SWEEP MISSED.
+                 * ---------------------------------------------------------------------------------
+                 *
+                 * WHAT WAS HERE: `if (isset($requests_data['shipping_final_price'])) { $delivery_price
+                 * = $requests_data['shipping_final_price']; } else { <server computation> }`. So
+                 * whenever the stored checkout state carried a shipping figure, the server never
+                 * computed one -- the posted shipping price became the charged shipping price.
+                 * `PaymentService::getProductStatus()` deleted exactly this, in exactly these words
+                 * ("it let the posted shipping price become the charged shipping price"), and
+                 * replaced it with an unconditional server computation plus a discard warning.
+                 * NMI kept it. Measured 2026-12-04: after that sweep this was the LAST reader of
+                 * `$requests_data['shipping_final_price']` in `app/` -- `PaymentController`'s only
+                 * occurrence is a write of 0 -- so this change finishes the sweep rather than
+                 * starting a new policy.
+                 *
+                 * HOW IT WAS FOUND, which is worth recording because the first instrument missed
+                 * it. A per-file count of the exact string `$delivery_price = $data['shipping_final_price'];`
+                 * found one site in each of the seven gateway writers and reported this file as
+                 * fully repaired. `ShippingComponentFidelityTest`'s SAFE-SET case -- "no file may
+                 * read anything named `shipping_final_price` into `$delivery_price`" -- found the
+                 * second site immediately. A list of dangerous spellings is always short by the one
+                 * nobody thought of; this one differed only in the array being read.
+                 *
+                 * CONTROL NOW ALWAYS FALLS THROUGH to the server computation, which is the shape of
+                 * the canonical path. Two consequences, both deliberate:
+                 *
+                 *   - the tax line below now runs whenever `method_id` is present, where before it
+                 *     was skipped on the client-shipping branch. That is the same structural change
+                 *     the canonical path made.
+                 *   - its fallback is corrected from `$content['final_tax_price']` to
+                 *     `$data['final_tax_price']`. `$content` is the raw JSON **string**; indexing a
+                 *     string by a non-numeric key cannot return that field, so the fallback could
+                 *     never fire -- the canonical path records the same reading. Correcting it to
+                 *     the decoded array is strictly safer than leaving a dead read that this change
+                 *     makes reachable in one more case. THE CLIENT-PREFERRED TAX VALUE ITSELF IS NOT
+                 *     TOUCHED HERE: `$requests_data['tax_price']` still wins where it is present.
+                 *     That is a separate finding with its own disposition, and absorbing it into
+                 *     this repair would merge two defects into one row.
+                 */
+                if (!empty($request->method_id)) {
+                    $del_charge = new CartController();
+                    $delivery_charge = $del_charge->get_shipping_method($request, $slug);
+                    $content = $delivery_charge->getContent();
 
-                        $data = json_decode($content, true);
-                        $delivery_price = $data['shipping_final_price'];
-                        $tax_price = $requests_data['tax_price'] ?? ( $content['final_tax_price'] ?? 0);
-                    } 
-                    // else {
-                    //     return $this->error(['message' => __('Shipping Method not found')]);
-                    // }
+                    $data = json_decode($content, true);
+                    $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
+                    $tax_price = $requests_data['tax_price'] ?? ($data['final_tax_price'] ?? 0);
+                }
+                // else {
+                //     return $this->error(['message' => __('Shipping Method not found')]);
+                // }
+
+                if (isset($requests_data['shipping_final_price'])
+                    && ! \App\Services\OrderTotalReconciler::amountsMatch(
+                        (string) $requests_data['shipping_final_price'],
+                        (string) $delivery_price
+                    )
+                ) {
+                    \Illuminate\Support\Facades\Log::warning(
+                        'Checkout: client-supplied shipping_final_price discarded (server value used)',
+                        [
+                            'site' => __METHOD__,
+                            'client_shipping_final_price' => (string) $requests_data['shipping_final_price'],
+                            'server_shipping_final_price' => (string) $delivery_price,
+                        ]
+                    );
                 }
             } else {
                 if (!empty($tax_price)) {

@@ -5779,5 +5779,6 @@
     "The discount must not be more than the minimum spend. A discount equal to it is allowed.": "يجب أن لا يزيد الخصم عن الحد الأدنى للإنفاق. ويُسمح بخصم مساوٍ له.",
     "The discount must be less than the maximum spend.": "يجب أن يكون الخصم أقل من الحد الأقصى للإنفاق.",
     "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.": "الحد الأقصى للإنفاق بقيمة صفر ليس حدًا. أدخل حدًا أقصى أكبر من الصفر، أو اتركه فارغًا لعدم وجود حد أقصى.",
-    "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "لا يحمل هذا الكوبون حدًا أقصى صالحًا للإنفاق، لذلك لا يمكن تطبيقه. اطلب من المتجر تصحيحه."
+    "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "لا يحمل هذا الكوبون حدًا أقصى صالحًا للإنفاق، لذلك لا يمكن تطبيقه. اطلب من المتجر تصحيحه.",
+    "Pre-order settings are managed from the Pre Order screen.": "تُدار إعدادات الطلب المسبق من شاشة الطلب المسبق."
 }

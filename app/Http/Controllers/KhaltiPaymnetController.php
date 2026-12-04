@@ -710,7 +710,7 @@ class KhaltiPaymnetController extends Controller
                 $delivery_charge = $del_charge->get_shipping_method($request, $slug);
                 $content = $delivery_charge->getContent();
                 $data = json_decode($content, true);
-                $delivery_price = $data['shipping_final_price'];
+                $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
                 $tax_price = $requests_data['tax_price'] ?? 0;
             }
             //  else {

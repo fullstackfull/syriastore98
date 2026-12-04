@@ -994,6 +994,58 @@ foreach ($response->data->product_list as $item) {
             $return['tax_id_value'] = $response->data->tax_id ?? null;
             $return['final_tax_price'] = $response->data->total_tax_price ?? 0;
             $return['tax_price'] =($response->data->total_tax_price ?? 0);
+            /*
+             * `#137` AUDIT, 2026-12-04 -- `shipping_final_price` IS A DISPLAY STRING FROM HERE ON,
+             * AND SEVEN ORDER WRITERS WERE READING IT AS MONEY.
+             * =====================================================================================
+             *
+             * This line OVERWRITES the numeric value with `currency_format_with_sym()`, whose
+             * defaults are a pre-position `$`, so an unconfigured store yields `"$25.00"`. The
+             * numeric carriage is published separately, two lines above, as `total_final_price`.
+             *
+             * `PaymentController::processShipping()` and `PaymentService::getProductStatus()` read
+             * `total_final_price` and are correct. SEVEN gateway-return writers read THIS key into
+             * `orders.delivery_price` -- `AuthorizeNetPaymnetController`, `PayUPaymentController`,
+             * `NMIPayController`, `KhaltiPaymnetController`, `EasebuzzController`,
+             * `PaiementProPaymentController`, `CinetPayController` -- and `orders.delivery_price`
+             * is cast `'float'`. MEASURED: `(float) "$25.00"` is **0.0**, and
+             * `(float) "1,250.50<symbol>"` is **1.0**. Laravel applies no SET-side cast for
+             * `'float'`, so the string sits in the attribute bag and the in-request read-back is
+             * the coerced number -- which is what `OrderFinancialService::createForOrder()` and
+             * `OrderPriceComponents::productPriceFor()` both consume.
+             *
+             * WHAT IT COST on a 245.00 capture with 25.00 of carriage and 22.00 of tax:
+             * `orders.delivery_price` 0.00, `orders.product_price` 223.00 against a real net
+             * merchandise of 198.00, `store_order_financials.shipping_amount` 0.00, and
+             * `gross_profit` inflated by exactly the freight -- the merchant's finance screen books
+             * carriage as product profit. Then
+             * `RefundIntegrityService::refundEntitlementLimit()` takes its whole-order shipping
+             * component from `orders.delivery_price`, so a full refund returned **0.00 of
+             * shipping** on an order that paid 25.00.
+             *
+             * WHY NO GUARD FIRED. `OrderPriceComponents::amount()` throws on a formatted string --
+             * *"A currency-formatted string must never reach an order component"* -- but it is
+             * handed `$order->delivery_price` AFTER the get-cast, i.e. a clean `0.0`. The guard was
+             * already strict and never saw a string, so the repair is at the READ and not there.
+             * And `OrderTotalReconciler::reconcile()` cannot see it by construction, because
+             * `product_price` is written as the residual
+             * `final_price - tax_price - delivery_price + coupon_price`: a corrupt
+             * `delivery_price` is absorbed and the row still reconciles. A test resting on the
+             * reconciler passes on a corrupt row, so it must not be the oracle here.
+             *
+             * NO HISTORICAL ROW IS REWRITTEN. The owner's ruling of 2026-12-03 is explicit --
+             * *"Do not rewrite historical financial records, captured amounts, VAT disclosures or
+             * refunds automatically. Prepare a read-only impact assessment and a separately
+             * authorized remediation proposal."* The writers are corrected going forward; the
+             * assessment is `docs/development/phase-4/PHASE-04-SHIPPING-COMPONENT-FIDELITY.md`.
+             *
+             * THIS KEY IS NOT RENAMED, deliberately. The shipped Flutter client and the storefront
+             * sidebar both read `shipping_final_price` expecting the formatted string, so renaming
+             * it is a public-contract change the owner reserves. The repair is that money readers
+             * read the money key.
+             *
+             * Pinned by `Tests\Feature\Commerce\ShippingComponentFidelityTest`.
+             */
             // $return['shipping_final_price'] = currency_format_with_sym(($response->data->total_final_price ?? 0), $store->id);
             $return['shipping_final_price'] = currency_format_with_sym(($total_shipping_price ?? 0), $store->id);
             $return['final_tax_price_with_currency'] = currency_format_with_sym(($response->data->total_tax_price ?? 0), $store->id);
@@ -1034,6 +1086,11 @@ foreach ($response->data->product_list as $item) {
             $return['shipping_total_price'] = currency_format_with_sym(($response->data->total_sub_price ?? 0), $store->id);
             $return['final_tax_price'] = $response->data->total_tax_price ?? 0;
             $return['tax_price'] =($response->data->total_tax_price ?? 0);
+            /* `#137` 2026-12-04: `shipping_final_price` is a DISPLAY STRING from here on, and the numeric
+               carriage is `total_final_price` two lines above. The full account, the measurement and the
+               list of the seven order writers that were reading the wrong one are on the identical pair in
+               this method's other arm -- deliberately not restated, because a duplicated figure that
+               nothing checks is how eleven docblocks in `app/` came to carry a stale one. */
             // $return['shipping_final_price'] = currency_format_with_sym(($response->data->total_final_price ?? 0), $store->id);
             $return['shipping_final_price'] = currency_format_with_sym(($total_shipping_price ?? 0), $store->id);
             $return['final_tax_price_with_currency'] = currency_format_with_sym(($response->data->total_tax_price ?? 0), $store->id);

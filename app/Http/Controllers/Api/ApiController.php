@@ -399,7 +399,22 @@ public function saveStoreFcmToken(Request $request)
             $store_id = auth('customers')->user()->store_id ?? getCurrentStore();
         }
 
-        $shipping_price = (int)$request['shipping_final_price'] ?? 0;
+        /*
+         * `#137` AUDIT, 2026-12-04 -- `(float)` RATHER THAN `(int)`; see
+         * `App\Models\Cart::cart_list_cookie()` for the full account and the measurement. In one
+         * line: the payable sent to the gateway is not truncated, the recorded `final_price` was,
+         * and the verification comparison is exact minor units -- so a fractional carriage made a
+         * good capture land `Pending` and the merchant was never credited.
+         *
+         * AND THE `?? 0` MOVES INSIDE THE SUBSCRIPT, which is where it was always meant to be: a
+         * cast binds tighter than `??`, so `(int)$request['k'] ?? 0` was `((int)$request['k']) ?? 0`
+         * -- an int is never null, so the fallback was dead and an absent key raised an
+         * undefined-key warning before being coerced to 0. The same precedence family as the
+         * fourteen sites `Tests\Unit\Commerce\CoalescePrecedenceCensusTest` now ratchets, which
+         * is why that census stops at a COMPARISON and does not report this shape: a cast is not a
+         * comparison, and here the dead fallback was harmless rather than load-bearing.
+         */
+        $shipping_price = (float) ($request['shipping_final_price'] ?? 0);
 
         $coupon_amount = 0;
         $Carts = Cart::where('customer_id', $customer_id)->where('store_id', $store->id)->orderBy('id', 'desc')->get();
@@ -418,6 +433,45 @@ public function saveStoreFcmToken(Request $request)
         $totalQtyDiscount = 0;
         $cart_array['product_list'] = [];
         $settings = Setting::where('store_id', $store->id)->pluck('value', 'name')->toArray();
+        /*
+         * `#137` AUDIT, 2026-12-04 -- `??` BINDS LOOSER THAN THE COMPARISON BEFORE IT, SO THE
+         * `stock_order_status` TEST WAS DEAD CODE AT NINE SITES IN THIS FILE.
+         * =========================================================================================
+         *
+         * `$a <= $b ?? 0 && $c` is parsed `($a <= $b) ?? (0 && $c)`: `??` is the lowest-precedence
+         * operator in that expression. The left operand is a bool and can never be null, so the
+         * `??` never fires and the whole right side -- the merchant's backorder choice -- was
+         * unreachable. MEASURED rather than reasoned:
+         *
+         *     php -r '$P=5;$O=5;$S="allow"; var_dump($P <= $O ?? 0&& $S == "not_allow");'
+         *
+         * prints `true`, where the intended `($P <= $O) && ($S == "not_allow")` prints `false`.
+         *
+         * WHAT IT COST. FOUR sites in `cart_list()` below and FIVE in `addtocart()`. The cart
+         * branch `return`s an error for the WHOLE basket read, so one product with
+         * `stock_order_status = 'allow'` or `'notify_customer'` -- explicit merchant permission to
+         * backorder -- answered "Product has out of stock." and no cart at all; the add-to-cart
+         * sites refused the line outright. Same for a `track_stock = 0` product, whose
+         * `product_stock` column is not maintained and is normally 0: exactly the case
+         * `App\Support\Commerce\BackorderPolicy::permitsOversell()`'s untracked clause exists to
+         * protect ("every sale of every untracked product would stop"). `cart_list` is the basket
+         * read that `place_order`, `ordersave` and `payment_list` all sit behind.
+         *
+         * THE REPAIR IS THE PARENTHESIS AND NOTHING ELSE. These sites now become LIVE readers of
+         * the `'not_allow'` literal, which puts them in `GAP-1008`'s population; migrating them to
+         * `BackorderPolicy` is that row's open OWNER decision and is deliberately not taken here.
+         * The direction is safe meanwhile, because the money gate is `BackorderPolicy` at the order
+         * write, which already refuses a blank legacy value on a stock-tracked row -- the owner's
+         * "zero must never mean unlimited". Fixing a READ cannot oversell anything.
+         *
+         * FOUND BY AN INVERTED CENSUS, AND THE FIRST CENSUS OF IT WAS SHORT BY TEN. Keying on the
+         * literal `'?? 0&&'` finds four; the real population is FOURTEEN across three spellings
+         * (`?? 0`, `?? ''`, `?? '0'`), the other five in
+         * `PayUPaymentController::getProductStatus()`.
+         * `Tests\Unit\Commerce\CoalescePrecedenceCensusTest` enumerates the SAFE set instead --
+         * a `??` whose left operand carries no comparison at its own parenthesis depth -- so an
+         * unthought-of spelling fails it by default rather than hiding behind it.
+         */
         $out_of_stock = $settings['out_of_stock_threshold'] ?? 0;
 
         if (isset($request->billing_info)) {
@@ -650,7 +704,7 @@ public function saveStoreFcmToken(Request $request)
                                         }
                                     }
                                 } else {
-                                    if ( $cart_product_data->product_stock <= $out_of_stock ?? 0&& $cart_product_data->stock_order_status == 'not_allow' ) {
+                                    if ( $cart_product_data->product_stock <= ($out_of_stock ?? 0) && $cart_product_data->stock_order_status == 'not_allow' ) {
                                         return $this->error( [ 'message' => __('Product has out of stock.')], __('Product has out of stock.'));
                                     }
                                 }
@@ -758,7 +812,7 @@ public function saveStoreFcmToken(Request $request)
                                         }
                                     }
                                 } else {
-                                    if ( $cart_product_data->product_stock <= $out_of_stock ?? 0&& $cart_product_data->stock_order_status == 'not_allow' ) {
+                                    if ( $cart_product_data->product_stock <= ($out_of_stock ?? 0) && $cart_product_data->stock_order_status == 'not_allow' ) {
                                         return $this->error( [ 'message' => __('Product has out of stock.')], __('Product has out of stock.'));
                                     }
                                 }
@@ -844,7 +898,7 @@ public function saveStoreFcmToken(Request $request)
                                         }
                                     }
                                 } else {
-                                    if ( $cart_product_data->product_stock <= $out_of_stock ?? 0&& $cart_product_data->stock_order_status == 'not_allow' ) {
+                                    if ( $cart_product_data->product_stock <= ($out_of_stock ?? 0) && $cart_product_data->stock_order_status == 'not_allow' ) {
                                         return $this->error( [ 'message' => __('Product has out of stock.')], __('Product has out of stock.'));
                                     }
                                 }
@@ -932,7 +986,7 @@ public function saveStoreFcmToken(Request $request)
                                     }
                                 }
                             } else {
-                                if ( $cart_product_data->product_stock <= $out_of_stock ?? 0&& $cart_product_data->stock_order_status == 'not_allow' ) {
+                                if ( $cart_product_data->product_stock <= ($out_of_stock ?? 0) && $cart_product_data->stock_order_status == 'not_allow' ) {
                                     return $this->error( [ 'message' => __('Product has out of stock.')], __('Product has out of stock.'));
                                 }
                             }
@@ -1535,7 +1589,7 @@ public function saveStoreFcmToken(Request $request)
                             if ( empty( $ProductVariant ) ) {
                                 return $this->error( [ 'message' => __('Product not found.') ],  __('Product not found.'));
                             } else {
-                                if ( $ProductVariant->stock < $settings[ 'out_of_stock_threshold' ] ?? '' && $ProductVariant->stock_order_status == 'not_allow' ) {
+                                if ( $ProductVariant->stock < ($settings[ 'out_of_stock_threshold' ] ?? '') && $ProductVariant->stock_order_status == 'not_allow' ) {
                                     return $this->error( [ 'message' => __('Product has out of stock.') ], __('Product has out of stock.'));
                                 }
                             }
@@ -1687,7 +1741,7 @@ public function saveStoreFcmToken(Request $request)
                             if ( empty( $ProductVariant ) ) {
                                 return $this->error( [ 'message' => __('Product not found.') ],  __('Product not found.'));
                             } else {
-                                if ( $ProductVariant->stock < $settings[ 'out_of_stock_threshold' ] ?? '' && $ProductVariant->stock_order_status == 'not_allow' ) {
+                                if ( $ProductVariant->stock < ($settings[ 'out_of_stock_threshold' ] ?? '') && $ProductVariant->stock_order_status == 'not_allow' ) {
                                     return $this->error( [ 'message' => __('Product has out of stock.') ], __('Product has out of stock.'));
                                 }
                             }
@@ -1737,7 +1791,7 @@ public function saveStoreFcmToken(Request $request)
                                         }
                                     }
                                 }else{
-                                    if ( ($product->product_stock <= $settings[ 'out_of_stock_threshold' ] ?? '' && $product->stock_order_status == 'not_allow') || ($product->track_stock == 0 && $product->stock_status == 'out_of_stock') ) {
+                                    if ( ($product->product_stock <= ($settings[ 'out_of_stock_threshold' ] ?? '') && $product->stock_order_status == 'not_allow') || ($product->track_stock == 0 && $product->stock_status == 'out_of_stock') ) {
                                         return $this->error( [ 'message' => __('Product has out of stock.')], __('Product has out of stock.'));
                                     }
                                 }
@@ -1769,7 +1823,7 @@ public function saveStoreFcmToken(Request $request)
                             if ( empty( $ProductVariant ) ) {
                                 return $this->error( [ 'message' => __('Product not found.') ],  __('Product not found.'));
                             } else {
-                                if ( $ProductVariant->stock < $settings[ 'out_of_stock_threshold' ] ?? '' && $ProductVariant->stock_order_status == 'not_allow' ) {
+                                if ( $ProductVariant->stock < ($settings[ 'out_of_stock_threshold' ] ?? '') && $ProductVariant->stock_order_status == 'not_allow' ) {
                                     return $this->error( [ 'message' => __('Product has out of stock.') ], __('Product has out of stock.'));
                                 }
                             }
@@ -1853,7 +1907,7 @@ public function saveStoreFcmToken(Request $request)
                         if ( empty( $ProductVariant ) ) {
                             return $this->error( [ 'message' => __('Product not found.') ],  __('Product not found.'));
                         } else {
-                            if ( $ProductVariant->stock < $settings[ 'out_of_stock_threshold' ] ?? '' && $ProductVariant->stock_order_status == 'not_allow' ) {
+                            if ( $ProductVariant->stock < ($settings[ 'out_of_stock_threshold' ] ?? '') && $ProductVariant->stock_order_status == 'not_allow' ) {
                                 return $this->error( [ 'message' => __('Product has out of stock.') ], __('Product has out of stock.'));
                             }
                         }

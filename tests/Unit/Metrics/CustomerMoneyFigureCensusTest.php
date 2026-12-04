@@ -70,6 +70,26 @@ final class CustomerMoneyFigureCensusTest extends TestCase
         'resources/views/front_end/hooks/header_button.blade.php',
         'resources/views/front_end/hooks/header_nav_link.blade.php',
         'resources/views/front_end/hooks/product_rating.blade.php',
+
+        /*
+         * `#137` 2026-12-04 -- THE FOUR STOREFRONT SECTION SLOTS, added to repair five views that
+         * were an HTTP 500 because they include a partial nobody had written. Each carries its
+         * account as a Blade comment and nothing else, which is deliberate: all five including
+         * views extend a layout that already renders the storefront footer, so emitting anything
+         * here would duplicate it. See `front_end/sections/partision/footer_section.blade.php`.
+         *
+         * THEY ARE NAMED HERE RATHER THAN SKIPPED BY PATTERN, which is this list's own rule, and
+         * they are the second census they have broken on the same interaction -- the shared
+         * stripper rightly refuses to return an empty result and cannot tell "was nothing" from
+         * "stripped to nothing". `StorefrontIncludedViewsResolveTest` solved it the other way, by
+         * skipping a file whose RAW bytes contain no directive at all, which is lossless by
+         * construction rather than by enumeration. Either is defensible; this file keeps its own,
+         * because a named list is what its test below asserts.
+         */
+        'resources/views/front_end/sections/partision/footer_section.blade.php',
+        'resources/views/front_end/sections/homepage/product_category_section.blade.php',
+        'resources/views/front_end/sections/homepage/review_section.blade.php',
+        'resources/views/front_end/sections/homepage/blog_section.blade.php',
     ];
 
     /**
