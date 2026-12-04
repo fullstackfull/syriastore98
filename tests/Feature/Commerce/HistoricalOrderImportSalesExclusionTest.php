@@ -317,13 +317,38 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
             . "approval forbids and would let a historical import inherit a sales-counted source.");
 
         /*
-         * THE VOCABULARY HAS NO ENTRY FOR A HISTORICAL IMPORT -- today. So an importer must either
-         * add one (and be seen) or stamp nothing (and fail the writer census). Both doors are shut,
-         * which is the property DATA-007 needs and gets for free from P2-04-11.
+         * THE VOCABULARY NOW HAS AN ENTRY FOR A HISTORICAL IMPORT, AND THIS ASSERTION HAS BEEN
+         * DISCHARGED RATHER THAN RELAXED.
+         *
+         * It used to read `assertSame(['pos','manual','storefront'], Order::SOURCES)` with the
+         * message *"if a historical-import value was added, DATA-007 is now live and every
+         * AGGREGATION_SITES entry must exclude it."* `Order::SOURCE_IMPORT` was added, so that
+         * condition fired exactly as designed — and the obligation it names was then DONE rather
+         * than argued away: all seven `AGGREGATION_SITES` entries now narrow their order queries,
+         * and `test_every_aggregation_site_excludes_orders_that_are_not_new_sales()` below asserts
+         * it site by site. The tripwire has become the enforcement it was written to demand.
+         *
+         * WHAT IS PINNED HERE INSTEAD IS THE PARTITION, which is the property that keeps the money
+         * rule honest as the vocabulary grows: every member of `SOURCES` must be classified as a
+         * sale or not a sale. An unclassified member counts as a sale by default, which is how a
+         * figure moves without anyone deciding that it should.
          */
-        $this->assertSame(['pos', 'manual', 'storefront'], Order::SOURCES,
-            'the order_source vocabulary has changed. If a historical-import value was added, '
-            . 'DATA-007 is now live and every AGGREGATION_SITES entry must exclude it.');
+        $this->assertSame(
+            [],
+            array_merge(
+                array_diff(Order::SOURCES, Order::SALE_SOURCES, Order::NON_SALE_SOURCES),
+                array_diff(array_merge(Order::SALE_SOURCES, Order::NON_SALE_SOURCES), Order::SOURCES),
+            ),
+            'the order_source vocabulary and its sale/not-a-sale partition disagree. Every member '
+            . 'of Order::SOURCES must be in exactly one of SALE_SOURCES and NON_SALE_SOURCES, and '
+            . 'a new member must be classified deliberately -- an unclassified source is counted '
+            . 'as a new sale, which is what DATA-007 forbids.');
+
+        $this->assertSame(['import'], Order::NON_SALE_SOURCES,
+            'the set of sources that are NOT new sales has changed. Every AGGREGATION_SITES entry '
+            . 'reads it through Order::onlyNewSales(), so widening it is safe -- but narrowing it '
+            . 'means a population that used to be excluded from every sales figure is now counted, '
+            . 'which is a money change and must be deliberate.');
 
         $this->assertNull(Order::orderSourceLabel('historical_import'),
             'an unrecognised source now has a merchant-facing label, so a historical import could '
@@ -469,5 +494,138 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
         $this->assertSame($expected, array_map('intval', $safe),
             'the null-safe exclusion does not keep both a stamped and a legacy order, so it is not '
             . 'the right shape for DATA-007 either');
+    }
+
+    /**
+     * FACT 3, DISCHARGED — EVERY DECLARED AGGREGATION SITE NOW EXCLUDES WHAT IS NOT A NEW SALE.
+     *
+     * This is the obligation the vocabulary assertion above names and used to only warn about.
+     * `Order::SOURCE_IMPORT` exists, so `DATA-007` is live rather than vacuous, and the finding
+     * this file recorded — *"the Metric accessors are NOT the only door"* — has been acted on at
+     * every one of the ten sites across the seven methods it measured.
+     *
+     * TWO SANCTIONED PREDICATES, AND THE SAFE SET IS WHAT IS ENUMERATED (CLAUDE.md §3). A
+     * dangerous-spellings list would be short by the next way somebody writes an unguarded sum;
+     * this requires every aggregating STATEMENT to carry one of exactly two names:
+     *
+     *   - `Order::onlyNewSales()` / the `newSales()` scope — a SALES figure. Excludes a reissue
+     *     AND an imported historical order.
+     *   - `Order::withoutReissues()` — a HISTORY figure (a customer's lifetime spend, an activity
+     *     window). Excludes the duplicate row only, because imported history IS money that
+     *     customer really spent and hiding it would make a migration look like a loss.
+     *
+     * SCOPED TO THE STATEMENT, NOT THE LINE OR THE METHOD. The line is too narrow — three of these
+     * sites put the aggregate on a later line than the predicate (`->sum('final_price')` after a
+     * wrapped builder) — and the method is too wide, because a method with one narrowed query and
+     * one bare one would pass. The window is the matched line back to the previous statement
+     * boundary, which is exactly the expression being aggregated.
+     */
+    public function test_every_aggregation_site_excludes_orders_that_are_not_new_sales(): void
+    {
+        $unguarded = [];
+
+        foreach (array_keys(self::AGGREGATION_SITES) as $site) {
+            [$relative, $method] = explode('::', $site);
+            $method = rtrim($method, '()');
+
+            $lines = explode("\n", $this->sourceWithoutComments($relative));
+
+            foreach ($lines as $index => $line) {
+                if (preg_match(self::AGGREGATES_ORDER_MONEY, $line) !== 1) {
+                    continue;
+                }
+
+                if ($this->enclosingMethod($lines, $index) !== $method) {
+                    continue;
+                }
+
+                if (! $this->carriesASalesPredicate($this->statementAround($lines, $index))) {
+                    $unguarded[] = $site . '  ->  ' . trim($line);
+                }
+            }
+        }
+
+        $this->assertSame([], $unguarded,
+            "an order-money aggregation carries NEITHER sanctioned predicate, so it counts a row "
+            . "that is not a new sale:\n  " . implode("\n  ", $unguarded)
+            . "\n\nDATA-007: historical orders must not count as new sales, and a reissue "
+            . '(`OrderReplacement` copies every economic value onto a second row) is one sale '
+            . 'written twice. Wrap the query in Order::onlyNewSales() for a SALES figure, or '
+            . 'Order::withoutReissues() for a customer-history figure, and say at the call site '
+            . 'which you chose.');
+    }
+
+    /**
+     * THE DETECTOR IS NOT VACUOUS, IN BOTH DIRECTIONS.
+     *
+     * A census that cannot fail is the failure mode CLAUDE.md records most often here, so the
+     * predicate matcher is driven over a bare statement (must be caught), the two sanctioned
+     * shapes (must pass) and a lookalike that only MENTIONS the name in a string (must be caught),
+     * because the real guard reads source and a near-miss spelling is how one of these decays.
+     */
+    public function test_the_predicate_detector_catches_a_bare_aggregation(): void
+    {
+        $this->assertFalse($this->carriesASalesPredicate(
+            "\$t = Order::where('store_id', 1)->sum('final_price');"),
+            'a bare order-money sum reads as guarded, so this census would pass over the very '
+            . 'shape it exists to find');
+
+        $this->assertTrue($this->carriesASalesPredicate(
+            "\$t = Order::newSales()->where('store_id', 1)->sum('final_price');"),
+            'the sales scope is not recognised, so every narrowed site would be reported as a gap');
+
+        $this->assertTrue($this->carriesASalesPredicate(
+            "\$t = Order::withoutReissues(Order::where('store_id', 1))->sum('final_price');"),
+            'the history predicate is not recognised');
+
+        $this->assertFalse($this->carriesASalesPredicate(
+            "\$label = 'call newSales() here'; \$t = Order::where('store_id', 1)->sum('final_price');"),
+            'a mere MENTION of the predicate name satisfies the detector, so a comment or a string '
+            . 'could mark an unguarded aggregation as guarded -- the census-reads-prose trap');
+    }
+
+    /**
+     * One of exactly two sanctioned predicates, matched as a CALL rather than as a name.
+     *
+     * `Order::withoutReissues(` and `->newSales()` / `Order::newSales()` are required with their
+     * punctuation, so a string or an identifier that merely contains the word does not count.
+     */
+    private function carriesASalesPredicate(string $statement): bool
+    {
+        return preg_match(
+            '/(?:Order::|->)(?:onlyNewSales|newSales)\s*\(\s*\)|Order::(?:onlyNewSales|withoutReissues)\s*\(\s*[^)\s\x27"]/',
+            $statement
+        ) === 1;
+    }
+
+    /**
+     * The matched line, back to the previous statement boundary — the expression being aggregated.
+     *
+     * A boundary is a line whose stripped content ends in `;`, `{` or `}`. That is the shape every
+     * one of these statements really has, and it is deliberately not a parser: a wrong boundary
+     * makes the window LARGER, which can only make this census more forgiving, and the vacuity
+     * case above is what stops "more forgiving" becoming "always true".
+     *
+     * @param  list<string>  $lines
+     */
+    private function statementAround(array $lines, int $index): string
+    {
+        $start = $index;
+
+        for ($i = $index - 1; $i >= 0; $i--) {
+            $trimmed = rtrim($lines[$i]);
+
+            if ($trimmed === '' ) {
+                continue;
+            }
+
+            if (preg_match('/[;{}]$/', $trimmed) === 1) {
+                break;
+            }
+
+            $start = $i;
+        }
+
+        return implode("\n", array_slice($lines, $start, $index - $start + 1));
     }
 }

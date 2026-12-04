@@ -331,7 +331,22 @@ class Customer extends Authenticatable implements CanResetPasswordContract
      * was computed from two wrong inputs.
      */
     public function total_spend(){
-        return $this->ownStoreOrders()->sum('final_price');
+        /*
+         * `DATA-007`. `withoutReissues()`, NOT `newSales()`, and the difference is the whole point.
+         *
+         * A REISSUE IS A DUPLICATE ROW AND IS NEVER SPENDING. `OrderReplacement::replace()`
+         * cancels the original and writes a second row carrying the SAME `final_price`, so a
+         * customer who once had an order replaced showed DOUBLE their lifetime spend here — and
+         * AOV, computed as `total_spend() / Ordercount()` at the three sites the docblock above
+         * names, was wrong on its numerator while the denominator counted both rows too.
+         *
+         * AN IMPORTED HISTORICAL ORDER IS STILL SPENDING, which is why the sales predicate would
+         * be wrong here. A merchant imports their history precisely so a customer's record is
+         * complete; `newSales()` would hide it and make the migration look like it lost money.
+         * The rule the owner approved is that history must not count as a NEW SALE — this figure
+         * is not one.
+         */
+        return \App\Models\Order::withoutReissues($this->ownStoreOrders())->sum('final_price');
     }
 
     public function getTotal()
