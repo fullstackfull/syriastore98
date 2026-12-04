@@ -253,6 +253,37 @@ class CompanyMenuListener
             'permission' => 'Manage Products'
         ]);
 
+        /*
+         * `INV-002` / `INV-009` — STOCK LEVELS.
+         *
+         * Beside Warehouses and on the SAME permission, for the same reason: this screen says how
+         * many units a product really has (recorded, promised to orders, available to sell) and the
+         * one above says where those units sit. `Manage Products` is one `Utility::addNewData()`
+         * really seeds; a name absent from it can be held by no role and would hide the item from
+         * everybody, the tenant owner included.
+         *
+         * `order` IS 11, THE NEXT FREE SLOT. `menuTree()` sorts on this number, so inserting beside
+         * Product would renumber four unrelated entries — and the first attempt at that for the
+         * sibling above put two entries on the same number, which `menuTree()` resolves by array
+         * position rather than by anything a reader would predict.
+         *
+         * `'icon' => 'home'` to match its siblings: `menu-tree.blade.php` emits the `<i>` only for a
+         * top-level entry, and `NavigationIconGlyphsResolveTest` asserts every icon this application
+         * asks for exists in the bundled Tabler font.
+         */
+        $menu->add([
+            'title' => __('Stock levels'),
+            'icon' => 'home',
+            'name' => 'inventory',
+            'parent' => 'products',
+            'order' => 11,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'inventory.index',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
         $menu->add([
             'title' => __('Attributes'),
             'icon' => 'home',

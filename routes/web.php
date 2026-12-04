@@ -24,6 +24,7 @@ use App\Http\Controllers\CoingateController;
 use App\Http\Controllers\SspayController;
 use App\Http\Controllers\ToyyibpayController;
 use App\Http\Controllers\PaytabsController;
+use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\IyziPayController;
 use App\Http\Controllers\BankTransferController;
 use App\Http\Controllers\PayFastController;
@@ -2189,6 +2190,23 @@ Route::get(
     Route::get('warehouses/{id}/edit', [WarehouseController::class, 'edit'])->name('warehouses.edit');
     Route::put('warehouses/{id}', [WarehouseController::class, 'update'])->name('warehouses.update');
     Route::delete('warehouses/{id}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy');
+
+    /*
+     * `INV-002` / `INV-009` — THE STOCK-LEVELS SCREEN: recorded, available, promised and on hand.
+     *
+     * ONE DECLARATION, ONE VERB, AND NO `store_id` PARAMETER. The handler is a GET that writes
+     * nothing; the store comes from `OperatorStoreSelection::reportStoreId()` and from no request
+     * key, because a tenant predicate built from caller-supplied input is this repository's most
+     * productive defect class. A later declaration for the same method+URI would REPLACE this one
+     * and silently drop this group's middleware, which is why there is no second spelling of the
+     * path — `InventoryDoorTest::test_the_premise_that_the_route_is_declared_once_and_guarded`
+     * asserts it against the resolved route table.
+     *
+     * Deliberately a SIBLING of `warehouses/stock` and not a section of it: that screen answers
+     * *where* the units are and is a no-op for a store with no warehouses, while this one answers
+     * *how many there really are* and is answered for every store.
+     */
+    Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.

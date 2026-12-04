@@ -1,0 +1,389 @@
+<?php
+
+namespace App\Support\Commerce;
+
+use App\Models\Order;
+use App\Support\Orders\FulfilmentStateMachine;
+use App\Support\Orders\OrderStateDimensions;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * `INV-002` + `INV-009` — THE THREE QUANTITIES, FROM ONE SOURCE, WITH THE NEGATIVE CLAMPED.
+ * =================================================================================================
+ *
+ * Plan text, verbatim from `docs/development/master-plan/DECISION-ID-REGISTER.md` §04-B:
+ *
+ *     INV-002  مصدر موحد للكميات الفعلية والمحجوزة والمتاحة.
+ *              A single source for actual, reserved and available quantities
+ *
+ *     INV-009  عدم اعتبار المخزون السالب متاحاً للبيع الفوري.
+ *              Negative stock is not available for immediate sale
+ *
+ * `Tests\Unit\Commerce\InventoryQuantitySourceAndWarehouseTest` measured `INV-002` as **one third
+ * built** — the ACTUAL quantity has a single owner and RESERVED and AVAILABLE had *"no
+ * representation, under any spelling"* — and asked that the first commit which starts one of them
+ * fail there and update the disposition. This is that commit.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THIS IS A PROJECTION. IT STORES NOTHING, IT RESERVES NOTHING, AND THAT IS THE WHOLE ARGUMENT
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` reserves *"`INV-002`'s reserved/available split"* to the
+ * owner with an exact reason: *"a reservation changes **when** stock becomes unbuyable, i.e. oversell
+ * behaviour"*. Nothing here changes when anything becomes unbuyable.
+ *
+ * Stock on this platform is already decremented at ORDER CONFIRMATION — that is `INV-005`, asserted
+ * in both directions by `Tests\Unit\Commerce\Inv005ReservationPointTest`. So the committed units are
+ * **already out of** `products.product_stock`, and the decision's three quantities are arithmetic
+ * over data that exists today:
+ *
+ *     recorded   `products.product_stock` / `product_variants.stock`, exactly as stored. CAN be
+ *                negative. The ONLY figure `ProductStockService`'s conditional
+ *                `UPDATE ... WHERE product_stock >= ?` names, and therefore the only figure that
+ *                decides whether a sale may proceed.
+ *     available  `max(0, recorded)` — `INV-009`, at PRODUCT level.
+ *     reserved   units on orders that took stock and whose goods PROVABLY have not left.
+ *     on hand    `recorded + reserved` — the units physically still in the store (الفعلية).
+ *
+ * **NOTHING IS STORED AND NOTHING RECONCILES ANYTHING.** That is the same argument that let the
+ * warehouse dimension be built without a decision: `products.product_stock` remains the single
+ * authoritative sellable total, and no figure here can disagree with it because every figure here is
+ * derived from it. A reservation LEDGER — a second column the sale gate had to consult — is the
+ * thing the owner reserved, and it is not built.
+ *
+ * **`INV-009`'s clamp existed only inside the warehouse dimension before this.**
+ * {@see \App\Services\WarehouseInventory::availableUnits()} clamps the per-warehouse breakdown, and
+ * `WarehouseInventory::available()` is false for every store that has not configured a warehouse —
+ * i.e. for every store on the platform as it stands. So at product level a negative column was read
+ * as an available quantity by every screen that printed it.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * RESERVED IS DELIBERATELY A FLOOR, AND THE UNCOUNTABLE ORDERS ARE REPORTED RATHER THAN GUESSED
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `on_hand = recorded + reserved`, so **overcounting reserved overstates what the merchant
+ * physically holds** — it would put units on the shelf that have already gone out of the door, which
+ * is the harmful direction. So an order's units are counted only where
+ * {@see OrderStateDimensions::forStatus()} reports the SHIPPING dimension as `NOT_REACHED`: its own
+ * *"knowable negative"*, the two states it documents as PROVABLY preceding any shipping event.
+ *
+ * `delivered_status = 7` is a PAYMENT state that overwrote the order state and `8` is an order TYPE,
+ * so neither says whether the goods are still here. They answer `UNKNOWN`, and an `UNKNOWN` is
+ * never silently read as either answer: such orders are excluded from `reserved` and counted in
+ * `undetermined_orders`, so a caller can say the figure is a floor instead of printing a guess.
+ * Reusing `OrderStateDimensions` rather than re-deciding the vocabulary is deliberate — a second
+ * reading of `delivered_status` is a second place this can disagree with `ORD-003`.
+ *
+ * A RETURNED LINE IS NOT RESERVED. {@see Order::lineStockAlreadyRestored()} and the line's `return` flag
+ * both mean the units went back INTO `products.product_stock`, so counting them again would double
+ * them. A partial return leaves the ORDER unshipped and stamps the LINE, which is why the line flag
+ * is read and not only the order status.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * TENANCY: THE STORE IS A PARAMETER AND EVERY READ NAMES IT
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `Product` carries a `StoreScope` and is **not** in `config/tenancy.php`'s `scoped_models`, so
+ * `StoreScope::isActiveFor()` short-circuits and the scope adds **no predicate for any principal**.
+ * `Product::find($id)` reaches every tenant's catalogue — that is the S19 stock drain. So the store
+ * id is passed in by a caller that has already authorised it, and the `where('store_id', …)` on
+ * every statement here is the whole tenancy control. `Order` is in no scoped list either.
+ *
+ * **IT HAS NO AUTHORIZATION OF ITS OWN AND MUST NOT BE GIVEN ANY.** It is a projection whose caller
+ * decides the store; a second permission check here could never disagree with the one before it,
+ * which is depth that cannot fail a test. `InventoryController` is the door.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHY `DB::table()` FOR THE ORDER READ
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `Order` is `Cachable` and this read can span a store's whole open book, so caching the result set
+ * would be both large and pointless. A `DB::table()` **read** is safe — CLAUDE.md's hazard is a raw
+ * *write* leaving Eloquent reads stale, and nothing here writes. `chunkById` bounds the memory
+ * regardless of how many orders a store has open.
+ */
+final class InventoryQuantities
+{
+    /** How many orders are read per pass. Bounds memory on a store with a large open book. */
+    private const CHUNK = 500;
+
+    /** The variant id a simple product's line carries. */
+    public const NO_VARIANT = 0;
+
+    /**
+     * THE THREE QUANTITIES FOR ONE PRODUCT, OR ONE VARIANT, IN ONE STORE.
+     *
+     * @param  int  $variantId  {@see self::NO_VARIANT} for the product's own stock column
+     * @return array{
+     *     recorded: int, available: int, reserved: int, on_hand: int,
+     *     undetermined_orders: int, tracked: bool, exists: bool
+     * }
+     */
+    public static function forProduct(int $storeId, int $productId, int $variantId = self::NO_VARIANT): array
+    {
+        [$recorded, $tracked, $exists] = self::recordedFor($storeId, $productId, $variantId);
+
+        $reserved = self::reservedAcross($storeId)[self::key($productId, $variantId)]
+            ?? ['reserved' => 0, 'undetermined_orders' => 0];
+
+        return [
+            'recorded' => $recorded,
+            /* `INV-009`: «عدم اعتبار المخزون السالب متاحاً للبيع الفوري». A negative column is not
+               an available quantity. The NEGATIVE ITSELF SURVIVES in `recorded`, because it is the
+               merchant's only signal that the shop oversold -- the same reasoning the warehouse
+               breakdown screen already carries for its derived remainder. Clamping the stored
+               figure would hide the signal; calling it available is what the decision forbids. */
+            'available' => self::availableUnits($recorded),
+            'reserved' => (int) $reserved['reserved'],
+            'on_hand' => $recorded + (int) $reserved['reserved'],
+            'undetermined_orders' => (int) $reserved['undetermined_orders'],
+            'tracked' => $tracked,
+            'exists' => $exists,
+        ];
+    }
+
+    /**
+     * `INV-009` AT PRODUCT LEVEL: the units available for immediate sale, never below zero.
+     *
+     * The same clamp {@see \App\Services\WarehouseInventory::availableUnits()} applies to a
+     * warehouse's figure, said once more where it reaches a store with no warehouses. Deliberately
+     * NOT delegated to that class: it is gated on `WarehouseInventory::available()` in every caller
+     * and this question has nothing to do with whether the dimension is installed.
+     */
+    public static function availableUnits(int $recorded): int
+    {
+        return max(0, $recorded);
+    }
+
+    /**
+     * EVERY RESERVED FIGURE IN ONE STORE, IN ONE PASS, keyed by {@see self::key()}.
+     *
+     * One pass whatever the size of the catalogue, because order lines live in
+     * `orders.product_json` and no portable SQL can aggregate them — `JSON_EXTRACT` is MySQL's and
+     * the suite runs on SQLite, which CLAUDE.md records as the way MySQL-only constructs reach
+     * production as an HTTP 500. The cost is therefore proportional to the store's OPEN order book
+     * and not to its product count, which is the right size for the question.
+     *
+     * @return array<string, array{reserved: int, undetermined_orders: int}>
+     */
+    public static function reservedAcross(int $storeId): array
+    {
+        if ($storeId <= 0) {
+            return [];
+        }
+
+        $reserved = [];
+
+        DB::table('orders')
+            ->select('id', 'delivered_status', 'payment_status', 'product_json')
+            ->where('store_id', $storeId)
+            ->orderBy('id')
+            ->chunkById(self::CHUNK, function ($orders) use (&$reserved) {
+                foreach ($orders as $order) {
+                    self::foldOrder($order, $reserved);
+                }
+            });
+
+        return $reserved;
+    }
+
+    /** The map key for a product / variant pair. */
+    public static function key(int $productId, int $variantId = self::NO_VARIANT): string
+    {
+        return $productId . ':' . $variantId;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Add one order's lines to the running map.
+     *
+     * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
+     */
+    private static function foldOrder(object $order, array &$reserved): void
+    {
+        $lines = json_decode((string) ($order->product_json ?? ''), true);
+
+        if (! is_array($lines) || $lines === []) {
+            return;
+        }
+
+        $state = FulfilmentStateMachine::stateOf($order->delivered_status ?? null);
+
+        /*
+         * A DEAD ORDER RESERVES NOTHING, AND THAT IS A FACT RATHER THAN AN INFERENCE ABOUT SHIPPING.
+         *
+         * `OrderStateDimensions` is deliberately silent about whether a cancelled or returned order
+         * ever shipped — its own note says reading *"cancelled, therefore never shipped"* off a
+         * recently-introduced state machine would be *"an inference about historical data dressed as
+         * a fact"*. That caution is about the SHIPPING dimension and this is a different question:
+         * whatever happened to the parcel, **no unit is committed to an order that is cancelled or
+         * returned**, because the order is over. The restore doors put whatever came back into
+         * `products.product_stock`, so counting those units again would double them.
+         *
+         * Asked FIRST, and separately, because routing these two through the shipping projection
+         * puts them in `UNKNOWN` — measured: a store's cancelled orders then inflated
+         * `undetermined_orders`, which told a merchant their reserved figure was unreliable when it
+         * was exact. `test_a_cancelled_or_returned_order_is_not_counted_as_undetermined_either`
+         * holds both halves.
+         */
+        if ($state === FulfilmentStateMachine::STATE_CANCELLED || $state === FulfilmentStateMachine::STATE_RETURN) {
+            return;
+        }
+
+        /*
+         * ONE PROJECTION FOR THE SHIPPING QUESTION, NOT A SECOND READING OF `delivered_status`.
+         * `ORD-003`'s dimensions live in `OrderStateDimensions`, and its `NOT_REACHED` is documented
+         * as a KNOWABLE NEGATIVE — the two states that provably precede any shipping event.
+         */
+        $shipping = OrderStateDimensions::forStatus(
+            $order->delivered_status ?? null,
+            $order->payment_status ?? null
+        )[OrderStateDimensions::SHIPPING] ?? OrderStateDimensions::UNKNOWN;
+
+        $stillHere = $shipping === OrderStateDimensions::NOT_REACHED;
+        $cannotSay = $shipping === OrderStateDimensions::UNKNOWN;
+
+        if (! $stillHere && ! $cannotSay) {
+            /* Delivered, collected or shipped: the units are not in the store, so counting them as
+               on hand would tell the merchant they have stock they posted. */
+            return;
+        }
+
+        foreach ($lines as $line) {
+            if (! is_array($line)) {
+                continue;
+            }
+
+            /*
+             * A RETURNED OR RESTORED LINE IS NOT RESERVED. Both flags mean the units went back INTO
+             * `products.product_stock` via a restore door, so reserving them again counts the same
+             * unit twice. Read at LINE level and not only at order level, because a partial return
+             * leaves the order unshipped and stamps only the line.
+             */
+            if (Order::lineStockAlreadyRestored($line) || ! empty($line['return'])) {
+                continue;
+            }
+
+            $productId = self::id($line['product_id'] ?? null);
+
+            if ($productId === null) {
+                continue;
+            }
+
+            $variantId = self::id($line['variant_id'] ?? null) ?? self::NO_VARIANT;
+            $quantity = self::quantity($line);
+
+            if ($quantity <= 0) {
+                continue;
+            }
+
+            $key = self::key($productId, $variantId);
+            $reserved[$key] ??= ['reserved' => 0, 'undetermined_orders' => 0];
+
+            if ($cannotSay) {
+                /* COUNTED, NOT GUESSED. `delivered_status` 7 is a payment state that overwrote the
+                   order state and 8 is an order TYPE, so neither says whether the goods left.
+                   Adding the units would overstate what the merchant holds; dropping them silently
+                   would understate it with no notice. The caller is told instead. */
+                $reserved[$key]['undetermined_orders']++;
+
+                continue;
+            }
+
+            $reserved[$key]['reserved'] += $quantity;
+        }
+    }
+
+    /**
+     * The recorded figure, whether the row counts stock at all, and whether it exists in this store.
+     *
+     * @return array{0: int, 1: bool, 2: bool}
+     */
+    private static function recordedFor(int $storeId, int $productId, int $variantId): array
+    {
+        if ($storeId <= 0 || $productId <= 0) {
+            return [0, false, false];
+        }
+
+        if ($variantId > self::NO_VARIANT) {
+            /*
+             * THE VARIANT'S OWN COLUMN, AND ITS OWN `store_id`. `product_variants` has no
+             * `track_stock` column at all (measured in its migration, and
+             * `BackorderPolicy::permitsOversell()`'s `is_numeric` test exists for exactly that), so
+             * a variant always counts stock. `product_id` is named as well as the key: the pair must
+             * belong together, or a caller could read another product's variant figure under this
+             * product's heading.
+             */
+            $row = DB::table('product_variants')
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->where('id', $variantId)
+                ->first(['stock']);
+
+            return $row === null ? [0, false, false] : [(int) $row->stock, true, true];
+        }
+
+        $row = DB::table('products')
+            ->where('store_id', $storeId)
+            ->where('id', $productId)
+            ->first(['product_stock', 'track_stock']);
+
+        if ($row === null) {
+            return [0, false, false];
+        }
+
+        /*
+         * `track_stock = 0` IS THE MERCHANT SAYING *do not count this product's units*, and
+         * `BackorderPolicy::permitsOversell()`'s untracked clause exists because treating those rows
+         * as counted would stop every sale of them. A screen that printed `0 available` for one
+         * would be making the same mistake in the display layer, so the flag is reported and the
+         * caller says so in words.
+         */
+        return [(int) $row->product_stock, (int) ($row->track_stock ?? 0) !== 0, true];
+    }
+
+    /**
+     * The line's quantity, from whichever key this order's writer used.
+     *
+     * A POS order's line carries `quantity` and every other order's carries `qty` —
+     * {@see \App\Support\Orders\PackingSlip} records the measurement, and a reader that took one key
+     * alone would report every till order as reserving nothing. `filter_var` and not `is_numeric`:
+     * `is_numeric('5.9')` is true and `(int) '5.9'` is 5, so a near-miss would silently become a
+     * different quantity.
+     *
+     * @param  array<string, mixed>  $line
+     */
+    private static function quantity(array $line): int
+    {
+        foreach (['quantity', 'qty'] as $key) {
+            if (! array_key_exists($key, $line)) {
+                continue;
+            }
+
+            $value = $line[$key];
+
+            if (is_int($value) || is_float($value) || (is_string($value) && trim($value) !== '')) {
+                $parsed = filter_var(trim((string) $value), FILTER_VALIDATE_INT);
+
+                if ($parsed !== false && $parsed > 0) {
+                    return $parsed;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    /** A positive id, or null. */
+    private static function id(mixed $value): ?int
+    {
+        if (! is_int($value) && ! is_float($value) && ! (is_string($value) && trim($value) !== '')) {
+            return null;
+        }
+
+        $parsed = filter_var(trim((string) $value), FILTER_VALIDATE_INT);
+
+        return $parsed !== false && $parsed > 0 ? $parsed : null;
+    }
+}
