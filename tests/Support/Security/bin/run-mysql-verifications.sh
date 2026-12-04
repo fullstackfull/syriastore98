@@ -234,8 +234,31 @@ run_one() {
     reason="exit status ${status}"
   elif grep -qE '^[[:space:]]*\[FAIL\]' "${log}"; then
     reason="an assertion reported [FAIL]"
-  elif grep -qE '^[[:space:]]*(ErrorException|Error|Exception|TypeError|ValueError|ParseError|ArgumentCountError|RuntimeException|PDOException)[[:space:]]*$' "${log}"; then
+  elif grep -qE '^[[:space:]]*[A-Za-z_\\][A-Za-z0-9_\\]*(Exception|Error)[[:space:]]*$' "${log}"; then
     # The rendered-exception banner Laravel's handler prints: the class name alone on its own line.
+    #
+    # THIS USED TO BE A LIST OF CLASS NAMES AND THE LIST WAS SHORT BY THE ONE THAT MATTERED.
+    # It named ErrorException|Error|Exception|TypeError|ValueError|ParseError|ArgumentCountError|
+    # RuntimeException|PDOException -- all UNQUALIFIED -- so when three money-path harnesses began
+    # dying on `Illuminate\Database\QueryException`, the banner did not match, the scripts exited 0,
+    # and this roster printed PASS for runs that had stopped: 2 of 13 checks in
+    # verify-coupon-allocation-on-mysql and about 10 of 19 in verify-tax-band-totals-on-mysql, each
+    # with NO checks summary in the log at all (measured 2026-12-04; cause and fix in those two
+    # scripts' own Cache::forgetDriver notes). That is the dangerous-spellings trap CLAUDE.md
+    # records: a deny-list is always missing the spelling nobody thought of, and here the missing
+    # spelling was simply "namespaced".
+    #
+    # Inverted to recognise the SHAPE instead: a line holding nothing but a PHP class name whose
+    # last segment ends in Exception or Error, which is exactly what the renderer prints and what
+    # no script's own prose produces. Measured both ways before being committed: 0 matches across
+    # the whole of the committed all-PASS mysql-roster-2026-12-01.log, 1 match in the crashed log,
+    # 0 in all three repaired logs.
+    #
+    # KNOWN RESIDUAL, stated rather than left to be discovered: a script that stops WITHOUT the
+    # renderer -- an explicit exit, or a fatal before the handler is installed -- still reads as
+    # PASS. Requiring a "N checks, M failures" summary would catch that, and cannot be done here
+    # because the roster's scripts do not share one output format (see the skip-detection comment
+    # above, where matching on prose misclassified two complete runs).
     reason="an uncaught throwable was rendered (the script exited 0 without finishing)"
   fi
 

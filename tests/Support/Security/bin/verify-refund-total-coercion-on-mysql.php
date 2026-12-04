@@ -124,6 +124,18 @@ config(['database.default' => 'fresh']);
 
 config(['cache.default' => 'database']);
 config(['cache.stores.database.connection' => 'fresh']);
+/* AND THE RESOLVED STORE IS FORGOTTEN, BECAUSE THE LINE ABOVE ARRIVES TOO LATE TO MOVE IT.
+ * `CacheManager` memoises a store the first time anything asks for it, and this application's boot
+ * asks: by the time this script runs, a `DatabaseStore` already exists pinned to whatever
+ * `database.default` was in `.env` -- `sqlite`. Re-pointing the CONFIG changes nothing already
+ * built, so a `Cachable` read or a `flushCache()` went to `database/database.sqlite`, a file
+ * `database/.gitignore` keeps out of the repository. MEASURED 2026-12-04: with that file absent
+ * this script threw `QueryException ... (Connection: sqlite, SQL: delete from "cache")` partway
+ * through and STILL EXITED 0 with no checks summary, so the roster recorded PASS for a run that
+ * had stopped -- 2 of 13 checks here. With the file present (2026-12-01) the misdirected cache
+ * calls silently succeeded and the run was complete and genuine. A verdict that depends on an
+ * untracked file is not a verdict; this line removes the dependency in both directions. */
+\Illuminate\Support\Facades\Cache::forgetDriver('database');
 
 try {
     DB::connection('fresh_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");

@@ -70,6 +70,7 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\ProductStockService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 $checks = 0;
@@ -161,6 +162,46 @@ config(['database.default' => 'fresh']);
    avoid. */
 config(['cache.default' => 'database']);
 config(['cache.stores.database.connection' => 'fresh']);
+
+/* AND THE RESOLVED STORE HAS TO BE FORGOTTEN, BECAUSE THE TWO LINES ABOVE ARRIVE TOO LATE.
+ *
+ * `CacheManager` MEMOISES a store the first time anything asks for it, and something in this
+ * application's boot (line 68) asks: by the time this script's `config()` calls run, a
+ * `DatabaseStore` already exists holding a Connection for whatever `database.default` was in
+ * `.env` -- `sqlite`. Re-pointing the CONFIG afterwards changes nothing that is already built,
+ * so `Product`'s `Cachable` reads went to the SQLite file rather than to the throwaway server.
+ *
+ * MEASURED, and it is worth stating what the failure LOOKED like, because it did not look like a
+ * cache fault. Every child of §C, §E, §F and §G died with
+ *
+ *     QueryException: Database file at path [.../database/database.sqlite] does not exist
+ *     (Connection: sqlite, SQL: select * from "cache" where "key" in (...))
+ *
+ * which the harness recorded as `applied=0`, `refused=0`, `remaining=5`, "backorders still
+ * permitted: 0 of 5" and "0 children fired" -- i.e. 12 failures that READ AS MONEY DEFECTS on a
+ * stock path (an oversell, a tightened backorder, a dead variant path) while the product was
+ * correct and the instrument was broken. §B and §D passed throughout, because both speak to
+ * `DB::connection('fresh')` by name and never touch a model, which is exactly why the failure
+ * looked selective enough to be real. A fork probe confirmed the children inherit `fresh`
+ * correctly -- `config('database.default')` is `'fresh'` INSIDE the failing child -- so the
+ * connection the exception names was never the default one; it came from the cache store.
+ *
+ * The `cache` and `cache_locks` tables created below, and the `cache` truncate in
+ * `$resetProduct`, were always written for the server. This line is what makes them reachable.
+ *
+ * AND THIS IS WHY THE SAME CODE PASSED ON 2026-12-01 AND FAILED ON 2026-12-04 -- the verdict
+ * depended on an UNTRACKED FILE. `database/.gitignore` keeps `database.sqlite` out of the
+ * repository, so whether it exists is a property of the container, not of the commit. With the
+ * file PRESENT the misdirected cache reads silently succeed: `Product`'s rows are still read and
+ * written over `fresh` (the model's connection is the default, which IS `fresh`; only the cache
+ * LOOKUP went elsewhere), so the oversell measurement was sound and `22 checks, 0 failures` in
+ * `docs/development/phase-1/evidence/mysql-roster-2026-12-01.log` is a real result -- it was just
+ * caching MySQL rows into a SQLite file instead of the `cache` table this script creates. With the
+ * file ABSENT the same read throws, and the harness reported `applied=0`, `refused=0`,
+ * `remaining=5` and "0 children fired": an instrument failure wearing the costume of an oversell.
+ * Measured both ways. The premise check in §A now refuses to proceed on either, so this cannot
+ * recur silently in the direction that passes. */
+Cache::forgetDriver('database');
 
 try {
     DB::connection('fresh_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
@@ -263,6 +304,23 @@ try {
         'if the engine refused a negative value, §B could not demonstrate the defect and a pass in '
         . '§C would be the column doing the work rather than the guard'
     );
+    /* THE MODEL CACHE IS POINTED AT THE SERVER -- asserted, not assumed. Without this the script
+       still passes when the cache silently resolves somewhere else (see the Cache::forgetDriver
+       note above: that is exactly what it did on 2026-12-01), and a harness that can pass while
+       half of its configuration missed is the class of false reading this directory exists to
+       prevent. Keyed on the CONNECTION NAME the store actually holds, not on the config value the
+       script just set -- the config was always right; the built object was not. */
+    $cacheStore = Cache::store('database')->getStore();
+    check(
+        'the model cache resolves to the throwaway server, not to some other connection',
+        method_exists($cacheStore, 'getConnection')
+            && $cacheStore->getConnection()->getName() === 'fresh',
+        'the store holds connection '
+        . (method_exists($cacheStore, 'getConnection')
+            ? var_export($cacheStore->getConnection()->getName(), true)
+            : get_class($cacheStore))
+        . ' -- a Cachable read would then not see this database at all'
+    );
     check(
         'the table is InnoDB, so it has row-level locking at all',
         strtolower((string) DB::connection('fresh')->selectOne(
@@ -305,6 +363,13 @@ try {
                    brand-new connection, which is also what makes each child a real session. */
                 DB::purge('fresh');
                 DB::purge('fresh_b');
+
+                /* The cache store is purged for the same reason as the connections, and it is not
+                   optional: the inherited `DatabaseStore` holds the PARENT's Connection object,
+                   whose PDO the purge above just closed. Forgetting it makes each child resolve
+                   its own store over its own session, so a child is one independent session all
+                   the way down rather than one that shares a cache handle with nine siblings. */
+                Cache::forgetDriver('database');
 
                 $outcome = 'child-raised';
                 try {

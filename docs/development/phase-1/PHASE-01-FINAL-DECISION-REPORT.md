@@ -56,12 +56,17 @@ What the owner has to decide. Nine subjects, in the priority order the owner set
 8. **Auth tokens and production secrets** (P1-OWN-02 #43, P1-OWN-03 #44, P1-OWN-04 #45).
 9. **Operational and CI controls** (P1-OWN-06 #47, P1-OWN-01 #42, P1-PLT-04 #36).
 
-**The single most consequential thing in this report:** the acceptance criteria require two things
-this environment cannot produce. Criterion **E3** (two concurrent checkouts of the last unit cannot
-oversell) and criterion **F4** (schema-sensitive evidence verified on real MySQL) both need a MySQL
-server. **This container has neither a `mysql` client nor `mysqld`** — verified by `command -v`.
-Earlier sessions had MySQL 8.0.46. So those two criteria are marked **NOT VERIFIED** in section I,
-and no amount of further work in this session can change that. They are not failures; they are
+**The single most consequential thing in this report — AND IT WAS REFUTED ON 2026-12-04, WHICH IS
+WHY IT IS LEFT STANDING HERE RATHER THAN DELETED.** As written on 2026-11-02 this paragraph said the
+acceptance criteria require two things this environment cannot produce: criterion **E3** (two
+concurrent checkouts of the last unit cannot oversell) and criterion **F4** (schema-sensitive
+evidence verified on real MySQL), both needing a MySQL server, and *"this container has neither a
+`mysql` client nor `mysqld`* — verified by `command -v`*". **`command -v` was the wrong
+instrument: it answers for what is INSTALLED, and the remedy was `apt-get update && apt-get install
+-y mariadb-server`, which works here.** E3 is now verified on 10.11.14-MariaDB (I, and §H.3 row 1);
+F4's roster ran 2026-12-01. The claim below that no further work in this session could change it was
+true of that session and false as a claim about the project — the pattern CLAUDE.md §3 now records in
+both directions. What remains of the original paragraph: these were never failures; they are
 unmeasured, and they must be measured somewhere that has a database before Phase 01 is signed off.
 
 ---
@@ -1085,7 +1090,7 @@ listed so that nobody reads section I's PASS marks as covering them.
 
 | # | what | why not | where it must happen |
 |---|---|---|---|
-| 1 | **Criterion E3** — two concurrent checkouts of the last unit cannot oversell | **SQLite cannot show it.** Row-level contention between two simultaneous transactions *is* the behaviour under test, and SQLite serialises writers. | A real MySQL. **No script covers stock oversell** — `tests/Support/Security/bin/` holds 23 files, 15 of them `verify-*-on-mysql.php`, and the closest is `verify-refund-freshness-lock-and-limiter-keys-on-mysql.php`, which already drives **two concurrent requests against a `FOR UPDATE` row lock** for refund freshness. **That is the pattern to copy** — E3 needs the same shape pointed at `ProductStockService`. |
+| 1 | **Criterion E3** — two concurrent checkouts of the last unit cannot oversell | **SQLite cannot show it.** Row-level contention between two simultaneous transactions *is* the behaviour under test, and SQLite serialises writers. | **RESOLVED 2026-12-04 — a real MySQL, and there is one here.** `verify-last-unit-oversell-on-mysql.php` was written to this row's prescription and run on **10.11.14-MariaDB**: **22 checks, 0 failures**. It FORKS ten children onto a file barrier rather than stepping two named connections through the window, because stepping them is what the criterion forbids; §B races the read-subtract-write the service replaced and leaves **4 units of 5** in stock, so the instrument is shown able to SEE an oversell before §C is read; §C then measures 5 applied / 5 refused / 0 remaining with the ten children fired **9.6ms** apart. The original cell's prescription (copy `verify-refund-freshness-lock-and-limiter-keys-on-mysql.php`) is kept above as the reasoning of the day; the fork shape supersedes it. |
 | 2 | **Criterion F4** — schema-sensitive evidence verified on real MySQL | **There is no MySQL in this container.** `command -v mysql mysqld mariadb` returns nothing — confirmed twice in this session. Earlier sessions had MySQL 8.0.46, which is where the 15 existing scripts were run. | Anywhere with a MySQL; `run-mysql-verifications.sh` drives them and each creates and drops its own throwaway database. |
 | 3 | Any migration's behaviour on MySQL (P1-MIG-01…04) | Same as 2, plus the protocol forbids running migrations against a persistent database | Owner-approved, with a recovery plan |
 | 4 | Verified online-payment settlement | **No gateway credentials, and none should be in this environment.** NMI is the only writer with a recorded verification and that recording was made elsewhere. | A staging environment with sandbox credentials |
@@ -1395,7 +1400,7 @@ criterion passed because a test exists and I ran it, the test file is named.
 |---|---|---|---|
 | E1 | Product and variant ownership checked on every reachable mutation | **FAIL** | `App\Models\Product` is absent from `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits and **`Product` adds no predicate for any principal**; and `P1-INV-03`'s POS write is a cross-tenant stock mutation the ledger records as confirmed by execution in an earlier session (not re-driven here). The per-handler work is extensive and largely done — P1-INV-10 closed the last three catalogue routes' permission limbs in this session — but the criterion says *every reachable mutation*. |
 | E2 | `stock_management` ON enforces, OFF does not deduct, on every writer | **PASS** | `tests/Feature/Commerce/StockManagementSettingTest.php` — **40 passed / 63 assertions**, executed in this session. The criterion's own "40 cases over four settings states" is exactly what ran. |
-| E3 | Concurrent checkout of the last unit cannot oversell | **PARTIAL / NOT VERIFIED as written** | The **property** is proven and ran green here (11 passed / 58 assertions): `OrderStockConcurrencyTest::test_ten_concurrent_checkouts_cannot_oversell_five_units` gives ten callers the stale read *before any of them writes* — the real interleaving — and asserts exactly 5 applied, 5 rejected, 0 remaining; `::test_the_decrement_is_a_single_guarded_update_statement` asserts the **mechanism** directly from the query log (exactly one UPDATE, the arithmetic computed in SQL, the availability guard in that same WHERE). **What is NOT verified is the criterion's own requirement — "on MySQL".** True simultaneous transactions, row locks and `FOR UPDATE` semantics cannot be shown on SQLite, and there is no MySQL in this container. See H.3. |
+| E3 | Concurrent checkout of the last unit cannot oversell | **VERIFIED on a real engine (2026-12-04)** | The **property** was already proven on SQLite (11 passed / 58 assertions): `OrderStockConcurrencyTest::test_ten_concurrent_checkouts_cannot_oversell_five_units` gives ten callers the stale read *before any of them writes* — the real interleaving — and asserts exactly 5 applied, 5 rejected, 0 remaining; `::test_the_decrement_is_a_single_guarded_update_statement` asserts the **mechanism** from the query log (exactly one UPDATE, the arithmetic computed in SQL, the availability guard in that same WHERE). **The criterion's own requirement — "on MySQL" — is now met too**, which it was NOT when this row was first written: `tests/Support/Security/bin/verify-last-unit-oversell-on-mysql.php` runs **10 forked processes** released together on a file barrier against **10.11.14-MariaDB** — **22 checks, 0 failures** (§A premise, §B the lost update raced and SEEN at 4 of 5 units, §C 5 applied / 5 refused / 0 remaining with a **9.6ms** firing spread, §D a contended row lock, §E backorders still permitted, §F the variant path, §G a tampered quantity mints nothing). **The original basis for NOT VERIFIED — "there is no MySQL in this container" — was an artefact of `command -v`**, not of the project: `apt-get install -y mariadb-server` installs here. See H.3 row 1. |
 | E4 | Cancellation and return restore stock exactly | **PARTIAL** | Cancellation is proven: `OrderCancelRestockTest`, `ReturnApprovalStockTest` and `RefundStockIdempotencyTest` ran green in the Commerce suite. The **refund-by-line** half fails for the reason given at C5. **RE-ASSESSED 2026-12-01: E4 had no residual of its own and C5's reason is closed** — see the C5 row above. |
 
 ### F. Platform foundation
@@ -1405,7 +1410,7 @@ criterion passed because a test exists and I ran it, the test file is named.
 | F1 | CI gates run on both event classes, or are explicitly report-only | **PASS** | `RequiredGateWiringTest`, `RegressionGateTest` and `SensitiveDiffGateTest` are in `tests/Unit/Ci/` and inside the **349 passed / 1827 assertions** executed here. |
 | F2 | The known-outcome gate exits 0 with the declared set unchanged and the manifest unmodified | **PASS** | The manifest is **unmodified** — `git diff --stat .github/known-test-outcomes.json` is empty, which is the half of this criterion that matters most, because the forbidden move is adding an entry to obtain green. The declared set is unchanged: **17 skips observed, 17 declared**, and the failures are back to the **2 declared** after the correction in H.4. The gate ran twice and the first run is recorded in full there; it failed, and it failed on a real regression rather than on a manifest edit. |
 | F3 | Unit, Feature and Contract suites all run, Contract pinning the Flutter and Lynomia contracts | **PASS** | Executed here: **Unit 349 passed / 1827 assertions**; **Contract 26 passed / 83 assertions**; Feature in the gate below. |
-| F4 | Schema-sensitive evidence verified on **real MySQL**, not SQLite | **NOT VERIFIED** | `command -v mysql mysqld mariadb` returns nothing in this container — confirmed twice. The 15 `verify-*-on-mysql.php` scripts exist and were run in an earlier session on MySQL 8.0.46; none was re-run here, and none covers E3. |
+| F4 | Schema-sensitive evidence verified on **real MySQL**, not SQLite | **VERIFIED for the harness roster (2026-12-01), with the engine premise withdrawn** | As first written: *"`command -v mysql mysqld mariadb` returns nothing in this container — confirmed twice"*. **That measured what was installed, not what was installable**, and the whole roster was re-run on 2026-12-01 against a locally installed MariaDB — **0 failed and 0 skipped**, the first run in which every harness measured something (`docs/development/phase-1/evidence/MYSQL-ROSTER-2026-12-01.md`; the pass count is deliberately not quoted here because it drifted by one inside the session that recorded it). The clause *"none covers E3"* was true then and is false now — see the E3 row above. **What is still NOT verified under F4 is anything needing a RESTORED PRODUCTION COPY**, which incident #120 forbids bringing into this container; that is a separate blocker from the engine, and it is a production/data blocker rather than an engineering one. |
 | F5 | Migration readiness: every parked draft reviewed, nothing runnable the owner has not released | **PASS** | `guard-gate-f-containment.sh` exit 0 in this session: **235 migration files scanned across both trees, 0 of the 6 money tables created by any discoverable migration, and all 6 still carry a parked non-runnable draft.** Nothing runnable exists that the owner has not released. The *review* half rests on the drafts in `_gate_f_pending/` and `_sec13_pending/` and their READMEs, which this session read but did not re-review line by line. |
 | F6 | Design System foundation intact and contrast-gated | **PASS** | `docs/design-system/tools/check-contrast.py` is wired into `.github/workflows/ci.yml:576` against `public/css/store-syria-ds.css` — it resolves the `--ss-*` `var()` chains and computes real WCAG 2.1 ratios for 40 foreground/background pairs across light and dark, and fails if the `auto` scope drifts from `dark`. The browser half (`browser-checks.cjs`) is deliberately a documented manual run, which the workflow states in a comment rather than leaving implicit. |
 | F7 | Observability: the security log lines are enumerated and reach a channel an operator reads | **FAIL** | `P1-PLT-05` (#37) is BACKLOG, classified **B** in section D. The log lines exist and are tested; nothing enumerates them in one place and nothing asserts an operator can see them. |
@@ -1438,7 +1443,9 @@ readable rather than decorative:
   which is stated at those rows rather than hidden.
 - **Unprovable in this environment** — no WorkDo module loads in a test run without an
   `add_on_managers` row; the Authorize.Net SDK and Stripe keys are unreachable; `dev.azure.com` is
-  blocked; **and, new in this session, there is no MySQL at all** (F4, E3, H.3).
+  blocked; and, as this session recorded it, *"there is no MySQL at all"* (F4, E3, H.3) — **that
+  last clause is WITHDRAWN as of 2026-12-04: MariaDB installs and runs here, and E3 and F4 have
+  both moved off this list on the strength of real-engine runs.** The three before it stand.
 - **Recorded but not verified by execution** — `P1-SEC-03` and `P1-INV-04`, plus the five items in
   H.5 and the per-criterion UNPROVEN findings the audit produced for 12 reclassified tasks.
 - **Owner decisions outstanding** — all 30, each with what it blocks, in section E.
@@ -1653,7 +1660,10 @@ released, and until GATE F is released criterion A3 cannot be met, so Phase 01 c
 1. Stage 0 complete and recorded.
 2. Every Stage 1 item DONE with its own biting regression tests.
 3. GATE F released (2.1–2.4) and the 15 blocked skips converted (2.5).
-4. **Criteria E3 and F4 measured on a real MySQL** — the two this environment cannot produce.
+4. ~~**Criteria E3 and F4 measured on a real MySQL** — the two this environment cannot produce.~~
+   **DONE 2026-12-04 / 2026-12-01.** Both measured on 10.11.14-MariaDB installed in the container;
+   the premise that it could not be produced here was withdrawn. The residue under F4 is a
+   restored production copy, which incident #120 forbids — a production blocker, not this item.
 5. Stage 3 decisions taken and the resulting behaviour changes shipped and verified.
 6. Branch protection in place (4.6), so the gates cannot be bypassed after acceptance.
 7. The full Unit + Feature + Contract suites green against
