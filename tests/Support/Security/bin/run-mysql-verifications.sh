@@ -1433,6 +1433,24 @@ run_one verify-plan-return-replay-key-on-mysql \
   "REPLAYKEY_MYSQL_DATABASE=replaykey_verify" "REPLAYKEY_MYSQL_USERNAME=${USER_NAME}" \
   "REPLAYKEY_MYSQL_PASSWORD=${PASS}"
 
+# `SUPPORT-001`'s prepared unique index on `support_tickets.ticket_id`.
+#
+# TWO OF ITS ASSERTIONS CANNOT BE MADE ANYWHERE ELSE. The case for a GLOBAL index rather than
+# `(store_id, ticket_id)` rests on MySQL treating NULLs as DISTINCT in a unique index -- the column
+# is nullable and null-store rows demonstrably exist -- and the script measures the composite's
+# behaviour on those rows directly rather than arguing it. It also measures that the migration's own
+# guard fires BEFORE the DDL, keyed on the exception TYPE: with the guard deleted, MySQL's own
+# `Duplicate entry '…' for key` quotes the same reference the guard names, so a message assertion
+# could not tell the two apart and this harness reported 28 PASS / 0 failures until it was fixed.
+#
+# It reads the `SEC13_MYSQL_*` prefix as a fallback, so the roster's own exports reach it even
+# though its primary prefix is its own -- the fault four roster harnesses had was insisting on
+# details the runner never passed.
+run_one verify-support001-ticket-reference-index-on-mysql \
+  "SUPPORT001_MYSQL_SOCKET=${SOCK}" "SUPPORT001_MYSQL_HOST=${HOST}" "SUPPORT001_MYSQL_PORT=${PORT}" \
+  "SUPPORT001_MYSQL_DATABASE=support001_verify" "SUPPORT001_MYSQL_USERNAME=${USER_NAME}" \
+  "SUPPORT001_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

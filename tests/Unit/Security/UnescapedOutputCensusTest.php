@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,381 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,384 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -905,8 +905,20 @@ final class UnescapedOutputCensusTest extends TestCase
            one at a time", moved the integer and left the map. A duplicated figure is only safe if
            something checks it, and here the checker was the stale copy. The map is now built from
            the measurements taken in THIS method, so the third copy is gone rather than re-pointed
-           and the prose is the only thing left to edit. */
-        $this->assertSame(1381, count(Census::bladeFiles($this->root())),
+           and the prose is the only thing left to edit.
+
+           A SEVENTH MOVE, 1,381 -> 1,384, ON 2026-12-04: the three views of the merchant
+           sales-channel screen (`resources/views/channels/{index,rules,unavailable}.blade.php`,
+           `P04-CH-01`'s merchant-facing surface). ZERO raw prints in all three, verified by
+           grepping each file for `{!!`, `<?=` and `<?php echo` rather than inferred from the
+           other figures -- which is this comment's own standing warning, because the method
+           fails on the FIRST assertion and the five figures below it were never evaluated on
+           the failing run. Re-measured to completion after this one-figure edit:
+           scannableFiles 500, sites 2356, unsafe 377, safe-by-shape 1979, Form::/Html:: 1883,
+           inventory 377 -- all unchanged, so the three views are clean rather than merely
+           undisposed. The screen prints every merchant-supplied value through `{{ }}` and takes
+           its store from `MerchantChannelAccess::storeIdFor()` rather than from request input. */
+        $this->assertSame(1384, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

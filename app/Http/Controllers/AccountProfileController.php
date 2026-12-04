@@ -1137,9 +1137,12 @@ public function city_list(Request $request, $slug)
         $tickets                 = new SupportTicket();
         $tickets->title          = $request->title;
         $tickets->order_id          = $request->order_id;
-        // `time()` alone gave two shoppers who submitted in the same second one number, and
-        // `support_tickets.ticket_id` has no unique index: see SupportTicket::newReference().
-        $tickets->ticket_id = SupportTicket::newReference();
+        // `time()` alone gave two shoppers who submitted in the same second one number. The unique
+        // index is now prepared (SUPPORT-001), which turns the remaining 1-in-16,777,216 collision
+        // from a silent duplicate into a QueryException on this unwrapped save -- so this asks for
+        // a reference that is actually free. See SupportTicket::newUniqueReference(), whose
+        // docblock records that the INDEX, not this probe, is the control.
+        $tickets->ticket_id = SupportTicket::newUniqueReference();
         $tickets->description    = $request->description;
         $tickets->status        = 'open';
         $tickets->customer_id       = $customer->id;

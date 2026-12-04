@@ -1,0 +1,395 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Support\Channels\ChannelCatalogue;
+use App\Support\Channels\ChannelDataOwnership;
+use App\Support\Channels\ExternalOrderImport;
+use App\Support\Channels\MerchantChannelAccess;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * `P04-CH-01` / `CHAN-001`…`CHAN-004` — THE MERCHANT'S OWN CHANNEL SCREENS.
+ * =================================================================================================
+ *
+ * §04-G's five obligations were built as engines and verified by 102 tests. What they did not have
+ * is a reader. `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `P04-CH-01` row states the residual in
+ * its own words:
+ *
+ *     *"WHAT IS STILL GENUINELY ABSENT, and it is a phase boundary rather than a credential: there
+ *     is no merchant-facing surface for any of this — no screen to set a per-channel price,
+ *     publication or visibility, and none to read the import ledger."*
+ *
+ * Measured before this controller existed: a census of `app/` for the five engine class names
+ * returned two vendored inbound product controllers and one console command. No route named a
+ * channel; no view did. So a merchant's own switches — which products a channel may sell, at what
+ * price, whether an integration is trusted to publish at all, and who owns the data when it writes
+ * back — were all settable only from a test.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT THIS CONTROLLER DOES *NOT* DO, AND WHY EACH ABSENCE IS DELIBERATE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * NO CONFLICT REPORT. `ChannelOrderConflicts` is not reachable from here and must not become
+ * reachable. Its own header and the traceability row both carry the prohibition: `zid_orders.store_id`
+ * is **Zid's own store identifier**, `zid_stores` links it to a Delivery Syria merchant rather than
+ * to a tenant, and *"there is no column to write an ownership predicate against"*. The row states
+ * the consequence as a standing constraint on later work — *"a conflict report built on
+ * `ChannelOrderConflicts` must be operator-only too, and MUST NOT become a merchant report without
+ * a column that ties a Zid store to a tenant"* (`J294`). Adding that column is the prerequisite.
+ *
+ * NO OUTBOUND PUSH BUTTON. `ChannelOutboundSync::push()` exists and nothing calls it, by choice:
+ * who triggers a push (`J292`) and the retry policy for a half-sent one (`J291`) are owner
+ * decisions. A button here would answer both by implication.
+ *
+ * NO CHANNEL ORDER LIST. Same missing column as the conflict report — `J294`.
+ *
+ * NO `code` EDIT. `ChannelCatalogue::setChannelState()` refuses it: the code is the key an
+ * integration looks the channel up by, so renaming it would orphan the rules the integration writes.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE TENANT COMES FROM `MerchantChannelAccess` AND FROM NOWHERE ELSE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * Not from `$request->store_id` (CLAUDE.md: four defects), and not from `getCurrentStore()`, whose
+ * column this codebase calls *"the MUTABLE, ATTACKER-WRITABLE switch pointer"*. That resolver's own
+ * docblock carries the argument; this controller's job is to call it once per request and pass the
+ * answer down. Every engine then predicates on it, which is why `sales_channels` and
+ * `channel_product_rules` not being in `config/tenancy.php`'s `scoped_models` costs nothing here:
+ * nothing in this file relies on a global scope, and `null_tenant => 'open'` cannot help or harm it.
+ *
+ * THE ROUTE PARAMETER IS TAKEN AS A METHOD ARGUMENT, NOT OFF THE REQUEST. The skill records that
+ * `Request::__get` reads `all()` BEFORE route parameters, so `$request->channel` would resolve to a
+ * POSTED body key when both are present — a guard authorising one row while the handler mutates
+ * another. `$channel` below is the route's, and a body key cannot reach it.
+ *
+ * THE GATE IS A REDIRECT, NOT AN `abort()`. CLAUDE.md records twice that a handler-level check
+ * behind an `abort()`ing middleware is invisible to an HTTP test; a redirect keeps this clause
+ * reachable and `MerchantChannelScreenTest::test_the_handler_itself_refuses_a_shopper` drives it by
+ * calling the method. The flash sentence is this feature's own, because the platform guard's
+ * `Permission denied` and `PlanModuleCheck`'s are the same bytes after translation and would name
+ * no middleware.
+ */
+class MerchantChannelController extends Controller
+{
+    public function __construct(
+        private readonly MerchantChannelAccess $access,
+        private readonly ChannelCatalogue $catalogue,
+        private readonly ExternalOrderImport $imports
+    ) {
+    }
+
+    /**
+     * The channel list: both switches, the authority, the rule count, and the import ledger.
+     */
+    public function index(Request $request)
+    {
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        if (! $this->catalogue->available()) {
+            return view('channels.unavailable');
+        }
+
+        $channels = $this->catalogue->channelsForStore($storeId);
+
+        foreach ($channels as $i => $channel) {
+            $channels[$i]['rule_count'] = count(
+                $this->catalogue->rulesForChannel($storeId, (int) $channel['id'])
+            );
+        }
+
+        return view('channels.index', [
+            'channels' => $channels,
+            'imports' => $this->imports->importsForStore($storeId),
+            'authorities' => ChannelDataOwnership::AUTHORITIES,
+            'publicationStates' => ChannelCatalogue::PUBLICATION_STATES,
+        ]);
+    }
+
+    /**
+     * Register a channel for this store.
+     *
+     * `code` and `name` are the merchant's; `store_id` in the body is ignored, which
+     * `test_a_merchant_registers_a_channel_against_their_own_store` posts and asserts. `is_ready`
+     * is NOT accepted at creation either — obligation 5 is that an integration publishes nothing
+     * until somebody records that it works, and `registerChannel()` defaults it false.
+     */
+    public function store(Request $request)
+    {
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $request->validate([
+            'code' => 'required|string|max:64',
+            'name' => 'required|string|max:191',
+        ]);
+
+        $id = $this->catalogue->registerChannel($storeId, [
+            'code' => (string) $request->input('code'),
+            'name' => (string) $request->input('name'),
+        ]);
+
+        if ($id === null) {
+            return redirect()->route('merchant.channels')->with(
+                'error',
+                __('That channel code is already in use for this store, or the channel tables are not installed.')
+            );
+        }
+
+        return redirect()->route('merchant.channels')->with(
+            'success',
+            __('The sales channel was added. It publishes nothing until you mark it ready.')
+        );
+    }
+
+    /**
+     * The two switches, the display name, the default publication, and the data authority.
+     *
+     * TWO ENGINE DOORS BEHIND ONE FORM, and the separation is kept on purpose:
+     * `setChannelState()` writes the merchant's switches, `setCatalogueAuthority()` writes who owns
+     * the data. `ChannelCatalogue` separates them because *"who may overwrite a merchant's price is
+     * a decision, not a field on a form, and a door of its own is a door a reviewer can find"*, and
+     * the authority door is called ONLY when the field was actually submitted — so a form that does
+     * not carry it cannot silently reset a decision to a default.
+     */
+    public function update(Request $request, $channel)
+    {
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+
+        // Asked and answered ONCE, here: every engine call below re-checks ownership itself, but a
+        // caller that only learned "nothing was written" could not tell a foreign channel from a
+        // bad value, and the merchant has to be told which.
+        if ($channelId === null || $this->catalogue->channelForStore($storeId, $channelId) === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $state = [
+            'is_enabled' => $request->boolean('is_enabled'),
+            'is_ready' => $request->boolean('is_ready'),
+        ];
+
+        if ($request->filled('name')) {
+            $state['name'] = (string) $request->input('name');
+        }
+
+        if ($request->filled('default_publication')) {
+            $state['default_publication'] = (string) $request->input('default_publication');
+        }
+
+        $outcome = $this->catalogue->setChannelState($storeId, $channelId, $state);
+
+        if ($outcome !== ChannelCatalogue::SAVED) {
+            return redirect()->route('merchant.channels')
+                ->with('error', $this->sentenceFor($outcome));
+        }
+
+        if ($request->filled('catalogue_authority')) {
+            $authority = $this->catalogue->setCatalogueAuthority(
+                $storeId,
+                $channelId,
+                (string) $request->input('catalogue_authority')
+            );
+
+            if ($authority !== ChannelCatalogue::SAVED) {
+                return redirect()->route('merchant.channels')
+                    ->with('error', $this->sentenceFor($authority));
+            }
+        }
+
+        return redirect()->route('merchant.channels')
+            ->with('success', __('The sales channel was updated.'));
+    }
+
+    /**
+     * Obligation 1's screen: this store's catalogue, with each product's rule for ONE channel.
+     *
+     * The product list is `products` filtered on the resolved store. `Product` is NOT in
+     * `config/tenancy.php`'s `scoped_models` — CLAUDE.md: it *"adds no predicate for ANY
+     * principal"*, and `Product::find($id)` reaching every tenant's catalogue is the S19 stock
+     * drain — so this predicate is written out by hand, from the principal, as the rule says.
+     */
+    public function rules(Request $request, $channel)
+    {
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+        $row = $channelId === null ? null : $this->catalogue->channelForStore($storeId, $channelId);
+
+        if ($row === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $products = DB::table('products')
+            ->where('store_id', $storeId)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get(['id', 'name', 'price', 'sale_price', 'status'])
+            ->map(static fn ($p) => (array) $p)
+            ->all();
+
+        $keyedRules = $this->catalogue->rulesForChannel($storeId, $channelId);
+
+        foreach ($products as $i => $product) {
+            $key = ((int) $product['id']) . ':' . ChannelCatalogue::NO_VARIANT;
+
+            $products[$i]['rule'] = $keyedRules[$key] ?? null;
+            $products[$i]['central_price'] = $this->catalogue->centralPriceFor(
+                $storeId,
+                (int) $product['id']
+            );
+            $products[$i]['channel_price'] = $this->catalogue->priceFor(
+                $storeId,
+                $channelId,
+                (int) $product['id']
+            );
+        }
+
+        return view('channels.rules', [
+            'channel' => $row,
+            'products' => $products,
+            'publicationStates' => ChannelCatalogue::PUBLICATION_STATES,
+        ]);
+    }
+
+    /**
+     * Save one product's rule on one channel: «ظهور» visibility, «نشر» publication, «تسعير» price.
+     *
+     * `price_override` SUBMITTED EMPTY CLEARS the override rather than refusing it, because
+     * `setRule()`'s contract is that *"present and null CLEARS an override; present and non-positive
+     * is REFUSED"* — and a merchant who empties the box means "charge my catalogue price". A
+     * non-positive figure is the one that must be refused loudly, which is `J17`'s rule: the failure
+     * direction is goods leaving at nothing.
+     */
+    public function saveRule(Request $request, $channel)
+    {
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+
+        if ($channelId === null || $this->catalogue->channelForStore($storeId, $channelId) === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $productId = $this->asId($request->input('product_id'));
+
+        if ($productId === null) {
+            return redirect()->route('merchant.channels.rules', $channelId)
+                ->with('error', __('That product could not be identified.'));
+        }
+
+        $attributes = ['is_visible' => $request->boolean('is_visible')];
+
+        if ($request->filled('publication_state')) {
+            $attributes['publication_state'] = (string) $request->input('publication_state');
+        }
+
+        if ($request->exists('price_override')) {
+            $raw = trim((string) $request->input('price_override'));
+            $attributes['price_override'] = $raw === '' ? null : $raw;
+        }
+
+        $outcome = $this->catalogue->setRule($storeId, $channelId, $productId, $attributes);
+
+        if ($outcome !== ChannelCatalogue::SAVED) {
+            return redirect()->route('merchant.channels.rules', $channelId)
+                ->with('error', $this->sentenceFor($outcome));
+        }
+
+        return redirect()->route('merchant.channels.rules', $channelId)
+            ->with('success', __('The channel rule was saved.'));
+    }
+
+    // ---- THE GATE AND THE REFUSALS --------------------------------------------------------- //
+
+    /**
+     * The resolved store id, or null when this principal may not be here at all.
+     *
+     * One call per request, from `auth()->user()` on the default guard. `MerchantChannelAccess`
+     * holds every reason; this method holds none of them, so there is one definition of "this
+     * merchant's store" rather than two.
+     */
+    private function admittedStore(): ?int
+    {
+        $user = auth()->user();
+
+        return $this->access->refusalFor($user) === null
+            ? $this->access->storeIdFor($user)
+            : null;
+    }
+
+    private function refuse(): RedirectResponse
+    {
+        return redirect()->route('dashboard')->with(
+            'error',
+            __('You do not have permission to manage this store\'s sales channels.')
+        );
+    }
+
+    /**
+     * ONE ANSWER FOR "not yours" AND "not there", deliberately. Telling a caller which would make
+     * this screen an existence oracle over every store's channel ids.
+     */
+    private function refuseUnknownChannel(): RedirectResponse
+    {
+        return redirect()->route('merchant.channels')->with(
+            'error',
+            __('That sales channel was not found in this store.')
+        );
+    }
+
+    /**
+     * `filter_var` and NOT `is_numeric`. The skill: *"`is_numeric` is not enough: it accepts `'5.9'`
+     * and rejects `'5abc'`, while MySQL coerces `'5abc'` to row 5 in a `WHERE id = ?` comparison."*
+     *
+     * @param  mixed  $value
+     */
+    private function asId($value): ?int
+    {
+        $id = filter_var($value, FILTER_VALIDATE_INT);
+
+        return $id === false || $id <= 0 ? null : $id;
+    }
+
+    /**
+     * An engine outcome as a sentence the merchant can act on.
+     *
+     * A FOREIGN TARGET IS NEVER TOLD WHICH FIELD WAS WRONG, matching the engines' own ordering
+     * (*"Ownership comes before validation so that a foreign target is never told which of its
+     * fields was wrong"*): both foreign outcomes map onto the same not-found sentence as
+     * `refuseUnknownChannel()`.
+     */
+    private function sentenceFor(string $outcome): string
+    {
+        return match ($outcome) {
+            ChannelCatalogue::REFUSED_NEGATIVE_PRICE => __('A channel price must be greater than zero. Leave it empty to charge your catalogue price.'),
+            ChannelCatalogue::REFUSED_UNKNOWN_PUBLICATION => __('That publication state is not one this platform recognises.'),
+            ChannelCatalogue::REFUSED_UNKNOWN_AUTHORITY => __('That data-ownership setting is not one this platform recognises.'),
+            ChannelCatalogue::REFUSED_UNAVAILABLE => __('The sales channel tables are not installed in this environment.'),
+            default => __('That sales channel was not found in this store.'),
+        };
+    }
+}
