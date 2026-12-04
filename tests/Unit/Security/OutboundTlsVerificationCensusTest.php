@@ -59,7 +59,9 @@ use Tests\Support\StripsSourceComments;
  * eleven more are the `planPayWith…`/`process…` pairs where the host and the service each build
  * their own handle. Turning verification on in a channel that has never had it can break a live
  * integration against a provider with a misconfigured chain, and that is a production-affecting
- * change the owner reserves. The disposition sits with the `#137` findings register.
+ * change the owner reserves. The disposition sits with the `#137` findings register,
+ * `docs/development/AUDIT-137-FINDINGS-REGISTER.md` §2.2, where this residual is recorded as
+ * owner-reserved rather than open-and-unowned.
  *
  * ## HOW IT IS KEYED
  *

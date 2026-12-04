@@ -81,3 +81,9 @@ Named rows only, with their home:
 Each is in `OWNER-DECISION-PACKAGE.md` §6 with its evidence state. **Nothing in this repository can
 grant any of them**, and no engineering report is a substitute. The `#137` comprehensive audit
 obligation sits with them.
+
+The audit's **engineering** half has its own findings register,
+`docs/development/AUDIT-137-FINDINGS-REGISTER.md`. It exists to be read alongside this file, not
+instead of it: its §3 lists what it does not discharge, and the first item is the human security
+attestation named above. A reader who has only the findings register has the engineering picture
+and none of the acceptance picture.

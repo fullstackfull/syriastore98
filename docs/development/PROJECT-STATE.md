@@ -1064,7 +1064,7 @@ branch name does not narrow it.
 > | **#139 P1-SEC-81** (CRITICAL) | engineering COMPLETE on held branch `p1-sec-81-hold` @ `5c313b0d`, **on no remote**. Publication held by owner decision 2026-11-20; production remediation is owner/operator. **Keep confidential.** |
 > | **PAY-SEC** (task #141) | confidential pre-existing payment findings. No public exploit detail, no production probing. |
 > | **#120** P1-SEC-40 | the database-dump exposure incident. Deferred ≠ remediated. |
-> | **#137** | final project-wide integration and security review. |
+> | **#137** | final project-wide integration and security review. **Its engineering half's findings register is `docs/development/AUDIT-137-FINDINGS-REGISTER.md`** — the sixteen review areas with a disposition each, every confirmed finding at its measured severity, and an explicit §3 of what the audit does NOT discharge. It is **not** an attestation and does not satisfy the human gate. |
 > | #129 P1-SEC-74 · #132 P1-SEC-76 batch 2 · #190 GAP-162 correction · #112 D6 stage 2 (GAP-214) · #67 P4-1 | each needs an owner decision or holds vendored/owner-only residue |
 >
 > #### Standing restrictions (full text in §6)
