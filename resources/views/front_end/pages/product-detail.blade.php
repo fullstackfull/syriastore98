@@ -113,7 +113,62 @@
                                     {!! \App\Models\Product::getProductPrice($product, $store) !!}
                                 </span>
                             </div>
-                             @if ($product->track_stock == 0 && $product->stock_status == 'out_of_stock')
+                            {{--
+                                `INV-004` / `INV-006` / `INV-009` — THE SHOPPER IS TOLD WHAT THEY ARE BUYING.
+
+                                THIS BLOCK USED TO DECIDE EVERYTHING ON ONE CONDITION:
+
+                                    @if ($product->track_stock == 0 && $product->stock_status == 'out_of_stock')
+
+                                so EVERY product that counts its stock printed "In Stock" -- at
+                                `product_stock = 0` and at `-3`. The engine refuses that order
+                                (`PaymentController::assertStockAvailable()`, since the owner's `J74`),
+                                so the page invited a checkout that fails; a product whose merchant HAD
+                                given explicit permission to order beyond stock looked identical to one
+                                on the shelf, which is `INV-006`'s «صريح» absent on the shop side; and a
+                                negative column was printed as availability, which `INV-009` forbids.
+
+                                `App\Support\Commerce\SaleAvailability` decides the three words and
+                                nothing else -- it asks `BackorderPolicy::permitsOversell()` for the
+                                permission and `InventoryQuantities::availableUnits()` for the clamp, so
+                                there is no second oversell vocabulary and no second clamp in this view.
+                                NOTHING HERE REFUSES AN ORDER: the gate is still the conditional
+                                `UPDATE ... WHERE product_stock >= ?` and the pre-flight above it.
+
+                                A VARIANT PRODUCT IS LEFT EXACTLY AS IT WAS. Its sellable figure is on
+                                the chosen variant's row, and `front-theme.js` already rewrites
+                                `.stock_status` from the price endpoint when one is picked. Deciding this
+                                label from the PARENT's `product_stock` would mislabel every variant
+                                product whose parent reads 0 while its variants hold stock -- a
+                                regression in the direction of refusing a sale that is fine. So the
+                                neutral in-stock arm is kept for them, and
+                                `ShopperIsToldWhatTheyAreBuyingTest::test_a_variant_product_is_unchanged`
+                                pins the boundary.
+
+                                `$ssAvailability['sellable']` AND NOT THE STATE decides the button
+                                below, so a future fourth state cannot silently remove an add-to-cart.
+
+                                COLOURS: the two arms keep the measured values. `text-green-600`
+                                (#16a34a) is 3.30:1 on white against a 4.5:1 floor and `green-700`
+                                (#15803d) is 5.02:1 (P03-A-03); the dark value cannot be a utility --
+                                a darker green on rgb(38,43,51) is worse, not better -- so it is set in
+                                `public/css/storefront-appearance.css`, scoped to this component. The
+                                BACKORDER arm reuses the same green pair rather than introducing an
+                                amber one: `storefront-appearance.css` re-points a FIXED set of
+                                utilities at dark-mode tokens, so `text-amber-700` would have stayed
+                                light on a dark page while looking correct in every light-mode check --
+                                the exact shape that let 18 contrast failures survive a stylesheet that
+                                had already been fixed.
+                            --}}
+                            @php
+                                $ssAvailability = $product->variant_product
+                                    ? ['state' => \App\Support\Commerce\SaleAvailability::IN_STOCK, 'sellable' => true]
+                                    : \App\Support\Commerce\SaleAvailability::forRow(
+                                        $product,
+                                        \App\Support\Commerce\SaleAvailability::storeCountsStock($store)
+                                    );
+                            @endphp
+                             @if ($ssAvailability['state'] === \App\Support\Commerce\SaleAvailability::OUT_OF_STOCK)
                                 <p class="stock_status_color text-red-600 flex items-center mb-1" product_id="{{ $product->id }}"
                                     variant_id="{{ $product->default_variant_id }}" qty="1">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
@@ -122,13 +177,9 @@
                                         <path d="M22 11.08V12a10 10 0 border-t border-b py-6 mb-6 1-5.93-9.14" />
                                         <path d="m9 11 3 3L22 4" />
                                     </svg>
-                                    <span class="stock_status">{{ __('Out of Stock') }}</span>
+                                    <span class="stock_status">{{ \App\Support\Commerce\SaleAvailability::label($ssAvailability['state']) }}</span>
                                 </p>
                              @else
-                                {{-- P03-A-03. `text-green-600` (#16a34a) measured 3.30:1 on white against a 4.5:1 floor.
-                                     `green-700` (#15803d) is 5.02:1. The DARK value cannot be a utility -- a darker
-                                     green on rgb(38,43,51) is worse, not better -- so it is set in
-                                     public/css/storefront-appearance.css, scoped to this component. --}}
                                 <p class="stock_status_color text-green-700 flex items-center" product_id="{{ $product->id }}"
                                     variant_id="{{ $product->default_variant_id }}" qty="1">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
@@ -137,8 +188,19 @@
                                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                                         <path d="m9 11 3 3L22 4" />
                                     </svg>
-                                    <span class="stock_status">{{ __('In Stock') }}</span>
+                                    <span class="stock_status">{{ \App\Support\Commerce\SaleAvailability::label($ssAvailability['state']) }}</span>
                                 </p>
+                            @endif
+
+                            {{-- `INV-006`'s «صريح» in a sentence, not only in a label: a shopper
+                                 agreeing to wait must be told they are waiting. `role="status"`
+                                 because `front-theme.js` rewrites the label above by AJAX on a
+                                 variant change, so a screen-reader user is otherwise never told the
+                                 availability changed. `polite`: information, not an interruption. --}}
+                            @php $ssAvailabilityNote = \App\Support\Commerce\SaleAvailability::note($ssAvailability['state']); @endphp
+                            @if ($ssAvailabilityNote !== '')
+                                <p class="text-gray-700 text-sm mt-1" role="status" aria-live="polite"
+                                   data-ss-availability="{{ $ssAvailability['state'] }}">{{ $ssAvailabilityNote }}</p>
                             @endif
                         </div>
 
@@ -177,7 +239,11 @@
                                 
                                     @include('front_end.common.product.variant')
                             </form>
-                            @if ($product->track_stock == 0 && $product->stock_status == 'out_of_stock')
+                            {{-- `INV-004`: no add-to-cart for something the checkout will refuse. Keyed on
+                                 `sellable` and not on the state -- see the availability block above. This
+                                 was `track_stock == 0 && stock_status == 'out_of_stock'`, which offered
+                                 the button for every stock-counting product at zero and at a negative. --}}
+                            @if (! $ssAvailability['sellable'])
                             @else
                             <button class="btn-primary max-w-sm w-full addtocart-btn btn addcart-btn  addcart-btn-globaly price-wise-btn product_var_option" product_id="{{ $product->id }}" variant_id="{{ $product->default_variant_id }}" qty="1">
                                     <i class="fa-solid fa-cart-shopping"></i>
