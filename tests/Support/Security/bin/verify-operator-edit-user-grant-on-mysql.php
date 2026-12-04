@@ -60,6 +60,15 @@ require __DIR__ . '/../../../../vendor/autoload.php';
 $app = require_once __DIR__ . '/../../../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+/*
+ * `cache.default` is forced to `array` for the same reason as the ten harnesses listed in
+ * `GAP-1405`: the model cache flushes on any `User` write through the `database` store, whose
+ * `connection` is unset, so it falls back to the DEFAULT connection and died on the GITIGNORED
+ * `database/database.sqlite`. This script was never invoked by the runner at all (`GAP-460`), so
+ * the dependency had never been exercised.
+ */
+config(['cache.default' => 'array']);
+
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Store;

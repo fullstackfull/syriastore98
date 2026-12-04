@@ -305,6 +305,15 @@ $event = static function (array $overrides = []): array {
         'amount' => 250.00,
         'collected_at' => '2026-12-01 09:00:00',
         'evidence' => 'signed delivery note 4471',
+        /*
+         * `recorded_by_type` is REQUIRED by `CodCollectionService::rejectionReason()` since the
+         * `J270`/`J410` collector-authority work, and this fixture predated it. Leaving it out did
+         * not merely fail the premise: it made every check in this section unattributable, because
+         * the five "refuses an out-of-range value" assertions BELOW were passing on the missing
+         * field rather than on the date bound they name -- a whole section asserting nothing while
+         * reading mostly green. That is why the premise check exists, and `GAP-1406` records it.
+         */
+        'recorded_by_type' => 'user',
     ], $overrides);
 };
 

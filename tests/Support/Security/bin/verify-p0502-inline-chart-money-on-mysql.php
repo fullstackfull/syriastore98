@@ -77,6 +77,17 @@ $_SERVER['SESSION_DRIVER'] = 'array';
 
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+/*
+ * `cache.default` is forced to `array` for a reason that has nothing to do with what this script
+ * measures. It keeps the DEFAULT connection on sqlite and does its work over a NAMED MySQL
+ * connection, while the model cache flushes on any `User` write through the `database` store --
+ * whose `connection` is unset, so it falls back to that default and died on the GITIGNORED
+ * `database/database.sqlite`, taking the whole run with it. Same remedy and same reason as
+ * `verify-report-chart-bodies-on-mysql.php`: the cache store resolves lazily, so setting it after
+ * `bootstrap()` is in time, unlike `session.driver`, whose manager is already resolved. `GAP-1405`.
+ */
+config(['cache.default' => 'array']);
+
 use App\Http\Controllers\ReportController;
 use App\Models\Order;
 use App\Models\User;
@@ -331,9 +342,19 @@ try {
             $mysqlOnly += substr_count($bodies[$name] ?? '', $construct);
         }
 
+        /*
+         * INVERTED 2026-12-04 (`GAP-1412`), for the reason recorded against the sibling harnesses:
+         * the authorised 2026-12-01 rewrite removed `ReportController`'s MySQL-only constructs, so
+         * "carries >0, therefore the suite cannot reach it" became false and this check failed
+         * against CORRECT code. Kept and pointed the other way rather than deleted: zero is now
+         * expected, and a non-zero reading means an engine-specific construct was reintroduced.
+         * THE SCRIPT'S VALUE IS UNCHANGED and never rested on this premise -- what it measures is
+         * the ARITHMETIC of six summary figures against an independent recomputation on the real
+         * engine, which SQLite cannot answer whatever the handler is written in.
+         */
         check(
-            "{$name} carries {$mysqlOnly} MySQL-only construct(s), so the suite cannot reach it",
-            $mysqlOnly > 0
+            "{$name} carries {$mysqlOnly} MySQL-only construct(s) -- zero since the 2026-12-01 rewrite",
+            $mysqlOnly === 0
         );
     }
 

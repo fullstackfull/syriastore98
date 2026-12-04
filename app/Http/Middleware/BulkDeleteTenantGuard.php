@@ -52,7 +52,7 @@ use Symfony\Component\HttpFoundation\Response;
  *  WHY THIS IS A MIDDLEWARE IN app/ AND NOT AN EDIT TO packages/.
  * ============================================================================================
  * The owner's instruction was to prefer a genuinely effective fix outside the protected package,
- * and one exists. Measured, not assumed -- tests/Feature/Tenancy/BulkDeleteRouteReachabilityTest
+ * and one exists. Measured, not assumed -- BulkDeleteAuthorizationTest::test_the_bulk_delete_endpoint_exists_and_this_guard_is_in_its_resolved_middleware_stack
  * asserts the resolved middleware stack of the `bulk-delete` route and finds, in order:
  *
  *   EncryptCookies, AddQueuedCookiesToResponse, StartSession, ShareErrorsFromSession,

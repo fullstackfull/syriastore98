@@ -160,7 +160,7 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
     public function test_the_exception_message_never_reaches_the_record(): void
     {
         PaymentFailure::redirectBack(
-            new RuntimeException('Stripe said: invalid api key sk_live_AbCdEf0123456789 for acct_1'),
+            new RuntimeException('Stripe said: invalid api key sk_live_NOT_A_REAL_KEY for acct_1'),
             'stripe'
         );
 

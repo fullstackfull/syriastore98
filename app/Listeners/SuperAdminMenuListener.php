@@ -111,7 +111,8 @@ class SuperAdminMenuListener
              * absent from it, and both arrived with this group (`layout-dashboard` here,
              * `chart-histogram` on the analytics child below). An icon name is not checkable by
              * eye -- Tabler's own documentation lists both -- so
-             * `OperatorPlatformNavigationIconsTest` now asks the stylesheet, in both directions.
+             * `NavigationIconGlyphsResolveTest::test_every_navigation_icon_names_a_glyph_the_stylesheet_defines`
+              * now asks the stylesheet, in both directions.
              */
             'icon' => 'dashboard',
             'name' => 'platform-command',
@@ -204,7 +205,7 @@ class SuperAdminMenuListener
          * documentation. `menu-tree.blade.php` renders `<i class="ti ti-{{ $node['icon'] }}">` and
          * the only icon sheet the layout loads is a pinned build of the webfont, which is missing
          * rules Tabler's own site lists -- two of this group's 33 icon names were absent from it and
-         * rendered with NO GLYPH. `OperatorPlatformNavigationIconsTest` asks the stylesheet; this
+         * rendered with NO GLYPH. `NavigationIconGlyphsResolveTest` asks the stylesheet; this
          * name was grepped there first (`.ti-lifebuoy` present, `.ti-user-shield` absent).
          */
         $menu->add([

@@ -60,6 +60,17 @@ $_SERVER['SESSION_DRIVER'] = 'array';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 /*
+ * `cache.default` is forced to `array` for a reason that has nothing to do with what this script
+ * measures. It keeps the DEFAULT connection on sqlite and does its work over a NAMED MySQL
+ * connection, while the model cache flushes on any `User` write through the `database` store --
+ * whose `connection` is unset, so it falls back to that default and died on the GITIGNORED
+ * `database/database.sqlite`, taking the whole run with it. Same remedy and same reason as
+ * `verify-report-chart-bodies-on-mysql.php`: the cache store resolves lazily, so setting it after
+ * `bootstrap()` is in time, unlike `session.driver`, whose manager is already resolved. `GAP-1405`.
+ */
+config(['cache.default' => 'array']);
+
+/*
  * THE SESSION STORE IS FORCED TO `array`, AND THAT IS A DEFECT REPAIR RATHER THAN A SETTING.
  *
  * MEASURED 2026-11-26, while executing the whole Phase 05 real-MySQL evidence set for the P05-24
@@ -253,9 +264,23 @@ try {
     $monthInCode = preg_match_all('/[^A-Z_]MONTH\(/', $codeOnly);
     $monthInProse = preg_match_all('/[^A-Z_]MONTH\(/', $code) - $monthInCode;
 
+    /*
+     * INVERTED 2026-12-04 (`GAP-1412`). This asserted `$monthInCode > 0` -- "ReportController still
+     * calls MONTH() in CODE" -- as the PREMISE for why the handler could not be reached by a
+     * Feature test. The authorised 2026-12-01 rewrite removed those constructs (`selectRaw(` went
+     * 35 -> 1), so the premise became false and this harness began failing against CORRECT code.
+     * CLAUDE.md records that NEITHER guard moved with that change; this is one of them, and it was
+     * invisible because the script was dying earlier on a missing dev sqlite file (`GAP-1405`).
+     *
+     * The check is KEPT and pointed the other way rather than deleted. Zero is now the expected
+     * reading, and a non-zero one means an engine-specific construct was reintroduced into a
+     * handler the suite can now reach -- worth failing for. What this script buys is unchanged and
+     * never rested on the old premise: SQLite cannot give the date-boundary and column-type
+     * semantics measured below, whatever the handler is written in.
+     */
     check(
-        "ReportController still calls MONTH() in CODE ({$monthInCode} sites; {$monthInProse} more occur only in comments and are not counted)",
-        $monthInCode > 0
+        "ReportController calls NO MySQL-only MONTH() in CODE ({$monthInCode} sites; {$monthInProse} occur only in comments and are not counted)",
+        $monthInCode === 0
     );
 
     // ------------------------------------------------------------------ fixture

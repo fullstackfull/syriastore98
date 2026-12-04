@@ -20,8 +20,8 @@ namespace App\Support\Operations;
  *
  *   1. The operator screens SAY on their face that nothing alerts anyone. That sentence has to stay
  *      true, and the only way to keep a sentence true is to make something fail when it stops being
- *      so. `PlatformIncidentPolicyTest` asserts that `isAlertingConfigured()` is false and that no
- *      threshold is declared anywhere — so the day somebody wires an alert, the test that says
+ *      so. `PlatformIncidentPolicyNoticeTest` asserts in both directions that the notice says no
+ *      threshold is applied while none is, and stops saying it the moment one is configured — so the day somebody wires an alert, the test that says
  *      "this platform alerts nobody" goes red and the sentence gets changed with the code.
  *
  *   2. The questions are specific, and a specific unanswered question is worth far more than "needs

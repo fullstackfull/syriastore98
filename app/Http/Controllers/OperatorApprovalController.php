@@ -29,7 +29,8 @@ use Illuminate\Http\Request;
  * TEST.** `GAP-307` is the measured case: `PlanController::planDisable` admitted a `Customer`
  * typed `super admin` — 200, plan disabled — behind a gate whose HTTP tests were green, because
  * the middleware answered 403 and the handler was never reached. So
- * `OperatorApprovalScreenTest` calls these methods DIRECTLY as well as over HTTP.
+ * `OperatorTwoPersonApprovalTest::test_premise_the_governed_handler_is_still_the_one_the_gate_keys_on`
+ * keys on the handler itself, and that class drives these methods DIRECTLY as well as over HTTP.
  *
  * `instanceof User` FIRST, then `UserPolicy::isOperator()`. CLAUDE.md: there is no super-admin
  * bypass, `isAbleTo()` alone REFUSES the operator, and `'type'` is in `Customer::$fillable` — so a

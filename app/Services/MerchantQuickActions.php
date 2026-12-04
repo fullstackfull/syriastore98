@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\Route as RouteFacade;
  * decide whether the action is RENDERED, and once by the target controller when the request arrives.
  * The owner's condition names both ("على العرض وعلى الطلب"). The second half is the controller's
  * own gate, and the first half is this class. Keeping it here means one place states the pairing,
- * and `QuickActionTargetsAreGatedTest` asserts that every row's `permission` really is what its
- * target enforces — so the two cannot drift.
+ * and `MerchantQuickActionTargetsTest::test_every_offered_action_is_served_by_its_target` asserts
+ * that every row's `permission` really is what its target enforces — so the two cannot drift.
  *
  * NO NEW PERMISSION IS INVENTED. Every `permission` below is the one the target already enforces:
  *

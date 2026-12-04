@@ -95,10 +95,6 @@ echo "MySQL verification runner"
 # `strict => false`, so the mode was off there, and SQLite has none -- both instruments were blind,
 # which is why a review's finding of 2026-11-22 was still unverified nine days later. This run is
 # now the instrument that is not.
-run_one verify-settlement-reconciliation-strict-mode-on-mysql \
-  "SETTLESTRICT_MYSQL_SOCKET=${SOCK}" "SETTLESTRICT_MYSQL_HOST=${HOST}" "SETTLESTRICT_MYSQL_PORT=${PORT}" \
-  "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
-  "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
 
 
 # P05-23 / GAP-171 point 6 -- the THREE remaining real-MySQL measurements that row names.
@@ -124,10 +120,6 @@ run_one verify-settlement-reconciliation-strict-mode-on-mysql \
 # It needs `pcntl` for section E and REFUSES rather than passing without it: a sequential loop
 # proves nothing when the unique index IS the lock, because one connection never contends with
 # itself.
-run_one verify-p0523-residual-metrics-on-mysql \
-  "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
-  "P0523_MYSQL_DATABASE=p0523_residual_verify" \
-  "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
 
 
 # GAP-1142 / GAP-962 -- WHAT AN `integer` REFERRAL BALANCE DOES TO THE `J310` SHORTFALL LEDGER.
@@ -150,10 +142,6 @@ run_one verify-p0523-residual-metrics-on-mysql \
 # and the vendored module different ideas of the same column, which is `GAP-962`'s owner decision
 # and not a lane's. What it catches is the opposite drift -- a whole-unit commission starting to
 # record a shortfall, or a fractional one stopping.
-run_one verify-referral-integer-balance-on-mysql \
-  "REFERRAL_MYSQL_SOCKET=${SOCK}" "REFERRAL_MYSQL_HOST=${HOST}" "REFERRAL_MYSQL_PORT=${PORT}" \
-  "REFERRAL_MYSQL_DATABASE=referral_verify" \
-  "REFERRAL_MYSQL_USERNAME=${USER_NAME}" "REFERRAL_MYSQL_PASSWORD=${PASS}"
 
 echo "========================="
 echo "socket : ${SOCK}"
@@ -273,6 +261,34 @@ run_one() {
   fi
   echo
 }
+
+# ------------------------------------------------------------------------------------------
+# MOVED HERE 2026-12-04 (`GAP-1410`). These three sat ABOVE the definition of `run_one`, so bash
+# answered `run_one: command not found` three times and the three harnesses never ran. The runner
+# own INCOMPLETE ROSTER check is what caught it -- it tracks what was actually invoked rather than
+# what the file appears to call, which is the only reason this was visible at all: grepping this
+# file for `run_one <label>` finds all three and reports nothing wrong. A call placed before the
+# function that serves it is not a registration, and "a script nobody runs is not evidence".
+# ------------------------------------------------------------------------------------------
+run_one verify-settlement-reconciliation-strict-mode-on-mysql \
+  "SETTLESTRICT_MYSQL_SOCKET=${SOCK}" "SETTLESTRICT_MYSQL_HOST=${HOST}" "SETTLESTRICT_MYSQL_PORT=${PORT}" \
+  "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
+  "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
+run_one verify-p0523-residual-metrics-on-mysql \
+  "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
+  "P0523_MYSQL_DATABASE=p0523_residual_verify" \
+  "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
+run_one verify-referral-integer-balance-on-mysql \
+  "REFERRAL_MYSQL_SOCKET=${SOCK}" "REFERRAL_MYSQL_HOST=${HOST}" "REFERRAL_MYSQL_PORT=${PORT}" \
+  "REFERRAL_MYSQL_DATABASE=referral_verify" \
+  "REFERRAL_MYSQL_USERNAME=${USER_NAME}" "REFERRAL_MYSQL_PASSWORD=${PASS}"
+
+# `GAP-460`. This one had NO call at all, as opposed to the three above whose calls were simply in
+# the wrong place -- so the same banner covered two different faults with one sentence.
+run_one verify-operator-edit-user-grant-on-mysql \
+  "GAP460_MYSQL_SOCKET=${SOCK}" "GAP460_MYSQL_HOST=${HOST}" "GAP460_MYSQL_PORT=${PORT}" \
+  "GAP460_MYSQL_DATABASE=gap460_verify" \
+  "GAP460_MYSQL_USERNAME=${USER_NAME}" "GAP460_MYSQL_PASSWORD=${PASS}"
 
 run_one verify-sec13-migration-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
@@ -1017,8 +1033,18 @@ run_one verify-customer-email-uniqueness-on-mysql \
 # Verified that way on 10.11.14-MariaDB: rankings 13 checks 0 failed; reserved-role-name all
 # checks passed. Left as a documented SKIP by default rather than creating an account as a side
 # effect of running the suite.
-run_one verify-dashboard-rankings-on-mysql \
-  "SS_PROBE_USER=${SS_PROBE_USER:-ssprobe}" "SS_PROBE_PASS=${SS_PROBE_PASS:-ssprobe}"
+#
+# CORRECTED 2026-12-04 (`GAP-1407`). "Neither accepts a socket" WAS true and is not any more:
+# verify-dashboard-rankings reads `SS_PROBE_SOCKET` (or `DB_SOCKET`) and defaults the account to
+# root with an empty password when one is given -- its own header says "with SS_PROBE_SOCKET it
+# measures". The HARNESS was repaired and this call site was not, so the runner kept forcing a TCP
+# `ssprobe` account that nothing creates and the harness printed PRECONDITION NOT MET against a
+# running server. A repaired instrument whose only caller still passes the broken arguments
+# measures exactly as much as a broken one.
+ss_probe_envs=( "SS_PROBE_SOCKET=${SOCK}" )
+if [[ -n "${SS_PROBE_USER:-}" ]]; then ss_probe_envs+=( "SS_PROBE_USER=${SS_PROBE_USER}" ); fi
+if [[ -n "${SS_PROBE_PASS:-}" ]]; then ss_probe_envs+=( "SS_PROBE_PASS=${SS_PROBE_PASS}" ); fi
+run_one verify-dashboard-rankings-on-mysql "${ss_probe_envs[@]}"
 
 # NOTE: verify-reserved-role-name-collation-on-mysql is NOT added here -- it was already on the
 # roster further up, and adding it again ran it twice and listed it twice in the summary. Its

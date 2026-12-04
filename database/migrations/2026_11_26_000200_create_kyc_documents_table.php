@@ -46,7 +46,8 @@ use Illuminate\Support\Facades\Schema;
  * this codebase is `where('store_id', ...)` on the row being served, and a predicate that needs a
  * join is a predicate somebody will forget — `Product` and `Category` carry no effective global
  * scope at all (CLAUDE.md §1), so the explicit column is the whole defence. `KycDocument::booted()`
- * refuses a row whose two values disagree with its profile's, and `KycDocumentTenancyTest` drives
+ * refuses a row whose two values disagree with its profile's, and
+ * `KycAuthoritySeparationTest::test_a_document_cannot_disagree_with_its_record_about_the_store` drives
  * it.
  *
  * NO FOREIGN KEYS, for the reason the verifications migration gives: a cascade from `stores` or

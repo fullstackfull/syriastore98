@@ -100,6 +100,14 @@ require __DIR__ . '/../../../../vendor/autoload.php';
 $app = require_once __DIR__ . '/../../../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+/*
+ * `cache.default` is forced to `array` for the reason recorded as `GAP-1405`: the `database` cache
+ * store has no `connection` of its own, so it falls back to the DEFAULT one and reached the
+ * GITIGNORED `database/database.sqlite`. This script had never been invoked by the runner at all
+ * (`GAP-1410`), so the dependency had never once been exercised.
+ */
+config(['cache.default' => 'array']);
+
 use App\Support\Referrals\ReferralRewards;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;

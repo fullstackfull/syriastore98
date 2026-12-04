@@ -50,7 +50,7 @@ return [
      * Distinct operators required for an effect to exist: the requester, plus this many minus one
      * approvers. Only 2 is implemented — `operator_action_approvals` carries a single
      * `approved_by` column, so a 3 here would be a claim the schema cannot keep. Asserted by
-     * `TwoPersonApprovalConfigTest`.
+     * `OperatorTwoPersonApprovalTest::test_premise_the_only_implemented_quorum_is_two`.
      */
     'quorum' => 2,
 

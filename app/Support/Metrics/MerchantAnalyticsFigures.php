@@ -126,7 +126,8 @@ final class MerchantAnalyticsFigures
          * filter changed no unfiltered figure.
          *
          * `RECENT_DAYS` is still the constant behind that default: `AnalyticsPeriod::DEFAULT` is
-         * `last_30_days`, and `PeriodDefaultMatchesFiguresTest` pins the two together so the
+         * `last_30_days`, and `AnalyticsPeriodFilterTest::test_the_default_period_is_exactly_the_window_the_screen_always_had`
+         * pins the two together so the
          * default cannot drift away from the constant this class documents.
          *
          * THE PERIOD IS CALLER-SUPPLIED AND THE STORE IS NOT. That distinction is the whole safety

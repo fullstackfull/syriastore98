@@ -196,14 +196,31 @@ lands, by anyone who can reach the server over HTTP. The CI guard stops the set 
 nothing about the ones already there, and nothing in this document should be read as saying
 otherwise.
 
-**AMENDED 2026-12-01 — THE GUARD IS SOUND AND NEVER RAN, AND THE SET GREW BY THIRTY WHILE IT SAT
-THERE.** `ci.yml` triggers on `pull_request` and on `push` restricted to `[main, master]`; every
-lane in this project pushes to a `claude/...` branch and the integration branch is one too, so no
-push in this workstream fires that workflow at all. The thirty arrived in `c265b1b3b`, where
-seeding the dev fixture wrote product images under the root `uploads/` and they were committed
-with the evidence. Run by hand against a base predating them, the guard exits **1** and names all
-thirty — so **a correct check wired to an event that does not occur is indistinguishable from no
-check**, which is `GAP-307` reached from the CI side rather than the middleware side.
+**AMENDED 2026-12-01 — THE GUARD IS SOUND AND NEVER RAN, AND THE SET GREW WHILE IT SAT THERE.**
+`ci.yml` triggers on `pull_request` and on `push` restricted to `[main, master]`; every lane in this
+project pushes to a `claude/...` branch and the integration branch is one too, so no push in this
+workstream fires that workflow at all. Seeding the dev fixture wrote product images under the root
+`uploads/` and they were committed with the evidence. Run by hand against a base predating them, the
+guard exits **1** and names them — so **a correct check wired to an event that does not occur is
+indistinguishable from no check**, which is `GAP-307` reached from the CI side rather than the
+middleware side.
+
+**RE-MEASURED 2026-12-04, AND THE 2026-12-01 WORDING WAS WRONG IN BOTH HALVES.** It said the set
+grew by *"thirty"* and that *"the thirty arrived in `c265b1b3b`"*. Measured against the integration
+pull request's real base `38450f6d3` (and identically against `main`): **36** paths under `uploads/`
+exist in the candidate that did not exist at the base, introduced by **four** commits —
+`c265b1b3b` (12), `4f0dd95b5` (12), `5081061d5` (6) and `10049dd2d` (6). So `c265b1b3b` carried
+**12 of the 36, not 30 of 30**: the count was low and the attribution named one commit for four.
+
+**AND THE NET HIDES THE CHURN, WHICH IS THE PART A SINGLE FIGURE CANNOT CARRY.** Across the same
+range **108 distinct paths were added and 72 were deleted again**. A reader who checks only the net
+sees 36 arrivals; what actually happened is three times that many, with most withdrawn. Either
+figure alone is a true sentence about a different question, which is why both are written here.
+
+**The lesson this paragraph now carries is about itself.** It closes, four sentences below, by
+saying *"no count is restated in this paragraph or in the guard any more"* — while restating one
+three times. An amendment is not a measurement, and a paragraph that announces a discipline is the
+last place a reader checks for a breach of it.
 
 The frozen set is therefore now asserted in the **blocking Unit suite**, which does run on every
 push: `tests/Unit/Security/RootUploadsSetIsFrozenTest`, against the enumerated manifest at

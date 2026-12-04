@@ -53,6 +53,26 @@ class MasterPlanTraceabilityCountsTest extends TestCase
         'MEASURED, NONE VERIFIED COMPLETE',
     ];
 
+
+    /** The owner-facing closure package, which restates these figures for a merge decision. */
+    private const CLOSURE_PACKAGE = 'docs/development/FINAL-CLOSURE-PACKAGE.md';
+
+    /**
+     * The shortest label prefix that identifies each phase row in BOTH documents.
+     *
+     * Short on purpose: the matrix spells phase 05/06 with "AND" and the package with "**and**", and
+     * phases 01, 03 and 04 carry parenthetical scope in the matrix that the package does not repeat.
+     * A key that matched only one spelling would silently stop comparing that row.
+     */
+    private const CLOSURE_PHASE_KEYS = [
+        '01 Foundation',
+        '02 Merchant Experience',
+        '2.5 Premium Merchant Experience',
+        '03 Storefront',
+        '04 Commerce',
+        '05 Marketing & Analytics',
+    ];
+
     private string $doc;
 
     protected function setUp(): void
@@ -579,4 +599,125 @@ class MasterPlanTraceabilityCountsTest extends TestCase
          * read the two tables; neither is the other's authority.
          */
     }
+
+    /**
+     * AND THE CLOSURE PACKAGE, WHICH IS THE ONE DOCUMENT THE OWNER READS INSTEAD OF EITHER.
+     * =============================================================================================
+     *
+     * `FINAL-CLOSURE-PACKAGE.md` restates the whole per-phase table and the project-wide totals,
+     * because an owner deciding whether to authorise a merge should not have to open the matrix to
+     * learn how much of the plan is unbuilt. That makes it the **fourth** copy of these figures, and
+     * this file's standing rule is that *a duplicated figure is only safe if something checks it*.
+     * The three siblings above are the consumers for `CLAUDE.md` and `PROJECT-STATE.md`. This is the
+     * consumer for the closure package, written in the same change that created it rather than after
+     * the first time it went stale -- which is the only part of this pattern the repository has not
+     * previously demonstrated the hard way.
+     *
+     * Keyed on the PHASE LABEL and not on row order, like its siblings, so inserting or reordering a
+     * phase cannot silently re-point a pair at the wrong row. Asserted in BOTH directions: the
+     * package may not quote a figure the matrix does not hold, and the matrix may not move without
+     * the package following.
+     */
+    public function test_the_closure_package_quotes_the_matrix_figures(): void
+    {
+        $package = (string) file_get_contents(base_path(self::CLOSURE_PACKAGE));
+
+        /* ---- the project-wide sentence ---------------------------------------------------- */
+
+        $this->assertSame(
+            1,
+            preg_match('/\*\*Totals:\s*(\d+) recovered\s*\x{00B7}\s*(\d+) verified complete\s*\x{00B7}\s*(\d+) not complete\.\*\*/u', $package, $quoted),
+            'PREMISE: ' . self::CLOSURE_PACKAGE . ' no longer states the project-wide totals in the '
+            . 'form this test reads. If the sentence was reworded, re-point the pattern; if the '
+            . 'figures were removed, delete this block in the same change and say why. Do not leave '
+            . 'them unasserted -- an owner authorises a merge on them.'
+        );
+
+        $this->assertSame(
+            1,
+            preg_match('/\*\*(\d+) requirements recovered\. (\d+) VERIFIED COMPLETE\. (\d+) are not\.\*\*/', $this->doc, $matrix),
+            'PREMISE: the matrix no longer carries its own project-wide headline.'
+        );
+
+        $this->assertSame(
+            array_map('intval', array_slice($matrix, 1)),
+            array_map('intval', array_slice($quoted, 1)),
+            'The closure package quotes project-wide figures that are not the matrix\'s. The matrix '
+            . 'is the source of record; correct the package.'
+        );
+
+        /* ---- the twenty that were never tracked, and the open population ------------------ */
+
+        $this->assertSame(1, preg_match('/\*\*Plus (\d+) recovered on /', $this->doc, $plus),
+            'PREMISE: the matrix no longer states how many requirements were recovered and left untracked.');
+
+        $this->assertSame(
+            1,
+            preg_match('/so the open\s+population is \*\*(\d+)\*\*/', $package, $open),
+            'PREMISE: the closure package no longer states the open population in the form this test reads.'
+        );
+
+        $this->assertSame(
+            (int) $matrix[3] + (int) $plus[1],
+            (int) $open[1],
+            sprintf(
+                'The closure package says %d requirements are open. The matrix says %d are not '
+                . 'complete plus %d recovered-and-untracked, which is %d. The open figure is the one '
+                . 'an owner reads as "how much is left".',
+                (int) $open[1], (int) $matrix[3], (int) $plus[1], (int) $matrix[3] + (int) $plus[1]
+            )
+        );
+
+        /* ---- every per-phase pair -------------------------------------------------------- */
+
+        $checked = 0;
+
+        foreach (self::CLOSURE_PHASE_KEYS as $key) {
+            $pattern = '/^\| ' . preg_quote($key, '/') . '[^|]*\| (\d+) \| (\d+) \|/m';
+
+            $this->assertSame(1, preg_match($pattern, $this->doc, $matrixRow), sprintf(
+                'PREMISE: the matrix has no per-phase row starting "%s". Re-point this test at the '
+                . 'label the table really uses -- do NOT drop the phase.', $key));
+
+            $this->assertSame(1, preg_match($pattern, $package, $packageRow), sprintf(
+                'PREMISE: the closure package has no per-phase row starting "%s". A phase missing '
+                . 'from the package is a silently reduced scope, which is the one thing CLAUDE.md '
+                . 'section 4.1 forbids outright.', $key));
+
+            $this->assertSame(
+                [(int) $matrixRow[1], (int) $matrixRow[2]],
+                [(int) $packageRow[1], (int) $packageRow[2]],
+                sprintf(
+                    'Phase "%s": the closure package says %d recovered / %d verified, the matrix says '
+                    . '%d / %d.', $key, (int) $packageRow[1], (int) $packageRow[2],
+                    (int) $matrixRow[1], (int) $matrixRow[2]
+                )
+            );
+
+            $checked++;
+        }
+
+        $this->assertSame(
+            count(self::CLOSURE_PHASE_KEYS),
+            $checked,
+            'A different number of phases was compared than declared. A phase added to the plan must '
+            . 'be added to this list too.'
+        );
+
+        /* The package's own table must add up to the headline it quotes -- otherwise six correct
+         * rows and a wrong total would both pass the comparisons above. */
+        $this->assertSame(
+            1,
+            preg_match_all('/^\| (?:0[1-6]|2\.5)[^|]*\| (\d+) \| (\d+) \| \*\*(\d+)\*\* \|/m', $package, $rows, PREG_PATTERN_ORDER) > 0 ? 1 : 0,
+            'PREMISE: the closure package table no longer has the three-column numeric shape.'
+        );
+
+        $this->assertSame(
+            [(int) $matrix[1], (int) $matrix[2], (int) $matrix[3]],
+            [array_sum(array_map('intval', $rows[1])), array_sum(array_map('intval', $rows[2])), array_sum(array_map('intval', $rows[3]))],
+            'The closure package\'s per-phase rows do not sum to the totals it states. One of the two '
+            . 'is wrong, and both are in the same document.'
+        );
+    }
+
 }

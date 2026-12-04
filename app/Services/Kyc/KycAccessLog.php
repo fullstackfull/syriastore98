@@ -40,7 +40,8 @@ use InvalidArgumentException;
  * WHAT IS **NOT** PUT IN A ROW: the document's bytes, its `storage_name` (the name IS the secret —
  * see `KycDocument`'s docblock — and an audit row is read by more people than the file is), and the
  * reviewer's note. What goes in is the document id, its kind, its authority, and for a refusal the
- * reason. `KycAccessLogContentTest` asserts the `storage_name` is absent, because a log line that
+ * reason. `KycAccessLogTest::test_the_trail_does_not_contain_the_storage_name`
+ * asserts the `storage_name` is absent, because a log line that
  * leaks the secret it is logging access to would be a worse defect than no log at all.
  */
 final class KycAccessLog

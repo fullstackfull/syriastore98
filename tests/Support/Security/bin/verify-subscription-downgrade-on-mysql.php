@@ -80,6 +80,17 @@ $_SERVER['SESSION_DRIVER'] = 'array';
 
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+/*
+ * `cache.default` is forced to `array` for a reason that has nothing to do with what this script
+ * measures. It keeps the DEFAULT connection on sqlite and does its work over a NAMED MySQL
+ * connection, while the model cache flushes on any `User` write through the `database` store --
+ * whose `connection` is unset, so it falls back to that default and died on the GITIGNORED
+ * `database/database.sqlite`, taking the whole run with it. Same remedy and same reason as
+ * `verify-report-chart-bodies-on-mysql.php`: the cache store resolves lazily, so setting it after
+ * `bootstrap()` is in time, unlike `session.driver`, whose manager is already resolved. `GAP-1405`.
+ */
+config(['cache.default' => 'array']);
+
 use App\Models\Plan;
 use App\Models\Store;
 use App\Models\User;

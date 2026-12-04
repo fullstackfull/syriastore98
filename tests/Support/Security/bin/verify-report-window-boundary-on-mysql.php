@@ -58,6 +58,17 @@ $_SERVER['SESSION_DRIVER'] = 'array';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 /*
+ * `cache.default` is forced to `array` for a reason that has nothing to do with what this script
+ * measures. It keeps the DEFAULT connection on sqlite and does its work over a NAMED MySQL
+ * connection, while the model cache flushes on any `User` write through the `database` store --
+ * whose `connection` is unset, so it falls back to that default and died on the GITIGNORED
+ * `database/database.sqlite`, taking the whole run with it. Same remedy and same reason as
+ * `verify-report-chart-bodies-on-mysql.php`: the cache store resolves lazily, so setting it after
+ * `bootstrap()` is in time, unlike `session.driver`, whose manager is already resolved. `GAP-1405`.
+ */
+config(['cache.default' => 'array']);
+
+/*
  * THE SESSION STORE IS FORCED TO `array`, AND THAT IS A DEFECT REPAIR RATHER THAN A SETTING.
  *
  * MEASURED 2026-11-26, while executing the whole Phase 05 real-MySQL evidence set for the P05-24
@@ -199,9 +210,16 @@ try {
     ));
     $monthCalls = preg_match_all('/[^A-Z_]MONTH\(/', $code);
     $yearCalls = preg_match_all('/[^A-Z_]YEAR\(/', $code);
+    /*
+     * INVERTED 2026-12-04 (`GAP-1412`). Same stale premise as the sibling harnesses: the authorised
+     * 2026-12-01 rewrite removed these constructs, so asserting `> 0` failed against CORRECT code.
+     * Note this check also read the source by STRIPPING COMMENT LINES with a regex, which is the
+     * weaker half of the house rule -- `token_get_all()` is the instrument, because a `MONTH(` in
+     * the middle of a prose line survives a leading-delimiter filter. Zero is now expected.
+     */
     check(
-        "ReportController calls MONTH()/YEAR() ({$monthCalls}/{$yearCalls}), so the whole controller is suite-unreachable",
-        $monthCalls > 0 && $yearCalls > 0
+        "ReportController calls MONTH()/YEAR() ({$monthCalls}/{$yearCalls}) -- zero since the 2026-12-01 rewrite",
+        $monthCalls === 0 && $yearCalls === 0
     );
 
     // ---------------------------------------------------------------- fixture
@@ -459,12 +477,27 @@ try {
     $brandResponse = (new ReportController())->order_brand_reports($brandRequest);
     $brandPayload = json_decode($brandResponse->getContent(), true);
 
+    /*
+     * `$brandRowFound` EXISTS BECAUSE THIS INSTRUMENT COULD NOT TELL TWO OPPOSITE FACTS APART.
+     * `$seriesSum` started at 0.0 and was only ever assigned inside the match, so "no row named
+     * Boundary brand in the payload" and "the row is there and its sales sum to zero" both
+     * reported `got 0` -- a fixture/naming problem and a real reporting defect wearing the same
+     * output. The row names are printed for the same reason: a failure should say which of the two
+     * it is without a second run. `GAP-1411`.
+     */
     $seriesSum = 0.0;
+    $brandRowFound = false;
+    $brandRowNames = [];
     foreach (($brandPayload['NetSaleTotal'] ?? []) as $row) {
+        $brandRowNames[] = (string) ($row['name'] ?? '?')
+            . '=' . round(array_sum(array_map('floatval', (array) ($row['data'] ?? []))), 2);
         if (($row['name'] ?? null) === 'Boundary brand') {
+            $brandRowFound = true;
             $seriesSum = round(array_sum(array_map('floatval', (array) ($row['data'] ?? []))), 2);
         }
     }
+    echo '   NetSaleTotal rows: ' . (count($brandRowNames) ? implode(', ', $brandRowNames) : '(none)') . "\n";
+    echo '   Boundary brand row present? ' . ($brandRowFound ? 'yes' : 'NO') . "\n";
 
     // The card lives in the rendered HTML, not the JSON -- `$NetSalesofbrand` is passed to the
     // view. Read the value that follows the brand's own label.
@@ -486,7 +519,11 @@ try {
     echo "   card total:        " . var_export($cardTotal, true) . "\n";
 
     check('the chart series carries both months (40.00 + 70.00)', near($seriesSum, 110.0),
-        "got {$seriesSum}");
+        $brandRowFound
+            ? "the row IS present and its twelve months sum to {$seriesSum}"
+            : 'NO row named "Boundary brand" is in NetSaleTotal at all, so this is the fixture or the '
+              . 'grouping and NOT the window arithmetic -- rows present: '
+              . (count($brandRowNames) ? implode(', ', $brandRowNames) : '(none)'));
 
     check('the CARD agrees with the chart beside it, so December is not missing',
         $cardTotal !== null && near($cardTotal, 110.0),

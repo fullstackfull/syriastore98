@@ -31,7 +31,8 @@ use Illuminate\Support\Facades\Schema;
  * read as verified for payments. The plan asks for the opposite, so the record is keyed
  * `(store_id, authority)` and there is no column anywhere that answers "is this store verified"
  * without naming an authority. `KycAuthoritySeparationTest` asserts that in both directions, and
- * `KycSchemaShapeTest` asserts no single `verified`-style column was added to `stores` as a
+ * `KycAuthoritySeparationTest::test_no_authority_free_verification_flag_was_added_to_stores`
+ * asserts no single `verified`-style column was added to `stores` as a
  * shortcut.
  *
  * WHAT THE UNIQUE KEY BUYS AT THE ENGINE, not only in the model: two racing submissions for the
@@ -82,7 +83,8 @@ return new class extends Migration
             $table->unsignedBigInteger('store_id');
 
             /* KYC-003. `store_syria` | `payment_provider` | `government_licence` —
-               App\Services\Kyc\KycAuthority::ALL, pinned against this list by KycAuthorityTest. */
+               App\Services\Kyc\KycAuthority::ALL, pinned against this list by
+                KycAuthoritySeparationTest::test_the_three_authorities_are_the_three_the_plan_names. */
             $table->string('authority', 32);
 
             /* KYC-001. `individual` | `company`. */

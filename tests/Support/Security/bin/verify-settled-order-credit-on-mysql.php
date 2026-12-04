@@ -147,6 +147,13 @@ try {
             payment_type VARCHAR(191) NULL,
             payment_status VARCHAR(191) NULL,
             delivered_status INT NOT NULL DEFAULT 0,
+            -- INT NULL, matching add_deliveryboy_id_to_orders_table (integer, nullable)
+            -- rather than a guessed width. This table is HAND-BUILT here instead of migrated,
+            -- so it never learns that a column has become necessary: markFinancialAsPaid
+            -- began selecting deliveryboy_id with the J270 COD rule and the whole harness
+            -- died on Unknown column deliveryboy_id. A hand-built schema is a second source
+            -- of truth that cannot drift quietly -- it drifts by throwing. GAP-1408.
+            deliveryboy_id INT NULL,
             return_price DOUBLE NULL DEFAULT 0,
             final_price DOUBLE NULL DEFAULT 0,
             created_at TIMESTAMP NULL,
@@ -228,8 +235,20 @@ try {
             'available_balance' => 0.00, 'total_income' => 0.00,
         ]);
 
+        /*
+         * `payment_type` WAS `cod` AND THAT IS NO LONGER A NEUTRAL CHOICE. `J20`'s credit rule and
+         * everything this script measures about it -- the column type the figure comes from, and
+         * what each `decimal(15,2)` downstream does with a sub-cent -- are payment-type
+         * independent. COD is not: since the owner's `J270` ruling,
+         * `CodSettlementRule::refusalForCredit()` refuses a COD credit with no verified collection
+         * event, so this fixture stopped crediting at all and §D asserted against a wallet row that
+         * was never written. Measured: `refusalForCredit()` answers *"no verified cash collection
+         * event is recorded for this order"* for COD and `null` for a gateway order. A gateway type
+         * keeps §D attributable to the rounding question it names; the COD refusal is `J270`'s own
+         * claim and is asserted by the COD harnesses, not here. `GAP-1409`.
+         */
         $orderId = DB::connection('fresh')->table('orders')->insertGetId(array_merge([
-            'store_id' => $storeId, 'payment_type' => 'cod', 'payment_status' => 'Unpaid',
+            'store_id' => $storeId, 'payment_type' => 'stripe', 'payment_status' => 'Unpaid',
             'delivered_status' => HomeController::ORDER_STATUS_PENDING,
             'return_price' => 0, 'final_price' => 100.00,
         ], $order));

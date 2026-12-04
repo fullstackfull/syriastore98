@@ -447,7 +447,7 @@ class CinetPayController extends Controller
      * whose answer the attacker can write is not a verification."* That transport was rewritten
      * with `'verify' => true` passed EXPLICITLY so it is assertable from source. The identical
      * disabled option sat here and in `App\Xendit\HttpClient\GuzzleClient` and nothing
-     * generalised the fix; `Tests\Feature\Security\OutboundVerificationChannelCensusTest` now
+     * generalised the fix; `Tests\Unit\Security\OutboundTlsVerificationCensusTest` now
      * enumerates the safe set so a third instance cannot be written quietly.
      *
      * BOTH OPTIONS ARE PASSED EXPLICITLY AND POSITIVELY, for the same reason Paytm's are: a

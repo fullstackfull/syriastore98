@@ -20,7 +20,8 @@ use App\Models\Store;
  *    merchants' data. Today that is contained, because there is no merchant-facing audit reader
  *    (measured: `AuditLog` appears in three controllers and all five references are WRITES), so it
  *    is a trail-integrity defect and NOT a cross-tenant disclosure. It becomes one the day a reader
- *    is added, which is why `AuditReaderAuthorizationTest` ratchets that.
+ *    is added, which is why
+ *    `AuditAttributionTest::test_no_audit_reader_exists_without_an_authorization_gate` ratchets that.
  *
  * `getCurrentStore()` IS NOT CHANGED, and that is a scope decision rather than timidity: it has
  * **1,024 call sites in `app/`** (counted), and the operator's `1` is load-bearing for an unknown

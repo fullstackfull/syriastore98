@@ -884,7 +884,7 @@ if ($order_status == 'cancel') {
              * Found by the `#137` engineering audit, not by the suite: `OrderStatusUnknownValueTest`
              * is the `F81` ratchet and inserts no `add_on_managers` row, so `module_is_active()` is
              * false for the whole file and neither arm is ever entered. That is CLAUDE.md section 1's
-             * structural module blindness, and `Tests\Feature\Security\OrderStatusModuleArmFallThroughTest`
+             * structural module blindness, and `Tests\Unit\Commerce\ModuleStatusArmAnswerShapeTest`
              * now drives both arms with the row present.
              */
             if (module_is_active('PartialPayments')) {

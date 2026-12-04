@@ -58,7 +58,7 @@ class GuzzleClient implements ClientInterface
                      *
                      * `true` IS PASSED EXPLICITLY RATHER THAN OMITTED, which is Guzzle's default, so
                      * that the posture is assertable from source --
-                     * `Tests\Feature\Security\OutboundVerificationChannelCensusTest` reads it,
+                     * `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads it,
                      * and a default would make that census a statement about Guzzle's version
                      * rather than about this file. The same reasoning, in the same words, is in
                      * `App\Services\PaytmTransactionVerifier`, which established this hazard class
