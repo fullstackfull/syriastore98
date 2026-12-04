@@ -9,6 +9,7 @@ use App\Models\ThemePublicationEvent;
 use App\Support\Theme\ThemeEditorGate;
 use App\Support\Theme\ThemeFieldCatalog;
 use App\Support\Theme\ThemePayload;
+use App\Support\Theme\ThemeSectionOrderSnapshot;
 use App\Support\Theme\ThemeSettingValidator;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Auth;
@@ -195,6 +196,22 @@ class ThemeConfigurationService
             ->pluck('value', 'name')
             ->map(static fn ($v) => (string) $v)
             ->all();
+
+        /*
+         * `P03-B-06` — THE BASELINE MUST DESCRIBE THE WHOLE LIVE CONFIGURATION.
+         *
+         * Section ordering is part of what the storefront renders: `StorefrontSectionOrder` reads
+         * `theme_customize_orders` on every home-page render of all three themes. A baseline that
+         * recorded only `theme_customizes` claimed to be *"configuration already live"* while
+         * omitting half of what a shopper sees, so a rollback to it restored the settings and left
+         * the layout wherever it had drifted to.
+         *
+         * Captured from the TABLE and never from a request; `ThemeSectionOrderSnapshot`'s docblock
+         * says why that distinction is the security half of this change. `+` and not `array_merge`:
+         * a reserved key can only come from this capture, and the settings keys win any collision
+         * (there can be none -- the prefix is asserted not to be a theme field name).
+         */
+        $stored += ThemeSectionOrderSnapshot::capture($storeKey, $themeId);
 
         $payload = ThemePayload::encode($stored);
         $version = null;
@@ -422,6 +439,30 @@ class ThemeConfigurationService
             return null;
         }
 
+        /*
+         * `P03-B-06` — STRIP ANY RESERVED ORDERING KEY OUT OF CALLER INPUT, BEFORE VALIDATION.
+         *
+         * WHAT THIS IS NOT, AND THE FIRST VERSION OF THIS COMMENT CLAIMED IT WAS. It is not the
+         * boundary that stops a posted ordering reaching a snapshot. That boundary is
+         * `ThemeSettingValidator::validate()`, which refuses any name the theme does not declare
+         * and drops it -- so with this line DELETED, a hostile
+         * `__section_order__:home => blog,blog,blog` in the posted bag still never reaches the
+         * payload. Measured: the test written to prove this line was the control passed without it.
+         *
+         * WHAT IT IS FOR. A caller that round-trips a version's own payload back through the editor
+         * -- which is what a "revise this draft" screen does -- posts the reserved keys that payload
+         * carries. Without this line the validator refuses each of them and `rejected()` names them,
+         * so the merchant is told their own saved ordering is *"not a field this theme declares"*:
+         * a spurious error on an ordinary save. Stripped, the save is clean and the ordering is
+         * re-captured from the table below.
+         * (`round_tripping_a_versions_own_payload_is_not_reported_as_a_rejected_field`.)
+         *
+         * Either way the ordering a snapshot records is the one the merchant saved through
+         * `ThemeCustomizeController::updateOrder()`, the only writer that validates an ordering
+         * against the theme -- never one a request asked for.
+         */
+        $settings = ThemeSectionOrderSnapshot::withoutReservedKeys($settings);
+
         $accepted = $this->validator->validate($themeId, $settings);
         $this->rejected = $this->validator->errors();
 
@@ -432,6 +473,11 @@ class ThemeConfigurationService
         }
 
         $storeKey = (int) $store->id;
+
+        /* `P03-B-06`. The draft records the ordering that is saved NOW, so publishing the draft
+         * reproduces the layout the merchant was looking at when they saved it. */
+        $accepted += ThemeSectionOrderSnapshot::capture($storeKey, $themeId);
+
         $payload = ThemePayload::encode($accepted);
         $hash = hash('sha256', $payload);
         $actor = $user && isset($user->id) ? (int) $user->id : null;
@@ -605,6 +651,12 @@ class ThemeConfigurationService
             return null;
         }
 
+        /* `P03-B-06`. The same two steps as `saveDraft()`, and for the same two reasons: a
+         * reserved key in the posted bag would be an ordering written around `updateOrder()`'s
+         * validation, and re-encoding the payload from the posted settings alone would SILENTLY
+         * DROP the ordering this draft already recorded. */
+        $settings = ThemeSectionOrderSnapshot::withoutReservedKeys($settings);
+
         $accepted = $this->validator->validate($themeId, $settings);
         $this->rejected = $this->validator->errors();
 
@@ -613,6 +665,8 @@ class ThemeConfigurationService
 
             return null;
         }
+
+        $accepted += ThemeSectionOrderSnapshot::capture($storeKey, $themeId);
 
         $payload = ThemePayload::encode($accepted);
 
