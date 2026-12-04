@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\ScansPhpMethods;
 
 /**
  * SAAS-004 — "تقييد البيع الجديد بعد انتهاء فترة السماح": RESTRICT NEW SELLING AFTER THE GRACE
@@ -51,16 +52,188 @@ use Tests\Feature\Security\SecurityTestCase;
  * `EnsureCustomerAuthenticated`'s own docblock insists on positive assertions for the public
  * surface; this file does the same.
  *
- * INERT UNTIL THE OWNER SETS THE GRACE PERIOD. `config('saas.grace_period_days')` ships NULL and
- * `SubscriptionLifecycle::restrictsNewSelling()` is then false for every subscription however long
- * ago it lapsed. So attaching this guard changes NOTHING for any live merchant today; it becomes
- * the approved behaviour the moment one value is set. `test_with_no_grace_period_configured_a_
- * lapsed_store_still_sells` is the case that holds that, and it is the one that must not be
- * "fixed" by giving the config a default.
+ * **THIS SLICE IS LIVE, AND THIS PARAGRAPH SAID THE OPPOSITE UNTIL 2026-12-04.** It read *"INERT
+ * UNTIL THE OWNER SETS THE GRACE PERIOD ... `config('saas.grace_period_days')` ships NULL ... So
+ * attaching this guard changes NOTHING for any live merchant today"*. Measured against the booted
+ * container: `config/saas.php:48` ships `env('SAAS_GRACE_PERIOD_DAYS', 14)` — **the default is
+ * present** — because owner decision `J27` settled the period at 14 days on 2026-11-30. So a
+ * subscription that lapsed 15 days ago **does** stop new selling on every door this guard is
+ * attached to, today, for every merchant.
+ *
+ * WHY THE STALE SENTENCE MATTERED MORE THAN AN ORDINARY STALE FIGURE. It was the premise a reader
+ * would use to decide whether an UNGATED order door is a real divergence or a theoretical one — and
+ * it said the whole slice was dormant. It is not: the storefront doors refuse on day 15 and the
+ * merchant-side doors do not, which is a live difference in behaviour between two ways of creating
+ * the same order. {@see self::test_every_order_writer_is_gated_or_declared()} is the census that
+ * makes that difference enumerable, and the owner question it raises is stated in its own docblock.
+ *
+ * `test_with_no_grace_period_configured_a_lapsed_store_still_sells` REMAINS, and is still not to be
+ * "fixed": it pins what happens when the value is explicitly unset, which is a reachable state
+ * (`SAAS_GRACE_PERIOD_DAYS=` in an environment file) and must stay a sell rather than a refusal.
+ * What changed is that it is no longer the case that keeps the slice inert, because the slice is not.
  */
 final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
+
+    /**
+     * HOW AN `App\Models\Order` ROW IS BORN — THE CREATION VOCABULARY, BOUNDARY-ANCHORED.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * THE FIRST VERSION OF THIS CENSUS USED THE SUBSTRINGS `new Order(` AND `Order::create(`, AND
+     * `Order::create(` IS A SUBSTRING OF `PlanOrder::create(`. It reported **39** order writers
+     * where there are **18**: twenty of the twenty-one extras were SaaS *plan purchases* in the
+     * gateway controllers (`PlanOrder` is the subscription order, a different table and a different
+     * model). Had the buckets been built from that list, twenty entries would have invited the
+     * reading that a plan purchase is a sale to gate — and gating a plan purchase would stop a
+     * lapsed merchant from **paying to come back**, which is the single worst outcome SAAS-004
+     * could produce. The collision is why the signal is a boundary-anchored pattern and not a
+     * substring, and why {@see self::test_premise_the_substring_form_of_this_signal_over_reports()}
+     * keeps the evidence.
+     *
+     * THE LOOKBEHIND ALLOWS `\` AND REFUSES A LETTER. `\App\Models\Order::create(` is the same
+     * class written out in full and must match; `PlanOrder::create(` must not. The construction arm
+     * takes an optional backslash-qualified namespace for the same reason.
+     *
+     * THE VERBS ARE THE WHOLE ELOQUENT CREATION FAMILY, not the two this codebase happens to use.
+     * A census keyed on today's two spellings is the "dangerous spellings" shape CLAUDE.md §3
+     * records failing repeatedly: `Order::updateOrCreate(...)` added tomorrow would be invisible.
+     */
+    private const ORDER_CONSTRUCTION = '/\bnew\s+(?:\\\\?[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*\\\\)?Order\s*\(/';
+
+    private const ORDER_CREATION = '/(?<![A-Za-z0-9_])Order::(?:create|make|forceCreate|firstOrCreate|firstOrNew|updateOrCreate|insert|insertGetId)\s*\(/';
+
+    /**
+     * BUCKET 1 — THE STOREFRONT ENTRY DOORS, which SAAS-004 restricts and which the owner has
+     * already approved restricting. Keyed by what the door is, valued by the route key
+     * `middlewareByUri()` produces, so {@see self::test_every_new_order_door_carries_the_guard()}
+     * checks each against the router rather than against this list.
+     *
+     * THREE OF THE SIX WERE ADDED ON 2026-12-04 and are the finding this census was written to
+     * produce. `whatsapp`/`telegram` are the checkout payment list's relay options — the shopper
+     * posts to them instead of to `process-order` and `PaymentController::whatsapp()` writes an
+     * `Order::SOURCE_STOREFRONT` row with, in that method's own words, "no gateway" inside it.
+     * `order-save` is the storefront API's analogue of `place-order`, which was already gated.
+     * All three sold on day 15 of a lapse while the other three refused.
+     */
+    public const GATED_ENTRY_DOORS = [
+        'web checkout' => 'POST {storeSlug?}/process-order',
+        'web checkout, WhatsApp relay' => 'POST {storeSlug?}/whatsapp',
+        'web checkout, Telegram relay' => 'POST {storeSlug?}/telegram',
+        'storefront API' => 'POST api/{slug}/place-order',
+        'storefront API, guest' => 'POST api/{slug}/place-order-guest',
+        'storefront API, order-save' => 'POST api/{slug}/order-save',
+    ];
+
+    /** Where the open question is stated for the owner. Asserted to exist, and to name every row of bucket 3. */
+    public const OWNER_QUESTION_DOCUMENT = 'docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md';
+
+    /** The writers those doors reach. A writer is not always the method the route names. */
+    public const GATED_ENTRY_WRITERS = [
+        // `processOrder()` -> `processPayment()` -> `PaymentService::process()` -> here, and the
+        // same method is also the generic gateway return; see GATEWAY_CONTINUATION_WRITERS.
+        'PaymentController::getProductStatus' => 'reached from processOrder(), POST process-order (gated) [2026-11-30]',
+        'PaymentService::getProductStatus' => 'reached only from PaymentService::process(), itself called only from PaymentController::processPayment() inside the gated processOrder() [2026-11-30]',
+        'PaymentController::whatsapp' => 'POST {storeSlug?}/whatsapp and /telegram, gated 2026-12-04',
+        'ApiController::place_order' => 'POST api/{slug}/place-order and place-order-guest (gated) [2026-11-30]',
+        'ApiController::ordersave' => 'POST api/{slug}/order-save, gated 2026-12-04',
+    ];
+
+    /**
+     * BUCKET 2 — THE GATEWAY CONTINUATIONS, DELIBERATELY NOT GATED, and this is the bucket whose
+     * reasoning must not be "simplified". Each of these is reached when a shopper comes BACK from a
+     * payment provider, so a refusal here refuses a sale **after the money has moved** — the worst
+     * failure mode SAAS-004 has available, and the opposite of what it asks for.
+     *
+     * `PaymentController::getProductStatus` IS IN BOTH BUCKETS, AND THAT IS THE MEASUREMENT THAT
+     * MATTERED MOST. It is the writer behind the gated `process-order` **and** is itself routed at
+     * `ANY {storeSlug?}/get-payment-status`, which looks exactly like an ungated bypass of the
+     * guard. It is not: `store.payment.status` is built as a `return_url`, `callback_url` or
+     * `success_url` **48 times** in `PaymentService`, so it is the generic storefront return. Do
+     * not gate it. The three doors added to bucket 1 were separated from this one by that
+     * measurement and by nothing else.
+     */
+    public const GATEWAY_CONTINUATION_WRITERS = [
+        'AuthorizeNetPaymnetController::getOrderPaymentStatus' => 'ANY {storeSlug?}/authorizenet-status [2026-11-30]',
+        'CinetPayController::getProductStatus' => 'ANY {storeSlug?}/get-payment-cinetPay [2026-11-30]',
+        'EasebuzzController::getProductStatus' => 'ANY {storeSlug?}/get-payment-easebuzz [2026-11-30]',
+        'KhaltiPaymnetController::getOrderPaymentStatus' => 'POST {storeSlug?}/order-khalti [2026-11-30]',
+        'NMIPayController::getNMIProductStatus' => 'ANY {storeSlug?}/get-payment-NMI [2026-11-30]',
+        'PaiementProPaymentController::getProductStatus' => 'ANY {storeSlug?}/get-payment-paiementpro [2026-11-30]',
+        'PayUPaymentController::getProductStatus' => 'the PayU return leg [2026-11-30]',
+    ];
+
+    /**
+     * BUCKET 3 — THE MERCHANT-SIDE WRITERS. **NOTHING HERE IS GATED AND NOTHING HERE MAY BE GATED
+     * WITHOUT AN OWNER DECISION.** These are the exact subject of the open selling-policy question
+     * stated in {@see self::test_the_unresolved_selling_policy_question_is_stated()}.
+     *
+     * SAAS-004 asks to restrict NEW SELLING. Every row here creates an order without a shopper
+     * checking out: a merchant typing a phone order into the panel, the admin Flutter app, a POS
+     * till serving someone standing in the shop, an exchange that replaces a returned item, and a
+     * lottery draw that records the prize as a paid order. Whether any of those is "new selling"
+     * in SAAS-004's sense is a commercial question with no engineering answer — gating the POS
+     * would stop a merchant serving a customer at the counter, and gating the exchange path would
+     * strand a customer who has already handed back goods.
+     */
+    public const MERCHANT_SIDE_WRITERS_AWAITING_AN_OWNER_RULING = [
+        'OrderController::store' => 'merchant panel manual order, POST order — ungated pending the owner ruling [2026-12-04]',
+        'DashboardController::createOrderViaApi' => 'admin Flutter app, POST api/admin/createOrderViaApi — ungated pending the owner ruling [2026-12-04]',
+        'PosController::store' => 'POS till, POST pos and POST pos/data/store — ungated pending the owner ruling [2026-12-04]',
+        'OrderReplacement::cancelAndReplace' => 'exchange/replacement service, no route of its own — ungated pending the owner ruling [2026-12-04]',
+    ];
+
+    /**
+     * BUCKET 4 — NAMES THE VOCABULARY BUT WRITES NO ORDER. Each of these is a real code site, not
+     * a comment (the scanner drops comments by token type), and each is a `new Order()` that is
+     * never persisted.
+     */
+    public const NOT_AN_ORDER_WRITER = [
+        'OrderController::order_grid_view' => '->query(new Order()) — a datatable query target, a read [2026-12-04]',
+        'OrderController::order_kanban_view' => '->query(new Order()) — a datatable query target, a read [2026-12-04]',
+    ];
+
+    /**
+     * THE VENDORED MODULES ARE A SEPARATE POPULATION, because `applicationFiles()` walks `app/`
+     * only and `packages/workdo/` must never be edited. Measured 2026-12-04: four sites, of which
+     * exactly one writes an order on a request path.
+     */
+    public const VENDORED_WRITERS = [
+        'packages/workdo/LotteryPrizes/src/app/Http/Controllers/LotteryResultController.php' =>
+            'LotteryResultController::store — a lottery draw saves a Paid order per winning ticket. '
+            . 'A merchant-side writer: same open owner question as bucket 3, and uneditable here anyway [2026-12-04]',
+        'packages/workdo/AutomaticOrderPrinting/src/app/Http/Controllers/AutomaticOrderPrintingController.php' =>
+            'invoice_preview() builds an unsaved new Order() to render a template sample — writes nothing [2026-12-04]',
+        'packages/workdo/LynomiaChat/src/database/seeders/LynomiaStagingFixtureSeeder.php' =>
+            'a seeder, on no request path [2026-12-04]',
+    ];
+
+    /**
+     * Every method in `app/` that constructs or creates an `App\Models\Order`, as
+     * `Class::method => body`. Uses the shared tokenising scanner — so comments are dropped by
+     * token type and method bodies are cut by brace matching — and applies this file's own
+     * boundary-anchored signal, which is where the signal belongs.
+     *
+     * @return array<string, string>
+     */
+    private function orderWritingMethods(): array
+    {
+        $found = [];
+
+        foreach ($this->applicationFiles() as $relative) {
+            $class = basename($relative, '.php');
+
+            foreach ($this->methodsIn($relative) as $method) {
+                if (preg_match(self::ORDER_CONSTRUCTION, $method['body']) === 1
+                    || preg_match(self::ORDER_CREATION, $method['body']) === 1) {
+                    $found[$class . '::' . $method['name']] = $method['body'];
+                }
+            }
+        }
+
+        return $found;
+    }
 
     protected function setUp(): void
     {
@@ -285,9 +458,18 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
     }
 
     /**
-     * THE CASE THAT KEEPS THIS SLICE INERT. With no grace period configured, a subscription that
-     * lapsed a year ago still sells — because the owner has not said when the restriction starts.
-     * Do not "fix" this by giving `config/saas.php` a default.
+     * AN EXPLICITLY UNSET GRACE PERIOD STILL SELLS — AND THIS IS NO LONGER "the case that keeps
+     * this slice inert", WHICH IS WHAT THIS DOCBLOCK CLAIMED UNTIL 2026-12-04.
+     *
+     * The slice is live: `config/saas.php:48` ships a default of **14** since owner decision `J27`
+     * (2026-11-30), so day 15 restricts new selling. This case does not hold that back; it pins a
+     * different and still-reachable state — the value explicitly emptied, as `SAAS_GRACE_PERIOD_DAYS=`
+     * in an environment file does, which `SubscriptionLifecycle::graceDays()` answers `null` for.
+     *
+     * STILL DO NOT "FIX" IT, and the reason is unchanged in substance: with no period at all the
+     * system does not know when a restriction would start, and guessing produces a refusal nobody
+     * authorised. `EXPIRED_GRACE_UNDEFINED` sells. What must not be inferred from this case any
+     * more is that the shipped configuration behaves the same way — it does not.
      */
     #[Test]
     public function test_with_no_grace_period_configured_a_lapsed_store_still_sells(): void
@@ -452,14 +634,424 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
         return $out;
     }
 
+    /**
+     * EVERY ORDER WRITER IS ACCOUNTED FOR — THE SAFE SET, NOT A LIST OF DOORS SOMEBODY THOUGHT OF.
+     * =============================================================================================
+     *
+     * WHAT WAS WRONG WITH THE SIBLING CASE BELOW, WHICH IS KEPT AND IS STILL USEFUL. It names three
+     * route URIs and asserts each carries the guard. That is a **dangerous-spellings list wearing a
+     * safe-set costume**, which CLAUDE.md records as a repeat defect source here: it proves the
+     * three doors it names are gated and says nothing about a fourth. Measured 2026-12-04, there are
+     * SIX further methods in `app/` that create an `Order` row and are not storefront checkout —
+     * the merchant panel, the admin API, POS, the exchange replacement path, and two in vendored
+     * modules — and the old formulation was blind to every one of them.
+     *
+     * THE INVERSION. `Order` is the only writer of the `orders` table (measured: no
+     * `DB::table('orders')->insert` anywhere in `app/` or `packages/workdo/`), so every creation
+     * site names `new Order` or `Order::create(`. This case enumerates those methods from
+     * comment-stripped source and requires each to appear in exactly one declared bucket. **A new
+     * order writer added anywhere in `app/` fails this case by default**, which is the property the
+     * three-URI list could never have.
+     *
+     * COMMENT-STRIPPED, because this codebase has been bitten eight times by a census that matched
+     * prose about the thing it measures — and `LapsedSubscriptionSellingGuard`'s own docblock
+     * contains the literal `new Order()` while explaining which sites it deliberately skips.
+     *
+     * THE BUCKETS ARE A CLASSIFICATION, NOT AN EXEMPTION. Each entry carries the reason it is where
+     * it is, and {@see self::GATED_ENTRY_DOORS} is checked against the router by the sibling case,
+     * so a door declared gated and not gated reddens there.
+     */
+    #[Test]
+    public function test_every_order_writer_is_gated_or_declared(): void
+    {
+        $writers = array_keys($this->orderWritingMethods());
+
+        $this->assertGreaterThan(5, count($writers),
+            'the order-writer census found almost nothing, so this case would pass whatever the '
+            . 'doors do. The signal strings, not the codebase, are the likely cause — `Order` is '
+            . 'the only writer of the `orders` table, so every site names one of them.');
+
+        $declared = array_merge(
+            array_keys(self::GATED_ENTRY_WRITERS),
+            array_keys(self::GATEWAY_CONTINUATION_WRITERS),
+            array_keys(self::MERCHANT_SIDE_WRITERS_AWAITING_AN_OWNER_RULING),
+            array_keys(self::NOT_AN_ORDER_WRITER)
+        );
+
+        $undeclared = array_values(array_diff($writers, $declared));
+        sort($undeclared);
+
+        $this->assertSame([], $undeclared, sprintf(
+            "These methods create an `Order` row and are in no SAAS-004 bucket:\n  %s\n\n"
+            . "SAAS-004 restricts NEW SELLING for a lapsed subscription, and the guard is LIVE "
+            . "(`config/saas.php` ships a 14-day period since `J27`), so a new order writer is a "
+            . "new way to sell. Put it in one of the four buckets with a reason and a date. DO NOT "
+            . "attach the guard to make this pass: whether a merchant-side door should refuse is an "
+            . "owner question this file states and does not answer.",
+            implode("\n  ", $undeclared)
+        ));
+
+        $gone = array_values(array_diff($declared, $writers));
+        sort($gone);
+
+        $this->assertSame([], $gone, sprintf(
+            "These methods are declared as order writers and no longer create an `Order` row:\n  %s"
+            . "\n\nEither they were renamed — re-point the declaration — or they stopped writing "
+            . "orders, in which case the entry is a false statement about this surface. A stale "
+            . "declaration is how a bucket becomes an excuse.",
+            implode("\n  ", $gone)
+        ));
+    }
+
+    /**
+     * THE PREMISE THE CENSUS RESTS ON: ELOQUENT IS THE ONLY WRITER OF THE `orders` TABLE.
+     *
+     * A census over `App\Models\Order` is a census over order creation only while nothing inserts
+     * into the table behind the model's back. Measured 2026-12-04 across `app/` and
+     * `packages/workdo/`: `table('orders')` appears at 15 sites in `app/` and **zero** in the
+     * vendored modules, and not one of them is followed by an insert verb. This case keeps that
+     * measurement from decaying silently — a `DB::table('orders')->insert(...)` added anywhere
+     * would be a selling door no amount of bucket discipline could see.
+     */
+    /**
+     * AND ONE OF THE THREE NEW DOORS IS DRIVEN OVER HTTP, THROUGH THE ROUTER, because the census
+     * above proves a CLASS IS IN `gatherMiddleware()` and that is not the same claim.
+     *
+     * CLAUDE.md §1 records that a later route declaration **replaces** an earlier one for the same
+     * method+URI and silently drops its middleware; `gatherMiddleware()` on the registered route
+     * does see the surviving declaration, but it still cannot tell you that the stack as composed
+     * refuses — an earlier middleware could answer first, which is exactly how a handler-level
+     * check behind an `abort()`ing middleware became invisible to its own HTTP tests (`GAP-307`).
+     * `{storeSlug?}/whatsapp` is the one of the three that needs no bearer token, so it is the one
+     * driven here.
+     *
+     * THE ASSERTION IS KEYED ON THE REASON, NOT THE STATUS. A storefront POST can 403 for several
+     * reasons and `ActiveTheme`/`themelanguage` sit ahead of this guard in the stack, so the
+     * refusal is identified by the guard's own sentence, which nothing else in the application
+     * emits. The paid-up half asserts the absence of that sentence rather than a success status:
+     * the handler beyond the guard needs a cart this fixture does not build, so "it got past the
+     * guard" is the only honest positive claim available here.
+     */
+    #[Test]
+    public function test_the_relay_door_refuses_through_the_real_router(): void
+    {
+        config(['saas.grace_period_days' => 7]);
+
+        $refusal = __('This store is not accepting new orders at the moment.');
+
+        $lapsed = $this->storeWhoseOwnerLapsed(30);
+        $refused = $this->postJson('/' . $lapsed->slug . '/whatsapp', []);
+
+        $refused->assertStatus(403);
+        $this->assertSame($refusal, $refused->json('message'),
+            'POST {storeSlug?}/whatsapp must be refused BY THE SAAS-004 GUARD. A 403 from anything '
+            . 'else here would photograph as a pass while the guard was never reached.');
+
+        $paidUp = $this->storeWhoseOwnerIsPaidUp();
+        $allowed = $this->postJson('/' . $paidUp->slug . '/whatsapp', []);
+
+        $this->assertNotSame($refusal, $allowed->json('message'),
+            'a paid-up store was refused by the SAAS-004 guard on the relay door. SAAS-004 '
+            . 'restricts selling after the grace period and must not touch a current subscription.');
+    }
+
+    /**
+     * THE GUARD AND THE HANDLER MUST RESOLVE THE SAME STORE FROM THE SAME SEGMENT.
+     * =============================================================================================
+     *
+     * FOUND BY AN INDEPENDENT REVIEW OF THE CHANGE THAT WIRED THE RELAY DOORS, ON THE SAME DAY, AND
+     * IT IS A BYPASS OF THE GUARD RATHER THAN A MISSING GUARD — which is why neither the writer
+     * census nor the router drive above could see it. Both of those ask *which routes carry the
+     * class*. This asks whether the class, once reached, looks at the same store the handler does.
+     *
+     * THE ASYMMETRY. `LapsedSubscriptionSellingGuard::resolveStore()` trimmed the route segment
+     * only to test it for emptiness and then queried the **untrimmed** string, while
+     * `PaymentController::whatsapp()` assigns `trim($slug)` and resolves from that. So
+     * `POST /%20<slug>/whatsapp` gave the guard a slug that matched no row — and
+     * `SubscriptionLifecycle::restrictsNewSellingForStore()` answers **false** for everything that
+     * is not a `Store`, by design, because an unreadable case must never refuse a paid-up store —
+     * so the guard failed open, and the handler then trimmed, resolved the lapsed store and wrote
+     * the order. Measured before the fix: HTTP 200, no guard sentence.
+     *
+     * WHY THE OTHER FOUR DOORS WERE NEVER EXPOSED, measured rather than assumed: `getStore()` does
+     * not trim either, so on `process-order`, `place-order`, `-guest` and `order-save` the guard
+     * and the handler use the identical byte string and a padded slug fails in both places.
+     * `whatsapp()` is the only order writer in the application that normalises its slug.
+     *
+     * THE SECOND VARIANT IS CLOSED IN THE HANDLER, NOT IN THE GUARD, AND THAT PLACEMENT IS THE
+     * POINT. A whitespace-only segment (`POST /%20/whatsapp`) leaves the guard nothing to resolve —
+     * `trim(' ')` is empty, so it returns null and fails open — while `whatsapp()`'s documented
+     * body fallback picks `slug` out of REQUEST INPUT and sells. Teaching the guard to read the
+     * body would break the one rule it exists to uphold (CLAUDE.md §1: a tenant predicate built
+     * from caller-supplied input is not a tenant check, four defects). So the handler refuses a
+     * route segment that is present but whitespace, and the fallback keeps working for a segment
+     * that is genuinely absent.
+     *
+     * THE ASSERTIONS ARE KEYED ON THE GUARD'S OWN SENTENCE, not on a status: `whatsapp()`'s own
+     * refusals are HTTP 200 `{status: 0}`, so a status assertion here would be satisfied by the
+     * wrong thing in both directions.
+     */
+    #[Test]
+    public function test_a_padded_slug_cannot_walk_past_the_guard(): void
+    {
+        config(['saas.grace_period_days' => 7]);
+
+        $refusal = __('This store is not accepting new orders at the moment.');
+        $lapsed = $this->storeWhoseOwnerLapsed(30);
+
+        $padded = $this->postJson('/%20' . $lapsed->slug . '/whatsapp', ['payment_type' => 'whatsapp']);
+
+        $this->assertSame($refusal, $padded->json('message'), sprintf(
+            'A LEADING SPACE IN THE SLUG SEGMENT WALKED PAST THE SAAS-004 GUARD. The guard resolved '
+            . 'no store from "%s" and fails open for an unreadable store by design, while '
+            . '`PaymentController::whatsapp()` trims and resolves it. The guard must resolve the '
+            . 'store the handler will use. Got: %s',
+            ' ' . $lapsed->slug,
+            json_encode($padded->json())
+        ));
+
+        $before = \App\Models\Order::withoutGlobalScopes()->where('store_id', $lapsed->id)->count();
+
+        $whitespaceOnly = $this->postJson('/%20/whatsapp', [
+            'payment_type' => 'whatsapp',
+            'slug' => $lapsed->slug,
+        ]);
+
+        /*
+         * KEYED ON THE REASON AND ON THE TABLE, NOT ON THE STATUS — and the first draft of this
+         * assertion was `assertNotSame(200, ...)`, which FAILED AGAINST THE WORKING FIX. CLAUDE.md
+         * §1 says it in one line: `ApiResponser::error()` returns **HTTP 200** with `{status: 0}`
+         * unless a code is passed, and the shipped Flutter app force-logs-out on any 401, so this
+         * handler's refusals are deliberately 200s. A status assertion here is satisfied by the
+         * wrong thing in both directions: it reads a successful order and a refusal identically.
+         *
+         * The order count is the claim that actually matters — SAAS-004 is about whether a sale
+         * happens — and it is read `withoutGlobalScopes()` because `Order` is in no `scoped_models`
+         * allowlist and a scoped read would answer against whichever tenant happened to resolve.
+         */
+        $this->assertSame('Store not found.', $whitespaceOnly->json('data.message'), sprintf(
+            'A WHITESPACE-ONLY SLUG SEGMENT PLUS A POSTED `slug` WALKED PAST THE SAAS-004 GUARD. '
+            . 'The guard has nothing to resolve from a blank segment and must not read the body to '
+            . 'find out — so the refusal belongs in `PaymentController::whatsapp()`, which must '
+            . 'treat a present-but-blank route segment as an unknown store rather than falling '
+            . 'back to request input. Got: %s',
+            json_encode($whitespaceOnly->json())
+        ));
+
+        $this->assertSame(
+            $before,
+            \App\Models\Order::withoutGlobalScopes()->where('store_id', $lapsed->id)->count(),
+            'an order was written on a store past its grace period through a blank route segment '
+            . 'and a posted slug. The refusal message is not the claim — this is.'
+        );
+    }
+
+    /**
+     * AND THE PAID-UP DIRECTION OF THE SAME FIX, because trimming inside the guard makes it resolve
+     * MORE stores and a fix that only tightens still has to be shown not to refuse a current
+     * subscription. A padded slug for a paid-up store must not produce the guard's sentence.
+     */
+    #[Test]
+    public function test_a_padded_slug_does_not_refuse_a_paid_up_store(): void
+    {
+        config(['saas.grace_period_days' => 7]);
+
+        $refusal = __('This store is not accepting new orders at the moment.');
+        $paidUp = $this->storeWhoseOwnerIsPaidUp();
+
+        $padded = $this->postJson('/%20' . $paidUp->slug . '/whatsapp', ['payment_type' => 'whatsapp']);
+
+        $this->assertNotSame($refusal, $padded->json('message'),
+            'trimming inside the guard made it refuse a PAID-UP store. The fix for the padded-slug '
+            . 'bypass may only ever tighten what is refused for a lapsed subscription.');
+    }
+
+    #[Test]
+    public function test_premise_nothing_writes_the_orders_table_raw(): void
+    {
+        $offenders = [];
+
+        foreach ($this->applicationFiles() as $relative) {
+            $class = basename($relative, '.php');
+
+            foreach ($this->methodsIn($relative) as $method) {
+                if (preg_match_all('/table\(\s*[\'"]orders[\'"]\s*\)/', $method['body'], $m, PREG_OFFSET_CAPTURE) < 1) {
+                    continue;
+                }
+
+                foreach ($m[0] as $hit) {
+                    $tail = substr($method['body'], $hit[1], 400);
+
+                    if (preg_match('/->\s*(insert|insertGetId|insertOrIgnore|updateOrInsert)\s*\(/', $tail) === 1) {
+                        $offenders[] = $class . '::' . $method['name'];
+                    }
+                }
+            }
+        }
+
+        $offenders = array_values(array_unique($offenders));
+        sort($offenders);
+
+        $this->assertSame([], $offenders, sprintf(
+            "These methods insert into the `orders` table without going through `App\\Models\\Order`:"
+            . "\n  %s\n\nThe SAAS-004 order-writer census (and every Eloquent-keyed guard, observer "
+            . "and cache flush on orders) is blind to a raw insert. Write through the model.",
+            implode("\n  ", $offenders)
+        ));
+    }
+
+    /**
+     * THE COLLISION THAT MADE THE FIRST VERSION OF THIS CENSUS REPORT 39 WRITERS FOR 18.
+     *
+     * Kept as a case rather than as prose because it is the reason the signal is a pattern and not
+     * a substring, and because a future reader "simplifying" `ORDER_CREATION` back to
+     * `str_contains($body, 'Order::create(')` would reintroduce twenty `PlanOrder` plan purchases
+     * into a population whose buckets decide what gets refused. Gating a plan purchase would stop
+     * a lapsed merchant paying to be reinstated.
+     *
+     * The assertion is a strict inequality in the direction measured, not the two figures: this
+     * file's §3 rule is that a duplicated figure is only safe if something checks it, and the
+     * honest check here is "the substring form still over-reports", which stays true as the
+     * codebase moves.
+     */
+    #[Test]
+    public function test_premise_the_substring_form_of_this_signal_over_reports(): void
+    {
+        $loose = array_keys($this->methodsNaming(['new Order(', 'Order::create(']));
+        $precise = array_keys($this->orderWritingMethods());
+
+        $extra = array_values(array_diff($loose, $precise));
+
+        $this->assertNotSame([], $extra,
+            'the substring form of this signal no longer over-reports. Either `PlanOrder::create(` '
+            . 'has left the codebase — in which case delete this case and say so — or the precise '
+            . 'pattern has been widened to admit the collision it exists to exclude.');
+
+        $planSites = $this->methodsNaming(['PlanOrder::create(']);
+
+        $planPurchases = array_values(array_filter(
+            $extra,
+            fn (string $site): bool => isset($planSites[$site])
+        ));
+
+        $this->assertNotSame([], $planPurchases,
+            'the extra sites the substring form reports are no longer plan purchases, so the reason '
+            . 'recorded in ORDER_CONSTRUCTION/ORDER_CREATION no longer describes what is happening. '
+            . 'Re-measure before trusting either list.');
+    }
+
+    /**
+     * THE VENDORED POPULATION IS DECLARED TOO, because `applicationFiles()` cannot see it and
+     * `packages/workdo/` must not be edited. A new vendored order writer arriving with a module
+     * upgrade is a selling door nobody chose, and this is the only place that would say so.
+     */
+    #[Test]
+    public function test_every_vendored_order_writer_is_declared(): void
+    {
+        $found = [];
+        $root = base_path('packages/workdo');
+
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+        );
+
+        foreach ($iterator as $entry) {
+            if (! $entry->isFile() || $entry->getExtension() !== 'php') {
+                continue;
+            }
+
+            $source = (string) file_get_contents($entry->getPathname());
+
+            if (preg_match(self::ORDER_CONSTRUCTION, $source) === 1
+                || preg_match(self::ORDER_CREATION, $source) === 1) {
+                $found[] = 'packages/workdo' . substr($entry->getPathname(), strlen($root));
+            }
+        }
+
+        $found = array_values(array_unique($found));
+        sort($found);
+
+        $declared = array_keys(self::VENDORED_WRITERS);
+        sort($declared);
+
+        $this->assertSame($declared, $found, sprintf(
+            "The vendored files naming the order-creation vocabulary have changed.\n  declared: %s"
+            . "\n  found:    %s\n\nA module upgrade can add an order writer. Classify it in "
+            . "VENDORED_WRITERS — and if it writes an order on a request path, it belongs in the "
+            . "owner question, not in a guard added here: `packages/workdo/` is not ours to edit.",
+            implode(', ', $declared),
+            implode(', ', $found)
+        ));
+    }
+
+    /**
+     * THE OPEN SELLING-POLICY QUESTION IS STATED SOMEWHERE A HUMAN WILL FIND IT, AND IS NOT
+     * ANSWERED HERE.
+     * =============================================================================================
+     *
+     * This case exists because the honest outcome of the census is a QUESTION, and a question that
+     * lives only in a test docblock is a question nobody asks. It asserts three things:
+     *
+     *  1. every bucket-3 writer still says it is awaiting the ruling — so gating one of them
+     *     requires editing the reason, which is where a reader meets this case;
+     *  2. none of them has quietly acquired the guard;
+     *  3. the owner-facing statement of the question exists and names every one of them.
+     *
+     * WHAT THE QUESTION IS. SAAS-004 restricts "new selling" after the grace period. The storefront
+     * doors refuse. The merchant panel, the admin Flutter app, the POS till and the exchange path
+     * do not. Whether those should refuse is a commercial decision: a POS refusal turns away a
+     * customer standing at the counter, and an exchange refusal strands one who has already handed
+     * goods back. Engineering can state the divergence and must not resolve it.
+     */
+    #[Test]
+    public function test_the_unresolved_selling_policy_question_is_stated(): void
+    {
+        $statement = base_path(self::OWNER_QUESTION_DOCUMENT);
+
+        $this->assertFileExists($statement,
+            'the SAAS-004 selling-policy question has no owner-facing statement. The census '
+            . 'produces a question, not an answer, and a question only in a test docblock is one '
+            . 'nobody will answer.');
+
+        $text = (string) file_get_contents($statement);
+        $all = $this->middlewareByUri();
+
+        foreach (self::MERCHANT_SIDE_WRITERS_AWAITING_AN_OWNER_RULING as $writer => $reason) {
+            $this->assertStringContainsString('pending the owner ruling', $reason,
+                $writer . ' no longer says it is awaiting the SAAS-004 ruling. If the owner has '
+                . 'ruled, record the decision id here and in ' . self::OWNER_QUESTION_DOCUMENT
+                . '; if not, the reason must keep saying so.');
+
+            $this->assertStringContainsString($writer, $text,
+                $writer . ' is awaiting the SAAS-004 ruling and is not named in '
+                . self::OWNER_QUESTION_DOCUMENT . '. The owner cannot rule on a door they have '
+                . 'not been shown.');
+        }
+
+        $merchantRoutes = [
+            'POST order',
+            'POST api/admin/createOrderViaApi',
+            'POST pos',
+            'POST pos/data/store',
+        ];
+
+        foreach ($merchantRoutes as $uri) {
+            $this->assertArrayHasKey($uri, $all, "premise: the route {$uri} exists");
+            $this->assertNotContains(
+                LapsedSubscriptionSellingGuard::class,
+                $all[$uri],
+                $uri . ' is a merchant-side order door and the owner has NOT ruled that it should '
+                . 'refuse for a lapsed subscription. Gating it here would be an invented '
+                . 'restriction on a legitimate merchant, POS or exchange operation. Get the ruling '
+                . 'first — ' . self::OWNER_QUESTION_DOCUMENT . ' states the question.'
+            );
+        }
+    }
+
     #[Test]
     public function test_every_new_order_door_carries_the_guard(): void
     {
-        $doors = [
-            'POST {storeSlug?}/process-order',
-            'POST api/{slug}/place-order',
-            'POST api/{slug}/place-order-guest',
-        ];
+        $doors = array_values(self::GATED_ENTRY_DOORS);
 
         $all = $this->middlewareByUri();
 

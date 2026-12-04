@@ -31,6 +31,12 @@ enforcement moved rather than vanished:
 - `App\Http\Middleware\LapsedSubscriptionSellingGuard` is attached at the three doors that open a
   new order from outside the panel — `POST api/{slug}/place-order`, its `-guest` twin
   (`routes/api.php`) and `POST {storeSlug?}/process-order` (`routes/customer.php`).
+  **HISTORICAL AS OF 2026-12-04, AND THE COUNT WAS THE ERROR RATHER THAN THE CLAIM.** This document
+  is dated and the sentence was true of the tree it measured. The number came from a list of route
+  URIs, and a census over order WRITERS later found three more storefront entry doors that were
+  selling on day 15: `POST {storeSlug?}/whatsapp`, `POST {storeSlug?}/telegram` and
+  `POST api/{slug}/order-save`. All six now carry the guard; see
+  `PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md`.
 - `config/saas.php` now ships `'grace_period_days' => env('SAAS_GRACE_PERIOD_DAYS', 14)`, measured
   in this pass. Owner decision `J27` (2026-11-30) set the figure, so the mechanism is **no longer
   inert**: on the 15th day after `plan_expire_date` a lapsed merchant's storefront stops accepting

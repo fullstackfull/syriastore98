@@ -139,12 +139,16 @@ Route::post('{slug}/update-address', [ApiController::class, 'update_address'])->
 Route::post('{slug}/update-user-image', [ApiController::class, 'update_user_image'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/confirm-order', [ApiController::class, 'confirm_order'])->middleware(['custom.auth', 'APILog']);
 /*
- * SAAS-004. THE OTHER TWO DOORS THAT OPEN A NEW ORDER. No client in either repository calls the
- * storefront API, but these create orders, so they carry the same guard as the web checkout. The
- * guard reads the store from the ROUTE -- and these spell the parameter `{slug}` where
- * `routes/customer.php` spells it `{storeSlug?}`, which is why
+ * SAAS-004. TWO OF THE STOREFRONT API's THREE DOORS THAT OPEN A NEW ORDER -- the third is
+ * `order-save`, roughly fifty lines down, which carries the same guard since 2026-12-04. No client
+ * in either repository calls the storefront API, but these create orders, so they carry the same
+ * guard as the web checkout. The guard reads the store from the ROUTE -- and these spell the
+ * parameter `{slug}` where `routes/customer.php` spells it `{storeSlug?}`, which is why
  * `LapsedSubscriptionSellingGuard::resolveStore()` reads both rather than calling `getStore()`.
- * INERT until `config('saas.grace_period_days')` is set.
+ *
+ * THE GUARD IS LIVE. This comment said *"INERT until `config('saas.grace_period_days')` is set"*
+ * until 2026-12-04; the config has shipped a 14-day default since owner decision `J27`
+ * (2026-11-30), so day 15 after a lapse refuses here.
  */
 Route::post('{slug}/place-order', [ApiController::class, 'place_order'])->middleware(['custom.auth', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
 Route::post('{slug}/place-order-guest', [ApiController::class, 'place_order'])->middleware(['custom.auth','APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
@@ -200,7 +204,14 @@ Route::post('{slug}/user-delete', [ApiController::class, 'user_delete'])->middle
 Route::post('{slug}/subscribe', [ApiController::class, 'subscribe'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/discount-products', [ApiController::class, 'discountProducts'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/add-review', [ApiController::class, 'add_review'])->middleware(['custom.auth','APILog']);
-Route::post('{slug}/order-save', [ApiController::class, 'ordersave'])->middleware(['custom.auth','APILog']);
+/*
+ * SAAS-004. `ordersave()` writes an `Order::SOURCE_STOREFRONT` row from the cart and is never a
+ * gateway return (nothing builds this path as a `return_url`), so it is a storefront entry door
+ * exactly like `place-order` two dozen lines up, and it carries the same guard. It was the only
+ * storefront API order door without one until 2026-12-04, found by inverting
+ * `LapsedSubscriptionSellingGuardTest` onto order WRITERS rather than onto a list of three routes.
+ */
+Route::post('{slug}/order-save', [ApiController::class, 'ordersave'])->middleware(['custom.auth','APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
 Route::post('{slug}/order-cancel', [DashboardController::class, 'orderCancel'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/variant-list', [ApiController::class, 'variant_list'])->middleware(['custom.auth','APILog']);
 

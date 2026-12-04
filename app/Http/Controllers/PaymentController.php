@@ -5602,6 +5602,30 @@ $result = app(\App\Services\StoreNotificationService::class)
         $routeSlug = is_string($slug) ? trim($slug) : '';
         $bodySlug = !empty($requests_data['slug']) ? (string) $requests_data['slug'] : '';
 
+        /*
+         * A PRESENT-BUT-BLANK SEGMENT IS AN UNKNOWN STORE, NOT AN ABSENT PARAMETER — and until
+         * 2026-12-04 it fell through to `$bodySlug` and sold. Found by an independent review of the
+         * change that put `LapsedSubscriptionSellingGuard` on this route.
+         *
+         * `POST /%20/whatsapp` with `slug=<lapsed store>` in the body: the guard ahead of this
+         * handler has a blank route segment, resolves nothing and fails open (it must, so that an
+         * unreadable store can never refuse a paid-up one), and this method then took the store
+         * from REQUEST INPUT and wrote the order on a store past its grace period. The fix belongs
+         * here rather than in the guard, because the guard's contract is that the store comes from
+         * the route — teaching it to read the body would be the defect CLAUDE.md §1 records four
+         * times over.
+         *
+         * THE DOCUMENTED FALLBACK IS PRESERVED. Point 1 of the docblock above says the body is
+         * consulted only when the optional parameter is genuinely absent, and that is still true:
+         * `$slug` is then not a string at all, `$routeSlug` is `''` through the `is_string` arm,
+         * and the fallback runs. What is refused is a segment that WAS sent and holds nothing but
+         * whitespace, which no legitimate caller produces — the shipped forms build their action
+         * with `route('user.whatsapp', $slug)`.
+         */
+        if (is_string($slug) && $routeSlug === '' && trim($slug) !== $slug) {
+            return $this->error(['message' => __('Store not found.')]);
+        }
+
         if ($routeSlug !== '' && $bodySlug !== '' && $routeSlug !== $bodySlug) {
             \Illuminate\Support\Facades\Log::warning('Whatsapp order writer: posted slug does not match the route slug; the route wins.', [
                 'route_slug' => $routeSlug,

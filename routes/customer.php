@@ -247,17 +247,41 @@ Route::post(
      * grace period" belongs. `front_end/common/checkout/checkout_form.blade.php` builds
      * `['payment.process', $store->slug]`; `GAP-267` records the old `{storeSlug?}/place-order` web
      * route pointing at a method that does not exist and being withdrawn, so there is no second
-     * web door. The guard is INERT until `config('saas.grace_period_days')` is set -- see
-     * `config/saas.php` for the owner's one-line question -- and the preserved surfaces
-     * (`track-order`, `support-ticket`, the cart) carry it on none of their declarations, asserted
-     * in both directions by `tests/Feature/Saas/LapsedSubscriptionSellingGuardTest.php`.
+     * web door. The preserved surfaces (`track-order`, `support-ticket`, the cart) carry it on none
+     * of their declarations, asserted in both directions by
+     * `tests/Feature/Saas/LapsedSubscriptionSellingGuardTest.php`.
+     *
+     * THE GUARD IS LIVE, AND THE SENTENCE HERE SAID IT WAS INERT UNTIL 2026-12-04. It read *"The
+     * guard is INERT until `config('saas.grace_period_days')` is set -- see `config/saas.php` for
+     * the owner's one-line question"*. `config/saas.php` ships `env('SAAS_GRACE_PERIOD_DAYS', 14)`
+     * since owner decision `J27` (2026-11-30), so day 15 after a lapse refuses on every route
+     * below that carries the guard. There is no open question in `config/saas.php` any more.
+     *
+     * AND "THE WEB DOOR" WAS THREE ROUTES, NOT ONE. A census over order WRITERS rather than over
+     * routes somebody listed (`LapsedSubscriptionSellingGuardTest::
+     * test_every_order_writer_is_gated_or_declared()`) found that `user.whatsapp` and
+     * `user.telegram` reach `PaymentController::whatsapp()`, which builds a fresh
+     * `Order::SOURCE_STOREFRONT` row from the cart with no gateway anywhere in it -- the shopper
+     * picks "WhatsApp"/"Telegram" in the checkout payment list (`front_end/pages/checkout.blade.php`,
+     * `front_end/sections/payment_list.blade.php`) and posts straight here. That is the same act of
+     * selling as `process-order`, through a different payment method, so it carries the same guard.
+     *
+     * `get-payment-status` DELIBERATELY DOES NOT, and that is the measured half. It is the generic
+     * storefront gateway RETURN -- `store.payment.status` is built as a `return_url`,
+     * `callback_url` or `success_url` 48 times in `PaymentService` -- so a refusal here would
+     * refuse a sale after the shopper's money had already moved. It reaches the same writer as
+     * `process-order` and must stay open for exactly that reason.
      */
     Route::any('{storeSlug?}/process-order', [PaymentController::class, 'processOrder'])
         ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
         ->name('payment.process');
     Route::post('{storeSlug?}/get-massage', [PaymentController::class, 'getWhatsappUrl'])->middleware('throttle:storefront-relay')->name('get.whatsappurl');
-    Route::post('{storeSlug?}/telegram', [PaymentController::class, 'whatsapp'])->name('user.telegram');
-    Route::post('{storeSlug?}/whatsapp', [PaymentController::class, 'whatsapp'])->name('user.whatsapp');
+    Route::post('{storeSlug?}/telegram', [PaymentController::class, 'whatsapp'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
+        ->name('user.telegram');
+    Route::post('{storeSlug?}/whatsapp', [PaymentController::class, 'whatsapp'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
+        ->name('user.whatsapp');
     Route::any('{storeSlug?}/get-payment-status', [PaymentController::class, 'getProductStatus'])->name('store.payment.status');
     
     Route::post('custom-msg/{slug?}', [SettingController::class, 'customMassage'])->name('customMassage');

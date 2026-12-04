@@ -1,0 +1,137 @@
+# SAAS-004 — the one unresolved selling-policy question
+
+**Status: OPEN. Awaiting an owner decision. Nothing is gated on the strength of this document.**
+**Date: 2026-12-04.** Produced by the final #137 audit, from a measured census, not from a review
+opinion.
+
+---
+
+## 1. What is already decided, and is already live
+
+SAAS-004 — *"تقييد البيع الجديد بعد انتهاء فترة السماح"* — restricts **new selling** after the
+subscription grace period, while preserving existing orders, order tracking and support.
+
+That is implemented and **live**, which is itself a correction recorded here because three places in
+the repository said the opposite until today:
+
+- `config/saas.php` ships `'grace_period_days' => env('SAAS_GRACE_PERIOD_DAYS', 14)`. The default is
+  **present**, settled by owner decision `J27` on 2026-11-30.
+- So a subscription that lapsed **15 days ago** refuses new orders on every door carrying
+  `App\Http\Middleware\LapsedSubscriptionSellingGuard`, today, for every merchant.
+- The shopper is told only *"This store is not accepting new orders at the moment."* — a
+  subscription state is commercial information about a third party and is not disclosed.
+
+The preserved surfaces carry the guard on none of their declarations, asserted positively:
+`track-order`, `order-track`, `support-ticket`, `add-ticket`, `store-ticket`, `cart`.
+
+## 2. What the census found, and what was fixed without needing a new decision
+
+`tests/Feature/Saas/LapsedSubscriptionSellingGuardTest` previously named **three** route URIs and
+asserted each carried the guard. That is a list of doors somebody thought of, not a census. It has
+been inverted onto order **writers**: every method in `app/` that constructs or creates an
+`App\Models\Order` must now appear in exactly one declared bucket, so a new order writer fails the
+suite by default.
+
+Measured population: **18** methods in `app/`, plus **4** files in `packages/workdo/` of which one
+writes an order on a request path. Eloquent is the only writer of the `orders` table — 15
+`table('orders')` sites in `app/`, none of them an insert, zero in the vendored modules — and a
+premise case now keeps that true.
+
+**Three storefront doors were selling on day 15 while the other three refused.** These were closed
+today, and they needed no new decision, because the owner has already approved restricting
+storefront new-order entry and these are the same act of selling through a different payment method:
+
+| Door | Writer | Why it is storefront entry |
+|---|---|---|
+| `POST {storeSlug?}/whatsapp` | `PaymentController::whatsapp` | the checkout payment list's relay option; writes `Order::SOURCE_STOREFRONT` from the cart, with no gateway in the method |
+| `POST {storeSlug?}/telegram` | `PaymentController::whatsapp` | the same handler and the same form |
+| `POST api/{slug}/order-save` | `ApiController::ordersave` | the storefront API's analogue of `place-order`, which was already gated; never built as a return URL |
+
+**And wiring those three doors exposed a real bypass of the guard, which is fixed.** An
+independent review of the change found it the same day. `LapsedSubscriptionSellingGuard::resolveStore()`
+trimmed the route segment to decide whether to look it up, then queried the **untrimmed** string;
+`PaymentController::whatsapp()` is the only order writer in the application that normalises its
+slug. So `POST /%20<slug>/whatsapp` gave the guard a slug matching no row — and an unresolvable
+store answers *"not restricted"* deliberately, so that an unreadable case can never refuse a
+paid-up store — and the guard failed open while the handler resolved the lapsed store and wrote the
+order. Both halves are closed (the guard trims; the handler refuses a present-but-blank segment
+rather than falling back to the posted `slug`) and both are mutation-proved. **The lesson for this
+document:** neither of the two new instruments could see it. A census of *which routes carry the
+guard* and a drive proving *one of them refuses* were both correct while the guard was walkable, so
+"the door is gated" and "the door refuses the right store" are separate claims.
+
+**One door that looks like a bypass is deliberately left open, and must stay open.**
+`ANY {storeSlug?}/get-payment-status` reaches `PaymentController::getProductStatus` — the very
+writer the gated `process-order` protects. It is the generic storefront **gateway return**:
+`store.payment.status` is built as a `return_url`, `callback_url` or `success_url` **48 times** in
+`PaymentService`. Gating it would refuse a sale *after the shopper's money had moved*, which is the
+worst outcome SAAS-004 has available. The seven provider-specific return legs are open for the same
+reason.
+
+## 3. THE QUESTION
+
+Four order writers create orders **without a shopper checking out**. None of them is gated. None of
+them will be gated without a decision from you.
+
+| Writer | Route | What it is |
+|---|---|---|
+| `OrderController::store` | `POST order` | a merchant types a phone or WhatsApp order into the panel |
+| `DashboardController::createOrderViaApi` | `POST api/admin/createOrderViaApi` | the shipped admin Flutter app creating an order |
+| `PosController::store` | `POST pos`, `POST pos/data/store` | a POS till serving someone standing in the shop |
+| `OrderReplacement::cancelAndReplace` | no route of its own | an exchange that replaces a returned item |
+
+A fifth sits in a vendored module and is not ours to edit in any case:
+`packages/workdo/LotteryPrizes/.../LotteryResultController::store` saves a `Paid` order per winning
+ticket when a merchant draws a lottery result.
+
+**The question, exactly:**
+
+> After the grace period has expired, should a merchant still be able to create an order from the
+> merchant panel, the admin app, the POS till, or the exchange/replacement path?
+
+### Why engineering is not answering it
+
+It is a commercial question, and each candidate answer harms someone:
+
+- **Gate them all.** Consistent, and the strongest pressure to renew. But a POS refusal turns away a
+  customer standing at the counter with cash in hand, and an exchange refusal strands a customer who
+  has *already handed the goods back* — the platform would be holding both the money and the goods.
+- **Gate none of them.** Preserves every legitimate merchant operation, which is what the words
+  "legitimate merchant, POS or exchange operations" protect. But a merchant can then keep trading
+  indefinitely by taking orders through the panel or the till, and SAAS-004's commercial purpose is
+  reduced to a storefront inconvenience.
+- **Gate some.** The defensible split is *new sales* (panel, admin app, POS) versus *completing an
+  obligation already incurred* (exchange/replacement, which creates no new revenue). This is the
+  option engineering would propose if asked, and it is still a commercial judgement, not a
+  derivation.
+
+### What a decision needs to say
+
+1. Which of the four writers refuse, and which do not.
+2. For any that refuse: what the merchant sees. The shopper-facing text deliberately hides the
+   billing state; a merchant-facing refusal should presumably say plainly that the subscription has
+   lapsed and link to renewal — the opposite requirement.
+3. Whether the exchange path is treated as a new sale or as completing an existing obligation.
+4. Whether the vendored lottery draw is in scope at all, given `packages/workdo/` is not edited
+   here.
+
+## 4. What happens until you decide
+
+- Nothing changes. All four stay ungated.
+- `LapsedSubscriptionSellingGuardTest::test_the_unresolved_selling_policy_question_is_stated()`
+  asserts that each of the four still records *"pending the owner ruling"*, that none has quietly
+  acquired the guard, and that each is named in this document. Gating one therefore requires editing
+  the declaration, which is where the next reader meets this question.
+- A merchant whose subscription has lapsed is also still subject to the pre-existing
+  `assignPlan(1)` downgrade at next login, which is unrelated to this guard and unchanged.
+
+## 5. Evidence
+
+| Claim | Where |
+|---|---|
+| the guard is live with a 14-day default | `config/saas.php`, `App\Support\Saas\SubscriptionLifecycle::graceDays()` |
+| the writer census and its four buckets | `tests/Feature/Saas/LapsedSubscriptionSellingGuardTest` |
+| no raw insert into `orders` | `…::test_premise_nothing_writes_the_orders_table_raw()` |
+| the `PlanOrder::create(` substring collision — 39 reported for 18 real | `…::test_premise_the_substring_form_of_this_signal_over_reports()` |
+| `get-payment-status` is the generic gateway return | `app/Services/PaymentService.php`, 48 `store.payment.status` URL builds |
+| the three doors closed today | `routes/customer.php`, `routes/api.php`, and `…::test_every_new_order_door_carries_the_guard()` |

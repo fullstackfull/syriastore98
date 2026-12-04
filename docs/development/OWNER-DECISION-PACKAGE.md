@@ -1364,6 +1364,17 @@ effect would have concluded it had not — and found an inert mechanism where a 
 restriction exists. Found by the recommendation pass, in a NOTE from outside its own permitted
 range rather than by anything that checks.
 
+**A SECOND PART OF THE KEPT SENTENCE WENT STALE ON 2026-12-04, and it is the DOOR COUNT rather
+than the grace value.** The quotation says the guard is wired at *exactly the three doors that open
+a new order from outside the panel*. That was a list of route URIs, not a census. Inverting
+`LapsedSubscriptionSellingGuardTest` onto every method in `app/` that creates an `App\Models\Order`
+found **three more storefront entry doors with no guard**, which were therefore selling on day 15
+while the three listed here refused: `POST {storeSlug?}/whatsapp` and `POST {storeSlug?}/telegram`
+(the checkout payment list's relay options, both reaching `PaymentController::whatsapp()`, which
+writes an `Order::SOURCE_STOREFRONT` row with no gateway in it) and `POST api/{slug}/order-save`.
+All six carry the guard now. The quotation below is still kept unchanged, for the same reason as
+before.
+
 **The original sentence, kept unchanged:** `config/saas.php`'s grace value ships **NULL**, so the
 whole mechanism is **inert and nothing changes for any live merchant.** The guard (`LapsedSubscriptionSellingGuard`) is
 wired at exactly the three doors that open a new order from outside the panel — `POST

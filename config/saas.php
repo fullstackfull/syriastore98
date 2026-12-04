@@ -24,7 +24,14 @@ return [
     |
     | WHAT 14 DOES, stated as the consequence the owner accepted: on the 14th day after
     | `plan_expire_date` a lapsed merchant is still selling; **on the 15th their storefront stops
-    | accepting new orders** at the three doors `LapsedSubscriptionSellingGuard` is wired to.
+    | accepting new orders** at the SIX doors `LapsedSubscriptionSellingGuard` is wired to. **THIS
+    | SAID THREE UNTIL 2026-12-04**, and the three it did not count were selling on day 15 while the
+    | three it did count refused: `POST {storeSlug?}/whatsapp` and `/telegram` (the checkout payment
+    | list's relay options, both reaching `PaymentController::whatsapp()`) and
+    | `POST api/{slug}/order-save`. They were found by inverting
+    | `LapsedSubscriptionSellingGuardTest` from a list of three route URIs onto a census of every
+    | method in `app/` that creates an `App\Models\Order`, which is the only instrument that could
+    | have seen them.
     | Existing orders, fulfilment, refunds and the merchant panel are untouched, and the ~20 gateway
     | callback controllers are deliberately NOT gated — each continues a checkout that already
     | passed the door, and refusing there would reject a sale after the shopper's money had moved.
