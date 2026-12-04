@@ -738,6 +738,82 @@ class OrderRefundController extends Controller
 
             $returnVerdicts = \App\Services\ReturnInspection::VERDICTS;
 
+            /*
+             * `RET-003` / `RET-004` — THE EXCHANGE CONTROL'S DATA (`GAP-1003`).
+             *
+             * `App\Services\OrderExchange` and `POST order-exchange` shipped on owner ruling `J41`
+             * with **no view in the repository referencing them** — measured: zero occurrences of
+             * `order-exchange` under `resources/views/`. So the operation existed and no merchant
+             * could perform one, which is `F237`: a mechanism recorded as DONE whose production
+             * callers never existed.
+             *
+             * THREE THINGS, AND NONE OF THEM IS A RULE OF ITS OWN.
+             *
+             * 1. **Eligibility comes from the ENGINE**, line by line
+             *    ({@see \App\Services\OrderExchange::eligibilityFor()}), which asks the same
+             *    private predicates `record()` asks, in the same order. A loop here deciding
+             *    *"is this line returned"* would be a second answer to one question and would
+             *    drift towards offering a control the door refuses.
+             *
+             * 2. **The authorisation asked is the DOOR's, not this screen's**, and the three
+             *    permissions really are three: `OrderDocumentAccessGuard::PERMISSION` is
+             *    `'Show Order'`, `canManageRefunds()` wants `'Manage Order Refund Request'`, and
+             *    the exchange door's `OrderPolicy::updateStatus` wants `'Manage Order'`. Order-desk
+             *    staff can hold the first two and not the third, so the panel is rendered on the
+             *    gate that will actually answer the POST. `eligibilityFor()` is handed the
+             *    principal and asks `updateStatus` itself, operator-first.
+             *
+             * 3. **The replacement catalogue is explicitly store-scoped.** `Product` is NOT in
+             *    `config/tenancy.php`'s `scoped_models` and `null_tenant` is `open`, so
+             *    `getGlobalScopes()` answering `[StoreScope]` is the wrong question and the
+             *    predicate has to be written. The store comes from `$orderModel->store_id` — the
+             *    row this handler already resolved through `findOrderInCurrentStore()` — and never
+             *    from request input, which would only compare the caller's own two values. The
+             *    engine validates the chosen replacement against the same store again, so a
+             *    tampered option id is refused (`REFUSED_REPLACEMENT_FOREIGN`) rather than trusted.
+             *
+             * NO FIGURE IS PREVIEWED. The credit, the difference and its direction are
+             * `RefundIntegrityService`'s answer and are produced once, by `record()`, at commit.
+             * The screen shows what the recorded row carries.
+             */
+            $exchangeActor = Auth::user();
+            $exchangeReplacements = [];
+            $recordedExchanges = [];
+
+            if ($orderModel !== null) {
+                foreach ($productRefundData as $pid => $row) {
+                    $productRefundData[$pid]['exchange'] = \App\Services\OrderExchange::eligibilityFor(
+                        $orderModel,
+                        $pid,
+                        $row['variant_id'] ?? 0,
+                        $exchangeActor
+                    );
+                }
+
+                /* Keyed by product id so the view can show an exchange beside the line it belongs
+                   to. `forOrder()` is store-scoped and fails soft to an empty list. */
+                foreach (\App\Services\OrderExchange::forOrder($orderModel->store_id, $orderModel->id) as $recorded) {
+                    $recordedExchanges[(int) ($recorded->product_id ?? 0)] = $recorded;
+                }
+
+                /* Only fetched when some line can actually be exchanged: a catalogue read for a
+                   screen that will offer no control is work nobody asked for. */
+                $anyOffered = false;
+
+                foreach ($productRefundData as $row) {
+                    if (($row['exchange']['offered'] ?? false) === true) {
+                        $anyOffered = true;
+                        break;
+                    }
+                }
+
+                if ($anyOffered) {
+                    $exchangeReplacements = Product::where('store_id', $orderModel->store_id)
+                        ->orderBy('name')
+                        ->get(['id', 'name', 'price']);
+                }
+            }
+
             $plan = Plan::find(Auth::user()->plan_id);
             $store = Store::find(getCurrentStore());
             /* `GAP-1102`: ORDERED, so this read is deterministic rather than inheriting whatever
@@ -924,7 +1000,9 @@ class OrderRefundController extends Controller
                 'plan',
                 'productRefundData',
                 'returnVerdicts',
-                'refundEntitlement'
+                'refundEntitlement',
+                'exchangeReplacements',
+                'recordedExchanges'
             ));
         } catch (\Throwable $th) {
             return redirect()->back()->with('error', __('Something Went wrong.'));
