@@ -3,6 +3,7 @@
 namespace Tests\Unit\Security;
 
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -16,11 +17,21 @@ use Tests\TestCase;
  * roster went on printing 'every MySQL verification script reported all assertions held' — which is
  * what happened to fourteen of them."*
  *
- * **THAT GUARD FIRES ONLY WHEN THE RUNNER RUNS, AND NO CI JOB RUNS THE RUNNER.** Measured: zero
- * references to `run-mysql-verifications` anywhere under `.github/`. The runner also needs a live
- * MySQL, which the test environment does not have. So the one protection against an unregistered
- * harness was reachable only by a person who remembered — and `P05-23` says so in its own words:
- * *"its completeness ratchet only fires for whoever runs it by hand"*.
+ * **THAT GUARD FIRED ONLY WHEN THE RUNNER RAN, AND UNTIL 2026-12-04 NO CI JOB RAN THE RUNNER.**
+ * Measured at the time: zero references to `run-mysql-verifications` anywhere under `.github/`. So
+ * the one protection against an unregistered harness was reachable only by a person who remembered
+ * — and `P05-23` says so in its own words: *"its completeness ratchet only fires for whoever runs
+ * it by hand"*.
+ *
+ * **THAT SENTENCE IS NOW OUT OF DATE IN ONE HALF AND STILL TRUE IN THE OTHER, WHICH IS WHY IT IS
+ * CORRECTED HERE RATHER THAN DELETED.** The owner authorised a controlled MySQL/MariaDB CI service
+ * on 2026-12-04 (`P05-03` / `GAP-151`), and `.github/workflows/ci.yml`'s `mysql-verifications` job
+ * now runs the whole roster against a MariaDB 10.11 service container — so the runner's own guard
+ * does fire in CI, and `test_a_ci_job_runs_the_mysql_verification_roster` below keeps that true in
+ * both directions. What has NOT changed is the reason the invariants in this file belong in the
+ * Unit suite: they ask questions about two files and need no database, so they answer on every
+ * push, in every environment, including one with no server at all. A ratchet that needs a service
+ * container is a weaker ratchet than one that does not, and both are now in place.
  *
  * **THE INVARIANT NEEDS NO DATABASE.** "Is every harness on disk either invoked or exempt with a
  * reason" is a question about two files. So it belongs in the Unit suite, which CI runs and blocks
@@ -76,8 +87,18 @@ use Tests\TestCase;
  */
 class MysqlVerificationRosterIsCompleteTest extends TestCase
 {
+    use StripsSourceComments;
+
     private const RUNNER = 'tests/Support/Security/bin/run-mysql-verifications.sh';
     private const BIN = 'tests/Support/Security/bin';
+
+    /**
+     * `?:` FOLLOWED BY A QUOTED LITERAL ENDING IN `.sock` — the one shape that turns an
+     * EXPLICITLY EMPTY socket variable into a path. `? '...' :` (the long ternary, which is how
+     * the repaired harnesses distinguish unset from empty) does not match, because its colon
+     * comes after the string and not against the question mark.
+     */
+    private const EMPTY_SOCKET_BECOMES_A_PATH = '/\?:\s*([\'"])[^\'"]*\.sock\1/';
 
     /**
      * A WHOLE script name, and the trailing boundary is the entire point.
@@ -515,5 +536,232 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
 
         $this->assertStringContainsString('NOT_RUNNABLE_WITHOUT_A_PRODUCTION_RESTORE', $code,
             'the exemption array has been renamed or removed; this test parses it by name');
+    }
+
+    /* =============================================================================================
+     * THE CONNECTION, NOT THE REGISTRATION. The three cases below are a different invariant from
+     * the completeness ones above: not "is every harness registered" but "can the registered set
+     * reach a server that is not on this machine". Added 2026-12-04 with the `mysql-verifications`
+     * CI job (P05-03 / GAP-151), because the job rests on exactly these two properties and neither
+     * was asserted anywhere.
+     * ============================================================================================= */
+
+    /**
+     * `${MYSQL_SOCK-default}` AND NOT `${MYSQL_SOCK:-default}` — ONE CHARACTER, AND IT IS WHAT KEPT
+     * THE ROSTER OUT OF CI FOR THE WHOLE OF ITS EXISTENCE.
+     *
+     * The runner has always implemented a complete TCP mode: it branches on an empty socket and
+     * every harness takes a host and a port as an alternative. None of it was reachable. `:-`
+     * substitutes the default for an EMPTY value as well as an unset one, so `MYSQL_SOCK=` — the
+     * only way to ask for TCP — still produced `/var/run/mysqld/mysqld.sock`, every harness tried a
+     * socket that does not exist on a runner, and the host branch could never be taken.
+     *
+     * THE SHELL SEMANTICS ARE PROVEN HERE RATHER THAN RESTATED. A test that only asserted the
+     * absence of a colon would be asserting a spelling; this one runs both forms and shows that
+     * they differ, so the reason the spelling matters is in the evidence and not just in the prose.
+     */
+    #[Test]
+    public function test_the_runner_lets_an_explicitly_empty_socket_select_tcp(): void
+    {
+        $code = implode("\n", $this->runnerCodeLines());
+
+        $this->assertStringContainsString('SOCK="${MYSQL_SOCK-', $code,
+            'run-mysql-verifications.sh no longer reads MYSQL_SOCK with the `-` default form. '
+            . 'Without it an explicitly empty MYSQL_SOCK cannot select the TCP branch, and the '
+            . 'mysql-verifications CI job — whose service container has no socket to share — '
+            . 'cannot connect at all.');
+
+        $this->assertStringNotContainsString('${MYSQL_SOCK:-', $code,
+            'run-mysql-verifications.sh is back to `${MYSQL_SOCK:-...}`. That substitutes the '
+            . 'default for an EMPTY value as well as an unset one, so `MYSQL_SOCK=` — the only way '
+            . 'to ask for TCP — silently becomes a socket path again. This is the exact regression '
+            . 'that made the roster unrunnable in CI.');
+
+        /*
+         * THE PREMISE, EXECUTED. If bash did not distinguish the two forms the assertions above
+         * would be superstition. Run under `env -u` so the variable is genuinely unset for one
+         * case and genuinely empty for the other.
+         */
+        $unsetCase = trim((string) shell_exec(
+            'env -u MYSQL_SOCK bash -c \'printf "%s" "${MYSQL_SOCK-DEFAULTED}"\' 2>/dev/null'
+        ));
+        $emptyDash = trim((string) shell_exec(
+            'MYSQL_SOCK= bash -c \'printf "%s" "${MYSQL_SOCK-DEFAULTED}"\' 2>/dev/null'
+        ));
+        $emptyColon = trim((string) shell_exec(
+            'MYSQL_SOCK= bash -c \'printf "%s" "${MYSQL_SOCK:-DEFAULTED}"\' 2>/dev/null'
+        ));
+
+        $this->assertSame('DEFAULTED', $unsetCase,
+            'an UNSET MYSQL_SOCK must still get the default, or a hand-run on a developer machine '
+            . 'would stop finding the local socket');
+        $this->assertSame('', $emptyDash,
+            'the `-` form must pass an explicitly empty value through, which is how TCP is '
+            . 'requested');
+        $this->assertSame('DEFAULTED', $emptyColon,
+            'the `:-` form must be shown to swallow an explicitly empty value — this is the '
+            . 'measurement that makes the two assertions above meaningful rather than stylistic');
+    }
+
+    /**
+     * NO HARNESS MAY SUBSTITUTE A SOCKET PATH FOR AN EXPLICITLY EMPTY VARIABLE — the same bug one
+     * layer down, and it was in TWELVE harnesses.
+     *
+     * `getenv('X_MYSQL_SOCKET') ?: '/var/run/mysqld/mysqld.sock'` has the identical defect: `?:`
+     * treats `''` like unset. Passing `X_MYSQL_SOCKET=` therefore handed PDO a socket path that
+     * does not exist on a runner, and the harness answered
+     * `SQLSTATE[HY000] [2002] No such file or directory` and measured nothing. Found by running
+     * the whole roster in a private mount namespace with the socket hidden — which is what a CI
+     * runner looks like — and then confirmed statically against every harness on disk.
+     *
+     * THE SAFE SHAPE IS ENUMERATED, NOT THE DANGEROUS ONE, so a spelling nobody has written yet is
+     * caught too: a harness may resolve its socket to the empty string, to null, or to a path it
+     * found with `file_exists`, and it may default an UNSET value to anything it likes. What it may
+     * not do is turn an explicitly empty value into a path. The detector keys on `?:` followed by a
+     * quoted literal ending in `.sock`, which is that one shape and nothing else.
+     *
+     * COMMENTS ARE STRIPPED FIRST. The fix's own note quotes `?:` and the socket path while
+     * explaining why they were removed, so a census over raw source would be satisfied — or
+     * broken — by prose about the thing it measures. That trap has fired eight times in this
+     * repository and this is the ninth place it would have.
+     */
+    #[Test]
+    public function test_no_harness_turns_an_explicitly_empty_socket_variable_into_a_path(): void
+    {
+        $offenders = [];
+        $scanned = 0;
+
+        foreach ($this->harnessesOnDisk() as $stem) {
+            $relative = self::BIN . '/' . $stem . '.php';
+
+            if (! is_file($this->root() . '/' . $relative)) {
+                continue;
+            }
+
+            $scanned++;
+            $code = $this->sourceWithoutComments($relative);
+
+            if (preg_match_all(self::EMPTY_SOCKET_BECOMES_A_PATH, $code, $m)) {
+                foreach ($m[0] as $hit) {
+                    $offenders[] = $stem . ': ' . trim($hit);
+                }
+            }
+        }
+
+        /* PREMISE: a census that reads nothing passes. */
+        $this->assertGreaterThan(50, $scanned,
+            'the harness glob read almost nothing, so a clean result would mean nothing');
+
+        sort($offenders);
+
+        $this->assertSame([], $offenders,
+            "A MySQL harness turns an explicitly empty socket variable into a socket path:\n"
+            . '  ' . implode("\n  ", $offenders) . "\n"
+            . "Use `\$x = getenv('X') === false ? '/var/run/mysqld/mysqld.sock' : getenv('X');` so "
+            . "an UNSET value still defaults (a hand-run on a developer machine is unchanged) and "
+            . "an EMPTY one selects TCP. With `?:` the harness answers SQLSTATE[HY000] [2002] on "
+            . "any runner that has no local mysqld, which is every runner the mysql-verifications "
+            . 'job uses.');
+
+        /* THE OTHER DIRECTION: the detector must catch the shape it exists to catch. */
+        $this->assertSame(
+            1,
+            preg_match_all(
+                self::EMPTY_SOCKET_BECOMES_A_PATH,
+                "<?php\n\$socket = getenv('FIXTURE_MYSQL_SOCKET') ?: '/var/run/mysqld/mysqld.sock';\n",
+                $ignored
+            ),
+            'the detector no longer recognises the shape it exists to catch, so the clean result '
+            . 'above proves nothing'
+        );
+
+        /* AND IT MUST NOT CATCH THE SAFE SHAPES, or the fix could not be written at all. */
+        $this->assertSame(
+            0,
+            preg_match_all(
+                self::EMPTY_SOCKET_BECOMES_A_PATH,
+                "<?php\n"
+                . "\$a = getenv('A_MYSQL_SOCKET') ?: '';\n"
+                . "\$b = getenv('B_MYSQL_SOCKET') ?: null;\n"
+                . "\$cEnv = getenv('C_MYSQL_SOCKET');\n"
+                . "\$c = \$cEnv === false ? '/var/run/mysqld/mysqld.sock' : \$cEnv;\n"
+                . "\$d = getenv('D_MYSQL_SOCKET') ?: (getenv('DB_SOCKET') ?: '');\n",
+                $ignoredToo
+            ),
+            'the detector refuses a safe shape, which would make the invariant impossible to satisfy'
+        );
+    }
+
+    /**
+     * A CI JOB RUNS THE ROSTER — and the class docblock above used to say, correctly, that none
+     * did. That is now this test's job to keep true.
+     *
+     * Three properties, each one a thing the job would otherwise be free to lose silently:
+     *   1. some job invokes the runner at all;
+     *   2. it passes MYSQL_SOCK EMPTY, so the TCP branch is taken — a job that forgot this would
+     *      fail with 36 identical socket errors and read as a server problem;
+     *   3. it names no `--testsuite`, which is the owner's no-duplication condition
+     *      ("avoid unnecessary CI duplication") expressed as a property of the job rather than as
+     *      an intention in a comment.
+     *
+     * KEYED ON THE JOB'S NAME, NOT ON A LINE. Every line-keyed inventory in this repository has
+     * gone stale, several of them inside the change that was citing them.
+     */
+    #[Test]
+    public function test_a_ci_job_runs_the_mysql_verification_roster(): void
+    {
+        $path = $this->root() . '/.github/workflows/ci.yml';
+        $this->assertFileExists($path, 'the CI workflow is gone');
+
+        $workflow = (string) file_get_contents($path);
+
+        $this->assertStringContainsString('run-mysql-verifications.sh', $workflow,
+            'NO CI JOB RUNS THE MySQL ROSTER ANY MORE. Every engine-specific assertion in it, and '
+            . 'its own completeness guard, are then reachable only by whoever remembers to run it '
+            . "by hand — which was the state this test was written to end. The job is\n"
+            . "  mysql-verifications   in .github/workflows/ci.yml\n"
+            . 'and it was authorised by the owner on 2026-12-04 (P05-03 / GAP-151).');
+
+        /* The job's own block, located by its key and ended by the next key at the same indent. */
+        $lines = explode("\n", $workflow);
+        $block = [];
+        $inside = false;
+
+        foreach ($lines as $line) {
+            if (preg_match('/^  mysql-verifications:\s*$/', $line)) {
+                $inside = true;
+                continue;
+            }
+
+            if ($inside && preg_match('/^  [A-Za-z0-9_-]+:\s*$/', $line)) {
+                break;
+            }
+
+            if ($inside) {
+                $block[] = $line;
+            }
+        }
+
+        $job = implode("\n", $block);
+
+        $this->assertNotSame('', trim($job),
+            'the `mysql-verifications` job block could not be read, so the properties below would '
+            . 'all pass against an empty string');
+
+        $this->assertStringContainsString('run-mysql-verifications.sh', $job,
+            'the `mysql-verifications` job no longer runs the roster — some other job in this '
+            . 'workflow mentions it, which is not the same thing');
+
+        $this->assertMatchesRegularExpression('/MYSQL_SOCK=\s*\\\\?\s*$/m', $job,
+            'the `mysql-verifications` job no longer passes MYSQL_SOCK as EMPTY. A CI service '
+            . 'container is reachable only over TCP and has no socket to share, so without an '
+            . 'explicitly empty MYSQL_SOCK every harness tries a socket path that does not exist '
+            . 'and the whole job fails in a way that reads as a database problem.');
+
+        $this->assertStringNotContainsString('--testsuite', $job,
+            'the `mysql-verifications` job now runs a PHPUnit suite as well as the roster. The '
+            . 'Unit, Contract and Feature suites belong to the `tests` and `tests-degraded` jobs '
+            . 'and run on SQLite :memory:; repeating one here is the duplication the owner ruled '
+            . 'out when authorising this service ("avoid unnecessary CI duplication").');
     }
 }

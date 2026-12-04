@@ -1727,6 +1727,363 @@ jobs:
         run: rm -f "${DEGRADED_BASENAME}.json" "${DEGRADED_BASENAME}.lock"
 
   # ---------------------------------------------------------------------------
+  # THE REAL-ENGINE ROSTER. Owner-authorised 2026-12-04 (P05-03 / GAP-151): "authorize a
+  # controlled MySQL/MariaDB CI service using existing project-supported versions and test
+  # isolation; avoid unnecessary CI duplication."
+  #
+  # WHAT THIS RUNS THAT NOTHING ELSE DOES. tests/Support/Security/bin/run-mysql-verifications.sh
+  # drives every standalone MySQL harness on disk -- all but the two that need a restored
+  # production database, which incident #120 forbids bringing anywhere near this pipeline -- against
+  # one throwaway server. Until this job, NO CI JOB RAN IT: measured as ZERO references to
+  # `run-mysql-verifications` anywhere under .github/. So the roster's own completeness guard, and
+  # every engine-specific assertion in it, fired only for whoever remembered to run it by hand.
+  # tests/Unit/Security/MysqlVerificationRosterIsCompleteTest now asserts that a CI job invokes the
+  # runner, in both directions, so deleting this job turns the Unit suite red instead of quietly
+  # handing the roster back to nobody.
+  #
+  # WHY THE SUITES ARE NOT REPEATED HERE. That is the owner's no-duplication condition written as a
+  # property of the job: this job runs the roster and nothing else. Unit, Contract and Feature
+  # belong to `tests` / `tests-degraded` and run on SQLite :memory:. The unit test above asserts
+  # that this job never names a --testsuite, so the duplication cannot creep back in.
+  #
+  # THE `composer install` IS REPEATED, AND THAT IS NOT THE DUPLICATION BEING AVOIDED. The roster's
+  # harnesses boot the application, so this job needs vendor/ and there is no way to share an
+  # install between jobs without a cache whose correctness would then need its own gate. What the
+  # owner's condition rules out is running the same CHECK twice; an install is a precondition, not
+  # a check, and this job asserts nothing about the dependency set (that claim belongs to `tests`).
+  #
+  # WHY IT WAS IMPOSSIBLE BEFORE, AND IT WAS ONE CHARACTER. The runner already implemented a
+  # complete TCP mode -- it branches on an empty socket and every harness takes a host and port as
+  # an alternative. None of it was reachable, because
+  #     SOCK="${MYSQL_SOCK:-/var/run/mysqld/mysqld.sock}"
+  # substitutes the default for an EMPTY value as well as an unset one. `MYSQL_SOCK=` is the only
+  # way to ask for TCP, and it still produced a socket path that does not exist on a runner, so
+  # every harness tried a socket and the host branch could never be taken. `${MYSQL_SOCK-...}`
+  # respects an explicitly empty value and still defaults an unset one. A service container is
+  # reachable only over TCP, with a password; there is no socket to share.
+  #
+  # MEASURED BEFORE THIS JOB WAS WRITTEN, on 10.11.14-MariaDB with MYSQL_SOCK empty and a
+  # password account over 127.0.0.1, in all three of the roster's calling conventions:
+  #     environment variables   verify-sec13-migration-on-mysql             31 checks, 0 failures
+  #     CLI flags               verify-store-wallet-provisioning-on-mysql   13 checks, 0 failed
+  #     the probe account       verify-dashboard-rankings-on-mysql          13 checks, 0 failed
+  # The third is a PERMANENT SKIP on a developer machine -- MariaDB's root authenticates through
+  # unix_socket, so PDO over TCP as root is refused and the harness declines to measure. This job
+  # therefore measures two harnesses that no local run can measure at all.
+  #
+  # THE RUNNER MUST HAVE NO MYSQLD SOCKET, AND THAT IS ASSERTED RATHER THAN ASSUMED. 36 harnesses
+  # resolve an empty socket variable by SEARCHING the filesystem -- /run/mysqld/mysqld.sock,
+  # /var/run/mysqld/mysqld.sock, /tmp/mysql.sock -- and use one if it is there. On a hosted runner
+  # none exists, so they take the TCP branch; but that is a fact about the IMAGE, not a property of
+  # the harnesses, and this whole job rests on it. The guard below says that sentence if a future
+  # image ships a local server, instead of leaving someone to read 36 identical access-denied
+  # messages. Verified both ways before committing: in a private mount namespace with the socket
+  # hidden -- which is what a runner looks like -- the roster takes TCP throughout; with the socket
+  # visible, harnesses silently prefer it and a password account with no socket grant fails. That
+  # asymmetry is exactly why the premise is enforced here rather than trusted.
+  #
+  # THIS JOB NEEDS vendor/, SO IT INHERITS THE PAYHERE BLOCKER. The strict `composer install` from
+  # the lock cannot succeed on any machine (one dead upstream package -- see the `tests` job
+  # header), so this job uses the SAME screened degraded install as `tests-degraded`: strict first,
+  # and a tolerance that fires ONLY for the one declared-dead package and hard-stops on anything
+  # else. The logic is in .github/scripts/screen-install-failure.php and make-degraded-manifest.php;
+  # only the invocation is repeated. The package's absence is asserted, so a green run here can
+  # never be misread as PayHere being fixed.
+  #
+  # WHETHER THIS IS A *REQUIRED* CHECK IS A BRANCH-PROTECTION SETTING AND AN OWNER ACTION. Nothing
+  # in a workflow file can make a check required, and this comment does not claim it is.
+  # ---------------------------------------------------------------------------
+  mysql-verifications:
+    name: MySQL verifications (the real-engine roster -- no suite duplicated)
+    runs-on: ubuntu-latest
+    # Measured on this project's own hardware, not guessed: the roster is ~100 harnesses, each
+    # booting the application and migrating its own throwaway database, at roughly 19s apiece.
+    # 90 leaves room for a slower runner without letting a hung harness burn an hour unnoticed.
+    timeout-minutes: 90
+
+    services:
+      mariadb:
+        # THE 10.11 SERIES, because every real-engine measurement recorded in this repository was
+        # taken on 10.11.14-MariaDB -- "existing project-supported versions", as authorised. The
+        # series rather than a digest: a digest cannot be verified from here, and the version is
+        # ASSERTED at run time below, so a drift out of the series is reported instead of silent.
+        image: mariadb:10.11
+        env:
+          # NOT A SECRET, and it says so in words on its own line. This server is created for this
+          # job, is reachable only from it, and is destroyed with it; it holds nothing but the
+          # databases the harnesses create and drop. .github/scripts/scan-secrets.sh is BLOCKING on
+          # the diff and exempts a literal that labels itself as a fixture -- which is the right
+          # shape, because a reviewer reads the claim on the same line as the value.
+          MARIADB_ROOT_PASSWORD: mariadb-throwaway-for-tests-only
+        ports:
+          - 3306:3306
+        # NO `--health-cmd`, DELIBERATELY, AND THE REASON IS A PREMISE I COULD NOT MEASURE.
+        # The usual recipe is --health-cmd="healthcheck.sh --connect --innodb_initialized", which
+        # relies on the image shipping that script. If it ever does not, the container is marked
+        # unhealthy and the job dies with "Failed to initialize containers" -- a failure about the
+        # image, in a job about the roster, with nothing in the message to say so. There is no
+        # Docker daemon in the development container, so that premise could not be checked here.
+        #
+        # Readiness is asserted in a step instead, by the job itself, in PHP through the same
+        # pdo_mysql the harnesses use: it retries for two minutes and, when it gives up, names the
+        # two likely causes. That is one premise fewer and a better message, and a health check
+        # would be redundant beside it.
+
+    env:
+      # The CLIENT half of the throwaway password. Written a second time ON PURPOSE: the `env`
+      # context is not available where a service's own `env` is evaluated, so a ${{ env.* }} there
+      # would expand to nothing and the server would end up with a different password from the
+      # client. The connectivity step below asserts authentication explicitly and names both
+      # places if it fails, which is the control that makes the duplication safe.
+      MARIADB_PASS: mariadb-throwaway-for-tests-only
+
+      # WHERE AND AS WHOM. These are the service container's own address and privileged account,
+      # and they are variables rather than literals so the two steps below can be driven against a
+      # developer's server unchanged -- which is how they were tested before being committed.
+      # THE DEFAULTS ARE THE CI TRUTH AND MUST NOT BE "FIXED" TO MATCH A LAPTOP: a hosted runner
+      # publishes the service's port on its own loopback, and the MariaDB image creates a
+      # password-authenticated root reachable from outside the container.
+      #
+      # WHY A LOCAL RUN AS root CANNOT WORK, measured rather than assumed: MariaDB resolves
+      # 127.0.0.1 to the name `localhost`, and a `localhost` grant outranks a `127.0.0.1` one, so a
+      # developer machine matches its own `root@localhost` row and refuses this job's password with
+      # "Access denied for user 'root'@'localhost'". In CI the client arrives from outside the
+      # container, matches the image's wildcard root, and the password is the right one. Point
+      # MARIADB_USER at a password account to exercise these steps locally.
+      MARIADB_HOST: 127.0.0.1
+      MARIADB_PORT: '3306'
+      MARIADB_USER: root
+
+      # APP_ENV selects .env.testing, which is committed and carries the fixed FAKE APP_KEY. A
+      # fresh checkout has no .env, and these harnesses boot the application, so without this they
+      # would boot with no key. .env.testing pins the DEFAULT connection to sqlite :memory:; every
+      # harness configures its own named MySQL connection and never uses the default, which is why
+      # pointing APP_ENV at it is correct here and not a contradiction.
+      APP_ENV: testing
+
+      # Same two names as `tests-degraded`, same meaning, same single place to read them.
+      DEAD_PACKAGES: lahirulhr/laravel-payhere
+      DEGRADED_BASENAME: composer-ci-degraded
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse to run as root
+        run: |
+          if [ "$(id -u)" = "0" ]; then
+            echo "::error::CI is running as root (uid 0). Refusing to proceed."
+            exit 1
+          fi
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          # pdo_mysql IS THE ONE ADDITION TO THE LIST THE TEST JOBS USE, and the whole job is
+          # unreachable without it: the harnesses speak to the server through PDO's mysql driver.
+          # The SQLite jobs do not need it, which is why it is not in theirs.
+          extensions: ctype, curl, dom, fileinfo, filter, gd, iconv, intl, mbstring, openssl, pdo, pdo_mysql, pdo_sqlite, phar, simplexml, sodium, tokenizer, xml, xmlreader, xmlwriter, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Guard - this runner must have NO local mysqld socket
+        # THE PREMISE OF THE CONNECTION, ENFORCED. 36 harnesses treat an empty socket variable as
+        # "look for one", so a socket present on the runner would be preferred over the service
+        # container and the password account would be refused on it. Hosted images ship no running
+        # MySQL, so this passes today; the day one appears, this one line says why the job broke.
+        run: |
+          for s in /run/mysqld/mysqld.sock /var/run/mysqld/mysqld.sock /tmp/mysql.sock; do
+            if [ -e "${s}" ]; then
+              echo "::error::${s} exists on this runner. 36 harnesses auto-detect a socket when"
+              echo "::error::their socket variable is empty, so they would use that server instead"
+              echo "::error::of this job's service container and fail to authenticate on it."
+              echo "::error::Either stop the local server or give every harness an explicit host."
+              exit 1
+            fi
+          done
+          echo "no mysqld socket on this runner -- every harness will take the TCP branch"
+
+      - name: Create the storage skeleton (absent from the repo)
+        run: mkdir -p storage/framework/{cache/data,sessions,views,testing} storage/logs bootstrap/cache
+
+      - name: Clear any stale bootstrap cache
+        run: rm -f bootstrap/cache/packages.php bootstrap/cache/services.php
+
+      - name: Satisfy the installer sentinel
+        # app/Http/Controllers/HomeController.php has a bare exit() in its CONSTRUCTOR when
+        # storage/installed is absent, and storage/ is gitignored. Same reason as the test jobs.
+        run: touch storage/installed
+
+      - name: Assert the committed fake test key is present
+        run: |
+          test -f .env.testing || { echo "::error::.env.testing is missing."; exit 1; }
+          grep -q '^APP_KEY=base64:' .env.testing || { echo "::error::.env.testing has no fixed test APP_KEY."; exit 1; }
+
+      - name: Install dependencies - strict first, then exclude ONLY the declared-dead set
+        shell: bash
+        run: |
+          # errexit off deliberately: the strict install is EXPECTED to fail and its exit status is
+          # an input to a decision. Every failure path exits explicitly. This mirrors
+          # `tests-degraded`; the screening and derivation logic lives in the two scripts, not here.
+          set +e
+          set -uo pipefail
+
+          before_json="$(sha256sum composer.json | cut -d' ' -f1)"
+          before_lock="$(sha256sum composer.lock | cut -d' ' -f1)"
+
+          log="${RUNNER_TEMP}/strict-install.log"
+
+          echo "::group::Strict composer install from composer.lock"
+          composer install --prefer-dist --no-interaction --no-progress --no-scripts 2>&1 | tee "${log}"
+          rc=${PIPESTATUS[0]}
+          echo "::endgroup::"
+
+          if [ "${rc}" = "0" ]; then
+            echo "::notice::composer install from composer.lock SUCCEEDED -- nothing was excluded on"
+            echo "::notice::this run. See the housekeeping note in the 'tests-degraded' job."
+          else
+            echo "::group::Install failure screen"
+            php .github/scripts/screen-install-failure.php "${log}" composer.lock "${DEAD_PACKAGES}"
+            screen_rc=$?
+            echo "::endgroup::"
+
+            if [ "${screen_rc}" != "0" ]; then
+              echo "::error::The install failure is NOT the declared dead-upstream failure, or could"
+              echo "::error::not be attributed to any locked package. Refusing a degraded install."
+              exit 1
+            fi
+
+            echo "::group::Derive the degraded manifest"
+            php .github/scripts/make-degraded-manifest.php . "${DEGRADED_BASENAME}" "${DEAD_PACKAGES}"
+            derive_rc=$?
+            echo "::endgroup::"
+            [ "${derive_rc}" = "0" ] || { echo "::error::The degraded manifest could not be derived (exit ${derive_rc})."; exit 1; }
+
+            rm -rf vendor
+
+            echo "::group::Degraded composer install (committed manifests untouched)"
+            COMPOSER="${DEGRADED_BASENAME}.json" composer install --prefer-dist --no-interaction --no-progress --no-scripts
+            drc=$?
+            echo "::endgroup::"
+            [ "${drc}" = "0" ] || { echo "::error::The install still failed with the declared-dead package excluded (exit ${drc})."; exit 1; }
+          fi
+
+          after_json="$(sha256sum composer.json | cut -d' ' -f1)"
+          after_lock="$(sha256sum composer.lock | cut -d' ' -f1)"
+          if [ "${after_json}" != "${before_json}" ] || [ "${after_lock}" != "${before_lock}" ]; then
+            echo "::error::composer.json or composer.lock was MODIFIED by this job. Refusing to continue."
+            exit 1
+          fi
+          echo "composer.json and composer.lock are byte-identical to the checkout. Verified by sha256."
+
+          test -f vendor/autoload.php || { echo "::error::vendor/autoload.php was not produced."; exit 1; }
+
+      - name: The excluded package is ABSENT -- this job is not a PayHere fix
+        # THE ANTI-THEATRE STEP, for the same reason `tests-degraded` carries one: without it a
+        # reader skimming a green run would reasonably conclude the dependency problem was solved.
+        run: |
+          set -uo pipefail
+          path="vendor/$(echo "${DEAD_PACKAGES}" | tr -d ' ')"
+          if [ -d "${path}" ]; then
+            echo "::notice::${DEAD_PACKAGES} IS installed, so the strict install succeeded on this run."
+          else
+            echo "::warning::${DEAD_PACKAGES} is NOT installed. This run excluded it. The dependency"
+            echo "::warning::problem is NOT fixed and every code path needing its classes is still broken."
+          fi
+
+      - name: The service is reachable, authenticated, and is MariaDB 10.11
+        # ONE STEP, THREE ASSERTIONS, each with its own message: that the server answers at all,
+        # that THIS job's password matches the one the service was started with, and that the
+        # engine is the series every measurement in this repository was taken on. Written in PHP
+        # rather than with a mysql client because setup-php above guarantees pdo_mysql and the
+        # runner image's client tooling is not this job's to assume.
+        shell: bash
+        run: |
+          cat > "${RUNNER_TEMP}/wait-for-mariadb.php" <<'PHPWAIT'
+          <?php
+          $pass = (string) getenv('MARIADB_PASS');
+          $host = (string) (getenv('MARIADB_HOST') ?: '127.0.0.1');
+          $port = (string) (getenv('MARIADB_PORT') ?: '3306');
+          $user = (string) (getenv('MARIADB_USER') ?: 'root');
+          $last = '(no attempt was made)';
+          for ($i = 1; $i <= 40; $i++) {
+              try {
+                  $pdo = new PDO("mysql:host={$host};port={$port}", $user, $pass, [
+                      PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                      PDO::ATTR_TIMEOUT => 3,
+                  ]);
+                  $version = (string) $pdo->query('SELECT VERSION()')->fetchColumn();
+                  echo "connected on attempt {$i}: {$version}\n";
+                  if (! str_starts_with($version, '10.11.')) {
+                      fwrite(STDERR, "::error::the service answered as {$version}, not the 10.11 series that\n");
+                      fwrite(STDERR, "::error::every real-engine measurement in this repository was taken on. Either\n");
+                      fwrite(STDERR, "::error::re-measure the roster on that engine or pin the image back to 10.11.\n");
+                      exit(1);
+                  }
+                  exit(0);
+              } catch (Throwable $e) {
+                  $last = $e->getMessage();
+                  sleep(3);
+              }
+          }
+          fwrite(STDERR, "::error::could not reach {$host}:{$port} as {$user} after 40 attempts over two minutes.\n");
+          fwrite(STDERR, "::error::last error: {$last}\n");
+          fwrite(STDERR, "::error::If that is an access denial, MARIADB_ROOT_PASSWORD in this job's service\n");
+          fwrite(STDERR, "::error::definition and MARIADB_PASS in its env have drifted apart. They are written\n");
+          fwrite(STDERR, "::error::twice because the env context is unavailable in a service definition.\n");
+          exit(1);
+          PHPWAIT
+          php "${RUNNER_TEMP}/wait-for-mariadb.php"
+
+      - name: The MySQL verification roster -- BLOCKING
+        # MYSQL_SOCK= IS PASSED INLINE AND EXPLICITLY EMPTY, and that is the whole point of this
+        # job: it selects the runner's TCP branch. It is set here rather than in the job `env` so
+        # there is exactly one place that says how this job connects, and so it cannot be
+        # weakened by a later edit to a block of unrelated variables.
+        #
+        # SS_PROBE_* makes the two probe-account harnesses MEASURE instead of skipping. On a
+        # developer machine they are permanent skips, because MariaDB's root authenticates through
+        # unix_socket and PDO over TCP as root is refused there. Here the account has a password.
+        #
+        # Output goes to a FILE as well as the log, because this project has measured three
+        # separate occasions on which piping a long run through `tail` buffered the whole thing and
+        # made the wait indistinguishable from a hang. `tee` streams; the artifact is for afterwards.
+        shell: bash
+        run: |
+          set -uo pipefail
+          MYSQL_SOCK= \
+          MYSQL_HOST="${MARIADB_HOST}" \
+          MYSQL_PORT_NUM="${MARIADB_PORT}" \
+          MYSQL_USER_NAME="${MARIADB_USER}" \
+          MYSQL_PASS="${MARIADB_PASS}" \
+          SS_PROBE_USER="${MARIADB_USER}" \
+          SS_PROBE_PASS="${MARIADB_PASS}" \
+            tests/Support/Security/bin/run-mysql-verifications.sh 2>&1 | tee "${RUNNER_TEMP}/mysql-roster.log"
+          rc=${PIPESTATUS[0]}
+          echo "roster exit status: ${rc}"
+          exit "${rc}"
+
+      - name: Collect the per-harness logs
+        # Each harness writes /tmp/mysqlverify-<name>.log. The roster prints only the tail of a
+        # failing one, so without this an investigation starts by re-running the whole roster.
+        if: always()
+        run: |
+          mkdir -p "${RUNNER_TEMP}/mysql-logs"
+          cp /tmp/mysqlverify-*.log "${RUNNER_TEMP}/mysql-logs/" 2>/dev/null || true
+          cp "${RUNNER_TEMP}/mysql-roster.log" "${RUNNER_TEMP}/mysql-logs/" 2>/dev/null || true
+          ls -la "${RUNNER_TEMP}/mysql-logs/" | head -20
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mysql-verifications
+          path: ${{ runner.temp }}/mysql-logs
+          if-no-files-found: warn
+
+      - name: Remove the derived manifest
+        if: always()
+        run: rm -f "${DEGRADED_BASENAME}.json" "${DEGRADED_BASENAME}.lock"
+
+  # ---------------------------------------------------------------------------
   # IS THE PAYHERE BLOCKER STILL THERE? -- a diagnostic, not a gate.
   #
   # WHAT THIS JOB IS NOW FOR. The `tests` job above is the required gate and does the

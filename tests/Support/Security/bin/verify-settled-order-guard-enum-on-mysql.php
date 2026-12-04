@@ -52,7 +52,28 @@
  *        (or through tests/Support/Security/bin/run-mysql-verifications.sh, which registers it)
  */
 
-$sock = getenv('GAP257_MYSQL_SOCKET') ?: '/var/run/mysqld/mysqld.sock';
+// `=== false`, NOT `?:`, AND IT IS THE SAME ONE-CHARACTER BUG THE ROSTER'S RUNNER HAD.
+// `?:` substitutes the default for an EMPTY value as well as an unset one, so passing
+// `GAP257_MYSQL_SOCKET=` -- the only way to ask this harness for TCP -- still produced a socket path.
+// On a CI runner no mysqld socket exists, so that path made PDO answer
+// SQLSTATE[HY000] [2002] No such file or directory and the harness measured nothing.
+// Unset still gets the default, so a hand-run on a developer machine is unchanged.
+$sockEnv = getenv('GAP257_MYSQL_SOCKET');
+$sock = $sockEnv === false ? '/var/run/mysqld/mysqld.sock' : $sockEnv;
+
+// A HOST BRANCH, BECAUSE A CI SERVICE CONTAINER HAS NO SOCKET TO SHARE. This harness was
+// socket-only: it read no host variable and built `mysql:unix_socket=<path>` unconditionally, so
+// with the socket value empty the DSN became `mysql:unix_socket=` and PDO answered
+// SQLSTATE[HY000] [2002] No handler for this scheme. Measured 2026-12-04 by running the whole
+// roster in a mount namespace with the socket hidden, which is what a GitHub runner looks like.
+//
+// The socket still WINS when it is given, so nothing about a hand-run on a developer machine
+// changes; TCP is taken only when the socket is explicitly empty, which is how the roster asks
+// for it (MYSQL_SOCK=) and the only mode a service container offers.
+$host = getenv('GAP257_MYSQL_HOST') ?: '127.0.0.1';
+$port = (string) (getenv('GAP257_MYSQL_PORT') ?: '3306');
+$dsn = $sock !== '' ? 'mysql:unix_socket='.$sock : 'mysql:host='.$host.';port='.$port;
+$target = $sock !== '' ? 'socket '.$sock : $host.':'.$port;
 $user = getenv('GAP257_MYSQL_USERNAME') ?: 'root';
 $pass = getenv('GAP257_MYSQL_PASSWORD') ?: '';
 $db = 'verify_gap257_settled_guard';
@@ -63,9 +84,9 @@ if (! str_contains($db, 'verify')) {
 }
 
 try {
-    $pdo = new PDO('mysql:unix_socket='.$sock, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 } catch (Throwable $e) {
-    fwrite(STDERR, 'no server on '.$sock.': '.$e->getMessage()."\n");
+    fwrite(STDERR, 'no server on '.$target.': '.$e->getMessage()."\n");
     exit(2);
 }
 
