@@ -469,7 +469,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            classes are built on them and none of the ten can obtain an unscoped builder, by
            construction rather than by review. (`LedgerCoverage`, added by P5-16 below, is the one
            raw query in that namespace OUTSIDE `Metric`, and is protected by review and by tests,
-           not by construction -- corrected after an independent review found this note untrue.)
+           not by construction -- corrected after an independent review found this note untrue.
+           THAT PARENTHETICAL IS TRUE OF THIS DATED ENTRY AND STALE AS A STANDING CLAIM: the
+           193 -> 194 and 192 -> 193 entries below add `CouponRedemptionCoverage::forStore()` and
+           `WalletEntitlementFigure::siblings()`, so the namespace holds THREE raw queries outside
+           `Metric`, each hand-scoped. This census's own ledger is right -- it has an entry for each
+           -- but a reader who stops at this entry would believe the count. The standing enumeration,
+           with each predicate and each pin, is the `Metric` class docblock; read that, not this
+           parenthesis [P05-19, 2026-12-04].)
 
            WHY RAW AND NOT ELOQUENT. `store_order_financials` has no model at all. The other three
            are GROUP BY aggregates over money columns; hydrating rows to sum them would be slower

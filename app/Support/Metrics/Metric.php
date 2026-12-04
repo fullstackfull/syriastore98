@@ -15,12 +15,38 @@ use Illuminate\Support\Facades\DB;
  * is how every money figure it produces came to count orders nobody paid for; this layer exists so
  * that the predicates live in one reviewable place with the reasoning attached.
  *
- * WHY THE FOUR TABLE ACCESSORS BELOW ARE THE ONLY RAW QUERIES IN THIS NAMESPACE **THAT A METRIC CAN REACH**. There is one
- * other, deliberately outside this class: `LedgerCoverage` (P5-16) reads `orders` joined to the ledger to find where the
- * ledger can be trusted from, which none of these accessors can express (an anti-join). It is NOT protected by
- * construction: its store predicate is hand-written, once on `orders` and once on each side of the join, and is pinned by
- * `LedgerCoverageTest` (the foreign-store tests) and by section J of the MariaDB script. Anything that adds a sixth must say
- * so here.
+ * WHY THE FOUR TABLE ACCESSORS BELOW ARE THE ONLY RAW QUERIES IN THIS NAMESPACE **THAT A METRIC CAN REACH**.
+ *
+ * THERE ARE **THREE** OTHERS, DELIBERATELY OUTSIDE THIS CLASS, AND THIS PARAGRAPH SAID "ONE" UNTIL 2026-12-04 (P05-19).
+ * The safety conclusion it drew was right and its ENUMERATION was wrong, which is the worse half: this docblock is where a
+ * reader of the layer comes to learn the raw surface, so naming one of three told them the other two did not exist and they
+ * would not have gone looking. Re-measured by enumerating `DB::table(` across `app/Support/Metrics/*.php` with comments
+ * stripped (`token_get_all()`), because the earlier figure was a count held in prose:
+ *
+ *   - `LedgerCoverage::forStore()` (P5-16) reads `orders` LEFT JOINed to `store_order_financials` to find the day from
+ *     which the ledger can vouch for every order, which no accessor here can express (an anti-join). Store predicate
+ *     hand-written, once on `orders` and once on each side of the join; pinned by
+ *     `LedgerCoverageTest::test_a_ledger_row_that_belongs_to_another_store_does_not_cover_this_stores_order` and by
+ *     section J of the MariaDB script.
+ *   - `CouponRedemptionCoverage::forStore()` (P5-5) is that same rule over `orders` anti-joined to
+ *     `order_coupon_details`. Store predicate hand-written on `orders`, placed BEFORE the join for the reason
+ *     `RawQueryTenancyInventoryTest` records; pinned by
+ *     `CouponRedemptionCoverageTest::test_another_stores_unrecorded_redemptions_do_not_affect_this_store`.
+ *   - `WalletEntitlementFigure::siblings()` (GAP-222) sums four `store_wallets` columns in the wallet's own currency. It
+ *     takes a scalar `int $storeId`, not a `MetricScope`, so it cannot use `wallets()` below; its predicate is
+ *     hand-written in the same expression that names the table, and it is pinned by
+ *     `FinanceLedgerFiguresTest::test_another_stores_wallet_never_reaches_this_stores_tile`.
+ *
+ * NONE OF THE THREE IS PROTECTED BY CONSTRUCTION -- each predicate is hand-written and a deletion compiles. All three
+ * pins were PROVED on 2026-12-04 by deleting the predicate and running the named case: each one reds, and the wallet case
+ * reds on a SIBLING figure (`Pending Withdrawals`), which is what shows that pin reaches `siblings()` and not merely the
+ * balance read above it. Both producers were restored byte-identical (md5 checked).
+ *
+ * ANY FURTHER RAW QUERY IN THIS NAMESPACE MUST BE NAMED HERE, WITH ITS PREDICATE AND ITS PIN -- phrased as "any further"
+ * rather than "a sixth" on purpose, because an ordinal is a second copy of a count and this paragraph has already been
+ * wrong once by holding one. The standing backstop is the per-table census in
+ * `tests/Feature/Tenancy/RawQueryTenancyInventoryTest`, which has a dated ledger entry for each of the three and will
+ * move its unscoped half if a new site arrives without a predicate; it is a backstop, not an impossibility.
  *
  * THE FOUR ACCESSORS, AND WHY THEY EXIST.
  *
