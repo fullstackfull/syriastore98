@@ -1796,10 +1796,15 @@ jobs:
   mysql-verifications:
     name: MySQL verifications (the real-engine roster -- no suite duplicated)
     runs-on: ubuntu-latest
-    # Measured on this project's own hardware, not guessed: the roster is ~100 harnesses, each
-    # booting the application and migrating its own throwaway database, at roughly 19s apiece.
-    # 90 leaves room for a slower runner without letting a hung harness burn an hour unnoticed.
-    timeout-minutes: 90
+    # A HANG-STOP, NOT A BUDGET, AND THE BASIS IS STATED BECAUSE IT IS NOT A CI MEASUREMENT.
+    # The roster is ~100 harnesses, each booting the application and migrating its own throwaway
+    # database. On this project's development container, otherwise idle, that measured roughly 19s
+    # apiece; with another suite competing for the same cores it measured over twice that. A
+    # GitHub-hosted runner is a different machine again and has not been measured at all, so this
+    # number is deliberately generous rather than tuned: its job is to stop a harness that has
+    # hung, not to express an expectation about how long the roster should take. Lower it only
+    # against a real measurement from this job's own logs.
+    timeout-minutes: 120
 
     services:
       mariadb:
