@@ -53,7 +53,18 @@ reported candidate `fc37b3ba7`. Measured:
   on `010949d02`, and §3's figures are that run and not the earlier one.
 - **The docs-only commit that re-points this section is attributable**, by the same tree-object
   comparison used for `2f2647fc2 → fc37b3ba7`: it touches `docs/` only, so every other tree is
-  byte-identical and §3's results carry forward to it unchanged.
+  byte-identical and §3's results carry forward to it unchanged. **A document cannot name its own
+  commit, so the published head will be ahead of the SHA in the table above — and you should not
+  take that on trust.** The claim is head-agnostic and checkable in one command, which stays valid
+  however many further documentation commits land:
+
+  ```bash
+  git diff --stat 010949d02 HEAD -- . ':(exclude)docs'
+  ```
+
+  Empty output means every non-documentation tree is unchanged since the commit §3's gates were run
+  on. If it is not empty, the gate results in §3 do **not** describe the published head, and this
+  package is stale — treat that as the finding and re-run them.
 
 ### Publication, and the one step that is blocked
 
