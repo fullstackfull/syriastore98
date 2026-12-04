@@ -227,24 +227,29 @@ class RefundCumulativeCapTest extends SecurityTestCase
 
         $settledFirst = $this->settle($operator, $order->fresh(), $first, '100', false);
 
-        $this->assertSame(120.0, (float) ($settledFirst['amount'] ?? 0),
-            'PREMISE: 100.00 posted, and J39-a completes it with the 20.00 of recorded tax. '
+        $this->assertSame(104.0, (float) ($settledFirst['amount'] ?? 0),
+            'PREMISE: 100.00 posted, and J39-a completes it with THIS PAYOUT\'S SHARE of the '
+            . 'recorded tax -- 4.00 of 20.00 on a 500.00 taxable base, per J49-A. '
             . 'Response: ' . json_encode($settledFirst));
 
         $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
             DB::table('orders')->where('id', $order->id)->first()
         );
 
-        $this->assertSame(420.0, (float) $entitlement['limit'],
-            'THE REMAINING BALANCE: 540.00 paid less the 120.00 already settled. A ceiling of '
+        /* 420.00 -> 436.00 and 120.00 -> 104.00 [2026-12-03, J49-A]: the first payout now takes
+           only its own 4.00 share of the tax instead of all 20.00, so MORE of what was paid
+           remains refundable. The case's subject -- that the remainder is payable rather than
+           denied -- is unchanged and is stated more strongly. */
+        $this->assertSame(436.0, (float) $entitlement['limit'],
+            'THE REMAINING BALANCE: 540.00 paid less the 104.00 already settled. A ceiling of '
             . '0.00 here would deny the customer the rest of their money, which is the opposite '
             . 'error and the one a blanket refusal would make.');
-        $this->assertSame(120.0, (float) $entitlement['already_refunded']);
+        $this->assertSame(104.0, (float) $entitlement['already_refunded']);
 
         $second = $this->acceptedRefund($store, $order);
-        $settledSecond = $this->settle($operator, $order->fresh(), $second, '420', false);
+        $settledSecond = $this->settle($operator, $order->fresh(), $second, '436', false);
 
-        $this->assertSame(420.0, (float) ($settledSecond['amount'] ?? 0),
+        $this->assertSame(436.0, (float) ($settledSecond['amount'] ?? 0),
             'and the remainder is payable in full. Response: ' . json_encode($settledSecond));
         $this->assertSame(
             540.0,
@@ -287,8 +292,8 @@ class RefundCumulativeCapTest extends SecurityTestCase
         $order = $this->canonicalOrder($store);
         $first = $this->acceptedRefund($store, $order);
 
-        $this->assertSame(120.0, (float) ($this->settle($operator, $order->fresh(), $first, '100', false)['amount'] ?? 0),
-            'PREMISE: 100.00 posted, completed with the 20.00 of recorded tax');
+        $this->assertSame(104.0, (float) ($this->settle($operator, $order->fresh(), $first, '100', false)['amount'] ?? 0),
+            'PREMISE: 100.00 posted, completed with this payout\'s 4.00 share of the recorded tax (J49-A)');
 
         $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
             DB::table('orders')->where('id', $order->id)->first()
@@ -306,7 +311,10 @@ class RefundCumulativeCapTest extends SecurityTestCase
             'PREMISE, AND THE WHOLE POINT: the bound\'s source is the cumulative one, which is '
             . 'neither BOUND_PAID_AMOUNT nor an order-total fallback'
         );
-        $this->assertSame(420.0, (float) $entitlement['limit'], 'PREMISE: 540.00 paid less 120.00 settled');
+        /* 420.00 -> 436.00 [2026-12-03, J49-A]: the first payout takes its own 4.00 share of the
+           tax, not all 20.00, so 436.00 of the 540.00 paid is still refundable. The MEASURED
+           block above is the defect as it stood at the parent commit and is left as recorded. */
+        $this->assertSame(436.0, (float) $entitlement['limit'], 'PREMISE: 540.00 paid less 104.00 settled');
 
         $second = $this->acceptedRefund($store, $order);
         $settled = $this->settle($operator, Order::find($order->id), $second, '540', false);
@@ -463,8 +471,11 @@ class RefundCumulativeCapTest extends SecurityTestCase
             $html,
             'and must not discuss the tax of an order with nothing left to refund'
         );
+        /* REWORDED 2026-12-03 [J49-A]: this is a MUST-NOT-CONTAIN, so leaving the old wording
+           here would have been a control that can no longer fail -- the string it names does not
+           exist anywhere in the product any more. The needle is the live sentence. */
         $this->assertStringNotContainsString(
-            'the tax recorded on the order is added to the refund automatically',
+            'the tax on the amount being refunded is added automatically',
             $html,
             'in either direction — the other tax arm is the same wrong answer'
         );
@@ -512,8 +523,14 @@ class RefundCumulativeCapTest extends SecurityTestCase
 
         $html = $this->screen($operator, $order);
 
+        /* REWORDED 2026-12-03 [J49-A, `F5`/`F6`]: the hint said *"the tax recorded on the order
+           is added"*, which over-states a partial payout now that the tax is a SHARE -- and the
+           third independent financial review established the partial payout is the ORDINARY path,
+           the posted figure coming from the shopper's own stored `product_sub_total`. The control
+           this case is making is unchanged: the disclosure is present for an order that can still
+           be paid, and absent once it cannot. */
         $this->assertStringContainsString(
-            'the tax recorded on the order is added to the refund automatically',
+            'the tax on the amount being refunded is added automatically',
             $html,
             'THE CONTROL: J39-a\'s own disclosure is untouched for an order that can still be paid'
         );

@@ -20,7 +20,7 @@ named by tests that PIN the defect deliberately while an owner decision waits.
 anywhere, and that set is precisely what `P04-GOV-01` records as missing. It is the first table
 below, deliberately, because a reader who stops after one table should stop on that one.
 
-Measured 2026-12-03 against the register's own confirmed sections.
+Measured 2026-12-04 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|

@@ -971,7 +971,7 @@ class RefundIntegrityService
      * capping, so `cappedRefundAmount()`'s own arithmetic, coercion and sign refusal are untouched.
      *
      * @param  \App\Models\Order|object $order  The order the refund is against.
-     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, order_total_recorded: float, whole_order_returned: bool, returned_units: int, tax_source: string, order_total_source: string, bound: string, bound_amount: float, paid_ceiling_applied: bool}
+     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, order_total_recorded: float, whole_order_returned: bool, returned_units: int, tax_source: string, order_total_source: string, charge_shape: string, taxable_base: float, bound: string, bound_amount: float, already_refunded: float, bound_before_prior_settlements: float, paid_ceiling_applied: bool}
      */
     public function refundEntitlementLimit($order, string $site = __CLASS__): array
     {
@@ -1129,6 +1129,11 @@ class RefundIntegrityService
                that do not exist. It is not a judgement about the tax: the fallback's `tax` is 0.00
                and the completion cannot fire on it whatever this says. */
             'charge_shape' => self::CHARGE_NOT_DECOMPOSABLE,
+            /* STATED FOR THE SAME REASON, 2026-12-03. This arm had no `taxable_base` at all, so
+               the key the `@return` above advertises was absent on one of the two exits and every
+               consumer's `?? 0` was load-bearing rather than defensive. 0.00 is the honest value:
+               the components this basis is derived from are the ones that do not exist. */
+            'taxable_base' => 0.0,
         ];
 
         /*
@@ -1420,6 +1425,38 @@ class RefundIntegrityService
                narrowed figure withheld the customer's tax as well -- see the note at its
                computation. */
             'charge_shape' => $this->howTheTaxWasCharged($order, $orderTotal, $goods, $shippingRecorded, $tax),
+            /*
+             * `J49-A`, 2026-12-03 -- THE NET TAXABLE MERCHANDISE THIS ORDER'S TAX WAS CHARGED ON.
+             *
+             * The owner ruled that a partial monetary refund must not receive the order's entire
+             * recorded tax, and that the applicable adjustment is computed "from the eligible
+             * refunded components and approved tax treatment". That needs a BASE, and this is it.
+             *
+             * DERIVED FROM THE IDENTITY THAT ALREADY ESTABLISHED THE SHAPE, not re-derived from
+             * the coupon column. `CHARGE_TAX_ON_TOP` is `excess === coupon`, i.e.
+             * `cents($goods + $shipping + $tax) - cents($orderTotal) === cents($coupon)`, so
+             * `$orderTotal - $shipping - $tax` IS `$goods - $coupon` whenever that shape holds.
+             * Reading it this way means the base and the shape cannot disagree, and it needs no
+             * second look at `coupon_price` -- whose negative rows `GAP-261` records.
+             *
+             * `$shippingRecorded`, NOT `$shipping`, for the same reason the line above gives: the
+             * base is a question about what the order was CHARGED. Passing the policy-narrowed
+             * figure would inflate the base on a store that pays no shipping back and so
+             * UNDER-refund the customer's tax.
+             *
+             * SHIPPING IS NOT IN IT, AND THAT IS MEASURED RATHER THAN ASSUMED:
+             * `SingleTaxApplication::forBasket()` accumulates `$applicableTax` from
+             * `lineComponents()` over the product lines and adds `$deliveryPrice` only to the
+             * charge totals. The owner's `S21.4` ruling also forbids the repair making shipping
+             * newly taxable. Asserted by `RefundSettlementCarriesTheTaxTest::
+             * test_premise_the_approved_tax_treatment_leaves_shipping_out_of_the_taxable_base`.
+             *
+             * MEANINGFUL ONLY FOR `CHARGE_TAX_ON_TOP`, which is the only shape that reads it: an
+             * inclusive order's tax is already inside the lines and a non-decomposable charge is
+             * the case where this subtraction is exactly what cannot be trusted. Floored at zero
+             * so a non-decomposable order cannot hand the completion a negative base.
+             */
+            'taxable_base' => round(max(0.0, $orderTotal - $shippingRecorded - $tax), 2),
         ];
     }
 
@@ -2465,7 +2502,7 @@ class RefundIntegrityService
      *
      * @param  mixed $requested   whatever the client posted.
      * @param  array $entitlement the ceiling, exactly as refundEntitlementLimit() returned it.
-     * @return array{amount: float, capped: bool, requested: float, limit: float, tax_added: float}
+     * @return array{amount: float, capped: bool, requested: float, limit: float, tax_added: float, tax_basis: float}
      */
     public function settlementAmount($requested, array $entitlement, string $site = __CLASS__): array
     {
@@ -2496,59 +2533,135 @@ class RefundIntegrityService
         $chargeShape = (string) ($entitlement['charge_shape'] ?? '');
 
         /*
-         * `GAP-398` -- OPEN OWNER DECISION, RECORDED HERE RATHER THAN DECIDED: `$wholeOrder` IS A
-         * FACT ABOUT THE GOODS, AND NOTHING IN THIS GATE REQUIRES THE PAYOUT TO BE A FULL REFUND.
+         * `J49-A`: THE TAX-EXCLUSIVE BASIS THE SHARE IS COMPUTED AGAINST, read from the
+         * entitlement for the same reason `$chargeShape` is -- one derivation, in the one place
+         * that has the order's own figures. AN ABSENT OR NON-POSITIVE KEY WITHHOLDS THE
+         * COMPLETION: a caller that has not established what the tax was charged on has not
+         * established the one fact the share needs, and a share of an unknown base is a guess.
+         * {@see refundEntitlementLimit()} always populates it.
+         */
+        $taxableBase = (float) ($entitlement['taxable_base'] ?? 0.0);
+
+        /*
+         * `GAP-398` / `J49-A` -- THE OWNER RULED ON 2026-12-03. THE TAX IS NOW A **SHARE OF THE
+         * PAYOUT**, NOT THE ORDER'S WHOLE RECORDED TAX.
          * ========================================================================================
          *
-         * `$wholeOrder` means every line and every unit came back. It says nothing about `$amount`.
-         * So ANY positive amount on a whole-order return has the order's WHOLE recorded tax added
-         * on top. MEASURED through this service on goods 500 / shipping 20 / tax 20 /
-         * `final_price` 540, `Paid`, `CHARGE_TAX_ON_TOP`:
+         * WHAT THIS USED TO DO, kept because the correction is only legible against it. The gate
+         * was `$amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === CHARGE_TAX_ON_TOP`.
+         * `$wholeOrder` is a fact about the GOODS -- every line and every unit came back -- and
+         * nothing in it required the PAYOUT to be a full refund, so ANY positive amount received
+         * the whole tax. MEASURED on goods 500 / shipping 20 / tax 20 / `final_price` 540, `Paid`:
          *
-         *     posted   settled   tax_added   capped   ceiling
-         *     0.01      20.01      20.00     false    540.00
-         *     1.00      21.00      20.00     false    540.00
-         *     100.00   120.00      20.00     false    540.00
-         *     250.00   270.00      20.00     false    540.00
-         *     500.00   520.00      20.00     false    540.00   <- the screen's figure
-         *     520.00   540.00      20.00     false    540.00   <- the screen's figure, shipping ticked
+         *     posted   settled   tax_added         settled NOW   tax_added NOW
+         *     0.01      20.01      20.00                 0.01            0.00
+         *     1.00      21.00      20.00                 1.04            0.04   <- the named case
+         *     100.00   120.00      20.00               104.00            4.00
+         *     250.00   270.00      20.00               260.00           10.00
+         *     500.00   520.00      20.00               520.00           20.00   <- UNCHANGED
+         *     520.00   540.00      20.00               540.00           20.00   <- UNCHANGED
          *
-         * A posted 1.00 pays 21.00 and the merchant is told the tax was added -- true, and
-         * misleading, because a 1.00 refund is not the full return the owner's ruling is about.
+         * THE RULING: *"A whole-order physical return does not automatically authorize a full
+         * monetary refund or return of the entire recorded tax... For partial monetary refunds, do
+         * not automatically add the order's entire recorded tax. Calculate the applicable tax
+         * adjustment from the eligible refunded components and approved tax treatment... The
+         * regression case where a requested 1.00 payout becomes 21.00 solely because all goods
+         * were returned must be corrected. Preserve all valid full-refund cases."*
          *
-         * WHY IT IS NOT A DEFECT BEING LEFT OPEN. It never exceeds the ceiling or what was paid:
-         * the `min(..., $limit)` below is unchanged and `capped` is false only because 21.00 is far
-         * BELOW 540.00. And the shipped screen cannot produce it -- `refund_details.blade.php` has
-         * no editable amount input (measured with Blade comments stripped; the posted figure is
-         * `$("td.refunded_amount b").text()`), so the two reachable figures are 500.00 and 520.00
-         * and BOTH settle correctly. The shape needs a hand-crafted POST.
+         * ------------------------------------------------------------------------------------------
+         * WHY PRO RATA AND **NOT** THE COMPARISON THE REVIEW SUGGESTED
+         * ------------------------------------------------------------------------------------------
          *
-         * WHY THE OBVIOUS FIX IS NOT APPLIED. The third independent financial review suggested
-         * `cents($amount) >= cents($goods + $shipping)`. That CHANGES WHAT IS PAID OUT in a shape a
-         * merchant can reach by hand, and a change to a payout is reserved to the owner in this
-         * project even when it is a conservative tightening. So it is recorded with its numbers on
-         * `GAP-398` and in §7 of `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`
-         * for the owner to decide, and the PRESENT behaviour is pinned by
-         * `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`
-         * -- a pin that reddens on a tightening, so the decision cannot be made by a quiet edit.
-         * That is the same instrument, for the same reason, as the two pins `J39` later INVERTED
-         * when the owner ruled; it is not an endorsement of the behaviour.
+         * The third independent financial review proposed `cents($amount) >= cents($goods +
+         * $shipping)` as a full-refund gate. The owner refused it in the same message: *"Do not
+         * blindly introduce an unconditional goods-plus-shipping comparison where approved
+         * shipping deductions, discounts or inclusive taxes make that comparison incorrect"* --
+         * and `S21.4` already said *"shipping must not become newly taxable through this repair."*
+         *
+         * A SHARE NEEDS NO SUCH COMPARISON, and that is the whole argument for it:
+         *
+         *   - **A full refund still carries the whole tax, arithmetically.** At `$amount ===
+         *     $taxableBase` the share is `$taxableBase * $tax / $taxableBase`, which is `$tax`
+         *     exactly. No second gate exists to disagree with the payout.
+         *   - **The shipping-ticked figure is preserved by the `min($tax, ...)` cap.** A posted
+         *     520.00 on a 500.00 base would pro-rate to 20.80; the cap holds it at the 20.00
+         *     actually recorded, so the customer never receives tax that was never charged.
+         *   - **Cumulative refunds can neither duplicate the tax nor fall short of it.** Bases
+         *     that sum to the taxable base give shares that sum to `$tax`: `b1*r + b2*r =
+         *     (b1+b2)*r`. Where a later refund would still reach past it, the UNCHANGED ceiling
+         *     below stops it, and `$limit` has the refunds already **settled** taken off --
+         *     `returnedAmountOf()` counts `STATUS_SETTLED` rows only, so an approved-but-unsettled
+         *     row reduces nothing, which is the correct reading of *"prior settlement records"*
+         *     and is stated here because *"already refunded"* reads wider than it is.
+         *   - **Discounts are in the base, not bolted on.** `$taxableBase` is
+         *     `order_total - shipping_recorded - tax`, which is `goods - coupon` under the very
+         *     identity that established `CHARGE_TAX_ON_TOP`. A couponed order therefore pro-rates
+         *     against what the tax was really charged on -- **UP TO THE POINT WHERE THE COUPON
+         *     EATS THE BASIS, WHICH IS `F1` AND IS WHY THE CONDITION BELOW IS NOT `> 0`.**
+         *
+         * `F1` -- THE IMPLIED RATE IS SANITY-CHECKED, AND WITHOUT IT THE RULING'S OWN NAMED
+         * REGRESSION CAME BACK THROUGH THE COUPON ARM.
+         * -----------------------------------------------------------------------------------------
+         * `goods - coupon` goes to zero as a coupon approaches the goods value while the recorded
+         * tax stays put, so the share -- a RATIO -- explodes. MEASURED on goods 500.00, coupon
+         * 499.99, shipping 20.00, tax 20.00, charged 40.01, basis **0.01**: a posted 1.00 pro-rated
+         * to `min(20.00, 2000.00)` and settled **21.00**, which is the owner's sentence word for
+         * word -- *"The regression case where a requested 1.00 payout becomes 21.00 solely because
+         * all goods were returned must be corrected."* Found by the independent financial review of
+         * this implementation, not by the implementation.
+         *
+         * SO THE SHARE IS TAKEN ONLY WHERE THE IMPLIED RATE IS POSSIBLE, `cents(base) >=
+         * cents(tax)` -- a tax no larger than the amount it was charged on. Above that the tax is
+         * WITHHELD and says so (the `rateImpossible` arm below). A SECOND BASIS WAS THE OTHER
+         * CANDIDATE AND IS REFUSED: the stored figures cannot say whether the tax was computed
+         * before or after the coupon, because the identity constrains only the SUM, so choosing
+         * the undiscounted goods would be the guess *"do not invent statutory tax obligations"*
+         * forbids. Withholding is the arm the ruling already names -- *"Prevent cumulative refunds
+         * exceeding the legitimate entitlement."*
+         *
+         * 100% IS A POLICY FLOOR, NOT ARITHMETIC. No tax regime charges more tax than its own
+         * basis; every real rate (5-27%) and this file's own 50% cap case are far below it. A
+         * genuine regime above it would be an owner decision, and the threshold is written as one
+         * comparison so that decision is a one-line change rather than a re-derivation.
+         *   - **Inclusive-tax orders never reach here.** `CHARGE_TAX_INSIDE_THE_LINES` falls to
+         *     the withholding branch, where it already belonged.
+         *
+         * THE CEILING, THE BOUND, THE CURRENCY AND PRIOR SETTLEMENTS ARE UNTOUCHED, which is the
+         * ruling's *"Preserve the original captured payment, currency, refund ceiling and prior
+         * settlement records."* NO HISTORICAL ROW IS REWRITTEN: this changes what a NEW settlement
+         * computes, per *"No retrospective financial adjustment is authorized."*
+         *
+         * Pinned in both directions by `RefundSettlementCarriesTheTaxTest::
+         * test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax`,
+         * which carries the table above, by its premise test on the taxable base, and -- for `F1`
+         * and its two controls, including the row that sits exactly ON the 100% threshold --
+         * `RefundSettlementCarriesTheTaxTest::
+         * test_a_coupon_that_nearly_cancels_the_goods_withholds_the_tax_instead_of_multiplying_it`.
          */
-        if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {
-            $completed = min($amount + $tax, $limit);
+        if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP
+            && $this->cents($taxableBase) >= $this->cents($tax)) {
+            /* The share of the recorded tax that belongs to THIS payout, capped at the tax the
+               order actually recorded so a payout covering untaxed shipping cannot invent any. */
+            $applicable = min($tax, round($amount * $tax / $taxableBase, 2));
+
+            $completed = min($amount + $applicable, $limit);
             $taxAdded = max(0.0, $completed - $amount);
             $amount = $completed;
 
             if ($taxAdded > 0) {
-                Log::info('Refund amount completed with the tax the customer paid', [
+                Log::info('Refund amount completed with this payout\'s share of the tax the customer paid', [
                     'site' => $site,
                     'requested' => (string) $capped['amount'],
+                    'tax_basis' => (string) $taxableBase,
+                    'tax_recorded' => (string) $tax,
                     'tax_added' => (string) $taxAdded,
                     'amount' => (string) $amount,
                     'tax_source' => (string) ($entitlement['tax_source'] ?? ''),
-                    'reason' => 'Owner ruling J39-a, 2026-11-30: a full refund must include the '
-                        . 'applicable tax actually paid, server-side rather than relying on a '
-                        . 'client to send it. The refund screen cannot express a tax figure.',
+                    'reason' => 'Owner rulings J39-a (2026-11-30) and J49-A (2026-12-03): a full '
+                        . 'refund must include the applicable tax actually paid, server-side '
+                        . 'rather than relying on a client to send it -- and a PARTIAL payout '
+                        . 'receives only the share of that tax which its own tax-exclusive basis '
+                        . 'carries, never the order\'s entire recorded tax.',
                 ]);
             }
         } elseif ($amount > 0 && $wholeOrder && $tax > 0) {
@@ -2560,14 +2673,31 @@ class RefundIntegrityService
              * couponed order is clamped AND completed, while an inclusive order may be neither. So
              * the withholding is recorded where it happens.
              *
-             * TWO LEVELS, because the two causes are not equally normal.
+             * THREE LEVELS, because the three causes are not equally normal.
              * `CHARGE_TAX_INSIDE_THE_LINES` is ordinary operation on an inclusive-pricing store.
              * `CHARGE_NOT_DECOMPOSABLE` means the order's own goods, shipping, tax and coupon do
              * not add up to its recorded charge in either way this platform knows how to charge
              * tax -- the reachable cause is a prior settled refund having written `final_price`
              * down -- and a money column that does not reconcile with its own components is worth
              * a `warning` even when the conservative answer is taken.
+             *
+             * `J49-A` ADDS THE THIRD, AND IT WOULD OTHERWISE HAVE LIED. A tax-on-top order whose
+             * `taxable_base` is absent or non-positive now withholds too, and the inclusive
+             * sentence -- *"the order records the tax inside its line prices"* -- is FALSE of it.
+             * A zero base under `CHARGE_TAX_ON_TOP` means the recorded total does not exceed its
+             * own shipping and tax, which is the same class of unreconciled money column as a
+             * non-decomposable charge, so it warns.
+             *
+             * `F1` ADDS THE FOURTH AND IT IS A DIFFERENT FACT, WHICH IS WHY IT IS NOT FOLDED
+             * INTO THE THIRD. A basis of 0.01 against a recorded tax of 20.00 is not "no basis"
+             * -- the basis is there and the order decomposes; what is impossible is the RATE. A
+             * reader chasing a withheld payout needs to know which, because the remedies differ:
+             * a non-positive basis points at the recorded total, an impossible rate points at the
+             * coupon or at how the tax was computed against it. Both warn, separately.
              */
+            $onTop = $chargeShape === self::CHARGE_TAX_ON_TOP;
+            $noBasis = $onTop && $this->cents($taxableBase) <= 0;
+            $rateImpossible = $onTop && ! $noBasis && $this->cents($taxableBase) < $this->cents($tax);
             $notDecomposable = $chargeShape === self::CHARGE_NOT_DECOMPOSABLE;
 
             $withheld = [
@@ -2575,17 +2705,23 @@ class RefundIntegrityService
                 'amount' => (string) $amount,
                 'tax_withheld' => (string) $tax,
                 'charge_shape' => $chargeShape,
+                'tax_basis' => (string) $taxableBase,
                 'order_total' => (string) ($entitlement['order_total'] ?? ''),
                 'goods' => (string) ($entitlement['goods'] ?? ''),
                 'shipping' => (string) ($entitlement['shipping'] ?? ''),
                 'reason' => 'The recorded tax is not added on top of the returned goods unless the '
-                    . 'order records it as having been charged on top of its line prices. An '
-                    . 'inclusive-tax order already gives the tax back with the goods; a charge '
-                    . 'that does not decompose into its own components cannot be topped up from '
-                    . 'them without guessing.',
+                    . 'order records it as having been charged on top of its line prices AND the '
+                    . 'tax-exclusive basis that tax was charged on is known. An inclusive-tax '
+                    . 'order already gives the tax back with the goods; a charge that does not '
+                    . 'decompose into its own components cannot be topped up from them without '
+                    . 'guessing; and a share of an unknown basis is a guess too.',
             ];
 
-            if ($notDecomposable) {
+            if ($noBasis) {
+                Log::warning('Refund tax withheld: the order records tax on top of its lines but no tax-exclusive basis can be derived', $withheld);
+            } elseif ($rateImpossible) {
+                Log::warning('Refund tax withheld: the order records more tax than the basis it could have been charged on', $withheld);
+            } elseif ($notDecomposable) {
                 Log::warning('Refund tax withheld: the order charge does not decompose into its own components', $withheld);
             } else {
                 Log::info('Refund tax not added: the order records the tax inside its line prices', $withheld);
@@ -2598,6 +2734,11 @@ class RefundIntegrityService
             'requested' => $capped['requested'],
             'limit' => $limit,
             'tax_added' => round($taxAdded, 2),
+            /* `J49-A`: *"Distinguish the requested payout from the tax-exclusive refund basis."*
+               `requested` above is the payout; this is the basis its tax share was computed
+               against. Reported so the figure is reconstructible from the durable record rather
+               than only from a log line the observability census cannot see (`F12`). */
+            'tax_basis' => round($taxableBase, 2),
         ];
     }
 

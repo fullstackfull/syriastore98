@@ -305,3 +305,121 @@ financial/security reviews **during** implementation. Complete all resulting app
 
 **Preserve actual implementation evidence, human acceptance requirements and production release
 blockers. Do not silently reduce the original Master Plan scope to obtain closure.**
+
+---
+
+## 27. The FINAL DECISIONS of 2026-12-03 — the owner's second message that day
+
+Sections 1–26 above record the owner's message *"STORE SYRIA — OWNER RULINGS AND FINAL PROGRAMMING
+CONTINUATION"*. This section records the **separate, later** message *"STORE SYRIA — FINAL
+DECISIONS, SAFE PRESERVATION AND PROJECT AUDIT"*, which carries the two rulings that message 2 had
+deliberately held back (`J49` and `J270` were the two listed in §0 above as *"deliberately NOT in
+this file"*). The numbering above is left untouched so that the record of each message stays the
+record of that message.
+
+### 27.1 `GAP-398` / `J49-A` — the refund tax of a partial payout · **RULED, AND IMPLEMENTED**
+
+> *"A whole-order physical return does NOT automatically authorize a full monetary refund or the
+> return of the entire recorded tax. Full tax completion must require a genuine full-refund
+> entitlement under the approved refund policy. For partial monetary refunds: Do not automatically
+> add the order's entire recorded tax. Calculate the applicable tax adjustment from the eligible
+> refunded components and approved tax treatment. Distinguish the requested payout from the
+> tax-exclusive refund basis. Preserve the original captured payment, currency, refund ceiling and
+> prior settlement records. Prevent duplicate tax refunds. Prevent cumulative refunds exceeding the
+> legitimate entitlement. Do not blindly introduce an unconditional goods-plus-shipping comparison
+> where approved shipping deductions, discounts or inclusive taxes make that comparison incorrect.
+> The regression case where a requested 1.00 payout becomes 21.00 solely because all goods were
+> returned must be corrected. Preserve all valid full-refund cases. No retrospective financial
+> adjustment is authorized. Mandatory independent financial review, targeted regression tests and
+> appropriate real-database verification are required. J49-B remains withdrawn as already answered
+> and implemented. Do not reopen it."*
+
+**Implemented the same day.** `RefundIntegrityService::settlementAmount()` takes a pro-rata share
+of the recorded tax, `min($tax, round($amount * $tax / $taxableBase, 2))`, against a new
+entitlement key `taxable_base` = `order_total - shipping_recorded - tax`. That subtraction is the
+same identity that establishes `CHARGE_TAX_ON_TOP`, so the base cannot disagree with the charge
+shape; shipping is outside it because `SingleTaxApplication::forBasket()` accumulates the tax from
+the product lines alone, which is measured and asserted rather than assumed. **The owner's refusal
+of the goods-plus-shipping comparison is honoured by needing no comparison at all:** a share returns
+the whole tax exactly when the payout equals the taxable base, and shares of bases that sum to the
+base sum to the tax. The ceiling, bound, currency and prior settlement records are unchanged, and
+no historical row is rewritten.
+
+| posted | before | now | tax share |
+|---|---|---|---|
+| 0.01 | 20.01 | **0.01** | 0.00 |
+| 1.00 | 21.00 | **1.04** | 0.04 |
+| 100.00 | 120.00 | **104.00** | 4.00 |
+| 250.00 | 270.00 | **260.00** | 10.00 |
+| 500.00 | 520.00 | **520.00** (unchanged — the screen's figure) | 20.00 |
+| 520.00 | 540.00 | **540.00** (unchanged — shipping ticked) | 20.00 |
+
+**THE MANDATORY INDEPENDENT FINANCIAL REVIEW EARNED ITS PLACE: IT FOUND THE RULING'S OWN NAMED
+REGRESSION STILL REACHABLE.** `F1` — `taxable_base` is `goods - coupon` under the identity above, so
+a coupon approaching the goods value shrinks the share's denominator toward zero while the recorded
+tax stays put. Measured on MariaDB 10.11.14 at the implementing commit: goods 500.00, coupon 499.99,
+shipping 20.00, tax 20.00, charged 40.01, basis **0.01** — **a posted 1.00 settled 21.00**, the
+owner's sentence word for word. The share is now taken only where the implied rate is possible
+(`cents(basis) >= cents(tax)`); above that the tax is withheld and logged. A second basis was
+refused because the stored figures cannot say whether the tax was computed before or after the
+coupon — the identity constrains only the sum — so choosing one would be the invention the owner's
+*"do not invent statutory tax obligations"* forbids. Both controls hold: a coupon leaving a sane
+basis still shares the tax, and the row exactly ON the 100% threshold still completes. **One
+judgement is left to the owner rather than taken:** a tax regime charging more than its own basis
+does not exist, so 100% is written as a policy floor in a single comparison.
+
+**AND THE REVIEW FALSIFIED A PREMISE THE IMPLEMENTATION HAD WRITTEN DOWN** — `F5`/`F6`, which raises
+the class's severity rather than lowering it. The merchant screen has no editable amount input, but
+the figure it posts comes from `order_refunds.product_refund_price`, stored from the **shopper's**
+own `product_sub_total` hidden field, so a payout below the taxable base is the ordinary path and
+needs no crafted request. The screen hint and the post-settlement message are reworded in Arabic and
+English to say the tax *on the amount refunded* was added — true of a full payout and of a share.
+
+**All three of the owner's conditions are met, and the real-database one found two defects in the
+instrument itself:** the harness had been crashing at §L on a missing `order_coupon_details` table
+since 2026-12-02, introduced by commits that are ancestors of the published base, and two of its
+checks were reading a stale `Cachable` value. Both fixed; **99 checks / 0 failures** on MariaDB
+10.11.14, with §N.4 driving `F1` on the production column types.
+
+Full disposition: `GAP-398` in `MASTER-PLAN-GAP-REGISTER.md`; `J49` in `OWNER-DECISION-PACKAGE.md`;
+§10 of `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md` carries the tables and
+the three residuals (`F2` +0.80 shipping in the numerator, `F3` ±10.00 blended rate, `F7` 20.04
+cumulative rounding, all latent or unfixable from stored data).
+
+### 27.2 `J270` — COD collection evidence, and collector identity · **RULED**
+
+> *"Authorize collector-specific evidence policies. Merchant collection: require an authorized
+> merchant-side collection confirmation with a traceable evidence reference. Courier collection:
+> require confirmation attributable to the authenticated and authorized courier actually assigned
+> to the order. Delivery-company collection: require authoritative collection or settlement
+> evidence from the verified company or its approved integration. Do not treat arbitrary non-empty
+> text as sufficient proof of settlement. Use existing authoritative evidence types where they
+> exist. Do not invent provider confirmations or fabricate collected amounts. Authorize necessary
+> development/test implementation of explicit, configurable collector-specific evidence validation.
+> Do not invent provider-specific evidence identifiers without the actual provider contract.
+> Collector identity: approve option D as the target policy, using the actual assigned courier or
+> delivery company as part of the identity resolution. The collector identity must be derived from
+> authoritative order assignment, authenticated identity and authorized collection context. Never
+> trust a caller-selected collector type as authority. An assigned `deliveryboy_id` establishes
+> expected assignment, not proof that cash has been collected. Where required, implement the
+> missing authorized courier confirmation surface. Preserve legitimate merchant collection,
+> reassignment and delivery-company workflows through explicit audited rules. An unconfirmed
+> collection may remain pending, but must not be represented as settled. No wallet credit or
+> financial settlement without authoritative evidence. Prevent replay, duplicate collection,
+> cross-tenant attribution and collector-type substitution. Preserve `J410`. Resolve destructive
+> evidence-text processing through the approved security architecture without weakening XSS
+> protection. Mandatory independent financial and security review applies."*
+
+Implementation status is tracked on `J270` in `OWNER-DECISION-PACKAGE.md` and on its `GAP` rows —
+**not here**, which is the same rule sections 1–26 follow.
+
+### 27.3 What the same message authorised, beyond the two rulings
+
+Completion of remaining approved actionable implementation from the existing backlog and decision
+register (no new discovery); a frozen final candidate per repository with the `2f2647fc2` /
+`fc37b3ba7` diff verified rather than assumed; execution of the existing **#137** engineering audit
+across both repositories; and one project-wide closure package. **Explicitly withheld:** human
+security attestation (the engineering audit does not substitute for it, and
+`SECURITY-DIFF-REVIEW: completed` must not be written on a human's behalf), production access,
+production migration, credential rotation, deployment, any merge into `main`, retargeting the
+`main → #138 → #139 → #140 → #141` chain, and opening the exposed dump of incident #120.

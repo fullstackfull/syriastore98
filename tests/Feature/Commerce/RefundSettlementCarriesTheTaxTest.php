@@ -605,66 +605,103 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
     }
 
     /**
-     * CONDITION 1 OF THE THIRD INDEPENDENT FINANCIAL REVIEW — MEASURED AND **PINNED, NOT CHANGED**,
-     * BECAUSE IT IS A MONEY RULE AND THOSE ARE THE OWNER'S.
+     * `GAP-398` / `J49-A` -- THE OWNER RULED ON 2026-12-03, AND THIS PIN IS **INVERTED**.
      * ============================================================================================
      *
-     * The completion gate is `$amount > 0 && $wholeOrder && $tax > 0 && $chargeShape ===
-     * CHARGE_TAX_ON_TOP`. **`$wholeOrder` is a fact about the GOODS** — every line and every unit
-     * came back — and **nothing in the gate requires the PAYOUT to be a full refund.** So any
-     * positive amount on a whole-order return gets the order's WHOLE recorded tax added on top.
+     * WHAT THE PIN USED TO SAY, kept verbatim in its numbers because the inversion is only
+     * legible against them. The completion gate was `$amount > 0 && $wholeOrder && $tax > 0 &&
+     * $chargeShape === CHARGE_TAX_ON_TOP`. **`$wholeOrder` is a fact about the GOODS** -- every
+     * line and every unit came back -- and **nothing in that gate required the PAYOUT to be a
+     * full refund**, so ANY positive amount on a whole-order return received the order's WHOLE
+     * recorded tax on top:
      *
-     * MEASURED through the real service on goods 500 / shipping 20 / tax 20 / `final_price` 540,
-     * `Paid`, a whole-order return, `CHARGE_TAX_ON_TOP` (this test, not quoted from a review):
+     *     posted   settled   tax_added      <- MEASURED, and now WRONG by the ruling
+     *     0.01      20.01      20.00
+     *     1.00      21.00      20.00        <- the regression the owner named by name
+     *     100.00   120.00      20.00
+     *     250.00   270.00      20.00
+     *     500.00   520.00      20.00        <- the screen's figure
+     *     520.00   540.00      20.00        <- the screen's figure, shipping ticked
      *
-     *     posted   settled   tax_added   capped   ceiling   merchant told "tax added"
-     *     0.01      20.01      20.00     false    540.00    YES
-     *     1.00      21.00      20.00     false    540.00    YES
-     *     100.00   120.00      20.00     false    540.00    YES
-     *     250.00   270.00      20.00     false    540.00    YES
-     *     500.00   520.00      20.00     false    540.00    YES   <- the screen's figure
-     *     520.00   540.00      20.00     false    540.00    YES   <- the screen's figure, shipping ticked
+     * THE RULING, quoted because this test is its instrument: *"A whole-order physical return
+     * does not automatically authorize a full monetary refund or return of the entire recorded
+     * tax... For partial monetary refunds, do not automatically add the order's entire recorded
+     * tax. Calculate the applicable tax adjustment from the eligible refunded components and
+     * approved tax treatment. Distinguish the requested payout from the tax-exclusive refund
+     * basis... The regression case where a requested 1.00 payout becomes 21.00 solely because all
+     * goods were returned must be corrected. Preserve all valid full-refund cases."*
      *
-     * A posted 1.00 pays out 21.00 — **twenty times what was asked** — and the merchant is told
-     * *"The tax recorded on this order was added"*, which is true and still misleading, because a
-     * 1.00 refund is not the full return the ruling's "a full refund must include the tax" is
-     * about.
+     * ---------------------------------------------------------------------------------------------
+     * WHAT WAS IMPLEMENTED, AND WHY IT IS **NOT** THE COMPARISON THE REVIEW SUGGESTED
+     * ---------------------------------------------------------------------------------------------
      *
-     * WHY IT IS NOT BLOCKING, and both halves are measured here rather than asserted:
-     *   - **It never exceeds the ceiling or what was paid.** `min($amount + $tax, $limit)` is
-     *     unchanged, `capped` is false because 21.00 is far below 540.00, and the order was paid
-     *     in full. No row above pays out more than the customer paid.
-     *   - **The shipped screen cannot produce it.** `refund_details.blade.php` has NO editable
-     *     amount input — measured with Blade comments stripped, the only `refund_amount` in code
-     *     is `$("td.refunded_amount b").text()`, the text of a rendered cell, and the only `<input>`
-     *     naming an amount is a hidden `product_refund_price`. So the two reachable figures are
-     *     500.00 and 520.00, and **both settle correctly** (520.00 and 540.00). The shape needs a
-     *     hand-crafted POST.
+     * The third financial review proposed `cents($amount) >= cents($goods + $shipping)`. The owner
+     * refused it in the same breath as the ruling: *"Do not blindly introduce an unconditional
+     * goods-plus-shipping comparison where approved shipping deductions, discounts or inclusive
+     * taxes make that comparison incorrect"*, and, in the earlier `S21.4` ruling, *"Shipping must
+     * not become newly taxable through this repair."*
      *
-     * **THE REVIEWER'S SUGGESTED GATE IS DELIBERATELY NOT APPLIED** — `cents($amount) >=
-     * cents($goods + $shipping)`. It would change what is paid out in a shape a merchant can reach
-     * by hand, and a change to a payout is an owner decision in this project **even when it is a
-     * conservative tightening**. Recorded on `GAP-398` with this table so the owner decides with
-     * the numbers in front of them.
+     * So the repair is PRO RATA ON THE NET TAXABLE MERCHANDISE, which needs no such comparison:
      *
-     * SO THIS TEST PINS THE PRESENT BEHAVIOUR. If someone tightens the gate, this reddens and
-     * names the decision rather than letting a money rule change quietly — the same instrument,
-     * and the same reason, as the two `ReturnEntitlementAndRecordRetentionTest` pins `J39` later
-     * INVERTED when the owner ruled. It is not an endorsement.
+     *     applicable_tax = min($tax, round($amount * $tax / $taxableBase, 2))
+     *
+     * `$taxableBase` is `order_total - shipping_recorded - tax`, which is the SAME identity that
+     * established `CHARGE_TAX_ON_TOP` in the first place (`excess === coupon` means
+     * `orderTotal = goods + shipping + tax - coupon`, so `orderTotal - shipping - tax` IS
+     * `goods - coupon`). It is read, not re-derived, for the reason this file gives everywhere
+     * else: a second derivation of a money figure is a second thing to drift.
+     *
+     * **THE APPROVED TAX TREATMENT IS MEASURED, NOT ASSUMED.** `SingleTaxApplication::forBasket()`
+     * accumulates `$applicableTax` from `lineComponents()` over the PRODUCT LINES only;
+     * `$deliveryPrice` is added to `charge`, `shipped`, `charge_if_band_stays` and
+     * `charge_if_band_removed` and **never** to `$applicableTax`. So shipping is not in the
+     * taxable base of a Store Syria order, and putting it there would be exactly the "newly
+     * taxable shipping" the owner forbade. Asserted by
+     * `{@see test_premise_the_approved_tax_treatment_leaves_shipping_out_of_the_taxable_base}`.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * WHY THE PRO RATA PRESERVES EVERY VALID FULL-REFUND CASE WITHOUT A GATE
+     * ---------------------------------------------------------------------------------------------
+     *
+     * At `$amount === $taxableBase` the formula returns `$taxableBase * $tax / $taxableBase`, which
+     * is `$tax` EXACTLY. A full refund therefore still carries the whole recorded tax, and it does
+     * so arithmetically rather than through a second gate that could disagree with the payout. And
+     * the `min($tax, ...)` cap is what preserves the shipping-ticked figure: a posted 520.00 on a
+     * 500.00 taxable base would pro-rate to 20.80, which the cap holds at the 20.00 actually
+     * recorded.
+     *
+     * CUMULATIVE SAFETY IS THE SAME ARITHMETIC. Bases that sum to the taxable base give tax
+     * components that sum to `$tax` -- `b1*r + b2*r = (b1+b2)*r` -- so successive partial refunds
+     * can neither duplicate the tax nor fall short of it. Where a later refund would still reach
+     * past it, the UNCHANGED `min($amount + $applicable, $limit)` ceiling stops it, and `$limit`
+     * already has `already_refunded` taken off it. The owner's *"Preserve the original captured
+     * payment, currency, refund ceiling and prior settlement records"* is satisfied by changing
+     * nothing about the ceiling.
+     *
+     * NO RETROSPECTIVE ADJUSTMENT IS MADE OR IMPLIED. This changes what a NEW settlement computes.
+     * Historical rows are untouched, per *"No retrospective financial adjustment is authorized."*
      */
-    public function test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax(): void
+    public function test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax(): void
     {
-        /* posted => [settled, tax_added] — the measured table above. */
-        $measured = [
-            '0.01' => [20.01, 20.0],
-            '1' => [21.0, 20.0],
-            '100' => [120.0, 20.0],
-            '250' => [270.0, 20.0],
-            '500' => [520.0, 20.0],
-            '520' => [540.0, 20.0],
+        /*
+         * posted => [settled, tax_added]. Goods 500 / shipping 20 / tax 20 / `final_price` 540, no
+         * coupon, so the net taxable merchandise is 500.00 and the effective rate is 4%.
+         *
+         * THE LAST TWO ROWS ARE THE ONLY FIGURES THE SHIPPED SCREEN CAN POST and BOTH ARE
+         * UNCHANGED FROM THE PIN -- that is the ruling's "preserve all valid full-refund cases",
+         * asserted here rather than argued.
+         */
+        $expected = [
+            /* posted      settled  tax_added   was (pinned)  */
+            '0.01' => [0.01, 0.0],      /* 20.01 / 20.00 -- a sub-cent share rounds to nothing */
+            '1' => [1.04, 0.04],        /* 21.00 / 20.00 -- THE REGRESSION THE OWNER NAMED */
+            '100' => [104.0, 4.0],      /* 120.00 / 20.00 */
+            '250' => [260.0, 10.0],     /* 270.00 / 20.00 */
+            '500' => [520.0, 20.0],     /* 520.00 / 20.00 -- UNCHANGED, the screen's figure */
+            '520' => [540.0, 20.0],     /* 540.00 / 20.00 -- UNCHANGED, shipping ticked */
         ];
 
-        foreach ($measured as $posted => [$expected, $expectedTax]) {
+        foreach ($expected as $posted => [$settled, $taxAdded]) {
             [$operator, $store] = $this->operatorWhoMayRefund();
             $order = $this->paidOrder($store);
             $refundId = $this->acceptedWholeOrderReturn($store, $order);
@@ -674,22 +711,232 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
             $label = 'posted ' . $posted . ': ';
 
-            $this->assertSame($expected, (float) ($paid['amount'] ?? 0),
-                $label . 'the payout moved. This is a PIN on a money rule the owner has not yet '
-                . 'decided (GAP-398) -- if you tightened the completion gate, that is the change '
-                . 'the owner has to authorise, so say so rather than resyncing this number.');
-            $this->assertSame($expectedTax, (float) ($row['tax_added'] ?? 0),
-                $label . 'and the whole recorded tax is what was added');
+            $this->assertSame($settled, (float) ($paid['amount'] ?? 0),
+                $label . 'the payout is the requested amount plus ONLY the tax share of that '
+                . 'amount. If this moved, a money rule the owner ruled on (GAP-398 / J49-A, '
+                . '2026-12-03) has changed -- say so rather than resyncing the number.');
+            $this->assertSame($taxAdded, (float) ($row['tax_added'] ?? 0),
+                $label . 'and the recorded tax_added is that share, not the order\'s whole tax');
 
-            /* It never walks past the ceiling, which is the half that makes this non-blocking. */
+            /* UNCHANGED, and deliberately re-asserted: the ceiling is the owner's "preserve the
+               refund ceiling" and nothing in this repair may be read as licence to pass it. */
             $this->assertLessThanOrEqual((float) $row['cap_limit'], (float) $paid['amount'],
-                $label . 'A PAYOUT ABOVE THE CEILING WOULD BE A DEFECT RATHER THAN A DECISION. '
-                . 'min($amount + $tax, $limit) is what holds this, and nothing in this pin may be '
-                . 'read as licence to exceed it.');
+                $label . 'A PAYOUT ABOVE THE CEILING WOULD BE A DEFECT RATHER THAN A DECISION.');
             $this->assertFalse((bool) ($row['capped'] ?? true),
                 $label . 'PREMISE: the clamp did not fire, or the row is measuring the clamp '
                 . 'instead of the completion');
+
+            /* THE RULING'S "distinguish the requested payout from the tax-exclusive refund
+               basis", asserted on the recorded row rather than left to the reader. */
+            $this->assertSame((float) $posted, (float) ($row['requested_amount'] ?? -1),
+                $label . 'the REQUESTED payout is recorded as posted, distinct from the basis');
+            $this->assertSame(500.0, (float) ($row['tax_basis'] ?? -1),
+                $label . 'and the tax-exclusive basis the share was computed on is recorded too');
         }
+    }
+
+    /**
+     * `J49-A`'s CAP, AND **THE REASON IT NEEDS A CASE OF ITS OWN: THE SHIPPED FIXTURE CANNOT
+     * OBSERVE IT.** FOUND BY A SURVIVING MUTATION, NOT BY REVIEW.
+     * ============================================================================================
+     *
+     * Mutation `J2` of `tests/Support/bin/mutate-j39-batch-five.py` drops the `min($tax, ...)` cap
+     * from the share, so a payout covering untaxed shipping invents tax that was never charged. It
+     * **SURVIVED** the ruling case above, and the arithmetic says it had to:
+     *
+     *     completed = payout + payout * tax / base,  and the ceiling is base + shipping + tax
+     *
+     * The largest payout a whole-order return can post is `goods + shipping`, i.e. `base +
+     * shipping`, which gives `base + shipping + tax + shipping * tax / base` -- **always above the
+     * ceiling**. So on every reachable figure the UNCHANGED `min($amount + $applicable, $limit)`
+     * clamps the uncapped share back to exactly what the capped one produces, and the cap is
+     * invisible. (`capped` does not report it either: that flag is the REQUEST-versus-limit clamp
+     * in `cappedRefundAmount()`, not the completion's own `min`.)
+     *
+     * THE INPUT THAT SEPARATES THEM is a payout ABOVE the taxable base with headroom under the
+     * ceiling, which needs `limit > base + tax` -- generous shipping and a high rate on small
+     * goods. Goods 100 / shipping 100 / tax 50 / total 250: base 100, rate 50%, a posted 150.00
+     * pro-rates to 75.00 uncapped against 50.00 recorded, and `150 + 75 = 225` is still under the
+     * 250.00 ceiling. Capped: **200.00**. Uncapped: **225.00**. 25.00 of tax the order never
+     * charged.
+     *
+     * DRIVEN AT THE SEAM rather than through a fixture, deliberately: the claim is about the
+     * ARITHMETIC of the share, `settlementAmount()` is public and takes the entitlement as an
+     * array, and building an order whose recorded tax is half its goods to reach one `min()` would
+     * be a fixture asserting a shape the catalogue does not produce. The ruling case above drives
+     * the real chain; this drives the one branch that chain cannot reach.
+     */
+    /**
+     * `F1` -- A COUPON THAT NEARLY CANCELS THE GOODS MUST NOT REOPEN THE OWNER'S NAMED REGRESSION.
+     *
+     * FOUND BY THE INDEPENDENT FINANCIAL REVIEW OF THE `J49-A` IMPLEMENTATION, not by the
+     * implementation's own tests, and it is the same defect the owner's ruling named -- arriving
+     * through a door the ruling's arithmetic left open.
+     *
+     * The ruling's share is `payout * tax / taxable_base`, and `taxable_base` comes out of the
+     * `CHARGE_TAX_ON_TOP` identity `goods + shipping + tax - coupon === order_total`, so
+     *
+     *     taxable_base = order_total - shipping - tax = goods - coupon
+     *
+     * A coupon approaching the goods value therefore drives the basis toward ZERO while the
+     * recorded tax stays where it is, and the share -- a RATIO -- explodes:
+     *
+     *     goods 500.00  coupon 499.99  shipping 20.00  tax 20.00  charged 40.01
+     *     taxable_base 0.01
+     *     posted 1.00 -> share = min(20.00, 1.00 * 20.00 / 0.01) = min(20.00, 2000.00) = 20.00
+     *     settled = min(1.00 + 20.00, 40.01) = 21.00
+     *
+     * WHICH IS THE OWNER'S OWN SENTENCE, VERBATIM: *"The regression case where a requested 1.00
+     * payout becomes 21.00 solely because all goods were returned must be corrected."* The
+     * pro-rata share corrected it for the canonical order and reintroduced it, to the cent, for a
+     * couponed one. MEASURED at the implementing commit: 21.00.
+     *
+     * THE FIX IS A SANITY TEST ON THE IMPLIED RATE, NOT A SECOND BASIS. `tax / taxable_base` here
+     * is 200,000%, and no tax regime charges more tax than the amount it is charged on. The stored
+     * figures cannot say whether the tax was computed before or after the coupon -- the identity
+     * constrains only the sum -- so inventing a basis would be the guess the ruling forbids
+     * (*"do not invent statutory tax obligations"*). Where the implied rate is impossible the tax
+     * is WITHHELD and the withholding is logged, which is the conservative arm the ruling already
+     * names: *"Prevent cumulative refunds exceeding the legitimate entitlement."*
+     *
+     * A GENUINE >100% REGIME WOULD BE AN OWNER DECISION, stated here so a future reader does not
+     * read the threshold as arithmetic. It is a policy floor, and it is set where it is because
+     * every real rate (5-27%) and the 50% basis this file's own cap case uses are far below it.
+     *
+     * THE CONTROL IS THE POINT OF THE SECOND ROW: a coupon that leaves a sane basis must still
+     * complete, or the fix would have bought the regression off by withholding the tax from every
+     * couponed order -- *"Preserve all valid full-refund cases."*
+     */
+    public function test_a_coupon_that_nearly_cancels_the_goods_withholds_the_tax_instead_of_multiplying_it(): void
+    {
+        /* label => [coupon, posted, the expected settled figure, the tax it may add] */
+        $shapes = [
+            'THE SUBJECT: the basis is 0.01 and the implied rate 200,000%' => [499.99, '1', 1.00, 0.0],
+            'and at the threshold: tax 20.00 on a basis of exactly 20.00 is 100%, which stands'
+                => [480.00, '1', 2.00, 1.00],
+            'CONTROL a coupon leaving a 100.00 basis shares the tax as the ruling says'
+                => [400.00, '10', 12.00, 2.00],
+        ];
+
+        foreach ($shapes as $label => [$coupon, $posted, $expected, $expectedTax]) {
+            [$operator, $store] = $this->operatorWhoMayRefund();
+
+            $charged = round(540 - $coupon, 2);
+            $order = $this->paidOrder($store, ['coupon_price' => $coupon, 'final_price' => $charged]);
+            $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+            $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+                DB::table('orders')->where('id', $order->id)->first()
+            );
+
+            $this->assertSame(
+                RefundIntegrityService::CHARGE_TAX_ON_TOP,
+                (string) $entitlement['charge_shape'],
+                $label . ': PREMISE -- every row must reach the tax-on-top arm, or the case is '
+                . 'measuring the withholding that shape already did for another reason.'
+            );
+            $this->assertSame(
+                round(500 - $coupon, 2),
+                (float) $entitlement['taxable_base'],
+                $label . ': PREMISE -- the basis is the identity `goods - coupon`, which is what '
+                . 'makes the ratio explode. Entitlement: ' . json_encode($entitlement)
+            );
+
+            $settled = $this->settle($operator, $order->fresh(), $refundId, $posted, false);
+
+            $this->assertSame($expected, (float) ($settled['amount'] ?? 0),
+                $label . ': THE PAYOUT. A requested ' . $posted . '.00 must not become '
+                . number_format($expected + 20 - $expectedTax, 2) . ' because a coupon shrank the '
+                . 'basis the tax share divides by (`F1`, found by the independent financial review '
+                . 'of J49-A). Response: ' . json_encode($settled));
+
+            /* AND WHAT THE MERCHANT IS TOLD MUST AGREE WITH WHAT THEY WERE PAID. The settled
+               response carries no `tax_added` key -- the figure reaches the audit row, not the
+               screen -- so the message is the observable, and it is the half a merchant would
+               otherwise use to reconcile a payout that silently withheld the tax. */
+            $taxSentence = 'The tax on the amount refunded was added';
+            $message = (string) ($settled['message'] ?? '');
+
+            if ($expectedTax > 0) {
+                $this->assertStringContainsString($taxSentence, $message,
+                    $label . ': the tax WAS added, so the sentence that says so must be there. '
+                    . 'Message: ' . $message);
+            } else {
+                $this->assertStringNotContainsString($taxSentence, $message,
+                    $label . ': the tax was WITHHELD, so a merchant must not be told it was added '
+                    . '-- that sentence beside a 1.00 payout is the reconciliation the review '
+                    . 'called for. Message: ' . $message);
+            }
+        }
+    }
+
+    public function test_the_tax_share_is_capped_at_the_tax_the_order_actually_recorded(): void
+    {
+        $service = app(RefundIntegrityService::class);
+
+        /* Goods 100 + shipping 100 + tax 50 = 250 = the recorded total, so the charge decomposes
+           as tax-on-top with no coupon and the taxable base is the 100.00 of goods. */
+        $generousShipping = [
+            'limit' => 250.0,
+            'basis' => RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
+            'goods' => 100.0,
+            'shipping' => 100.0,
+            'tax' => 50.0,
+            'order_total' => 250.0,
+            'whole_order_returned' => true,
+            'tax_source' => RefundIntegrityService::TAX_SOURCE_RECORDED,
+            'bound' => RefundIntegrityService::BOUND_PAID_AMOUNT,
+            'bound_amount' => 250.0,
+            'paid_ceiling_applied' => false,
+            'charge_shape' => RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            'taxable_base' => 100.0,
+        ];
+
+        $settled = $service->settlementAmount('150', $generousShipping);
+
+        $this->assertSame(200.0, $settled['amount'],
+            'J49-A: the share is capped at the 50.00 the order actually recorded. 225.00 here '
+            . 'means the cap is gone and the customer is being paid 25.00 of tax that was never '
+            . 'charged on anything -- which is the direction the owner\'s "shipping must not '
+            . 'become newly taxable through this repair" forbids.');
+        $this->assertSame(50.0, $settled['tax_added'],
+            'and tax_added is the whole recorded tax, not the uncapped 75.00 pro rata');
+
+        $this->assertFalse($settled['capped'],
+            'PREMISE: the request/limit clamp did not fire, so this case is measuring the '
+            . 'completion\'s cap and not the ceiling. If this is TRUE the headroom has gone and '
+            . 'the case has stopped separating the two.');
+        $this->assertLessThan((float) $settled['limit'], (float) $settled['amount'],
+            'PREMISE: and the completed figure is strictly BELOW the ceiling, which is the whole '
+            . 'reason this input can see the cap at all');
+    }
+
+    /**
+     * THE PREMISE THE WHOLE REPAIR RESTS ON, ASSERTED SO IT CANNOT DECAY SILENTLY: SHIPPING IS NOT
+     * IN THE TAXABLE BASE OF A STORE SYRIA ORDER.
+     *
+     * If a later change ever taxed shipping, the pro rata above would under-refund the tax and
+     * this would say so. Read from source with comments stripped, because this file's own prose
+     * names `$deliveryPrice` beside `$applicableTax` several times and a naive grep reads those.
+     */
+    public function test_premise_the_approved_tax_treatment_leaves_shipping_out_of_the_taxable_base(): void
+    {
+        $source = $this->sourceWithoutComments(base_path('app/Support/Commerce/SingleTaxApplication.php'));
+
+        $this->assertStringContainsString('$applicableTax += $components[\'tax\'];', $source,
+            'PREMISE: the basket tax is still accumulated from the per-line components. If this '
+            . 'moved, re-read where the tax comes from before trusting the pro rata.');
+
+        $this->assertDoesNotMatchRegularExpression(
+            '/\$applicableTax\s*\+?=[^;]*\$deliveryPrice/',
+            $source,
+            'SHIPPING HAS ENTERED THE TAXABLE BASE. The refund tax pro rata in '
+            . 'RefundIntegrityService::settlementAmount() computes its basis as '
+            . '`order_total - shipping_recorded - tax` precisely because shipping is NOT taxed '
+            . 'here, and the owner ruled that "shipping must not become newly taxable through '
+            . 'this repair". Both the order-creation treatment and the refund basis have to '
+            . 'change together, with the owner, or the refund will under-refund the tax.'
+        );
     }
 
     /**
@@ -1279,6 +1526,13 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
                charged on top -- otherwise the control below would pass for the wrong reason and
                the case would stop measuring the whole-order predicate at all. */
             'charge_shape' => RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            /* `J49-A`, 2026-12-03: the completion now also needs the BASIS the tax was charged on,
+               and an absent key withholds for the same reason `charge_shape` does -- so this
+               synthetic entitlement has to carry one or the control below would pass by
+               withholding rather than by honouring the predicate. 100.00 is chosen so the
+               control's posted 100.00 IS a full refund of the taxable base and therefore still
+               receives the whole tax; the third case drives a payout BELOW it. */
+            'taxable_base' => 100.0,
         ];
 
         $settled = $service->settlementAmount('100', $partialWithATaxFigure);
@@ -1294,6 +1548,21 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
         $this->assertSame(120.0, $whole['amount'], 'and a WHOLE-order entitlement is completed');
         $this->assertSame(20.0, $whole['tax_added']);
+
+        /*
+         * `J49-A`'s OWN CONTROL, ON THE SAME FIGURES: a whole-order entitlement whose PAYOUT is
+         * half the taxable base receives half the tax, not all of it. Without this the case
+         * measures the whole-order predicate alone and would pass unchanged if the share were
+         * reverted to the order's entire recorded tax -- which is the regression the owner named.
+         */
+        $half = $service->settlementAmount('50', ['whole_order_returned' => true] + $partialWithATaxFigure);
+
+        $this->assertSame(60.0, $half['amount'],
+            'J49-A: a 50.00 payout on a 100.00 taxable base carries 10.00 of the 20.00 recorded '
+            . 'tax. 70.00 here would be the whole tax on a half refund, which the owner ruled out.');
+        $this->assertSame(10.0, $half['tax_added']);
+        $this->assertSame(100.0, $half['tax_basis'],
+            'and the row says what the share was computed against');
     }
 
     /**
@@ -1639,7 +1908,18 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
         $html = $this->renderScreen($operator, $order);
 
-        $this->assertStringContainsString('the tax recorded on the order is added to the refund automatically', $html,
+        /*
+         * REWORDED 2026-12-03 FOR `J49-A`, AND THE OLD WORDING WAS A PROMISE THE SERVER NO LONGER
+         * KEEPS. *"the tax recorded on the order is added"* was true while a whole-order return
+         * completed every payout with the ENTIRE recorded tax; the owner ruled that a partial
+         * payout gets only its own share, and `F5`/`F6` of the third independent financial review
+         * then established that a partial payout needs no crafted request at all -- the posted
+         * figure is the SHOPPER's own `product_sub_total`, carried to the merchant screen through
+         * `order_refunds.product_refund_price`. So the old sentence would have over-stated the
+         * payout on an ordinary order, which is the class of defect this very test was added for,
+         * one ruling earlier. The new wording is true of both arms.
+         */
+        $this->assertStringContainsString('the tax on the amount being refunded is added automatically', $html,
             'the screen said the opposite on exactly the orders that lost the tax');
         $this->assertStringContainsString('limited to what this order records as paid', $html,
             'AND the bound is still disclosed — the two are separate sentences now, because they '
@@ -2719,19 +2999,36 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $settled = $this->settle($operator, $order->fresh(), $refundId, '200', false);
 
         /*
-         * 220.00 AND NOT 200.00, FOR THE REASON `J39`-a EXISTS. The order is a whole-order return
-         * with 20.00 of recorded tax charged ON TOP of its lines, so `settlementAmount()` completes
-         * the posted goods figure with the tax the customer paid — the owner's *"a full refund must
-         * include the applicable tax actually paid by the customer"*. It is still under the 240.00
-         * bound, so nothing exceeds what arrived.
+         * 208.00 — AND IT WAS 220.00 UNTIL `J49-A`, WHICH IS THE OWNER'S RULING ARRIVING IN THIS
+         * CASE RATHER THAN A FIGURE BEING RESYNCED.
+         * ==========================================================================================
+         *
+         * The order is a whole-order return with 20.00 of recorded tax charged ON TOP of its lines,
+         * so `J39`-a still completes the posted figure with the tax the customer paid. What changed
+         * is HOW MUCH of it: the payout posted here is **200.00 against a 500.00 taxable base**, so
+         * it is not a full refund, and `J49-A` (2026-12-03) scopes the completion to that payout's
+         * own share — `200 / 500 * 20 = 8.00`. 208.00.
+         *
+         * WHY THE OLD 220.00 WAS THE DEFECT THE OWNER NAMED, in this case's own numbers: the other
+         * 300.00 of goods came back through the LINE-return door and carries the other 12.00 of the
+         * tax. Adding the whole 20.00 here refunds that 12.00 as well, so a second settlement on
+         * the line-returned goods would have been paid tax that had already gone out — exactly the
+         * *"Prevent duplicate tax refunds"* the ruling requires. The same shape as the 1.00 payout
+         * that became 21.00; less extreme, and reached by the real chain rather than by hand.
+         *
+         * STILL UNDER THE 240.00 BOUND, so nothing exceeds what arrived — and now by more, which is
+         * the conservative direction.
          */
-        $this->assertSame(220.0, (float) $settled['amount'],
+        $this->assertSame(208.0, (float) $settled['amount'],
             'so the remaining goods are refundable. This answered a 422 — "Nothing has been '
             . 'recorded as paid on this order, so there is nothing to refund. Record the payment '
             . 'against the order first." — permanently, because recording the payment re-enters '
             . 'the same refused credit. Response: ' . json_encode($settled));
         $this->assertSame(
-            220.0,
+            /* 220.00 -> 208.00 [2026-12-03, J49-A]: the STORED figure moves with the settled one,
+               and asserting both is the point -- a payout that is right in the response and wrong
+               in `order_refunds` is the defect this pair exists to catch. */
+            208.0,
             (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount'),
             'and the figure is stored'
         );
@@ -2972,7 +3269,14 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 58],
+            /* 58 -> 60 [2026-12-03, J49-A]: the GAP-398 pin was inverted into a ruling case, a
+               premise case on the taxable base was added, and a third case was added for the
+               share's CAP after mutation J2 survived -- the ceiling masks it on every figure the
+               shipped chain can post, so it needed a seam-level input of its own.
+               60 -> 61 the SAME DAY for `F1` of the third independent financial review: a coupon
+               approaching the goods value shrinks the share's denominator, and a posted 1.00
+               settled a measured 21.00 -- the owner's named regression, through another door. */
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 61],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
@@ -3135,7 +3439,8 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
     {
         /* roster => the number of mutations `--check` must report having read. */
         $rosters = [
-            'tests/Support/bin/mutate-j39-batch-five.py' => 31,
+            /* 31 -> 34 [2026-12-03, J49-A]: the tax share, its cap and the basis. */
+            'tests/Support/bin/mutate-j39-batch-five.py' => 35,
             'tests/Support/bin/mutate-j39-authz-review.py' => 28,
         ];
 
@@ -3224,19 +3529,25 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
         $declared = preg_match_all('/^    Mutation\($/m', $list);
 
-        $this->assertSame(31, $declared,
+        /* 31 -> 34 [2026-12-03, J49-A]: three mutations added for the tax share, its cap and
+           the basis it is computed against. 34 -> 35 the SAME DAY for `F1` of the third
+           independent financial review: `J4` reverts the sanity test on the implied tax rate,
+           without which a coupon approaching the goods value multiplies the tax it shares. */
+        $this->assertSame(35, $declared,
             'THE MUTATION COUNT MOVED. That is allowed — but the script\'s own docstring and '
             . 'docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md both quote it, so '
             . 'all three move together. Counted in the list: ' . $declared);
 
-        $this->assertStringContainsString('THIRTY-ONE one-change mutations', $docstring,
+        $this->assertStringContainsString('THIRTY-FIVE one-change mutations', $docstring,
             'the script has to say how many it holds, in words a reader of the file sees first');
-        $this->assertStringContainsString('29 CAUGHT and 2 declared survivors', $docstring,
+        $this->assertStringContainsString('32 CAUGHT and 3 declared survivors', $docstring,
             'and what the run answers, because "all caught" and "two kept with their argument" are '
             . 'different claims');
 
         /* The two declared survivors, by the numbers the docstring argues for. */
-        foreach (['  2b.', '  11b.'] as $survivor) {
+        /* '  3.' joined them on 2026-12-03: J49-A made that mutation harmless rather than
+           uncaught, and the docstring carries the argument. */
+        foreach (['  2b.', '  3.', '  11b.'] as $survivor) {
             $this->assertStringContainsString($survivor, $docstring,
                 'a survivor is only acceptable with its argument written down: ' . $survivor);
         }
@@ -3245,10 +3556,10 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             base_path('docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md')
         );
 
-        $this->assertStringContainsString('thirty-one one-change mutations', $document,
+        $this->assertStringContainsString('thirty-five one-change mutations', $document,
             'and the completion document quotes the same figure. It said "fifteen" against a '
             . 'script holding sixteen, and nothing checked it.');
-        $this->assertStringContainsString('29 caught, 2 declared survivors', $document);
+        $this->assertStringContainsString('32 caught, 3 declared survivors', $document);
 
         /*
          * THE STALE FIGURE IS QUOTED IN THE DOCUMENT ON PURPOSE -- §7 records what `F8` found, and

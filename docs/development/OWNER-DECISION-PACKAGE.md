@@ -2479,7 +2479,69 @@ side by side counting differently.
 
 ### J49 — `RET-005` / `GAP-398`: must the tax completion require the payout to be a FULL refund, and does a storefront-path return count as a whole-order return?
 
-**TWO QUESTIONS, ONE RULING ASKED FOR, BOTH MEASURED AND NEITHER DECIDED BY ENGINEERING.** Raised
+> **ANSWERED AND IMPLEMENTED, 2026-12-03 — `J49-A`. THIS ENTRY IS CLOSED; NOTHING HERE IS WAITING
+> ON YOU.** Part (A) was ruled on and the ruling is in the code; part (B) was withdrawn the same day
+> as already answered and already shipped. **Everything below (A)'s heading describes the behaviour
+> BEFORE the ruling** and is kept because the correction is only legible against it.
+>
+> **THE RULING:** *"A whole-order physical return does NOT automatically authorize a full monetary
+> refund or the return of the entire recorded tax. Full tax completion must require a genuine
+> full-refund entitlement... For partial monetary refunds: Do not automatically add the order's
+> entire recorded tax. Calculate the applicable tax adjustment from the eligible refunded
+> components and approved tax treatment. Distinguish the requested payout from the tax-exclusive
+> refund basis... Prevent duplicate tax refunds. Prevent cumulative refunds exceeding the
+> legitimate entitlement. Do not blindly introduce an unconditional goods-plus-shipping comparison
+> where approved shipping deductions, discounts or inclusive taxes make that comparison incorrect.
+> The regression case where a requested 1.00 payout becomes 21.00 solely because all goods were
+> returned must be corrected. Preserve all valid full-refund cases. No retrospective financial
+> adjustment is authorized."*
+>
+> **WHAT WAS IMPLEMENTED, and it is NOT the comparison this entry asked you to approve.** You
+> refused that comparison by name, so `RefundIntegrityService::settlementAmount()` instead takes a
+> PRO RATA SHARE: `min($tax, round($amount * $tax / $taxableBase, 2))`, where `taxable_base` is a
+> new entitlement key equal to `order_total - shipping_recorded - tax` — the same identity that
+> establishes `CHARGE_TAX_ON_TOP`, so the base and the charge shape cannot disagree. A share needs
+> no full-refund gate at all: at `$amount === $taxableBase` it returns the whole tax exactly, so
+> every valid full-refund case is preserved arithmetically, and shares of bases that sum to the
+> taxable base sum to the tax, so successive refunds can neither duplicate it nor fall short. The
+> ceiling, the bound, the currency and prior settlement records are unchanged. Shipping stays
+> outside the base because `SingleTaxApplication::forBasket()` never adds `$deliveryPrice` to
+> `$applicableTax` — measured and now asserted.
+>
+> **MEASURED AFTER THE REPAIR** on goods 500 / shipping 20 / tax 20 / total 540, paid: posted 0.01
+> settles **0.01** (was 20.01), 1.00 settles **1.04** (was 21.00 — the case you named), 100.00
+> settles **104.00**, 250.00 settles **260.00**, and the two figures the shipped screen can
+> actually post are **UNCHANGED** at 520.00 and 540.00.
+>
+> **THE THREE THINGS YOU MADE MANDATORY, all done:** an independent financial review; targeted
+> regression tests (the pin INVERTED into
+> `RefundSettlementCarriesTheTaxTest::test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax`,
+> a premise case on the taxable base, a third on the share's cap, and three new mutations — all
+> caught); and real-database verification — §N of
+> `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`, **99 checks / 0 failures
+> on MariaDB 10.11.14**, which re-measures all six rows, the cumulative case and the cap on the
+> production column types rather than quoting the SQLite suite.
+>
+> **AND THE REVIEW YOU MADE MANDATORY EARNED ITS PLACE: IT FOUND YOUR OWN NAMED REGRESSION STILL
+> REACHABLE.** `F1` — the share's denominator is `order_total - shipping - tax`, which under the
+> tax-on-top identity is `goods - coupon`, so a coupon approaching the goods value shrinks it
+> toward zero while the recorded tax stays put. Measured on a real MariaDB at the implementing
+> commit: goods 500.00, coupon 499.99, shipping 20.00, tax 20.00, charged 40.01, basis **0.01** —
+> **a posted 1.00 settled 21.00**, which is your sentence word for word. The share is now taken
+> only where the implied rate is possible (`tax <= basis`); above that the tax is withheld and
+> logged. A second basis was refused because the stored figures cannot say whether the tax was
+> computed before or after the coupon — the identity constrains only the sum — and choosing one
+> would be the invention you forbade. Both controls hold: a coupon leaving a sane basis still
+> shares the tax, and the row sitting exactly on the 100% threshold still completes. §N.4 of the
+> harness, three rows, driven on the production column types; reverting the guard there reproduces
+> `settled=21.0` exactly.
+>
+> **ONE JUDGEMENT IS RECORDED RATHER THAN TAKEN:** a tax regime charging MORE than its own basis
+> does not exist, so 100% is written as a policy floor in one comparison. If such a regime is ever
+> real it is your decision, not an arithmetic correction.
+
+**HISTORICAL FROM HERE DOWN. TWO QUESTIONS, ONE RULING ASKED FOR, BOTH MEASURED AND NEITHER DECIDED
+BY ENGINEERING.** Raised
 2026-12-01 by the **third** independent financial review of the refund figure, which returned
 *INTEGRATE WITH NAMED CONDITIONS*. Both change a **payout**, which is reserved to you — and both are
 **pinned** in the test suite meanwhile, so neither behaviour can move without this entry being
@@ -2549,9 +2611,16 @@ return, and the shipping and tax be paid on it?
 **Full evidence, with the measurements and why neither was decided here:** `GAP-398` in
 `MASTER-PLAN-GAP-REGISTER.md`, and §9 of
 `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`. (A)'s present behaviour is
-pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`,
-and the reviewer's own suggested change for (A) was driven against that pin to confirm it reddens —
-so answering this entry either way is a visible, tested change rather than a quiet one.
+pinned by `RefundSettlementCarriesTheTaxTest::test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax`
+— **that pin was INVERTED on 2026-12-03 when you ruled**, which is what a pin is for, and it now
+carries both the pre-ruling and post-ruling tables. The pin's old name, which this sentence cited
+until the same day, was `test_pin_a_partial_payout_...still_receives_the_whole_tax`; it is written
+here without the `Class::method` citation shape because it resolves to nothing by design, and
+`CitedTestMethodsExistTest` is what found the stale citation rather than a reader following it to
+an empty result. The reviewer's own suggested change for (A) was driven against the pin to confirm
+it reddens — and it still is, as mutation `P1` of `tests/Support/bin/mutate-j39-authz-review.py`,
+now checked against the inverted case: your ruling makes that comparison a WRONG answer to a
+DECIDED question rather than an unauthorised answer to an open one, so it still has to redden.
 
 > **PART (B) OF THIS ENTRY IS WITHDRAWN, 2026-12-03 — IT WAS ALREADY ANSWERED AND ALREADY SHIPPED
 > WHEN IT WAS ASKED, AND NOTHING ABOVE IT IN THIS ENTRY DESCRIBES CURRENT BEHAVIOUR.** Re-measured

@@ -798,9 +798,49 @@ class OrderRefundController extends Controller
                      * was the defect. The flags below are the shape the payout now reads, so the
                      * two still cannot disagree.
                      */
+                    /*
+                     * `J49-A`, 2026-12-03: THE BASIS CONDITION IS MIRRORED HERE BECAUSE THE
+                     * COMMENT ABOVE PROMISES THE TWO CANNOT DISAGREE, AND WITHOUT IT THEY COULD.
+                     * `settlementAmount()` now also requires a `taxable_base` the recorded tax
+                     * could actually have been charged on (`basis >= tax`, `F1` of the third
+                     * review), so a tax-on-top order whose recorded total does not exceed its own
+                     * shipping and tax, or whose coupon has eaten the basis, withholds the
+                     * completion -- while this flag would still have told the merchant the tax
+                     * would be added. One more read of a key the entitlement always populates, no
+                     * second derivation; the comparison is spelled the same way in both places so
+                     * a future change to the threshold is one grep.
+                     *
+                     * WHAT THIS FLAG CLAIMS, AND THE FIRST VERSION OF THIS PARAGRAPH GOT IT
+                     * WRONG -- `F5`/`F6` OF THE THIRD INDEPENDENT FINANCIAL REVIEW.
+                     *
+                     * It said the flag's sentence *"stays true"* because *"the shipped screen has
+                     * no editable amount input, so the only figures it can post are the goods and
+                     * the goods plus shipping, and BOTH still carry the whole recorded tax"*. The
+                     * first clause is true and the conclusion does not follow. The screen has no
+                     * editable input, but the figure it posts is NOT computed here: it is read
+                     * from `order_refunds.product_refund_price`, which
+                     * `AccountProfileController::order_refund_request()` stores from the
+                     * SHOPPER's own `product_sub_total` hidden field
+                     * (`front_end/pages/refund_order.blade.php`), rendered into
+                     * `refund_details.blade.php`'s `refunded_amount` cell and read back by the
+                     * settle handler's own JS. So a payout SMALLER than the taxable base needs no
+                     * crafted request at all -- it is the ordinary path for any order whose stored
+                     * shopper figure is below the goods -- and the old sentence would have
+                     * promised a full tax refund beside a payout carrying a fraction of it.
+                     *
+                     * THE SENTENCE IS THEREFORE REWORDED RATHER THAN THE PREMISE DEFENDED: the
+                     * screen and the post-settlement message both now say the tax ON THE AMOUNT
+                     * REFUNDED is added, which is true of a full payout and of a share. The
+                     * no-editable-input fact is still worth keeping and still has its own test
+                     * (`test_premise_the_refund_screen_has_no_editable_amount_input`) -- it is
+                     * what stops a MERCHANT choosing the figure -- but it was never what made the
+                     * tax claim safe.
+                     */
                     'includes_tax' => $entitlement['tax'] > 0
                         && $entitlement['whole_order_returned']
-                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_ON_TOP,
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_ON_TOP
+                        && (float) ($entitlement['taxable_base'] ?? 0)
+                            >= (float) ($entitlement['tax'] ?? 0),
                     'tax_inside_the_lines' => $entitlement['tax'] > 0
                         && $entitlement['whole_order_returned']
                         && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
@@ -2880,6 +2920,15 @@ class OrderRefundController extends Controller
                arrived at all. */
             'tax_added' => (float) ($capped['tax_added'] ?? 0),
             /*
+             * `J49-A`, 2026-12-03 -- *"Distinguish the requested payout from the tax-exclusive
+             * refund basis."* `requested_amount` above is what the merchant posted and
+             * `refund_amount` what was paid; neither says what the tax share was computed
+             * AGAINST, and without it a `tax_added` of 4.00 on a 100.00 payout cannot be told
+             * from a 4.00 flat fee. Recorded from the figure the service actually used, not
+             * re-derived here, so the row and the payout cannot disagree.
+             */
+            'tax_basis' => (float) ($capped['tax_basis'] ?? 0),
+            /*
              * CONDITION 2 OF THE THIRD INDEPENDENT FINANCIAL REVIEW -- `tax_added = 0` MEANT TWO
              * OPPOSITE THINGS AND THE ROW COULD NOT SAY WHICH.
              *
@@ -2937,9 +2986,19 @@ class OrderRefundController extends Controller
          * CAPPED figure was the defect J39 fixed; silently storing a COMPLETED one is the same
          * defect with the sign reversed, and this is the merchant's only report of it on this
          * screen besides the breakdown the screen now renders.
+         *
+         * REWORDED 2026-12-03 FOR `J49-A`, AND THE OLD SENTENCE WOULD HAVE OVER-STATED AN
+         * ORDINARY PAYOUT. It said *"the tax recorded on this order was added, so a FULL REFUND
+         * returns the tax the customer paid"*, which was true while every whole-order return was
+         * completed with the ENTIRE recorded tax. The owner ruled that a partial payout receives
+         * only its own share, and `F5`/`F6` of the third independent financial review then
+         * established that a partial payout needs no crafted request to arrive -- so the sentence
+         * would have claimed a full tax refund beside a payout carrying a fraction of it. The new
+         * wording is true of both arms and still says a figure grew server-side, which is the
+         * whole purpose of the sentence.
          */
         if (($capped['tax_added'] ?? 0) > 0) {
-            $message .= ' ' . __('The tax recorded on this order was added, so a full refund returns the tax the customer paid.');
+            $message .= ' ' . __('The tax on the amount refunded was added, so the customer gets back the tax they paid on it.');
         }
 
         /*

@@ -340,7 +340,7 @@
                                         @elseif($refundEntitlement['tax_not_decomposable'] ?? false)
                                             {{ __('This order\'s goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.') }}
                                         @elseif($refundEntitlement['includes_tax'] ?? false)
-                                            {{ __('This is a full return, so the tax recorded on the order is added to the refund automatically.') }}
+                                            {{ __('This is a full return, so the tax on the amount being refunded is added automatically.') }}
                                         @else
                                             {{ __('A refund cannot exceed this amount. The tax is added only when the whole order comes back.') }}
                                         @endif

@@ -113,7 +113,25 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 374 lines
+### `warning` — 376 lines
+> **[2026-12-03, same day] 375 -> 376. THE INDEPENDENT FINANCIAL REVIEW OF `J49-A` FOUND THE
+> RULING'S OWN NAMED REGRESSION STILL REACHABLE**, through the coupon arm: `taxable_base` is
+> `goods - coupon` under the tax-on-top identity, so a coupon approaching the goods value drives the
+> denominator toward zero and the pro-rata share explodes -- measured, a posted 1.00 settled 21.00 on
+> a basis of 0.01. The share is now taken only where the implied rate is possible (`tax <= basis`),
+> and this line is what a withheld payout of that cause says. It is deliberately NOT the same line as
+> the no-basis one directly above: the basis exists and the order decomposes, so a reader chasing the
+> payout is sent to the coupon rather than to the recorded total. Destination and reader are the
+> refund family's, below.
+> **[2026-12-03] 374 -> 375. ONE LINE, FROM THE OWNER'S `J49-A` RULING (`GAP-398`).** A whole-order
+> physical return no longer completes a partial payout with the order's ENTIRE recorded tax; it adds
+> only that payout's own pro-rata share, derived from the tax-exclusive basis
+> (`order_total - shipping - tax`). Where that basis cannot be derived -- a coupon or a recorded
+> total that leaves it at or below zero -- the tax is WITHHELD rather than guessed, and this is the
+> line that says so. It is the third member of a family whose other two were already here, and it
+> fires on the arm where the service has a shape it understands (`CHARGE_TAX_ON_TOP`) but no
+> denominator to apportion by, which is the one a reader would otherwise have to infer from an
+> absence. Destination and reader are the refund family's, below.
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -531,6 +549,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: no recorded amount bounds this refund |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order charge does not decompose into its own components |
+| `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records tax on top of its lines but no tax-exclusive basis can be derived |
+| `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records more tax than the basis it could have been charged on |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement found settled refunds on an order that records no payment |
 | `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |

@@ -322,6 +322,53 @@ try {
         'store_id' => 1,
     ]);
 
+    /**
+     * `order_coupon_details` -- ADDED 2026-12-03, AND ITS ABSENCE HAD SILENTLY BROKEN THIS
+     * HARNESS SINCE 2026-12-02.
+     * ============================================================================================
+     *
+     * `J49`(B) made `RefundIntegrityService::refundEntitlementLimit()` read
+     * `Order::originalRecordedTotalFor()`, whose `returnedAmountOf()` does
+     * `OrderCouponDetail::where('order_id', ...)->first()`. This script never created the table,
+     * so every check that reconstructs a total past a returned line died with *"Base table or view
+     * not found: 1146"* -- a REQUIRED real-database instrument failing at §L with 135 checks
+     * already green, which reads as a crash rather than as a failed assertion and so was not
+     * reported as either. Measured: the commits that put that read on the ceiling's path
+     * (`02dbf1efd`, `5ac0a60c5`, both 2026-12-02) are ANCESTORS of the published branch head, and
+     * the roster's last clean run was 2026-12-01 -- so the harness has been broken for a day by
+     * published work, not by the change being verified. This is the class CLAUDE.md records as
+     * *"FOUR HARNESSES WERE ON THE ROSTER AND ASSERTING NOTHING"*, arriving a fifth time.
+     *
+     * THE SHAPE IS THE MIGRATION'S, column for column
+     * (`2024_02_07_090758_create_order_coupon_details_table.php`): `$table->float()` emits a MySQL
+     * `DOUBLE`, which CLAUDE.md measured, so the three money columns are DOUBLE here rather than
+     * FLOAT -- using FLOAT would make this harness disagree with production in exactly the
+     * direction a money check is for.
+     *
+     * NO FOREIGN KEY, deliberately, and it is not an omission: the migration carries
+     * `order_id -> orders.id ON DELETE CASCADE`, and the per-section fixtures here
+     * `truncate()` `orders`, which MySQL refuses while a child table references it. The key is a
+     * production integrity control and nothing in this script tests it; a plain index keeps the
+     * read path identical.
+     */
+    DB::connection('fresh')->statement('
+        CREATE TABLE order_coupon_details (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            order_id BIGINT UNSIGNED NULL,
+            product_order_id VARCHAR(191) NULL,
+            coupon_id INT NOT NULL DEFAULT 0,
+            coupon_name VARCHAR(191) NULL,
+            coupon_code VARCHAR(191) NULL,
+            coupon_discount_type VARCHAR(191) NULL,
+            coupon_discount_number DOUBLE NOT NULL DEFAULT 0,
+            coupon_discount_amount DOUBLE NOT NULL DEFAULT 0,
+            coupon_final_amount DOUBLE NOT NULL DEFAULT 0,
+            created_at TIMESTAMP NULL,
+            updated_at TIMESTAMP NULL,
+            KEY order_idx (order_id)
+        ) ENGINE=InnoDB
+    ');
+
     $service = new RefundIntegrityService();
 
     /**
@@ -1340,12 +1387,33 @@ try {
 
     $f4 = $service->refundEntitlementLimit($afterLineReturn, 'f4');
 
+    $f4Settled = $service->settlementAmount('200', $f4, 'f4');
+
     check(
         'F4: the ORDER records the payment the ledger does not, so the remaining goods are refundable',
         $f4['bound'] === RefundIntegrityService::BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT
             && $cent($f4['bound_amount'], 240.00)
-            && $cent($service->settlementAmount('200', $f4, 'f4')['amount'], 200.00),
+            /*
+             * 200.00 -> 208.00 [2026-12-03]. TWO OWNER RULINGS MOVED THIS, and the detail string
+             * below did not print the figure, so when it broke the check reported the two
+             * conjuncts that still held and said nothing about the one that did not.
+             *
+             * `J49`(B) (2026-12-02) made the LINE-return door satisfy `whole_order_returned`, so
+             * the tax completion began firing on this fixture at all -- it settled 220.00, not
+             * 200.00, and this check has been failing since that day on any engine that reached
+             * it. `J49-A` (2026-12-03) then scoped the completion to the payout's own share of
+             * the tax: 200.00 of payout against a 500.00 taxable base carries 8.00, so 208.00.
+             *
+             * THE CHECK'S OWN POINT IS UNCHANGED and is the first two conjuncts: the remaining
+             * goods are REFUNDABLE rather than permanently refused, bounded by the 240.00 the
+             * driver actually collected. 208.00 is still under that bound.
+             */
+            && $cent($f4Settled['amount'], 208.00),
         'bound=' . $f4['bound'] . ' bound_amount=' . var_export($f4['bound_amount'], true)
+        . ' settled=' . var_export($f4Settled['amount'], true)
+        . ' tax_added=' . var_export($f4Settled['tax_added'], true)
+        . ' tax_basis=' . var_export($f4Settled['tax_basis'] ?? null, true)
+        . ' whole=' . var_export($f4['whole_order_returned'], true)
         . ' -- this refused everything, permanently, with advice the platform would refuse again'
     );
 
@@ -1470,10 +1538,18 @@ try {
     );
 
     DB::connection('fresh')->table('order_refunds')->truncate();
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
     DB::connection('fresh')->table('order_refunds')->insert([
         'order_id' => 1, 'refund_status' => 'Refunded',
         'product_refund_id' => '[]', 'refund_amount' => $capped['amount'], 'store_id' => 1,
     ]);
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
     $stored = DB::connection('fresh')->table('order_refunds')->orderByDesc('id')->first();
 
     check(
@@ -1540,6 +1616,10 @@ try {
      * this script's header now warns about, one section along.
      */
     DB::connection('fresh')->table('order_refunds')->truncate();
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
 
     $wholeOrderLines = [
         ['product_id' => 501, 'qty' => 0, 'refunded_qty' => 3, 'refunded_value' => 300.00],
@@ -1610,12 +1690,20 @@ try {
     $mOrder = $orderWith($wholeOrderLines);
 
     DB::connection('fresh')->table('order_refunds')->truncate();
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
     DB::connection('fresh')->table('order_refunds')->insert([
         ['order_id' => $mOrder->id, 'refund_status' => 'Refunded', 'product_refund_id' => '[]',
          'refund_amount' => 200.00, 'store_id' => 1],
         ['order_id' => $mOrder->id, 'refund_status' => 'Refunded', 'product_refund_id' => '[]',
          'refund_amount' => 320.00, 'store_id' => 1],
     ]);
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
 
     $mReduced = $service->refundEntitlementLimit($mOrder, 'm');
 
@@ -1632,10 +1720,18 @@ try {
     );
 
     DB::connection('fresh')->table('order_refunds')->truncate();
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
     DB::connection('fresh')->table('order_refunds')->insert([
         'order_id' => $mOrder->id, 'refund_status' => 'Refunded', 'product_refund_id' => '[]',
         'refund_amount' => 540.00, 'store_id' => 1,
     ]);
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
 
     $mExhausted = $service->refundEntitlementLimit($mOrder, 'm');
 
@@ -1650,10 +1746,18 @@ try {
     );
 
     DB::connection('fresh')->table('order_refunds')->truncate();
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
     DB::connection('fresh')->table('order_refunds')->insert([
         'order_id' => $mOrder->id, 'refund_status' => 'Accept', 'product_refund_id' => '[]',
         'refund_amount' => 540.00, 'store_id' => 1,
     ]);
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
 
     $mAccepted = $service->refundEntitlementLimit($mOrder, 'm');
 
@@ -1667,6 +1771,10 @@ try {
     );
 
     DB::connection('fresh')->table('order_refunds')->truncate();
+    /* `OrderRefund` is `Cachable` and this was a RAW write, so the service's own
+       `OrderRefund::withoutGlobalScopes()->sum('refund_amount')` would answer from the
+       cache. See the note at the top of this section. */
+    (new \App\Models\OrderRefund())->flushCache();
 
     // ── M.3 the corrected premise: product_json is TEXT, so nothing is coerced
     $mUnreadable = $orderWith([
@@ -1696,6 +1804,288 @@ try {
             . ' -- a reconstruction of 540.00 is the bare cast inventing 300.00 out of "300abc", '
             . 'which disagrees with the goods arm it is compared against (GAP-1105)'
     );
+
+
+    /* ------------------------------------------------------------------------------------- */
+    echo "\n[N] J49-A -- A PARTIAL PAYOUT CARRIES ONLY ITS OWN SHARE OF THE TAX (owner, 2026-12-03)\n";
+    /* ------------------------------------------------------------------------------------- */
+
+    /**
+     * WHY THIS SECTION EXISTS RATHER THAN RESTING ON §L's `F4`.
+     *
+     * `F4` does settle this ruling's arithmetic on this engine -- it posts 200.00 on a whole-order
+     * return and gets 208.00 -- but `F4` is a check about a BOUND, and a figure verified
+     * incidentally by a check about something else is the shape this file's own §F10 note calls
+     * out: the case passes for a reason that is not its subject, and the day the subject moves it
+     * keeps passing. The owner required real-database verification OF THE RULING, so the ruling
+     * gets its own section with its own table.
+     *
+     * THE SIX ROWS ARE THE OWNER'S OWN TABLE, re-measured here on MariaDB rather than quoted from
+     * the SQLite suite. Goods 500 / shipping 20 / tax 20 / `final_price` 540, paid in full, whole
+     * order returned, tax charged on top: the net taxable merchandise is 500.00 and the rate 4%.
+     * The last two are the only figures the shipped screen can post and BOTH are unchanged from
+     * before the ruling, which is *"Preserve all valid full-refund cases"*.
+     *
+     * WHAT A REAL ENGINE ADDS over the suite, which is the reason a MySQL row exists at all: every
+     * figure in the share is a DOUBLE here (`product_price`, `delivery_price`, `tax_price`,
+     * `final_price`) while `store_order_financials.paid_amount` is a DECIMAL(15,2), so the
+     * division, the rounding and the `min()` all run on the production types. SQLite's type
+     * affinity would hide a disagreement between them.
+     */
+    $nWholeLines = [
+        ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+        ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+    ];
+
+    $nOrder = $orderWith($nWholeLines);
+    $nEntitlement = $service->refundEntitlementLimit($nOrder, 'n');
+
+    check(
+        'N PREMISE: the whole order came back, the tax is charged ON TOP, and the taxable base is the 500.00 of goods',
+        (bool) $nEntitlement['whole_order_returned']
+            && $nEntitlement['charge_shape'] === RefundIntegrityService::CHARGE_TAX_ON_TOP
+            && $cent($nEntitlement['tax'], 20.00)
+            && $cent($nEntitlement['taxable_base'], 500.00)
+            && $cent($nEntitlement['limit'], 540.00),
+        'whole=' . var_export($nEntitlement['whole_order_returned'], true)
+            . ' shape=' . $nEntitlement['charge_shape']
+            . ' tax=' . var_export($nEntitlement['tax'], true)
+            . ' taxable_base=' . var_export($nEntitlement['taxable_base'] ?? null, true)
+            . ' limit=' . var_export($nEntitlement['limit'], true)
+            . ' -- without this premise every row below measures something other than the share'
+    );
+
+    /* posted => [settled, tax_added, what it was BEFORE the ruling] */
+    foreach ([
+        ['0.01', 0.01, 0.00, '20.01'],
+        ['1', 1.04, 0.04, '21.00'],
+        ['100', 104.00, 4.00, '120.00'],
+        ['250', 260.00, 10.00, '270.00'],
+        ['500', 520.00, 20.00, '520.00'],
+        ['520', 540.00, 20.00, '540.00'],
+    ] as [$posted, $expected, $expectedTax, $before]) {
+        $nSettled = $service->settlementAmount($posted, $nEntitlement, 'n');
+
+        check(
+            'N posted ' . $posted . ' settles at ' . number_format($expected, 2)
+                . ' with ' . number_format($expectedTax, 2) . ' of tax (was ' . $before . ')',
+            $cent($nSettled['amount'], $expected)
+                && $cent($nSettled['tax_added'], $expectedTax)
+                && $cent($nSettled['tax_basis'], 500.00)
+                && $nSettled['amount'] <= $nEntitlement['limit'] + 0.000001,
+            'settled=' . var_export($nSettled['amount'], true)
+                . ' tax_added=' . var_export($nSettled['tax_added'], true)
+                . ' tax_basis=' . var_export($nSettled['tax_basis'] ?? null, true)
+                . ' capped=' . var_export($nSettled['capped'], true)
+                . ' -- a figure of ' . $before . ' here is the pre-ruling whole-tax completion '
+                . 'coming back; anything else is new arithmetic on a money path'
+        );
+    }
+
+    /**
+     * N.2 -- CUMULATIVE: TWO PARTIAL PAYOUTS CANNOT TAKE MORE TAX THAN THE ORDER RECORDED.
+     *
+     * This is the ruling's *"Prevent duplicate tax refunds"* and *"Prevent cumulative refunds
+     * exceeding the legitimate entitlement"*, measured rather than argued from the algebra. The
+     * first payout is settled and WRITTEN to `order_refunds`, so the second entitlement is
+     * computed with `already_refunded` really taken off the bound by the service itself.
+     *
+     * The cache flush below is not decoration: `OrderRefund` is `Cachable`, this is a raw write,
+     * and without it the service's own `sum('refund_amount')` answers 0.00 -- which is exactly
+     * how §M.2's two checks read `already_refunded=0.0` for a day and reported a live cumulative
+     * hole that was not there.
+     */
+    $nFirst = $service->settlementAmount('250', $nEntitlement, 'n');
+
+    DB::connection('fresh')->table('order_refunds')->truncate();
+    (new \App\Models\OrderRefund())->flushCache();
+    DB::connection('fresh')->table('order_refunds')->insert([
+        'order_id' => $nOrder->id,
+        'refund_status' => RefundIntegrityService::STATUS_SETTLED,
+        'product_refund_id' => '[]',
+        'refund_amount' => $nFirst['amount'],
+        'store_id' => 1,
+    ]);
+    (new \App\Models\OrderRefund())->flushCache();
+
+    $nAfter = $service->refundEntitlementLimit($nOrder, 'n');
+    $nSecond = $service->settlementAmount('250', $nAfter, 'n');
+
+    check(
+        'N.2 two 250.00 payouts take 20.00 of tax in total, not 40.00, and stay inside what was paid',
+        $cent($nFirst['tax_added'], 10.00)
+            && $cent($nSecond['tax_added'], 10.00)
+            && $cent($nFirst['amount'] + $nSecond['amount'], 520.00)
+            && $cent($nAfter['already_refunded'], 260.00),
+        'first=' . var_export($nFirst['amount'], true) . '/' . var_export($nFirst['tax_added'], true)
+            . ' second=' . var_export($nSecond['amount'], true) . '/' . var_export($nSecond['tax_added'], true)
+            . ' already_refunded=' . var_export($nAfter['already_refunded'], true)
+            . ' limit_now=' . var_export($nAfter['limit'], true)
+            . ' -- 40.00 of tax across the two would be the duplicate refund the ruling forbids'
+    );
+
+    /**
+     * N.3 -- THE CAP, on the one input shape that can see it.
+     *
+     * The share is capped at the tax the order actually recorded. On every figure the shipped
+     * chain can post that cap is invisible, because the ceiling clamps the uncapped share back to
+     * the same number -- the derivation is on
+     * `RefundSettlementCarriesTheTaxTest::test_the_tax_share_is_capped_at_the_tax_the_order_actually_recorded`.
+     * Separating them needs a payout ABOVE the taxable base with headroom under the ceiling:
+     * goods 100 / shipping 100 / tax 50 / total 250, where a posted 150.00 pro-rates to 75.00
+     * uncapped against 50.00 recorded and `150 + 75` is still under 250.00.
+     *
+     * DRIVEN THROUGH A REAL ORDER HERE, not through a synthetic entitlement array as the suite
+     * does, because on this engine the 50% rate, the DOUBLE columns and the decomposition all have
+     * to agree for `charge_shape` to read tax-on-top at all -- which is the premise the first
+     * check below asserts.
+     */
+    DB::connection('fresh')->table('orders')->truncate();
+    DB::connection('fresh')->table('store_order_financials')->truncate();
+    DB::connection('fresh')->table('order_refunds')->truncate();
+    (new \App\Models\OrderRefund())->flushCache();
+    DB::connection('fresh')->table('orders')->insert([
+        'store_id' => 1,
+        'payment_type' => 'cod',
+        'product_json' => json_encode([
+            ['product_id' => 601, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 100.00],
+        ]),
+        'product_price' => 100.00,
+        'delivery_price' => 100.00,
+        'tax_price' => 50.00,
+        'coupon_price' => 0,
+        'final_price' => 250.00,
+    ]);
+    $nCapOrder = DB::connection('fresh')->table('orders')->orderBy('id')->first();
+    DB::connection('fresh')->table('store_order_financials')->insert([
+        'store_id' => 1,
+        'order_id' => $nCapOrder->id,
+        'customer_total' => 250.00,
+        'payment_status' => 'paid',
+        'paid_amount' => 250.00,
+        'remaining_amount' => 0.00,
+    ]);
+
+    $nCap = $service->refundEntitlementLimit($nCapOrder, 'n');
+
+    check(
+        'N.3 PREMISE: generous shipping and a 50% rate still decompose as tax-on-top, base 100.00, ceiling 250.00',
+        (bool) $nCap['whole_order_returned']
+            && $nCap['charge_shape'] === RefundIntegrityService::CHARGE_TAX_ON_TOP
+            && $cent($nCap['taxable_base'], 100.00)
+            && $cent($nCap['tax'], 50.00)
+            && $cent($nCap['limit'], 250.00),
+        'whole=' . var_export($nCap['whole_order_returned'], true)
+            . ' shape=' . $nCap['charge_shape']
+            . ' taxable_base=' . var_export($nCap['taxable_base'] ?? null, true)
+            . ' tax=' . var_export($nCap['tax'], true)
+            . ' limit=' . var_export($nCap['limit'], true)
+            . ' -- if this premise fails the check below is measuring the ceiling again'
+    );
+
+    $nCapped = $service->settlementAmount('150', $nCap, 'n');
+
+    check(
+        'N.3 a 150.00 payout on a 100.00 taxable base carries the recorded 50.00 of tax, not the uncapped 75.00',
+        $cent($nCapped['amount'], 200.00)
+            && $cent($nCapped['tax_added'], 50.00)
+            && ! $nCapped['capped']
+            && $nCapped['amount'] < $nCap['limit'],
+        'settled=' . var_export($nCapped['amount'], true)
+            . ' tax_added=' . var_export($nCapped['tax_added'], true)
+            . ' capped=' . var_export($nCapped['capped'], true)
+            . ' -- 225.00 here is 25.00 of tax the order never charged on anything, which is the '
+            . 'direction the owner\'s "shipping must not become newly taxable" forbids'
+    );
+
+    /**
+     * §N.4 -- `F1` OF THE THIRD INDEPENDENT FINANCIAL REVIEW: A COUPON THAT EATS THE BASIS.
+     *
+     * `taxable_base` is `order_total - shipping - tax`, which under the tax-on-top identity is
+     * `goods - coupon`. A coupon approaching the goods value therefore drives the share's
+     * DENOMINATOR toward zero while the recorded tax stays put, and the share -- a ratio --
+     * explodes. Measured before the guard: goods 500.00, coupon 499.99, shipping 20.00, tax 20.00,
+     * charged 40.01, basis **0.01**, a posted 1.00 settling **21.00**. That is the owner`s own
+     * sentence word for word, so the guard is a correction to the ruling`s implementation rather
+     * than an improvement on it.
+     *
+     * WHY IT BELONGS ON A REAL ENGINE AND NOT ONLY IN THE SUITE. Every figure here is a two-decimal
+     * difference of DOUBLEs -- `540 - 499.99` and `500 - 499.99` -- computed in PHP from columns
+     * MySQL stored, so the identity `excess === coupon` that establishes `CHARGE_TAX_ON_TOP` and
+     * the 0.01 basis both have to survive the round trip for the case to mean anything. SQLite`s
+     * affinity is not the same storage. The premise check below is what makes that measured.
+     *
+     * THE SECOND AND THIRD ROWS ARE THE CONTROLS THE OWNER`S RULING REQUIRES -- *"Preserve all
+     * valid full-refund cases."* A guard that withheld the tax from every couponed order would
+     * pass the first row and be a worse defect; the 100% row sits exactly ON the threshold.
+     */
+    foreach ([
+        ['N.4 a coupon leaving a 0.01 basis withholds the tax instead of multiplying it', 499.99, 0.01, '1', 1.00, 0.00],
+        ['N.4 the threshold: 20.00 of tax on a basis of exactly 20.00 is 100% and still completes', 480.00, 20.00, '1', 2.00, 1.00],
+        ['N.4 CONTROL a coupon leaving a 100.00 basis shares the tax as the ruling says', 400.00, 100.00, '10', 12.00, 2.00],
+    ] as [$label, $coupon, $expectedBase, $posted, $expectedAmount, $expectedTax]) {
+        DB::connection('fresh')->table('orders')->truncate();
+        DB::connection('fresh')->table('store_order_financials')->truncate();
+        DB::connection('fresh')->table('order_refunds')->truncate();
+        (new \App\Models\OrderRefund())->flushCache();
+
+        $charged = round(540.00 - $coupon, 2);
+
+        DB::connection('fresh')->table('orders')->insert([
+            'store_id' => 1,
+            'payment_type' => 'cod',
+            'product_json' => json_encode([
+                ['product_id' => 701, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 500.00],
+            ]),
+            'product_price' => 500.00,
+            'delivery_price' => 20.00,
+            'tax_price' => 20.00,
+            'coupon_price' => $coupon,
+            'final_price' => $charged,
+        ]);
+        $f1Order = DB::connection('fresh')->table('orders')->orderBy('id')->first();
+        DB::connection('fresh')->table('store_order_financials')->insert([
+            'store_id' => 1,
+            'order_id' => $f1Order->id,
+            'customer_total' => $charged,
+            'payment_status' => 'paid',
+            'paid_amount' => $charged,
+            'remaining_amount' => 0.00,
+        ]);
+
+        $f1 = $service->refundEntitlementLimit($f1Order, 'n');
+
+        check(
+            $label . ' [PREMISE: the identity survives the DOUBLE round trip]',
+            (bool) $f1['whole_order_returned']
+                && $f1['charge_shape'] === RefundIntegrityService::CHARGE_TAX_ON_TOP
+                && $cent((float) ($f1['taxable_base'] ?? -1), $expectedBase)
+                && $cent((float) $f1['tax'], 20.00),
+            'whole=' . var_export($f1['whole_order_returned'], true)
+                . ' shape=' . $f1['charge_shape']
+                . ' taxable_base=' . var_export($f1['taxable_base'] ?? null, true)
+                . ' expected_base=' . $expectedBase
+                . ' tax=' . var_export($f1['tax'], true)
+                . ' charged=' . $charged
+                . ' -- if the shape or the basis does not survive the engine, the check below is '
+                . 'measuring something else'
+        );
+
+        $f1Settled = $service->settlementAmount($posted, $f1, 'n');
+
+        check(
+            $label,
+            $cent((float) $f1Settled['amount'], $expectedAmount)
+                && $cent((float) $f1Settled['tax_added'], $expectedTax),
+            'settled=' . var_export($f1Settled['amount'], true)
+                . ' expected=' . $expectedAmount
+                . ' tax_added=' . var_export($f1Settled['tax_added'], true)
+                . ' expected_tax=' . $expectedTax
+                . ' tax_basis=' . var_export($f1Settled['tax_basis'] ?? null, true)
+                . ' -- a posted ' . $posted . '.00 settling 21.00 is the owner\'s named regression '
+                . 'arriving through the coupon arm'
+        );
+    }
 
 } finally {
     DB::connection('fresh')->disconnect();

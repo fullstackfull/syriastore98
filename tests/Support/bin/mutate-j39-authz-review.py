@@ -173,8 +173,14 @@ STRIPPED_TOKENS = ('in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_CONSTANT_EN
 
 AUDIT_SHAPE = "            'charge_shape' => (string) ($entitlement['charge_shape'] ?? ''),"
 
+# RE-POINTED TWICE ON 2026-12-03, AND NOW KEYED ON THE FIRST LINE ALONE -- which is the lesson,
+# not the repair. The gate grew a `$taxableBase` clause when the owner ruled the tax is a SHARE of
+# the payout (`J49-A`), and hours later that clause became `cents(base) >= cents(tax)` for `F1` of
+# the third independent financial review. Each time, an anchor spelling out the SECOND line died
+# while the thing it names did not move. The first line carries the four conjuncts every mutation
+# here actually changes and is unique in the file, so it is the stable half.
 COMPLETION_GATE = ('        if ($amount > 0 && $wholeOrder && $tax > 0 '
-                   '&& $chargeShape === self::CHARGE_TAX_ON_TOP) {')
+                   '&& $chargeShape === self::CHARGE_TAX_ON_TOP')
 
 # THE RESOLVER'S SIGNATURE. See `X1b` for why the anchor is the signature and not the body.
 FIND_REFUND_HEAD = ('    protected function findRefundInCurrentStore($refundId): ?OrderRefund'
@@ -373,13 +379,21 @@ MUTATIONS = [
         INTEGRITY, COMPLETION_GATE,
         '        if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP\n'
         "            && $this->cents($amount) >= $this->cents((float) ($entitlement['goods'] ?? 0) "
-        "+ (float) ($entitlement['shipping'] ?? 0))) {",
-        FIGURE, 'test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax',
+        "+ (float) ($entitlement['shipping'] ?? 0))",
+        # RE-POINTED 2026-12-03, AND ITS MEANING HAS CHANGED WITH THE RULING -- stated here because
+        # a mutation whose purpose quietly inverts is worse than a dead one. It was written to prove
+        # the GAP-398 PIN reddened if anyone applied the reviewer's gate while the decision was
+        # still the owner's. The owner has now ruled (`J49-A`) and refused that gate by name, in
+        # favour of a pro-rata share; the reviewer's comparison is therefore a WRONG answer to a
+        # DECIDED question rather than an unauthorised answer to an open one. So it still has to
+        # redden -- the figures it produces are not the ruling's -- and the case it is checked
+        # against is the inverted ruling case, not the pin that no longer exists.
+        FIGURE, 'test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax',
     ),
     Mutation(
         'P2  the completion is dropped altogether',
-        INTEGRITY, COMPLETION_GATE, '        if (false) {',
-        FIGURE, 'test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax',
+        INTEGRITY, COMPLETION_GATE, '        if (false && $amount < 0',
+        FIGURE, 'test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax',
     ),
 
     # ---- `GAP-398` (B): and the OTHER pin on the same open decision -------------------------

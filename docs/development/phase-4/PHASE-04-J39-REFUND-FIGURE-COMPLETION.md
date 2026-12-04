@@ -114,7 +114,11 @@ than relying on a client to send it."*
 
 **After, same order, same client shape:** posts `$520.00` → stores **540.00**, `capped = false`,
 `tax_added = 20.00`, and the merchant is told *"The tax recorded on this order was added, so a full
-refund returns the tax the customer paid."*
+refund returns the tax the customer paid."* **(THAT SENTENCE IS HISTORICAL — it shipped until
+2026-12-03 and a grep now finds nothing. `J49-A` made the tax a SHARE of the payout, and `F5`/`F6`
+of the third independent financial review established that a partial payout is the ordinary path, so
+the words *"a full refund"* became a promise the server no longer keeps. Both the screen hint and
+this message now say the tax *on the amount refunded* was added, in both languages. §10.)**
 
 **And the merchant can now see it before pressing anything.** `show()` passes a server-computed
 breakdown and `refund_details.blade.php` renders it: returned goods, shipping charged, tax paid, and
@@ -287,8 +291,8 @@ php artisan test tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php \
                  tests/Feature/Commerce/RefundCapBasisTest.php \
                  tests/Feature/Commerce/RefundBelongsToTheOrderTest.php
 
-# the mutations: thirty-one one-change mutations, each applied alone and restored byte-for-byte.
-# 29 caught, 2 declared survivors, kept with their argument in the script's own docstring; the
+# the mutations: thirty-five one-change mutations, each applied alone and restored byte-for-byte.
+# 32 caught, 3 declared survivors, kept with their argument in the script's own docstring; the
 # first of them is what added the seam case and the inclusive rule above. (All three figures here
 # were wrong before `F8` of the second independent financial review -- that section quotes them --
 # and all three are now asserted against the script by
@@ -650,8 +654,12 @@ correction's to make.
 
 The review executed the script and got **16 mutations, 14 CAUGHT, 2 SURVIVED**. The completion
 document said *"fifteen one-change reverts … 13 caught"*; the script's docstring said *"Eleven
-one-change mutations"*. The script now holds **31**, answers **29 caught, 2 declared survivors** (28 and 26 after the
-first pass; `F7` and `F10` added three more),
+one-change mutations"*. The script now holds **35**, answers **32 caught, 3 declared survivors** (28 and 26 after the
+first pass; `F7` and `F10` added three more, and `J49-A` of 2026-12-03 added three for the tax
+share, its cap and the basis -- all three CAUGHT, one of them only after a surviving first filter
+sent it to a seam-level input the ceiling does not mask. The THIRD survivor is mutation 3, which
+was CAUGHT until `J49-A` made it harmless: a zero amount now pro-rates to a zero share, so
+deleting `$amount > 0` no longer turns a refusal into a tax-sized payout),
 and all three figures are asserted against the script itself by
 `RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_mutation_count` — the rule
 commit `1b26ac5c2` was written to enforce.
@@ -1215,3 +1223,110 @@ owner's. **This does not mean the money is settled:** a 500.00 shortfall on the 
 ledger row is real, measured and pinned — but it is the `J39`-b BOUND, carried on **`GAP-1111`**,
 which was already with the owner before this correction. Moving a residual to the row that actually
 owns it is the point of the exercise, not a reduction in what is open.
+
+---
+
+## 10. `J49-A` — THE OWNER ANSWERED (A), AND THE MANDATORY REVIEW OF THE ANSWER FOUND THE RULING'S
+OWN NAMED REGRESSION STILL REACHABLE
+
+**THE RULING, 2026-12-03.** A whole-order physical return does **not** automatically authorize
+return of the entire recorded tax. *"For partial monetary refunds, do not automatically add the
+order's entire recorded tax. Calculate the applicable tax adjustment from the eligible refunded
+components and approved tax treatment... The regression case where a requested 1.00 payout becomes
+21.00 solely because all goods were returned must be corrected. Preserve all valid full-refund
+cases."* The reviewer's `cents($amount) >= cents($goods + $shipping)` gate was refused by name in
+the same message.
+
+**WHAT WAS IMPLEMENTED.** `settlementAmount()` computes
+`applicable = min($tax, round($amount * $tax / $taxableBase, 2))`, where `taxable_base` is a new
+entitlement key equal to `order_total - shipping_recorded - tax`. That subtraction is not a second
+derivation: under the identity that establishes `CHARGE_TAX_ON_TOP` (`excess === coupon`, i.e.
+`orderTotal = goods + shipping + tax - coupon`) it **is** `goods - coupon`, so the basis and the
+charge shape cannot disagree and the coupon column is not read twice. A share needs no full-refund
+gate — at `$amount === $taxableBase` it is `$tax` exactly — which is how *"preserve all valid
+full-refund cases"* is met arithmetically rather than by a second comparison that could drift from
+the payout.
+
+| posted | before (`J39-a`) | after (`J49-A`) | tax added |
+|---|---|---|---|
+| 1.00 | 21.00 | **1.04** | 0.04 |
+| 100.00 | 120.00 | **104.00** | 4.00 |
+| 250.00 | 270.00 | **260.00** | 10.00 |
+| 500.00 | 520.00 | **520.00** | 20.00 |
+| 520.00 | 540.00 | **540.00** | 20.00 |
+
+The last two rows are the point of the table: the figures the shipped screen can post are
+**unchanged**, so the ruling corrected the regression without touching any valid full refund.
+
+### `F1` — the ruling's own regression, through the coupon arm
+
+The independent financial review the owner made mandatory found it, and the implementation's own
+61-case suite did not. `taxable_base` is `goods - coupon`, so a coupon approaching the goods value
+drives the share's **denominator** toward zero while the recorded tax stays put, and a ratio
+explodes. Measured on MariaDB 10.11.14 at the implementing commit:
+
+```
+goods 500.00  coupon 499.99  shipping 20.00  tax 20.00  charged 40.01
+taxable_base 0.01
+posted 1.00 -> share = min(20.00, 1.00 * 20.00 / 0.01) = min(20.00, 2000.00) = 20.00
+settled     = min(1.00 + 20.00, 40.01) = 21.00
+```
+
+That is the owner's sentence word for word. **The share is now taken only where the implied rate is
+possible** — `cents(basis) >= cents(tax)`, a tax no larger than the amount it was charged on. Above
+that the tax is **withheld** and logged as its own `warning`, inventoried separately from the
+no-basis line because the remedies differ: a non-positive basis points at the recorded total, an
+impossible rate points at the coupon.
+
+**A SECOND BASIS WAS REFUSED, not overlooked.** The stored figures cannot say whether the tax was
+computed before or after the coupon — the identity constrains only the sum — so choosing the
+undiscounted goods would be the guess *"do not invent statutory tax obligations"* forbids.
+Withholding is the arm the ruling already names: *"Prevent cumulative refunds exceeding the
+legitimate entitlement."*
+
+**100% IS A POLICY FLOOR, NOT ARITHMETIC**, and it is written as one comparison so that a genuine
+regime above it is a one-line owner decision rather than a re-derivation. No real regime charges
+more tax than its own basis; every real rate is 5–27%, and this file's own cap case is 50%.
+
+Evidence: `RefundSettlementCarriesTheTaxTest::test_a_coupon_that_nearly_cancels_the_goods_withholds_the_tax_instead_of_multiplying_it`
+(three rows — the subject, the row sitting exactly ON the threshold, and a control that must still
+complete), mutation `J4`, and **§N.4 of the MySQL harness**, three rows driven on the production
+column types where reverting the guard reproduces `settled=21.0` exactly. The engine matters here:
+every figure is a two-decimal difference of DOUBLEs (`540 - 499.99`, `500 - 499.99`), so the
+identity and the 0.01 basis both have to survive the round trip for the case to mean anything.
+
+### `F5`/`F6` — a premise this implementation had written down, and it RAISES the severity
+
+A docblock argued the screen's sentence stayed true because the merchant screen has no editable
+amount input. The first clause is true and the conclusion does not follow: the posted figure is read
+from `order_refunds.product_refund_price`, which `AccountProfileController::order_refund_request()`
+stores from the **shopper's** own `product_sub_total` hidden field. So a payout below the taxable
+base is the ordinary path and needs no crafted request. Both sentences are reworded in both
+languages; the no-editable-input fact keeps its own test but is no longer load-bearing.
+
+### Three residuals recorded rather than fixed, with figures
+
+- **`F2`** the share's NUMERATOR is the whole posted payout, which may include shipping that was
+  never in the basis — **+0.80** on an 80/20 split of a 100.00 payout. Not fixable from stored data:
+  nothing records how a payout divides between goods and shipping.
+- **`F3`** on a mixed-rate basket the share applies one BLENDED rate — **±10.00**.
+  `orders.product_json` carries no per-line tax figure, the same absence `GAP-362` records for the
+  ceiling.
+- **`F7`** rounding lets cumulative `tax_added` reach **20.04** across many payouts (38.57 in a
+  wider sweep) with no over-payout, latent because `order_refund_request()` refuses a second refund
+  row.
+
+A fourth was examined and **dismissed**: a non-finite `tax_basis` would break the audit row's
+`json_encode`, but DOUBLE cannot store NaN or Inf on the production engine, and `refund_amount`,
+`cap_limit` and `tax_added` on the same row carry the identical exposure — so a guard on one cell
+would be theatre rather than a fix.
+
+### And the required instrument was itself broken, which no census could see
+
+The MySQL harness this row's verification rests on **crashed at §L** on a missing
+`order_coupon_details` table — introduced by two commits that are ancestors of the published base,
+so the harness had been asserting nothing since 2026-12-02 while reading as available. Two further
+checks then read `already_refunded=0.0` and reported a cumulative hole that was not there: the
+documented `Cachable` stale read, since `OrderRefund` is `Cachable` and the fixture writes are raw.
+Both are fixed (the table, and ten `flushCache()` calls), and the harness now answers **99 checks /
+0 failures** on MariaDB 10.11.14 — 69 before `J49-A` added §N and `F1` added §N.4.

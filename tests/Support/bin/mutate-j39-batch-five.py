@@ -3,7 +3,7 @@
 `J39`-a/b/c/d plus `F1`-`F4`, `F7`, `F10` and `F11` — MUTATIONS FOR THE OWNER'S RULINGS OF
 2026-11-30 AND FOR THE SECOND INDEPENDENT FINANCIAL REVIEW'S FINDINGS.
 
-THIRTY-ONE one-change mutations, 29 CAUGHT and 2 declared survivors, each applied alone, run, and
+THIRTY-FIVE one-change mutations, 32 CAUGHT and 3 declared survivors, each applied alone, run, and
 reverted byte-for-byte. They attack the claims this slice makes, because a control that cannot fail
 is not a control -- and this slice exists BECAUSE a passing test sat over an unmet requirement for a
 day. The mutation that matters most is (1): it restores the exact code that shipped, and if the new
@@ -106,6 +106,20 @@ mutation report cannot survive, and only reading each line of the report caught 
       record that the door-level case cannot see it, so nobody mistakes the door test for coverage
       of the guard.
 
+  3. **A SURVIVOR AS OF `J49-A` (2026-12-03), AND IT WAS CAUGHT BEFORE THAT. THE CHANGE MADE THE
+      MUTATION HARMLESS, WHICH IS A STRENGTHENING AND IS WHY IT IS DECLARED RATHER THAN
+      RE-POINTED.** 3 deletes `$amount > 0` from the completion's condition, so a REFUSED request
+      reaches the completion. Under the old code that added the order's WHOLE `$tax` to a zero
+      amount and turned a refusal into a tax-sized payout -- the reason the mutation exists, and
+      it was CAUGHT. The share cannot do that: `min($tax, round(0 * $tax / $taxableBase, 2))` is
+      `min($tax, 0.0)`, i.e. **0.00**, so the completed figure is `min(0 + 0, $limit)` = 0.00, the
+      `if ($taxAdded > 0)` log does not fire either, and nothing observable changes. The clause is
+      now REDUNDANT FOR THE PAYOUT. It is KEPT anyway -- removing a guard because arithmetic
+      happens to make it unnecessary is how the arithmetic's next change becomes a defect -- and
+      the survivor is recorded here with that argument rather than hidden by re-pointing the
+      mutation at something it no longer breaks. 2 and 2c still attack the same condition's other
+      two clauses and are both CAUGHT, so the condition is not uncovered.
+
   11b. AN EXPECTED SURVIVOR, BY CONSTRUCTION. `test_an_unreadable_recorded_tax_is_withheld_rather_than_guessed`
       passes a `DB::table()` stdClass, for which the raw read and the cast attribute are the SAME
       value -- which is the whole finding behind 11. It is here as the control that proves the fix
@@ -173,36 +187,36 @@ MUTATIONS = [
     Mutation(
         '2 the completion ignores the whole-order predicate, driven at the SEAM',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
-        'if ($amount > 0 && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
+        'if ($amount > 0 && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
         FIGURE, 'test_the_completion_refuses_a_tax_arm_a_partial_entitlement_should_not_carry',
     ),
     Mutation(
         '2b THE SAME MUTATION through the DOOR, which cannot see it -- kept, not deleted',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
-        'if ($amount > 0 && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
+        'if ($amount > 0 && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
         FIGURE, 'test_a_partial_return_acquires_no_tax',
     ),
     Mutation(
         '2c the completion ignores the CHARGE SHAPE, so an inclusive order refunds the kept shipping as tax',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
-        'if ($amount > 0 && $wholeOrder && $tax > 0) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
+        'if ($amount > 0 && $wholeOrder && $tax > 0',
         FIGURE, 'test_an_inclusive_tax_order_is_not_completed_because_its_goods_already_carry_the_tax',
     ),
     Mutation(
         '3 a REFUSED request is completed, turning a refusal into a tax-sized payout',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
-        'if ($wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
+        'if ($wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
         FIGURE, 'test_a_signed_request_is_still_refused_and_does_not_become_a_tax_refund',
     ),
     Mutation(
         '3b the completion is not bounded by the ceiling, so it can step over what was PAID',
         SERVICE,
-        '$completed = min($amount + $tax, $limit);',
-        '$completed = $amount + $tax;',
+        '$completed = min($amount + $applicable, $limit);',
+        '$completed = $amount + $applicable;',
         FIGURE, 'test_no_branch_settles_more_than_the_order_records_as_paid',
     ),
     Mutation(
@@ -305,8 +319,8 @@ MUTATIONS = [
     Mutation(
         '12 THE REVERT: the completion is gated on the CLAMP again, so a coupon loses the tax',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
-        "if ($amount > 0 && $wholeOrder && $tax > 0 && ! (bool) ($entitlement['paid_ceiling_applied'] ?? false)) {",
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
+        "if ($amount > 0 && $wholeOrder && $tax > 0 && ! (bool) ($entitlement['paid_ceiling_applied'] ?? false)",
         FIGURE, 'test_a_coupon_smaller_than_the_tax_no_longer_loses_the_difference',
     ),
     Mutation(
@@ -314,15 +328,17 @@ MUTATIONS = [
         CONTROLLER,
         "'includes_tax' => $entitlement['tax'] > 0\n"
         "                        && $entitlement['whole_order_returned']\n"
-        "                        && $entitlement['charge_shape'] === \\App\\Services\\RefundIntegrityService::CHARGE_TAX_ON_TOP,",
+        "                        && $entitlement['charge_shape'] === \\App\\Services\\RefundIntegrityService::CHARGE_TAX_ON_TOP\n"
+        "                        && (float) ($entitlement['taxable_base'] ?? 0)\n"
+        "                            >= (float) ($entitlement['tax'] ?? 0),",
         "'includes_tax' => $entitlement['tax'] > 0 && ! $entitlement['paid_ceiling_applied'],",
         FIGURE, 'test_the_screen_tells_a_couponed_merchant_the_tax_will_be_added',
     ),
     Mutation(
         '12c the revert, seen on the PART-PAID order whose shortfall F1 removed',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
-        "if ($amount > 0 && $wholeOrder && $tax > 0 && ! (bool) ($entitlement['paid_ceiling_applied'] ?? false)) {",
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP',
+        "if ($amount > 0 && $wholeOrder && $tax > 0 && ! (bool) ($entitlement['paid_ceiling_applied'] ?? false)",
         FIGURE, 'test_a_part_paid_order_is_now_completed_up_to_what_arrived',
     ),
     Mutation(
@@ -426,6 +442,48 @@ MUTATIONS = [
         "'A refund amount must be a positive number no greater than the order total.',",
         'tests/Feature/Commerce/RefundRefusalNamesTheCauseTest.php',
         'test_a_refusal_on_a_partial_return_does_not_name_the_order_total_as_the_bound',
+    ),
+
+    # ---- J49-A, THE TAX SHARE OF A PARTIAL PAYOUT (2026-12-03) ------------------------------ #
+    # The owner ruled that a whole-order physical return does not authorise the order's entire
+    # recorded tax on an arbitrary payout. These three attack that repair from its three sides:
+    # the share itself, the cap that preserves the shipping-ticked figure, and the basis the share
+    # is computed against. (J1) is the REVERT -- it restores exactly the code the ruling names.
+    Mutation(
+        'J1 THE REVERT: the whole recorded tax is added to any payout again, which is GAP-398',
+        SERVICE,
+        '$applicable = min($tax, round($amount * $tax / $taxableBase, 2));',
+        '$applicable = $tax;',
+        FIGURE, 'test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax',
+    ),
+    Mutation(
+        'J2 the cap on the recorded tax is dropped, so a payout covering untaxed shipping invents tax',
+        SERVICE,
+        '$applicable = min($tax, round($amount * $tax / $taxableBase, 2));',
+        '$applicable = round($amount * $tax / $taxableBase, 2);',
+        # RE-POINTED: this SURVIVED the ruling case, and the arithmetic says it had to -- the
+        # ceiling clamps the uncapped share back to the capped figure on every payout the chain
+        # can post. The case named here drives the one input that separates them; its docblock
+        # carries the derivation.
+        FIGURE, 'test_the_tax_share_is_capped_at_the_tax_the_order_actually_recorded',
+    ),
+    # (J4) IS `F1` OF THE THIRD INDEPENDENT FINANCIAL REVIEW, which found the owner's OWN named
+    # regression still reachable through a coupon: `taxable_base` is `goods - coupon`, so a coupon
+    # approaching the goods value drives the denominator to 0.01 and the share explodes. Reverting
+    # the sanity test on the implied rate restores a measured 21.00 payout on a posted 1.00.
+    Mutation(
+        'J4 THE REVERT: the implied tax rate is no longer sanity-checked, so a coupon multiplies the tax',
+        SERVICE,
+        '&& $this->cents($taxableBase) >= $this->cents($tax)) {',
+        '&& $taxableBase > 0) {',
+        FIGURE, 'test_a_coupon_that_nearly_cancels_the_goods_withholds_the_tax_instead_of_multiplying_it',
+    ),
+    Mutation(
+        'J3 the entitlement stops saying what the tax was charged on, so every completion withholds',
+        SERVICE,
+        "'taxable_base' => round(max(0.0, $orderTotal - $shippingRecorded - $tax), 2),",
+        "'taxable_base' => 0.0,",
+        FIGURE, 'test_a_partial_payout_on_a_whole_order_return_receives_only_its_own_share_of_the_tax',
     ),
 ]
 
