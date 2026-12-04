@@ -31,7 +31,7 @@ than from a local ref.
 
 | repository | branch | frozen commit | tree | remote confirmed |
 |---|---|---|---|---|
-| `fullstackfull/syriastore98` (Laravel) | `claude/wizardly-turing-yx6ndm` | `73a69102e854de3d28c1cd611619e81abf7e3d19` | clean | yes |
+| `fullstackfull/syriastore98` (Laravel) | `claude/wizardly-turing-yx6ndm` | `010949d02167b02acbfd8cb2a9d2ab17e739bddd` | clean | yes |
 | `fullstackfull/StoreSyria_app98` (Flutter admin app) | `claude/wizardly-turing-yx6ndm` | `7fe5a94c3daaccbfd9fb5ad8191c6816107bd77a` | clean | yes |
 
 ### The owner's §5 question, answered by measurement rather than by assumption
@@ -43,8 +43,30 @@ reported candidate `fc37b3ba7`. Measured:
   `app`, `tests`, `routes`, `database`, `resources`, `config`, `public` and `.github` trees are
   **byte-identical** (compared by tree object id, not by diff size). So that verification **does
   legitimately extend** to `fc37b3ba7`.
-- `fc37b3ba7 → 73a69102e` (the frozen candidate) is **10 commits and 95 files**. So it **does not**
-  extend to the frozen candidate, which is why the whole gate set in §3 was re-run on `73a69102e`.
+- `fc37b3ba7 → 73a69102e` is **10 commits and 95 files**. So it **does not** extend that far, which
+  is why the whole gate set was re-run on `73a69102e`.
+- **The same question then arrived on this audit's own corrections, and is answered the same way.**
+  `73a69102e → 010949d02` is **3 commits and 41 files**. Of the 15 PHP files outside `tests/` and
+  `docs/`, **all 15 are comment-only** — proved by comparing PHP token streams with comments
+  stripped, **0 real code changes** — but **18 files under `tests/` carry real changes**, so the
+  verification on `73a69102e` **does not** extend. That is why the entire gate set in §3 was re-run
+  on `010949d02`, and §3's figures are that run and not the earlier one.
+- **The docs-only commit that re-points this section is attributable**, by the same tree-object
+  comparison used for `2f2647fc2 → fc37b3ba7`: it touches `docs/` only, so every other tree is
+  byte-identical and §3's results carry forward to it unchanged.
+
+### Publication, and the one step that is blocked
+
+Both branches are pushed and **independently confirmed with `git ls-remote`**, not read from a local
+ref: Laravel at `010949d02167b02acbfd8cb2a9d2ab17e739bddd`, Flutter unchanged at
+`7fe5a94c3daaccbfd9fb5ad8191c6816107bd77a`. **Creating the draft pull request is refused by this
+environment's permission classifier** (`[Undermining Oversight]`), on two separate attempts. The
+restriction was **not** worked around: no push was split, nothing was renamed or encoded, and no
+alternative remote was used. The complete PR description is committed at
+`docs/development/FINAL-PR-DESCRIPTION.md` so it survives this container; opening the PR
+(`claude/wizardly-turing-yx6ndm` → `feature/phase-06-saas-super-admin`, draft) is an owner action.
+The existing chain `main ← #138 ← #139 ← #140 ← #141` was re-read and is **intact**: all four open,
+all draft, none merged, none retargeted.
 
 ---
 
@@ -81,19 +103,25 @@ engineering only.
 
 ## 3. All final gate results
 
-Every row below was executed on the frozen Laravel commit `73a69102e` or the frozen Flutter commit
-`7fe5a94c3`. Nothing was weakened, skipped or re-declared to obtain a result.
+Every row below was executed on the Laravel commit `010949d02` — the head of this audit's
+corrections — or on the Flutter commit `7fe5a94c3`, which this audit did not change. Nothing was
+weakened, skipped or re-declared to obtain a result.
+
+**The Flutter rows were deliberately re-measured rather than carried forward, and the reason is this
+audit's own central finding:** a recorded green can fail to reproduce. The roster's *"0 failed, 0
+SKIPPED"* did exactly that. So the same doubt was applied to the Flutter figures even though its
+commit is unchanged — and unlike the roster, **all three reproduced exactly**.
 
 | gate | result | evidence |
 |---|---|---|
-| Laravel **Unit** (CI-blocking) | **8935 passed, 1 skipped, 0 failed** (141,919 assertions, 498s) | `v-unit` log |
+| Laravel **Unit** (CI-blocking) | **8936 passed, 1 skipped, 0 failed** (141,950 assertions, 443s) | `unit-010949d02` log |
 | Laravel **Contract** (CI-blocking, the Flutter API contract) | **75 passed** (397 assertions) | `v-contract` log |
-| Laravel **Feature** | **17,570 passed, 1 skipped, 0 failed** (170,482 assertions, 3,809s) | `v-feature` log |
-| **Known-outcome manifest** (both directions) | **exit 0 — the observed outcome set matches the manifest exactly**: 17,571 testcases, 0 failures (0 declared), 1 skip (1 declared), nothing undeclared | `.github/known-test-outcomes.json` |
-| Flutter `pub get --enforce-lockfile` | **exit 0, lockfile byte-identical** | `v-flutter-pubget` log |
-| Flutter `analyze` | **0 errors, 0 warnings, 248 infos** — at the declared ceiling, not above it | `v-flutter-analyze` log |
-| Flutter `test` | **2720 passed, 80 skipped, 0 failed** | `v-flutter-test` log |
-| CI guard sweep (8 guards) | **6 green; 2 were red.** `scan-secrets.sh` (blocking, `ci.yml`) had **one** hit across the whole diff — a test fixture at the rule's 16-character floor — now **FIXED** by a value change with the scanner, its exclusion list and the assertion all untouched (`GAP-1404`) — then **red a second time** on the follow-up commit, because the register row documenting that fix quoted the literal; fixed the same way and confirmed by a tree-wide `git grep` returning zero, with no `docs/` exclusion added (`GAP-1414`). `guard-no-new-root-uploads.sh` is **red by construction and stays red**: 36 paths, owner decision **D11** (§7, §9). The other six: test-database isolation; no NEW credential file (the `.env` history risk is reported, accepted and not enforced); GATE F containment across **306** discoverable migrations; `composer.lock` **237/237** exact with zero major-version crossings; `packages/workdo/` unmodified apart from the three first-party `LynomiaChat` files; attestation-gate scenarios **58 passed / 0 failed** | `PRES-*` logs |
+| Laravel **Feature** | **17,570 passed, 1 skipped, 0 failed** (170,490 assertions, 3,730s) | `feature-010949d02` log, with `storage/logs/feature-junit.xml` and `feature-teamcity.txt` |
+| **Known-outcome manifest** (both directions) | **exit 0 — the observed outcome set matches the manifest exactly**: 17,571 testcases, 0 failures (0 declared), 1 skip (1 declared), 0 errors, nothing undeclared. The manifest is **untouched** by these three commits. The gate states its own limit and this package keeps it: *"This is NOT a statement that the suite is green. It is a statement that the suite is failing and skipping exactly the tests the project has recorded."* | `.github/known-test-outcomes.json`, `feature-junit.xml`, `feature-teamcity.txt` |
+| Flutter `pub get --enforce-lockfile` | **exit 0, `pubspec.lock` sha256-identical** before and after (`73960f4bf645e2bd…`) — re-measured 2026-12-04 | `flutter-7fe5a94c3` log |
+| Flutter `analyze` | **0 errors, 0 warnings, 248 infos** — at the declared ceiling, not above it. Severities counted from the FULL output: a first capture piped through `tail` had discarded the breakdown, so it could not support the claim it was taken for | `flutter-analyze-full` log |
+| Flutter `test` | **2720 passed, 80 skipped, 0 failed** (exit 0) — re-measured 2026-12-04 | `flutter-7fe5a94c3` log |
+| CI guard sweep (8 guards) | **7 green; 1 red by construction.** `scan-secrets.sh` (blocking, `ci.yml`) had **one** hit across the whole diff — a test fixture at the rule's 16-character floor — now **FIXED** by a value change with the scanner, its exclusion list and the assertion all untouched (`GAP-1404`) — then **red a second time** on the follow-up commit, because the register row documenting that fix quoted the literal; fixed the same way and confirmed by a tree-wide `git grep` returning zero, with no `docs/` exclusion added (`GAP-1414`). `guard-no-new-root-uploads.sh` is the single remaining red, and it is **red by construction and stays red**: 36 paths, owner decision **D11** (§7, §9) — measured again here, with **0 tracked uploads removed** by this chain and the total still **443**. The other six: test-database isolation; no NEW credential file (the `.env` history risk is reported, accepted and not enforced); GATE F containment across **306** discoverable migrations; `composer.lock` **237/237** exact with zero major-version crossings; `packages/workdo/` unmodified apart from the three first-party `LynomiaChat` files; attestation-gate scenarios **58 passed / 0 failed** | `PRES-*` logs |
 | Real-engine MySQL roster (10.11.14-MariaDB) | **101 invocations · 101 passed · 0 failed · 0 skipped**, and unlike the previous record of that shape it is REPRODUCIBLE: no untracked `database/database.sqlite` on disk (checked), every harness on disk invoked or exempt with a reason, and every harness measuring something. Reached in three stages on 2026-12-04 — 84/13 on the first honest run, 98/3 after repairing the apparatus, 101/0 after root-causing the last three (`GAP-1413`, all instrument faults; see §4). The 101 invocations come from 89 `run_one` calls because one harness is deliberately run under three (column, connection) collation pairs. One harness reports an internal `skipped:` line under `utf8mb4_general_ci` — a query written for the UCA collation that does not apply to that column — which is declared in the runner, not a silent gap | `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-12-04-run5.log` |
 
 **And one correction to the evidence base itself, which is why the roster row above differs from

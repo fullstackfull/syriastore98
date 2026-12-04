@@ -27,7 +27,7 @@ diff and found it acceptable to merge. You are **not** attesting to:
 
 | | |
 |---|---|
-| Laravel | `fullstackfull/syriastore98` · `claude/wizardly-turing-yx6ndm` · **`73a69102e`** |
+| Laravel | `fullstackfull/syriastore98` · `claude/wizardly-turing-yx6ndm` · **`010949d02`** |
 | Flutter | `fullstackfull/StoreSyria_app98` · `claude/wizardly-turing-yx6ndm` · **`7fe5a94c`** |
 | Laravel PR base | `feature/phase-06-saas-super-admin`, merge-base `38450f6d3` |
 | PR chain | `main ← #138 ← #139 ← #140 ← #141`, four open drafts, none merged |
@@ -36,7 +36,7 @@ diff and found it acceptable to merge. You are **not** attesting to:
 `2f2647fc2` while the reported candidate was `fc37b3ba7`. Measured: `fc37b3ba7` is **one commit**
 ahead of `2f2647fc2` and it adds **one documentation file** (174 lines). The non-docs diff between
 the two is **empty** — the code trees are byte-identical — so that verification does legitimately
-extend to `fc37b3ba7`. It does **not** extend to the current candidate: 10 commits and 95 files have
+extend to `fc37b3ba7`. It does **not** extend to the current candidate `010949d02`: 10 commits and 95 files have
 landed since, which is why everything was re-run.
 
 ## 2. The shape of what you are inspecting
