@@ -21,8 +21,17 @@ the gap register, as one row: `GAP-196`, whose whole content is
 corrects the second. **"Expected absence" was wrong in the direction that matters:** the absent thing
 was not the marketplace, it was the *boundary* `MARKET-004` demands around the one that exists.
 
-`DECISION-ID-REGISTER.md:463` records `EX-010` as holding **"vacuously — Phase 06 has not started"**.
-That is refuted. Measured below: the platform has an authenticated upload-and-install door, and until
+`DECISION-ID-REGISTER.md` **recorded** `EX-010` as holding **"vacuously — Phase 06 has not
+started"** — in the past tense as of 2026-11-26, and this sentence claimed it in the PRESENT tense
+until 2026-12-04. **THAT IS THE STALE-QUOTATION CASE CLAUDE.md DESCRIBES AS THE WORST ONE**, because
+the line number still resolved: `:463` is still `EX-010`'s row, so a reader following the citation
+landed on real, relevant text — which now opens *"This row was WRONG on both halves until
+2026-11-26"* and says the exclusion was live and unenforced. The two documents AGREE, and have since
+that date; this page was arguing with a position its own source had already withdrawn. The
+register's §5 item 5 carries the withdrawal (*"`EX-010`, recorded in the same table as holding
+vacuously, was instead VIOLATED and is now enforced"*), and the premise behind the original wording
+has moved too: Phase 06 engineering is under way. **Cited by section rather than by line from here
+on.** The refutation below stands and is what both documents now record. Measured below: the platform has an authenticated upload-and-install door, and until
 this change an uploaded package's own service provider was registered on the next request, with
 nothing having reviewed it. `EX-010` was live and unenforced, not vacuous.
 

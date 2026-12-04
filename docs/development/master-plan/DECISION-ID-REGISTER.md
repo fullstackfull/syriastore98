@@ -563,9 +563,13 @@ that the matrix did not carry**, and they fall the wrong way round:
 | 06 SaaS & Super Admin | **9** (`KYC`, `OPS-002`, `MARKET`, `SUPPORT-004`, `IAM-003`, `CTRL`, `SAAS-007` MRR/ARR half, **`ADM-001`**, **`ADM-002`**) | not started |
 
 **Ten of the twenty sit in phases that are already declared engineering-complete**, and eight of
-those ten are Phase 04 Commerce. That is the finding: a closed phase whose owner-approved scope
-included requirements nobody in this repository could read. The nine Phase 06 rows are an expected
-absence — that phase has not started — but they were absent as *requirements*, not merely as
+those ten are Phase 04 Commerce. That is the finding, and **TWO OF ITS PREMISES WERE STALE UNTIL
+2026-12-04**: Phases 03 and 04 are *engineering under way on the branch* rather than closed (**22 of
+38** and **22 of 48** requirements verified), and the nine Phase 06 rows are **not** an expected
+absence, because Phase 06 engineering is under way too (33 files under `docs/development/phase-6/`;
+05 and 06 together **6 of 64** verified). **The finding is sharper for it, not weaker:** a phase
+whose owner-approved scope included requirements nobody in this repository could read, while the
+engineering for it was being written — and they were absent as *requirements*, not merely as
 unimplemented work, which is the difference this register exists to close.
 
 They are tracked as `GAP-182` … `GAP-199` in `MASTER-PLAN-GAP-REGISTER.md`, category **R**, all at

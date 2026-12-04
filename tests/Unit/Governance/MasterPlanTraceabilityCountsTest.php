@@ -554,5 +554,29 @@ class MasterPlanTraceabilityCountsTest extends TestCase
             . 'against the rows in both directions -- so correct the handoff, not the register.',
             (int) $h[1], $declared
         ));
+
+        /*
+         * THE TWO STATUS FIGURES IN THE SAME SENTENCE ARE **NOT** THIS REGISTER'S, AND AN ATTEMPT TO
+         * ASSERT THEM AGAINST IT WAS MADE AND WITHDRAWN ON 2026-12-04. Recorded here because the
+         * mistake is the obvious one and the next reader will reach for it too.
+         *
+         * WHAT HAPPENED. The handoff sentence reads *"The register holds 579 rows. Remaining: NOT
+         * IMPLEMENTED 7, PARTIALLY IMPLEMENTED 111"*, and the gap register's own summary table says
+         * **13** and **95**. That looks exactly like the stale-duplicate-figure defect this file
+         * exists to catch, and a block was added here asserting the pair against the register --
+         * which reddened {@see self::test_the_handoff_document_quotes_the_matrix_figures()} in the
+         * same run, because those two figures are the REQUIREMENT MATRIX's and that case already
+         * asserts them.
+         *
+         * THE TWO POPULATIONS ARE DIFFERENT ON PURPOSE: the gap register counts GAP ROWS, the matrix
+         * counts MASTER-PLAN REQUIREMENTS. Agreement between them would be the surprising thing.
+         * The row COUNT above is shared and is asserted; the status figures are not shared and must
+         * not be made to agree.
+         *
+         * SO THE RULE HAS A SECOND HALF WORTH STATING: *a duplicated figure is only safe if
+         * something checks it* -- and a figure that merely LOOKS duplicated must be traced to its
+         * source before anything checks it against the wrong one. Two sibling cases in this file
+         * read the two tables; neither is the other's authority.
+         */
     }
 }
