@@ -600,8 +600,13 @@ rather than done quietly, and because each carries a limit that still stands:
 - **F58 is fixed but NOT CLOSED ON MySQL.** The migration's behaviour was proven on SQLite (fresh
   add, idempotent re-run, production-shaped no-op, harmless rollback) and by driving a product
   create end to end. `tests/Support/Security/bin/verify-cost-price-migration-on-mysql.php` is
-  written and registered, and this container has no MySQL server, so it has **not been run**.
-  SQLite reports any decimal as `numeric` and stops enforcing scale and NOT NULL.
+  written and registered, and as this was written the container had no MySQL server, so it had
+  **not been run**. SQLite reports any decimal as `numeric` and stops enforcing scale and NOT NULL.
+  **RUN 2026-12-04: 13 of 13 PASS on 10.11.14-MariaDB**, so F58 is now closed on MySQL too and this
+  limit no longer stands. The *"no MySQL server"* basis was withdrawn the same day — the measurement
+  behind it came from an `apt-get install` without `apt-get update` first, and a stale index's
+  "Unable to locate package" is indistinguishable in the output from a package that is genuinely
+  absent. It is not absent.
 - **F46 is fixed in ten places, and its reachability was not demonstrated.** The finding named one
   file; a census found the same block byte for byte in nine. All ten authenticated branches now
   take the id from the session. But whether the nine web/gateway copies were reachable with a

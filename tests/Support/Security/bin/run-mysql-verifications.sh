@@ -278,6 +278,24 @@ run_one verify-sec13-migration-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=sec13_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
 
+# GAP-962 -- referral money in `integer` columns. A sibling of SEC13 in the exact sense that
+# matters: both are findings SQLite's type affinity makes structurally invisible, and SEC13 is the
+# one that proves the class is real. This one measures the consequence rather than asserting it --
+# 2.50 -> 3, 0.01 -> 0, and a merchant's 2.5% rate stored as 3% -- and §D writes the same value to
+# BOTH engines in one run so the suite's blindness is evidence. It changes nothing.
+run_one verify-referral-money-integer-columns-on-mysql \
+  "REFMONEY_MYSQL_SOCKET=${SOCK}" "REFMONEY_MYSQL_HOST=${HOST}" "REFMONEY_MYSQL_PORT=${PORT}" \
+  "REFMONEY_MYSQL_DATABASE=referral_money_verify" "REFMONEY_MYSQL_USERNAME=${USER_NAME}" "REFMONEY_MYSQL_PASSWORD=${PASS}"
+
+# J8 / GAP-288 -- carts.product_name_snapshot's emitted structure, and the first execution of its
+# GATE F guard against an engine that can hold an incompatible column. SQLite reports any string
+# column as varchar with no enforced length or nullability, so `varchar(191) NULL` and
+# `text NOT NULL` are indistinguishable there. This runs the FULL migration set, so it is slower
+# than its neighbours.
+run_one verify-cart-name-snapshot-migration-on-mysql \
+  "CARTNAME_MYSQL_SOCKET=${SOCK}" "CARTNAME_MYSQL_HOST=${HOST}" "CARTNAME_MYSQL_PORT=${PORT}" \
+  "CARTNAME_MYSQL_DATABASE=cart_name_snapshot_verify" "CARTNAME_MYSQL_USERNAME=${USER_NAME}" "CARTNAME_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-product-ownership-on-mysql \
   "PRODOWN_MYSQL_SOCKET=${SOCK}" "PRODOWN_MYSQL_HOST=${HOST}" "PRODOWN_MYSQL_PORT=${PORT}" \
   "PRODOWN_MYSQL_DATABASE=prodown_verify" "PRODOWN_MYSQL_USERNAME=${USER_NAME}" "PRODOWN_MYSQL_PASSWORD=${PASS}"

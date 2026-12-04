@@ -1755,7 +1755,13 @@ so that defect is stated as an argument about atomicity rather than as a measure
 **STILL OPEN:** `J310` above (the negative-balance policy), `GAP-961` (no unique key on
 `(store_id, order_id)`, so idempotence is a predicate and not a constraint) and `GAP-962` (money in an
 `integer` column, which **this suite structurally cannot see** — SQLite stores `2.5` in an `INTEGER`
-column, measured, which is how `P01-SEC-13` survived, and no MySQL is reachable in this container).
+column, measured, which is how `P01-SEC-13` survived). **`GAP-962` IS NO LONGER UNMEASURED, AND THE
+FIGURES CHANGE THE WEIGHT OF THE DECISION — 2026-12-04, on 10.11.14-MariaDB:** the engine rounds, so
+`2.50 -> 3`, `2.49 -> 2` and **`0.01 -> 0`**, and a merchant asking for a **2.5% commission rate is
+silently given 3%**, applied to every future order. The *"no MySQL is reachable in this container"*
+clause that used to end this sentence is withdrawn — it rested on an `apt-get install` run without
+`apt-get update` first — and `verify-referral-money-integer-columns-on-mysql.php` is on the roster.
+Strict mode is **not** a mitigation: measured, it rounds identically and refuses nothing.
 
 **Status: ANSWERED (2026-12-02). Built, verified, and inert until a merchant configures a rule. No
 production migration was executed and none is implied.**
