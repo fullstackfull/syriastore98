@@ -435,7 +435,47 @@ class BuilderRawQueryVisibilityTest extends TestCase
 
                    The same withdrawal applies to the `blind` total and the `refusal` bucket
                    below. */
-                'app builder-raw' => 72,
+                /* 72 -> 77 on 2026-12-04 [`DATA-007`, lane G-IAM]. FIVE lines, and NOT five new
+                   raw statements -- NOT ONE WAS ADDED, AND THE REASON IS A BLIND SPOT IN THIS
+                   TEST'S OWN INSTRUMENT, so it is recorded rather than just counted.
+
+                   `DATA-007` narrowed every order aggregation to exclude a reissued or imported
+                   order. Five of those sites were STATIC builder-raw calls and are now arrow calls:
+
+                       before:  $orders = Order::selectRaw('orders.*,DATE(order_date) ...');
+                       after:   $orders = Order::newSales()->selectRaw('orders.*,DATE(...) ...');
+
+                   Three in `ReportController::order_reports_chart()` and
+                   `order_reports_chart_data()`, two in `HomeController::best_selling_brand_chart()`.
+                   Measured both ways on the commit's own diff: FIVE raw lines removed, FIVE added,
+                   so the raw-SQL population is unchanged and every fragment is byte-identical.
+
+                   WHY THE FIGURE MOVES ANYWAY: `BUILDER_RAW_PATTERN` requires `->`, so a static
+                   `Model::selectRaw(` is matched by NEITHER this pattern nor
+                   `RAW_ENTRY_POINT_PATTERN`. Those five sites were invisible to `census()` while
+                   already being raw SQL; prefixing a scope made them visible. `rawCallSites()` --
+                   the instrument the classification assertion below uses -- is a TOKEN WALK on the
+                   method name and so counted them both before and after, which is why `projection`
+                   stays at 78 and only this figure moves. THE TWO INSTRUMENTS IN THIS FILE DISAGREE
+                   BY EXACTLY THAT POPULATION.
+
+                   MEASURED, so the disagreement is a number rather than a worry: `/::\s*(selectRaw
+                   |whereRaw|orWhereRaw|havingRaw|orHavingRaw|orderByRaw|groupByRaw|fromRaw|joinRaw|
+                   whereIntegerInRaw)\s*\(/` over comment-stripped sources finds **62** static
+                   builder-raw sites -- **59** in `app/` and **3** in `packages/` -- on 2026-12-04.
+                   They include `Category::selectRaw("categories.*, (SELECT COUNT(*) FROM products
+                   WHERE products.category_id = categories.id) as product_count")` in
+                   `ApiController`, a correlated subquery this census's headline figure does not
+                   count. So the blind spot this test measures is LARGER than the number it asserts,
+                   by a population it cannot see.
+
+                   WIDENING THE PATTERN IS DELIBERATELY NOT DONE HERE. It would move this figure and
+                   the `blind` total below by that whole population at once, which is an integration
+                   decision affecting every lane's branch, not a side effect of a `DATA-007` slice.
+                   It is reported with its measurement so the decision is cheap. The safe-set lesson
+                   CLAUDE.md records applies to this pattern exactly: a list of dangerous spellings
+                   is always short by the one nobody thought of, and here that spelling was `::`. */
+                'app builder-raw' => 77,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -465,8 +505,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
         /* 117 WAS PROPOSED AND IS WITHDRAWN: see the withdrawal note above. The duplicate
            operator desk is not on the integration branch, so the site it declared does not exist
            and this total returns to 116. */
+        /* 116 -> 121 on 2026-12-04 [`DATA-007`, lane G-IAM]: the same five lines, and the same
+           account applies -- no raw statement was added. Five STATIC builder-raw calls became arrow
+           calls when an order-source scope was prefixed, and `BUILDER_RAW_PATTERN` only matches the
+           arrow form. The full reasoning, and the measured 62-site static population this census
+           still cannot see, is in the note on the figure above. */
         $this->assertSame(
-            116,
+            121,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
