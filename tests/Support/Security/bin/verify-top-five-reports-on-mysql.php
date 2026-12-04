@@ -404,7 +404,16 @@ try {
     echo "\nE. Ties -- seven items at one order each, inserted in descending id order\n";
 
     DB::table('orders')->delete();
-    foreach ([\App\Models\Product::class, \App\Models\ProductBrand::class, \App\Models\Category::class] as $model) {
+    /*
+     * `GAP-1413`. `Order` BELONGS ON THIS LIST. The three sibling checks below read through
+     * `Product`/`ProductBrand`/`Category`, which ARE flushed here, so they passed; the payment
+     * labels come from the ORDERS themselves, and a raw `delete()` plus raw inserts leave `Order`'s
+     * query cache holding the previous sections' rows -- which is why this section reported
+     * ["cod","Stripe"] instead of its own seven labels. Section E2 below already flushes `Order`;
+     * this section did not, and the omission was invisible because only ONE of its four checks
+     * depends on it.
+     */
+    foreach ([\App\Models\Product::class, \App\Models\ProductBrand::class, \App\Models\Category::class, \App\Models\Order::class] as $model) {
         if (method_exists($model, 'flushCache')) { (new $model())->flushCache(); }
     }
 

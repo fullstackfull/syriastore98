@@ -283,8 +283,26 @@ run_one verify-referral-integer-balance-on-mysql \
   "REFERRAL_MYSQL_DATABASE=referral_verify" \
   "REFERRAL_MYSQL_USERNAME=${USER_NAME}" "REFERRAL_MYSQL_PASSWORD=${PASS}"
 
-# `GAP-460`. This one had NO call at all, as opposed to the three above whose calls were simply in
-# the wrong place -- so the same banner covered two different faults with one sentence.
+# `GAP-460`. THE CALL FOR THIS ONE USED TO SIT AT THE VERY BOTTOM OF THIS FILE, BELOW EVERY
+# `exit` PATH -- so on any failing run it never executed, and on a clean run it executed AFTER
+# the summary had already been printed, which means its result could never change the roster's
+# verdict and a failure in it would have been invisible. The runner's own INCOMPLETE ROSTER check
+# reported it as never invoked, and that check was right: it tracks what was actually invoked
+# rather than what the file appears to say. `GAP-1410` first recorded this as "no call at all",
+# which was wrong -- there WAS a call, in a position where it could not count. Moved here, where
+# it is counted, and the duplicate deleted; `MysqlVerificationRosterIsCompleteTest` is what
+# caught the duplicate.
+# GAP-460 / J121. Does the SEEDED platform operator hold `Edit User`? The reported finding was that
+# `StorePolicy::administerIdentity()`'s permission-first limb locks the operator out of the
+# store-identity door, and the supporting claim was that `PermissionTableSeeder` attaches no
+# permission to the `super admin` role. REFUTED HERE, by execution: that seeder calls
+# `Utility::addNewData()`, which grants the role 29 names including `Edit User`, and the same call
+# runs on every successful login. The suite CANNOT ask this question -- it runs under
+# `RefreshDatabase` with the seeders off and its operator fixture has no role at all -- which is why
+# a script is the only instrument for it. It also measures the one state in which the operator IS
+# refused (no `super admin` role row: the grant's null guard makes it a silent no-op) and the FOUR
+# policy abilities whose `isPlatformAdmin()` limb is dead code because the permission they ask for
+# first is never granted, with `RolePolicy::create()` as the opposite-order control.
 run_one verify-operator-edit-user-grant-on-mysql \
   "GAP460_MYSQL_SOCKET=${SOCK}" "GAP460_MYSQL_HOST=${HOST}" "GAP460_MYSQL_PORT=${PORT}" \
   "GAP460_MYSQL_DATABASE=gap460_verify" \
@@ -1464,17 +1482,3 @@ fi
 echo "every MySQL verification script on disk is accounted for, and every script that measured"
 echo "anything reported all assertions held."
 
-# GAP-460 / J121. Does the SEEDED platform operator hold `Edit User`? The reported finding was that
-# `StorePolicy::administerIdentity()`'s permission-first limb locks the operator out of the
-# store-identity door, and the supporting claim was that `PermissionTableSeeder` attaches no
-# permission to the `super admin` role. REFUTED HERE, by execution: that seeder calls
-# `Utility::addNewData()`, which grants the role 29 names including `Edit User`, and the same call
-# runs on every successful login. The suite CANNOT ask this question -- it runs under
-# `RefreshDatabase` with the seeders off and its operator fixture has no role at all -- which is why
-# a script is the only instrument for it. It also measures the one state in which the operator IS
-# refused (no `super admin` role row: the grant's null guard makes it a silent no-op) and the FOUR
-# policy abilities whose `isPlatformAdmin()` limb is dead code because the permission they ask for
-# first is never granted, with `RolePolicy::create()` as the opposite-order control.
-run_one verify-operator-edit-user-grant-on-mysql \
-  "GAP460_MYSQL_SOCKET=${SOCK}" "GAP460_MYSQL_HOST=${HOST}" "GAP460_MYSQL_PORT=${PORT}" \
-  "GAP460_MYSQL_DATABASE=gap460_verify" "GAP460_MYSQL_USERNAME=${USER_NAME}" "GAP460_MYSQL_PASSWORD=${PASS}"

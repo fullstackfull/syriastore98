@@ -94,7 +94,7 @@ Every row below was executed on the frozen Laravel commit `73a69102e` or the fro
 | Flutter `analyze` | **0 errors, 0 warnings, 248 infos** — at the declared ceiling, not above it | `v-flutter-analyze` log |
 | Flutter `test` | **2720 passed, 80 skipped, 0 failed** | `v-flutter-test` log |
 | CI guard sweep (8 guards) | **6 green; 2 were red.** `scan-secrets.sh` (blocking, `ci.yml`) had **one** hit across the whole diff — a test fixture at the rule's 16-character floor — now **FIXED** by a value change with the scanner, its exclusion list and the assertion all untouched (`GAP-1404`) — then **red a second time** on the follow-up commit, because the register row documenting that fix quoted the literal; fixed the same way and confirmed by a tree-wide `git grep` returning zero, with no `docs/` exclusion added (`GAP-1414`). `guard-no-new-root-uploads.sh` is **red by construction and stays red**: 36 paths, owner decision **D11** (§7, §9). The other six: test-database isolation; no NEW credential file (the `.env` history risk is reported, accepted and not enforced); GATE F containment across **306** discoverable migrations; `composer.lock` **237/237** exact with zero major-version crossings; `packages/workdo/` unmodified apart from the three first-party `LynomiaChat` files; attestation-gate scenarios **58 passed / 0 failed** | `PRES-*` logs |
-| Real-engine MySQL roster (10.11.14-MariaDB) | **101 harnesses · 98 passed · 3 failed · 0 skipped.** Re-measured 2026-12-04 after repairing the roster itself — see the note below, because the previous recorded verdict was not reproducible. The three residuals are `GAP-1413`: severity **undetermined**, declared rather than forced green | `docs/development/phase-1/evidence/`, this run's log |
+| Real-engine MySQL roster (10.11.14-MariaDB) | **101 invocations · 101 passed · 0 failed · 0 skipped**, and unlike the previous record of that shape it is REPRODUCIBLE: no untracked `database/database.sqlite` on disk (checked), every harness on disk invoked or exempt with a reason, and every harness measuring something. Reached in three stages on 2026-12-04 — 84/13 on the first honest run, 98/3 after repairing the apparatus, 101/0 after root-causing the last three (`GAP-1413`, all instrument faults; see §4). The 101 invocations come from 89 `run_one` calls because one harness is deliberately run under three (column, connection) collation pairs. One harness reports an internal `skipped:` line under `utf8mb4_general_ci` — a query written for the UCA collation that does not apply to that column — which is declared in the runner, not a silent gap | `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-12-04-run5.log` |
 
 **And one correction to the evidence base itself, which is why the roster row above differs from
 every earlier record of it.** The roster's recorded *"0 failed and 0 SKIPPED — the first run in which
@@ -135,14 +135,33 @@ what the audit does **not** discharge.
 | Confirmed, **open, engineering, no owner decision needed** | see register §2.2 | §2.2 |
 | Confirmed, **open, needs an owner ruling before any code moves** | see register §2.3 | §2.3 |
 
-**Two findings are still open as actionable engineering, and the second was found on 2026-12-04 by
-running the real-engine roster rather than trusting its last recorded verdict.** That sweep is
-described in §3; in short, the roster's recorded *"0 failed, 0 SKIPPED"* had been obtained while an
-untracked `database/database.sqlite` happened to exist, and 13 harnesses plus 4 never-invoked
-scripts were measuring nothing. Repairing them surfaced a production blocker (§7 item 7), a stale
-premise class that was accusing a repaired codebase (`GAP-1412`), and three residual failures whose
-severity is **undetermined** and recorded as such (`GAP-1413`) — not closed, and not made green by
-adjusting an assertion to match its output.
+**The register's §2.2 is the authoritative list of what is still open as actionable engineering;
+this package deliberately does not restate its count, because a duplicated figure is only safe if
+something checks it.** One of those rows is described below (`GAP-1400`). The other finding this
+sequence raised, `GAP-1413`, **is now closed and has moved to §2.1** — see the paragraph after
+next, because how it closed is more informative than the fact that it did.
+
+**The sweep that found it ran the real-engine roster rather than trusting its last recorded
+verdict.** It is described in §3; in short, the roster's recorded *"0 failed, 0 SKIPPED"* had been
+obtained while an untracked `database/database.sqlite` happened to exist, and 13 harnesses plus 4
+the runner never invoked were measuring nothing. Repairing them surfaced a production blocker (§7
+item 7), a stale premise class that was accusing a codebase repaired three days earlier
+(`GAP-1412`), and three residual failures.
+
+**Those three residuals were first recorded as one shared signature with severity *undetermined*,
+and both halves of that reading turned out to be wrong — which is the part worth reading.** They had
+three different causes, and all three were **instrument** faults with no product defect behind any of
+them. Two were the same fault twice: `Order` is `Cachable`, both harnesses write orders with raw
+`DB::table()` calls, and both flushed three other models but not `Order` — the hazard each harness's
+own comment documents for the other three. The third built its substrate from a hand-picked
+migration list missing `customers.deleted_at`, so a `SoftDeletingScope` read threw a column error
+that `ReferralRewards::grantFor()`'s catch-all converted into a silent `0.0` grant. **The cost of the
+wrong first reading would have been a false money finding** — *"the brand report counts no revenue"*
+is exactly what the raw output said — and the cost of leaving them undetermined would have been
+worse, because fixing the third **substantiated** a money finding that had been asserting nothing:
+`J310`'s shortfall ledger now measures `granted 12.35, recovered 12, shortfall 0.35` against a
+whole-unit control writing no shortfall row. The underlying integer-column defect stays recorded and
+unfixed; widening that column is the owner decision already held as `GAP-962`.
 
 **The first is `GAP-1400`** — a docblock in `app/` can cite
 a test class that does not exist and nothing says so. It was measured during this closure sequence

@@ -464,7 +464,14 @@ try {
      * That is exactly the false reading CLAUDE.md's model-caching note describes, and it would
      * have made this whole section report a defect that was not there.
      */
-    foreach ([\App\Models\Product::class, \App\Models\ProductBrand::class, \App\Models\Category::class] as $model) {
+    /*
+     * `GAP-1413`. `Order` BELONGS ON THIS LIST AND WAS MISSING, which is the same hazard the
+     * paragraph above describes arriving one model further along. The year arm reads its orders
+     * through `Order::where(...)->whereYear(...)->get()`, `Order` is `Cachable`, and the three
+     * raw `DB::table('orders')->insert()` calls in sections A, C and D do not invalidate it. The
+     * sibling harness `verify-top-five-reports` already flushes `Order` for exactly this reason.
+     */
+    foreach ([\App\Models\Product::class, \App\Models\ProductBrand::class, \App\Models\Category::class, \App\Models\Order::class] as $model) {
         if (method_exists($model, 'flushCache')) {
             (new $model())->flushCache();
         }

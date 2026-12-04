@@ -239,6 +239,24 @@ foreach ([
 }
 
 /*
+ * `GAP-1413`. SOFT DELETES ON `customers` ARE PART OF THE SUBSTRATE, and leaving them out is what
+ * made every grant in sections [4] and [5] read 0.00. `Customer` boots a `SoftDeletingScope`, so
+ * every Eloquent read of it appends `customers.deleted_at is null`; the create migration above does
+ * not declare the column -- a later dated migration does -- so the service threw
+ * `SQLSTATE[42S22] Unknown column 'customers.deleted_at'`. **`ReferralRewards::grantFor()` catches
+ * every `Throwable`, calls `report()` and returns `0.0`**, so the harness saw a refusal with no
+ * reason and its own premise check could only say "the service refused for some other reason". The
+ * exception was in `storage/logs/laravel.log` the whole time. Resolved by glob, for the same
+ * stale-citation reason the `audit_logs` note below gives.
+ */
+foreach (glob($migrations . '*_add_soft_deletes_to_customers_table.php') ?: [] as $file) {
+    (require $file)->up();
+}
+
+check(Schema::hasColumn('customers', 'deleted_at'),
+    '`customers.deleted_at` exists, so the SoftDeletingScope every Customer read appends can resolve');
+
+/*
  * `audit_logs` IS WHERE THE REVERSAL WRITES ITS TRAIL AND THEREFORE THE SHORTFALL, so the whole
  * point of the script needs it. Resolved by glob rather than by name: the file is dated and a
  * hard-coded name is the stale-citation hazard CLAUDE.md records, one directory along.
