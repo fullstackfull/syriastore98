@@ -2356,13 +2356,39 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             (require $draft)->up();
         }
 
+
+        /*
+         * AND THE ORDER IS ASSIGNED TO THAT COURIER, WHICH `J270` MADE LOAD-BEARING. The owner's
+         * ruling of 2026-12-03 requires a courier collection to be *"confirmation attributable to
+         * the authenticated and authorized courier actually assigned to the order"*, so a courier
+         * event settles only when the recorder IS the collector AND the collector is the courier
+         * `orders.deliveryboy_id` names. Without this line the collection records and the credit is
+         * withheld (`CodSettlementRule::REASON_COURIER_NOT_ASSIGNED`), and every figure here would
+         * read zero for a reason this file is not about.
+         *
+         * SAVED THROUGH ELOQUENT, not `DB::table()->update()`: `Order` is `Cachable`, and CLAUDE.md
+         * records three measured false readings from a raw write leaving later Eloquent reads --
+         * route-model binding included -- serving the pre-write row. `OrderObserver::updated()` is
+         * inert for this column (it keys on `payment_status`, `delivered_status`, `return_status`
+         * and `return_price`), and `timestamps = false` keeps the fixture's own `updated_at`.
+         */
+        $assigned = \App\Models\Order::find($order->id);
+        $assigned->deliveryboy_id = $courier->id;
+        $assigned->timestamps = false;
+        $assigned->save();
+        $order->deliveryboy_id = $courier->id;
+
         $this->assertTrue(app(\App\Services\CodCollectionService::class)->record($order, [
             'collector_type' => 'courier',
             'collector_id' => $courier->id,
             'amount' => (float) $order->final_price,
             'collected_at' => '2026-12-01 09:00:00',
+            /* A digit run, which `J270`'s traceable-reference floor requires. `$order->id` is it. */
             'evidence' => 'signed delivery note ' . $order->id,
-            'recorded_by' => null,
+            /* The courier confirms their own collection -- `J270`. See the sibling fixture in
+               `CodCollectionAndRemittanceSeparationTest` for the full reasoning. */
+            'recorded_by' => $courier->id,
+            'recorded_by_type' => 'deliveryboy',
         ]), 'the collection event was refused, so no credit can follow and the premise below would '
             . 'read 0.00 for a reason this case is not about.');
 

@@ -3,6 +3,46 @@
 **Opened 2026-12-02 by the COD settlement remediation lane, under the owner's `J57` ruling, as the
 second limb of the already-open owner question `J270`.**
 
+> ## RULED: **OPTION D**, owner, 2026-12-03 — and implemented
+>
+> *"Collector identity: approve option D as the target policy, using the actual assigned courier or
+> delivery company as part of the identity resolution. The collector identity must be derived from
+> authoritative order assignment, authenticated identity and authorized collection context. Never
+> trust a caller-selected collector type as authority. An assigned `deliveryboy_id` establishes
+> expected assignment, not proof that cash has been collected. Where required, implement the
+> missing authorized courier confirmation surface. ... An unconfirmed collection may remain
+> pending, but must not be represented as settled. ... Prevent replay, duplicate collection,
+> cross-tenant attribution and collector-type substitution. Preserve `J410`."*
+>
+> The full ruling is in `OWNER-RULINGS-2026-12-03.md` §27.2; the implementation status is in
+> `OWNER-DECISION-PACKAGE.md`'s `J270` section, which is where that file says such status belongs.
+> This block records only what it means for **this** document.
+>
+> **Option D was this table's own "the strongest, and the largest"**, and the reason it was the
+> largest is the part that landed: *"it needs a driver-side recording surface, which is a product
+> increment rather than a rule."* That surface is
+> `POST api/admin/cod-collection-confirm` — `App\Http\Controllers\Api\CodCourierConfirmationController` —
+> and it takes **no** collector type, collector id, recorder kind or store from its caller.
+>
+> **WHAT OPTION D DID *NOT* DO, which matters for the "What this lane fixed" section below:**
+> recording is unchanged. A merchant may still record a courier's collection; the ruling's
+> *"An unconfirmed collection may remain pending"* keeps that row in the collector-liability trail,
+> and the refusal moved to the settlement read
+> (`CodSettlementRule::collectorAuthorityRefusal()`, five named reasons). So the caller-chosen
+> `collector_type` this document reports is still caller-chosen on the merchant door — it simply no
+> longer confers the authority of the type it names, which is the ruling's first sentence.
+>
+> **THE MECHANICAL NOTE IN "One mechanical note for whoever words the kinds" IS NOW HISTORY.** The
+> `evidence` field is exempt from `XSS::STRIPPED_SUBSTRINGS` (`XSS::PRESERVED_KEYS`), under the same
+> ruling and with its render-path premise asserted by
+> `Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest`. This document's own conclusion — that
+> the right fix was an exemption in the middleware rather than a vocabulary chosen around it — is
+> what the owner authorised.
+>
+> **STILL OPEN, AND NOT ENGINEERING'S**: the ruling's *"Mandatory independent financial and security
+> review"*, the GATE F promotion of the draft (a persistent migration on a money path), and naming
+> the evidence KINDS, which remains blocked on an actual provider contract.
+
 **WHY IT IS HERE AND NOT IN `OWNER-DECISION-PACKAGE.md`.** That file's declared-decision and open
 counts are ratcheted by `Tests\Unit\Governance\OwnerDecisionBriefQuotesMeasuredFiguresTest` against
 its own quoted figures, so adding a `### J<n>` heading there moves two numbers in a second document.

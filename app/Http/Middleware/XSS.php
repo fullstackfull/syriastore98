@@ -34,6 +34,25 @@ class XSS
      */
     public const STRIPPED_SUBSTRINGS = ['&lt;', '&gt;', 'javascript', 'alert'];
 
+    /**
+     * KEYS WHOSE VALUE MUST REACH THE HANDLER BYTE-FOR-BYTE, AND WHICH ARE NOT CREDENTIALS.
+     *
+     * `J270` / `J440`, owner rulings 2026-12-03. A field belongs here only when BOTH halves hold:
+     * the stored value is load-bearing, so silently deleting four substrings from it corrupts a
+     * record; and nothing renders it unescaped, so exempting it removes no protection. The second
+     * half has to be ASSERTED rather than believed, and each entry names the test that asserts it.
+     *
+     *   evidence  the cash-collection evidence reference. Settlement is decided on it
+     *             ({@see \App\Services\CodSettlementRule::evidenceCarriesATraceableReference()}),
+     *             and it is rendered by no view --
+     *             `Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest`.
+     *
+     * DO NOT ADD A KEY HERE TO FIX A DISPLAY BUG. The sweep is destructive for every field, and the
+     * staged retirement `J440` authorises is a field-at-a-time one with its render path proved; a
+     * key added without that proof is the global removal the same ruling forbids.
+     */
+    public const PRESERVED_KEYS = ['evidence'];
+
     public const CREDENTIAL_KEYS = [
         'password',
         'password_confirmation',
@@ -103,7 +122,37 @@ class XSS
          * below. Exempting it is harmless and keeps the list "every credential-shaped key",
          * which is the rule a reader can apply; it is not what protects the CSRF check.
          */
-        $neverRewrite = self::CREDENTIAL_KEYS;
+        /*
+         * `J270`, OWNER RULING 2026-12-03 -- *"Resolve destructive evidence-text processing through
+         * the approved security architecture without weakening XSS protection."*
+         * =========================================================================================
+         *
+         * THE DESTRUCTION, MEASURED AND ALREADY ON THE RECORD. The sweep below deletes `&lt;`,
+         * `&gt;`, `javascript` and `alert` from every non-credential string in every request.
+         * `docs/development/phase-4/PHASE-04-J410-COD-COLLECTOR-SUBJECT.md` records the consequence
+         * for the collection door: a configured evidence kind containing one of those four
+         * substrings could never be matched by any real event, and an evidence reference that
+         * happens to contain one is stored with it removed -- i.e. the field this platform settles
+         * money on is stored as something other than what the collector wrote. That document's own
+         * conclusion was that the right fix if it ever bites is an exemption in this middleware
+         * rather than a vocabulary chosen around it, and the ruling has now authorised exactly that.
+         *
+         * WHY THIS REMOVES NO PROTECTION, which is the half the ruling makes conditional. Substring
+         * DELETION is not what stops markup reaching a view -- Blade's `{{ }}` escaping is, and that
+         * is unaffected by this list. The sweep's only real customer is a value that reaches a
+         * `{!! !!}` or an unescaped attribute, and `evidence` reaches neither: it is stored in a
+         * table that exists in no environment yet and is rendered by no view, which
+         * `Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest` asserts in both directions so
+         * this premise cannot decay silently.
+         *
+         * SEPARATE FROM `CREDENTIAL_KEYS` ON PURPOSE. That list's rule is "every credential-shaped
+         * key", which a reader can apply; `evidence` is not a credential, and adding it there would
+         * break the rule that makes the list reviewable. Two lists, two reasons.
+         *
+         * AND THIS IS THE STAGED RETIREMENT `J440` AUTHORISES, NOT A GLOBAL REMOVAL. *"Do not
+         * remove it globally in one unverified change."* One field, with its render path asserted.
+         */
+        $neverRewrite = array_merge(self::CREDENTIAL_KEYS, self::PRESERVED_KEYS);
 
         array_walk_recursive($input, function (&$value, $key) use ($neverRewrite) {
             if (in_array($key, $neverRewrite, true)) {

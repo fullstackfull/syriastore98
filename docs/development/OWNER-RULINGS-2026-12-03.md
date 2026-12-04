@@ -236,7 +236,7 @@ details through the availability screen.**
 | `J44` | **Already answered — keep the five legal texts owed and BLOCK RELEASE until supplied.** |
 | `J39` | **Complete the independent financial review already running. All four implemented limbs remain subject to its actual verdict. DO NOT convert an interrupted or absent review into acceptance.** |
 | `GAP-390` | **Preserve it.** |
-| `GAP-398` A/B, `J270` | **Still require a ruling — presented 2026-12-03.** `GAP-398`(A) and (B) each `Blocks: IMPLEMENTATION` and both behaviours are pinned in the suite meanwhile, so neither can move quietly. **`J270` must NOT be treated as answered** without its exact existing question and options; it `Blocks: NOTHING` — the COD workflow ships and enforces the approved minimum, and an answer only tightens it. |
+| `GAP-398` A/B, `J270` | **SUPERSEDED THE SAME DAY — BOTH ARE NOW RULED; see §27.1 and §27.2 below.** This row is the state as of the earlier 2026-12-03 message and is kept because it is why the questions were presented at all, not because it is current. It then read: *"Still require a ruling — presented 2026-12-03. `GAP-398`(A) and (B) each `Blocks: IMPLEMENTATION` and both behaviours are pinned in the suite meanwhile, so neither can move quietly. **`J270` must NOT be treated as answered** without its exact existing question and options; it `Blocks: NOTHING` — the COD workflow ships and enforces the approved minimum, and an answer only tightens it."* The caution was honoured: the ruling in §27.2 is quoted verbatim and the implementation reads it rather than paraphrasing it. |
 
 **Standing:** continue unrelated programming; **do not reopen previously answered decisions.**
 

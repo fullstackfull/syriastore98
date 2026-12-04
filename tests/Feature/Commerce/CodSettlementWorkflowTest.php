@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\CodCollectionService;
+use App\Services\CodSettlementRule;
 use App\Support\Metrics\MetricScope;
 use App\Support\Metrics\MetricWindow;
 use App\Support\Metrics\UnpaidOrders;
@@ -195,7 +196,23 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
         ]);
     }
 
-    /** The four approved fields, in the shape `CodCollectionService` enforces. */
+    /**
+     * The four approved fields, in the shape `CodCollectionService` enforces.
+     *
+     * **A COURIER COLLECTION ENTERED BY A MERCHANT, WHICH SINCE `J270` RECORDS BUT DOES NOT
+     * SETTLE** -- and that is the point of keeping it, not a defect in it. The owner's ruling of
+     * 2026-12-03 requires a courier collection to be *"confirmation attributable to the
+     * authenticated and authorized courier actually assigned to the order"*, so this event is
+     * written into the collector-liability trail and reads as PENDING:
+     * `CodSettlementRule::REASON_COURIER_NOT_SELF_CONFIRMED`. Every case here that asserts a
+     * REFUSAL or a successful RECORDING is unaffected and keeps using it.
+     *
+     * A CASE THAT ASSERTS A CREDIT MUST USE {@see self::approvedMerchantEvent()} INSTEAD. Do not
+     * "fix" such a case by making this helper settle again: that would be reverting the ruling
+     * inside a fixture, which is the shape this project records as a test passing for the wrong
+     * reason. `CodCollectorAuthorityTest` drives the courier path properly, through the courier's
+     * own door.
+     */
     private function approvedEvent(Order $order, array $overrides = []): array
     {
         return array_merge([
@@ -204,6 +221,36 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
             'amount' => (float) $order->final_price,
             'collected_at' => '2026-12-01 09:00:00',
             'evidence' => 'signed delivery note 4471',
+        ], $overrides);
+    }
+
+    /**
+     * THE SAME FIELDS FOR THE COLLECTOR THE MERCHANT PANEL MAY ACTUALLY ATTEST. `J270`.
+     *
+     * *"Merchant-collected: authorized merchant-side collection confirmation with traceable
+     * evidence reference."* The collector is the store's own owner, which
+     * `CodCollectionService::collectorDoesNotBelongToThisStore()` resolves against `stores
+     * .created_by`, and the recorder kind is written by the door as the literal `'user'` -- so this
+     * is the one shape a merchant posting to `/cod-collection` can get settled, and it is what the
+     * owner authorises.
+     *
+     * THE EVIDENCE CARRIES A DIGIT RUN, which the traceable-reference floor requires
+     * ({@see \App\Services\CodSettlementRule::evidenceCarriesATraceableReference()}).
+     */
+    private function approvedMerchantEvent(Order $order, array $overrides = []): array
+    {
+        $ownerId = (int) DB::table('stores')->where('id', $order->store_id)->value('created_by');
+
+        $this->assertGreaterThan(0, $ownerId, 'premise: the order\'s store has an owner, whom the '
+            . 'merchant-side collection rule resolves the collector against. Without one every '
+            . 'case below would be measuring a fixture fault.');
+
+        return array_merge([
+            'collector_type' => 'merchant',
+            'collector_id' => $ownerId,
+            'amount' => (float) $order->final_price,
+            'collected_at' => '2026-12-01 09:00:00',
+            'evidence' => 'cash receipt 4471',
         ], $overrides);
     }
 
@@ -355,9 +402,17 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 
         [$merchant, $store, $order] = $this->codOrder();
 
+        /*
+         * A MERCHANT-SIDE COLLECTION, AND IT CHANGED FROM A COURIER ONE FOR THE OWNER'S `J270`
+         * RULING RATHER THAN TO MAKE THIS CASE PASS. A merchant posting a COURIER collection is
+         * now recorded and left PENDING -- *"An unconfirmed collection may remain pending, but must
+         * not be represented as settled"* -- so the credit this case measures is only available
+         * through the collector the merchant panel may attest. The courier path is driven properly,
+         * through the courier's own door, by `CodCollectorAuthorityTest`.
+         */
         $this->actingAs($merchant)->post('/cod-collection', array_merge(
             ['order_id' => $order->id],
-            $this->approvedEvent($order)
+            $this->approvedMerchantEvent($order)
         ))->assertOk()->assertJson(['status' => true]);
 
         $this->assertSame(1, (int) DB::table(CodCollectionService::TABLE)
@@ -406,6 +461,82 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 
         $this->assertFalse((bool) $response->json('status'),
             'the refusal must be visible to the caller in this door\'s own envelope.');
+
+        /*
+         * AND THE SENTENCE IS THE RIGHT ONE FOR THIS REASON -- `J270`, 2026-12-03. With NOTHING
+         * recorded, *"Record the cash collection before marking this order paid"* is exactly the
+         * action the merchant should take. The sibling case below measures the other sentence, for
+         * a collection that IS recorded; before the ruling this door gave this one for both, which
+         * told a merchant to do the thing they had just done.
+         *
+         * NO CATALOGUE ENTRY EXISTS FOR EITHER SENTENCE, so `__()` answers with the key and the
+         * envelope carries the constant verbatim -- asserted rather than assumed, because adding
+         * an `en.json` entry later would change this reading without changing the code.
+         */
+        $this->assertSame(CodSettlementRule::MESSAGE_EVIDENCE_REQUIRED, $response->json('message'),
+            'the door refused a settlement with no collection event, but did not tell the merchant '
+            . 'to record one. This door\'s envelope is what the order detail page shows.');
+    }
+
+    /**
+     * AND A COLLECTION THAT IS RECORDED BUT NOT YET CONFIRMED GETS THE OTHER SENTENCE. `J270`.
+     *
+     * THE DEFECT THIS CLOSES, which the ruling created and which is invisible to a status-code
+     * assertion. After 2026-12-03 a merchant may record a COURIER's collection -- *"An unconfirmed
+     * collection may remain pending, but must not be represented as settled"* keeps the
+     * collector-liability trail open -- and the settlement is then refused until that courier
+     * confirms it themselves. The door's single sentence said *"Record the cash collection before
+     * marking this order paid"*, i.e. it told the merchant to repeat the action they had just
+     * completed successfully. A refusal a merchant cannot act on is the same defect as no refusal.
+     *
+     * DRIVEN THROUGH BOTH REAL ROUTES, not through the rule class: the recording door writes
+     * `recorded_by_type` as its own literal and the payment door selects the sentence, so a unit
+     * assertion on the enumeration (`CodCollectorAuthorityTest`) cannot see either half.
+     *
+     * THE MONEY HALF IS ASSERTED TOO. The point of the pending state is that it is NOT settled, so
+     * a nicer sentence arriving with a credit would be far worse than the sentence it replaced.
+     */
+    #[Test]
+    public function test_a_recorded_but_unconfirmed_collection_is_refused_as_pending_not_as_missing(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        [$merchant, $store, $order] = $this->codOrder();
+
+        // A merchant recording the COURIER's collection: written, and left pending on purpose.
+        $this->actingAs($merchant)->post('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order)
+        ))->assertOk()->assertJson(['status' => true]);
+
+        $this->assertSame(1, (int) DB::table(CodCollectionService::TABLE)
+            ->where('order_id', $order->id)->count(),
+            'premise: the event really was recorded. If the recording door had refused it, the '
+            . 'sentence below would be the no-event one and this case would pass for the wrong '
+            . 'reason -- which is exactly the shape this file warns about elsewhere.');
+
+        $response = $this->actingAs($merchant)->post('/order-payment-status', [
+            'order_id' => $order->id,
+            'payment_status' => 'Paid',
+        ]);
+
+        $response->assertOk();
+
+        $this->assertSame(CodSettlementRule::MESSAGE_CONFIRMATION_PENDING, $response->json('message'),
+            'the door told a merchant to record a cash collection they HAD just recorded. The '
+            . 'refusal is correct -- the courier has not confirmed it -- but the sentence names an '
+            . 'action that is already done, so the merchant has no way to act on it.');
+
+        $this->assertFalse((bool) $response->json('status'), 'and it is still a refusal.');
+
+        $this->assertSame('Unpaid', $this->storedPaymentStatus($order),
+            'a collection recorded by somebody other than the courier who took the cash settled '
+            . 'the order. *"No wallet credit or financial settlement without authoritative '
+            . 'evidence."*');
+
+        $this->assertSame(0.00, $this->walletBalance($store),
+            'and nothing was credited. A clearer sentence arriving together with a credit would be '
+            . 'worse than the vague sentence it replaced.');
     }
 
     /**
@@ -1220,9 +1351,10 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 
         $this->assertSame(0.00, $this->walletBalance($store), 'premise: nothing was credited.');
 
+        /* A MERCHANT-SIDE COLLECTION, for the `J270` reason given at the sibling case above. */
         $this->actingAs($merchant)->post('/cod-collection', array_merge(
             ['order_id' => $order->id],
-            $this->approvedEvent($order)
+            $this->approvedMerchantEvent($order)
         ))->assertJson(['status' => true], 'premise: the collection was recorded.');
 
         $this->assertSame(0.00, $this->walletBalance($store),
@@ -1256,10 +1388,14 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
      * The draft migration's own prose said the opposite — *"Deliberately NOT a foreign key … The
      * integrity rule is enforced in the service"* — and there was no such rule.
      *
-     * THIS IS THE EXISTENCE-AND-TENANCY HALF ONLY. Whether a merchant may self-attest a COURIER's
-     * collection is authorisation and is deferred to owner question `J270`; that half is untouched
-     * here, and this case drives a merchant recording their own store's courier successfully to
-     * prove it stays permitted.
+     * THIS IS THE EXISTENCE-AND-TENANCY HALF ONLY, AND THE AUTHORISATION HALF IS NOW ANSWERED.
+     * Whether a merchant may self-attest a COURIER's collection was deferred to owner question
+     * `J270`, ruled on 2026-12-03: they may still RECORD it -- which is what this case drives, and
+     * it stays permitted -- but it no longer SETTLES, because the ruling requires a courier
+     * collection to be confirmed by the assigned courier themselves. The settlement half is
+     * `CodSettlementRule::collectorAuthorityRefusal()` and is measured by
+     * `CodCollectorAuthorityTest`; this case is unchanged by the ruling precisely because recording
+     * and settling are two doors.
      */
     #[Test]
     public function test_a_courier_collector_must_name_a_delivery_boy_of_the_orders_store(): void
@@ -1521,9 +1657,18 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 
         [$merchant, , $order] = $this->codOrder();
 
+        /*
+         * THE REFERENCE PREFIX IS LOAD-BEARING SINCE `J270`, AND ITS ABSENCE MADE THIS CASE MEASURE
+         * THE WRONG RULE. The owner's 2026-12-03 ruling added a traceable-reference floor at the
+         * write door, so 16,000 Arabic characters carrying no digits are refused for having no
+         * REFERENCE -- and the control below, which asserts the 16,000 limit is where it is
+         * claimed, failed against correct behaviour. Both strings now open with a four-digit
+         * reference and are padded to the exact character counts this case is about, so the only
+         * thing that differs between them is LENGTH.
+         */
         $tooLong = $this->actingAs($merchant)->postJson('/cod-collection', array_merge(
             ['order_id' => $order->id],
-            $this->approvedEvent($order, ['evidence' => str_repeat('ب', 20_000)])
+            $this->approvedEvent($order, ['evidence' => '4471' . str_repeat('ب', 19_996)])
         ));
 
         $this->assertSame(422, $tooLong->status(),
@@ -1540,7 +1685,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 
         $atTheLimit = $this->actingAs($merchant2)->postJson('/cod-collection', array_merge(
             ['order_id' => $order2->id],
-            $this->approvedEvent($order2, ['evidence' => str_repeat('ب', 16_000)])
+            $this->approvedEvent($order2, ['evidence' => '4471' . str_repeat('ب', 15_996)])
         ));
 
         $this->assertSame(200, $atTheLimit->status(),

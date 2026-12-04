@@ -97,6 +97,37 @@ class CodCollectionService
     /** Who may have taken the cash. The decision names exactly these three. */
     public const COLLECTOR_TYPES = ['merchant', 'courier', 'delivery_company'];
 
+    /**
+     * WHICH KIND OF PRINCIPAL ENTERED THE EVENT -- `J270`, owner ruling 2026-12-03.
+     *
+     * =============================================================================================
+     *  WHY A STORED KIND AND NOT A DERIVATION, WITH THE MEASUREMENT THAT DECIDES IT
+     * =============================================================================================
+     *
+     * The ruling requires a courier collection to be *"confirmation attributable to the
+     * authenticated and authorized courier actually assigned to the order"*. `recorded_by` alone
+     * cannot carry that, because it is a BARE ID and the two id spaces COLLIDE: a courier is a
+     * `delivery_boys` row and every other principal is a `users` row, so `recorded_by = 7` names
+     * two different people depending on which door wrote it.
+     *
+     * THAT COLLISION IS NOT HYPOTHETICAL IN THIS CODEBASE. `OrderController`'s assignment door
+     * carries the note that a limb comparing `$order->deliveryboy_id` to `$actor->id` was wrong
+     * because `users.id` collided with an order's `deliveryboy_id`. So deriving the recorder's kind
+     * from `collector_id === recorded_by` would let a merchant whose `users.id` happens to equal
+     * the order's `deliveryboy_id` self-attest a courier confirmation -- precisely the
+     * collector-type substitution the ruling says to prevent.
+     *
+     * THE SHAPE IS THE ONE THIS SCHEMA ALREADY USES FOR THE SAME QUESTION, not a new invention:
+     * `marketing_consent_events` carries `actor_type` beside `actor_id` for exactly this reason
+     * ({@see \App\Services\Marketing\ConsentLedger}), and the draft's column is sized the same way.
+     *
+     * `'user'` COVERS MERCHANT, STAFF AND THE PLATFORM OPERATOR deliberately. The distinction this
+     * value exists to make is *panel principal vs the courier themselves*; WHICH panel principal is
+     * already in `recorded_by`, and `OrderPolicy::recordCashCollection()` is what decides whether
+     * they may act on the order at all. A third value would be a second copy of that question.
+     */
+    public const RECORDER_TYPES = ['user', 'deliveryboy'];
+
     /** Money comparison tolerance, matching PaymentVerificationService::codMayBeSettled(). */
     private const AMOUNT_TOLERANCE = 0.005;
 
@@ -219,8 +250,74 @@ class CodCollectionService
                 . date('Y-m-d H:i:s', self::COLLECTED_AT_LATEST) . ')';
         }
 
-        if (trim((string) ($event['evidence'] ?? '')) === '') {
+        $evidence = trim((string) ($event['evidence'] ?? ''));
+
+        if ($evidence === '') {
             return 'evidence must be present; what counts as sufficient is the store owner\'s to define';
+        }
+
+        /*
+         * AND IT MUST CARRY A *TRACEABLE REFERENCE*, NOT ARBITRARY TEXT. OWNER RULING `J270`,
+         * 2026-12-03: *"Do not treat arbitrary non-empty text as sufficient proof of settlement."*
+         *
+         * THE FLOOR IS ASKED AT THE WRITE DOOR AND NOT ONLY AT THE SETTLEMENT READ, AND THE REASON
+         * IS THIS TABLE'S UNIQUE INDEX. The draft schema carries `unique('order_id')` -- one event
+         * per order, deliberately, because a second event is either a duplicate or a partial
+         * collection and partial collection is a concept this product does not have. So an event
+         * written with untraceable evidence would not merely fail to settle: it OCCUPIES the
+         * order's one slot, and the merchant could never record the real reference afterwards.
+         * Refusing it here, in a sentence naming what is wanted, is the only shape in which the
+         * merchant can fix their own entry. It is judged at the settlement read as well --
+         * {@see \App\Services\CodSettlementRule::evidenceCarriesATraceableReference()} -- because
+         * the two CAN disagree: a store's floor may be raised after a row was written, and that row
+         * must then stop settling. That is the same reason `CodEvidenceDecisionTest` gives for the
+         * kinds check living on both sides.
+         *
+         * WHAT THE FLOOR IS AND IS NOT: see `config/cod.php`'s own comment at
+         * `evidence_reference_digits`, which records why the default is 1, why a digit run invents
+         * no provider format, and -- stated there rather than implied -- that a digit run is not
+         * proof. The controls that bear the money are the attribution rule and the kinds list.
+         *
+         * THE REFUSAL ECHOES AT MOST 60 CHARACTERS of what was typed. The field accepts 16,000, and
+         * a sentence that quotes all of them back is not a message a merchant can read.
+         */
+        $digits = (int) config('cod.evidence_reference_digits.' . $type, 1);
+
+        if ($digits > 0 && preg_match('/[0-9]{' . $digits . ',}/', $evidence) !== 1) {
+            return sprintf(
+                'evidence must carry a traceable reference -- at least %d consecutive digit%s, such '
+                . 'as a receipt, waybill or signature number. "%s" is text a later reader cannot '
+                . 'look anything up with.',
+                $digits,
+                $digits === 1 ? '' : 's',
+                mb_strimwidth($evidence, 0, 60, '...')
+            );
+        }
+
+        /*
+         * AND THE RECORDER'S KIND MUST BE PRESENT AND KNOWN -- `J270`.
+         *
+         * REQUIRED, NOT OPTIONAL, AND A DRAFT OF THIS RULE HAD IT THE OTHER WAY ROUND. That draft
+         * argued absence was safe because `collectorAuthorityRefusal()` treats an absent kind as
+         * establishing nothing, so such an event "records and never settles". True, and the wrong
+         * trade: combined with the unique index above, an event with no recorder kind takes the
+         * order's one slot and can NEVER settle, so a caller that forgets the field silently
+         * destroys that order's only chance of a settled collection. Required turns that into a
+         * sentence naming the field, which the caller can act on.
+         *
+         * THERE IS ALSO NOTHING TO BE PERMISSIVE FOR. The table is a GATE F draft and exists in no
+         * environment, so there is no historical population; and both writers in this codebase set
+         * the value as a LITERAL -- `CodCollectionController` writes `'user'`,
+         * `Api\CodCourierConfirmationController` writes `'deliveryboy'`. A default here would be a
+         * settlement decision wearing a default's clothes: `'user'` would hand a courier the
+         * merchant path and `'deliveryboy'` would hand a merchant the courier path, and both are
+         * the substitution the ruling forbids.
+         */
+        $recorderType = strtolower(trim((string) ($event['recorded_by_type'] ?? '')));
+
+        if (! in_array($recorderType, self::RECORDER_TYPES, true)) {
+            return 'recorded_by_type must say what kind of principal entered this event, and be one '
+                . 'of: ' . implode(', ', self::RECORDER_TYPES);
         }
 
         return null;
@@ -312,25 +409,36 @@ class CodCollectionService
      * corrected in the same change, in both directions.
      *
      * =============================================================================================
-     *  THIS IS EXISTENCE AND TENANCY. AUTHORISATION IS `J270` AND IS NOT TOUCHED
+     *  THIS IS EXISTENCE AND TENANCY. AUTHORISATION IS `J270`, NOW ANSWERED, AND STILL NOT HERE
      * =============================================================================================
      * Two different questions hid behind one omission:
      *
-     *   - *May a merchant self-attest a COURIER's collection?* Authorisation, already deferred to
-     *     owner question `J270` in {@see \App\Policies\OrderPolicy::recordCashCollection()}'s
-     *     docblock. Correctly deferred, and deliberately still permitted here.
+     *   - *May a merchant self-attest a COURIER's collection?* Authorisation, deferred to owner
+     *     question `J270` and ANSWERED on 2026-12-03. Still permitted here, and that is the
+     *     ruling's own shape rather than a leftover: such an event RECORDS and does not SETTLE
+     *     (*"An unconfirmed collection may remain pending, but must not be represented as
+     *     settled"*), so the refusal lives at the settlement read in
+     *     {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()}. Refusing it HERE
+     *     would destroy the collector-liability trail the 2026-10-24 decision asks to preserve.
      *   - *Does the id name a real collector in THIS order's store?* Existence and tenancy, settled
      *     by no decision and answerable without one. That is this method.
      *
-     * AND THE SECOND HALF OF `J270` IS SHARPER THAN THE FIRST: `CodSettlementRule::
-     * evidenceIsAuthoritative()` selects the governing evidence rule with
-     * `config('cod.authoritative_evidence.' . $collectorType)`, and `$collectorType` came off the
-     * REQUEST. Once the owner fills the `courier` cell and leaves `merchant` empty, a merchant who
-     * records `collector_type=merchant` escapes the courier rule on their own event. Reported for
-     * `J270`'s second limb; wording the evidence kinds is pointless while the subject is
-     * caller-chosen, and choosing that subject is not engineering's. Opened as `J410`, the second
-     * limb of `J270`, with its four options and their consequences measured in
-     * `docs/development/phase-4/PHASE-04-J410-COD-COLLECTOR-SUBJECT.md`.
+     * AND THE SECOND HALF OF `J270` WAS SHARPER THAN THE FIRST, AND IS THE HALF THE RULING
+     * ANSWERED. `CodSettlementRule::evidenceIsAuthoritative()` selects the governing evidence rule
+     * with `config('cod.authoritative_evidence.' . $collectorType)`, and `$collectorType` came off
+     * the REQUEST -- so a merchant recording `collector_type=merchant` would escape a filled
+     * `courier` cell on their own event. That was opened as `J410`, the second limb, with four
+     * options measured in `docs/development/phase-4/PHASE-04-J410-COD-COLLECTOR-SUBJECT.md`.
+     *
+     * THE OWNER APPROVED **OPTION D** ON 2026-12-03: *"identity derived from authoritative order
+     * assignment, authenticated identity and authorized collection context. Never trust a
+     * caller-selected collector type as authority."* The type is still written from the request on
+     * THIS door -- it has to be, since a merchant reporting a courier's collection must be able to
+     * say so -- but it no longer confers authority: `collectorAuthorityRefusal()` reads the STORED
+     * type and asks the ORDER who the assigned courier is, and
+     * {@see \App\Http\Controllers\Api\CodCourierConfirmationController} takes no type from its
+     * caller at all. So the escape the paragraph above describes now reaches a pending event
+     * instead of a settled one.
      *
      * =============================================================================================
      *  THE PREDICATE IS EXPLICIT, AND IT HAS TO BE
@@ -515,6 +623,13 @@ class CodCollectionService
                 'collected_at' => date('Y-m-d H:i:s', (int) strtotime(trim((string) $event['collected_at']))),
                 'evidence' => (string) $event['evidence'],
                 'recorded_by' => $event['recorded_by'] ?? (auth('web')->id() ?: null),
+                /*
+                 * `J270`: WHICH KIND of principal that id belongs to, normalised the same way the
+                 * collector type is. `rejectionReason()` has already proved it is one of
+                 * `RECORDER_TYPES`, so there is no guess to make here and no default to fall back
+                 * on -- see that rule for why a default would be a settlement decision.
+                 */
+                'recorded_by_type' => strtolower(trim((string) $event['recorded_by_type'])),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

@@ -796,7 +796,19 @@ class OrderFinancialService
             $settledOrder = DB::table('orders')
                 ->where('id', $financial->order_id)
                 ->where('store_id', $financial->store_id)
-                ->first(['delivered_status', 'return_price', 'final_price', 'payment_type']);
+                /*
+                 * `deliveryboy_id` JOINED THIS PROJECTION FOR THE OWNER'S `J270` RULING, 2026-12-03,
+                 * AND ITS ABSENCE WOULD HAVE BEEN A SILENT MONEY DEFECT. The ruling makes a courier
+                 * collection settle only when the collector is *"the courier actually assigned to
+                 * the order"*, which `CodSettlementRule::collectorAuthorityRefusal()` reads off the
+                 * order. The synthetic object below is the only order this guard has, so a missing
+                 * column reads as "assigned to nobody" and every legitimate courier confirmation
+                 * on the platform would have been refused with `REASON_COURIER_NOT_ASSIGNED` --
+                 * measured as four red cases in `CodCollectionAndRemittanceSeparationTest`, which
+                 * is a FAIL-CLOSED direction and therefore the kind of defect a suite that only
+                 * asserts refusals would never have reported.
+                 */
+                ->first(['delivered_status', 'return_price', 'final_price', 'payment_type', 'deliveryboy_id']);
 
             if ($settledOrder === null) {
                 \Log::warning('Crediting a financial record whose order row could not be read; the historical total was used.', [
@@ -885,6 +897,13 @@ class OrderFinancialService
                     'payment_type' => $settledOrder->payment_type ?? null,
                     'payment_status' => null,
                     'final_price' => $settledOrder->final_price,
+                    /*
+                     * THE ASSIGNMENT, for `J270`. See the projection above for why this column is
+                     * read and what its absence costs. Carried from the RAW row rather than from an
+                     * Eloquent re-read, for the reason the paragraph above gives: `Order` is
+                     * `Cachable` and this runs inside the transaction that brought us here.
+                     */
+                    'deliveryboy_id' => $settledOrder->deliveryboy_id ?? null,
                 ]);
 
                 if ($codRefusal !== null) {

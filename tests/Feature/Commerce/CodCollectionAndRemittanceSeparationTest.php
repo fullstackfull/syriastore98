@@ -198,14 +198,50 @@ final class CodCollectionAndRemittanceSeparationTest extends SecurityTestCase
             'store_id' => $order->store_id,
         ]);
 
+
+        /*
+         * AND THE ORDER IS ASSIGNED TO THAT COURIER, WHICH `J270` MADE LOAD-BEARING. The owner's
+         * ruling of 2026-12-03 requires a courier collection to be *"confirmation attributable to
+         * the authenticated and authorized courier actually assigned to the order"*, so a courier
+         * event settles only when the recorder IS the collector AND the collector is the courier
+         * `orders.deliveryboy_id` names. Without this line the collection records and the credit is
+         * withheld (`CodSettlementRule::REASON_COURIER_NOT_ASSIGNED`), and every figure here would
+         * read zero for a reason this file is not about.
+         *
+         * SAVED THROUGH ELOQUENT, not `DB::table()->update()`: `Order` is `Cachable`, and CLAUDE.md
+         * records three measured false readings from a raw write leaving later Eloquent reads --
+         * route-model binding included -- serving the pre-write row. `OrderObserver::updated()` is
+         * inert for this column (it keys on `payment_status`, `delivered_status`, `return_status`
+         * and `return_price`), and `timestamps = false` keeps the fixture's own `updated_at`.
+         */
+        $assigned = \App\Models\Order::find($order->id);
+        $assigned->deliveryboy_id = $courier->id;
+        $assigned->timestamps = false;
+        $assigned->save();
+        $order->deliveryboy_id = $courier->id;
+
         $this->assertTrue(
             app(\App\Services\CodCollectionService::class)->record($order, [
                 'collector_type' => 'courier',
                 'collector_id' => $courier->id,
                 'amount' => (float) $order->final_price,
                 'collected_at' => '2026-12-01 09:00:00',
+                /*
+                 * THE REFERENCE CARRIES A DIGIT RUN, which `J270`'s traceable-reference floor
+                 * requires -- `config('cod.evidence_reference_digits')`, default 1. `$order->id`
+                 * supplies it, and that is deliberate rather than lucky: a reference naming the
+                 * order is what an operator could actually look up.
+                 */
                 'evidence' => 'signed delivery note ' . $order->id,
-                'recorded_by' => null,
+                /*
+                 * THE COURIER CONFIRMS THEIR OWN COLLECTION. `J270`: `recorded_by` was `null` here,
+                 * which since the ruling reads as "attributable to nobody"
+                 * (`CodSettlementRule::REASON_RECORDER_UNKNOWN`) and settles nothing. The courier
+                 * is both collector and recorder, which is exactly what
+                 * `Api\CodCourierConfirmationController` writes from a driver's own token.
+                 */
+                'recorded_by' => $courier->id,
+                'recorded_by_type' => 'deliveryboy',
             ]),
             'the collection event was refused, so the credit below cannot happen and every figure '
             . 'in this file would be a vacuous zero.'

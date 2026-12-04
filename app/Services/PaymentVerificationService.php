@@ -859,6 +859,34 @@ class PaymentVerificationService
      */
     public function codMayBeSettled($order, $collectionEvent = null): bool
     {
+        /*
+         * ITS NAME IS THE SETTLEMENT QUESTION AND ITS ANSWER IS ONE LEG OF IT. `J270`, 2026-12-03.
+         *
+         * DO NOT CALL THIS AS THE SETTLEMENT TEST. It asks four things -- the order is COD, it is
+         * not already Paid, the event is for THIS order, and the amount matches what is owed -- and
+         * it asks nothing about WHO attested the collection. The owner's `J270` ruling of 2026-12-03
+         * made that the decisive question (*"Never trust a caller-selected collector type as
+         * authority"*, *"No wallet credit or financial settlement without authoritative
+         * evidence"*), so a true from here is necessary and NOT sufficient.
+         *
+         * THE WHOLE QUESTION IS `App\Services\CodSettlementRule::refusalForCredit()`, which calls
+         * this method as its amount-and-identity leg and then asks the traceable-reference floor
+         * and {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()}. That is the
+         * only `app/` caller of this method, by design, and it is the chokepoint both credit sites
+         * in `OrderFinancialService` go through.
+         *
+         * WHY THE AUTHORITY CHECK IS NOT FOLDED IN HERE. It needs the ORDER's own courier
+         * assignment as well as the event -- a courier's authority is a property of the two
+         * together -- and this class takes an order that is sometimes a raw projection rather than
+         * a model. Putting it here would have made the answer depend on which columns a caller
+         * happened to select, which is how the same change produced a fail-closed defect at the
+         * other credit site before the suite caught it.
+         *
+         * SO A DIRECT CALLER IS ASKING A NARROWER QUESTION THAN THE METHOD NAME SUGGESTS, and
+         * `CodStateMachineTest` is such a caller on purpose: it pins THIS contract. A test that
+         * wants "will this order be credited" must drive `refusalForCredit()` or the real door.
+         */
+
         if ($order === null || !$this->isCashOnDelivery($order->payment_type ?? null)) {
             return false;
         }

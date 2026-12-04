@@ -131,6 +131,36 @@ return new class extends Migration
             // The user who entered the event, which is not necessarily the collector.
             $table->unsignedBigInteger('recorded_by')->nullable();
 
+            /*
+             * `J270`, OWNER RULING 2026-12-03 -- WHICH KIND of principal `recorded_by` names.
+             *
+             * The ruling requires a courier collection to be "confirmation attributable to the
+             * authenticated and authorized courier actually assigned to the order". `recorded_by`
+             * cannot carry that on its own: a courier is a `delivery_boys` row and every other
+             * principal is a `users` row, so the same integer names two different people. The two
+             * id spaces have already collided once in this codebase -- `OrderController`'s assign
+             * door carries the note -- and a merchant whose `users.id` equalled an order's
+             * `deliveryboy_id` would otherwise have satisfied a derived check and self-attested a
+             * courier confirmation, which is the collector-type substitution the ruling says to
+             * prevent.
+             *
+             * THE SHAPE IS `marketing_consent_events`'s `actor_type` BESIDE `actor_id`, which this
+             * schema already uses for the same question, rather than a new invention.
+             *
+             * NULLABLE IN THE COLUMN AND REQUIRED BY THE SERVICE, which is not a contradiction: no
+             * historical population exists (this table exists in no environment), so the column's
+             * nullability costs nothing, while `CodCollectionService::rejectionReason()` refuses an
+             * event that does not carry it so a caller cannot silently occupy the order's one slot
+             * with an unattributable row. A NULL that somehow reached the table would read as
+             * "attributable to nobody" -- `CodSettlementRule::REASON_RECORDER_UNKNOWN` -- which is
+             * the fail-closed direction on the money.
+             *
+             * THE COLUMN'S VALUES ARE `App\Services\CodCollectionService::RECORDER_TYPES` and the
+             * service refuses any other, so this is deliberately not an enum: the vocabulary lives
+             * with the rules that read it, as `collector_type` already does.
+             */
+            $table->string('recorded_by_type', 20)->nullable();
+
             $table->timestamps();
 
             $table->index(['store_id', 'collected_at']);

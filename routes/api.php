@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\CodCourierConfirmationController;
 use App\Http\Controllers\CouponController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -436,6 +437,27 @@ Route::post('delivery-login', [DashboardController::class, 'deliveryLogin'])
     Route::post('logOut', [DashboardController::class, 'logout'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('delete-user', [DashboardController::class, 'delete_user'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('order-cancel', [DashboardController::class, 'orderCancel'])->middleware(['custom.auth','AdminApiLog']);
+    /*
+     * `J270` (owner, 2026-12-03) -- THE COURIER'S OWN CASH-COLLECTION CONFIRMATION, and it is
+     * declared HERE, inside the `//delivery boy` block, on purpose.
+     *
+     * The ruling approves option D for collector identity and says *"Where required, implement the
+     * missing authorized courier confirmation surface."* A courier confirmation has to be
+     * attributable to the AUTHENTICATED courier, so it cannot be a second shape of the merchant
+     * door at `routes/web.php`'s `cod-collection`: that door's principal is always a `users` row.
+     * This block is the driver app's own family and `custom.auth` logs a `DeliveryBoy` token's
+     * owner into the `deliveryboy` guard, which is the only guard that can answer the ruling's
+     * question.
+     *
+     * `custom.auth` ALONE IS NOT THE GATE, and the handler says so at length: a merchant's and a
+     * shopper's token both pass this middleware while `auth('deliveryboy')` stays null, so the
+     * handler derives its courier from the guard and its order from that courier's own assignment,
+     * with no request-input fallback anywhere.
+     *
+     * `AdminApiLog` matches every sibling in this block, so a confirmation is in the same API log
+     * as the delivery status change that precedes it.
+     */
+    Route::post('cod-collection-confirm', [CodCourierConfirmationController::class, 'confirm'])->middleware(['custom.auth','AdminApiLog']);
     // إشعارات المندوب
     Route::post('register-device', [DeliveryBoyNotificationController::class, 'registerDevice'])->middleware(['custom.auth','AdminApiLog']);
     Route::get('notifications', [DeliveryBoyNotificationController::class, 'getNotifications'])->middleware(['custom.auth','AdminApiLog']);

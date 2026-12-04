@@ -113,8 +113,17 @@ class OrderPolicy
      *
      * The owner's decision of 2026-10-24 names who may COLLECT the cash (merchant, courier or
      * delivery company) and says nothing about who may RECORD the event. So this reuses the
-     * platform's existing authorisation for an order write rather than inventing one; whether a
-     * merchant may self-attest a COURIER's collection is part of owner question `J270`.
+     * platform's existing authorisation for an order write rather than inventing one.
+     *
+     * WHETHER A MERCHANT MAY SELF-ATTEST A COURIER'S COLLECTION WAS DEFERRED TO `J270` AND IS NOW
+     * ANSWERED (owner, 2026-12-03) -- AND THE ANSWER DOES NOT CHANGE THIS METHOD, which is worth
+     * saying because a reader arriving from the ruling will look here for it. They may still
+     * RECORD such an event: the ruling's *"An unconfirmed collection may remain pending, but must
+     * not be represented as settled"* keeps the collector-liability trail open, and refusing the
+     * write would close a merchant's only way to report what a courier told them. What the ruling
+     * changed is whether it SETTLES, which is
+     * {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()} and not a policy
+     * question at all. So the two doors stay separate, by design rather than by omission.
      */
     public function recordCashCollection(User $actor, Order $order): bool
     {

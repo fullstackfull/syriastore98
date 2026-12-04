@@ -111,8 +111,18 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * Measured from the booted router, not estimated. The figure is the point: a route arriving in
      * this set is reachable by a courier's never-expiring token, and `J21` is the decision that
      * three such routes let one declare a return.
+     *
+     * **199 -> 200 ON 2026-12-03**, for the owner's `J270` ruling: `api/admin/cod-collection-confirm`
+     * (`Api\CodCourierConfirmationController::confirm()`) is the authorized courier confirmation
+     * surface the ruling asked for, and it is DELIBERATELY driver-reachable -- a courier's own
+     * token is the whole point of it. It is read for this census's real question and does NOT enter
+     * the state-writer set below: it writes `cod_collection_events` only, never
+     * `orders.delivered_status`, so it cannot reach a return. Its own three-principal verdict is
+     * `Tests\Feature\Commerce\CodCourierConfirmationTest`, including the two cases that matter
+     * here -- a merchant's token and a shopper's token both pass `custom.auth` and must still
+     * write nothing.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 199;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 200;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

@@ -218,6 +218,23 @@ class CodCollectionController extends Controller
              * somebody else.
              */
             'recorded_by' => auth()->id(),
+            /*
+             * `J270`, OWNER RULING 2026-12-03: WHICH KIND of principal that id belongs to, and it
+             * is a LITERAL here rather than anything derived from the request.
+             *
+             * This door is inside `routes/web.php`'s `auth` group, so its principal is always a
+             * `users` row -- a merchant, their staff, or the platform operator. Writing the literal
+             * is what makes `CodSettlementRule::collectorAuthorityRefusal()` able to tell this
+             * door's events from the courier surface's, and the two id spaces COLLIDE, so nothing
+             * downstream could have worked it out: see `CodCollectionService::RECORDER_TYPES`.
+             *
+             * A CALLER-SUPPLIED VALUE HERE WOULD BE THE WHOLE DEFECT. `collector_type` being
+             * caller-chosen is what `J410` reported and what this ruling answers; letting the
+             * recorder KIND be caller-chosen too would hand it straight back, because a merchant
+             * posting `recorded_by_type=deliveryboy` would then self-attest a courier
+             * confirmation. It is not in `$validated` and must never be.
+             */
+            'recorded_by_type' => 'user',
         ];
 
         $refusal = $collections->refusalFor($order, $event);

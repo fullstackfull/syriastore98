@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 376 lines
+### `warning` — 379 lines
 > **[2026-12-03, same day] 375 -> 376. THE INDEPENDENT FINANCIAL REVIEW OF `J49-A` FOUND THE
 > RULING'S OWN NAMED REGRESSION STILL REACHABLE**, through the coupon arm: `taxable_base` is
 > `goods - coupon` under the tax-on-top identity, so a coupon approaching the goods value drives the
@@ -315,9 +315,12 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/NMIPayController.php` | Checkout: client-supplied shipping_final_price discarded (server value used) |
 | `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
 | `app/Http/Controllers/CodCollectionController.php` | COD collection recording attempted while the mechanism is unavailable |
 | `app/Http/Controllers/CodCollectionController.php` | COD collection could not be written although the event was verifiable |
+| `app/Http/Controllers/Api/CodCourierConfirmationController.php` | COD courier confirmation attempted while the mechanism is unavailable |
+| `app/Http/Controllers/Api/CodCourierConfirmationController.php` | COD courier confirmation could not be written although the event was verifiable |
 | `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
 | `app/Http/Controllers/OrderController.php` | COD settlement refused: no authoritative cash-collection evidence |
 | `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
@@ -1263,6 +1266,39 @@ mechanism is unavailable* and *COD collection could not be written although the 
 verifiable*.
 
 `app/Services/CodCollectionService.php` — *COD collection refused: the event could not be written*.
+
+### The three rows added 2026-12-03, with their destination and reader
+
+**TWO FOR THE AUTHORIZED COURIER CONFIRMATION SURFACE** (`J270`, owner ruling 2026-12-03). The
+ruling required *"the missing authorized courier confirmation surface"*, and
+`app/Http/Controllers/Api/CodCourierConfirmationController.php` is it. Its two `warning` lines are
+the exact counterparts of `CodCollectionController`'s two above, for the other door:
+
+- *COD courier confirmation attempted while the mechanism is unavailable* — **destination:** the
+  default `stack` channel, as every row here. **Reader: the platform operator, and this one has a
+  reader TODAY rather than in principle** — `cod_collection_events` exists in no environment, so
+  **every** legitimately assigned courier gets this refusal, and the count of these lines is the
+  measure of demand for the GATE F promotion. It carries the order, the store, the courier and the
+  gate by name. **AND IT IS NOW THE ONLY PLACE THAT DETAIL GOES:** the sentence returned to the
+  driver was reduced to *"Cash collection recording is not available yet."* on the same day (F7 of
+  the 2026-12-03 review — the previous wording named GATE F, "the owner" and a pending migration to
+  the least-trusted principal class on the platform), so an operator reading this log learns
+  strictly more than the driver's screen says, which is the right direction.
+- *COD courier confirmation could not be written although the event was verifiable* — **reader: the
+  platform operator**, and it means what its counterpart means: the rules passed and the INSERT did
+  not, so the most likely cause is the table's `unique('order_id')` already holding an event for
+  this order. One event per order is deliberate; a run of these lines on one order says somebody is
+  re-confirming, and the driver is told so.
+
+**ONE FOR THE CHECKOUT SHIPPING REPAIR, AND IT ARRIVED IN A COMMIT THAT LEFT THIS GATE RED.**
+`app/Http/Controllers/NMIPayController.php` — *Checkout: client-supplied shipping_final_price
+discarded (server value used)*. **Destination:** the `stack` channel. **Reader: the platform
+operator, as a tamper signal.** The handler recomputes the shipping component server-side and uses
+its own figure; this line fires when the posted one disagreed, so a sustained run of it on one store
+means a client is sending a shipping price the server does not agree with. **WORTH RECORDING AS A
+PROCESS FACT:** the line was added in `1b7e28771` and this inventory was not, so a REQUIRED CI gate
+went red on a commit whose own subject was a different repair — the same shape this document records
+for a REMOVAL two sections above. A `Log::` call added anywhere under `app/` is an edit to this file.
 
 **ONE ROW WAS REMOVED AND THAT IS THE PART TO READ, because a removal breaks a ratchet as surely as
 an addition and reads as a tidy-up.** *COD collection refused: the amount collected does not settle

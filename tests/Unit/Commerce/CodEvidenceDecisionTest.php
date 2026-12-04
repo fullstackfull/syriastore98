@@ -8,7 +8,8 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * `J270` — WHAT COUNTS AS *AUTHORITATIVE* CASH-COLLECTION EVIDENCE SHIPS UNSET.
+ * `J270` — WHAT COUNTS AS *AUTHORITATIVE* CASH-COLLECTION EVIDENCE STILL SHIPS UNSET, AND SINCE
+ * 2026-12-03 THAT IS AN ANSWER RATHER THAN AN ABSENCE.
  * =================================================================================================
  *
  * OWNER RULING `J57`: *"Do not invent the exact cash-collection event or accounting policy where it
@@ -26,6 +27,28 @@ use Tests\TestCase;
  * THE THIRD BULLET IS THE ONE THAT MATTERS. `config('kyc.document_kinds')` shipped empty for weeks
  * and `KycDocumentKindsDecisionTest` exists because an unread configuration key is indistinguishable
  * from a decision nobody implemented. The same hazard applies here and the same shape answers it.
+ *
+ * -------------------------------------------------------------------------------------------------
+ *  `J270` IS ANSWERED (2026-12-03) AND THE CELLS ARE STILL EMPTY — DELIBERATELY
+ * -------------------------------------------------------------------------------------------------
+ * The first case below used to say *"when the owner answers `J270`, this case is what tells the
+ * next reader the answer landed — invert it, naming the decision"*. The owner has answered, and the
+ * case is **not** inverted, because the ruling did not fill these cells. It said:
+ *
+ *     "Do not treat arbitrary non-empty text as sufficient proof of settlement. Use existing
+ *      authoritative evidence types where they exist. ... Do not invent provider-specific evidence
+ *      identifiers without the actual provider contract."
+ *
+ * So *"arbitrary text is not sufficient"* became a traceable-reference floor
+ * (`config('cod.evidence_reference_digits')`) and an attribution rule
+ * (`CodSettlementRule::collectorAuthorityRefusal()`), both measured by
+ * `Tests\Unit\Commerce\CodCollectorAuthorityTest`. Naming evidence KINDS is still the owner's,
+ * and still blocked on a provider contract, which is why the cells are empty and why filling one
+ * here would be the invention the ruling forbids.
+ *
+ * **THIS FILE IS THEREFORE STILL THE RIGHT INSTRUMENT, MEASURING A NARROWER CLAIM THAN ITS NAME
+ * SUGGESTS**: that an empty cell means the approved minimum, and that a filled one would tighten.
+ * It is no longer the instrument on "is `J270` open".
  *
  * -------------------------------------------------------------------------------------------------
  *  THE DIFFERENCE FROM `kyc.document_kinds`, STATED BECAUSE IT IS THE OPPOSITE DEFAULT
@@ -61,8 +84,10 @@ final class CodEvidenceDecisionTest extends TestCase
     // =============================================================================================
 
     /**
-     * EVERY CELL SHIPS EMPTY. When the owner answers `J270`, this case is what tells the next
-     * reader the answer landed — **invert it, naming the decision; do not delete it.**
+     * EVERY CELL SHIPS EMPTY, AND AFTER THE 2026-12-03 RULING THAT IS STILL CORRECT — see the class
+     * docblock for why the ruling deliberately named no kinds. **If the owner later fills a cell
+     * with an actual provider contract in hand, invert this case naming that contract; do not
+     * delete it.**
      */
     #[Test]
     public function test_the_authoritative_evidence_decision_ships_unset(): void

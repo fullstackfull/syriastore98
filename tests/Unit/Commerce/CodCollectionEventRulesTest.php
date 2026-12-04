@@ -50,6 +50,15 @@ final class CodCollectionEventRulesTest extends TestCase
             'amount' => 250.00,
             'collected_at' => '2026-12-01 09:00:00',
             'evidence' => 'signed delivery note 4471',
+            /*
+             * `J270`, owner ruling 2026-12-03: the recorder's KIND is a REQUIRED field, so a
+             * control event without it is refused and every case here would have passed for the
+             * wrong reason. `'deliveryboy'` because this fixture's collector is a courier and the
+             * courier surface is the door that writes such an event -- see
+             * `CodCollectionService::RECORDER_TYPES` for why the kind cannot be derived from
+             * `recorded_by`, and `CodCollectorAuthorityTest` for what it then permits.
+             */
+            'recorded_by_type' => 'deliveryboy',
         ], $overrides);
     }
 
@@ -57,6 +66,63 @@ final class CodCollectionEventRulesTest extends TestCase
      * PREMISE: the fully-valid event is accepted, so every refusal below is attributable to its
      * own override and not to the fixture.
      */
+    /**
+     * THE RECORDER KIND IS REQUIRED AT THE WRITE DOOR, ASSERTED HERE BECAUSE NOTHING ELSE COULD.
+     *
+     * F1 of the 2026-12-03 review: the fixture below supplies `recorded_by_type` and its comment
+     * claims *"a control event without it is refused"* — which nothing measured. It cannot be a
+     * door-level case either, because BOTH writers set the field as a literal and neither takes it
+     * from a caller (that is `J410`'s whole lesson), so the service is the only level at which the
+     * requirement is observable at all.
+     *
+     * AND IT MATTERS MORE THAN A MISSING-FIELD CASE USUALLY DOES. `cod_collection_events` carries
+     * `unique('order_id')`, so ONE event per order: an event written without a recorder kind can
+     * never settle ({@see \App\Services\CodSettlementRule::REASON_RECORDER_UNKNOWN}) and
+     * permanently occupies the only slot the real collection could have used. Refusing the write is
+     * what keeps that slot free.
+     */
+    #[Test]
+    public function test_an_event_that_does_not_say_what_kind_of_principal_entered_it_is_refused(): void
+    {
+        $event = $this->event();
+        unset($event['recorded_by_type']);
+
+        $reason = $this->service()->rejectionReason($event);
+
+        $this->assertNotNull($reason, 'an event with no recorder kind was accepted for writing. It '
+            . 'could never settle, and the table\'s unique index on `order_id` means it would take '
+            . 'the only slot the real collection needs.');
+
+        $this->assertStringContainsString('recorded_by_type', (string) $reason,
+            'the refusal does not name the field, so a caller cannot act on it. Measured reason: '
+            . (string) $reason);
+    }
+
+    /**
+     * AND A RECORDER KIND THAT IS NOT ONE OF THE TWO PRINCIPALS IS REFUSED TOO — the safe-set
+     * direction. A value nobody enumerated settles nothing downstream, so admitting it at the write
+     * door would again spend the order's one slot on an event that can never complete.
+     */
+    #[Test]
+    public function test_an_unrecognised_recorder_kind_is_refused(): void
+    {
+        // Each value is really unrecognised: `rejectionReason()` lowercases and trims, so a
+        // mixed-case or padded spelling of a VALID kind is accepted on purpose and does not belong
+        // here. `'delivery boy'` carries an interior space, which trimming cannot remove.
+        foreach (['customer', 'merchant', 'admin', 'delivery boy', '', 'user; drop'] as $kind) {
+            $reason = $this->service()->rejectionReason(
+                $this->event(['recorded_by_type' => $kind])
+            );
+
+            $this->assertNotNull($reason, sprintf(
+                'the recorder kind "%s" was accepted for writing. Only %s can attest a collection, '
+                . 'and anything else is refused at the rule — so writing it spends the order\'s one '
+                . 'event slot on something that can never settle.',
+                $kind, implode(' and ', CodCollectionService::RECORDER_TYPES)
+            ));
+        }
+    }
+
     #[Test]
     public function test_premise_a_complete_event_is_accepted(): void
     {

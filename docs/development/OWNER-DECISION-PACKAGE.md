@@ -5912,6 +5912,70 @@ deferral.
 
 ### J270 — `J57` follow-on: what counts as *authoritative* cash-collection evidence, and may a merchant self-attest a courier's collection?
 
+> **RULED BY THE OWNER ON 2026-12-03, AND IMPLEMENTED. The ruling is quoted verbatim in
+> `OWNER-RULINGS-2026-12-03.md` §27.2; this block is the implementation status, which that file says
+> belongs here. The question text below is preserved unchanged, because the ruling answers it and a
+> reader needs to see what was asked.**
+>
+> **WHAT THE RULING DID *NOT* DO, FIRST, BECAUSE IT IS THE COUNTER-INTUITIVE PART.** It named **no
+> evidence kinds**, so `config('cod.authoritative_evidence')` still ships with all three cells
+> empty and an empty cell still means the approved minimum. *"Do not invent provider-specific
+> evidence identifiers without the actual provider contract"* forbids filling one, and no contract
+> exists. So the question *"which kinds are authoritative"* is **still the owner's, still blocked on
+> a provider contract**, and `CodEvidenceDecisionTest` is NOT inverted.
+>
+> **WHAT IT DID ANSWER, AND WHAT LANDED.** The ruling replaced the single question with two
+> narrower ones, each of which is answerable without a provider:
+>
+> 1. **Is the evidence a traceable REFERENCE, rather than arbitrary text?**
+>    `config('cod.evidence_reference_digits')`, keyed per collector, enforced at the WRITE door
+>    (`CodCollectionService::rejectionReason()`) **and** at the settlement read
+>    (`CodSettlementRule::evidenceCarriesATraceableReference()`). The write door is not optional:
+>    the draft schema has `unique('order_id')`, so an event with untraceable evidence would occupy
+>    the order's one slot for ever and the merchant could never record the real reference.
+>    **The default is 1 digit and that is a judgement, recorded as one** — a draft shipped 3 on a
+>    claimed measurement that turned out to be false (this platform issues no fixed-width
+>    reference; `orders.id` really is `1` on a new store), and with the floor at the write door an
+>    over-high default refuses a merchant whose genuine receipt is short. The key's own header
+>    states plainly that a digit run **is not proof**; what bears the money is (2).
+> 2. **Is the collection ATTRIBUTABLE to somebody who could attest it?**
+>    `CodSettlementRule::collectorAuthorityRefusal()`, which is **option D** of §AG's table below.
+>    A merchant collection must be entered from the merchant panel; a courier collection must be
+>    entered by that courier, who must be the courier `orders.deliveryboy_id` names; a
+>    `delivery_company` collection cannot settle at all while
+>    `config('cod.settling_collectors.delivery_company')` is false, because there is no verified
+>    company to attribute evidence to and no integration to receive it from.
+>
+> **THE COURIER SURFACE THE RULING ASKED FOR EXISTS**:
+> `POST api/admin/cod-collection-confirm` (`Api\CodCourierConfirmationController`), which takes
+> **no** collector type, collector id, recorder or store from its caller — all four are literals or
+> come from `auth('deliveryboy')` and the order row. *"Where required, implement the missing
+> authorized courier confirmation surface."*
+>
+> **AND A NEW STORED FIELD WAS NEEDED**: `cod_collection_events.recorded_by_type`, because
+> `recorded_by` is a bare id and the `users` / `delivery_boys` id spaces collide — they have already
+> collided once in this codebase. The column is on the GATE F draft, is REQUIRED by the service, and
+> its vocabulary is `CodCollectionService::RECORDER_TYPES`.
+>
+> **WHAT THE RULING AUTHORISED ON THE XSS SIDE** — *"Resolve destructive evidence-text processing
+> through the approved security architecture without weakening XSS protection"* — is a ONE-KEY
+> exemption, `XSS::PRESERVED_KEYS = ['evidence']`, whose safety premise (nothing renders the field
+> unescaped) is asserted in both directions by
+> `Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest`. That is the staged retirement `J440`
+> authorises, not the global removal it forbids. The mechanical note in §AG below, which said the
+> field *"is not exempt"*, is corrected there.
+>
+> **WHAT IS STILL OUTSTANDING AND IS NOT ENGINEERING'S**: the ruling's *"Mandatory independent
+> financial and security review applies"*, and the GATE F promotion of the draft, which is the
+> owner's and is a persistent migration on a money path.
+>
+> **A DEFECT THIS IMPLEMENTATION INTRODUCED AND THE SUITE CAUGHT**, recorded because it is the kind
+> a refusal-only suite cannot see: `OrderFinancialService::markFinancialAsPaid()` builds a synthetic
+> order from a four-column raw read, so the new assignment check read "assigned to nobody" and
+> **every legitimate courier credit on the platform would have been refused**. Four red cases in
+> `CodCollectionAndRemittanceSeparationTest` reported it; `deliveryboy_id` joined that projection.
+> Fail-closed defects on a money path are the ones a suite of refusals passes over in silence.
+
 **`J57` is BUILT. This is the one narrow thing your own words did not settle, presented separately exactly as
 you asked.** No work is waiting on it; the workflow ships and enforces the approved minimum.
 
@@ -6641,14 +6705,22 @@ not a live defect. It becomes live the day the first `authoritative_evidence` ce
 
 ## One mechanical note for whoever words the kinds
 
-**Stored `evidence` is not byte-identical to what the merchant typed.** `XSS::handle()` deletes the
-substrings `&lt;`, `&gt;`, `javascript` and `alert` from every non-credential request value
-(`XSS::STRIPPED_SUBSTRINGS`), and the recording door's `evidence` field is not exempt. So a
-configured kind containing one of those four substrings could never be matched by any real event,
-and an evidence reference that happens to contain one is stored with it removed. It is worth knowing
-before the kinds are worded; it is not a reason to word them differently from what the business
-needs, because the right fix if it ever bites is an exemption in that middleware, not a vocabulary
-chosen around it.
+**Stored `evidence` WAS not byte-identical to what the merchant typed, AND IS NOW — FIXED UNDER THE
+2026-12-03 `J270` RULING, so this note is kept as the finding's history rather than as current
+behaviour.** `XSS::handle()` deletes the substrings `&lt;`, `&gt;`, `javascript` and `alert` from
+every non-credential request value (`XSS::STRIPPED_SUBSTRINGS`), and the recording door's `evidence`
+field **was not exempt**. So a configured kind containing one of those four substrings could never
+have been matched by any real event, and an evidence reference that happened to contain one was
+stored with it removed — in the one field settlement is decided on.
+
+This paragraph's own conclusion was that *"the right fix if it ever bites is an exemption in that
+middleware, not a vocabulary chosen around it"*, and the owner authorised exactly that: *"Resolve
+destructive evidence-text processing through the approved security architecture without weakening
+XSS protection."* `XSS::PRESERVED_KEYS` now holds `evidence` and nothing else. The exemption is safe
+only while nothing renders the field unescaped, which is a claim about VIEWS and therefore decays
+silently — so it is asserted in both directions by
+`Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest`, which also pins the list at one key so
+the staged retirement `J440` authorises cannot grow into the global removal it forbids.
 
 **And the evidence length is now bounded at 16,000 characters**, not 65,535: Laravel's `max` rule
 counts characters and the draft's column holds 65,535 **bytes**, which Arabic exhausts at about
@@ -6660,7 +6732,12 @@ column either, it would have been silently truncated.
 | claim | instrument |
 |---|---|
 | a filled cell binds only its own collector | `Tests\Unit\Commerce\CodEvidenceDecisionTest::test_a_filled_cell_does_not_bind_another_collector` — asserts the non-binding as a FEATURE of the keying, which it is; it does not assert that the key is trustworthy |
-| all three cells ship empty | `CodEvidenceDecisionTest::test_the_authoritative_evidence_decision_ships_unset` — invert it, naming the decision, when `J270` is answered |
+| all three cells ship empty | `CodEvidenceDecisionTest::test_the_authoritative_evidence_decision_ships_unset` — **`J270` was answered on 2026-12-03 and this case is deliberately NOT inverted**, because the ruling named no kinds and forbade inventing any without a provider contract. Invert it when a cell is filled WITH such a contract in hand, naming it |
+| the evidence is a traceable reference, not arbitrary text | `CodSettlementRule::evidenceCarriesATraceableReference()`, driven in both directions and per collector by `Tests\Unit\Commerce\CodCollectorAuthorityTest`; refused at the write door by `CodCollectionService::rejectionReason()` |
+| only a principal who could attest it settles a collection | `Tests\Unit\Commerce\CodCollectorAuthorityTest` (five refusals, each by name, with two passing controls) and `Tests\Feature\Commerce\CodCourierConfirmationTest` (real Sanctum tokens: a merchant's and a shopper's both pass `custom.auth` and must still write nothing) |
+| `delivery_company` cannot settle, and a config flip alone does not change that | `CodCollectorAuthorityTest::test_flipping_the_cell_alone_does_not_let_a_delivery_company_collection_settle` — **this row said the opposite until 2026-12-03 and the claim came from `config/cod.php`'s own header** (*"`true` here … is the whole change"*). An independent review (F3) showed that sentence was an invitation: `collectorAuthorityRefusal()` fell THROUGH to its merchant arm, so flipping one boolean would have let a merchant type `collector_type = delivery_company` at their own door and credit their own wallet. The arm is enumerated now, so there are **two** gates — the owner's cell, and code that can judge that collector's attestation — and opening it needs the arm written as well |
+| `settling_collectors` is real configuration, not decoration | `CodCollectorAuthorityTest::test_the_settling_collectors_cell_is_consulted_and_not_decoration` — proved on the **`merchant`** cell, which is the one with an implemented arm, so the cell is the only variable. On `delivery_company` both gates are shut, so no flip of either alone can show the other is consulted — which is why the proof had to move |
+| the `evidence` XSS exemption removes no protection | `Tests\Unit\Security\CodEvidenceIsNeverRenderedRawTest` — asserts the render-path premise in both directions, and that the exemption stayed one key |
 | the collector id is of the order's store | `Tests\Feature\Commerce\CodSettlementWorkflowTest::test_a_courier_collector_must_name_a_delivery_boy_of_the_orders_store` and `::test_a_merchant_collector_must_name_a_user_of_the_orders_store` |
 | `delivery_company` is unresolvable by design | `CodSettlementWorkflowTest::test_a_delivery_company_collector_is_still_only_a_positive_integer` — fails the day a `delivery_companies` table appears |
 

@@ -19,6 +19,13 @@ use Tests\TestCase;
  *   > **What is missing is a statement that the censuses' verdicts cover the population** — smaller
  *   > and more precise than either "unmeasured" or "13 undriven".
  *
+ * THE QUOTATION ABOVE IS THE ROW AS WRITTEN ON 2026-12-01 AND IS LEFT VERBATIM; ITS 127 IS NO
+ * LONGER THE POPULATION. The owner's `J270` ruling added `cod-collection-confirm` on 2026-12-03,
+ * so the live figure is **128** and the 124 is unchanged -- anything added since the censuses were
+ * written postdates them by definition. Rewriting a dated quotation to keep a number current would
+ * falsify what the row said when it said it; the live figures are below and are DERIVED, so this
+ * paragraph can go stale without the gate going quiet.
+ *
  * `AdminApiRouteCoverageGateTest` answers the weaker question: *is this live `api/admin/` path
  * named by ANY file under `tests/`?* Its answer is yes for all of them, `UNDRIVEN = []`. That is
  * worth having — a route nothing mentions has no verdict of any kind — but a path can be named by
@@ -105,18 +112,20 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
 
     /**
      * THE MEASURED RESIDUAL: the live `api/admin/` paths no behavioural census names, and WHERE
-     * each one's three-principal verdict lives instead. Measured 2026-12-01: **three**.
+     * each one's three-principal verdict lives instead. Measured 2026-12-01: **three**. **FOUR
+     * since 2026-12-03**, when the owner's `J270` ruling added `cod-collection-confirm`.
      *
-     * 124 of 127 are named by a census — exactly the figure `P04-P7-01` records, arrived at here
-     * independently. These three are the routes that postdate the censuses, and the row predicted
-     * them: *"The four censuses were written over the population as it was; three routes have been
-     * added since, and the read-only and notification endpoints were never in their scope."*
+     * 124 of 128 are named by a census — the 124 is exactly the figure `P04-P7-01` records,
+     * arrived at here independently, and it has NOT moved: every path added since postdates the
+     * censuses by definition. The row predicted them: *"The four censuses were written over the
+     * population as it was; three routes have been added since, and the read-only and notification
+     * endpoints were never in their scope."*
      *
      * **A DECLARATION HERE IS NOT AN EXEMPTION — IT NAMES THE THREE CASES THAT CARRY THE VERDICT**,
      * and {@see test_every_declaration_really_carries_its_three_principals()} asserts each one
-     * exists on the class it names. So the statement this file makes is not "124 of 127 and three
+     * exists on the class it names. So the statement this file makes is not "124 of 128 and four
      * unknowns"; it is **every live admin path carries a three-principal verdict, 124 of them in
-     * the censuses and three in their own door tests**. A renamed or deleted case reddens this
+     * the censuses and four in their own door tests**. A renamed or deleted case reddens this
      * file, which is what stops a declaration becoming the excuse it looks like.
      *
      * An entry leaves the list the moment a census reaches the route
@@ -126,6 +135,31 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
      * @var array<string,array{file:string,class:class-string,verdict:string,owner:string,tenancy:string,reason:string}>
      */
     private const VERDICT_OUTSIDE_THE_CENSUSES = [
+        'cod-collection-confirm' => [
+            'file' => 'tests/Feature/Commerce/CodCourierConfirmationTest.php',
+            'class' => \Tests\Feature\Commerce\CodCourierConfirmationTest::class,
+            'verdict' => 'test_a_merchants_token_cannot_confirm_a_courier_collection',
+            'owner' => 'test_the_assigned_courier_confirms_their_own_collection',
+            'tenancy' => 'test_a_courier_of_another_store_is_refused_even_when_assigned',
+            'reason' => '2026-12-03. Added for the owner\'s `J270` ruling, long after the four '
+                . 'censuses were written: it is the authorized courier confirmation surface the '
+                . 'ruling asked for in terms. THE VERDICT IS NOT A PERMISSION ONE AND THAT IS THE '
+                . 'DECISION, not an oversight: a `DeliveryBoy` is not a Laratrust subject, so '
+                . '`MerchantPermissions` answers `[]` for one and a merchant permission on a '
+                . 'driver door would refuse every driver on the platform -- a failure mode this '
+                . 'project has shipped twice. The gate is the PRINCIPAL instead, which is why the '
+                . 'verdict case is a MERCHANT\'s token rather than an unpermissioned staff '
+                . 'member\'s: `custom.auth` logs a `User` into the `web` guard, so a merchant '
+                . 'token passes the middleware while `auth(\'deliveryboy\')` stays null, and a '
+                . 'handler with an input fallback would have taken the attacker-controlled branch '
+                . '(CLAUDE.md records thirty-one handlers defeated by exactly that). The shopper '
+                . 'half of the same trap is '
+                . '`test_a_customers_token_cannot_confirm_a_courier_collection`. The tenancy leg '
+                . 'is a REFUSAL rather than an equality, and it fabricates the assignment on '
+                . 'purpose: `CodCollectionService::collectorDoesNotBelongToThisStore()` resolves '
+                . 'the courier against `delivery_boys` for the ORDER\'s own store, so the two '
+                . 'controls are independent and either alone would hold.',
+        ],
         'announcements' => [
             'file' => 'tests/Feature/Support/MerchantHelpApiTest.php',
             'class' => \Tests\Feature\Support\MerchantHelpApiTest::class,
