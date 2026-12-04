@@ -66,10 +66,24 @@ use Tests\Support\StripsSourceComments;
  *
  * THE STRIP IS ACCOUNTED FOR, NOT ASSUMED AWAY. `XSS::handle()` deletes `&lt;`, `&gt;`, `javascript`
  * and `alert` from every non-credential request value, so a probe that spelled any of them would be
- * eaten and the hole would look closed. Two things are therefore true of every write below: the
- * payload contains none of those four substrings (`prompt(` carries the demonstration instead), and
- * `writeStatus()` asserts the stored bytes are IDENTICAL to the bytes posted. If that premise ever
- * fails, the cases that follow it are not measuring a stored payload and say so.
+ * eaten and the hole would look closed. Every payload below therefore contains none of those four
+ * substrings (`prompt(` carries the demonstration instead), and each planting helper asserts the
+ * stored bytes are IDENTICAL to the bytes it meant to store. If that premise ever fails, the cases
+ * that follow it are not measuring a stored payload and say so.
+ *
+ * WHERE THE PAYLOAD COMES FROM, AND WHY IT CHANGED ON 2026-12-04. Until `P1-SEC-101` was closed,
+ * every case here planted its payload THROUGH the real note route, because the writer accepted any
+ * bytes and `writeStatus()`'s own docblock argued that an insert "would assert it by assuming it".
+ * That argument belonged to the WRITER finding. `P1-SEC-101`'s route-level rule
+ * (`App\Http\Middleware\ModuleAdministrativeValueGuard`) now refuses a status outside the
+ * product's own `pending`/`completed` pair, so the route can no longer plant an out-of-set value --
+ * which is the point of that fix and not a regression here. The SINK's property is "a stored value
+ * reaches the cell escaped", and the provenance of the stored value is not part of it: a row left
+ * polluted by this defect before the rule landed, or by an import, is exactly what `plantStatus()`
+ * models. The *reachability* half now lives where it belongs, in
+ * {@see test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not}, which
+ * asserts the route refuses it. `writeStatus()` is kept and still drives the real route for the two
+ * values the screens DO offer, so the positive control is unchanged.
  */
 final class MarketingListStatusCellEscapingTest extends SecurityTestCase
 {
@@ -84,6 +98,12 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
      * nothing to decode in it, so it reaches the column byte-for-byte whether or not a route in the
      * chain carries `xss`. A probe built on `alert(1)` would arrive as `(1)`, the cell would hold no
      * handler, and the hole would read as closed.
+     *
+     * THAT REASONING NO LONGER BINDS AND THE CHOICE IS KEPT ANYWAY (2026-12-04). `plantStatus()`
+     * writes this value with `DB::table()->update()`, so `XSS::handle()` is not in its path at all
+     * and the strip cannot eat it whatever it spells. The constraint is retained because it costs
+     * nothing and because `writeStatus()` -- which DOES post through the route -- is still used in
+     * this file: a payload that only works when planted would quietly stop being usable there.
      */
     private const PAYLOAD = '<img src=x onerror="prompt(1)">Contacted';
 
@@ -97,6 +117,14 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
      * would silently stop measuring anything the day `GAP-370` is fixed, which is the "passes for
      * the wrong reason" trap this project keeps hitting. `PAYLOAD` above spells none of the four
      * needles in any case, so it survives whether `GAP-370` is open or closed.
+     *
+     * **AND THE CASE-SENSITIVITY RATIONALE IS NOW HISTORICAL, SAID SO RATHER THAN LEFT STANDING
+     * (2026-12-04).** Since `P1-SEC-101` closed, this value is PLANTED with `DB::table()->update()`
+     * and never travels through `XSS::handle()`, so "the sweep would delete it if it were spelled
+     * `alert`" is no longer what makes it reach the column -- the direct write is. What the constant
+     * still earns its place for is unchanged and is the reason it is kept: a SECOND payload shape
+     * through the same sink, so the escaping is not asserted against one string. The paragraph above
+     * is left as the record of why this spelling was chosen.
      */
     private const PAYLOAD_IN_ANOTHER_CASE = '<svg onload="ALERT(1)">Contacted';
 
@@ -252,6 +280,39 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
         }
     }
 
+    /**
+     * PLANT A STATUS THE ROUTE NO LONGER ACCEPTS — the row a polluted column really looks like.
+     *
+     * `P1-SEC-101`'s route-level rule refuses any status outside `pending`/`completed`, so an
+     * out-of-set payload cannot be posted any more. The sink cases still need such a row, because
+     * the property they measure is that the LIST CELL escapes whatever the column holds, and rows
+     * polluted before the rule landed (or by an import) are precisely the population that makes
+     * that property matter. See the class docblock for why the provenance of the value is not part
+     * of the sink's property, and which case carries the reachability half instead.
+     *
+     * A RAW WRITE, SO THE CACHE MUST BE FLUSHED BY HAND. `CLAUDE.md`: a `DB::table()->update()`
+     * never reaches the model layer, so every later Eloquent read -- the DataTable's own query
+     * included -- would serve the pre-write row for the rest of the test, and the cell would be
+     * measured against the OLD status while reading green. Both vendored models are `Cachable`.
+     */
+    private function plantStatus(string $table, int $id, string $status): void
+    {
+        DB::table($table)->where('id', $id)->update(['status' => $status]);
+
+        foreach ([
+            \Workdo\Marketing\app\Models\AppointmentDeatail::class,
+            \Workdo\Marketing\app\Models\MarketingContact::class,
+        ] as $model) {
+            if (class_exists($model)) {
+                (new $model)->flushCache();
+            }
+        }
+
+        $this->assertSame($status, (string) DB::table($table)->where('id', $id)->value('status'),
+            'PREMISE: `' . $table . '.status` does not hold the bytes this helper planted, so '
+            . 'nothing below is measuring a stored payload.');
+    }
+
     // ------------------------------------------------------------------------------------------
     //  THE LISTS, AND HOW A CELL IS READ
     // ------------------------------------------------------------------------------------------
@@ -319,7 +380,7 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
         [$owner, $store] = $this->arrange();
 
         $id = $this->bookAppointment($store);
-        $this->writeStatus($owner, 'appointment-note-store', 'appointment_deatails', $id, self::PAYLOAD);
+        $this->plantStatus('appointment_deatails', $id, self::PAYLOAD);
 
         $cell = $this->readCell((string) ($this->firstRow($owner, 'appoinments')['status'] ?? ''));
 
@@ -340,7 +401,7 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
         [$owner, $store] = $this->arrange();
 
         $id = $this->submitContact($store);
-        $this->writeStatus($owner, 'contact-note-store', 'marketing_contacts', $id, self::PAYLOAD);
+        $this->plantStatus('marketing_contacts', $id, self::PAYLOAD);
 
         $cell = $this->readCell((string) ($this->firstRow($owner, 'marketing/contacts')['status'] ?? ''));
 
@@ -370,8 +431,8 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
         $appointment = $this->bookAppointment($store);
         $contact = $this->submitContact($store);
 
-        $this->writeStatus($owner, 'appointment-note-store', 'appointment_deatails', $appointment, self::PAYLOAD_IN_ANOTHER_CASE);
-        $this->writeStatus($owner, 'contact-note-store', 'marketing_contacts', $contact, self::PAYLOAD_IN_ANOTHER_CASE);
+        $this->plantStatus('appointment_deatails', $appointment, self::PAYLOAD_IN_ANOTHER_CASE);
+        $this->plantStatus('marketing_contacts', $contact, self::PAYLOAD_IN_ANOTHER_CASE);
 
         foreach (['appoinments' => 'appointment', 'marketing/contacts' => 'contact'] as $uri => $which) {
             $cell = $this->readCell((string) ($this->firstRow($owner, $uri)['status'] ?? ''));
@@ -408,13 +469,18 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
         $this->assertSame('Pending', trim($this->readCell($pending)['text']),
             'The vendored cell applies ucFirst() to the status, and the rebuild must too.');
 
-        $this->writeStatus($owner, 'appointment-note-store', 'appointment_deatails', $id, 'confirmed');
+        /* `completed` RATHER THAN A MADE-UP WORD, SINCE 2026-12-04. This drove `confirmed` while the
+           writer accepted anything; `P1-SEC-101`'s rule now refuses it, and `completed` is the
+           value the module's own radio pair actually posts for this branch -- so the case exercises
+           the non-pending badge with the only input that can really reach it, still through the
+           real route. */
+        $this->writeStatus($owner, 'appointment-note-store', 'appointment_deatails', $id, 'completed');
 
         $other = (string) ($this->firstRow($owner, 'appoinments')['status'] ?? '');
 
         $this->assertStringContainsString('<span class="badge fix_badge bg-primary p-2 px-3 rounded">', $other,
             'The non-pending branch of the vendored appointment badge is not what it was.');
-        $this->assertSame('Confirmed', trim($this->readCell($other)['text']));
+        $this->assertSame('Completed', trim($this->readCell($other)['text']));
     }
 
     public function test_the_contact_status_badge_is_still_the_modules_own_markup_in_both_branches(): void
@@ -430,13 +496,14 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
         $this->assertStringNotContainsString('&lt;span', $pending, 'The badge markup itself was escaped.');
         $this->assertSame('Pending', trim($this->readCell($pending)['text']));
 
-        $this->writeStatus($owner, 'contact-note-store', 'marketing_contacts', $id, 'contacted');
+        // `completed` rather than `contacted`, for the reason given on the appointment case above.
+        $this->writeStatus($owner, 'contact-note-store', 'marketing_contacts', $id, 'completed');
 
         $other = (string) ($this->firstRow($owner, 'marketing/contacts')['status'] ?? '');
 
         $this->assertStringContainsString('<span class="badge fix_badge bg-primary p-2 px-3 rounded">', $other,
             'The non-pending branch of the vendored contact badge is not what it was.');
-        $this->assertSame('Contacted', trim($this->readCell($other)['text']));
+        $this->assertSame('Completed', trim($this->readCell($other)['text']));
     }
 
     /**
@@ -640,40 +707,128 @@ final class MarketingListStatusCellEscapingTest extends SecurityTestCase
     }
 
     /**
-     * P1-SEC-101, NOT THIS FINDING: THE WRITERS STILL VALIDATE NOTHING, AND THAT IS A SEPARATE LIMB.
+     * `P1-SEC-101` — RE-POINTED AT THE REFUSAL ON 2026-12-04, WHICH IS WHAT THE ROW SAID TO DO.
      *
-     * Both `note_store()` writers assign `$request->status` straight onto a `varchar` with no rule
-     * and no enum, so the column holds whatever was posted. This slice fixes the two list SINKS; it
-     * does not add input validation, and the owner's `J440` ruling is explicit that the two are
-     * separate limbs -- context-specific output escaping AND input validation have to be
-     * established before the global substring strip can be retired, so folding them into one closed
-     * row would overstate the first and lose the second.
+     * The previous form of this case asserted that both `note_store()` writers STORE a status no
+     * screen offers, and it was green on purpose: `J440` makes input validation a limb of its own,
+     * and the slice that escaped the two list sinks deliberately did not add a rule. The row said
+     * in terms that the day a rule lands this case goes red and should be re-pointed at the
+     * refusal rather than treated as a regression. A rule has landed
+     * (`App\Http\Middleware\ModuleAdministrativeValueGuard`), so this is that re-pointing, and the
+     * old wording is kept in the git history rather than above a case that now asserts the
+     * opposite.
      *
-     * The sentinel here is deliberately NOT an attack string. The property under test is "no rule,
-     * so a value no screen offers is stored verbatim", which a harmless value proves exactly as
-     * well, and this repository is public while that limb is open.
+     * THE SENTINEL IS STILL DELIBERATELY NOT AN ATTACK STRING. The property is "a value no screen
+     * offers is refused", which a harmless value proves exactly as well.
      *
-     * THIS CASE IS GREEN WHILE P1-SEC-101 IS OPEN. The day a rule, a cast or an enum lands it goes
-     * RED -- which is the signal to close P1-SEC-101 and re-point this case, not a regression.
+     * WHAT MAKES THIS A REFUSAL ASSERTION RATHER THAN A STATUS-CODE ONE. `CLAUDE.md`: a missing row
+     * and a gate both answer the same code, so a refusal must be keyed on the REASON. Here the
+     * reason is the EFFECT — the column still holds the value it held before the request — read
+     * through `DB::table()` because `AppointmentDeatail` and `MarketingContact` are both `Cachable`
+     * and an Eloquent read can serve a pre-write row. The HTTP code is asserted as well, but
+     * second: these are modal form posts, so the guard answers 403 JSON for a POST.
+     *
+     * AND THE POSITIVE CONTROL IS IN THE SAME CASE, because "the column did not change" passes
+     * just as well against a guard that refuses EVERYTHING, which would silently break the one
+     * screen this column has. Both of the two values the product's own radios can post are driven
+     * through the same route afterwards and must land.
      */
-    public function test_the_vendored_writers_store_a_status_no_screen_offers(): void
+    public function test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not(): void
     {
         [$owner, $store] = $this->arrange();
 
         $appointment = $this->bookAppointment($store);
         $contact = $this->submitContact($store);
 
+        // `bookAppointment()`/`submitContact()` have already asserted both rows are `pending`.
         $sentinel = 'not-a-status-ZZ9';
 
-        $this->writeStatus($owner, 'appointment-note-store', 'appointment_deatails', $appointment, $sentinel);
-        $this->writeStatus($owner, 'contact-note-store', 'marketing_contacts', $contact, $sentinel);
+        /*
+         * PREMISE: THE GUARD IS KEYED ON THE ROUTE *NAME*, SO THE NAME MUST BE THE ONE THESE URIS
+         * REALLY RESOLVE TO. The module is vendored and a vendor upgrade could rename either route,
+         * at which point the guard would silently stop acting while every assertion below still
+         * read as a refusal for some other reason. Asserted against the BOOTED router rather than
+         * against the route file, because `CLAUDE.md` records that a later declaration replaces an
+         * earlier one for the same method+URI and silently drops what it carried.
+         */
+        foreach ([
+            'appointment-note-store/{id?}' => 'appointment.note.store',
+            'contact-note-store/{id?}' => 'contact.note.store',
+        ] as $uri => $expectedName) {
+            $route = collect(\Illuminate\Support\Facades\Route::getRoutes()->getRoutes())
+                ->first(fn ($r) => $r->uri() === $uri && in_array('POST', $r->methods(), true));
 
-        $this->assertSame($sentinel, (string) DB::table('appointment_deatails')->where('id', $appointment)->value('status'),
-            'The appointment writer either validated the status or rewrote it. If it now validates, '
-            . 'P1-SEC-101 is closed and this case should be re-pointed at the refusal.');
+            $this->assertNotNull($route,
+                "PREMISE: no POST route is bound at `{$uri}`, so nothing below is driving the "
+                . 'writer this guard is for.');
+            $this->assertSame($expectedName, $route->getName(),
+                "PREMISE: `{$uri}` no longer resolves to the route name "
+                . '`App\Http\Middleware\ModuleAdministrativeValueGuard::VALUE_RULES` is keyed on, '
+                . 'so the guard is a no-op on it.');
+            $this->assertArrayHasKey($expectedName,
+                \App\Http\Middleware\ModuleAdministrativeValueGuard::VALUE_RULES,
+                'PREMISE: the guard no longer declares a rule for this route.');
+        }
 
-        $this->assertSame($sentinel, (string) DB::table('marketing_contacts')->where('id', $contact)->value('status'),
-            'The contact writer either validated the status or rewrote it. If it now validates, '
-            . 'P1-SEC-101 is closed and this case should be re-pointed at the refusal.');
+        foreach ([
+            ['appointment-note-store', 'appointment_deatails', $appointment],
+            ['contact-note-store', 'marketing_contacts', $contact],
+        ] as [$uri, $table, $id]) {
+            $response = $this->actingAs($owner)->post($uri . '/' . $id, [
+                'status' => $sentinel, 'note' => 'a note',
+            ]);
+
+            $this->assertSame('pending', (string) DB::table($table)->where('id', $id)->value('status'),
+                $table . '.status holds a value no screen offers. The route-level rule for '
+                . 'P1-SEC-101 is not refusing this write. Read through DB::table() because the '
+                . 'model is Cachable.');
+
+            $this->assertSame(403, $response->status(),
+                'the write was stopped but not by the value guard — a 403 is what it answers for a '
+                . 'POST. Another status means the refusal came from somewhere else and this case '
+                . 'would keep passing if the guard were removed.');
+        }
+
+        /*
+         * THE POSITIVE CONTROL. Both values the product's radios can post must still land, or the
+         * refusal above is a lockout rather than a rule. `writeStatus()` asserts the stored value
+         * itself and flushes both models' caches.
+         */
+        foreach (['completed', 'pending'] as $offered) {
+            $this->writeStatus($owner, 'appointment-note-store', 'appointment_deatails', $appointment, $offered);
+            $this->writeStatus($owner, 'contact-note-store', 'marketing_contacts', $contact, $offered);
+        }
+    }
+
+    /**
+     * THE ONE CASE THE RULE MUST *NOT* REFUSE, AND IT IS THE REASON THE RULE IS NOT `required`.
+     *
+     * MEASURED, not inferred, and it decided the shape of the fix. Both note screens render the
+     * status as a RADIO PAIR whose `checked` attribute is `@if ($row->status == 'pending')` /
+     * `== 'completed'` — so for a row whose stored status is OUTSIDE that set (which is exactly the
+     * row this defect produces, and the row an import or a fixture produces) NEITHER radio is
+     * checked, and a browser posts **no `status` field at all**. A `required` rule would therefore
+     * refuse a merchant saving an ordinary note on precisely the rows the defect created, which is
+     * the lockout this project has already shipped twice.
+     *
+     * So the rule judges a value that is PRESENT and leaves absence to the handler, which is what
+     * it does today. That is not a hole: absence hands the writer `null`, not a value of the
+     * caller's choosing, and "the request chooses this string" is the whole finding.
+     */
+    public function test_a_note_saved_with_no_status_field_is_not_refused(): void
+    {
+        [$owner, $store] = $this->arrange();
+
+        $appointment = $this->bookAppointment($store);
+
+        $response = $this->actingAs($owner)->post('appointment-note-store/' . $appointment, [
+            'note' => 'a note with no status field, as the screen posts for an out-of-set row',
+        ]);
+
+        $this->assertNotSame(403, $response->status(),
+            'a note posted with no `status` field was refused. The rule must judge a value that is '
+            . 'present, not demand one: the note screen posts no status for a row whose stored '
+            . 'value is outside the radio pair, so `required` would lock the merchant out of '
+            . 'exactly the rows this defect created.');
     }
 }

@@ -321,6 +321,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // P1-SEC-04 review follow-up: the SpamPrevent and ProductReview storefront handlers wrote customer_id / store_id / status from the body
         // (anonymous comments as any customer with raw HTML, reviews planted into any store). Derived from the session or the slug instead.
         $middleware->appendToGroup('web', \App\Http\Middleware\ModuleStorefrontInputGuard::class);
+        // P1-SEC-101. The two vendored Marketing `note_store()` writers put `$request->status` straight onto a `varchar` with no rule, no cast
+        // and no enum, so the column holds whatever was posted -- measured through the real route. `packages/workdo/` is not edited here, and
+        // the owner's `J440` makes input validation a limb of its own, so the control is a host route-level rule over the enumerated set the
+        // module's own radio pair offers. NOT an observer and NOT `required`: see the class for both reasons, each measured.
+        $middleware->appendToGroup('web', \App\Http\Middleware\ModuleAdministrativeValueGuard::class);
         // P1-INV-22 item 5. `POST lotteryproduct` -> LotteryPrizesController::store():90-137 writes
         // `lottery_settings` rows whose `lottery_products` is a CALLER-SUPPLIED product id, with no
         // check that the product is the caller's. REPRODUCED BY EXECUTION: a merchant holding
