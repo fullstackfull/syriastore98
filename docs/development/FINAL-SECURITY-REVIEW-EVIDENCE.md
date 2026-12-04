@@ -118,7 +118,7 @@ challenged, not to be taken on trust.
 Disclosed here rather than discovered on the PR. The guard sweep on the frozen candidate had **two**
 red gates. They are not the same kind of thing, and only one of them is yours to decide.
 
-### 4.1 `scan-secrets.sh` — was red, is fixed, and nothing was weakened (`GAP-1404`)
+### 4.1 `scan-secrets.sh` — was red **twice**, is fixed, and nothing was weakened (`GAP-1404`, `GAP-1414`)
 
 The blocking secret scan (`ci.yml:994`) reported **one** hit across the whole frozen diff:
 `tests/Feature/Operations/IntegrationFailureRecordTest.php:163`, rule `stripe-live-key`
@@ -143,6 +143,17 @@ itself, and the mutation was reverted with the production file byte-identical.
 One detail is worth your attention as a reviewer: **the scanner reads the committed diff, not the
 working tree**, so a local run cannot see an uncommitted fix. The evidence for this gate is therefore
 the re-run *after* the correction commit, named in §1, and not the sweep that found it.
+
+**And that re-run went red again, which you should know before you read any "fixed" claim here**
+(`GAP-1414`). The fixture was corrected and committed; the scan then reported one hit in
+`AUDIT-137-FINDINGS-REGISTER.md` — the row *documenting* this very fix, which had quoted the
+offending literal on the left of a before→after arrow. So `GAP-1404` was **not** closed at first
+pass, and the register would have told you it was. It is closed by the follow-up commit, which
+replaces the literal with a description of it. **The exclusion this invites is a `docs/` path skip,
+and it was refused**: that would blind a blocking gate to a real key pasted into a report, which is
+a likelier event than the one being documented. The check that settles it is a `git grep` for the
+rule's pattern across the whole tracked tree, which now returns zero — two gate failures, two value
+changes, nothing weakened either time.
 
 ### 4.2 `guard-no-new-root-uploads.sh` — still red, and this one is your decision
 
