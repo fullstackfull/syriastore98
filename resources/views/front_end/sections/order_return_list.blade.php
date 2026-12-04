@@ -6,6 +6,7 @@
             <th scope="col"> {{ __('Product') }}</th>
             <th scope="col"> {{ __('Refund Status') }}</th>
             <th scope="col"> {{ __('Refund Reason') }}</th>
+            <th scope="col"> {{ __('Exchange') }}</th>
             <th scope="col"> {{ __('Action') }}</th>
         </tr>
     </thead>
@@ -42,6 +43,89 @@
                     @else
                         <td>{{ $order_refund->custom_refund_reason }}</td>
                     @endif
+                    {{--
+                        RET-003 / RET-004 / RET-007 -- WHAT HAPPENED TO THE GOODS, IN THE SHOPPER'S
+                        OWN WORDS, AND WHETHER ANY MONEY IS STILL MOVING.
+
+                        Read from `order_exchanges` by `AccountProfileController::order_return_list()`
+                        under that handler's existing store and customer predicates; this file
+                        decides nothing and offers no control. The original order is untouched by an
+                        exchange by design -- owner ruling J41 -- which is exactly why a shopper
+                        could not otherwise tell that their returned item had been swapped.
+
+                        NO RAW PHP AND NO UTILITY CLASSES. This file already carries raw-PHP
+                        blocks in the PAIRED form, and Blade's `storePhpBlocks()` ignores which form
+                        opened a block, so a one-line raw-PHP directive here would pair with the
+                        closing directive of a block far above and swallow the markup between --
+                        measured twice on the merchant side of this same feature, both times as an
+                        HTTP 500 whose message named neither a comment nor a directive. Note that
+                        the directive NAMES are deliberately not spelled with their sigil anywhere
+                        in this comment: `storeUncompiledBlocks()` runs BEFORE `compileComments()`,
+                        so a raw-PHP directive name inside a comment opens a real block. That is the
+                        same defect one step removed, and it was measured here too. Everything below
+                        is a plain read of a controller-supplied array. Physical-direction utilities
+                        are left out as well, because this surface renders under both an LTR and an
+                        RTL layout.
+                    --}}
+                    <td>
+                        @forelse ($exchangesByOrder[$order_refund->order_id] ?? [] as $exchange)
+                            <div class="shopper-exchange">
+                                <div class="shopper-exchange-item">
+                                    {{ $exchangeProductNames[(int) ($exchange->replacement_product_id ?? 0)] ?? __('Replacement item') }}
+                                </div>
+                                <div class="shopper-exchange-units">
+                                    {{ __('Units') }}: {{ (int) ($exchange->units ?? 1) }}
+                                </div>
+                                {{--
+                                    number_format with an explicit decimal point and no thousands
+                                    separator: the column is `decimal(15,2)`, which MySQL hands back
+                                    as the string "70.00" and SQLite's type affinity as the number
+                                    70, so a bare echo prints two shapes for one figure depending on
+                                    the engine. `OrderController::order_exchange()` records the same
+                                    reason for the merchant side.
+                                --}}
+                                <div class="shopper-exchange-difference">
+                                    {{ __('Difference') }}:
+                                    {{ number_format((float) ($exchange->difference ?? 0), 2, '.', '') }}
+                                </div>
+                                <div class="shopper-exchange-direction">
+                                    @switch((string) ($exchange->direction ?? ''))
+                                        @case('even')
+                                            {{ __('An even swap: nothing to pay or receive.') }}
+                                            @break
+                                        @case('collect_from_customer')
+                                            {{ __('You owe the difference.') }}
+                                            @break
+                                        @case('refund_to_customer')
+                                            {{ __('The difference is owed back to you.') }}
+                                            @break
+                                    @endswitch
+                                </div>
+                                {{--
+                                    AN UNCONFIRMED MOVEMENT IS NEVER SHOWN AS SETTLED. Only the
+                                    stored state `settled` prints "Settled."; every other state,
+                                    including one this view does not know, prints that it is not
+                                    settled yet. The project's standing rule is that an unconfirmed
+                                    collection may remain pending but must never be represented as
+                                    settled, and a shopper is the reader for whom that matters most.
+                                --}}
+                                <div class="shopper-exchange-settlement">
+                                    @switch((string) ($exchange->settlement_state ?? ''))
+                                        @case('not_required')
+                                            {{ __('Nothing to settle.') }}
+                                            @break
+                                        @case('settled')
+                                            {{ __('Settled.') }}
+                                            @break
+                                        @default
+                                            {{ __('Not settled yet.') }}
+                                    @endswitch
+                                </div>
+                            </div>
+                        @empty
+                            <span class="shopper-exchange-none">&mdash;</span>
+                        @endforelse
+                    </td>
                     <td>
                         <button class="btn btn-sm btn-primary me-2"
                                 data-url="{{ route('order.refund', [$store->slug, $order_refund->id]) }}"
@@ -55,7 +139,7 @@
             @endforeach
         @else
             <tr>
-                <td colspan="6"><h2>{{ __('No records found') }}</h2></td>
+                <td colspan="7"><h2>{{ __('No records found') }}</h2></td>
             </tr>
         @endif
 

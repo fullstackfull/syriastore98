@@ -5814,5 +5814,9 @@
     "The refund has not been requested yet.": "لم يُطلب الإرجاع بعد.",
     "No refund rail is available for this payment.": "لا تتوفر قناة إرجاع لهذه الدفعة.",
     "The payment provider rejected the refund.": "رفض مزوّد الدفع عملية الإرجاع.",
-    "Not recorded.": "غير مسجّل."
+    "Not recorded.": "غير مسجّل.",
+    "An even swap: nothing to pay or receive.": "تبادل متكافئ: لا شيء للدفع أو للاستلام.",
+    "You owe the difference.": "الفرق مستحق عليك.",
+    "The difference is owed back to you.": "الفرق مستحق لك.",
+    "Not settled yet.": "لم تتم التسوية بعد."
 }

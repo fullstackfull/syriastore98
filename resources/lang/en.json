@@ -5849,5 +5849,9 @@
     "The refund has not been requested yet.": "The refund has not been requested yet.",
     "No refund rail is available for this payment.": "No refund rail is available for this payment.",
     "The payment provider rejected the refund.": "The payment provider rejected the refund.",
-    "Not recorded.": "Not recorded."
+    "Not recorded.": "Not recorded.",
+    "An even swap: nothing to pay or receive.": "An even swap: nothing to pay or receive.",
+    "You owe the difference.": "You owe the difference.",
+    "The difference is owed back to you.": "The difference is owed back to you.",
+    "Not settled yet.": "Not settled yet."
 }
