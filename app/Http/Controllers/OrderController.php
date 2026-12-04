@@ -1079,6 +1079,57 @@ public function store(Request $request)
                         === \App\Services\OrderReplacement::REPLACED;
 
                 /*
+                 * `RET-003` / `RET-004` / `RET-007` — THE EXCHANGES RECORDED AGAINST THIS ORDER.
+                 *
+                 * `App\Services\OrderExchange` writes NO column of `orders` — owner ruling `J41`'s
+                 * *"do not reopen the delivered order"*, and because a second `orders` row would be
+                 * a second sale in every revenue reader. **That correctness is exactly why this
+                 * read is needed:** because nothing on the order moves, a merchant looking at this
+                 * screen saw no sign at all that goods had been swapped — same status, same total,
+                 * same lines — and the only surface that read `order_exchanges` was the
+                 * refund-details screen of that one order. `RET-007` is *"keep the original order
+                 * and sales record without erasing it"*, and a record no human can see on the order
+                 * meets the column half of that and not the person half.
+                 *
+                 * THE STORE COMES FROM THE ORDER ROW, NEVER FROM REQUEST INPUT. `Order` carries no
+                 * tenant scope and is absent from `config/tenancy.php`'s `scoped_models`, so
+                 * nothing filters this by accident; `forOrder()` applies its own `store_id`
+                 * predicate against the store this order names, and fails soft to an empty list.
+                 *
+                 * THE REPLACEMENT NAMES ARE RESOLVED SEPARATELY AND STORE-SCOPED, because the row
+                 * stores an id and a merchant needs to read what went out. `Product` is NOT in
+                 * `scoped_models` either — `getGlobalScopes()` answering `[StoreScope]` is the
+                 * wrong question — so the predicate is written. An id that resolves to nothing
+                 * renders as a dash rather than taking the screen down.
+                 */
+                $ssExchanges = [];
+                $ssExchangeProductNames = [];
+
+                if ($ssOrderModel !== null) {
+                    $ssExchanges = \App\Services\OrderExchange::forOrder(
+                        $ssOrderModel->store_id,
+                        $ssOrderModel->id
+                    );
+
+                    $ssExchangeProductIds = [];
+
+                    foreach ($ssExchanges as $ssExchange) {
+                        foreach (['product_id', 'replacement_product_id'] as $ssKey) {
+                            if (! empty($ssExchange->{$ssKey})) {
+                                $ssExchangeProductIds[] = (int) $ssExchange->{$ssKey};
+                            }
+                        }
+                    }
+
+                    if ($ssExchangeProductIds !== []) {
+                        $ssExchangeProductNames = \App\Models\Product::whereIn('id', array_unique($ssExchangeProductIds))
+                            ->where('store_id', $ssOrderModel->store_id)
+                            ->pluck('name', 'id')
+                            ->all();
+                    }
+                }
+
+                /*
                  * ORD-008 — THE FULFILMENT STAGE, AND THE STEPS THIS MERCHANT MAY TAKE FROM IT.
                  *
                  * THE WHOLE POINT OF COMPUTING THE TARGETS HERE IS THAT THE SCREEN CANNOT OFFER A
@@ -1138,7 +1189,8 @@ public function store(Request $request)
                 return view('order.view', compact(
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
-                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses'
+                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
+                    'ssExchanges', 'ssExchangeProductNames'
                 ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));

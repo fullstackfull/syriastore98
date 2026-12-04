@@ -775,6 +775,12 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     --}}
                     @include('order.partials.fulfilment-stage')
 
+                    {{-- RET-003 / RET-004 / RET-007. Draws nothing when this order records no
+                         exchange, so the common case is unchanged. See the partial's own header
+                         for why a card is needed at all on a screen the exchange deliberately
+                         does not touch. --}}
+                    @include('order.partials.exchange-record')
+
                     @permission('Manage Order Note')
                     <div class="ss-card p-0">
                         <div class="ss-card__header d-flex justify-content-between pb-0">

@@ -5801,5 +5801,18 @@
     "An even swap: nothing to collect or refund.": "استبدال متكافئ: لا يوجد مبلغ للتحصيل ولا للإرجاع.",
     "The customer owes the difference.": "الفرق مستحق على العميل.",
     "The difference is owed back to the customer.": "الفرق مستحق للعميل.",
-    "No exchange can be offered for this item.": "لا يمكن عرض استبدال لهذا الصنف."
+    "No exchange can be offered for this item.": "لا يمكن عرض استبدال لهذا الصنف.",
+    "Exchanges": "الاستبدالات",
+    "The original order and its sales record are unchanged. Each exchange below is recorded against it.": "الطلب الأصلي وسجل البيع الخاص به لم يتغيّرا. وكل استبدال أدناه مسجّل مقابلهما.",
+    "Returned item": "الصنف المُرتجع",
+    "Units": "الوحدات",
+    "Settlement": "التسوية",
+    "Nothing to settle.": "لا يوجد ما يُسوَّى.",
+    "Settled.": "تمت التسوية.",
+    "Awaiting collection from the customer.": "في انتظار التحصيل من العميل.",
+    "Awaiting the payment provider.": "في انتظار مزوّد الدفع.",
+    "The refund has not been requested yet.": "لم يُطلب الإرجاع بعد.",
+    "No refund rail is available for this payment.": "لا تتوفر قناة إرجاع لهذه الدفعة.",
+    "The payment provider rejected the refund.": "رفض مزوّد الدفع عملية الإرجاع.",
+    "Not recorded.": "غير مسجّل."
 }

@@ -5836,5 +5836,18 @@
     "An even swap: nothing to collect or refund.": "An even swap: nothing to collect or refund.",
     "The customer owes the difference.": "The customer owes the difference.",
     "The difference is owed back to the customer.": "The difference is owed back to the customer.",
-    "No exchange can be offered for this item.": "No exchange can be offered for this item."
+    "No exchange can be offered for this item.": "No exchange can be offered for this item.",
+    "Exchanges": "Exchanges",
+    "The original order and its sales record are unchanged. Each exchange below is recorded against it.": "The original order and its sales record are unchanged. Each exchange below is recorded against it.",
+    "Returned item": "Returned item",
+    "Units": "Units",
+    "Settlement": "Settlement",
+    "Nothing to settle.": "Nothing to settle.",
+    "Settled.": "Settled.",
+    "Awaiting collection from the customer.": "Awaiting collection from the customer.",
+    "Awaiting the payment provider.": "Awaiting the payment provider.",
+    "The refund has not been requested yet.": "The refund has not been requested yet.",
+    "No refund rail is available for this payment.": "No refund rail is available for this payment.",
+    "The payment provider rejected the refund.": "The payment provider rejected the refund.",
+    "Not recorded.": "Not recorded."
 }
