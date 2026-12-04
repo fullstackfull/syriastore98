@@ -28,8 +28,9 @@ questions.
 
 **But the matrix is measuring the wrong population.** The recovered plan's own
 `DECISION-ID-REGISTER.md` carries **114** requirement ids as individual rows with their verbatim
-Arabic text. **69 of those 114 have no row in the matrix at all.** They were never assessed, so
-nothing in the 386 says whether they are built. **That is where genuinely
+Arabic text. **69 of those 114 have no row in the matrix at all**, so nothing in the 386 says
+whether they are built. §3 measures what the codebase says instead: **55 of the 69 already have a
+test artefact under their own id**, and **8** are genuinely unaddressed and buildable. **That is where genuinely
 unbuilt product functionality lives**, and it is why the previous figure — "200 open of 406" —
 could neither be acted on nor believed: it was counting phase-slice bookkeeping rows, not the
 owner's requirements.
@@ -105,11 +106,54 @@ Not one of these is a documentation gap: they are product capabilities, in the o
 | `IAM` | 001–004 | fine-grained Super Admin permissions; strong authentication and session management; **two-person approval for dangerous actions**; central audit log and incident response |
 | `DATA` | 001–010 | isolate store data at every layer; protected backups and **real** restore tests; measured recovery objectives; staging; safe import of products, customers, stock and historical orders; import preview and duplicate detection; **historical orders must not count as new sales**; protect customisations during migration; realistic rollback plans; **prevent re-execution of financial and inventory events** |
 
-**Untracked does not mean unbuilt.** The matrix tracks phase-slice ids (`P04-P6-04`, `P05-08`) that
-in many cases implement these requirements under a different name, which is exactly why no one
-noticed the ids were missing. Establishing which is which **is** the lanes' first act, and it is a
-source measurement, not an audit: each lane reports `BUILT` / `ALREADY PRESENT` / `NEEDS AN OWNER
-DECISION` / `EXTERNALLY BLOCKED` per id.
+**Untracked does not mean unassessed, and the first draft of this section said it did.** That claim
+was wrong and is withdrawn. Measured against `git ls-files` and `git grep` over `tests/`:
+
+| | ids |
+|---|---|
+| have a test artefact naming or citing the id | **55** |
+| have **nothing** in `tests/` | **14** |
+
+So the work was dispatched against these requirements all along — under the requirement id, in
+`tests/`, where neither the matrix nor a grep of `app/` would ever find it. `INV-005` has
+`tests/Unit/Commerce/Inv005ReservationPointTest.php`; `PRICE-002` and `PRICE-004`, `ORD-003`,
+`ORD-004`/`ORD-005` and `INV-010` each have a file named after them; `MKT-005` is cited by 21 test
+files and has a dedicated mutation harness; `IAM-001`, `IAM-003` and `IAM-004` each have one. A
+mutation harness named after an id is the strongest evidence form this project uses — it means the
+capability was measured *and* the measurement was proved to catch its subject.
+
+**This is `GAP-305`'s mis-dispatch route one step further out.** Grepping for a requirement id finds
+nothing in `app/`, so the id reads as untouched; the artefact is in `tests/` under that same id. Each
+lane has now been sent the artefact list for its own ids with instructions to read before building,
+because the cost of getting this wrong is a second copy of a capability that already works.
+
+**The fourteen with nothing in `tests/`** are: `ORD-001`, `ORD-002`, `ORD-007`, `ORD-009`,
+`PRICE-007`, `MKT-003`, `ANA-010`, `DATA-002`, `DATA-003`, `DATA-004`, `DATA-006`, `DATA-008`,
+`DATA-009`, `DATA-010`. Of those, `ANA-010` is a prohibition (*"do NOT build a new accounting
+engine"*), and `DATA-002`/`003`/`004`/`008`/`009` need real backups, a measured recovery objective,
+a staging environment or a production target — infrastructure this container does not have and the
+owner has not authorised, so they are category **E** and not buildable here.
+
+**That leaves eight genuinely unaddressed, buildable original requirements** — the sharpest answer
+this reconciliation produces:
+
+| id | requirement | lane |
+|---|---|---|
+| `ORD-001` | order table, with an optional Kanban view | C |
+| `ORD-002` | fixed general order stages | C |
+| `ORD-007` | manual orders from phone, chat and point of sale | C |
+| `ORD-009` | a "needs follow-up" centre | C |
+| `PRICE-007` | server-side final calculation, storing the original price detail in the order | A |
+| `MKT-003` | coupons, automatic discounts and **BOGO** | F |
+| `DATA-006` | import preview, duplicate detection and a result report | G |
+| `DATA-010` | **prevent re-execution of financial and inventory events** | G |
+
+`PRICE-007` is the requirement `S21.4` violates and the one `GAP-1401` is an instance of.
+`DATA-010` is the general form of two live money paths whose particular cases lanes B and E own.
+
+Establishing the state of the other 55 **is** the lanes' first act, and it is a source measurement,
+not an audit: each lane reports `BUILT` / `ALREADY PRESENT` / `NEEDS AN OWNER DECISION` /
+`EXTERNALLY BLOCKED` per id.
 
 **Three texts are still missing** (1 `GOV`, 2 `ARCH`) and are **not** reconstructed here — category
 **G** by the owner's definition, and their instruction not to invent them stands.
