@@ -142,13 +142,74 @@ class CodCollectionService
      * WHY THIS IS NOT A DEFECT ON ITS OWN. A merchant recording that a COURIER took the cash is a
      * workflow the owner's ruling keeps open (*"An unconfirmed collection may remain pending"*),
      * so the door cannot force the type to `merchant`. What the type must not do is let the caller
-     * pick a WEAKER evidence rule, and that is what {@see
-     * \App\Services\CodSettlementRule::evidencePolicyAsymmetry()} prevents.
+     * pick a WEAKER evidence rule, and **as of 2026-12-04 it cannot**: this constant is the set
+     * {@see \App\Services\CodSettlementRule::evidencePolicySubjects()} judges any caller-chosen
+     * label against, so every label gets the same policy. **THIS PARAGRAPH NAMED
+     * `CodSettlementRule::evidencePolicyAsymmetry()` AS THE THING THAT PREVENTED IT, AND THAT WAS A
+     * DOCBLOCK ASSERTING A PROTECTION IT DID NOT HAVE** -- that method only REPORTS a lopsided
+     * configuration and fails the build on it, which says nothing about a row already written under
+     * a configuration that has since changed. It remains as the hygiene signal; the rule is in the
+     * money path.
      *
      * @see \App\Services\CodSettlementRule::collectorAuthorityRefusal() for the AUTHORITY half,
      *      which option D closed: naming a type cannot grant that type's authority.
      */
     public const SELF_SELECTABLE_COLLECTOR_TYPES = self::COLLECTOR_TYPES;
+
+    /**
+     * THE (recorder kind => collector type) PAIRS THIS PLATFORM *DERIVES*. `J410` limb 2, owner
+     * ruling 2026-12-04: *"Collector identity and type must be derived from authoritative
+     * authenticated identity, assignment and authorized collection context. Caller-selected
+     * strings must not determine which security or evidence policy applies."*
+     *
+     * WHY A PAIR AND NOT A RECORDER KIND. `recorded_by_type` identifies the DOOR -- neither writer
+     * takes it from its caller and `CodCollectorAuthorityTest` asserts that on the source -- and
+     * the door is what decides whether the collector type was asked for or written as a literal.
+     * `Api\CodCourierConfirmationController::confirm()` writes `('deliveryboy', 'courier')` and
+     * reads neither from its caller; `CodCollectionController::store()` writes `'user'` and takes
+     * the TYPE from the request. So the pair, and not either half alone, is the fact.
+     *
+     * ENUMERATED, NOT INFERRED, which is this file's own discipline three methods down
+     * ({@see self::collectorDoesNotBelongToThisStore()}, *"the safe set is the thing to
+     * enumerate"*) and CLAUDE.md's twice over. Anything outside this map is CLAIMED, so a door
+     * added later that reads a type from its caller is judged by the strictest rule until somebody
+     * adds its pair here deliberately -- the failure direction that costs a lopsided policy rather
+     * than a wallet.
+     *
+     * NOT A SECOND COPY OF THE AUTHORITY RULE. Whether a courier's confirmation is *authoritative*
+     * also needs the ORDER's assignment and the collector id, and that stays in
+     * {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()}. This map answers only
+     * the narrower question "did the caller choose this label", which no order can answer.
+     */
+    public const DERIVED_COLLECTOR_TYPE_BY_RECORDER = ['deliveryboy' => 'courier'];
+
+    /**
+     * Was this event's collector type written by the platform rather than chosen by the caller?
+     *
+     * Accepts the array shape the write doors build and the row shape the settlement read holds,
+     * because the same question is asked on both sides and a second overload would be a second
+     * definition. Unknown or absent values answer **false**, i.e. "claimed", which is the
+     * fail-closed direction: an event whose provenance cannot be established is judged by the
+     * strictest rule rather than by the cell its own label names.
+     *
+     * @param  object|array  $event
+     */
+    public static function collectorTypeWasDerived($event): bool
+    {
+        $recorder = strtolower(trim((string) (
+            is_array($event) ? ($event['recorded_by_type'] ?? '') : ($event->recorded_by_type ?? '')
+        )));
+
+        $type = strtolower(trim((string) (
+            is_array($event) ? ($event['collector_type'] ?? '') : ($event->collector_type ?? '')
+        )));
+
+        if ($recorder === '' || $type === '') {
+            return false;
+        }
+
+        return (self::DERIVED_COLLECTOR_TYPE_BY_RECORDER[$recorder] ?? null) === $type;
+    }
 
     /** Money comparison tolerance, matching PaymentVerificationService::codMayBeSettled(). */
     private const AMOUNT_TOLERANCE = 0.005;
@@ -303,7 +364,20 @@ class CodCollectionService
          * THE REFUSAL ECHOES AT MOST 60 CHARACTERS of what was typed. The field accepts 16,000, and
          * a sentence that quotes all of them back is not a message a merchant can read.
          */
-        $digits = (int) config('cod.evidence_reference_digits.' . $type, 1);
+        /*
+         * AND THE FLOOR IS THE ONE THE SETTLEMENT READ WILL APPLY, NOT THE ONE THIS EVENT'S OWN
+         * LABEL NAMES -- `J410` limb 2, owner ruling 2026-12-04. {@see
+         * \App\Services\CodSettlementRule::governingReferenceDigits()} is the single definition:
+         * for a claimed type it is the strictest floor among the types the caller could have
+         * claimed, and for a derived one it is that collector's own cell.
+         *
+         * BOTH DOORS MUST READ THE SAME NUMBER, and that is this call rather than a copy. If this
+         * door read the CLAIMED cell while the settlement read used the strictest, a merchant could
+         * write a row that passes here and can never settle -- and the unique index above means
+         * they could never replace it either. The refusal sentence quotes the number it actually
+         * applied for the same reason.
+         */
+        $digits = CodSettlementRule::governingReferenceDigits($event);
 
         if ($digits > 0 && preg_match('/[0-9]{' . $digits . ',}/', $evidence) !== 1) {
             return sprintf(

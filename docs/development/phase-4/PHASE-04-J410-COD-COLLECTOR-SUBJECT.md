@@ -58,6 +58,56 @@ second limb of the already-open owner question `J270`.**
 > merchant workflow the same ruling preserves. **That is an owner trade, not an engineering one, and
 > it is not taken here.**
 >
+> ## THE OWNER TOOK THE TRADE ON 2026-12-04, AND THE POLICY HALF IS NOW IN THE MONEY PATH
+>
+> > *"Collector identity and type must be derived from authoritative authenticated identity,
+> > assignment and authorized collection context. Caller-selected strings must not determine which
+> > security or evidence policy applies. Complete the remaining limb consistently with `J270`.
+> > Preserve legitimate merchant-side pending collection recording without treating it as confirmed
+> > settlement."*
+>
+> **WHAT THE PARAGRAPH ABOVE GOT RIGHT AND WHAT IT GOT WRONG.** Right: the mislabelling itself
+> cannot be refused without closing the merchant workflow, so it is still not refused, and
+> *"preserve legitimate merchant-side pending collection recording"* is the ruling confirming that.
+> Wrong: it treated *"which evidence policy applies"* as part of the same trade, and it is not. A
+> label the caller chose can be denied the POWER TO SELECT A POLICY without refusing the label.
+>
+> **THE RULE.** `App\Services\CodSettlementRule::evidencePolicySubjects()` is the single definition
+> of whose policy governs an event:
+>
+> | the event's collector type | judged against |
+> |---|---|
+> | **derived** — the pair `(recorded_by_type, collector_type)` is in `CodCollectionService::DERIVED_COLLECTOR_TYPE_BY_RECORDER`, i.e. today a courier's own confirmation through `Api\CodCourierConfirmationController`, which reads neither value from its caller | that collector's **own cell**, so per-collector keying survives exactly where the type is trustworthy |
+> | **claimed** — the merchant door, where the type is `$validated['collector_type']` | **every type the caller could have claimed** (`CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES`): the reference floor is the MAX of those cells and the evidence must match the UNION of their vocabularies |
+>
+> The union rather than the intersection, because two disjoint vocabularies would otherwise refuse
+> every self-recorded collection for ever — the closure-by-disablement `J57` refused in terms. The
+> MAX for the floor, because a floor is a floor. **The write door reads the same definition**
+> (`CodCollectionService::rejectionReason()`), so a merchant is told what is required instead of
+> writing a row that can never settle into the order's one unique slot.
+>
+> **IT CHANGES NOTHING TODAY, MEASURED.** All three `authoritative_evidence` cells ship empty and
+> all three `evidence_reference_digits` cells ship at 1, so the union is empty and the max is 1 —
+> byte-identical to the previous behaviour. The rule bites on the owner's own first asymmetric edit,
+> which is what they asked for, so no restriction is invented on a money path today.
+> `CodEvidencePolicySubjectTest::test_the_shipped_configuration_is_unchanged_by_this_rule` is that
+> claim.
+>
+> **AND `evidencePolicyAsymmetry()` IS NOW THE HYGIENE SIGNAL, NOT THE RULE.** It still reports a
+> lopsided pair and `CodEvidencePolicyAsymmetryTest` still fails the build on one, so the owner is
+> told their cells do not say what they look like they say. The argument that a build failure was
+> the right enforcement point was wrong in one respect, recorded at the method: a report on a
+> committed file says nothing about a row **already in the table** under a configuration that has
+> since changed, and rows outliving a rule is the stated reason both evidence checks exist on each
+> side of this workflow.
+>
+> **WHAT IS STILL NOT PREVENTED, unchanged and not described as closed:** the mislabelling itself.
+> A merchant may still record their courier's collection as a `merchant` one. It now faces the same
+> evidence policy as any other label and grants no authority, so what it costs is the accuracy of
+> the collector-liability trail. Detecting it needs the courier's own confirmation, which exists and
+> which the ruling's *"preserve legitimate merchant-side pending collection recording"* forbids
+> making mandatory.
+>
 >> **THE MECHANICAL NOTE IN "One mechanical note for whoever words the kinds" IS NOW HISTORY.** The
 > `evidence` field is exempt from `XSS::STRIPPED_SUBSTRINGS` (`XSS::PRESERVED_KEYS`), under the same
 > ruling and with its render-path premise asserted by
@@ -179,7 +229,7 @@ column either, it would have been silently truncated.
 
 | claim | instrument |
 |---|---|
-| a filled cell binds only its own collector | `Tests\Unit\Commerce\CodEvidenceDecisionTest::test_a_filled_cell_does_not_bind_another_collector` — asserts the non-binding as a FEATURE of the keying, which it is; it does not assert that the key is trustworthy |
+| a filled cell binds every collector type a CALLER could name, and only its own when the type was DERIVED | `Tests\Unit\Commerce\CodEvidenceDecisionTest::test_a_filled_cell_binds_every_collector_a_caller_could_name` — **this row asserted the OPPOSITE until 2026-12-04**, when the owner ruled that *"caller-selected strings must not determine which security or evidence policy applies"*. The old case pinned the non-binding as a FEATURE of the keying, which it is for a type the platform derives and was the defect for one the caller names. The keying survives where it means something: `Tests\Unit\Commerce\CodEvidencePolicySubjectTest::test_a_couriers_own_confirmation_is_judged_by_the_courier_vocabulary_alone` |
 | all three cells ship empty | `CodEvidenceDecisionTest::test_the_authoritative_evidence_decision_ships_unset` — invert it, naming the decision, when `J270` is answered |
 | the collector id is of the order's store | `Tests\Feature\Commerce\CodSettlementWorkflowTest::test_a_courier_collector_must_name_a_delivery_boy_of_the_orders_store` and `::test_a_merchant_collector_must_name_a_user_of_the_orders_store` |
 | `delivery_company` is unresolvable by design | `CodSettlementWorkflowTest::test_a_delivery_company_collector_is_still_only_a_positive_integer` — fails the day a `delivery_companies` table appears |

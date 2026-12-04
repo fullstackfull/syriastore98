@@ -383,25 +383,34 @@ final class CodSettlementRule
      * six, leave `merchant` at one, and six digits are not required of anybody, because the same
      * collection can be recorded as `merchant`.
      *
-     * WHAT THIS METHOD DOES, AND WHY IT IS THE RIGHT INSTRUMENT. It returns a sentence naming any
-     * such weakness, or null. `config/cod.php` is a COMMITTED file, so the owner's edit arrives
-     * through git and CI -- which makes a ratchet the enforcement point and a runtime refusal the
-     * wrong tool: refusing a legitimate collection because a config cell is lopsided would invent a
-     * restriction on a money path to punish a documentation problem.
-     * {@see \Tests\Unit\Commerce\CodEvidencePolicyAsymmetryTest} fails the build instead, naming
-     * the pair and the remedy, so the owner raising one cell is told at once that the other must
-     * rise with it -- or that they accept the substitution, which is a decision they may take
-     * knowingly by raising both to the floor they want.
+     * WHAT THIS METHOD IS, AND WHAT IT IS NO LONGER. **CHANGED 2026-12-04.** It returns a sentence
+     * naming any such weakness, or null, and it is now a CONFIGURATION-HYGIENE report:
+     * {@see \Tests\Unit\Commerce\CodEvidencePolicyAsymmetryTest} fails the build on a lopsided
+     * configuration so the owner is told their cells do not say what they look like they say.
      *
-     * WHAT IT CANNOT PREVENT, STATED PLAINLY BECAUSE A GUARD THAT OVERSTATES ITSELF IS WORSE THAN
-     * NONE. A merchant whose courier collected the cash can record the event as a `merchant`
-     * collection with themselves as collector, and nothing in this system knows otherwise: the only
-     * other signal is `orders.deliveryboy_id`, and an assigned order whose cash the MERCHANT took at
-     * the counter is an ordinary, legitimate case. That substitution grants no authority the
-     * merchant lacked and produces the same money, so what it costs is the accuracy of the
-     * collector-liability trail -- not a wallet. Detecting it would need a second attestation, which
-     * is the courier confirmation surface this ruling already provides and cannot be made mandatory
-     * without closing the merchant workflow the same ruling preserves.
+     * THE RULE ITSELF MOVED INTO THE MONEY PATH, WHICH IS WHAT THE 2026-12-04 RULING ASKED FOR:
+     * *"Caller-selected strings must not determine which security or evidence policy applies."*
+     * {@see self::evidencePolicySubjects()} is that rule -- a claimed collector type is judged
+     * against every type the caller could have claimed, so the substitution this method describes
+     * no longer WORKS, whatever the cells say. The paragraph this one replaces argued that a
+     * ratchet was the enforcement point *because* a runtime refusal would invent a restriction on a
+     * money path. That argument was wrong in one respect and it is worth recording why: a report on
+     * a committed file says nothing at all about a row ALREADY IN THE TABLE under a configuration
+     * that has since changed, and rows outliving a rule is the stated reason both the floor and the
+     * kinds checks exist on each side of this workflow. The restriction worry was answered by
+     * measurement instead -- the shipped cells make the new rule byte-identical to the old one.
+     *
+     * WHAT NOTHING HERE PREVENTS, STATED PLAINLY BECAUSE A GUARD THAT OVERSTATES ITSELF IS WORSE
+     * THAN NONE, AND IT IS A DIFFERENT THING FROM THE POLICY ASYMMETRY. A merchant whose courier
+     * collected the cash can record the event as a `merchant` collection with themselves as
+     * collector, and nothing in this system knows otherwise: the only other signal is
+     * `orders.deliveryboy_id`, and an assigned order whose cash the MERCHANT took at the counter is
+     * an ordinary, legitimate case. That mislabelling grants no authority the merchant lacked, is
+     * now judged by the same evidence policy as any other label, and produces the same money -- so
+     * what it costs is the accuracy of the collector-liability trail, not a wallet and no longer a
+     * weaker rule. Detecting it would need a second attestation, which is the courier confirmation
+     * surface this ruling already provides and cannot be made mandatory without closing the
+     * merchant workflow the same ruling preserves.
      *
      * @return string|null a sentence naming the weakest pair, or null when the policy is monotonic
      */
@@ -457,16 +466,175 @@ final class CodSettlementRule
             return null;
         }
 
-        return 'the cash-collection evidence policy is weaker than it reads, because the collector '
-            . 'type is caller-selectable at the merchant door (`J410` limb 2): '
+        return 'the cash-collection evidence policy does not read as it is applied, because the '
+            . 'collector type is caller-selectable at the merchant door (`J410` limb 2): '
             . implode('; ', $findings)
-            . '. Raise the weaker cell to match, or accept the substitution knowingly.';
+            . '. The money path is not weaker than the strictest of these cells -- '
+            . 'CodSettlementRule::evidencePolicySubjects() judges a caller-chosen label against '
+            . 'every label it could have been -- so raise the weaker cell to say what you mean, or '
+            . 'accept that the stricter one governs every self-recorded collection.';
+    }
+
+    /**
+     * WHOSE EVIDENCE POLICY GOVERNS THIS EVENT. `J410` LIMB 2, OWNER RULING 2026-12-04.
+     *
+     * =============================================================================================
+     *  THE RULING, AND WHAT WAS STILL OPEN AFTER OPTION D
+     * =============================================================================================
+     *
+     *     "Collector identity and type must be derived from authoritative authenticated identity,
+     *      assignment and authorized collection context. Caller-selected strings must not determine
+     *      which security or evidence policy applies. Complete the remaining limb consistently with
+     *      `J270`. Preserve legitimate merchant-side pending collection recording without treating
+     *      it as confirmed settlement."
+     *
+     * Option D (2026-12-03) closed the AUTHORITY half: naming a type cannot grant that type's
+     * authority, because {@see self::collectorAuthorityRefusal()} reads the stored type and asks the
+     * ORDER who the assigned courier is. The type also SELECTS WHICH EVIDENCE RULE APPLIES -- the
+     * reference floor and the kinds vocabulary are both keyed on it -- and at the merchant door it
+     * is request input. A filled `courier` cell beside an empty or lower `merchant` one therefore
+     * required nothing of anybody.
+     *
+     * ON 2026-12-04 THAT WAS *REPORTED* ({@see self::evidencePolicyAsymmetry()}) AND THAT IS NOT
+     * WHAT THE RULING ASKS FOR. A report on a committed file is configuration hygiene: it tells the
+     * owner their cells are lopsided, and it says nothing at all about a row already in the table
+     * under a configuration that has since changed -- and rows outliving a rule is the explicit
+     * reason the kinds and floor checks exist on both sides of this workflow. The rule has to be in
+     * the money path, and this method is it.
+     *
+     * =============================================================================================
+     *  THE ANSWER: ONE TYPE WHEN IT WAS DERIVED, THE WHOLE SELECTABLE SET WHEN IT WAS CLAIMED
+     * =============================================================================================
+     *
+     * {@see CodCollectionService::collectorTypeWasDerived()} answers from the (recorder kind,
+     * collector type) pair, i.e. from WHICH DOOR wrote the row -- never from request input, since
+     * neither door takes its recorder kind from its caller.
+     *
+     *   DERIVED (a courier confirming their own collection through
+     *   `Api\CodCourierConfirmationController`, which reads no type at all)
+     *       -> that collector's own cell, and nothing else. This is what preserves `J270`'s own
+     *          reasoning that *"the three collectors are not alike"*: per-collector keying survives
+     *          exactly where the type is trustworthy, so a merchant cell can never reach a courier.
+     *
+     *   CLAIMED (the merchant door, where the type is `$validated['collector_type']`)
+     *       -> every type the caller could have named ({@see
+     *          CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES}). The policy is then
+     *          IDENTICAL for every claim, which is the whole of the ruling's second sentence: the
+     *          string the caller typed cannot change which rule is applied to them.
+     *
+     * READ FROM THAT CONSTANT RATHER THAN LISTED AGAIN, so the day a door is narrowed this rule
+     * relaxes by itself and cannot go stale in the direction that re-opens the hole -- the
+     * duplicated-figure hazard CLAUDE.md records.
+     *
+     * =============================================================================================
+     *  WHAT IT COSTS TODAY: NOTHING, MEASURED
+     * =============================================================================================
+     * All three `authoritative_evidence` cells ship empty and all three `evidence_reference_digits`
+     * cells ship at 1, so the union is empty and the strictest floor is 1 -- byte-identical to the
+     * behaviour before this change. The rule bites on the owner's own first asymmetric edit, which
+     * is what they asked for, so no restriction is invented on a money path today.
+     * `Tests\Unit\Commerce\CodEvidencePolicySubjectTest::
+     * test_the_shipped_configuration_is_unchanged_by_this_rule` is that claim, in both directions.
+     *
+     * AND IT REFUSES TO *RECORD* NOTHING. A merchant may still report that a courier took the cash:
+     * the row is written and sits in the collector-liability trail as pending, which is the ruling's
+     * *"Preserve legitimate merchant-side pending collection recording without treating it as
+     * confirmed settlement."* What changed is which evidence rule that row clears before any wallet
+     * is credited.
+     *
+     * @param  object|array  $event
+     * @return array<int, string> the collector types whose policy this event must satisfy
+     */
+    public static function evidencePolicySubjects($event): array
+    {
+        if (CodCollectionService::collectorTypeWasDerived($event)) {
+            $type = strtolower(trim((string) (
+                is_array($event) ? ($event['collector_type'] ?? '') : ($event->collector_type ?? '')
+            )));
+
+            return [$type];
+        }
+
+        return CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES;
+    }
+
+    /**
+     * THE REFERENCE FLOOR THIS EVENT MUST CLEAR -- the STRICTEST of its subjects' cells.
+     *
+     * THE MAX, BECAUSE A FLOOR IS A FLOOR. Each cell says "for this collector, at least N digits".
+     * When the caller picks the label, the only requirement that preserves every cell's intent and
+     * is independent of their choice is the highest of them. The consequence is honest and is
+     * documented at the key: `0` exempts a store only when it is said across the self-selectable
+     * set, because exempting one cell while another requires digits IS the asymmetry a caller would
+     * have reached for.
+     *
+     * A collector type with no cell reads the shipped default of 1 through `config()`, which is the
+     * same fallback the single-cell version had.
+     *
+     * @param  object|array  $event
+     */
+    public static function governingReferenceDigits($event): int
+    {
+        $digits = [];
+
+        foreach (self::evidencePolicySubjects($event) as $subject) {
+            $digits[] = (int) config('cod.evidence_reference_digits.' . $subject, 1);
+        }
+
+        return $digits === [] ? 1 : max($digits);
+    }
+
+    /**
+     * THE KINDS VOCABULARY THIS EVENT MUST MATCH -- the UNION of its subjects' cells.
+     *
+     * THE UNION AND NOT THE INTERSECTION, AND THE REASON IS MEASURED RATHER THAN ASSUMED.
+     * Requiring every filled self-selectable vocabulary at once is unsatisfiable the moment two
+     * cells name disjoint vocabularies: `courier: ['waybill']` beside `merchant: ['till receipt']`
+     * would refuse every self-recorded collection for ever, which is the closure-by-disablement
+     * `J57` refused in terms. The union requires evidence the owner has declared authoritative for
+     * SOME collector they authorise, and it is the same requirement whatever the caller typed --
+     * which is what the ruling asks for. It closes the asymmetry that mattered, *"a list exists for
+     * one and not for the other"*: an empty cell can no longer mean "no kind is required at all"
+     * while another cell is filled.
+     *
+     * TWO FILLED LISTS ARE STILL NOT COMPARED, which is {@see self::evidencePolicyAsymmetry()}'s
+     * own reasoning: their contents are the owner's vocabulary for two different collectors and
+     * neither is weaker in any sense this code can judge.
+     *
+     * AND THE ONE DIRECTION IN WHICH THIS *RELAXES* A CLAIMED EVENT, STATED BECAUSE A GUARD THAT
+     * ONLY ADVERTISES ITS STRICT SIDE IS THE DOCBLOCK-ASSERTING-A-PROTECTION DEFECT AGAIN. With
+     * BOTH cells filled -- `merchant: ['till receipt']`, `courier: ['waybill']` -- an event the
+     * caller labelled `merchant` used to need a till receipt and may now be satisfied by a waybill.
+     * That is deliberate and it is not a weakening of the control, because the LABEL is what is
+     * untrustworthy: an event labelled `merchant` may really be the courier's collection, and
+     * refusing a genuine waybill on it would refuse evidence the owner has declared authoritative.
+     * What the union removes is the case that WAS a hole -- an empty cell meaning "no kind is
+     * required at all" while another cell is filled. The asymmetric case gets strictly stricter,
+     * the symmetric case is unchanged, and the both-filled case trades a requirement the caller
+     * could choose for one they cannot. The reference floor is the MAX in every case, so a claimed
+     * event never faces a lower floor than any collector's.
+     * {@see \Tests\Unit\Commerce\CodEvidencePolicySubjectTest::test_two_filled_vocabularies_are_both_satisfiable}
+     * is the measurement, and it asserts the refusal half too.
+     *
+     * @param  object|array  $event
+     * @return array<int, string>
+     */
+    public static function governingEvidenceKinds($event): array
+    {
+        $kinds = [];
+
+        foreach (self::evidencePolicySubjects($event) as $subject) {
+            foreach ((array) config('cod.authoritative_evidence.' . $subject, []) as $kind) {
+                $kinds[] = $kind;
+            }
+        }
+
+        return $kinds;
     }
 
     public static function evidenceCarriesATraceableReference($event): bool
     {
-        $collectorType = strtolower(trim((string) ($event->collector_type ?? '')));
-        $digits = (int) config('cod.evidence_reference_digits.' . $collectorType, 1);
+        $digits = self::governingReferenceDigits($event);
 
         if ($digits <= 0) {
             // The owner has exempted this collector. See that key's own comment.
@@ -571,35 +739,32 @@ final class CodSettlementRule
         $type = strtolower(trim((string) ($event->collector_type ?? '')));
 
         /*
-         * ONE LIMB THIS METHOD DOES NOT CLOSE, AND WHICH IS NOW ENFORCED ELSEWHERE AS FAR AS IT CAN
-     * BE (F4 of the independent review, 2026-12-03; limb closed 2026-12-04).
-     *
-     * **WHAT IS NOW PREVENTED:** the asymmetry. {@see self::evidencePolicyAsymmetry()} reports any
-     * configuration in which a collector type a caller can SELECT has a weaker evidence rule than
-     * one they cannot, and `Tests\Unit\Commerce\CodEvidencePolicyAsymmetryTest` fails the build on
-     * it in both directions. So the scenario the review described — `courier` raised to six digits
-     * while `merchant` stays at one, requiring six of nobody — can no longer be introduced quietly.
-     * **WHAT REMAINS, AND IS NOT PREVENTABLE HERE:** a merchant whose courier took the cash may
-     * still record it as a `merchant` collection. That grants no authority they lacked and produces
-     * the same money, so it costs trail accuracy rather than a wallet; detecting it would need a
-     * second attestation, which is exactly the courier confirmation surface this ruling provides
-     * and which cannot be made mandatory without closing the merchant workflow the same ruling
-     * preserves. The collector type binds AUTHORITY -- naming
-     * `courier` cannot grant a courier's authority -- but it also SELECTS WHICH EVIDENCE RULE
-     * APPLIES, and at the merchant door the type is still request input. So if the owner raises
-     * `cod.evidence_reference_digits.courier` to six while `merchant` stays at one (the config
-     * header suggests exactly that), a merchant whose courier collected the cash can record
-     * `collector_type = merchant` with themselves as collector and clear the lower floor; the same
-     * substitution escapes any `authoritative_evidence.courier` kinds list. **THE MONEY OUTCOME IS
-     * UNCHANGED** -- a merchant attesting their own store's collection is the authorised path, so
-     * this is trail integrity and a defeated per-collector control, not a wallet hole -- which is
-     * why no behaviour change is made here. It is `J410`'s second limb, recorded as open rather
-     * than silently included in *"`J270` is answered"*.
-     *
-     * NEVER THE CALLER'S WORD FOR IT, which is the ruling's first sentence. The type is read
-         * from the STORED row, and what it unlocks is decided by configuration and by the order --
-         * so naming a type cannot grant the authority of that type. `J410` is preserved: this adds
-         * conditions and removes none.
+         * `J410` LIMB 2 IS CLOSED AND NOT BY THIS METHOD -- so what this one answers, and what it
+         * does not, is worth stating where the type is first read (F4 of the independent review,
+         * 2026-12-03; limb closed 2026-12-04 under the owner's ruling of that date).
+         *
+         * THIS METHOD ANSWERS AUTHORITY. The type is read from the STORED row and what it unlocks
+         * is decided by configuration and by the ORDER, so naming a type cannot grant the authority
+         * of that type: a claimed `courier` still has to be the assigned courier's own confirmation
+         * and a claimed `delivery_company` still has no implemented arm. `J410` is preserved -- this
+         * adds conditions and removes none.
+         *
+         * THE TYPE ALSO SELECTS WHICH *EVIDENCE RULE* APPLIES, and that was the open limb: at the
+         * merchant door the type is request input, so a six-digit `courier` floor beside a
+         * one-digit `merchant` one required six digits of nobody (the config header suggested
+         * exactly that configuration), and a filled `authoritative_evidence.courier` was escapable
+         * the same way. {@see self::evidencePolicySubjects()} closes it: a label the caller chose is
+         * judged against every label they could have chosen, so the policy applied is the same
+         * whatever they typed -- the ruling's *"Caller-selected strings must not determine which
+         * security or evidence policy applies."*
+         *
+         * WHAT REMAINS, NAMED RATHER THAN DESCRIBED AS CLOSED: a merchant whose courier took the
+         * cash may still RECORD it as a `merchant` collection. It grants no authority they lacked,
+         * is now judged by the same evidence rule as any other label, and produces the same money,
+         * so it costs the accuracy of the collector-liability trail. Detecting it would need a
+         * second attestation -- the courier confirmation surface this ruling provides -- which
+         * cannot be made mandatory without closing the merchant workflow the same ruling preserves
+         * (*"Preserve legitimate merchant-side pending collection recording"*).
          */
         if (! (bool) config('cod.settling_collectors.' . $type, false)) {
             return self::REASON_COLLECTOR_CANNOT_SETTLE;
@@ -744,8 +909,7 @@ final class CodSettlementRule
      */
     public static function evidenceIsAuthoritative($event): bool
     {
-        $collectorType = strtolower(trim((string) ($event->collector_type ?? '')));
-        $kinds = (array) config('cod.authoritative_evidence.' . $collectorType, []);
+        $kinds = self::governingEvidenceKinds($event);
 
         if ($kinds === []) {
             return true;
