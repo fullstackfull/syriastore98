@@ -1353,9 +1353,39 @@ if (!function_exists('metaKeywordSetting')) {
     function metaKeywordSetting($metakeyword = null, $metadesc = null, $metaimage = null, $slug = null)
     {
         $url = route('landing_page', $slug);
-        $metakeyword = $metakeyword ?? config('app.name');
-        $metadesc = $metadesc ?? config('app.name');
-        $metaimage = $metaimage ?? config('app.name');
+
+        /*
+         * `P03-MP-01`, THE PER-PAGE LIMB — WHAT THIS PARTICULAR PAGE IS ABOUT.
+         *
+         * `GAP-118` made these four values per-STORE. They were still per-store on every page of
+         * the catalogue, which left three measured defects in the output below:
+         *
+         *   * `$url` is `route('landing_page', $slug)` — the shop's FRONT DOOR — so `og:url` and
+         *     `twitter:url` named the home page on every page. A shopper sharing a product link
+         *     published the front door instead of the product.
+         *   * `og:type` was the literal `website` on a product page.
+         *   * `<meta name="description">` carried the store's single configured line on every
+         *     product, and the product's own text reached nothing.
+         *
+         * `App\Support\Storefront\StorefrontPageMeta` answers null for every page that has no
+         * subject of its own and for every render that is not a storefront request, so each `??`
+         * below leaves the existing per-store value exactly where it was — which is what keeps
+         * `P03-MP-02`'s twelve-page assertions measuring what they were written to measure. It
+         * takes its store from the ROUTE, never from this function's arguments and never from the
+         * guard; see that class's docblock for what either would have published.
+         *
+         * NO TAG IS ADDED HERE. The output below is asserted at exactly twelve `<meta>` elements
+         * by `MetaKeywordSettingEscapingTest`, whose cases call this function directly with no
+         * request; only VALUES move. The one extra tag this limb emits — the merchant's own
+         * keywords for a CMS page — is appended at the bottom, where it is conditional.
+         */
+        $pageMeta = \App\Support\Storefront\StorefrontPageMeta::forRequest();
+
+        $metakeyword = $pageMeta?->metaTitle() ?? $metakeyword ?? config('app.name');
+        $metadesc = $pageMeta?->metaDescription() ?? $metadesc ?? config('app.name');
+        $metaimage = $pageMeta?->metaImage() ?? $metaimage ?? config('app.name');
+        $url = $pageMeta?->pageUrl() ?? $url;
+        $ogType = $pageMeta?->ogType() ?? 'website';
         $slug = $slug ?? config('app.name');
         // GAP-118 / P03-MP-02, TWO defects in the statement below. See
         // tests/Unit/Security/MetaKeywordSettingEscapingTest.
@@ -1391,7 +1421,7 @@ if (!function_exists('metaKeywordSetting')) {
         <meta name='title' content='" . e((string) $metakeyword) . "'>
         <meta name='description' content='" . e((string) $metadesc) . "'>
 
-        <meta property='og:type' content='website'>
+        <meta property='og:type' content='" . e((string) $ogType) . "'>
         <meta property='og:url' content='" . e((string) $url) . "'>
         <meta property='og:title' content=' " . e((string) $metakeyword) . "'>
         <meta property='og:description' content='" . e((string) $metadesc) . "'>
@@ -1435,6 +1465,14 @@ if (!function_exists('metaKeywordSetting')) {
          * a storefront request, so a console or panel render emits nothing.
          */
         $script .= \App\Support\Storefront\StorefrontSeo::markupForCurrentRequest();
+
+        /*
+         * `P03-MP-01` — THE MERCHANT'S OWN KEYWORDS FOR THIS PAGE, which the twelve tags above have
+         * no slot for. Conditional: it emits nothing unless the merchant wrote keywords for the CMS
+         * page being rendered, which is why it is here rather than in the block above, whose
+         * element count `MetaKeywordSettingEscapingTest` holds at exactly twelve on a direct call.
+         */
+        $script .= \App\Support\Storefront\StorefrontPageMeta::extraMarkupForCurrentRequest();
 
         return $script;
     }
@@ -4475,5 +4513,40 @@ if (!function_exists('platform_feature_enabled')) {
     function platform_feature_enabled(string $key, ?int $storeId = null, bool $default = false): bool
     {
         return \App\Support\Control\FeatureControl::enabled($key, $storeId, $default);
+    }
+}
+
+if (!function_exists('storefrontPageTitle')) {
+    /**
+     * `P03-MP-01` — THE STOREFRONT'S `<title>`, WHICH WAS A GENERIC CONSTANT ON EVERY PAGE.
+     *
+     * All four copies of `front_end/layouts/app.blade.php` printed `yield('page-title')` straight
+     * into `<title>`, and every storefront view sets a STATIC string into that section. Measured on
+     * rendered pages before this function existed: the detail page of every product of every store
+     * titled itself `Products`; the listing the same; home `Home Page`; the blog `Blog Page`;
+     * collections `Collections Page`. **The store's own name appeared in no `<title>` anywhere on
+     * the storefront** -- the single most-read line of a search result, identical for every shop on
+     * the platform.
+     *
+     * The section's text is kept as the FALLBACK rather than discarded: a page with no subject of
+     * its own is still that view's page, and 32 views already supply a reasonable label for it.
+     *
+     * THE STORE COMES FROM THE ROUTE. `App\Support\Storefront\StorefrontPageMeta` is the one
+     * authority (see its docblock for why neither the guard nor an argument can be trusted here),
+     * and it answers null for any render that is not a storefront request -- a panel page or a
+     * console render then keeps exactly the title it had.
+     *
+     * Returns PLAIN TEXT. The four call sites print it with `{{ }}`, so there is exactly one
+     * escaping site and a merchant-written product name cannot close the element.
+     */
+    function storefrontPageTitle($sectionTitle = null)
+    {
+        $pageMeta = \App\Support\Storefront\StorefrontPageMeta::forRequest();
+
+        if ($pageMeta === null) {
+            return trim((string) $sectionTitle);
+        }
+
+        return $pageMeta->documentTitle(is_string($sectionTitle) ? $sectionTitle : null);
     }
 }
