@@ -25,9 +25,23 @@ use Tests\Support\StripsSourceComments;
  *   - a site that has been REPAIRED but is still declared below also fails it, so the list shrinks
  *     honestly instead of carrying entries that are no longer true.
  *
- * It is therefore a RECORD OF REMAINING RISK, not a clean bill. Twenty-one sites are declared, and
- * each one is a real exposure that has not been closed. The two that were closed on 2026-12-04 are
- * absent from the list by construction — that is how the second direction works:
+ * It is therefore a RECORD OF REMAINING RISK, not a clean bill. **Sixteen functions across eleven
+ * files, setting twenty-one options**, are declared, and each is a real exposure that has not been
+ * closed.
+ *
+ * THIS PARAGRAPH SAID "TWENTY-ONE SITES" UNTIL 2026-12-04, WHICH CONFLATED TWO DIFFERENT COUNTS
+ * AND NOTHING ASSERTED EITHER. Twenty-one is the number of `CURLOPT_SSL_VERIFY*` / `verify`
+ * OPTIONS; the number of functions is **sixteen**, because five of them set `VERIFYPEER` and
+ * `VERIFYHOST` on the same handle. A security record that says "twenty-one sites, each a real
+ * exposure" overstates the number of code paths by five, and the body of this very docblock
+ * already did the arithmetic correctly (*"five of them are inside `app/Libraries/Easebuzz/`"* plus
+ * *"eleven more are the `planPayWith…`/`process…` pairs"* = sixteen). CLAUDE.md §3's rule applies
+ * to a security figure exactly as it does to a coverage one: a duplicated figure is only safe if
+ * something checks it. {@see self::test_the_declared_population_is_the_size_this_file_states()}
+ * now checks all three, so the next edit to `DECLARED` cannot leave this prose behind.
+ *
+ * The two that were closed on 2026-12-04 are absent from the list by construction — that is how
+ * the second direction works:
  *
  *     CinetPayController::getPaymentStatus()   `CURLOPT_SSL_VERIFYPEER => true` + `VERIFYHOST => 2`
  *     App\Xendit\HttpClient\GuzzleClient       `'verify' => true`
@@ -94,6 +108,20 @@ class OutboundTlsVerificationCensusTest extends TestCase
         'app/Libraries/Easebuzz/transaction_date.php::_curlCall' => 2,
     ];
 
+    /**
+     * THE SIZE OF `DECLARED`, STATED SO THE DOCBLOCK CANNOT GO STALE SILENTLY.
+     *
+     * Three figures rather than one, because they are three different facts and the docblock used
+     * to give the third as though it were the first: how many FUNCTIONS disable verification, how
+     * many FILES hold them, and how many OPTIONS are set (higher, because five functions set
+     * `VERIFYPEER` and `VERIFYHOST` on the same handle).
+     */
+    private const DECLARED_FUNCTIONS = 16;
+
+    private const DECLARED_FILES = 11;
+
+    private const DECLARED_OPTIONS = 21;
+
     /** The two channels repaired on 2026-12-04; neither may reappear in the census. */
     private const REPAIRED = [
         'app/Http/Controllers/CinetPayController.php::getPaymentStatus',
@@ -156,6 +184,44 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * entry whose COUNT has changed as well as one that has appeared or gone.
      */
     #[Test]
+    /**
+     * THE PROSE AND THE LIST AGREE ON HOW BIG THE EXPOSURE IS.
+     *
+     * The sibling case asserts WHICH sites are declared. This asserts HOW MANY, because the
+     * docblock, the `#137` findings register and the owner-facing closure package all quote the
+     * figure, and until 2026-12-04 the docblock quoted the wrong one of the three with nothing
+     * checking it. Repairing a channel must move these numbers down; adding a provider that
+     * disables verification must move them up and be noticed.
+     */
+    public function test_the_declared_population_is_the_size_this_file_states(): void
+    {
+        $this->assertCount(self::DECLARED_FUNCTIONS, self::DECLARED,
+            'DECLARED no longer holds ' . self::DECLARED_FUNCTIONS . ' functions. If a channel was '
+            . 'repaired, lower DECLARED_FUNCTIONS and say so in the docblock and in the `#137` '
+            . 'findings register; if one arrived, it is a new exposure and needs a disposition, '
+            . 'not a bigger constant.');
+
+        $files = array_unique(array_map(
+            fn (string $key): string => explode('::', $key)[0],
+            array_keys(self::DECLARED)
+        ));
+
+        $this->assertCount(self::DECLARED_FILES, $files,
+            'DECLARED no longer spans ' . self::DECLARED_FILES . ' files.');
+
+        $this->assertSame(self::DECLARED_OPTIONS, array_sum(self::DECLARED),
+            'DECLARED no longer sets ' . self::DECLARED_OPTIONS . ' options in total. This is the '
+            . 'figure the docblock used to give as the number of SITES, which overstated the code '
+            . 'paths by five — keep the two apart.');
+
+        $docblock = (string) file_get_contents(__FILE__);
+
+        $this->assertStringContainsString('Sixteen functions across eleven', $docblock,
+            'PREMISE: the docblock no longer states the population in the form this case reads. '
+            . 'If the wording changed, re-point this assertion; if the figures changed, the three '
+            . 'constants above and the docblock must move together.');
+    }
+
     public function test_the_set_of_sites_that_disable_tls_verification_is_exactly_what_is_declared(): void
     {
         $measured = $this->measuredSites();

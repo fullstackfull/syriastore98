@@ -656,12 +656,32 @@ class CodCollectionService
                 'updated_at' => now(),
             ]);
         } catch (\Throwable $e) {
+            /*
+             * THE LOG SAYS WHAT HAPPENED, AND KEEPS THE LIKELY CAUSE AS A HYPOTHESIS.
+             *
+             * Until 2026-12-04 the `reason` key read *"one event per order is enforced by a unique
+             * index; this order may already have a recorded collection"* -- unconditionally, for
+             * every `\Throwable`. That is one inferred diagnosis standing in for the measured
+             * symptom, which this repository has corrected elsewhere for the same reason: a lost
+             * connection, a column the environment has not migrated, or a type the driver refuses
+             * all arrive here, and every one of them was reported to the operator as a duplicate
+             * collection. Someone reading the log would have gone looking for an event that does
+             * not exist.
+             *
+             * `exception` and `message` are the measurement. `likely_cause` keeps the duplicate
+             * hypothesis, which IS the common case (`cod_collection_events` carries
+             * `unique('order_id')`), labelled as a guess rather than stated as the reason. The
+             * message is included because the class alone does not distinguish a unique-constraint
+             * violation from any other `QueryException`.
+             */
             Log::warning('COD collection refused: the event could not be written', [
                 'order_id' => $order->id ?? null,
                 'store_id' => $order->store_id ?? null,
-                'reason' => 'one event per order is enforced by a unique index; this order may '
-                    . 'already have a recorded collection',
                 'exception' => $e::class,
+                'message' => $e->getMessage(),
+                'likely_cause' => 'one event per order is enforced by a unique index, so a second '
+                    . 'collection on the same order lands here -- but any write failure does too; '
+                    . 'read `exception` and `message` before concluding it is a duplicate',
             ]);
 
             return false;
