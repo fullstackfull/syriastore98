@@ -134,10 +134,20 @@ class NoTestReachesALivePaymentHostTest extends TestCase
      * harness and against the sentence it replaced: a claim about a container measured on five
      * files is a claim about five files.
      *
-     * FIVE OF THE SIX HAVE NO SEAM TO DOUBLE (four initiations written as a raw handle inside the
+     * **THE TABLE ABOVE IS THE 2026-12-05 MEASUREMENT AS TAKEN, BEFORE THE RAZORPAY SEAM LANDED
+     * LATER THE SAME DAY. Its last row's SITE no longer exists**: `getPaymentStatus()` opens no
+     * handle, the transport is `RazorpayPaymentVerifier::fetch()`, and the attempt is gone because
+     * `PlanPaymentNewlyGuardedTest` now binds a double rather than declaring the host. The row is
+     * kept, dated, rather than edited, because it is evidence of the incident's size; an
+     * independent review found the paragraph BELOW it still written in the present tense, which is
+     * the half that misleads.
+     *
+     * FOUR OF THE SIX HAVE NO SEAM TO DOUBLE (four initiations written as a raw handle inside the
      * method that builds the payload, one of them a `public static`), which is what the hatch is
-     * for. The sixth, `Khalti::verifyPayment`, DOES have one and is declared anyway, with the
-     * reason written on the class — the honest entry, not the convenient one.
+     * for. **TWO DO**, and this read "five" and "the sixth" until the seam: `Khalti::verifyPayment`
+     * has one and is declared anyway, with the reason written on the class — the honest entry, not
+     * the convenient one — and Razorpay now has one and is therefore NOT declared, which is the
+     * same rule reaching the opposite answer.
      *
      * Asserted in both directions, so an entry cannot be added without being read, and cannot be
      * left behind once the rail it was for grows a seam.
@@ -148,7 +158,14 @@ class NoTestReachesALivePaymentHostTest extends TestCase
         'tests/Feature/Commerce/CrossRailCheckoutAdoptionTest.php',
         'tests/Feature/Commerce/GatewayReturnTrustBoundaryTest.php',
         'tests/Feature/Security/PlanCouponRefusalPersistsNothingTest.php',
-        'tests/Feature/Security/PlanPaymentNewlyGuardedTest.php',
+        /*
+         * `PlanPaymentNewlyGuardedTest` LEFT THIS SET ON 2026-12-05 and the reason is the one
+         * this message asks for. It declared `api.razorpay.com` for a VERIFICATION written as a
+         * raw handle inside `RazorpayPaymentController::getPaymentStatus()`; the transport moved
+         * to `App\Services\RazorpayPaymentVerifier` and the class now binds a double, so the
+         * declaration is gone rather than suppressed. That leaves the four INITIATION rails
+         * below, which are the separate sweep.
+         */
 
         /*
          * AND ONE THAT IS NOT A PAYMENT RAIL AT ALL, WHICH IS THE PART THE PAYMENT-SHAPED

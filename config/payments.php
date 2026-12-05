@@ -500,22 +500,37 @@ return [
         /*
          * RazorpayPaymentController::getPaymentStatus
          * env key: PLAN_ACTIVATION_RAZORPAY
-         * REASON:  THE VERIFICATION IS PERFORMED AND THEN NEVER READ -- the PayTabs pattern. The
-         *          handler curls https://api.razorpay.com/v1/payments/{pay_id} with the key pair
-         *          (:130-134) and then falls straight through to the PlanOrder write (:157) and
-         *          assignPlan() (:175) with NO conditional between them. $response is consulted
-         *          only for cosmetics: `$response->amount / 100` as the price (:165) and
-         *          `$response->id` as the txn_id (:167). The payment id is a ROUTE PARAMETER,
-         *          so the caller names the transaction that is looked up and never judged: a
-         *          merchant's own ABANDONED or FAILED payment id is fetched successfully,
-         *          carries an `amount`, and activates the plan -- `status` is never read.
-         *          MEASURED LIMIT OF THAT CLAIM: with no outbound network at all (this
-         *          environment) the handler does NOT activate -- curl_exec() returns false,
-         *          `$response->amount` on null becomes an ErrorException under Laravel's error
-         *          handler, and the `catch (\Exception)` at :183 redirects with 'Plan not
-         *          found!'. So the exposure needs the provider to answer, which is why
+         * REASON:  THE VERIFICATION IS PERFORMED AND THEN NEVER READ -- the PayTabs pattern.
+         *          CITED BY METHOD, NOT BY LINE: the five line numbers this block carried until
+         *          2026-12-05 were already ~8 stale when a guard was inserted above them, went
+         *          ~20 stale when the transport moved, and pointed at a blank line, a coupon `if`
+         *          and `$price = $plan->price;` -- a reader sent to the wrong lines to verify a
+         *          claim that was still TRUE concludes the record is wrong. Found by an
+         *          independent review; nothing asserts these citations, which is why.
+         *
+         *          In `RazorpayPaymentController::getPaymentStatus()`:
+         *          `App\Services\RazorpayPaymentVerifier::fetch()` curls
+         *          https://api.razorpay.com/v1/payments/{pay_id} with the key pair from
+         *          `paymentConfig()`, and the handler then falls straight through to the
+         *          `new PlanOrder()` write and `$user->assignPlan()` with NO conditional between
+         *          them. $response is consulted only for cosmetics: `$response->amount / 100` as
+         *          the price and `$response->id` as the txn_id. The payment id is a ROUTE
+         *          PARAMETER, so the caller names the transaction that is looked up and never
+         *          judged: a merchant's own ABANDONED or FAILED payment id is fetched
+         *          successfully, carries an `amount`, and activates the plan -- `status` is never
+         *          read.
+         *          MEASURED LIMIT OF THAT CLAIM: when the fetch returns nothing the handler does
+         *          NOT activate -- curl_exec() returns false, `$response->amount` on null becomes
+         *          an ErrorException under Laravel's error handler, and the method's own
+         *          `catch (\Exception)` redirects with 'Plan not found!'. **This read "with no
+         *          outbound network at all (this environment)", which is FALSE about this
+         *          container** -- CLAUDE.md §3 records that it has egress through an agent proxy,
+         *          and a document claiming otherwise is what sent a fabricated credential to a
+         *          live provider. What makes a test return nothing here is the bound double or
+         *          `Tests\Support\Security\StrayOutboundCall`'s refusal, NOT the absence of a
+         *          network. So the exposure needs the provider to answer, which is why
          *          PlanPaymentNewlyGuardedTest proves this one structurally -- there is no
-         *          conditional of any kind between the curl and assignPlan() -- rather than by
+         *          conditional of any kind between the fetch and assignPlan() -- rather than by
          *          driving the route.
          * RE-ENABLE WHEN: the gate becomes a required `$response->status === 'captured'` (and a
          *          matching amount) on a response that is required to have been fetched at all.
