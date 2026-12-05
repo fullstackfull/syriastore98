@@ -59,8 +59,9 @@ use Illuminate\Support\Str;
  *      cannot serialise.
  *
  * WHY THE STATE LIVES IN THE CACHE AND NOT IN A COLUMN. `customers.password_otp` is declared
- * `integer()` (database/migrations/2023_12_15_112855_create_customers_table.php:39) and NO
- * migration alters it. The web flow in Customer\Auth\CustomerLoginController:154 nevertheless
+ * `integer()` (`database/migrations/2023_12_15_112855_create_customers_table.php`, the
+ * `password_otp` column of its `customers` blueprint) and NO migration alters it. The web flow in
+ * `CustomerLoginController::sendPasswordOtp()` nevertheless
  * writes `Hash::make($otp)` -- a 60-character bcrypt string -- into it. SQLite's dynamic typing
  * accepts that, which is why it passes in tests; MySQL stores 0 (or errors in strict mode), so
  * `Hash::check()` can never match and THE SECURE WEB RESET IS BROKEN ON THE PRODUCTION ENGINE.

@@ -28,7 +28,7 @@ The first report could only argue the engine behaviour from the declared column 
 MySQL semantics, because the container had no MySQL server. **It now does.** MySQL 8.0.46 was
 installed, an isolated instance started on its own datadir and socket, and
 `tests/Support/Security/bin/verify-sec13-migration-on-mysql.php` run against it:
-**31 checks, 0 failures**, under the stock `sql_mode`
+**0 failures**, under the stock `sql_mode`
 (`ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION`).
 
 What that measured, rather than assumed:
@@ -44,9 +44,9 @@ What that measured, rather than assumed:
 | rows, `email`, `password` after `up()` | **unchanged**; every seeded password still verifies |
 | pre-existing `password_otp` values after `up()` | preserved as their decimal strings (`4321`, `0`, `2147483647`, `-1`, `NULL`) |
 | a 60-char hash after `up()` | stores untruncated; `Hash::check()` **matches** — the step that could never succeed on MySQL now does |
-| after `down()` | `int` again; row count unchanged; every password still verifies |
-| an in-flight hash across `down()` | **cleared to NULL**, not coerced to `0` |
-| numeric values across `down()` | preserved, including `-1` and `2147483647` |
+| after `down()` | **unchanged in every respect** — the column is still `varchar(255)`, the row set is byte-identical, and an in-flight hash still verifies. See *Rollback* below: the three rows that used to stand here measured a destructive `down()` doing its job correctly |
+| `up()` then `down()` where the column was **already** `varchar` before either ran | leaves the column and the stored hash exactly as found — the draft's own precondition 1, and the case the old `down()` damaged |
+| `up()` against a column shape nobody measured (a `DATE`) | **refused**, naming the column and the live type, altering nothing |
 | `up()` run twice | harmless |
 | `up()`/`down()` with the column absent | guarded no-ops |
 
@@ -68,8 +68,10 @@ It creates and drops its own database and refuses to run against one whose name 
 
 `database/migrations/2023_12_15_112855_create_customers_table.php:39` declares
 `$table->integer('password_otp')->nullable()` and no migration alters it.
-`app/Http/Controllers/Customer/Auth/CustomerLoginController.php:174` writes
-`Hash::make((string) $otp)` — 60 characters of bcrypt — into it.
+`CustomerLoginController::sendPasswordOtp()` writes `Hash::make((string) $otp)` — 60 characters of
+bcrypt — into it. (**Cited by METHOD since 2026-12-05**: this read `CustomerLoginController.php:174`
+and the call is at `:175`, which is `CLAUDE.md` §3's own lesson — the entry did not rot, the key
+did. The same correction applies to the draft's docblock, which said `:154`.)
 
 SQLite's type affinity accepts that, which is why the test suite never noticed. MySQL raises
 error 1366 under `STRICT_TRANS_TABLES` and coerces to `0` without it.
@@ -83,9 +85,12 @@ reset is therefore **broken, not exploitable** — no customer can complete one.
 The verify step had **no attempt limit** and neither OTP route had a **throttle**. Those are
 unreachable today precisely because nothing can verify; applying this widening by itself would
 turn a dead flow into a brute-forceable one. Both controls are implemented on this branch
-(`CustomerLoginController::MAX_OTP_ATTEMPTS`, and `throttle:auth` on both OTP POSTs —
-`routes/customer.php:126` for `send` and `:136` for `verify`) and are safe to carry while the flow
-is still inert.
+(`CustomerLoginController::MAX_OTP_ATTEMPTS`, and `throttle:auth` on both OTP POSTs — the
+`customer.password.otp.send` and `customer.password.otp.verify` declarations in
+`routes/customer.php`; **named rather than cited by line since 2026-12-05**, the previous `:126`
+and `:136` having drifted to `:163` and `:173`) and are safe to carry while the flow is still
+inert. `CustomerPasswordOtpColumnMigrationTest::test_both_web_otp_routes_are_throttled` asks the
+router rather than the file, so it cannot drift at all.
 
 **Apply the column change only in a release that already contains them.**
 
@@ -107,20 +112,71 @@ integers to their decimal strings, and every such value is already inert: the 5-
 not a parsable hash. Nulling those values would be defensible housekeeping, is not necessary, and
 is deliberately not done.
 
-## Rollback is lossy
+## Rollback is a documented no-op — CORRECTED 2026-12-05
 
-Narrowing back to `INTEGER` cannot represent a bcrypt hash. `down()` clears non-numeric values
-first — so it never leaves a column of zeros the verify step would read as "a code exists" — which
-invalidates any reset in flight at that moment. That is the cost of reversing, not a defect in
-the reversal.
+This section read:
+
+> **Rollback is lossy.** Narrowing back to `INTEGER` cannot represent a bcrypt hash. `down()`
+> clears non-numeric values first — so it never leaves a column of zeros the verify step would read
+> as "a code exists" — which invalidates any reset in flight at that moment. That is the cost of
+> reversing, not a defect in the reversal.
+
+Every sentence of that was true of the code it described, and that is what makes it the wrong
+conclusion rather than a wrong description. `down()` walked `customers`, wrote `NULL` over every
+non-numeric `password_otp` — every live reset credential — and then narrowed the column, **and it
+did all of that because the column existed**. `CLAUDE.md` §1 records that shape as GATE F's
+founding defect: *"two drafts dropped a column BECAUSE it existed and a rollback destroyed 45
+`cost_price` values"*, after which *"every `down()` is a documented no-op"*. The sibling draft in
+`database/migrations/_j74_pending/` cites that same sentence as the reason **its** `down()` is
+empty, so the two prepared migrations in this repository disagreed about one rule and this was the
+one on the wrong side of it.
+
+**The decisive case is precondition 1 above, not a hypothetical.** On a server whose `password_otp`
+was already `VARCHAR` before this file ever ran, `up()` changes nothing — so the widening is not
+this migration's to reverse — and the old `down()` would still have NULLed every stored hash and
+narrowed a column it never touched. `migrate:rollback` is one command away from that, and no backup
+names it as the thing that was lost. Measured in both directions:
+`CustomerPasswordOtpColumnMigrationTest::test_the_prepared_rollback_does_not_narrow_a_column_it_did_not_widen`
+(SQLite) and §[7b] of the MySQL harness, on the engine where the narrowing is real.
+
+**So reversing is a deliberate manual act, with a backup, or it does not happen.** Two statements,
+the first of which loses data and is necessary:
+
+```sql
+UPDATE customers SET password_otp = NULL
+ WHERE password_otp IS NOT NULL AND password_otp NOT REGEXP '^-?[0-9]+$';
+
+ALTER TABLE customers MODIFY password_otp INT NULL;
+```
+
+Without the `UPDATE`, MySQL coerces each stored hash to `0`, and the verify step's own `empty()`
+guard is the only thing between a column full of zeros and a `Hash::check()` that **throws**.
+
+## `up()` guards on the column's SHAPE, not on its name — ADDED 2026-12-05
+
+`up()` used to guard on `Schema::hasColumn()` and then issue its `->change()` unconditionally.
+`GateFSchemaGuard`'s own docblock is the argument against stopping there: a name check *"is
+therefore proof that a `CREATE` would fail, not proof that skipping it is safe"*. On a server whose
+`password_otp` had been replaced out of band this file would have altered it anyway, recorded itself
+as **Ran**, and the disagreement would have become permanent **and** invisible.
+
+`App\Support\Database\CustomerPasswordOtpSchema::assertAlterIsSafe()` now runs first and **throws,
+naming the live shape, altering nothing** — so `migrate` stops before the row is written. An integer
+column (the measured state) and a string column already wide enough (precondition 1's server) both
+pass; a `date`, a `blob`, an `enum` or a too-narrow string is refused. `assertWidened()` then asserts
+the **result**, which is the move `CodCollectionEventSchema`'s migration makes and which matters here
+for the reason this finding exists: a column that silently cannot hold what the product writes to it
+is exactly what `P01-SEC-13` **is**. On SQLite the class compares only Laravel's column type and says
+so in its notes, because a width check on an engine with type affinity would be the same error one
+level up.
 
 ## Evidence
 
 `tests/Feature/Security/CustomerPasswordOtpColumnMigrationTest` loads this draft and **executes**
 `up()` and `down()` against the test schema: row count, `email` and `password` unchanged, a
 pre-existing numeric value preserved, a 60-character hash stored and verified afterwards, the
-rollback clearing rather than coercing, and the guard making it a no-op where the column is
-absent.
+rollback rewriting nothing at all, the refusal when the live column is a shape nobody measured,
+and the guard making it a no-op where the column is absent.
 
 The MySQL behaviour itself is established by the script above, on a real server. Precondition 1
 remains, because what is still unknown is the **live** column's type: a server provisioned outside
