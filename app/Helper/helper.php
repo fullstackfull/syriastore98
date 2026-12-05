@@ -1753,6 +1753,30 @@ if (!function_exists('defaultSetting')) {
                 "more_information_title" => "",
                 'contactus_url' => '#',
 
+                /*
+                 * `PRICE-002` / `PRICE-003` — owner Decision 4
+                 * (`docs/development/OWNER-DECISIONS-2026-12-05.md` §4), ruled: *"For newly
+                 * configured pricing policies, default to HIGHEST_PRIORITY_ONLY unless the
+                 * merchant explicitly enables compatible stacking."*
+                 *
+                 * THIS IS THE ONLY WRITER OF THE NEW DEFAULT, AND IT IS WHAT MAKES THE RULING
+                 * SAFE. `defaultSetting()` runs once per store, at creation, from the six
+                 * store-creation call sites — and the loop below is `if (! $exist)`, so it never
+                 * rewrites a row. So a store created after this lands on the new default, and NO
+                 * EXISTING STORE IS TOUCHED: the ruling's first sentence ("existing stores must
+                 * not experience an unannounced price increase") is kept by the absence of a
+                 * migration rather than by a promise.
+                 *
+                 * It is in the STORE branch only. The `super admin` branch above is the platform's
+                 * own settings bag, which belongs to no store, and `null_tenant => 'open'`
+                 * (`CLAUDE.md` §1) is exactly how such a row comes to answer for one.
+                 *
+                 * `DiscountStackPolicy::defaultForNewConfiguration()` and not the literal, so the
+                 * seeder and the engine cannot disagree about what a new policy is.
+                 */
+                \App\Support\Commerce\DiscountStackPolicy::SETTING =>
+                    \App\Support\Commerce\DiscountStackPolicy::defaultForNewConfiguration(),
+
             ];
         }
 

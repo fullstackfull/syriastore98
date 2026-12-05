@@ -194,7 +194,7 @@ final class CouponBasketAllocator
      * rounding is applied, so there is no remainder to carry on a last line; the published figures
      * are rounded once, by `SetNumber()`, as they always were.
      */
-    public function discountForLine(float $lineTotal, $productId, $categoryId): float
+    public function discountForLine(float $lineTotal, $productId, $categoryId, $qty = null): float
     {
         if ($this->inert || $lineTotal <= 0.0) {
             return 0.0;
@@ -220,7 +220,7 @@ final class CouponBasketAllocator
          * share less than the coupon is worth. The shares then still sum to at most the coupon's
          * value — the one direction that cannot overpay a shopper.
          */
-        if (DiscountStackPolicy::couponIsSuppressedFor($this->coupon->store_id ?? null, $productId)) {
+        if (DiscountStackPolicy::couponIsSuppressedFor($this->coupon->store_id ?? null, $productId, $qty)) {
             return 0.0;
         }
 

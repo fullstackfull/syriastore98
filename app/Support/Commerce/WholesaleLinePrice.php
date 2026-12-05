@@ -164,22 +164,40 @@ final class WholesaleLinePrice
     /**
      * Does a quantity tier match this line?
      *
-     * Read with the engine's own model and its own predicate — `where('product_id', …)` and
-     * `$qty >= min_qty && $qty <= max_qty` — so "a tier applies" is the engine's answer and not a
-     * second opinion. The engine `break`s on the first match, which makes "any row matches"
-     * equivalent.
-     *
      * @param  array<string, mixed>  $data
      */
     private static function tierMatches(Product $product, array $data): bool
+    {
+        return self::tierApplies($product, (int) ($data['qty'] ?? 1));
+    }
+
+    /**
+     * Does a quantity tier cover `$qty` for this product?  `PRICE-002`'s eligibility, in one place.
+     *
+     * Read with the engine's own model and its own predicate — `where('product_id', …)` and
+     * `$qty >= min_qty && $qty <= max_qty` — so "a tier applies" is the ENGINE's answer and not a
+     * second opinion. The engine `break`s on the first match, which makes "any row matches"
+     * equivalent.
+     *
+     * PUBLIC SINCE owner Decision 4, and only because a SECOND caller needs the same answer:
+     * `DiscountStackPolicy::higherPriorityLayersFor()` has to know whether a line is priced at its
+     * declared quantity-tier basis before it can decide whether a coupon may reach it. A copy of
+     * the comparison there is how the suppression and the price come to disagree about whether a
+     * tier applied — the error direction that withholds a shopper's coupon for a discount the
+     * engine never gave them. `line()` above still asks through `tierMatches()`, so there is one
+     * predicate and two callers rather than two predicates.
+     *
+     * NO MODULE TEST HERE, deliberately. `class_exists` only says the class is loaded; whether the
+     * price-list engine GOVERNS a store is `PriceExplanation::engineFor()`'s question, and the
+     * caller asks it. Answering it here too would put the module gate in two places.
+     */
+    public static function tierApplies(Product $product, int $qty): bool
     {
         $wholesale = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::class;
 
         if (! class_exists($wholesale)) {
             return false;
         }
-
-        $qty = $data['qty'] ?? 1;
 
         foreach ($wholesale::where('product_id', $product->id)->get() as $tier) {
             if ($qty >= $tier->min_qty && $qty <= $tier->max_qty) {
