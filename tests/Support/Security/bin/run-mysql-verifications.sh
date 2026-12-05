@@ -1317,6 +1317,44 @@ run_one verify-cod-collection-events-migration-on-mysql \
   "CODEV_MYSQL_SOCKET=${SOCK}" "CODEV_MYSQL_HOST=${HOST}" "CODEV_MYSQL_PORT=${PORT}" \
   "CODEV_MYSQL_DATABASE=codev_verify" "CODEV_MYSQL_USERNAME=${USER_NAME}" "CODEV_MYSQL_PASSWORD=${PASS}"
 
+# J330 -- THE EXCHANGE-DIFFERENCE PAYMENT-REQUEST TABLE, ADDED 2026-12-05. SIBLING OF THE COD
+# SCRIPT ABOVE, AND THE SAME ARGUMENT FOR BEING A SCRIPT: the suite never runs this migration
+# against a server whose table already exists, and SQLite cannot observe a type at all.
+#
+# Four of its claims are the reason it is not a Feature test:
+#
+#   * the live `SHOW CREATE TABLE` must be BYTE-IDENTICAL to `ExchangePaymentRequestSchema::
+#     MEASURED`. THAT CONSTANT DID NOT EXIST WHEN THE GUARD WAS FIRST WRITTEN: the guard shipped
+#     comparing column names only, on the belief that the container had no MySQL server. It had one,
+#     running on this socket the whole time -- the premise CLAUDE.md records as having been "wrong in
+#     both directions". This script is how the measurement was taken, and it is what keeps the
+#     constant a measurement rather than a transcription of the migration.
+#   * NO timestamp may carry an `ON UPDATE`. A request row is UPDATED three times over its life
+#     (asked, accepted, settled), so a promoted `requested_at` would be rewritten by the acceptance
+#     and the record of WHEN the customer was asked to pay would be gone, with no error anywhere.
+#     All six are `->nullable()` for exactly that reason -- the defence `cod_collection_events.
+#     collected_at` could not use. The server here has `explicit_defaults_for_timestamp` ON, so
+#     agreement alone would be weak evidence: section [3] INTRODUCES the promotion with an ALTER and
+#     requires the guard to catch it AND name the column, and drops a unique key to the same end.
+#   * both UNIQUE keys must refuse AT THE ENGINE, on the non-strict production connection:
+#     `blocking_exchange_id` so one exchange difference cannot be collected twice (driven in all
+#     three directions -- a second live request refused, a DECLINED one releasing the exchange
+#     because NULLs are distinct, and the re-quote then blocking a third), and `provider_reference`
+#     PLATFORM-WIDE so store B cannot present store A's capture as payment for B's own exchange.
+#     A key on `(store_id, provider_reference)` would have ADMITTED that row -- the same reasoning
+#     the COD script records for its key on `order_id` alone -- with a positive control proving the
+#     refusal is about the shared reference and not about the store.
+#   * `down()` must leave the table and its rows, and section [9] must find the rail INERT with the
+#     table absent while `replacementMayBeReleased()` still answers YES. Production execution of
+#     this migration is NOT authorised, so that is the state every live environment is in, and a
+#     fail-closed answer there would hold every exchange replacement on the platform -- the GAP-1409
+#     shape, a lockout introduced by a feature nobody turned on.
+#
+# RUN BY HAND FIRST, not wired blind: 42 checks, 0 failed on 10.11.14-MariaDB.
+run_one verify-exchange-payment-requests-migration-on-mysql \
+  "EPRV_MYSQL_SOCKET=${SOCK}" "EPRV_MYSQL_HOST=${HOST}" "EPRV_MYSQL_PORT=${PORT}" \
+  "EPRV_MYSQL_DATABASE=eprv_verify" "EPRV_MYSQL_USERNAME=${USER_NAME}" "EPRV_MYSQL_PASSWORD=${PASS}"
+
 # J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
 # ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
 # 1 and would have made every other result on it ambiguous. Measured against this branch's own base
