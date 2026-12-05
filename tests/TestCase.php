@@ -5,6 +5,7 @@ namespace Tests;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\ComposerClassLoaderGuard;
+use Tests\Support\Security\StrayOutboundCall;
 use Tests\Support\TestDatabaseGuard;
 
 abstract class TestCase extends BaseTestCase
@@ -57,6 +58,24 @@ abstract class TestCase extends BaseTestCase
      * answer -- only where a WRITE lands.
      */
     protected bool $usesTheRealThemeDisk = false;
+
+    /**
+     * HOSTS THIS TEST CLASS IS ALLOWED TO *TRY* TO REACH. Normally empty, and normally the right
+     * answer is to leave it empty and bind a double instead.
+     *
+     * It never permits egress -- `StrayOutboundCall::intercept()` refuses every transfer whatever
+     * this says, so no packet leaves either way. What it suppresses is the FAILURE, for a handler
+     * whose transport has no seam a test can replace. Keyed on the host rather than on a boolean so
+     * that the declaration states something checkable.
+     *
+     * The set of classes that declare it is ratcheted in both directions by
+     * `Tests\Unit\Security\NoTestReachesALivePaymentHostTest`, for the same reason
+     * `$usesTheRealThemeDisk` is: an escape hatch nobody reads stops being an escape hatch and
+     * becomes the normal way.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = [];
 
     /**
      * DEFENCE IN DEPTH ONLY -- this is NOT the primary isolation control.
@@ -122,6 +141,36 @@ abstract class TestCase extends BaseTestCase
         // happen inside a test BODY, never during setUp.
         if (! $this->usesTheRealThemeDisk) {
             Storage::fake(self::DISK_ROOTED_AT_THE_REPOSITORY);
+        }
+
+        // THE OUTBOUND LEDGER IS PER TEST. Cleared here rather than in tearDown so that an attempt
+        // made during a previous test's teardown, or by a test that errored before its own
+        // teardown ran, cannot be reported against this one. The shims themselves are installed
+        // once per process by tests/bootstrap.php.
+        StrayOutboundCall::forget();
+    }
+
+    /**
+     * DID THIS TEST TRY TO LEAVE THE CONTAINER?
+     *
+     * The attempt was already refused -- containment is unconditional and happens in the shim. This
+     * is the LOUD half, and it is here rather than in the shim because a throw from inside
+     * `curl_exec()` lands in the handler's own `catch` on several payment rails and becomes a flash
+     * message, which is exactly the silence this guard exists to remove. A failure in `tearDown()`
+     * cannot be caught by the code under test.
+     *
+     * `parent::tearDown()` runs FIRST so that the framework's own teardown (Mockery expectations,
+     * which several plan-rail tests key their refusals on) reports before this does: when both
+     * would fail, the one about the subject is the more useful one to see.
+     */
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+
+        $strayed = StrayOutboundCall::describeAttempts($this->outboundHostsThisTestMayAttempt);
+
+        if ($strayed !== null) {
+            self::fail($strayed);
         }
     }
 }

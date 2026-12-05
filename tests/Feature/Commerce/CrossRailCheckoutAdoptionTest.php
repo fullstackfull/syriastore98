@@ -65,6 +65,40 @@ use Tests\Support\StripsSourceComments;
 class CrossRailCheckoutAdoptionTest extends SecurityTestCase
 {
     use RefreshDatabase;
+
+    /**
+     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * =============================================================================================
+     *
+     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
+     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
+     * with no seam a test can replace.
+     *
+     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
+     * reading the ledger. The recovered branch that added the harness asserted *"the 25
+     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
+     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
+     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
+     * classes reach six sites, and every one of them is an initiation or a verification written as
+     * a raw handle INSIDE its handler:
+     *
+     *   `App\Services\PaymentService::processPaiementpro()`  ->  `www.paiementpro.net`
+     *   `App\Services\PaymentService::processCinetPay()`     ->  `api-checkout.cinetpay.com/v2/payment`
+     *   `App\Package\Payment::charge()`                      ->  `api.tap.company/v2/charges`
+     *
+     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
+     *   All three are CHECKOUT INITIATION calls with no seam of any kind -- a `curl_init()` written
+     *   inline in the method that builds the payload. Giving each one a container-resolved transport
+     *   is the right destination and is explicitly NOT this slice: the recovered branch's own note
+     *   says *"a gateway initiation that stops connecting is a shopper-visible outage and each one
+     *   wants its own production confirmation"*. AND THE RECORDED REMEDY IS UNAVAILABLE HERE for the
+     *   same reason it was unavailable to the plan railguard: this class's subject is that an
+     *   initiation DOES stamp its rail into the stored state, so an input refused before the call
+     *   deletes what it measures.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['www.paiementpro.net', 'api-checkout.cinetpay.com', 'api.tap.company'];
     use StripsSourceComments;
 
     /** The rail a handler names, and the `payment_type` spelling that reaches the same rail. */

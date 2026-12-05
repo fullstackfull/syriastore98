@@ -6462,5 +6462,8 @@
     "You have declined to pay the difference. The store has been told.": "لقد رفضت دفع الفرق، وقد أُبلغ المتجر بذلك.",
     "This payment request is no longer open.": "طلب الدفع هذا لم يعد مفتوحاً.",
     "Paying an exchange difference is not available on this store.": "دفع فرق الاستبدال غير متاح في هذا المتجر.",
-    "That payment request is not yours.": "طلب الدفع هذا ليس لك."
+    "That payment request is not yours.": "طلب الدفع هذا ليس لك.",
+    "Redemptions": "مرات الاستخدام",
+    "Redemptions count every order this store has on record with the coupon applied.": "تحتسب مرات الاستخدام كل طلب مسجَّل في هذا المتجر طُبِّقت عليه القسيمة.",
+    "Redemptions are counted from :date onwards.": "تُحتسب مرات الاستخدام اعتباراً من :date فصاعداً."
 }

@@ -4,7 +4,11 @@ namespace Tests\Feature\Security;
 
 use App\Khalti\Khalti;
 use App\Models\PlanOrder;
+use App\Services\CinetPayTransactionVerifier;
 use App\Support\Saas\SubscriptionLifecycle;
+use App\Xendit\ApiRequestor as XenditApiRequestor;
+use App\Xendit\Exceptions\ApiException as XenditApiException;
+use App\Xendit\HttpClient\ClientInterface as XenditHttpClient;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -109,6 +113,115 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
     {
         parent::setUp();
         Log::spy();
+    }
+
+    /**
+     * `ApiRequestor::$_httpClient` IS PROCESS-STATIC, so a double left there outlives this class.
+     *
+     * Unlike the container bindings, which `RefreshDatabase` and a fresh application discard
+     * between tests, Xendit's transport is a `private static` the SDK memoises on first use. A
+     * double left in it would silently answer for every later Xendit test in the same PHPUnit
+     * process -- the stalest kind of false green, and on a payment verification the direction that
+     * says "paid". `null` restores the default, because `_httpClient()` rebuilds on a falsy value.
+     */
+    protected function tearDown(): void
+    {
+        XenditApiRequestor::setHttpClient(null);
+
+        parent::tearDown();
+    }
+
+    /**
+     * REPLACE EACH RAIL'S TRANSPORT AT ITS OWN SEAM, SO THE TEST DOES NOT CALL A PAYMENT PROVIDER.
+     * =============================================================================================
+     *
+     * **THIS IS NOT HYGIENE. IT STOPPED FOUR LIVE HTTPS REQUESTS PER RUN OF THE REQUIRED GATE.**
+     * Measured 2026-12-05 with a zero-egress probe over the five plan-rail Security classes, before
+     * any of this existed:
+     *
+     *   `api-checkout.cinetpay.com/v2/payment/check`  <- this file, CinetPay arm, `apikey` in the body
+     *   `khalti.com/api/v2/payment/verify/`           <- this file, Khalti arm, `Authorization: Key …`
+     *   `api.xendit.co/v2/invoices/REF-…`             <- this file, Xendit arm, HTTP basic `auth` with the key
+     *   `api.tap.company/v2/charges/REF-…`            <- `PlanActivationReplayGuardTest`, `Bearer sk_test_…`
+     *
+     * Each carried a fabricated credential out of the container. All 147 tests passed with and
+     * without the answers, so not one was load-bearing. CLAUDE.md §3 records the same class of
+     * incident reaching `api.paystack.co`.
+     *
+     * **ONLY THIS CASE NEEDS IT**, and that is a measurement rather than an assumption: every other
+     * case here seeds a prior `plan_orders` row, so `refusePlanActivationReplay()` answers above the
+     * outbound call and the probe recorded exactly one attempt per rail across the whole class. It
+     * is bound per case rather than in `setUp()` deliberately -- if a future change makes another
+     * case reach a provider, `Tests\Support\Security\StrayOutboundCall` fails it by name and
+     * somebody reads it, which a blanket double in `setUp()` would hide.
+     *
+     * **EACH DOUBLE ANSWERS "NOT PAID", WHICH PRESERVES WHAT THIS CASE MEASURES.** The case is the
+     * positive control for the guard: *the handler got PAST the guard and into its own failure
+     * handling* -- never that it activated a plan. A double that said PAID would turn the control
+     * into an end-to-end activation test, which is a different claim and belongs with
+     * `test_a_real_khalti_purchase_records_the_reference_and_the_replay_repairs_it_at_the_payment`.
+     *
+     * **AND IT IS WHY THE RECORDED REMEDY COULD NOT BE USED.** CLAUDE.md §3 says to choose an input
+     * refused BEFORE the outbound call. Here that is precisely the thing this case exists to prove
+     * does not happen, so the rails had to become doubleable instead. Two already were
+     * (`app(Khalti::class)`, `ApiRequestor::setHttpClient()`); CinetPay was not, and
+     * {@see \App\Services\CinetPayTransactionVerifier} is the seam added for it -- which also
+     * retires this file's own note that CinetPay *"opens a raw `curl` handle inside the
+     * controller"* and cannot be doubled.
+     */
+    private function doubleTheRailsTransport(string $provider): void
+    {
+        if ($provider === 'CinetPay') {
+            /* CinetPay's own documented code for a transaction it does not know about. The
+               handler reads `$response_body['code']` and takes its error branch on anything but
+               `'00'`. */
+            $this->app->instance(CinetPayTransactionVerifier::class, new class extends CinetPayTransactionVerifier
+            {
+                public function check(array $data)
+                {
+                    return '{"code":"627","message":"TRANSACTION_NOT_FOUND","description":"the test harness does not pay"}';
+                }
+            });
+
+            return;
+        }
+
+        if ($provider === 'Khalti') {
+            /* `verifyKhaltiCapture()` classifies ANY non-200, non-zero status as REJECTED, so the
+               handler refuses the capture -- the shape the real class answers with for a token
+               Khalti will not confirm. */
+            $this->app->instance(Khalti::class, new class extends Khalti
+            {
+                public function verifyPayment($secret, $token, $amount)
+                {
+                    return ['status_code' => 404, 'data' => null];
+                }
+            });
+
+            return;
+        }
+
+        if ($provider === 'Xendit') {
+            /* THE SOCKET IS REPLACED AND NOTHING ELSE IS. `GuzzleClient::_executeRequest()` turns
+               a Xendit error response into exactly this exception, so throwing it here is what the
+               rail really does today for an invoice id Xendit has never issued -- which is what
+               every reference in this file is. `Invoice::retrieve()` has no `catch` above it, so
+               the handler's behaviour is unchanged; only the packet is gone. */
+            XenditApiRequestor::setHttpClient(new class implements XenditHttpClient
+            {
+                public function sendRequest($method, string $url, array $defaultHeaders, $params)
+                {
+                    throw new XenditApiException('DATA_NOT_FOUND: invoice not found', 404, 'DATA_NOT_FOUND');
+                }
+            });
+
+            return;
+        }
+
+        $this->fail('PREMISE: rail `' . $provider . '` has no transport double, so this case would '
+            . 'reach a live payment provider. Add one at that rail\'s seam -- see this method\'s '
+            . 'docblock -- and never by choosing an input the guard refuses, which is the one thing '
+            . 'this case must not do.');
     }
 
     /**
@@ -608,8 +721,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
      * as admitting a replay.
      *
      * With no prior row the guard must not fire. What happens next is the outbound provider call,
-     * which cannot succeed from this container, so the measurement is that the handler got PAST the
-     * guard and into its own failure handling — never that it activated a plan.
+     * so the measurement is that the handler got PAST the guard and into its own failure handling
+     * — never that it activated a plan.
+     *
+     * **THIS SENTENCE USED TO READ "which cannot succeed from this container" AND THAT WAS FALSE.**
+     * The container has egress (CLAUDE.md §3), and this case really did POST to
+     * `api-checkout.cinetpay.com`, `khalti.com` and `api.xendit.co` on every run of the required
+     * gate, each with a fabricated credential. `doubleTheRailsTransport()` is what makes the
+     * sentence true, and it answers "not paid" precisely so that what this case measures is
+     * unchanged.
      *
      * @dataProvider rails
      */
@@ -618,6 +738,20 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
         $this->seedRailSettings();
         $merchant = $this->makeMerchant();
         $plan = $this->datedPlan('499');
+
+        /*
+         * BOUND BEFORE THE REQUEST, AND THIS CALL IS WHAT MAKES THE DOCBLOCK ABOVE TRUE.
+         *
+         * `doubleTheRailsTransport()` was WRITTEN AND NEVER CALLED on the branch this was
+         * recovered from, so the sentence *"`doubleTheRailsTransport()` is what makes the sentence
+         * true"* was false in the only way that matters: measured 2026-12-05 on the recovered tree,
+         * this case still opened `https://khalti.com/api/v2/payment/verify/`
+         * (`app/Khalti/Khalti.php:37`) on every run and the CinetPay arm never reached its own
+         * post-verification branch. A private helper nobody invokes is indistinguishable from a
+         * comment -- the shim refused the packet, so nothing left the container, but the attempt
+         * is the defect and `Tests\Support\Security\StrayOutboundCall` is what said so.
+         */
+        $this->doubleTheRailsTransport($provider);
 
         $this->callReturn($provider, 'REF-' . strtoupper(uniqid()), $plan->id, $merchant);
 
@@ -635,6 +769,33 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
         );
 
         $this->assertTheGuardStayedSilent($provider);
+
+        /*
+         * THE POSITIVE HALF, AND IT IS ONLY ASSERTABLE NOW THAT THE TRANSPORT IS DOUBLED.
+         *
+         * Everything above is a negative: three things that did NOT happen, all of which are also
+         * satisfied by a handler that raised before the guard, or by one that 500'd at the
+         * outbound call -- which is what the CinetPay arm really did, every run, after a 45-second
+         * timeout or a live answer from CinetPay. With the provider's answer in hand the arm can
+         * name the branch it landed in, which is the one signal that says the handler passed the
+         * guard AND ran its own verification logic.
+         *
+         * CINETPAY ONLY, because the three rails do not share a refusal: Khalti's lands in
+         * `GuardsGatewayReturn`'s wording and Xendit's `Invoke::retrieve()` has no `catch` above
+         * it at all, so there is no common flash to assert and a shared one would be a lie about
+         * two of the three. `Transaction Unsuccesfull` (the handler's own spelling) is reachable
+         * only after `getPaymentStatus()` has answered.
+         */
+        if ($provider === 'CinetPay') {
+            $this->assertSame(
+                'Transaction Unsuccesfull',
+                session('error'),
+                'CinetPay: the handler did not land in its own post-verification branch, so this '
+                . 'case is asserting three absences about a request that never got that far. '
+                . 'Before the verification was moved behind a container seam this was not '
+                . 'observable at all -- the arm reached CinetPay itself.'
+            );
+        }
     }
 
     /**

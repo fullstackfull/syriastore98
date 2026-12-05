@@ -76,6 +76,36 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
     use RefreshDatabase;
 
     /**
+     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * =============================================================================================
+     *
+     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
+     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
+     * with no seam a test can replace.
+     *
+     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
+     * reading the ledger. The recovered branch that added the harness asserted *"the 25
+     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
+     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
+     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
+     * classes reach six sites, and every one of them is an initiation or a verification written as
+     * a raw handle INSIDE its handler:
+     *
+     *   `App\Http\Controllers\RazorpayPaymentController::getPaymentStatus()`  ->  `api.razorpay.com`
+     *
+     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
+     *   This one is a VERIFICATION, not an initiation -- the same shape CinetPay's was before it got a
+     *   seam -- so it is the next one that should get one, and the register says so. It is reached
+     *   because this class's subject is that an ENABLED provider gets PAST the fail-closed guard,
+     *   which is the same positive control the plan railguard has: an input refused earlier deletes
+     *   the measurement. Note for whoever takes the seam: that handler curls Razorpay and then never
+     *   reads the answer's `status`, which its own comment records as a live defect.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['api.razorpay.com'];
+
+    /**
      * Every newly guarded provider: [config key, HTTP verb, route name, a builder for the
      * parameters that satisfy its own gate].
      *

@@ -29,7 +29,13 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,405 Blade
+ * SUPERSEDED READING, kept per this file's convention and marked because two sentences that both
+ * look current is how a reader picks the wrong one: *"1,979 of the 2,356 raw-print sites are safe
+ * by shape. 377 are named here, out of 1,399 Blade files of which 500 hold a raw print at all."*
+ * Every figure in it has moved; the measured ones are in the sentence below, and the integer
+ * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
+ *
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,407 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1134,15 +1140,68 @@ final class UnescapedOutputCensusTest extends TestCase
            Blade source, so a comment here is harmless -- but the view's own docblock is not, and its
            first draft would have counted as a site had it spelled the raw form out while forbidding
            it. The view names the construct in words instead. */
-        $this->assertSame(1405, count(Census::bladeFiles($this->root())),
+/*
+           1,399 -> 1,400 on 2026-12-05, lane P-MKT2 / `MKT-001` (d): ONE first-party view,
+           `resources/views/coupon/_redemption_coverage.blade.php`, the sentence that states what
+           the coupon list's new `Redemptions` column counts. ZERO RAW PRINTS -- checked by reading
+           the whole file and by asking `scannableFiles()`, not inferred from the other figures:
+           every interpolation is `{{ }}`, over `MetricCaveat::message()` and `__()`, and the only
+           comment-delimiter matches are its own. ALL SIX figures were re-measured in ONE pass on
+           this tree by calling the helpers directly -- 1,400 / 503 / 2,379 / 377 / 2,002 -- rather
+           than read off successive failing runs, which is the mistake this cell records four
+           times. The five others did not move. */
+
+        /* A TWELFTH MOVE, AND THE FIRST ONE THIS FILE RECORDS WITHOUT MOVING THE FIGURE.
+           Lane P-MKT2's paragraph follows verbatim -- its READING of its own view is the
+           evidence and is not recoverable from a number -- but its figure of 1,400 is NOT
+           taken, and 1,405 is NOT raised to 1,406 either. Both would be arithmetic: the
+           lane measured 1,399 -> 1,400 on a base that carried neither q-comm's three views,
+           nor a-price's two, nor s-front's one, and the paragraph three entries above states
+           the rule this follows -- a lane CANNOT state this figure, because it is a property
+           of the integrated tree. SO THIS ASSERTION IS EXPECTED RED ON THIS BRANCH, by
+           instruction, and the delta is handed to the integrator to re-measure in ONE pass
+           on the merged checkout rather than guessed here. MEASURED ON THIS BRANCH for the
+           hand-off, by calling the helpers directly and not read off a failing run:
+           bladeFiles 1,406 / scannableFiles 503 / sites 2,379 / unsafe 377 / safe 2,002 /
+           `Form::`-`Html::` 1,906 -- i.e. the one new view and nothing else. */
+        /* A THIRTEENTH MOVE, SETTLED IN THE EIGHT-LANE INTEGRATION OF 2026-12-05, AND IT IS THE
+           FIRST ONE IN THIS CELL WHERE MORE THAN THE FILE COUNT MOVED AND THE INVENTORY STILL DID
+           NOT. Lanes A, B, C, D, F, G, H, I and J merged onto one branch; `+2` Blade files arrived
+           (`front_end/pages/partials/return-window.blade.php` from the return window, and one from
+           lane H's recovery of lane P) and ONE existing file that already held a raw print gained
+           another.
+
+           MEASURED IN ONE PASS, with the SAME reader this test uses -- a throwaway probe class
+           calling `Census::sites()`, `unsafeByShape()`, `bladeFiles()` and `scannableFiles()` with
+           `sourceWithoutComments()`, run once and then deleted -- NOT read off successive failing
+           runs, which is the mistake the four entries below record, and NOT by adding the lanes'
+           reported deltas, which is the arithmetic the entry three above proves wrong:
+
+                bladeFiles      1,405 -> 1,407
+                scannableFiles    503 ->   503   UNCHANGED
+                sites           2,379 -> 2,380
+                unsafe            377 ->   377   UNCHANGED
+                safe by shape   2,002 -> 2,003
+                Form::/Html::   1,906 -> 1,907
+
+           THE TWO UNCHANGED FIGURES ARE THE INFORMATIVE ONES, and both were taken from the pass
+           rather than inferred. `unsafe` standing still while `sites` rises means the one new site
+           is SAFE BY SHAPE, and `Form::`/`Html::` rising by exactly one says which shape it is --
+           so `self::INVENTORY` needs no new entry and the equality below holds for the right
+           reason rather than by luck. `scannableFiles` standing still at 503 while two Blade files
+           arrive is this census's own answer to "do the new views print raw at all": they do not.
+           A first draft of this paragraph had the lanes' own figures summed; they disagreed with
+           the pass, because three of the nine lanes measured on bases that did not carry each
+           other's views. The pass is the oracle. */
+        $this->assertSame(1407, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2379, count($sites),
+        $this->assertSame(2380, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(2002, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
@@ -1158,7 +1217,7 @@ final class UnescapedOutputCensusTest extends TestCase
             }
         }
 
-        $this->assertSame(1906, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
+        $this->assertSame(1907, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
 
         /*

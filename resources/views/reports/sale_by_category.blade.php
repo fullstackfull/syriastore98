@@ -10,6 +10,10 @@
 
 @section('action-button')
     <div class="text-end">
+        {{-- `MKT-001` (b) -- THE REVERSE DIRECTION. The traceability row: *"No analytics,
+             report or finance screen links to any marketing screen."* This is the include; the
+             gate is the DESTINATION's own predicate and lives in the partial, never here. --}}
+        @include('marketing._marketing_link')
         {{-- A <button>, and it says what it does. This was an <a href="javascript:;"> whose only
              behaviour is the jQuery .click() below, so Space did not activate it and the dead href
              was announced as the name. Its name then came from `title`, which is not a name here:

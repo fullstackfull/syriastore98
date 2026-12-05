@@ -1169,6 +1169,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            the comparison that follows, and
            `ProductComplementsTest::test_another_stores_product_cannot_be_made_a_complement`
            turns red when it is deleted. */
+        /* AND LANE P-MKT2'S PARAGRAPH FOLLOWS VERBATIM WITH ITS FIGURE NOT TAKEN -- it measured
+           351 -> 352 on a base carrying none of the merges above, and 361 is not raised to 362
+           by arithmetic here. EXPECTED RED ON THIS BRANCH by instruction; MEASURED for the
+           hand-off: app 362, packages 45. */
+        /* 351 -> 352 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: ONE new statement, the
+           per-coupon redemption count in `App\Support\Metrics\CouponRedemptionsByCoupon::forStore()`.
+           IT CARRIES AN EXPLICIT `orders.store_id` PREDICATE, which is the only predicate available:
+           `order_coupon_details` HAS NO `store_id` COLUMN of its own -- measured, and
+           `CouponRedemption`'s docblock records it -- so the tenant predicate can come only from the
+           order the detail row belongs to, and the statement joins `orders` to get it. The store id
+           is a method parameter every caller derives from `getCurrentStore()`, and a non-positive
+           one returns an empty tally rather than running the query, so there is no fail-open arm.
+           Per-table classification: `order_coupon_details` enters the map below at [1, 0]. */
         $this->assertSame(['app' => 361, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
@@ -1377,6 +1390,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // only follows the per-directory map above.
         // 396 -> 406 [2026-12-05, `PRD-005`]: the ten `ProductComplements` sites; this figure is
         // the sum of the per-directory map above and moves with it by construction.
+        // AND LANE P-MKT2'S: 396 -> 397 on its own base, for the one `order_coupon_details`
+        // site. Not taken and not added to 406 by arithmetic. EXPECTED RED on this branch. The
+        // per-directory map above MEASURES app 362 / packages 45 here, and this figure is the sum
+        // of that map by this test's own construction, so 407 follows from that measurement rather
+        // than being a second one. The integrator re-measures both in one pass.
+        // 396 -> 397 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `order_coupon_details` site;
+        // this figure only follows the per-directory map above.
         $this->assertSame(406, array_sum($perDir));
     }
 
@@ -1558,6 +1578,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // NEW with P1-ORD-02 criterion 2, and it is AWARE: ResolvesPendingPartialPayment's lookup
             // carries `->where('store_id', $store)`. The customer predicate is applied in PHP on the
             // row it returns, for the engine reason recorded on the per-directory assertion above.
+            // NEW with `MKT-001` (d) [2026-12-05, lane P-MKT2], and SCOPED: the per-coupon
+            // redemption count joins `orders` and filters `orders.store_id` against the store id
+            // its caller derived from `getCurrentStore()`. The unscoped half is ZERO and cannot be
+            // anything else: this table has no `store_id` column, so a predicate on the table
+            // itself would not compile and a join without one would read every tenant's coupons.
+            'order_coupon_details' => [1, 0],
             'order_partial_payments' => [1, 0],
             'order_refund_settings' => [1, 0],    // GAP-140 / P4-F086: RefundPolicy::allows() -- one site, and it carries an explicit store_id predicate, so the unscoped half is zero
             /* 2 -> 4 ON 2026-12-02 AT INTEGRATION, AND THE UNSCOPED COLUMN DOES NOT MOVE (stays 2).
@@ -2137,6 +2163,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 263 -> 264 [2026-12-05, `PRD-005`]: `isProductOfStore()`'s read names `products` by a
         // LITERAL, so it reaches this attributable subtotal; the nine statements on
         // `product_complements` name their table through a class constant and do not.
+        // 263 -> 264 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the redemption count names
+        // `order_coupon_details` by a LITERAL, so it reaches this attributable subtotal too.
         $this->assertSame(264, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '

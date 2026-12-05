@@ -164,8 +164,29 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * unreserved them -- see the docblock.
      */
     private const REPAIRED = [
-        // the two channels that answer "was this paid?"
+        /*
+         * THE TWO CHANNELS THAT ANSWER "WAS THIS PAID?".
+         *
+         * CINETPAY'S MOVED ON 2026-12-05 AND THE MOVE WOULD HAVE TAKEN IT OUT OF THIS CENSUS'S
+         * VIEW, WHICH IS WORTH RECORDING BECAUSE NOTHING WOULD HAVE SAID SO. The transport left
+         * `CinetPayController::getPaymentStatus()` for `App\Services\CinetPayTransactionVerifier`
+         * (it had to become doubleable -- the method was making a live call to CinetPay on every
+         * run of the required Feature gate). `REPAIRED` kept passing, because its assertion is
+         * `assertArrayNotHasKey` and a method with no curl in it trivially satisfies that; and
+         * `REPAIRED_EVIDENCE` kept passing too, because it is keyed by FILE and the controller's
+         * two INITIATION arms still spell both options. So the verification channel's positive
+         * half was covered by nothing at all.
+         *
+         * MEASURED, not inferred: with `CURLOPT_SSL_VERIFYHOST => 2` deleted from the new file,
+         * this census was GREEN. Both entries below exist so that it is not.
+         *
+         * The controller entry is KEPT rather than replaced. The method is still the only route to
+         * that endpoint and a future hand could re-inline a handle there with verification off --
+         * `measuredSites()` would catch it as an undeclared ARRIVAL either way, but this row is
+         * what says the channel was once a finding and where it used to live.
+         */
         'app/Http/Controllers/CinetPayController.php::getPaymentStatus',
+        'app/Services/CinetPayTransactionVerifier.php::check',
         'app/Xendit/HttpClient/GuzzleClient.php::__construct',
 
         // initiation: the host's plan/checkout entry points
@@ -236,6 +257,16 @@ class OutboundTlsVerificationCensusTest extends TestCase
         ],
         'app/Http/Controllers/NepalstePaymnetController.php' => [
             'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
+        ],
+        /*
+         * THE CINETPAY *VERIFICATION* CHANNEL, WHICH LEFT THE CONTROLLER ON 2026-12-05. Its own
+         * row is required because this map is keyed by FILE: the controller's row above is
+         * satisfied by its two INITIATION arms, so after the move nothing asserted the positive
+         * half for the one call that decides whether a plan activates. Measured green with
+         * `VERIFYHOST` deleted before this row existed.
+         */
+        'app/Services/CinetPayTransactionVerifier.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
         ],
         'app/Http/Controllers/PaiementProPaymentController.php' => [
             'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
@@ -518,6 +549,80 @@ class OutboundTlsVerificationCensusTest extends TestCase
                 $file
             ));
         }
+    }
+
+    /**
+     * THE TWO DEFAULTS A CALL SITE CAN FALL BACK TO, AND NEITHER WAS IN ANY INSTRUMENT'S VIEW.
+     * =============================================================================================
+     *
+     * Everything above asserts a VALUE WRITTEN AT A CALL SITE. These two channels do not take their
+     * value at the call site at all -- they fall back to a default declared somewhere else -- so
+     * flipping either default turns verification off on a credential-bearing channel while every
+     * case above stays green. Found 2026-12-05 while completing the outbound-TLS requirement on the
+     * recovered `#137` work; measured in both directions below rather than argued.
+     *
+     * **1. `app/Coingate/Coingate.php`'s own `public static $curlopt_ssl_verifypeer = true`.**
+     * It is the PEER value for the single curl site all five CoinGate callers reach, used whenever
+     * `config()` is given no `curlopt_ssl_verifypeer` key -- and `self::DISABLING` cannot see a
+     * change to it, BY DESIGN: `test_premise_...` lists that very declaration among the spellings
+     * the detector must NOT match, because flagging a library's safe default as a finding would be
+     * a permanent false positive. So the whitelist that keeps the detector usable is also the hole,
+     * which is one turn further out than CLAUDE.md §3's safe-set rule: inverting the VALUE axis at
+     * the decision site leaves the FALLBACK unmeasured. The two first-party callers do pass `true`
+     * (`REPAIRED_EVIDENCE` asserts that), but `coingatePayment()` is reachable from the three
+     * vendored modules that import this class, and the property is a PROCESS-GLOBAL `static`: one
+     * caller passing a falsy value changes it for every later call in the same process.
+     *
+     * **2. `config/services.php`'s `env('WEBUZO_VERIFY_SSL', true)`.**
+     * The one `DECLARED` site's whole disposition is *"Verification is ON unless a deployment
+     * explicitly turns it off -- the default is safe at both levels"*, and that sentence rests on
+     * this line. Nothing read it: `measuredSites()` walks `app/` only, deliberately, so the census
+     * that records the disposition cannot see the fact the disposition depends on. The residual
+     * named in that entry is real -- the request body carries the panel's `apiuser` and `apikey` --
+     * so a default flipped here hands that credential to anyone on the path with no code change
+     * anywhere this census looks.
+     *
+     * KEYED ON A PATTERN OVER COMMENT-STRIPPED SOURCE, not on an exact string, because both lines
+     * are column-aligned with runs of spaces that a reformat would change; and comments are
+     * stripped because this very docblock spells both defaults out.
+     */
+    #[Test]
+    public function test_the_defaults_these_channels_fall_back_to_are_truthful(): void
+    {
+        $coingate = $this->sourceWithoutComments('app/Coingate/Coingate.php');
+
+        $this->assertSame(1, preg_match('/public\s+static\s+\$curlopt_ssl_verifypeer\s*=\s*true\s*;/i', $coingate),
+            '`app/Coingate/Coingate.php` no longer declares its peer-verification default as '
+            . '`true`. That property is the value the ONE curl site all five CoinGate callers '
+            . 'reach uses whenever `config()` is given no `curlopt_ssl_verifypeer` key, and '
+            . '`self::DISABLING` cannot see a change to it -- the premise case whitelists this very '
+            . 'declaration so that a safe library default is not reported as a finding. If the '
+            . 'default is genuinely meant to change, it is a new DECLARED site with a disposition, '
+            . 'not an edit to this line.');
+
+        /*
+         * AND THE FALLBACK MUST STAY THE FALLBACK. `config()` assigning anything but the caller's
+         * own key would mean the default above is not what an unconfigured caller gets, so the
+         * assertion above would be about a line nothing reads.
+         */
+        $this->assertSame(
+            1,
+            preg_match_all('/self::\$curlopt_ssl_verifypeer\s*=/', $coingate),
+            '`self::$curlopt_ssl_verifypeer` is now assigned somewhere other than the single '
+            . '`config()` branch that copies the caller\'s own key. The property is a '
+            . 'process-global static on a payment transport: a second writer means one request can '
+            . 'turn peer verification off for every later call in the same process.'
+        );
+
+        $services = $this->sourceWithoutComments('config/services.php');
+
+        $this->assertSame(1, preg_match("/'verify_ssl'\s*=>\s*env\(\s*'WEBUZO_VERIFY_SSL'\s*,\s*true\s*\)/i", $services),
+            "`config/services.php` no longer defaults `WEBUZO_VERIFY_SSL` to `true`. The one site "
+            . 'this census DECLARES rather than repairs -- `WebuzoDomainService::request()`\'s '
+            . '`withoutVerifying()` -- is declared only because it is conditional on this default, '
+            . 'and the request body carries the Webuzo panel\'s `apiuser` and `apikey`. The census '
+            . 'scans `app/` only, so without this assertion the disposition could stop being true '
+            . 'with nothing anywhere going red.');
     }
 
     // =============================================================================================

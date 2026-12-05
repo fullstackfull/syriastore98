@@ -10,6 +10,10 @@
 
 @section('action-button')
     <div class="text-end">
+        {{-- `MKT-001` (b) -- THE REVERSE DIRECTION. The traceability row: *"No analytics,
+             report or finance screen links to any marketing screen."* This is the include; the
+             gate is the DESTINATION's own predicate and lives in the partial, never here. --}}
+        @include('marketing._marketing_link')
         {{-- Was `<a href="#" onclick="saveAsPDF()">` whose only text was a `data-bs-original-title`
              attribute — which is not an accessible name, and which Bootstrap's tooltip rewrites on
              init anyway. A control that does something is a <button>, and it says what it does. --}}

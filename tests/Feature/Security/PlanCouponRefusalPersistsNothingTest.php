@@ -64,6 +64,34 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
     use RefreshDatabase;
 
     /**
+     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * =============================================================================================
+     *
+     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
+     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
+     * with no seam a test can replace.
+     *
+     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
+     * reading the ledger. The recovered branch that added the harness asserted *"the 25
+     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
+     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
+     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
+     * classes reach six sites, and every one of them is an initiation or a verification written as
+     * a raw handle INSIDE its handler:
+     *
+     *   `App\Coingate\Coingate::coingatePayment()`  ->  `api-sandbox.coingate.com/v2/orders`
+     *
+     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
+     *   A `public static` method on a model class, called statically: there is nothing to resolve from
+     *   the container and nothing to subclass at the call site, so remedy 1 does not exist until the
+     *   transport is extracted. The case's subject is that a CONFIGURED install still records the
+     *   coupon use, so the initiation has to be reached.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['api-sandbox.coingate.com'];
+
+    /**
      * The CoinGate settings rows whose ABSENCE makes the request unsatisfiable.
      *
      * `:200` and `:202` are the only two bare-subscript reads of these keys in the repository;

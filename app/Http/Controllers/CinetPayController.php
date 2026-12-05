@@ -453,74 +453,42 @@ class CinetPayController extends Controller
     }
 
     /**
-     * THE AUTHORITATIVE "WAS THIS PAID?" ANSWER, AND IT USED TO ARRIVE OVER AN UNAUTHENTICATED
-     * CHANNEL. `#137` AUDIT, 2026-12-04.
+     * ASK CINETPAY WHETHER THIS TRANSACTION WAS PAID. ONE LINE, AND THAT IS THE FIX.
      * =============================================================================================
      *
-     * `CURLOPT_SSL_VERIFYPEER => 0` meant the certificate chain was never checked, so **anyone able
-     * to answer for `api-checkout.cinetpay.com` could write this method's answer** -- a hostile
-     * resolver, a DNS or ARP answer, an egress proxy, or a self-signed certificate. And
-     * {@see self::return_url()} activates a subscription plan on `$response_body['code'] == '00'`
-     * from this call and nothing else: no payment is initiated anywhere on that path, so an
-     * attacker who could answer for the host activated the dearest plan for nothing. The
-     * credential cost is one registered, verified account, because registration is open and
-     * `RegisteredUserController` writes `type = 'admin'`.
+     * THIS METHOD USED TO OPEN A RAW `curl_init()` ON `api-checkout.cinetpay.com`, AND THAT MADE
+     * THE REQUIRED FEATURE GATE CALL A LIVE PAYMENT PROVIDER ON EVERY RUN. `Http::fake()` cannot
+     * see a raw handle and there was nothing in the container to replace, so
+     * `PlanActivationRailguardTest::test_a_first_arrival_is_not_refused_by_the_guard` -- whose
+     * whole subject is that a FIRST arrival is *not* refused by the replay guard, so it must reach
+     * this line -- POSTed `apikey`, `site_id` and `transaction_id` from test fixtures to CinetPay
+     * on every run. Measured 2026-12-05 with a zero-egress probe: once per run, and the five
+     * plan-rail classes' 147 tests all passed with the answer replaced by a canned string.
      *
-     * THE HAZARD CLASS IS THIS REPOSITORY'S OWN, AND THE WORDS ARE
-     * {@see \App\Services\PaytmTransactionVerifier}'s: the Paytm SDK disabled the same two
-     * options, so *"anyone able to answer for `securegw.paytm.in` ... can return
-     * `{"STATUS":"TXN_SUCCESS",...}` and this class would have called it VERIFIED. A verification
-     * whose answer the attacker can write is not a verification."* That transport was rewritten
-     * with `'verify' => true` passed EXPLICITLY so it is assertable from source. The identical
-     * disabled option sat here and in `App\Xendit\HttpClient\GuzzleClient` and nothing
-     * generalised the fix; `Tests\Unit\Security\OutboundTlsVerificationCensusTest` now
-     * enumerates the safe set so a third instance cannot be written quietly.
+     * CLAUDE.md §3's recorded remedy -- *choose an input refused BEFORE the outbound call* -- is
+     * right in general and WRONG for that test, because making it refused deletes the thing it
+     * measures. So the rail became doubleable instead, which is what
+     * {@see \App\Services\CinetPayTransactionVerifier} is, and what
+     * `KhaltiPaymnetController`'s `app(Khalti::class)` already was.
      *
-     * BOTH OPTIONS ARE PASSED EXPLICITLY AND POSITIVELY, for the same reason Paytm's are: a
-     * default is not evidence, and `CURLOPT_SSL_VERIFYHOST => 2` is the half that would otherwise
-     * accept a validly-chained certificate issued for ANY hostname -- which a free certificate for
-     * an attacker-owned domain satisfies.
+     * RESOLVED FROM THE CONTAINER, NOT `new`. `new` would pass every source-level assertion and be
+     * exactly as undoubleable as the raw handle was; `CinetPayVerificationSeamTest` therefore
+     * drives a bound double through this method, and separately asserts that the REAL class is
+     * what resolves when nobody binds one.
      *
-     * WHAT A DEPLOYMENT MUST CONFIRM. Enabling verification can only ever turn a silently-forged
-     * answer into a connection error, never the reverse; but if the host's CA bundle cannot build a
-     * chain to CinetPay's certificate the rail stops working rather than lying. That check belongs
-     * on the live host (`curl -sSI https://api-checkout.cinetpay.com/v2/payment/check`) and is in
-     * the closure package's production checklist, not here.
+     * THE TRANSPORT IS UNCHANGED and the `#137` TLS reasoning moved with it, into that class's own
+     * docblock, where `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads the source it
+     * is about. The two initiation arms above still carry their own copy, because they are their
+     * own sites.
      *
-     * THE 25 CREDENTIAL-BEARING INITIATION CALLS in `PaymentService`, `AamarpayController`,
-     * `NepalstePaymnetController`, `SSLCommerzPaymentController`, `PaiementProPaymentController`,
-     * this controller's own initiation arm and `app/Libraries/Easebuzz/*` are the SAME defect one
-     * step less sharp -- they leak the merchant's gateway secret rather than letting an attacker
-     * write a verification -- and are a separate, lower-priority sweep recorded in the gap
-     * register. They are not changed here, because a gateway initiation that stops connecting is a
-     * shopper-visible outage and each one wants its own production confirmation.
+     * THE SIGNATURE IS UNTYPED, as it was. The seam types its parameter `array`, which is what the
+     * one caller ({@see self::return_url()}) passes; widening is not available here without
+     * weakening the seam's contract, and narrowing this one would be a new refusal on a payment
+     * return.
      */
     public function getPaymentStatus($data)
     {
-        $curl = curl_init();
-
-        curl_setopt_array($curl, array(
-            CURLOPT_URL => 'https://api-checkout.cinetpay.com/v2/payment/check',
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_ENCODING => "",
-            CURLOPT_MAXREDIRS => 10,
-            CURLOPT_TIMEOUT => 45,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CUSTOMREQUEST => 'POST',
-            CURLOPT_POSTFIELDS => json_encode($data),
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HTTPHEADER => array(
-                "content-type:application/json"
-            ),
-        ));
-        $response = curl_exec($curl);
-        $err = curl_error($curl);
-        curl_close($curl);
-        if ($err)
-            print ($err);
-        else
-            return ($response);
+        return app(\App\Services\CinetPayTransactionVerifier::class)->check($data);
     }
 
     public function returnBackToStore(Request $request, $slug)
