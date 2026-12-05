@@ -8,7 +8,14 @@ use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
- * `INV-008` — SPLIT FULFILMENT AND PARTIAL SHIPMENTS: PREPARED, NOT APPLIED. THE DECISION IS `H4`.
+ * `INV-008` — SPLIT FULFILMENT AND PARTIAL SHIPMENTS. THE OPEN DECISION IS `H4`.
+ *
+ * READ THIS FIRST, BECAUSE THE TITLE USED TO SAY "PREPARED, NOT APPLIED" AND THAT IS NOW HALF
+ * WRONG: the shipment RECORD was built on 2026-12-05 as `order_shipments` /
+ * `order_shipment_lines`. What is still prepared-and-not-applied is `stock_movements.warehouse_id`,
+ * and what is still open is `H4` itself. This file asserts the CURRENT state, including that the
+ * superseded draft is marked as such — see
+ * `test_the_readme_records_that_the_shipment_entity_was_superseded()`.
  * =================================================================================================
  *
  * THE REQUIREMENT, verbatim from `docs/development/master-plan/MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md`
@@ -54,7 +61,16 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
 
     private const PENDING = 'database/migrations/_inv008_pending';
 
-    /** The two tables the draft would create, and the column the second draft would add. */
+    /**
+     * The two tables DRAFT 0001 would create, and the column the second draft would add.
+     *
+     * NOT THE NAMES THE SHIPMENT ENTITY WAS EVENTUALLY BUILT UNDER, and the distinction is the
+     * whole subject of `test_the_readme_records_that_the_shipment_entity_was_superseded()`: the
+     * record of what left the building now exists as `order_shipments` / `order_shipment_lines`,
+     * built on 2026-12-05 to a different shape. These two names are therefore the names of
+     * something that must NEVER come to exist -- a second shipment entity alongside the real one --
+     * which is a sharper claim than "not yet created", not a weaker one.
+     */
     private const TABLES = ['shipments', 'shipment_lines'];
 
     // =============================================================================================
@@ -138,9 +154,11 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
      */
     public function test_no_first_party_code_reads_the_unbuilt_tables(): void
     {
-        $readers = [];
+        $dependencies = [];
 
         foreach ($this->phpFilesUnder(base_path('app')) as $file) {
+            $relative = str_replace(base_path() . '/', '', $file);
+
             /*
              * COMMENT-STRIPPED, and this file would have been the eighth instance of the trap
              * CLAUDE.md records if it were not. The hazard is specific here rather than
@@ -149,21 +167,115 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
              * came from -- so the first `app/` docblock to mention a `'shipments'` table while
              * explaining that there is none would turn this census red against correct code.
              */
-            $source = $this->sourceWithoutComments(
-                str_replace(base_path() . '/', '', $file)
-            );
+            $source = $this->sourceWithoutComments($relative);
 
             foreach (self::TABLES as $table) {
-                if (str_contains($source, "'" . $table . "'") || str_contains($source, '"' . $table . '"')) {
-                    $readers[] = str_replace(base_path() . '/', '', $file) . ' -> ' . $table;
+                foreach ($this->unsafeOccurrencesOf($table, $source) as $snippet) {
+                    $dependencies[] = $relative . ' -> ' . $table . '   at: ' . $snippet;
                 }
             }
         }
 
-        $this->assertSame([], $readers,
-            "These files name a table INV-008 has not created:\n  " . implode("\n  ", $readers)
+        $this->assertSame([], $dependencies,
+            "These sites depend on a table INV-008 has not created:\n  "
+            . implode("\n  ", $dependencies)
             . "\n\nA reader written ahead of the migration answers against a missing table in "
             . 'production, and choosing who reads what IS the decision `H4` asks.');
+    }
+
+    /**
+     * AND THE NAME IS NOT HIDDEN IN A CONSTANT, which is the hole the assertion above cannot see.
+     *
+     * NOT HYPOTHETICAL -- IT IS HOW THE REAL SERVICE IS WRITTEN. `App\Services\OrderShipments`
+     * names its tables `DB::table(self::TABLE)` with `const TABLE = 'order_shipments'`, so a
+     * literal-position census over query sites would find NOTHING in the one file that does all the
+     * querying. A reader of an unbuilt table written in that same house style would have been
+     * invisible to this census in its entire original form.
+     */
+    public function test_no_constant_in_first_party_code_holds_an_unbuilt_table_name(): void
+    {
+        $holders = [];
+
+        foreach ($this->phpFilesUnder(base_path('app')) as $file) {
+            $relative = str_replace(base_path() . '/', '', $file);
+            $source = $this->sourceWithoutComments($relative);
+
+            preg_match_all(
+                '/\b(?:const\s+[A-Za-z_][A-Za-z0-9_]*|\$table)\s*=\s*([\'"])([a-z0-9_]+)\1/',
+                $source,
+                $matches,
+                PREG_SET_ORDER
+            );
+
+            foreach ($matches as $match) {
+                if (in_array($match[2], self::TABLES, true)) {
+                    $holders[] = $relative . ' -> ' . $match[2];
+                }
+            }
+        }
+
+        $this->assertSame([], $holders,
+            "These declarations name an unbuilt table, which a query-position census cannot see:\n  "
+            . implode("\n  ", $holders));
+    }
+
+    /**
+     * THE RECOGNISER IS PROVED IN BOTH DIRECTIONS ON A FIXTURE, and it is here because the first
+     * version of this census was WRONG IN BOTH OF THEM.
+     *
+     * It asked whether the quoted name appears anywhere in the file, and on 2026-12-05 it reported
+     * three dependencies where there are none: `ShipmentPayload`'s `'shipments'` and
+     * `'shipment_lines'` are JSON RESPONSE KEYS on the order read, and `OrderShipmentController`'s
+     * is a `$request->input('shipment_lines')` FIELD NAME. All three are about the entity that WAS
+     * built (`order_shipments`), none of them touches the unbuilt one, and the census had no way to
+     * tell a payload key from a table.
+     *
+     * SO THE SAFE SET IS ENUMERATED AND NOT THE DANGEROUS ONE, which is CLAUDE.md §3's rule after a
+     * concatenation census keyed on dangerous spellings reported one dynamic raw-SQL site where
+     * there were fifteen. An occurrence is safe only in one of the shapes below; anything else --
+     * including a shape nobody has thought of -- is a dependency by default, so the failure
+     * direction is a false RED that a human reads, never a silent miss.
+     */
+    public function test_the_recogniser_tells_a_payload_key_from_a_table_read(): void
+    {
+        $safe = [
+            "an array key" => "return ['shipments' => \$parcels];",
+            "a second array key" => "return ['shipment_lines' => array_values(\$lines)];",
+            "a request field" => "foreach ((array) \$request->input('shipment_lines', []) as \$k => \$v) {",
+            "an array index" => "\$rows = \$answer['shipments'] ?? [];",
+            "a translation key" => "\$label = __('shipments');",
+            "a key with no space before the arrow" => "return ['shipments'=> 1];",
+        ];
+
+        foreach ($safe as $what => $line) {
+            foreach (self::TABLES as $table) {
+                $this->assertSame([], $this->unsafeOccurrencesOf($table, $line),
+                    "the recogniser counts {$what} as a dependency on `{$table}`, which is how it "
+                    . 'reported three false readings on 2026-12-05: ' . $line);
+            }
+        }
+
+        $dangerous = [
+            'a builder read' => "\$rows = DB::table('shipments')->get();",
+            'a join' => "->join('shipment_lines', 'l.shipment_id', '=', 's.id')",
+            'a from' => "->from('shipments')",
+            'a schema check' => "if (Schema::hasTable('shipments')) {",
+            'a model table property' => "protected \$table = 'shipments';",
+            'a raw statement' => "DB::statement('delete from shipments where id = 1');",
+            'an insert' => "DB::table('shipment_lines')->insert(\$rows);",
+        ];
+
+        foreach ($dangerous as $what => $line) {
+            $found = [];
+
+            foreach (self::TABLES as $table) {
+                $found = array_merge($found, $this->unsafeOccurrencesOf($table, $line));
+            }
+
+            $this->assertNotEmpty($found,
+                "the recogniser does NOT see {$what} as a dependency, so a real reader of an "
+                . 'unbuilt table would pass this census: ' . $line);
+        }
     }
 
     // =============================================================================================
@@ -251,6 +363,52 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('migration was executed', $readme);
     }
 
+    /**
+     * AND IT RECORDS THAT HALF OF IT HAS BEEN SUPERSEDED.
+     *
+     * THE STATE THIS FILE ORIGINALLY ASSERTED IS NO LONGER THE STATE OF THE REPOSITORY, and nothing
+     * said so for most of a day. On 2026-12-05 the shipment RECORD was built -- `order_shipments`
+     * and `order_shipment_lines`, real migrations, a schema class, a single writer and an over-ship
+     * bound -- while this directory went on presenting its own `shipments` draft as "what `INV-008`
+     * needs and nothing more". Two things followed, and the second is why this test exists rather
+     * than a documentation edit:
+     *
+     *   1. The census above reported three false dependencies, because the built entity's JSON
+     *      response keys are spelled `'shipments'` and `'shipment_lines'`.
+     *   2. PROMOTING DRAFT 0001 WOULD NOW CREATE A SECOND SHIPMENT ENTITY. `migrate` would build a
+     *      `shipments` table beside `order_shipments`, additively and silently, and nothing would
+     *      read it. The pending directory's own guards are all about a draft running by ACCIDENT;
+     *      none of them covers a draft running ON PURPOSE after it has stopped being wanted.
+     *
+     * So the warning is asserted, not merely written. `H4` is untouched by this: what was built is
+     * the record, and whether `orders.delivered_status` becomes derived from it is still the
+     * owner's question -- the rows above and below this one assert that the README keeps posing it
+     * and does not answer it.
+     */
+    public function test_the_readme_records_that_the_shipment_entity_was_superseded(): void
+    {
+        foreach (['order_shipments', 'order_shipment_lines'] as $built) {
+            $this->assertTrue(Schema::hasTable($built),
+                "premise: `{$built}` is in the suite's schema. If the shipment record has been "
+                . 'withdrawn, draft 0001 is wanted again and this whole test should go -- but the '
+                . 'README must then stop calling it superseded, so the two cannot drift apart.');
+        }
+
+        $readme = (string) file_get_contents(base_path(self::PENDING . '/README.md'));
+
+        $this->assertStringContainsString('SUPERSEDED', $readme,
+            'the README does not record that draft 0001 has been superseded, so a reader who opens '
+            . 'this directory meets a draft that looks wanted and is not');
+
+        $this->assertStringContainsString('DO NOT PROMOTE', $readme,
+            'the README does not say plainly that draft 0001 must not be promoted');
+
+        $this->assertStringContainsString('order_shipments', $readme,
+            'the README does not name what superseded the draft, so a reader cannot check the '
+            . 'claim -- which is the stale-citation failure this project treats as worse than a '
+            . 'wrong one');
+    }
+
     // =============================================================================================
     //  5. EVERY `down()` IS A NO-OP, which is this repository's measured rule
     // =============================================================================================
@@ -328,6 +486,77 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
     // =============================================================================================
     //  HELPERS
     // =============================================================================================
+
+    /**
+     * EVERY OCCURRENCE OF A QUOTED TABLE NAME THAT IS NOT ONE OF THE SAFE SHAPES.
+     *
+     * The safe shapes, each measured against a real site in this repository rather than imagined:
+     *
+     *   `'x' =>`        an array key -- `ShipmentPayload`'s response keys
+     *   `['x']`         an array index -- reading a key back out
+     *   `input('x'`     a request field name -- `OrderShipmentController`'s posted lines
+     *   `__('x')`       a translation key
+     *
+     * Returned as SNIPPETS and not as a boolean, because the file name alone sent a reader of the
+     * 2026-12-05 red to three sites that were all fine and told them nothing about which position
+     * had been counted.
+     *
+     * @return list<string>
+     */
+    private function unsafeOccurrencesOf(string $table, string $source): array
+    {
+        $unsafe = [];
+
+        foreach (["'", '"'] as $quote) {
+            $needle = $quote . $table . $quote;
+            $at = 0;
+
+            while (($at = strpos($source, $needle, $at)) !== false) {
+                $before = substr($source, max(0, $at - 24), min(24, $at));
+                $after = substr($source, $at + strlen($needle), 8);
+
+                $isArrayKey = (bool) preg_match('/^\s*=>/', $after);
+                $isArrayIndex = (bool) preg_match('/\[\s*$/', $before)
+                    && (bool) preg_match('/^\s*\]/', $after);
+                $isRequestField = (bool) preg_match('/(?:input|query|post|has|filled|get)\(\s*$/', $before);
+                $isTranslationKey = (bool) preg_match('/(?:__|trans|trans_choice)\(\s*$/', $before);
+
+                if (! $isArrayKey && ! $isArrayIndex && ! $isRequestField && ! $isTranslationKey) {
+                    $unsafe[] = trim(preg_replace('/\s+/', ' ',
+                        substr($source, max(0, $at - 24), 24 + strlen($needle) + 8)
+                    ) ?? '');
+                }
+
+                $at += strlen($needle);
+            }
+        }
+
+        /*
+         * AND THE NAME INSIDE A LONGER STRING, which the quoted search above cannot reach and which
+         * THIS FILE'S OWN FIXTURE CAUGHT: in `DB::statement('delete from shipments where id = 1')`
+         * the table is not quoted on its own, so `'shipments'` never appears and the whole raw-SQL
+         * class was invisible. That is the fixture earning its place -- the gap was in the
+         * recogniser I had just written to replace a recogniser with the opposite gap.
+         *
+         * A DANGEROUS-SPELLING LIST IS ACCEPTABLE HERE AND NOWHERE ELSE IN THIS METHOD, because SQL
+         * grammar bounds it: a table reference in SQL follows `from`, `join`, `into`, `update` or
+         * `table`, and there is no sixth position for one to hide in.
+         */
+        if (preg_match_all(
+            '/\b(?:from|join|into|update|table)\s+`?' . preg_quote($table, '/') . '`?\b/i',
+            $source,
+            $sql,
+            PREG_OFFSET_CAPTURE
+        )) {
+            foreach ($sql[0] as $hit) {
+                $unsafe[] = trim(preg_replace('/\s+/', ' ',
+                    substr($source, max(0, (int) $hit[1] - 12), 12 + strlen((string) $hit[0]) + 12)
+                ) ?? '');
+            }
+        }
+
+        return $unsafe;
+    }
 
     /** @return list<string> */
     private function phpFilesUnder(string $root): array

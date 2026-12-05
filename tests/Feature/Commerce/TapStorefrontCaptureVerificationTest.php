@@ -123,9 +123,33 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
             /** @var list<array{0: mixed, 1: mixed}> */
             public array $calls = [];
 
+            /**
+             * THE BENEFIT ARM'S OWN CALLS, KEPT APART FROM `$calls` ON PURPOSE.
+             *
+             * `PaymentController` has TWO charge-lookup seams, not one -- `tapChargeStatus()` and
+             * `benefitChargeStatus()` -- and both end in `App\Package\Payment::getCharge()`, whose
+             * URL is `api.tap.company` in BOTH cases because Benefit is settled through Tap. This
+             * double originally overrode only the first, so
+             * `test_a_benefit_return_does_not_enter_the_tap_arm` made a REAL outbound request on
+             * every run, carrying a fabricated bearer token to a live payment provider, and was
+             * stopped by `Tests\Support\Security\StrayOutboundCall` rather than by anything this
+             * test knew about itself.
+             *
+             * Recorded SEPARATELY and not merged into `$calls`, because the benefit arm is SUPPOSED
+             * to be entered by a benefit return: folding the two together would make that test's
+             * assertion (`$calls === []`) fail against correct behaviour, which is the opposite
+             * error and just as wrong.
+             *
+             * @var list<array{0: mixed, 1: mixed}>
+             */
+            public array $benefitCalls = [];
+
             public mixed $answer = null;
+
+            public mixed $benefitAnswer = null;
         };
         $this->recorder->answer = $answer;
+        $this->recorder->benefitAnswer = $answer;
         $recorder = $this->recorder;
 
         $this->app->bind(PaymentController::class, function ($app) use ($recorder) {
@@ -146,6 +170,21 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
                     }
 
                     return $this->recorder->answer;
+                }
+
+                /**
+                 * THE SECOND SEAM. Overridden for the same reason as the first and not because any
+                 * test asks it a question: left alone it reaches `api.tap.company` for real.
+                 */
+                protected function benefitChargeStatus($chargeId, $storeId)
+                {
+                    $this->recorder->benefitCalls[] = [$chargeId, $storeId];
+
+                    if ($this->recorder->benefitAnswer instanceof \Throwable) {
+                        throw $this->recorder->benefitAnswer;
+                    }
+
+                    return $this->recorder->benefitAnswer;
                 }
             };
         });
@@ -688,6 +727,21 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
             [],
             $spy->calls,
             'A benefit return reached the Tap charge lookup, so the two arms are not separate.'
+        );
+
+        /*
+         * AND THE OTHER HALF, WITHOUT WHICH THE FIRST IS SATISFIED BY A ROUTE THAT NEVER RAN. A
+         * benefit return that was refused before any lookup would also leave `$calls` empty, so the
+         * assertion above would read as "the arms are separate" on a request that did nothing at
+         * all. This one says the benefit arm really was entered -- which is also what proves the
+         * egress is gone rather than merely unobserved: the call that used to leave the container
+         * is this one, and it is now recorded instead of sent.
+         */
+        $this->assertCount(
+            1,
+            $spy->benefitCalls,
+            'The benefit return did not reach the BENEFIT charge lookup either, so this test '
+            . 'establishes nothing about the two arms being separate.'
         );
     }
 }
