@@ -182,9 +182,47 @@ final class TranslatableLiteralScanner
 
             $argument = $tokens[$i + 2] ?? null;
 
-            if (is_array($argument) && $argument[0] === T_CONSTANT_ENCAPSED_STRING) {
-                $literals[] = self::decode($argument[1]);
-                $raw[] = $argument[1];
+            /*
+             * THE WHOLE ARGUMENT MUST BE CONSTANT, NOT MERELY START CONSTANT -- and this condition
+             * was wrong TWICE, in opposite directions, which is the whole lesson.
+             *
+             * FIRST it checked only that the first token was a constant string. So
+             * `__('Paynow.' . $ex->getMessage())` -- a key assembled at run time, which cannot
+             * match any language entry -- was reported as the key `Paynow.`, and SEVEN such
+             * phantoms entered the baseline and were one batch away from being given Arabic
+             * translations for keys that do not exist. That is the safe-set rule's own example:
+             * the condition whitelisted a PREFIX where the safe set is the whole expression.
+             *
+             * THEN the obvious correction -- the string must be followed by `,` or `)` -- was
+             * wrong the other way. `ThemeVersionController` spells one `trans_choice()` key as
+             * `'{1}One setting…' . '|[2,*]:count settings…'` across two source lines, which is
+             * two CONSTANTS joined by a dot and therefore a perfectly static key. Rejecting it
+             * under-reported, and an under-report is the direction that hides work.
+             *
+             * `CLAUDE.md` states the rule this now implements verbatim: whitelist STATIC --
+             * constant strings joined only by `.` -- and treat anything else as dynamic BY
+             * DEFAULT, so the spelling nobody thought of is refused rather than mis-read. Found
+             * 2026-12-05 by reading the data the instrument produced, not the instrument.
+             */
+            $parts = [];
+            $at = $i + 2;
+
+            while (is_array($tokens[$at] ?? null) && $tokens[$at][0] === T_CONSTANT_ENCAPSED_STRING) {
+                $parts[] = $tokens[$at][1];
+                $at++;
+
+                if (($tokens[$at] ?? null) !== '.') {
+                    break;
+                }
+
+                $at++;
+            }
+
+            $closes = $tokens[$at] ?? null;
+
+            if ($parts !== [] && ($closes === ',' || $closes === ')')) {
+                $literals[] = implode('', array_map([self::class, 'decode'], $parts));
+                $raw[] = implode(' . ', $parts);
 
                 continue;
             }

@@ -103,8 +103,22 @@ foreach (['ar', 'en'] as $locale) {
     $gone = array_diff_key($previous['missing_from_' . $locale] ?? [], $missing[$locale]);
     $new = array_diff_key($missing[$locale], $previous['missing_from_' . $locale] ?? []);
 
+    /*
+     * WHY THE REASON IS COMPUTED AND NOT ASSUMED. A row leaves this file for one of two reasons
+     * and they are not interchangeable: the string was TRANSLATED, or the application can no
+     * longer EMIT it. The first version printed "TRANSLATED" for both, and it printed it over
+     * seven keys that had only ever been a scanner artefact -- which reads as seven translations
+     * that never happened.
+     */
+    $table = $locale === 'ar' ? $ar : $en;
+
     foreach ($gone as $key => $file) {
-        printf("  [%s] TRANSLATED  %s\n", $locale, $key);
+        printf(
+            "  [%s] %s  %s\n",
+            $locale,
+            array_key_exists($key, $table) ? 'TRANSLATED ' : 'NOT EMITTED',
+            $key
+        );
     }
 
     foreach ($new as $key => $file) {

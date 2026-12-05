@@ -207,15 +207,20 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
         $f = Helper::__('a static of the same name');
         $g = $obj-> /* noise */ __('a method behind a comment');
         $h = __($runtime);
+        $i = __('a prefix and then ' . $runtime);
+        $j = __('two constants ' . 'joined by a dot');
         FIXTURE;
 
         $this->assertSame(
-            ['single quoted', 'double quoted', 'through trans', 'through trans_choice'],
+            [
+                'single quoted', 'double quoted', 'through trans', 'through trans_choice',
+                'two constants joined by a dot',
+            ],
             Scanner::literalsIn($source),
             'a regex written for one quote style misses the other: app/ has 165 double-quoted '
             . 'call sites, and the first census of this work under-counted by exactly those.'
         );
-        $this->assertSame(1, Scanner::dynamicCallCount($source),
+        $this->assertSame(2, Scanner::dynamicCallCount($source),
             'a key assembled at run time cannot be checked by reading source and must be counted '
             . 'separately, not silently dropped.');
     }
@@ -272,6 +277,46 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
     public function test_no_declared_english_gap_has_since_been_translated(): void
     {
         $this->assertDeclaredGapsStillExist('en.json', 'missing_from_en');
+    }
+
+    /**
+     * A DECLARED ROW MUST STILL NAME A STRING THE APPLICATION CAN EMIT.
+     *
+     * The two directions above keep the baseline honest about the LANGUAGE FILES. This one keeps
+     * it honest about the CODE, and it is not hypothetical: the first version of the scanner read
+     * `__('Paynow.' . $ex->getMessage())` as the key `Paynow.`, so five phantom keys entered the
+     * baseline and were one batch away from being given Arabic translations. Fixing the scanner
+     * did not remove them -- nothing above can see a row that no longer corresponds to anything,
+     * because both of those assertions start from the scan and a phantom is absent from it.
+     *
+     * A baseline row that names nothing is the same defect as a stale line citation: it sends a
+     * reader somewhere to verify a claim that is not there, and it pads the figure an owner reads
+     * when deciding whether to tighten. So a declared row must be re-found by the scan.
+     */
+    public function test_no_declared_gap_names_a_string_the_application_can_no_longer_emit(): void
+    {
+        $keys = $this->applicationKeys();
+        $baseline = $this->baseline();
+        $phantoms = [];
+
+        foreach (['missing_from_ar', 'missing_from_en'] as $bucket) {
+            foreach ($baseline[$bucket] as $key => $origin) {
+                if (! array_key_exists($key, $keys)) {
+                    $phantoms[] = sprintf('[%s] %s  (declared from %s)', $bucket, $key, $origin);
+                }
+            }
+        }
+
+        sort($phantoms);
+
+        $this->assertSame([], $phantoms, sprintf(
+            "%d declared row(s) name a string app/ can no longer emit. Either the string was "
+            . "removed -- in which case the row must go, with "
+            . "tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write -- or "
+            . "the scanner has stopped recognising a call site it used to see, which is the more "
+            . "interesting possibility and worth checking before regenerating.\n\n  %s",
+            count($phantoms), implode("\n  ", $phantoms)
+        ));
     }
 
     /**
