@@ -100,9 +100,17 @@ branch name does not narrow it.
 >
 > ### NEXT EXECUTABLE ACTION (2026-12-05, NIGHT — read THIS block first. The LATE block below it is kept and is still accurate about the merges; this one supersedes its next-action list)
 >
-> **Branch: `claude/affectionate-mendel-298yrd`, head `5e0958280`. ALL THREE REQUIRED SUITES ARE GREEN ON
-> THAT COMMIT, measured on one settled tree with nothing merging into it and one PHPUnit process at a
-> time:** Unit **9478 passed / 1 skipped / 0 failed**, Contract **96 passed**, Feature **18938 passed /
+> **Branch: `claude/affectionate-mendel-298yrd`. THE FOUR-STEP LIST THIS BLOCK ENDED WITH HAS BEEN
+> CARRIED OUT IN FULL — steps 1-3 as `fb6177996`, `4a83725fb` and `e63263ef9`, step 4 as `6229be068` —
+> so the list below is kept as the record of what was done and the one still-open item is the
+> OWNER's. The next executable action is now the account instruction's §14 C-G: freeze candidates in
+> both repositories, run the consolidated verification ONCE on the frozen commit, reconcile every
+> original requirement, and assemble the merge-readiness package. The last clean full gate was on
+> `5e0958280` and FIVE commits have landed since, so that run is the one thing still owed before any
+> freeze claim.**
+>
+> **The gate on `5e0958280`, measured on one settled tree with nothing merging into it and one
+> PHPUnit process at a time:** Unit **9478 passed / 1 skipped / 0 failed**, Contract **96 passed**, Feature **18938 passed /
 > 1 skipped / 0 failed** (3375s), and `assert-known-test-outcomes.php` **exit 0** — *"the observed
 > outcome set matches the manifest exactly"*, 0 declared failures and 1 declared skip.
 >
@@ -125,7 +133,24 @@ branch name does not narrow it.
 >    file was green over it. Closed by carrying the server's own figure into
 >    `order_coupon_details.applied_discount_amount` at all seventeen writers in nine files, and by
 >    printing the rate from `coupon_discount_number` and the money from `AppliedCouponDiscount::capFor()`.
-> 3. **`ConstantPrefixedTranslationKeyTest` converted from line keys to METHOD keys.** 28 inserted lines in
+> 3. **THE THREE RESIDUALS THAT ROW NAMED, CLOSED IN THE ORDER IT SAID THEY HAD TO BE.** `fb6177996`:
+>    all seventeen redemption writers record the applied money, so a spend cap counts the 22.00 taken
+>    rather than the 10 configured. `4a83725fb`: `coupon_final_amount` written from the same answer, so
+>    the order screen's coupon "price" row stops reading 0.00 — done AFTER the redemption writers,
+>    because that key is what two of them used to put in a money column. `e63263ef9`: the question
+>    *"which coupon figure carries the `%` sign"* was answered in **twenty-one** places that disagreed,
+>    so the decision now lives once in `PrintedCouponFigures::discountString()`. Two of the twenty-one
+>    were the money-as-a-rate defect in `Api\ApiController::place_order()` and `ordersave()`, which no
+>    gateway test reaches.
+> 4. **AND THE CASH-ON-DELIVERY RAIL, WHICH WAS THE LAST ENGINEERING-OWNED ITEM ON `P01-C2`** (`6229be068`).
+>    Four writers established nothing on the LIVE web route, cod being the most ordinary order there is.
+>    NOT fixed by carrying a figure out of `processCoupon()` — that array becomes `$request->all()` and is
+>    request-reachable on `whatsapp()`'s fallback. `AppliedCouponDiscount::fromServerCart()` reads
+>    `total_coupon_price` off the cart payload the SERVER built and handed to the writer (on NMI, the array
+>    stored in the session at initiation, not the browser's hidden field) — the allocator output the CHARGE
+>    itself reflects, 245.00 against 223.00. The order screen now prints the 22.00 it took where it printed
+>    10.00, the redemption and the total-left-to-pay follow, and no charge moves.
+> 5. **`ConstantPrefixedTranslationKeyTest` converted from line keys to METHOD keys.** 28 inserted lines in
 >    `PaymentService` staled all five of its rows at once, in the required Unit gate, on a diff containing
 >    neither that file nor a translation. The raw hit count is now asserted separately so two hits in one
 >    method cannot collapse the set.
@@ -135,7 +160,9 @@ branch name does not narrow it.
 > The obvious correction for (2) — override `coupon_info.coupon_discount_amount` at
 > `PaymentController::processCoupon()`, the one chokepoint every gateway return inherits — was written,
 > and an independent financial review refused it. That key is read as `$coupon_price` by
-> `PaymentService:2865` and `NMIPayController:563`, and `PartialPaymentsController::ManageDeposit()`
+> `PaymentService::getProductStatus()` and `NMIPayController::getNMIProductStatus()` (written here as
+> line numbers until the commits acting on this very row staled both within the day), and
+> `PartialPaymentsController::ManageDeposit()`
 > subtracts that from a DEPOSIT: the cod / bank-transfer deposit on that fixture would have fallen by
 > **12.00**. Two more writers put `coupon_final_amount` into `user_coupons.amount` (≈198.00 against a
 > 22.00 discount), and seventeen display sites build `'-' . that key . '%'`, two inside `whatsapp()`.
@@ -147,29 +174,41 @@ branch name does not narrow it.
 > BASKET's drop rather than the stored total's in four places, not the one the docblock named; and
 > `fixed product discount` records 14.00 on an order charged the no-coupon total.
 >
-> #### THE NEXT EXECUTABLE ACTION, IN ORDER
+> #### THE FOUR-STEP LIST THIS BLOCK SET, ALL FOUR DONE — kept because the ORDER was the finding
 >
-> 1. **`user_coupons.amount` records the RATE on every web order** — 10.00 against 22.00 taken off, so
->    every spend cap built on that table under-counts. Fifteen of the seventeen writers take
->    `$coupon_data['coupon_discount_amount']` and two take `coupon_final_amount`; the money is already in
->    scope as `$ssAppliedCouponDiscount`, so the shape is `isset(...) ? ... : <today's value>`, the same
->    one the `order_coupon_details` writers already use. **Nothing in `app/` sums that column** (every
->    coupon cap is a `count()`) and `Api\DashboardController:7710` returns the rows whole, so this is a
->    record correction with no money movement and no contract change — verified by grep, not assumed.
-> 2. **`coupon_final_amount` is 0.00 on every web order**, so `coupon_info['price']` reads 0.00 on the
->    order screen. Do it AFTER (1), because it is the key those two writers put into
->    `user_coupons.amount`: filling it first would write the post-coupon subtotal into a money column.
-> 3. **The seventeen immediate gateway payloads still label money with `%`** on an API-written row. A
->    display sweep that should reuse `order_detail()`'s corrected shape rather than repeat it.
-> 4. **Establish the applied figure on the cod / bank-transfer path.** It needs a server-priced figure
->    derived inside `PaymentService::getProductStatus()`; it cannot be carried out of `processCoupon()`,
->    because the merged array becomes `$request->all()` and that is request-reachable on `whatsapp()`'s
->    fallback branch. `CodAppliedCouponDiscountCoverageTest` goes red when it lands and says so.
+> 1. ~~`user_coupons.amount` records the RATE on every web order~~ — **`fb6177996`.** Verified by grep
+>    before changing it, as the step said: nothing in `app/` sums that column (every coupon cap is a
+>    `count()`), so it is a record correction with no money movement and no contract change.
+> 2. ~~`coupon_final_amount` is 0.00 on every web order~~ — **`4a83725fb`**, after (1) for the stated
+>    reason. The cod twin landed with step 4, and its first draft recorded the cart's raw `final_price`
+>    (220.00) where `apply_coupon()` publishes `final_price − total_coupon_price` (198.00) in both of its
+>    arms; the test refused it. **A figure copied from a probe is not the same as a figure derived the way
+>    the thing you are matching derives it.**
+> 3. ~~The seventeen immediate gateway payloads still label money with `%`~~ — **`e63263ef9`**, and it was
+>    twenty-one sites rather than seventeen once `ApiController`'s own four were counted.
+> 4. ~~Establish the applied figure on the cod / bank-transfer path~~ — **`6229be068`.** The step said
+>    `CodAppliedCouponDiscountCoverageTest` would go red and say so, and it did: that file is now five
+>    positive cases, and reverting the one assignment turns four of them red. Its own failure message
+>    demanded the provenance be checked first, which is why the figure comes off the server's cart payload
+>    and why one assertion requires it to DIFFER from the 10.00 the request posted — a writer that echoed
+>    the request would pass the first assertion on a fixture where the two agree.
 >
-> **FOR THE OWNER, NOT FOR ENGINEERING:** `PaymentService:2865` / `NMIPayController:563` feed the coupon's
+> #### WHAT IS NEXT, AND IT IS NOT MORE OF THIS ROW
+>
+> The account instruction's §14 C-G. In order: **freeze** candidates in both repositories; run the
+> **consolidated verification once** on the frozen commit (Unit, Contract, Feature + the known-outcome
+> gate, Flutter analyze/test on the pinned 3.47.7, the MySQL roster) — five commits have landed since the
+> last clean full Feature run, and nothing may be claimed frozen without it; **review** the new
+> implementation; **reconcile** every original requirement, including the twenty recovered untracked ones;
+> assemble the **merge-readiness package**. No merge into `main` without separate explicit authorisation.
+>
+> **FOR THE OWNER, NOT FOR ENGINEERING:** `PaymentService::getProductStatus()` /
+> `NMIPayController::getNMIProductStatus()` feed the coupon's
 > RATE into `PartialPaymentsController::ManageDeposit()`, while the deposit QUOTE uses the cart's money —
 > so quote and charge disagree by 12.00 on that fixture. Correcting it moves a charge, which the owner's
-> own scope rules reserve. The figure and the two file:line sites are on `P01-C2`'s row.
+> own scope rules reserve. The figure and the two methods are on `P01-C2`'s row — written there as
+> file:line until the commits acting on that row staled every one of them inside the day, which is
+> this project's standing argument for citing a symbol.
 >
 > #### ONE OPERATIONAL HAZARD, MEASURED TODAY AND NEW
 >
