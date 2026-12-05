@@ -872,7 +872,26 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             /* 133 -> 134 on 2026-12-03: `HistoricalTaxOverchargeReport::forStore()`'s single
                `DB::table('orders')` read, scoped on `store_id` at the call site. See the
                reasoning in `RawQueryTenancyInventoryTest`'s per-directory note. */
-            134,
+            /* 134 -> 142 on 2026-12-05, and the +8 is TWO changes, not one -- which is the half
+               worth reading, because SEVEN of them had already landed and nothing had said so.
+
+               +1 is `ORD-003`: `OrderFulfilment::stagesFor()`'s single
+               `DB::table('order_fulfilment_stages')` read, the batch reader that keeps the
+               follow-up centre from doing one query per row.
+               `Ord008FulfilmentStageRecordTest::test_the_batch_reader_refuses_another_stores_rows()`
+               drives its predicate rather than merely counting the string.
+
+               +7 is `INV-003`, merged in `3d86c11b5` (warehouse-to-warehouse stock transfer), and
+               this census was ALREADY RED BY SEVEN before today's slice touched it -- measured, by
+               stashing the new statement and re-running: 141 against an expected 134. CLAUDE.md
+               records exactly this: `tests/Feature/Tenancy` is in no lane's per-slice set, so a
+               lane that adds a raw statement never sees the census move and the red lands on the
+               integrator two merges later. It is recorded here rather than quietly absorbed,
+               because a figure moved by +8 with one slice named is a figure nobody can audit.
+
+               `$storeLess` is UNCHANGED at 57 through all eight, which is the evidence that none
+               of them added cross-tenant exposure: every one names `store_id` at the call site. */
+            142,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -931,7 +950,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                         /* 76 -> 77 on 2026-12-03 [`GAP-143` (a)]:
                            `HistoricalTaxOverchargeReport::forStore()`'s single `DB::table('orders')`
                            read, which names `store_id`, so `$storeLess` is UNCHANGED at 57. */
-                        $this->assertSame(77, $scoped, 'statements naming store_id');
+                        /* 77 -> 85 on 2026-12-05: the whole of the +8 above lands here -- one
+                           statement from `ORD-003` and seven from `INV-003`, which had been
+                           unreflected since `3d86c11b5`. See the total's own note. */
+                        $this->assertSame(85, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

@@ -5848,5 +5848,17 @@
     "Save Note": "Save Note",
     "Note updated successfully.": "Note updated successfully.",
     "Sold beyond available stock, so it is not on the shelf.": "Sold beyond available stock, so it is not on the shelf.",
-    "Backorder": "Backorder"
+    "Backorder": "Backorder",
+    "A return is waiting for your decision": "A return is waiting for your decision",
+    "Not confirmed yet": "Not confirmed yet",
+    "Part of the payment is still outstanding": "Part of the payment is still outstanding",
+    "The order and the payment disagree": "The order and the payment disagree",
+    "The order status cannot be read": "The order status cannot be read",
+    "Waiting to be prepared": "Waiting to be prepared",
+    "Open the order and approve or decline the return.": "Open the order and approve or decline the return.",
+    "Open the order and confirm it, or cancel it if it is not going ahead.": "Open the order and confirm it, or cancel it if it is not going ahead.",
+    "Collect the rest of the payment, then record it on the order.": "Collect the rest of the payment, then record it on the order.",
+    "The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.": "The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.",
+    "This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.": "This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.",
+    "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.": "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order."
 }

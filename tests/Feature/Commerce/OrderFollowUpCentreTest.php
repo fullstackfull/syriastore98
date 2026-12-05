@@ -5,6 +5,8 @@ namespace Tests\Feature\Commerce;
 use App\Models\Order;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\OrderFulfilment;
+use App\Support\Orders\FulfilmentStage;
 use App\Support\Orders\FulfilmentStateMachine;
 use App\Support\Orders\OrderFollowUp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -215,6 +217,7 @@ class OrderFollowUpCentreTest extends SecurityTestCase
                 OrderFollowUp::RETURN_REQUESTED,
                 OrderFollowUp::PARTIALLY_PAID,
                 OrderFollowUp::AWAITING_CONFIRMATION,
+                OrderFollowUp::AWAITING_PREPARATION,
             ],
             OrderFollowUp::REASONS
         );
@@ -632,6 +635,121 @@ class OrderFollowUpCentreTest extends SecurityTestCase
             '`order_date` is nullable and an absent date is an absence. Guessing one from '
             . '`created_at` would be the fabrication Order::orderSourceLabel() refuses for a NULL '
             . 'source.');
+    }
+
+    // =============================================================================================
+    // (7) AWAITING PREPARATION -- `ORD-003`'s fourth dimension, which this screen was blind to
+    // =============================================================================================
+
+    /**
+     * A CONFIRMED ORDER NOBODY HAS STARTED PREPARING IS WORK WAITING ON THIS MERCHANT.
+     *
+     * Until `ORD-008` created `order_fulfilment_stages` (2026-11-29) there was no way to know, and
+     * `STATE_CONFIRMED` sat in the controller's `NO_REASON_STATES` -- so a confirmed order was
+     * excluded from the superset query and could never appear here however long it sat.
+     *
+     * The predicate asks about ONE non-terminal state, so the closure invariant the class docblock
+     * demands of a new reason ("A NEW REASON MUST ASK ABOUT CLOSURE ITSELF") is satisfied by
+     * construction: a cancelled, returned or delivered order is not `confirmed`.
+     */
+    public function test_a_confirmed_order_nobody_has_picked_is_awaiting_preparation(): void
+    {
+        $order = $this->row(FulfilmentStateMachine::STATE_CONFIRMED);
+        $order->fulfilment_stage = FulfilmentStage::NOT_STARTED;
+
+        $this->assertContains(
+            OrderFollowUp::AWAITING_PREPARATION,
+            OrderFollowUp::reasonsFor($order)
+        );
+    }
+
+    /**
+     * ... and an order already picked or packed is NOT, because somebody is working on it.
+     */
+    public function test_an_order_already_being_prepared_is_not_listed(): void
+    {
+        foreach ([FulfilmentStage::PICKED, FulfilmentStage::PACKED] as $stage) {
+            $order = $this->row(FulfilmentStateMachine::STATE_CONFIRMED);
+            $order->fulfilment_stage = $stage;
+
+            $this->assertSame(
+                [],
+                OrderFollowUp::reasonsFor($order),
+                'stage=' . $stage
+            );
+        }
+    }
+
+    /**
+     * FAIL CLOSED WHEN THE STAGE IS NOT SUPPLIED, and this is the case that protects every other
+     * caller.
+     *
+     * `reasonsFor()` is handed plain rows by callers that know nothing about `ORD-008`, and the
+     * `order_fulfilment_stages` table does not exist in an environment where that migration has
+     * not run. In both cases the projection answers `UNKNOWN`, which is not `not_started`, so no
+     * reason fires and no screen fills up with every confirmed order in the shop.
+     */
+    public function test_a_confirmed_order_with_no_stage_supplied_raises_nothing(): void
+    {
+        $this->assertSame([], OrderFollowUp::reasonsFor($this->row(FulfilmentStateMachine::STATE_CONFIRMED)));
+
+        $unreadable = $this->row(FulfilmentStateMachine::STATE_CONFIRMED);
+        $unreadable->fulfilment_stage = 'rubbish';
+
+        $this->assertSame([], OrderFollowUp::reasonsFor($unreadable));
+    }
+
+    /**
+     * THE SCREEN ITSELF, end to end: the order is listed, under its own heading, and the stage is
+     * read from the real table rather than from an attribute a test invented.
+     */
+    public function test_the_centre_lists_an_order_waiting_to_be_prepared(): void
+    {
+        $waiting = $this->makeOrder($this->store, [
+            'delivered_status' => FulfilmentStateMachine::STATE_CONFIRMED,
+            'payment_status' => 'Paid',
+            'return_status' => 0,
+        ]);
+
+        $underWay = $this->makeOrder($this->store, [
+            'delivered_status' => FulfilmentStateMachine::STATE_CONFIRMED,
+            'payment_status' => 'Paid',
+            'return_status' => 0,
+        ]);
+
+        $this->assertTrue(
+            (new OrderFulfilment)->record(
+                $this->store->id,
+                $underWay->id,
+                FulfilmentStage::PICKED,
+                $this->merchant->id
+            ),
+            'the ORD-008 stage was not recorded, so the negative half of this case would pass for '
+            . 'the wrong reason.'
+        );
+
+        $body = $this->openTheCentre();
+
+        $this->assertStringContainsString(
+            'data-ss-followup-group="' . OrderFollowUp::AWAITING_PREPARATION . '"',
+            $body,
+            'A confirmed order nobody has started preparing must reach this screen. If this is the '
+            . "only failure, check that STATE_CONFIRMED is no longer in the controller's "
+            . 'NO_REASON_STATES -- the superset query would never offer the row.'
+        );
+
+        $this->assertStringContainsString(
+            'data-ss-followup-order="' . $waiting->id . '-' . OrderFollowUp::AWAITING_PREPARATION . '"',
+            $body
+        );
+
+        $this->assertStringNotContainsString(
+            'data-ss-followup-order="' . $underWay->id . '-' . OrderFollowUp::AWAITING_PREPARATION . '"',
+            $body,
+            'An order already picked is being worked on and is not waiting on anybody.'
+        );
+
+        $this->assertStringContainsString(OrderFollowUp::label(OrderFollowUp::AWAITING_PREPARATION), $body);
     }
 
     /*

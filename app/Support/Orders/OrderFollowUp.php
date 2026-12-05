@@ -112,6 +112,16 @@ final class OrderFollowUp
     public const STATE_UNREADABLE = 'state_unreadable';
 
     /**
+     * Confirmed, and nobody has started preparing it.
+     *
+     * Added 2026-12-05. Before `ORD-008` created `order_fulfilment_stages` on 2026-11-29 this
+     * could not be known: {@see OrderStateDimensions} reported the fulfilment dimension as having
+     * no representation in the schema, so a confirmed order was invisible to this screen however
+     * long it sat.
+     */
+    public const AWAITING_PREPARATION = 'awaiting_preparation';
+
+    /**
      * The complete vocabulary, MOST URGENT FIRST.
      *
      * The order is the screen's grouping order and is a judgement about who is waiting: a customer
@@ -126,6 +136,11 @@ final class OrderFollowUp
         self::RETURN_REQUESTED,
         self::PARTIALLY_PAID,
         self::AWAITING_CONFIRMATION,
+
+        /* LAST, and the judgement is explicit: an unconfirmed order has not been acknowledged to
+           the customer at all, while a confirmed one is already promised and merely queued. Both
+           are the merchant's own backlog, and the unacknowledged one outranks the queued one. */
+        self::AWAITING_PREPARATION,
     ];
 
     /** `create_orders_table`: `0 => none, 1 => request, 2 => approve, 3 => cancel`. */
@@ -139,6 +154,8 @@ final class OrderFollowUp
      * collapsing to the first would hide the contradiction behind the ordinary case.
      *
      * @param  object  $order  anything carrying `delivered_status`, `payment_status`, `return_status`
+     *                         and OPTIONALLY `fulfilment_stage`, which only the follow-up
+     *                         controller attaches -- see `AWAITING_PREPARATION` below
      * @return list<string>
      */
     public static function reasonsFor(object $order): array
@@ -202,6 +219,32 @@ final class OrderFollowUp
             $reasons[] = self::AWAITING_CONFIRMATION;
         }
 
+        /*
+         * CONFIRMED AND NOT YET PICKED. Read through `OrderStateDimensions` for the same reason
+         * the contradiction below is: that class owns the four dimensions, and a second reading
+         * of the stage here would be a second place for the vocabulary to drift.
+         *
+         * FAIL CLOSED. The projection answers `UNKNOWN` when the caller attached no stage — which
+         * every caller outside the follow-up controller does, and which is also what happens in an
+         * environment where the `ORD-008` migration has not run. `UNKNOWN` is not `not_started`,
+         * so nothing fires and no screen fills with every confirmed order in the shop.
+         *
+         * CLOSURE: the predicate names ONE non-terminal state, so a cancelled, returned or
+         * delivered order cannot match it. That is the invariant the docblock above demands of a
+         * new reason, satisfied by construction rather than by a second check.
+         */
+        if ($state === FulfilmentStateMachine::STATE_CONFIRMED) {
+            $fulfilment = OrderStateDimensions::forStatus(
+                $raw,
+                $order->payment_status ?? null,
+                $order->fulfilment_stage ?? null
+            )[OrderStateDimensions::FULFILMENT] ?? null;
+
+            if ($fulfilment === FulfilmentStage::NOT_STARTED) {
+                $reasons[] = self::AWAITING_PREPARATION;
+            }
+        }
+
         if ($state === FulfilmentStateMachine::STATE_PARTIALLY_PAID) {
             $reasons[] = self::PARTIALLY_PAID;
 
@@ -243,6 +286,7 @@ final class OrderFollowUp
             self::PARTIALLY_PAID => __('Part of the payment is still outstanding'),
             self::PAYMENT_CONTRADICTS => __('The order and the payment disagree'),
             self::STATE_UNREADABLE => __('The order status cannot be read'),
+            self::AWAITING_PREPARATION => __('Waiting to be prepared'),
             default => $reason,
         };
     }
@@ -261,6 +305,7 @@ final class OrderFollowUp
             self::PARTIALLY_PAID => __('Collect the rest of the payment, then record it on the order.'),
             self::PAYMENT_CONTRADICTS => __('The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.'),
             self::STATE_UNREADABLE => __('This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.'),
+            self::AWAITING_PREPARATION => __('This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.'),
             default => '',
         };
     }

@@ -349,7 +349,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `ModuleAdministrativeRouteGuard`, which are security controls rather than new
                exposure. The reasoning is in `OwnedPathRawQueryInventoryTest`'s 47 -> 49 note and
                the sibling total's own note; it is not restated here. */
-            ['app' => 331, 'packages' => 45],
+            /* 331 -> 343 on 2026-12-05 [lane C-INV]: this is the PREMISE case, which exists to
+               prove this instrument still reproduces the live census's totals -- so it moves with
+               `RawQueryTenancyInventoryTest`, where the twelve are attributed file by file and
+               where the measurement that ELEVEN of them had already landed is recorded. */
+            ['app' => 343, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -435,7 +439,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
 
                    The same withdrawal applies to the `blind` total and the `refusal` bucket
                    below. */
-                'app builder-raw' => 72,
+                /* 72 -> 73 on 2026-12-05 [lane C-INV]: ONE, and measured rather than inferred
+                   from the +12 next door -- stashing this lane's newest statement leaves this
+                   figure at 73, so the one that lands here came with an earlier slice of the same
+                   lane and the `ORD-003` batch reader adds nothing to this bucket. A bucket that
+                   moves by less than the total is the normal case, not a miscount. */
+                'app builder-raw' => 73,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -466,7 +475,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
            operator desk is not on the integration branch, so the site it declared does not exist
            and this total returns to 116. */
         $this->assertSame(
-            116,
+            /* 116 -> 117 on 2026-12-05 [lane C-INV]: see the bucket note above. */
+            117,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -915,7 +925,9 @@ class BuilderRawQueryVisibilityTest extends TestCase
            sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
-                'projection' => 78,
+                /* 78 -> 79 on 2026-12-05 [lane C-INV]: the same single site as the
+                   `app builder-raw` figure above, classified. Measured the same way. */
+                'projection' => 79,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */

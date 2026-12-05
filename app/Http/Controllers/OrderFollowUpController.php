@@ -6,6 +6,8 @@ use App\Models\Order;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\MerchantPermissions;
+use App\Services\OrderFulfilment;
+use App\Support\Orders\FulfilmentStage;
 use App\Support\Orders\FulfilmentStateMachine;
 use App\Support\Orders\OrderFollowUp;
 use App\Support\Tenancy\OperatorStoreSelection;
@@ -85,7 +87,11 @@ class OrderFollowUpController extends Controller
         FulfilmentStateMachine::STATE_DELIVERED,
         FulfilmentStateMachine::STATE_CANCELLED,
         FulfilmentStateMachine::STATE_RETURN,
-        FulfilmentStateMachine::STATE_CONFIRMED,
+
+        /* STATE_CONFIRMED LEFT THIS LIST ON 2026-12-05 and is deliberately absent. A confirmed
+           order carries `AWAITING_PREPARATION` while nothing has been picked, so excluding it
+           here would hide exactly the rows that reason exists for -- the superset query would
+           never offer them and `reasonsFor()` would never be asked. */
         FulfilmentStateMachine::STATE_PICKED_UP,
         FulfilmentStateMachine::STATE_SHIPPED,
         FulfilmentStateMachine::STATE_PRE_ORDER,
@@ -103,6 +109,8 @@ class OrderFollowUpController extends Controller
         }
 
         $orders = $this->candidates($resolved)->paginate(self::PER_PAGE);
+
+        $this->attachFulfilmentStages($resolved, $orders);
 
         /* `reasonsFor()` is the authority. A candidate the superset admitted and the authority
            rejects simply carries no reason and is not shown — which is what makes the predicate
@@ -132,6 +140,54 @@ class OrderFollowUpController extends Controller
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Attach each row's `ORD-008` fulfilment stage, in ONE query for the whole page.
+     *
+     * `OrderStateDimensions` reads its inputs and touches no database -- `Order` is `Cachable`, so
+     * a projection that queried would serve stale rows, and one called per row would do it 25
+     * times. The stage therefore arrives as an attribute the caller sets, and the caller is here,
+     * where a single `whereIn` covers the page.
+     *
+     * **THE STORE IS THE RESOLVED TENANT, NEVER REQUEST INPUT.** `$storeId` comes from
+     * {@see self::resolveStore()}, and `order_fulfilment_stages` is not a `scoped_models` entry,
+     * so this predicate is the only thing standing between a page of orders and another tenant's
+     * stages. The ids are this page's own rows, which were already filtered by the same store.
+     *
+     * An order with no recorded row reads as {@see FulfilmentStage::NOT_STARTED}, which is what
+     * {@see \App\Services\OrderFulfilment::stageFor()} answers for one and is a true statement
+     * about an order nobody has begun preparing. When the table is unavailable the batch reader
+     * returns `[]` and every row reads `not_started` -- so this is written to leave the attribute
+     * UNSET in that case instead, which the projection reports as "not supplied" and which raises
+     * no reason at all. Degrading to silence is right; degrading to "every confirmed order needs
+     * attention" would be a screen full of noise caused by a missing migration.
+     *
+     * `fulfilment_stage` IS NOT A COLUMN ON `orders`, and setting it marks the model dirty. That
+     * is safe here and only here: this screen renders and saves nothing, which
+     * `OrderFollowUpCentreTest::test_the_centre_is_read_only()` asserts by declaring the class's
+     * verbs. A future caller that attaches the attribute and then saves the row would try to
+     * write a column that does not exist, so attach it where you can see there is no save.
+     *
+     * @param  \Illuminate\Contracts\Pagination\Paginator|iterable<object>  $orders
+     */
+    private function attachFulfilmentStages(int $storeId, $orders): void
+    {
+        if (! OrderFulfilment::available()) {
+            return;
+        }
+
+        $ids = [];
+
+        foreach ($orders as $order) {
+            $ids[] = $order->id;
+        }
+
+        $stages = (new OrderFulfilment)->stagesFor($storeId, $ids);
+
+        foreach ($orders as $order) {
+            $order->fulfilment_stage = $stages[(int) $order->id] ?? FulfilmentStage::NOT_STARTED;
+        }
+    }
 
     /**
      * THE SUPERSET QUERY. Oldest first.

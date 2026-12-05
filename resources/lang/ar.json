@@ -5813,5 +5813,17 @@
     "Save Note": "حفظ الملاحظة",
     "Note updated successfully.": "تم تحديث الملاحظة بنجاح.",
     "Sold beyond available stock, so it is not on the shelf.": "بيع فوق المتاح، لذلك ليس موجوداً على الرف.",
-    "Backorder": "طلب خلفي"
+    "Backorder": "طلب خلفي",
+    "A return is waiting for your decision": "هناك طلب إرجاع بانتظار قرارك",
+    "Not confirmed yet": "لم يتم تأكيده بعد",
+    "Part of the payment is still outstanding": "جزء من المبلغ لا يزال مستحقاً",
+    "The order and the payment disagree": "حالة الطلب وحالة الدفع غير متطابقتين",
+    "The order status cannot be read": "تعذّرت قراءة حالة الطلب",
+    "Waiting to be prepared": "بانتظار التجهيز",
+    "Open the order and approve or decline the return.": "افتح الطلب ووافق على الإرجاع أو ارفضه.",
+    "Open the order and confirm it, or cancel it if it is not going ahead.": "افتح الطلب وأكّده، أو ألغِه إذا لم يكن سيستمر.",
+    "Collect the rest of the payment, then record it on the order.": "حصّل باقي المبلغ، ثم سجّله على الطلب.",
+    "The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.": "تقول حالة الطلب إنّ جزءاً من المبلغ لا يزال مستحقاً، بينما يقول سجلّ الدفع إنه مدفوع. تحقّق من الصحيح قبل الشحن أو ردّ أي مبلغ.",
+    "This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.": "يحمل هذا الطلب حالة لا يتعرّف عليها النظام، لذلك لن تحرّكه أي خطوة تلقائية. اضبط حالته يدوياً.",
+    "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.": "هذا الطلب مؤكّد ولم يبدأ أحد بتجهيزه. جهّز البضاعة، ثم سجّل المرحلة على الطلب."
 }
