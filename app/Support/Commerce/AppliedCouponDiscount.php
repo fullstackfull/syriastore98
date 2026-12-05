@@ -124,13 +124,73 @@ use App\Models\OrderCouponDetail;
  *                                  still holds with the gateway writers included, which is why this
  *                                  could land on a money path at all.
  *
- *                                  WHAT IT IS NOT: the writers' figure is what `apply_coupon()`
- *                                  took off the BASKET. On the PartialPayments deposit arm
- *                                  (`GAP-1395`) `final_price` is the deposit and the module halves
- *                                  the coupon, so the real drop in THAT stored figure can be less.
- *                                  A cap that is too HIGH binds less and keeps today's deduction,
- *                                  so the direction is the conservative one; a cap that was too low
- *                                  would raise a refund ceiling, and none is written here.
+ *                                  WHAT IT IS NOT, CORRECTED 2026-12-05 AFTER TWO INDEPENDENT
+ *                                  REVIEWS: the writers' figure is what `apply_coupon()` took off
+ *                                  the BASKET, which is NOT always the drop in this order's stored
+ *                                  total. The first draft of this paragraph named one exception;
+ *                                  there are four, and the enumeration was the part that was wrong
+ *                                  rather than the conclusion.
+ *
+ *                                    1. The PartialPayments deposit arm (`GAP-1395`): `final_price`
+ *                                       is the deposit and `ManageDeposit()` halves the coupon, so
+ *                                       the drop in that figure can be half the cap.
+ *                                    2. `fixed product discount`: `apply_coupon()` grants this type
+ *                                       a discount it does not subtract, so the order is charged
+ *                                       the no-coupon total and the cap is the whole of the
+ *                                       reported discount. MEASURED, same fixture, same route:
+ *                                       `final_price` **245.00** with the coupon and **245.00**
+ *                                       without it, `coupon_price` and this column both **14.00**
+ *                                       (`FixedProductDiscountAppliedFigureTest`).
+ *                                    3. `CinetPayController`'s plain arms and every reward arm with
+ *                                       shipping off never subtract `$coupon_price` from
+ *                                       `final_price` at all (`NMIPayController`'s own note records
+ *                                       that as pre-existing item `S32`).
+ *                                    4. The shipping-ON arms DO lose the discount, but through
+ *                                       `CouponBasketAllocator` and `Cart::getCouponTotalAmount()`
+ *                                       — the second coupon arithmetic in this codebase — so the
+ *                                       figure agrees with the drop by construction rather than by
+ *                                       being its source.
+ *
+ *                                  In every one of those the cap is too HIGH or exactly right, and
+ *                                  a cap that is too high binds less and keeps today's deduction:
+ *                                  the direction is the conservative one. A cap that was too LOW
+ *                                  would raise a refund entitlement ceiling — on the order-total
+ *                                  fallback arm, measured, by exactly the shortfall — and none is
+ *                                  written here. That is why `PaymentController::whatsapp()`
+ *                                  records NOTHING on its no-stored-state branch: there the caller
+ *                                  supplies `coupon_info`, and its `coupon_code` is what gets
+ *                                  priced while its `coupon_id` is what the writer records, so a
+ *                                  caller holding two of their own coupons could have a SMALL
+ *                                  figure recorded against a large one.
+ *
+ *                                  AND FOUR OF THE SEVENTEEN RECORD NOTHING ON THE LIVE ROUTE,
+ *                                  which the paragraph above overstated. In
+ *                                  `PaymentService::getProductStatus()` and `NMIPayController` the
+ *                                  assignment sits in the `else` of the very condition the writer
+ *                                  needs — `$requests_data['coupon_info']` — and
+ *                                  `PaymentController::processOrder()` fills `coupon_info` by
+ *                                  merging `processCoupon()`'s return BEFORE either handler runs.
+ *                                  So those four always leave the column NULL, and cash on delivery
+ *                                  is the most ordinary web order there is. MEASURED on it: the
+ *                                  CHARGE is right (245.00 -> 223.00, i.e. 22.00 really taken off,
+ *                                  through the cart allocator) while `coupon_price`,
+ *                                  `coupon_discount_amount` and `user_coupons.amount` all record
+ *                                  **10.00**, the rate, and this column is NULL
+ *                                  (`CodAppliedCouponDiscountCoverageTest`). Establishing it there
+ *                                  needs a server-priced figure derived inside that handler; it
+ *                                  cannot be carried out of `processCoupon()`, because the merged
+ *                                  array becomes `$request->all()` and that is request-reachable on
+ *                                  `whatsapp()`'s fallback branch.
+ *
+ *                                  ONE CLAUSE OF THE AUTHORISATION IS STILL NOT COVERED BY THESE
+ *                                  WRITERS: *"a fixed-amount coupon larger than the subtotal is
+ *                                  capped"*. `apply_coupon()`'s FLAT arm is uncapped — `$amount` is
+ *                                  `$coupon->discount_amount` with no floor at the basket, so the
+ *                                  recorded figure equals `coupon_discount_number` and `min()`
+ *                                  changes nothing. It is `CouponBasketAllocator` that floors a
+ *                                  50.00 coupon on a 40.00 basket, and these seventeen writers do
+ *                                  not read it. The PERCENTAGE clause of the same sentence IS
+ *                                  covered.
  */
 final class AppliedCouponDiscount
 {

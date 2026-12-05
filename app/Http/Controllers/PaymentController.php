@@ -2995,12 +2995,20 @@ public function handlePaymeraTrigger00($orderId)
         if (!empty($apply_coupon['final_price'])) {
             $cartlist_final_price = $apply_coupon['final_price'];
             $coupon_price = $apply_coupon['amount'];
-            /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
-               handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
-               A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
-               from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
-               not read a figure a caller can post. */
-            $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+
+            /*
+             * `GAP-1401` / `P01-C2` -- THERE IS NO `$ssAppliedCouponDiscount` HERE, AND THE ABSENCE
+             * IS THE DESIGN. An independent review found one, as a DEAD local, and named this as
+             * the site a reader is most likely to believe covers the canonical web checkout.
+             *
+             * This method writes no `order_coupon_details` row. It returns `cartlist_final_price`,
+             * `coupon_price` and `coupon_info`, which `processOrder()` merges into the request --
+             * and a figure carried out that way becomes part of `$request->all()`, which on
+             * `whatsapp()`'s no-stored-state branch is the CALLER's own array with nothing merged
+             * over it. `AppliedCouponDiscount`'s invariant is that no request can reach that
+             * column, and that invariant is the entire reason it may cap a refund ceiling. So each
+             * handler derives the figure from its own `apply_coupon()` call instead.
+             */
         }
         
         /*
@@ -5998,12 +6006,21 @@ $result = app(\App\Services\StoreNotificationService::class)
             if (!empty($apply_coupon['final_price'])) {
                 $cartlist_final_price = $apply_coupon['final_price'];
                 $coupon_price = $apply_coupon['amount'];
-                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
-                   handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
-                   A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
-                   from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
-                   not read a figure a caller can post. */
-                $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from
+                   this handler's own `apply_coupon()` call, carried to the `order_coupon_details`
+                   writer below -- and ONLY when the state it priced is the server's own.
+                   `$requests_data` here is `Session::get('request_data')` when there is one and
+                   `$request->all()` otherwise, and on that fallback the CALLER supplies
+                   `coupon_info`: its `coupon_code` is what gets priced while its `coupon_id` is
+                   what the writer records, so a caller holding two of their own store's coupons
+                   could pair a small coupon's code with a large one's id and have a SMALL figure
+                   recorded. A figure that is too small lowers the cap, and a lower cap RAISES a
+                   refund entitlement ceiling -- the one direction `AppliedCouponDiscount` must
+                   never be moved in. Found by an independent review, which also measured that the
+                   residue is conservative on this handler because it never subtracts the coupon
+                   from `final_price` at all; the column stays NULL there regardless, which is what
+                   every pre-`GAP-1401` row already is. */
+                $ssAppliedCouponDiscount = $hasStoredState ? (float) $apply_coupon['amount'] : null;
                 $order_array['coupon']['status'] = true;
             }
         } elseif (!empty($requests_data['cartlist']['coupon_info'])) {
@@ -6029,12 +6046,21 @@ $result = app(\App\Services\StoreNotificationService::class)
             if (!empty($apply_coupon['final_price'])) {
                 $cartlist_final_price = $apply_coupon['final_price'];
                 $coupon_price = $apply_coupon['amount'];
-                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
-                   handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
-                   A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
-                   from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
-                   not read a figure a caller can post. */
-                $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from
+                   this handler's own `apply_coupon()` call, carried to the `order_coupon_details`
+                   writer below -- and ONLY when the state it priced is the server's own.
+                   `$requests_data` here is `Session::get('request_data')` when there is one and
+                   `$request->all()` otherwise, and on that fallback the CALLER supplies
+                   `coupon_info`: its `coupon_code` is what gets priced while its `coupon_id` is
+                   what the writer records, so a caller holding two of their own store's coupons
+                   could pair a small coupon's code with a large one's id and have a SMALL figure
+                   recorded. A figure that is too small lowers the cap, and a lower cap RAISES a
+                   refund entitlement ceiling -- the one direction `AppliedCouponDiscount` must
+                   never be moved in. Found by an independent review, which also measured that the
+                   residue is conservative on this handler because it never subtracts the coupon
+                   from `final_price` at all; the column stays NULL there regardless, which is what
+                   every pre-`GAP-1401` row already is. */
+                $ssAppliedCouponDiscount = $hasStoredState ? (float) $apply_coupon['amount'] : null;
                 $order_array['coupon']['status'] = true;
             }
         }
