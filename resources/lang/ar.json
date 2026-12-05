@@ -5790,5 +5790,8 @@
     "Those units could not be moved. Nothing was changed.": "لم يتم نقل هذه الوحدات. لم يتغيّر أي شيء.",
     "Move from": "النقل من",
     "Move to": "النقل إلى",
-    "Units to move": "عدد الوحدات المنقولة"
+    "Units to move": "عدد الوحدات المنقولة",
+    "Available to order": "متاح للطلب",
+    "This item is not in stock right now. You can still order it and we will send it as soon as it arrives.": "هذا المنتج غير متوفر في المخزون حالياً. يمكنك طلبه الآن وسنرسله إليك حال وصوله.",
+    "This item is not available to order at the moment.": "هذا المنتج غير متاح للطلب في الوقت الحالي."
 }

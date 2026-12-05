@@ -147,6 +147,38 @@ final class SaleAvailability
     }
 
     /**
+     * ONE BASKET LINE'S STATE, FROM THE ROW THAT REALLY SELLS IT.
+     *
+     * `INV-006`'s «صريح» is not satisfied by the product page alone. A shopper reaches checkout from
+     * a saved basket, a wishlist, a shared link or a price-drop email, and the merchant may have set
+     * the backorder permission (or sold the last unit) after the line went in. If the cart and the
+     * checkout summary say nothing, the shopper is told at the product page and then never again —
+     * and the one place they commit money is the one place they were not told.
+     *
+     * **THE VARIANT ROW DECIDES WHENEVER THERE IS ONE, AND PASSING THE PARENT WOULD BE WRONG IN THE
+     * DIRECTION THAT STOPS SALES.** For a product whose `variant_product = 1` the parent's
+     * `product_stock` is not the sellable figure at all — `ProductStockService` debits
+     * `product_variants.stock` and sources from a `variant_id`-keyed warehouse row — and a variant
+     * product's parent commonly reads 0 while its variants hold stock. Keying the label on the
+     * parent would print "Out of Stock" on a line the shop will happily sell.
+     *
+     * ROWS, NOT IDS. Both callers have already looked the two rows up, under the predicates their
+     * own tenancy arguments rest on (`Cart::cart_list_cookie()` and `Api\ApiController::cart_list()`
+     * each resolve them at the top of their line loop and DROP the line when either is missing). A
+     * signature taking ids would invite a second, unpredicated lookup inside a label helper.
+     *
+     * @param  mixed  $product  the line's product row
+     * @param  mixed  $variant  the line's variant row, or null for a simple line
+     * @return array{state: string, available: int, sellable: bool, counted: bool}
+     */
+    public static function forCartLine(mixed $product, mixed $variant, bool $storeCounts): array
+    {
+        return $variant === null || $variant === false
+            ? self::forRow($product, $storeCounts)
+            : self::forRow($variant, $storeCounts, true);
+    }
+
+    /**
      * DOES THIS STORE MANAGE STOCK AT ALL?
      *
      * The same predicate `PaymentController::stockManagementIsOn()` applies — that private method is

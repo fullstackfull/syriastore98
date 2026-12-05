@@ -359,6 +359,11 @@ class Cart extends Model
          * into it for a dropped line would make that silently false the day something does.
          */
         $unavailable_lines = [];
+        /* `INV-006`: READ ONCE, OUTSIDE THE LOOP. A store that does not manage stock refuses
+           nothing at checkout, so "In Stock" is the only truthful answer for every one of its
+           lines — and asking the `settings` table per line would be a query per basket row. */
+        $ssStoreCountsStock = $store !== null
+            && \App\Support\Commerce\SaleAvailability::storeCountsStock($store);
         // GAP-292: `$store` can be null here, and 12 `$store->slug` sites below dereference it.
         if (!empty($Carts) && $store !== null) {
             foreach ($Carts as $key => $cart_value) {
@@ -748,6 +753,32 @@ class Cart extends Model
                 $cart_array['product_list'][$key]['variant_name'] = $variant_name;
                 $cart_array['product_list'][$key]['return'] = 0;
                 $cart_array['product_list'][$key]['shipping_price'] = $shipping_price;
+
+                /*
+                 * `INV-006` / `INV-004` — WHAT THE SHOPPER IS BUYING, SAID AGAIN WHERE THEY PAY.
+                 *
+                 * TWO ADDITIVE KEYS. No existing key moves, which is the rule every addition to
+                 * this payload has followed (`unavailable_products` and `net_product_price` are the
+                 * precedents) — the storefront views read these by name and nothing else does.
+                 *
+                 * THE SAME PREDICATE AS THE PRODUCT PAGE, from the one class that owns it, so the
+                 * basket cannot disagree with the page the shopper came from. A second condition
+                 * here is how `product-detail.blade.php` came to print "In Stock" at minus three.
+                 *
+                 * AND THE GUEST ARM IS NOT THE ONLY ARM. `CartController::cart_list_sidebar()`
+                 * reads THIS method for a guest and `Api\ApiController::cart_list()` for a signed-in
+                 * shopper, and both feed the same three views — so the identical pair of keys is
+                 * written there too. Changing one would leave half the shoppers untold, which is
+                 * the measured shape of GAP-241's own first fix.
+                 */
+                $ssLineAvailability = \App\Support\Commerce\SaleAvailability::forCartLine(
+                    $ssLineProduct,
+                    $ssLineVariant,
+                    $ssStoreCountsStock
+                );
+                $cart_array['product_list'][$key]['availability'] = $ssLineAvailability['state'];
+                $cart_array['product_list'][$key]['availability_note'] =
+                    \App\Support\Commerce\SaleAvailability::note($ssLineAvailability['state']);
 
                 if (is_string($total_product_orignal_price)) {
                     if (is_string($total_product_orignal_price)) {
