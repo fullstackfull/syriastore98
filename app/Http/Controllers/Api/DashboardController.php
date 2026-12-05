@@ -9143,13 +9143,17 @@ public function CustomerList(Request $request)
         $ledgerFigures = \App\Support\Customers\CustomerMoneyFigures::forCustomers($customers);
 
         $customersData = $customers->map(function ($customer) use ($storeId, $ledgerFigures) {
-            $ordersCount = \App\Models\Order::where('customer_id', $customer->id)
-                ->where('store_id', $storeId)
-                ->count();
+            /* `DATA-007`. `withoutReissues()` on BOTH, so the count and the sum agree: a
+               replacement order carries the original's `final_price`, so a customer with one
+               replaced order read as two orders of double the value and the AOV below was wrong
+               on both inputs. Imported history is kept -- see `Order::withoutReissues()`. */
+            $ordersCount = \App\Models\Order::withoutReissues(
+                \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
+            )->count();
 
-            $totalSpend = \App\Models\Order::where('customer_id', $customer->id)
-                ->where('store_id', $storeId)
-                ->sum('final_price');
+            $totalSpend = \App\Models\Order::withoutReissues(
+                \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
+            )->sum('final_price');
 
             $aov = $ordersCount > 0 ? $totalSpend / $ordersCount : 0;
 
@@ -11776,13 +11780,16 @@ public function getCustomerOrdersApi(Request $request)
             ];
         }
 
-        $ordersCount = \App\Models\Order::where('customer_id', $customer->id)
-            ->where('store_id', $storeId)
-            ->count();
+        /* `DATA-007`. Same pair as `CustomerList()` above and for the same measured reason: a
+           reissue is a duplicate row, so counting it inflated this customer's order count and
+           their total spend together. Imported history is kept deliberately. */
+        $ordersCount = \App\Models\Order::withoutReissues(
+            \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
+        )->count();
 
-        $totalSpend = \App\Models\Order::where('customer_id', $customer->id)
-            ->where('store_id', $storeId)
-            ->sum('final_price');
+        $totalSpend = \App\Models\Order::withoutReissues(
+            \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
+        )->sum('final_price');
 
         $aov = $ordersCount > 0 ? ($totalSpend / $ordersCount) : 0;
 

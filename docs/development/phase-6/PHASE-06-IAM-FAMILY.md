@@ -49,7 +49,7 @@ and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and
 | `IAM-001` | **MISSING FUNCTIONALITY** (large; contains an owner decision) + **MISSING VERIFICATION** (done) | The gap is now an asserted property in both directions. The mechanism is **not** built. |
 | `IAM-002` | **partly MISSING FUNCTIONALITY** (done, operator half) + **EXTERNALLY BLOCKED** (token half) | Operator sign-in, sign-out and failed sign-in now reach the central audit log. Token lifetime is untouched. |
 | `IAM-003` | **MISSING FUNCTIONALITY** (built) + **OWNER DECISION** (the action list, the quorum, provisioning) | A complete two-person approval mechanism, wired to **two** actions, **off by default**. Both of the 2026-11-30 findings in §4.1 are closed. |
-| `IAM-004` | **partly MISSING FUNCTIONALITY** (done for the operator's sessions and for every approval transition) + **MISSING FUNCTIONALITY** (remaining: catalogue writes) | Every transition of an approval, and every operator session event, is an `audit_logs` row. |
+| `IAM-004` | **partly MISSING FUNCTIONALITY** (done for the operator's sessions, for every approval transition, and — 2026-12-04 — for ATTRIBUTION under impersonation) + **MISSING FUNCTIONALITY** (remaining: catalogue writes) | Every transition of an approval, and every operator session event, is an `audit_logs` row. **And every row written while an operator impersonates a merchant now names the operator** — §9. |
 
 ---
 
@@ -399,12 +399,19 @@ operator's interactive session is a separable half and is what was addressed.
 **no catalogue write is audit-logged anywhere in this application.** `AuditLog::record` is called
 for plan orders, users, password resets, refunds, store finance, theme versions, impersonation,
 Lynomia account links — and now operator sessions and every approval transition. It is **not**
-called for a product, a price, a stock level or a variant. So a price edited while impersonating is
-still indistinguishable in the record from one the merchant made themselves.
+called for a product, a price, a stock level or a variant.
 
-That is a different family's door (the catalogue write paths) and is reported rather than closed
-here. It is the remaining `IAM-004` gap and the reason impersonation is not the *"explicit and
-specific delegation"* the owner's F206 decision asks for.
+**THAT SENTENCE USED TO CONTINUE *"So a price edited while impersonating is still indistinguishable
+in the record from one the merchant made themselves"*, AND HALF OF IT IS NO LONGER TRUE — corrected
+2026-12-04.** The indistinguishability was *two* problems wearing one sentence, and §9 closes one of
+them. A price edit is still invisible, but the reason is now only that **nothing logs it**: it is not
+also that an impersonated write cannot be attributed. For the call sites that DO log, an
+operator's impersonated action now names the operator.
+
+So the remaining work is to add the audit call on the catalogue write — a different family's door
+(the catalogue write paths), reported rather than closed here. It is the remaining `IAM-004` gap, and
+the *"explicit and specific delegation"* the owner's F206 decision asks for is now blocked on that
+one step rather than on two.
 
 ---
 
@@ -574,3 +581,171 @@ a migration has created a table. The honest step is to measure production (does 
 and what is `SESSION_DRIVER` really set to?) before anything is written. That measurement needs
 production access, which this workstream does not have — so `IAM-002`'s session-store half is
 **EXTERNALLY BLOCKED**, separately from its token half.
+
+---
+
+## 9. `IAM-004` — attribution under impersonation (2026-12-04)
+
+### The defect, and why it was worse than a missing record
+
+`AuditLog::record()` resolves its actor from `auth('web')`, and `lab404`'s
+`ImpersonateManager::take()` calls `quietLogin($to)` — so **during an impersonated session that guard
+IS THE MERCHANT.** Measured at this commit: **38 `AuditLog::record()` call sites across 16 files**
+(comments stripped with `token_get_all()`). Every one of them filed an operator's action under the
+merchant's name.
+
+That is a *positively false* attribution rather than an omission, which is the kind of record that
+gets believed. The call sites an operator actually reaches while impersonating are the ones that
+matter: `UserController` (8), `StoreFinanceController` (5), `OrderController` (2),
+`BankTransferController` (2), `OrderRefundController` (1), `OrderExchange`, `RefundRecordCorrection`
+and `ReferralRewards`. A refund issued, a finance adjustment made or a user's role changed by an
+operator driving a merchant's panel was recorded as the merchant's own act.
+
+`RecordImpersonation`'s START/END rows are a **bracket, not an attribution**: on a shared table they
+interleave with every other actor's rows, so they cannot say which writes between them were the
+operator's.
+
+### What was added
+
+`AuditLog::IMPERSONATED_BY` (`_impersonated_by`), written into `new_values` by `record()`.
+
+**WHY A JSON KEY AND NOT A COLUMN — measured, not chosen for convenience.** `audit_logs` is a GATE F
+table: its structure is a measurement of production in `App\Support\Database\GateFProductionSchema`,
+`GateFSchemaGuard::differences()` reports an **extra** column as an incompatibility, and
+`assertCompatible()` **throws** on it. A new column would redden
+`verify-gate-f-migrations-on-mysql.php`, which compares a freshly migrated database against that
+measurement — so it is a GATE F decision, which is exactly what GATE F exists to stop anybody taking
+in passing. `new_values` is already a nullable JSON bag carrying non-diff context on this table
+(`ThemeVersionController` writes `theme` and `reason` into it) and no surface renders it as a
+before/after diff.
+
+Three design points, each load-bearing:
+
+- **Read from the SESSION, not the guard.** `config('laravel-impersonate.session_key')` is the only
+  place the real actor survives `quietLogin()`. Read through the config rather than the literal, so
+  retuning that key cannot silently stop attribution.
+- **Only when the actor came from the guard.** `RecordImpersonation` passes the OPERATOR explicitly,
+  because the guard holds the merchant at listener time; marking those two bracket rows would read as
+  a nested impersonation that did not happen.
+- **Cast to `int` and refused when not positive.** A session value is not a verified id. No marker is
+  an honest absence; a wrong marker is not.
+
+`user_id` is unchanged — it stays the *effective* principal, so nothing that reads the trail today
+changes meaning. One consequence worth knowing: a marked row's `new_values` is non-null even when the
+action recorded no values, so code reading "null `new_values`" as "nothing recorded" must ask about
+the payload keys instead. A case pins exactly that.
+
+### The first version of this fix suppressed the marker at the sites it was built for
+
+**Found by independent review, 2026-12-05, and it is worth recording because the reasoning sounded
+right.** The suppression condition was `! $actor instanceof User`, justified as *"an explicit
+`$actor` means the caller already knows who acted"*. That is true of `RecordImpersonation`, which
+passes the operator deliberately — and **false of a caller that merely re-read the same `web` guard
+the marker exists to correct.** Two were measured:
+
+| caller | what it passes | what it records |
+|---|---|---|
+| `OrderRefundController::recordCorrection()` → `RefundRecordCorrection::record()` | `auth('web')->user()` | a **money correction** |
+| `KycVerificationController`'s eight handlers → `KycAccessLog`, `KycDocumentStore` | `Auth::guard('web')->user()` | **identity PII** reads |
+
+During impersonation that guard IS the merchant, so those rows named the merchant and carried no
+marker. **That was worse than before the marker existed.** Once most rows carry one, a MISSING
+marker reads as positive evidence that the merchant acted alone — on a refund correction and on a
+KYC document read.
+
+The real question is not *"did the caller pass an actor"* but *"is the actor it passed already the
+impersonator"*. The condition is now `$impersonatorId === $actor->id`, which keeps
+`RecordImpersonation`'s bracket rows unmarked (it passes the operator, so they match) and marks the
+two kinds of caller above (they pass the merchant, so they do not). `TwoPersonApproval` and
+`OperatorSessionAudit` pass an operator acting as themself and match too, correctly.
+
+**An earlier draft of this section claimed "for the 38 call sites that DO log, an operator's
+impersonated action now names the operator."** That was not true while those ten sites suppressed
+it, and the sentence is corrected rather than deleted because a document that quietly stops
+claiming something a reader relied on is worse than one that is wrong.
+
+Pinned by `tests/Feature/Security/AuditTrailAttributesAnImpersonatedWriteTest` (6 cases), which drives
+the real impersonation door rather than setting the session by hand.
+
+---
+
+## 10. `DATA-007` and `DATA-010` — the two data-safety requirements built alongside this family
+
+Both are recovered owner-approved requirements with **no row** in
+`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` (measured 2026-12-04: all fourteen `IAM-*`/`DATA-*` ids
+return zero occurrences). They are recorded here because they were built in the same package, and the
+rows themselves need a coordinated edit — the per-phase totals are asserted against CLAUDE.md §4.
+
+### `DATA-007` — «الطلبات التاريخية لا تُحسب كمبيعات جديدة»
+
+A **live money defect**, not future-proofing. `OrderReplacement::replace()` writes a second `orders`
+row copying every economic value, and `replaced_order_id` appeared in **zero** files under
+`app/Support/Metrics/` or `app/Support/Analytics/`. Measured before the fix: a replaced sale of 250.00
+reported **500.00** of GMV, and a customer with one replaced order reported **135.00** of lifetime
+spend against a real 75.00. So every time a merchant corrected an address, gross sale, the reports,
+the customer's lifetime spend and the AOV derived from it all moved by the order's value.
+
+Two deliberately distinct predicates, because conflating them is the obvious mistake:
+
+| predicate | excludes | why |
+|---|---|---|
+| `Order::onlyNewSales()` | reissues **and** imported history | a *new sale* figure must count neither |
+| `Order::withoutReissues()` | reissues only | imported history IS money the customer spent; excluding it would make importing a backlog look like losing it |
+
+Applied at the metric layer (`Metric::newSales()`, so every GMV entry point inherits it) and at all
+ten declared aggregation sites across seven methods. Null-safe by construction: `NULL NOT IN
+('import')` is `NULL`, which would have dropped the entire pre-column history.
+
+The exclusion was demanded by an earlier lane's tripwire, which this package **discharged rather than
+relaxed**: `HistoricalOrderImportSalesExclusionTest` asserted the `order_source` vocabulary had not
+grown, precisely so that adding a historical-import value would force every aggregation site to be
+narrowed first.
+
+**THE FIRST PASS NARROWED THE NUMERATOR AND NOT THE DENOMINATOR** — found by independent review,
+2026-12-05. `Customer::total_spend()` was narrowed; `Customer::Ordercount()` was not, and they are
+divided together in `CustomerDataTable`, in `customer/filter.blade.php` and inside
+`CustomerListFilter`, where AOV is a **filter axis** — so "AOV between X and Y" selected a different
+set of customers. For one 60.00 order that was reissued: `120.00 / 2 = 60.00` before (right answer,
+both halves wrong), `60.00 / 2 = 30.00` after the first pass, with the row reading "2 orders,
+60.00". The two `Api\DashboardController` sites had wrapped both halves from the start, so for one
+release the Flutter app and the web panel disagreed about the same customer.
+
+**Nothing could have caught it**, which is the part that mattered more than the fix: the census's
+`AGGREGATES_ORDER_MONEY` pattern matched `SUM`/`sum('final_price')` only, so a `->count()` was
+structurally invisible to it. The pattern now has a **second axis** — the shared resolver
+`ownStoreOrders()`, keyed on the resolver rather than on `count(` so that any future aggregate over
+a customer's orders is caught while the thousands of unrelated `->count()` calls in `app/` are not
+swept in. The alternative was measured before being rejected: matching aggregates over any
+order-shaped receiver returns 63 lines, mostly `is_guest` and `delivered_status` splits this
+requirement does not govern.
+
+**A known limit of the DATA-007 evidence, stated so "the aggregation-site test is green" is not read
+as more than it is.** `best_selling_brand_chart()` still carries five `MONTH(order_date)` constructs
+inside `selectRaw`, so on SQLite those branches answer HTTP 500 and the nineteen `Order::newSales()`
+insertions there are covered by the **source census only, never behaviourally**. The metric layer,
+the customer figures and the AOV pair ARE covered behaviourally.
+
+### `DATA-010` — «منع إعادة تنفيذ الأحداث المالية والمخزنية»
+
+The rule is **already enforced** for every instance that exists — six mechanisms, measured and listed
+in the migration header. What was missing is the **shared primitive**, and the cost of its absence is
+stated in `channel_order_imports`' own header: *"A second channel that imports orders would have to
+reinvent it, and the obvious reinvention is the broken one: read, then insert if absent, which
+races."*
+
+`App\Support\Events\FinancialEventClaim` + `financial_event_claims`. The guarantee is a UNIQUE
+index, not a check in PHP, so two concurrent claimants produce one winner without either reading
+first. `store_id` is recorded but is **not** part of the key: adding it would let the same event be
+claimed once per store, which is the re-execution the table exists to refuse.
+
+It **re-decides nothing**: `ARCH-002` and `EX-002` forbid a parallel engine, and
+`FinancialEventClaimTest::test_no_existing_mechanism_has_been_rewired_through_this_primitive` keeps
+that true by failing if any existing call site starts using it. The COD-collection instance belongs to
+the COD lane and the refund instance to the returns lane; this defines no second rule for either.
+
+It carries its older sibling's paid-for lesson verbatim — **the test is the ROW, not the SQLSTATE**.
+`ExternalOrderImport::claim()` once caught `QueryException` unconditionally and answered "already
+imported" to every database error, so an importer was told to SKIP events that had never been
+recorded. A dropped financial event is worse than a doubled one, because an absence is invisible. The
+test drives that with a real second UNIQUE index, so the failure carries a duplicate's own SQLSTATE
+and only asking the table distinguishes them.

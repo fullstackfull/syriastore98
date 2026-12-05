@@ -435,10 +435,34 @@ class OrderSourceWriterCensusTest extends TestCase
             )));
     }
 
-    /** The vocabulary itself: three values, and no name for the absence of one. */
+    /**
+     * The vocabulary itself: four values, and no name for the ABSENCE of one.
+     *
+     * `import` WAS ADDED BY `DATA-007` AND IT IS NOT THE THING THIS TEST FORBIDS. The subject here
+     * is `SOURCE_UNKNOWN` and its spellings — a NAME FOR "nobody established this", which can be
+     * stored, compared and filtered on, and is how an absence becomes a provenance. `import` is the
+     * opposite: a provenance somebody DID establish, stamped by a historical importer, and the
+     * reason it exists is that a sales figure must be able to exclude it
+     * («عدم احتساب الطلبات التاريخية كمبيعات جديدة»). The six spellings below are untouched and
+     * are what this test is really pinning.
+     *
+     * AND THE LIST IS NOW ASSERTED AS A PARTITION AS WELL, which is a strictly stronger statement
+     * than the literal it replaced: every member must be classified as a sale or not a sale, so the
+     * NEXT value added cannot slip into a money figure uncounted.
+     */
     public function test_the_vocabulary_has_no_name_for_an_absent_source(): void
     {
-        $this->assertSame(['pos', 'manual', 'storefront'], Order::SOURCES);
+        $this->assertSame(['pos', 'manual', 'storefront', 'import'], Order::SOURCES);
+
+        $this->assertSame(
+            [],
+            array_merge(
+                array_diff(Order::SOURCES, Order::SALE_SOURCES, Order::NON_SALE_SOURCES),
+                array_diff(array_merge(Order::SALE_SOURCES, Order::NON_SALE_SOURCES), Order::SOURCES),
+            ),
+            'every member of Order::SOURCES must be in exactly one of SALE_SOURCES and '
+            . 'NON_SALE_SOURCES. An unclassified source is counted as a NEW SALE by every figure '
+            . 'that reads Order::onlyNewSales(), which is what DATA-007 forbids.');
 
         foreach (['', 'unknown', 'not_recorded', 'legacy', 'UNKNOWN', '0'] as $notASource) {
             $this->assertNull(Order::orderSourceLabel($notASource),
