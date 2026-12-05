@@ -130,6 +130,40 @@ branch name does not narrow it.
 > **The test count moved and the figure in the older block below is stale: 2144 -> 2548 -> 2942.** It
 > is recorded here as a measurement with its date, not carried forward as a target.
 >
+> #### SINCE THAT CANDIDATE: ONE MORE PRODUCT SLICE, AND IT CLOSES A NAMED REQUIREMENT CLAUSE
+>
+> **`J62`/`PRD-005` clause (i) — the merchant can now COMPOSE a fixed or a flexible bundle.** `J62`
+> landed the definition layer, the selection limits and the pricing integration, all mutation-proved,
+> and declared **no route for any of it**; this slice is the door. `ProductBundleDefinitionController`
+> on `product-bundle.{index,store,destroy}`, `resources/views/product_bundle/`, an entry point from
+> the product row, 52 keys in both language files, and two read methods added to the layer below
+> (`ProductBundleDefinitions::rulesFor()`, `ProductBundle::allowedRangeOf()`).
+>
+> **No price is rendered anywhere on it** — the ruling is *"Do not create a second pricing engine"*,
+> so the merchant chooses WHICH existing rule applies and the engine says what it comes to; the three
+> source censuses that enforce this still pass with the new method in place.
+>
+> **THE SHAPE WORTH CARRYING FORWARD, because it is a blind spot and not a one-off.** A delivered
+> service layer with **no routes at all** is invisible to every census here:
+> `DeliveredScreenReachabilityTest` finds a feature whose routes name only each other, which is how
+> `PRD-002`'s collection screens were found, but it cannot ask about a feature with none. So the new
+> suite carries its own entry-point assertion over the RENDERED product row. **And a mutation run
+> added a test that was not there**: replacing the handler's `products.store_id` predicate with a bare
+> `Product::find()` left the WRITE case green, because `remember()` re-checks the parent too — the
+> write is defended twice, the READ is defended once, and only the read can measure the predicate.
+>
+> Evidence: `ProductBundleComposerScreenTest` 15 cases; `mutate-j62-bundle-composer.py` 7 mutations
+> (6 caught, 1 declared survivor with its equivalence argument written beside it); blast radius
+> `tests/Feature/Commerce` + `tests/Unit/Commerce` + `tests/Unit/Ui` **6,087 passed** with one failure
+> found and fixed (the bilingual gate caught `Bundle for :name` in no language file), `tests/Unit/Ui` +
+> `tests/Unit/Localisation` **2,417 passed**, and `tests/Feature/Security` + `tests/Feature/Tenancy` +
+> `tests/Unit/Tenancy` + `tests/Unit/Governance` **9,350 passed / 1 skipped / 0 failed**.
+>
+> **SO THE CANDIDATE ABOVE NO LONGER NAMES THE TIP.** The consolidated gates were run on
+> `df03c8c88`; everything after it, this slice included, is covered by targeted suites and the blast
+> radius above and **not** by a full Feature run. Re-run the consolidated gates before freezing the
+> next candidate.
+>
 > #### WHAT IS LEFT, AND NONE OF IT IS A GATE
 >
 > **§14 E–G of the account instruction.** The new implementation of this stretch has had its

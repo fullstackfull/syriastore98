@@ -192,7 +192,30 @@ final class ProductBundleDefinitions
         return '';
     }
 
-    /** Remove one product's definition. Returns `''` always: removing what is not there is fine. */
+    /**
+     * Remove one product's definition. Returns `''` always: removing what is not there is fine.
+     *
+     * AND "FINE" MEANT A 500 UNTIL 2026-12-05 (LATE NIGHT), on the one input that reads as trivial.
+     *
+     * This method wrote the document UNCONDITIONALLY and passed `null` for the owner. For a store
+     * that had never saved a bundle there is no `settings` row, so `writeDocument()` instantiated a
+     * new `Setting`, resolved no owner, and left `created_by` **unset** -- and
+     * `settings.created_by` is `$table->string()` with no `nullable()` and no default
+     * (`2023_12_11_100148_create_settings_table.php`; nothing alters it since). The INSERT omitted
+     * the column: *"NOT NULL constraint failed: settings.created_by"* on SQLite, 1364 on MySQL in
+     * strict mode. `SettingOwnership::keep()` cannot rescue it either -- for a NEW row it returns
+     * early unless the writer stamped ITSELF, which a `null` owner has not.
+     *
+     * Found by the independent authorization review of the composer slice, which read the chain
+     * rather than ran it, and **confirmed by execution**. Invisible to every existing case in both
+     * suites, because each one calls `remember()` first and `remember()` creates the row with an
+     * owner. The merchant screen cannot reach it (the Remove form renders only when a definition
+     * exists), so it needed a hand-made request -- which is still a merchant 500ing their own door.
+     *
+     * The early return fixes it in the place where "nothing changed" is a FACT rather than a guess,
+     * and it also stops a store that only ever deletes from accumulating an empty `{}` row. The
+     * owner fallback in `writeDocument()` closes the rest of the class.
+     */
     public function forget(mixed $storeId, mixed $productId): string
     {
         $store = filter_var($storeId, FILTER_VALIDATE_INT);
@@ -204,11 +227,69 @@ final class ProductBundleDefinitions
 
         $document = $this->storedDocument($store);
 
+        if (! array_key_exists((string) $product, $document)) {
+            return '';
+        }
+
         unset($document[(string) $product]);
 
         $this->writeDocument($store, $document, null);
 
         return '';
+    }
+
+    /**
+     * EVERY RULE THIS STORE COULD PRICE A BUNDLE WITH, for the merchant's own chooser.
+     *
+     * The composer screen has to offer a CHOICE of pricing rule, and the alternative to this method
+     * was a query in the controller — which would have been either a `DB::table()` (counted by
+     * three censuses over `app/`, see reason 3 on the class) or a second copy of the read-only
+     * reader. One reader, one store predicate, one place to change.
+     *
+     * WHAT IT RETURNS AND WHAT IT REFUSES TO RETURN. `id`, `pricing_method` and `rule_status`: how
+     * a merchant tells one rule from another, since **`product_pricing_rules` has no name column at
+     * all** (`id`, `pricing_method`, `quantity_type`, `field_json`, `product_json`,
+     * `product_get_json`, `conditions`, `rule_status`, `created_by`, `store_id`, timestamps —
+     * measured against the module's own migration). `field_json` is where the rule's figures live
+     * and it is deliberately NOT read: the ruling is *"Do not create a second pricing engine"*, and
+     * a layer that hands a figure to a screen has started being one. The merchant sees WHICH rule
+     * applies; the engine says what it comes to.
+     *
+     * An absent module is an empty list rather than an error, for the reason `pricingRuleFor()`
+     * records: a bundle whose rule cannot be resolved is refused at `remember()`, and a chooser
+     * with nothing in it is the honest rendering of that.
+     *
+     * @return array<int, array{id:int, method:string, status:string}>
+     */
+    public function rulesFor(mixed $storeId): array
+    {
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+
+        if ($store === false || $store < 1) {
+            return [];
+        }
+
+        if (! Schema::hasTable('product_pricing_rules')) {
+            return [];
+        }
+
+        $rows = $this->pricingRuleReader()
+            ->newQuery()
+            ->where('store_id', $store)
+            ->orderBy('id')
+            ->get();
+
+        $out = [];
+
+        foreach ($rows as $row) {
+            $out[] = [
+                'id' => (int) $row->id,
+                'method' => (string) ($row->pricing_method ?? ''),
+                'status' => (string) ($row->rule_status ?? ''),
+            ];
+        }
+
+        return $out;
     }
 
     /**
@@ -356,7 +437,29 @@ final class ProductBundleDefinitions
         $setting->value = (string) json_encode($document);
         $setting->store_id = $storeId;
 
+        /*
+         * AN OWNER IS STAMPED ON A NEW ROW OR THE INSERT FAILS, so the caller's `null` falls back
+         * to the acting user rather than leaving the column unset.
+         *
+         * `settings.created_by` is `$table->string()` with no `nullable()` and no default, and
+         * `SettingOwnership::keep()` returns early for a new row whose writer did not stamp itself
+         * -- so an unresolved owner is not "no owner recorded", it is a NOT NULL violation at
+         * INSERT. `forget()` passed `null` here on every call and that is the shape it took; the
+         * early return there removes the reachable path and this removes the class, for any future
+         * caller that omits the argument.
+         *
+         * `empty($setting->created_by)` is kept ahead of both: an UPDATE must never re-home a row,
+         * which is the rule `SettingOwnership` exists to enforce. `BusinessTypeRegistry::rememberForStore()`
+         * is the only other first-party `new Setting()` writer and has the same shape with no
+         * fallback -- but it has NO caller in `app/` at all (its only three call sites are in
+         * `BusinessTypeTemplateSurfaceTest`, and all three name an owner), so nothing in the product
+         * can reach it with a null owner. Recorded rather than changed here.
+         */
         $owner = filter_var($createdBy, FILTER_VALIDATE_INT);
+
+        if ($owner === false || $owner < 1) {
+            $owner = filter_var(auth()->id(), FILTER_VALIDATE_INT);
+        }
 
         if ($owner !== false && $owner > 0 && empty($setting->created_by)) {
             $setting->created_by = $owner;

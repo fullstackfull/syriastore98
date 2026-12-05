@@ -569,4 +569,50 @@ class ProductBundleDefinitionTenancyTest extends SecurityTestCase
         $this->assertSame('', $read->refusalForSelection([(int) $b->id => 1]),
             'the stored flexible bundle no longer accepts a selection its own limits permit');
     }
+
+    /**
+     * A FIRST WRITE WITH NO NAMED OWNER STILL STAMPS ONE — `settings.created_by` IS NOT NULLABLE.
+     *
+     * `settings.created_by` is `$table->string()` with no `nullable()` and no default
+     * (`2023_12_11_100148_create_settings_table.php`; no later migration alters it), and
+     * `SettingOwnership::keep()` returns early for a NEW row whose writer did not stamp itself — so
+     * a `writeDocument()` that resolves no owner does not record "no owner", it omits the column
+     * and the INSERT fails: *"NOT NULL constraint failed: settings.created_by"*, 1364 on MySQL in
+     * strict mode. **Measured, on `forget()`, which passed `null` on every call.**
+     *
+     * Every other case in both suites names `$merchant->id`, which is why nothing saw it. This one
+     * deliberately does not, and asserts the ROW rather than the return value: `remember()` answers
+     * `''` on success and an exception is not a return value, so a case that only read the string
+     * would have died rather than failed, with no statement of what was wrong.
+     */
+    public function test_a_first_write_with_no_named_owner_still_stamps_one(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $product = $this->productIn($store, 'Parent');
+        $member = $this->productIn($store, 'Member');
+
+        $this->assertSame(0, (int) DB::table('settings')
+            ->where('store_id', $store->id)
+            ->where('name', ProductBundleDefinitions::SETTING_NAME)
+            ->count(), 'premise: no definitions row for this store yet');
+
+        $this->actingAs($merchant);
+
+        $this->assertSame('', $this->definitions()->remember($store->id, $product->id, [
+            'kind' => ProductBundle::FIXED,
+            'members' => [['product_id' => $member->id, 'quantity' => 1]],
+        ]), 'a first write with no named owner was refused');
+
+        $row = DB::table('settings')
+            ->where('store_id', $store->id)
+            ->where('name', ProductBundleDefinitions::SETTING_NAME)
+            ->first();
+
+        $this->assertNotNull($row, 'the definitions row was not written at all');
+        $this->assertNotSame('', (string) $row->created_by,
+            'the row was written with an empty `created_by`, which on a NOT NULL string column is '
+            . 'what the INSERT failure looked like before the fallback existed');
+        $this->assertGreaterThan(0, (int) $row->created_by,
+            'the owner stamped on the row is not a user id');
+    }
 }

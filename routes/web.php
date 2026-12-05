@@ -109,6 +109,7 @@ use App\Http\Controllers\PayHerePaymnetController;
 use App\Http\Controllers\ProductBrandController;
 use App\Http\Controllers\ProductCollectionController;
 use App\Http\Controllers\ProductCustomisationController;
+use App\Http\Controllers\ProductBundleDefinitionController;
 use App\Http\Controllers\ProductComplementController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
@@ -2848,6 +2849,33 @@ Route::get(
         ->name('product-complement.reorder');
     Route::delete('product/{product}/complement/{complementId}', [ProductComplementController::class, 'destroy'])
         ->name('product-complement.destroy');
+
+    /*
+     * PRD-005 / OWNER DECISION `J62` — the merchant's composer for a FIXED or FLEXIBLE bundle.
+     *
+     * `J62` landed the definition layer, the selection limits and the pricing integration and
+     * declared NO ROUTE for any of it, which is a shape no census in this repository could find:
+     * `DeliveredScreenReachabilityTest` finds a delivered feature whose routes name only each
+     * other, and a service layer with no routes is not something it can ask about. The entry point
+     * from the product row is asserted by `ProductBundleComposerScreenTest` instead.
+     *
+     * Nested under the product for the same reason the customisations and complements are, and the
+     * id in the path is checked against the caller's store IN THE HANDLER — `Product` is registered
+     * with `StoreScope` and is NOT in `config/tenancy.php`'s `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET — see the note on `product-brand-status`: four
+     * handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no click.
+     * There is one definition per product, so the DELETE needs no second id and cannot shadow the
+     * GET: `RouteCollection` keys on method+domain+uri.
+     */
+    Route::get('product/{product}/bundle', [ProductBundleDefinitionController::class, 'index'])
+        ->name('product-bundle.index');
+    Route::post('product/{product}/bundle', [ProductBundleDefinitionController::class, 'store'])
+        ->name('product-bundle.store');
+    Route::delete('product/{product}/bundle', [ProductBundleDefinitionController::class, 'destroy'])
+        ->name('product-bundle.destroy');
 
     // Product Label
     Route::resource('product-label', ProductLabelController::class);

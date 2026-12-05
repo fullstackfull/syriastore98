@@ -59,6 +59,23 @@
     aria-label="{{ __('Complementary products for :name', ['name' => $product->name]) }}">
     <i class="ti ti-puzzle" aria-hidden="true"></i>
 </a>
+{{-- PRD-005 / OWNER DECISION `J62` — the way into this product's BUNDLE (fixed or flexible).
+     A SERVICE LAYER WITH NO ROUTE IS NOT A FEATURE, and this is the shape no census in this
+     repository could have found: `DeliveredScreenReachabilityTest` finds a delivered feature whose
+     routes name only each other, and `J62` shipped no routes at all, so there was nothing for it to
+     ask about. `ProductBundleComposerScreenTest::test_the_screen_is_reachable_from_the_product_row`
+     asserts this anchor over the RENDERED markup, which is the only instrument that will say so if
+     it is ever dropped.
+     Per-product, so this row is the only place the entry point belongs -- there is no sensible
+     top-level menu item for "the bundle of which product".
+     `aria-label` and not `title`: once `data-bs-toggle="tooltip"` moves `title` into
+     `data-bs-original-title` it is no longer an accessible name. --}}
+<a href="{{ route('product-bundle.index', $product->id) }}" class="ss-btn ss-btn--sm ss-btn--icon ss-btn--ghost"
+    data-title="{{ __('Bundle') }}" data-bs-toggle="tooltip"
+    title="{{ __('Bundle') }}"
+    aria-label="{{ __('Bundle for :name', ['name' => $product->name]) }}">
+    <i class="ti ti-stack-2" aria-hidden="true"></i>
+</a>
 {!! Form::open([
     'method' => 'DELETE',
     'route' => ['product.destroy', $product->id],

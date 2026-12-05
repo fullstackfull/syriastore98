@@ -313,6 +313,22 @@ final class ProductBundle
         return $this->bounds[$productId]['min'] ?? 0;
     }
 
+    /**
+     * THE QUANTITY RANGE A FLEXIBLE BUNDLE ALLOWS OF ONE ELIGIBLE PRODUCT, for the merchant's own
+     * composer screen — which has to render back what is stored, or it is a create screen wearing
+     * an edit screen's name.
+     *
+     * `requiredQuantityOf()` is the FIXED reading of the same storage and answers the minimum
+     * alone, which is the whole truth for a fixed member (`min === max`) and half of it for an
+     * eligible one. Both bounds are returned here, and `['min' => 0, 'max' => 0]` for a product the
+     * bundle does not name — the same "not a member" answer `requiredQuantityOf()` gives as `0`,
+     * rather than a null the caller has to branch on in markup.
+     */
+    public function allowedRangeOf(int $productId): array
+    {
+        return $this->bounds[$productId] ?? ['min' => 0, 'max' => 0];
+    }
+
     public function selectMinimum(): int
     {
         return $this->selectMin;
