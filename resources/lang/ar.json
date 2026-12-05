@@ -5780,5 +5780,15 @@
     "The discount must be less than the maximum spend.": "يجب أن يكون الخصم أقل من الحد الأقصى للإنفاق.",
     "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.": "الحد الأقصى للإنفاق بقيمة صفر ليس حدًا. أدخل حدًا أقصى أكبر من الصفر، أو اتركه فارغًا لعدم وجود حد أقصى.",
     "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "لا يحمل هذا الكوبون حدًا أقصى صالحًا للإنفاق، لذلك لا يمكن تطبيقه. اطلب من المتجر تصحيحه.",
-    "Pre-order settings are managed from the Pre Order screen.": "تُدار إعدادات الطلب المسبق من شاشة الطلب المسبق."
+    "Pre-order settings are managed from the Pre Order screen.": "تُدار إعدادات الطلب المسبق من شاشة الطلب المسبق.",
+    "That is not a figure this screen can move.": "هذا ليس رقماً يمكن لهذه الشاشة نقله.",
+    "That is not a variant this screen can move.": "هذا ليس متغيّراً يمكن لهذه الشاشة النقل منه.",
+    "Moved those units.": "تم نقل هذه الوحدات.",
+    "Those are the same warehouse, so there is nothing to move.": "هذا هو المستودع نفسه، لذا لا يوجد ما يمكن نقله.",
+    "Enter how many units to move, as a whole number above zero.": "أدخل عدد الوحدات المطلوب نقلها، كرقم صحيح أكبر من صفر.",
+    "That warehouse does not hold that many of this product right now.": "هذا المستودع لا يحتوي على هذا العدد من هذا المنتج حالياً.",
+    "Those units could not be moved. Nothing was changed.": "لم يتم نقل هذه الوحدات. لم يتغيّر أي شيء.",
+    "Move from": "النقل من",
+    "Move to": "النقل إلى",
+    "Units to move": "عدد الوحدات المنقولة"
 }

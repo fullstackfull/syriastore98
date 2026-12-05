@@ -537,6 +537,112 @@ class WarehouseController extends Controller
     }
 
     /**
+     * `INV-003` — MOVE UNITS FROM ONE OF THIS STORE'S WAREHOUSES TO ANOTHER.
+     *
+     * THE COMPANION OF {@see allocate()} AND DELIBERATELY NOT THE SAME DOOR. That one SETS a
+     * figure, which is the right shape for a merchant correcting a count on a screen that already
+     * shows it. This one MOVES a quantity, which is the right shape for a lorry: the merchant knows
+     * how many left and does not need to work out what each side's new figure should be. Expressing
+     * a transfer as two `allocate()` calls is what this method exists to prevent — those are two
+     * statements with no transaction between them, so a failure between them leaves the units in
+     * neither place (or in both), and neither call can be conditional on the other's success.
+     *
+     * NOTHING HERE TOUCHES `products.product_stock` either, and that is the whole reason this is
+     * buildable without an owner decision: `WarehouseInventory::transfer()` preserves Σ by
+     * construction, so a transfer is bookkeeping about WHERE the units are and never a change to
+     * HOW MANY there are. A stocktake and an adjustment — the other two words in `INV-003` — do
+     * change that figure, and are therefore a change to a stock business rule.
+     *
+     * THE DEFAULT WAREHOUSE IS A LEGITIMATE SOURCE AND DESTINATION HERE, which is the one way this
+     * door's vocabulary differs from `allocate()`'s. That method answers
+     * `REFUSED_DEFAULT_WAREHOUSE` because a stored figure for the default would sit inside the sum
+     * that derives it; a MOVE to or from the default needs no row of its own, because the
+     * remainder changes on its own as the explicit side does.
+     */
+    public function transfer(Request $request, $product)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        /* Strict parsing for the same measured reason `allocate()` gives: `is_numeric` accepts
+           `'5.9'`, and MySQL coerces `'5abc'` to row 5 in a `WHERE id = ?` comparison. */
+        $productId = filter_var($product, FILTER_VALIDATE_INT);
+        $fromId = filter_var($request->input('from_warehouse_id'), FILTER_VALIDATE_INT);
+        $toId = filter_var($request->input('to_warehouse_id'), FILTER_VALIDATE_INT);
+        $quantity = filter_var($request->input('quantity'), FILTER_VALIDATE_INT);
+
+        if ($productId === false || $fromId === false || $toId === false || $quantity === false) {
+            return $this->backToStockWith('error', __('That is not a figure this screen can move.'));
+        }
+
+        /* The same negative-variant refusal, and for the same reason: the service does
+           `max(0, $variantId)`, so `variant_id=-1` would SILENTLY move the PRODUCT's units and
+           report success — a move the merchant did not ask for. */
+        $postedVariant = $request->input('variant_id');
+        $variantId = ($postedVariant === null || $postedVariant === '')
+            ? WarehouseInventory::NO_VARIANT
+            : filter_var($postedVariant, FILTER_VALIDATE_INT);
+
+        if ($variantId === false || $variantId < 0) {
+            return $this->backToStockWith('error', __('That is not a variant this screen can move.'));
+        }
+
+        /*
+         * THE SERVICE IS THE ONLY MUTATOR AND THE ONLY JUDGE. It owns both warehouses' ownership,
+         * the same-warehouse case, the zero/negative case, the product's tenancy and whether the
+         * source really holds the quantity — each with its own constant. Re-asking any of them here
+         * would be a check that cannot disagree with the one after it, which this file's
+         * `allocate()` records as a trap rather than depth: it cannot fail a test.
+         */
+        $outcome = WarehouseInventory::transfer(
+            $resolved,
+            $fromId,
+            $toId,
+            $productId,
+            $variantId,
+            $quantity
+        );
+
+        if ($outcome !== WarehouseInventory::ALLOCATED) {
+            return $this->backToStockWith('error', $this->transferRefusal($outcome, $variantId));
+        }
+
+        return $this->backToStockWith('success', __('Moved those units.'));
+    }
+
+    /**
+     * ONE SENTENCE PER REFUSAL FOR THE MOVE, AND THEY ARE ALL DIFFERENT — the same argument
+     * {@see allocationRefusal()} makes, applied to this door's own outcomes.
+     *
+     * `REFUSED_BEYOND_HELD` IS WHY THE SERVICE NEEDED ITS OWN CONSTANT. Collapsing it into
+     * `REFUSED_BEYOND_TOTAL`'s sentence would tell a merchant their product's total is wrong when
+     * what is wrong is the depot they picked, and those two facts send them to different screens.
+     */
+    private function transferRefusal(string $outcome, int $variantId = WarehouseInventory::NO_VARIANT): string
+    {
+        return match ($outcome) {
+            WarehouseInventory::REFUSED_SAME_WAREHOUSE
+                => __('Those are the same warehouse, so there is nothing to move.'),
+            WarehouseInventory::REFUSED_NEGATIVE
+                => __('Enter how many units to move, as a whole number above zero.'),
+            WarehouseInventory::REFUSED_BEYOND_HELD
+                => __('That warehouse does not hold that many of this product right now.'),
+            WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE
+                => __('Warehouse not found.'),
+            /* The same two readings of one outcome `allocationRefusal()` documents: the service
+               will not say WHICH of (store, product, variant) disagreed, because saying so would
+               disclose whether another tenant's row exists. */
+            WarehouseInventory::REFUSED_FOREIGN_PRODUCT
+                => $variantId > 0 ? __('Variant not found.') : __('Product not found.'),
+            default
+                => __('Those units could not be moved. Nothing was changed.'),
+        };
+    }
+
+    /**
      * ONE SENTENCE PER REFUSAL, AND THEY ARE ALL DIFFERENT.
      *
      * The service hands back a constant precisely so that a caller can say which rule fired. A

@@ -45,6 +45,10 @@ class WarehouseStringsAreTranslatedTest extends TestCase
         'resources/views/warehouses/index.blade.php',
         'resources/views/warehouses/edit.blade.php',
         'resources/views/warehouses/stock.blade.php',
+        /* `INV-003`'s MOVE form, included once per product and once per variant. A partial is
+           exactly the file a SOURCES list forgets, and its strings would then be invisible to this
+           census while being perfectly visible to an Arabic merchant. */
+        'resources/views/warehouses/partials/transfer-form.blade.php',
         'app/Http/Controllers/WarehouseController.php',
     ];
 

@@ -2189,6 +2189,14 @@ Route::get(
     Route::get('warehouses/stock', [WarehouseController::class, 'stock'])->name('warehouses.stock');
     Route::post('warehouses/stock/{product}', [WarehouseController::class, 'allocate'])
         ->name('warehouses.allocate');
+    /*
+     * `INV-003` — the MOVE, beside the SET it complements. A POST under `warehouses/` and not a
+     * segment of `warehouses/stock/{product}`, because the two doors take different bodies and a
+     * single handler branching on which keys arrived is how a posted key ends up deciding which
+     * rule applies. There is no `POST warehouses/{id}`, so `transfer` cannot be read as an id.
+     */
+    Route::post('warehouses/transfer/{product}', [WarehouseController::class, 'transfer'])
+        ->name('warehouses.transfer');
     Route::get('warehouses/{id}/edit', [WarehouseController::class, 'edit'])->name('warehouses.edit');
     Route::put('warehouses/{id}', [WarehouseController::class, 'update'])->name('warehouses.update');
     Route::delete('warehouses/{id}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy');

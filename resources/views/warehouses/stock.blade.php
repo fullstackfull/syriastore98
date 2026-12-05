@@ -246,6 +246,16 @@
                                                                 <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Save') }}</button>
                                                             </form>
                                                         @endif
+
+                                                        {{-- `INV-003`: the MOVE, beside the SET. `$warehouses` and not
+                                                             `$allocatable`, because the default is a legitimate end of a
+                                                             move -- see the partial's own note. --}}
+                                                        @include('warehouses.partials.transfer-form', [
+                                                            'transferWarehouses' => $warehouses,
+                                                            'transferVariantId' => $variant['id'],
+                                                            'transferMax' => $variant['stock'],
+                                                            'transferKey' => $product->id . '-' . $variant['id'],
+                                                        ])
                                                     </li>
                                                 @endforeach
                                             </ul>
@@ -281,6 +291,13 @@
 
                                                 <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Save') }}</button>
                                             </form>
+
+                                            @include('warehouses.partials.transfer-form', [
+                                                'transferWarehouses' => $warehouses,
+                                                'transferVariantId' => 0,
+                                                'transferMax' => (int) $product->product_stock,
+                                                'transferKey' => (string) $product->id,
+                                            ])
                                         @elseif ($product->variant_product)
                                             {{-- `P04-P4-02` GAP (c): this used to read "Not on this screen",
                                                  which was true and was the gap. Each variant now carries its

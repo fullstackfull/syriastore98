@@ -134,10 +134,14 @@ final class WarehouseScreenTest extends SecurityTestCase
            and the traceability row both said "six routes" too. Nothing else would have noticed: a
            miscount here does not fail any other test, it just quietly stops one route from being
            checked for its middleware. Corrected in all three places. */
+        /* EIGHT since `INV-003` (2026-12-05): `POST warehouses/transfer/{product}` is the MOVE
+           beside the SET, and the figure is restated here rather than counted because the whole
+           point of this premise is that a route silently disappearing from the group would
+           otherwise fail nothing. `WarehouseTransferTest` drives the new one. */
         $this->assertCount(
-            7,
+            8,
             $seen,
-            'the seven warehouse routes were not all found, so this premise measures nothing: ' . implode(', ', array_keys($seen))
+            'the eight warehouse routes were not all found, so this premise measures nothing: ' . implode(', ', array_keys($seen))
         );
 
         foreach ($seen as $key => $middleware) {

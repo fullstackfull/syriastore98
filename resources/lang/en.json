@@ -5815,5 +5815,15 @@
     "The discount must be less than the maximum spend.": "The discount must be less than the maximum spend.",
     "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.": "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.",
     "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.",
-    "Pre-order settings are managed from the Pre Order screen.": "Pre-order settings are managed from the Pre Order screen."
+    "Pre-order settings are managed from the Pre Order screen.": "Pre-order settings are managed from the Pre Order screen.",
+    "That is not a figure this screen can move.": "That is not a figure this screen can move.",
+    "That is not a variant this screen can move.": "That is not a variant this screen can move.",
+    "Moved those units.": "Moved those units.",
+    "Those are the same warehouse, so there is nothing to move.": "Those are the same warehouse, so there is nothing to move.",
+    "Enter how many units to move, as a whole number above zero.": "Enter how many units to move, as a whole number above zero.",
+    "That warehouse does not hold that many of this product right now.": "That warehouse does not hold that many of this product right now.",
+    "Those units could not be moved. Nothing was changed.": "Those units could not be moved. Nothing was changed.",
+    "Move from": "Move from",
+    "Move to": "Move to",
+    "Units to move": "Units to move"
 }

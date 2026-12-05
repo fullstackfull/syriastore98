@@ -109,6 +109,19 @@ class WarehouseInventory
     public const REFUSED_DEFAULT_WAREHOUSE = 'refused_default_warehouse';
 
     /**
+     * `INV-003`: a transfer whose source does not hold the quantity asked for. Nothing moved.
+     *
+     * DISTINCT FROM {@see REFUSED_BEYOND_TOTAL}, which `allocate()` answers when a merchant types a
+     * figure that would make the explicit allocations exceed the product's own stock. This one is
+     * about the SOURCE side of a move: the depot holds 7 and the merchant asked to move 10.
+     * Collapsing them would tell a merchant their total is wrong when their lorry is.
+     */
+    public const REFUSED_BEYOND_HELD = 'refused_beyond_held';
+
+    /** `INV-003`: a transfer from a warehouse to itself. Not an error to swallow silently. */
+    public const REFUSED_SAME_WAREHOUSE = 'refused_same_warehouse';
+
+    /**
      * Are both tables installed?
      *
      * **THIS IS THE METHOD THAT MAKES THE WHOLE CHANGE SAFE IN PRODUCTION.** The migration is
@@ -756,6 +769,281 @@ class WarehouseInventory
             ]);
 
             return 0;
+        }
+    }
+
+    /**
+     * `INV-003` — MOVE UNITS FROM ONE WAREHOUSE TO ANOTHER. THE TOTAL DOES NOT CHANGE.
+     * =============================================================================================
+     *
+     * Plan text, verbatim from `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` §04-B:
+     *
+     *     INV-003  حركات المخزون والجرد والتحويلات والتعديلات.
+     *              stock MOVEMENTS, STOCKTAKES, TRANSFERS and ADJUSTMENTS
+     *
+     * THIS IS THE TRANSFER, AND DELIBERATELY NOT THE OTHER THREE. A stocktake and an adjustment
+     * both change how many units the business believes it has — they move
+     * `products.product_stock`, which is the figure
+     * `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?` compares against
+     * and therefore the only oversell control on this platform. Changing it from a new surface is a
+     * change to a stock business rule, which `CLAUDE.md` §2 reserves to the owner. A TRANSFER is
+     * different in kind: **Σ is invariant**, so it needs no such authority, and that is why it is
+     * the buildable third.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * WHY Σ IS PRESERVED BY CONSTRUCTION, IN ALL THREE SHAPES
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The default warehouse's figure is DERIVED — `total − Σ(explicit allocations)`, see
+     * {@see breakdownFor()} — and `allocate()` refuses to create a row for it
+     * ({@see REFUSED_DEFAULT_WAREHOUSE}). So a transfer is only ever a change to the EXPLICIT side,
+     * and the arithmetic falls out:
+     *
+     *   explicit -> explicit   A−q and B+q: Σ explicit unchanged, so the default's remainder is
+     *                          unchanged. The total is untouched.
+     *   default  -> explicit   B+q: Σ explicit rises by q, so the derived default FALLS by q.
+     *   explicit -> default    A−q: Σ explicit falls by q, so the derived default RISES by q.
+     *
+     * In every case `products.product_stock` (or `product_variants.stock`) is NEVER WRITTEN. That
+     * is the strongest statement available about this method and it is asserted directly:
+     * `WarehouseTransferTest` reads the authoritative column before and after every transfer.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * IT REFUSES RATHER THAN CLAMPS, WHICH IS THE OPPOSITE OF {@see sourceFrom()}
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `sourceFrom()` clamps, because it serves a sale that is already happening and the consistent
+     * failure is to attribute the remainder to the default. A TRANSFER is a merchant's instruction
+     * about where their goods are, and moving 7 of a requested 10 would silently make a different
+     * instruction — the merchant believes the lorry carried 10. So a short source is
+     * {@see REFUSED_BEYOND_HELD} and nothing moves.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * CONCURRENCY, AND EXACTLY WHAT IS AND IS NOT PROVEN
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The whole move runs in ONE transaction, and the source side is a CONDITIONAL decrement whose
+     * affected-row count is checked — `WHERE quantity >= ?`, so "zero rows affected" is the
+     * authoritative answer that somebody else got there first. Two concurrent transfers out of the
+     * same depot therefore cannot both succeed beyond what it holds, and the loser moves nothing
+     * rather than driving the allocation negative (which would make the derived default RISE,
+     * inventing units — the failure `sourceFrom()`'s clamp exists to prevent).
+     *
+     * THE DEFAULT-AS-SOURCE CASE CANNOT BE A SINGLE CONDITIONAL STATEMENT, because its constraint
+     * is a SUM (`Σ explicit + q ≤ total`) and no `WHERE` on one row expresses that. It is
+     * serialised with `lockForUpdate()` on the authoritative product row inside the transaction, so
+     * two concurrent transfers out of the default queue rather than racing.
+     *
+     * **AND THE EXACT LIMIT OF THAT CLAIM, BECAUSE OVERSTATING IT WOULD BE WORSE THAN NOT MAKING
+     * IT.** The lock serialises TRANSFERS against each other, since every transfer takes it. It
+     * does NOT serialise a transfer against a concurrent {@see allocate()}, which performs the same
+     * sum check as a plain read and then writes, outside any transaction, and so takes no lock to
+     * conflict with. That is `allocate()`'s own pre-existing read-then-write and is not made worse
+     * here; this method deliberately does not reach into it, because wrapping a merchant's
+     * save-a-figure path in a new transaction is a change to an existing stock write and belongs to
+     * whoever owns that decision. The harness measures BOTH pairs and records which one holds, so
+     * the boundary is a measurement rather than a hope.
+     *
+     * **SQLITE CANNOT SHOW ANY OF THIS AND THE SUITE RUNS ON SQLITE.** Laravel's SQLite grammar
+     * compiles `lockForUpdate()` to nothing, and SQLite serialises writers at the database level so
+     * the race does not occur — the same reason the `updateOrInsert()` defect in `allocate()` above
+     * was invisible until it was driven on a real server. So the concurrency claims here are proved
+     * by `tests/Support/Security/bin/verify-warehouse-transfer-on-mysql.php` on MariaDB, with two
+     * real connections, and NOT by the Feature suite. The suite proves the arithmetic, the
+     * refusals and the Σ invariant; the harness proves the locking.
+     *
+     * @return string one of ALLOCATED, REFUSED_UNAVAILABLE, REFUSED_NEGATIVE, REFUSED_SAME_WAREHOUSE,
+     *                REFUSED_FOREIGN_WAREHOUSE, REFUSED_FOREIGN_PRODUCT, REFUSED_BEYOND_HELD
+     */
+    public static function transfer(
+        int $storeId,
+        int $fromWarehouseId,
+        int $toWarehouseId,
+        int $productId,
+        int $variantId,
+        int $quantity
+    ): string {
+        if (! self::available()) {
+            return self::REFUSED_UNAVAILABLE;
+        }
+
+        /* ZERO IS NOT A TRANSFER. `allocate()` treats 0 as "delete the row", which is a meaningful
+           instruction there; here it would be a move of nothing, and reporting it as ALLOCATED
+           would tell a merchant their goods had been moved. */
+        if ($quantity <= 0) {
+            return self::REFUSED_NEGATIVE;
+        }
+
+        if ($fromWarehouseId === $toWarehouseId) {
+            return self::REFUSED_SAME_WAREHOUSE;
+        }
+
+        /* BOTH SIDES, and `ownsWarehouse()` rather than a `store_id` comparison on a caller value:
+           a warehouse row has exactly one `store_id`, so this is what makes `warehouse_id`
+           determine the tenant for the writes below. */
+        if (! self::ownsWarehouse($storeId, $fromWarehouseId)
+            || ! self::ownsWarehouse($storeId, $toWarehouseId)) {
+            return self::REFUSED_FOREIGN_WAREHOUSE;
+        }
+
+        $variantId = max(0, $variantId);
+        $defaultId = self::defaultWarehouseId($storeId);
+
+        try {
+            return DB::transaction(static function () use (
+                $storeId, $fromWarehouseId, $toWarehouseId, $productId, $variantId, $quantity, $defaultId
+            ) {
+                /*
+                 * THE AUTHORITATIVE ROW IS LOCKED FIRST, and it is locked for EVERY shape rather
+                 * than only for the default-as-source one. Two reasons: the total is read below in
+                 * all three shapes, so a concurrent stocktake moving `product_stock` between the
+                 * read and the write would let the pair pass a check that is no longer true; and a
+                 * lock taken conditionally is a lock ordering that differs between callers, which
+                 * is how deadlocks are built.
+                 *
+                 * `totalFor()` is NOT reused here precisely because it does not lock. The duplicate
+                 * read is deliberate and the two must agree, which the harness asserts.
+                 */
+                $total = $variantId > 0
+                    ? DB::table('product_variants')->where('store_id', $storeId)
+                        ->where('id', $variantId)->where('product_id', $productId)
+                        ->lockForUpdate()->value('stock')
+                    : DB::table('products')->where('store_id', $storeId)
+                        ->where('id', $productId)
+                        ->lockForUpdate()->value('product_stock');
+
+                if ($total === null) {
+                    return self::REFUSED_FOREIGN_PRODUCT;
+                }
+
+                $total = (int) $total;
+
+                if ($fromWarehouseId === $defaultId) {
+                    /*
+                     * OUT OF THE DEFAULT: nothing is decremented, because the default has no row.
+                     * What it "holds" is `total − Σ explicit`, so the constraint is that the
+                     * explicit side may not grow past the total. Under the lock above this read is
+                     * stable, which is the whole reason the lock is taken.
+                     */
+                    $explicit = array_sum(self::allocationsFor($storeId, $productId, $variantId));
+
+                    if ($explicit + $quantity > $total) {
+                        return self::REFUSED_BEYOND_HELD;
+                    }
+                } else {
+                    /*
+                     * THE CONDITIONAL DECREMENT. `quantity >= $quantity` makes zero-rows-affected
+                     * the authoritative "somebody else got there first", and it is equally the
+                     * answer for "no such allocation row" — which is correct: a warehouse with no
+                     * row holds nothing and cannot be the source of anything.
+                     */
+                    $affected = DB::table(self::ALLOCATIONS)
+                        ->where('store_id', $storeId)
+                        ->where('warehouse_id', $fromWarehouseId)
+                        ->where('product_id', $productId)
+                        ->where('variant_id', $variantId)
+                        ->where('quantity', '>=', $quantity)
+                        ->decrement('quantity', $quantity);
+
+                    if ($affected === 0) {
+                        return self::REFUSED_BEYOND_HELD;
+                    }
+
+                    /* A row that has reached zero is removed, so the breakdown does not print a
+                       warehouse holding nothing — the same tidy-up `sourceFrom()` performs, and the
+                       reason `allocate(0)` deletes rather than storing a zero. */
+                    DB::table(self::ALLOCATIONS)
+                        ->where('store_id', $storeId)
+                        ->where('warehouse_id', $fromWarehouseId)
+                        ->where('product_id', $productId)
+                        ->where('variant_id', $variantId)
+                        ->where('quantity', '<=', 0)
+                        ->delete();
+                }
+
+                if ($toWarehouseId === $defaultId) {
+                    /* INTO THE DEFAULT: the source decrement above already did it. Σ explicit fell
+                       by `$quantity`, so the derived remainder rose by exactly that. There is no
+                       row to write and writing one would be REFUSED_DEFAULT_WAREHOUSE's defect. */
+                    return self::ALLOCATED;
+                }
+
+                /*
+                 * INTO AN EXPLICIT WAREHOUSE. An upsert and not `updateOrInsert()`, for the measured
+                 * reason `allocate()` records: the latter is SELECT-then-INSERT, so two callers both
+                 * read "no row" and the second INSERT raises a duplicate-key 500 — driven on
+                 * MariaDB, and invisible under SQLite because it serialises writers.
+                 *
+                 * `quantity` is added rather than replaced, because a transfer INTO a warehouse that
+                 * already holds units must not overwrite them. `allocate()` SETS a figure a merchant
+                 * typed; this MOVES units onto whatever is there.
+                 *
+                 * **AND THE READ-THEN-BRANCH BELOW IS SAFE ONLY BECAUSE OF THE LOCK TAKEN AT THE
+                 * TOP OF THIS TRANSACTION. DO NOT REMOVE THAT LOCK FOR THE EXPLICIT-TO-EXPLICIT
+                 * CASE ON THE GROUNDS THAT ITS DECREMENT IS ALREADY CONDITIONAL.** Choosing between
+                 * `upsert` and `increment` on a `value('quantity')` read is exactly the
+                 * read-then-write shape that made `updateOrInsert()` a defect in `allocate()`: two
+                 * transfers landing on the same EMPTY destination would both read null, both take
+                 * the `upsert` arm, and the second's `ON DUPLICATE KEY UPDATE quantity = <its own>`
+                 * would DISCARD the first's units — which, with the total unchanged, leaks them
+                 * into the derived default. The product-row lock is what makes the second
+                 * transaction's read happen after the first has committed, so it takes the
+                 * `increment` arm instead. `verify-warehouse-transfer-on-mysql.php` §C drives
+                 * exactly that pair on a real engine and asserts the destination holds BOTH moves.
+                 */
+                $existing = DB::table(self::ALLOCATIONS)
+                    ->where('store_id', $storeId)
+                    ->where('warehouse_id', $toWarehouseId)
+                    ->where('product_id', $productId)
+                    ->where('variant_id', $variantId)
+                    ->value('quantity');
+
+                if ($existing === null) {
+                    DB::table(self::ALLOCATIONS)->upsert(
+                        [[
+                            'store_id' => $storeId,
+                            'warehouse_id' => $toWarehouseId,
+                            'product_id' => $productId,
+                            'variant_id' => $variantId,
+                            'quantity' => $quantity,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]],
+                        ['warehouse_id', 'product_id', 'variant_id'],
+                        ['quantity', 'updated_at']
+                    );
+                } else {
+                    /* An INCREMENT, which is one statement and therefore cannot lose a concurrent
+                       addition the way read-add-write would. */
+                    DB::table(self::ALLOCATIONS)
+                        ->where('store_id', $storeId)
+                        ->where('warehouse_id', $toWarehouseId)
+                        ->where('product_id', $productId)
+                        ->where('variant_id', $variantId)
+                        ->increment('quantity', $quantity, ['updated_at' => now()]);
+                }
+
+                return self::ALLOCATED;
+            });
+        } catch (\Throwable $theTransferFailed) {
+            /*
+             * UNLIKE `sourceFrom()`, A FAILURE HERE IS LOGGED **AND REPORTED**. That method serves a
+             * sale in flight and its consistent failure is to leave units attributed to the
+             * default; this is a merchant pressing a button, and telling them nothing happened is
+             * the only honest answer. The transaction has already rolled the whole move back, so
+             * there is no half-transfer to describe.
+             */
+            Log::warning('Warehouse transfer could not be recorded', [
+                'store_id' => $storeId,
+                'from_warehouse_id' => $fromWarehouseId,
+                'to_warehouse_id' => $toWarehouseId,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'quantity' => $quantity,
+                'error' => $theTransferFailed->getMessage(),
+            ]);
+
+            return self::REFUSED_UNAVAILABLE;
         }
     }
 
