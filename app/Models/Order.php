@@ -583,6 +583,34 @@ public function getFormattedSubTotalAttribute()
             }
             $order_array['shipping_method'] = $shippingMethod?->method_name;
 
+            /*
+             * `P04-RET-02` -- THE RETURN WINDOW THAT APPLIES TO THIS ORDER. Owner Decision 10.
+             *
+             * *"Expose the policy consistently through the storefront, merchant interface and
+             * Flutter where applicable."* This method is read by the merchant's own order screen
+             * AND by `Api\DashboardController::ViewOrder`, which is what the shipped Flutter admin
+             * app calls -- so putting the answer here is what makes the two consistent by
+             * construction rather than by two copies of the same arithmetic.
+             *
+             * ADDITIVE AND NULL-SAFE. Five new keys, no key removed, no key's type changed. Until
+             * an owner runs the migration `ReturnWindowPolicy::available()` is false and all five
+             * are null / `policy_not_recorded`, which is exactly what they are for an order placed
+             * before this change. The shipped app ignores a key it does not declare, so this is
+             * invisible to the current release and readable by the next;
+             * `OrderDetailCarriesTheReturnWindowTest` is the Contract test.
+             *
+             * `$order` IS THE MODEL, so the policy reader takes `delivery_date` from the raw
+             * attribute bag itself -- `getDeliveryDateAttribute()` suppresses that column for any
+             * status but delivered, which would blank the window on exactly the returned orders
+             * whose window is being argued about.
+             */
+            $ssReturnWindow = \App\Services\ReturnWindowPolicy::forOrder($order);
+            $order_array['return_window_state'] = $ssReturnWindow['state'];
+            $order_array['return_window_days'] = $ssReturnWindow['window_days'];
+            $order_array['return_window_closes_on'] = $ssReturnWindow['closes_on'];
+            $order_array['return_window_days_left'] = $ssReturnWindow['days_left'];
+            $order_array['return_window_open'] = $ssReturnWindow['open'];
+
             if ($order->payment_type == 'POS') {
                 $order_array['tax_price'] = $order->tax_price;
                 $order_array['coupon_price'] = $order->coupon_price;

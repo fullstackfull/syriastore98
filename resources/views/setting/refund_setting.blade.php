@@ -166,4 +166,70 @@
         <button type="submit" class="ss-btn ss-btn--primary btn-submit">{{ __('Save Changes') }}</button>
     </div>
     {!! Form::close() !!}
+
+    {{--
+        `P04-RET-02` -- THE RETURN WINDOW. OWNER DECISION 10, 2026-12-05.
+
+        *"Authorize a configurable return window ... Allow merchant configuration subject to
+        applicable statutory customer rights and approved product policy."*
+
+        A SECOND FORM INSIDE THE SAME PANEL, and it has to be. The four switches above post to
+        `refund.settings`, whose handler loops over EVERY posted name and writes each into
+        `order_refund_settings.is_active` -- a boolean-ish column for a switch. A window is a NUMBER
+        OF DAYS in `settings`, so posting it there would store `14` where every reader expects on/off
+        and leave the window unreadable. `return.window.settings` is one handler, one field and a
+        real range validator; `ReturnPolicySettingController` carries the argument.
+
+        `SettingsPanelContractTest` pins this panel's field set and its route by `contains`, so the
+        second `'route' => ...` does not disturb the route assertion and `return_window_days` is
+        declared in that file in this same change -- which is how a new settings field is supposed
+        to arrive here.
+
+        THE STATUTORY NOTE IS ON SCREEN, NOT INFERRED. A merchant typing `0` into this box is
+        entitled to know what it does NOT do: `ReturnWindowPolicy::PROTECTED_REASONS` is a constant,
+        the gate consults it BEFORE any window, and defective, incorrect and misdescribed goods come
+        back whatever this field says. Decision 10 forbids the setting removing those rights; a
+        merchant who believes it does will handle a real claim wrongly.
+
+        The field-help spells out that the figure applies to FUTURE orders only, because the
+        immutability is the part a merchant cannot see from the screen and is the part the ruling
+        is most specific about.
+    --}}
+    <div class="ss-card__header">
+        <div class="ss-page-header__text">
+            <h2 class="ss-card__title">{{ __('Return policy') }}</h2>
+        </div>
+    </div>
+
+    {{ Form::open(['route' => 'return.window.settings', 'method' => 'post']) }}
+    <div class="ss-card__body">
+        <div class="row">
+            <div class="col-md-6">
+                <div class="ss-field">
+                    <label class="ss-label" for="return_window_days">{{ __('Return window (calendar days)') }}</label>
+                    <input type="number" min="0" max="{{ \App\Services\ReturnWindowPolicy::MAX_WINDOW_DAYS }}"
+                           class="ss-input" id="return_window_days" name="return_window_days"
+                           aria-describedby="return_window_days-help"
+                           value="{{ \App\Services\ReturnWindowPolicy::configuredDaysFor(getCurrentStore()) }}">
+                    <x-ss.field-help for="return_window_days">{{ __('Calendar days from confirmed delivery. The window applied to an order is fixed when the order is placed, so changing this does not alter orders you have already taken.') }}</x-ss.field-help>
+                </div>
+            </div>
+        </div>
+        <div class="row mt-3">
+            <div class="col-md-12">
+                {{-- `x-ss.help`, NOT `x-ss.attention`: that component renders a `<ul>` and
+                     expects `<li>` children, and its default title is "Needs attention" -- which
+                     would label a permanent statement of law as a problem the merchant must fix.
+                     Read the component before using it; this is a standing note, not an alert. --}}
+                <x-ss.help :title="__('Return policy')">
+                    <p>{{ __('Defective, incorrect or misdescribed goods keep their statutory return rights regardless of this window.') }}</p>
+                </x-ss.help>
+            </div>
+        </div>
+    </div>
+
+    <div class="ss-card__footer ss-card__footer--end">
+        <button type="submit" class="ss-btn ss-btn--primary btn-submit">{{ __('Save Changes') }}</button>
+    </div>
+    {!! Form::close() !!}
 </div>

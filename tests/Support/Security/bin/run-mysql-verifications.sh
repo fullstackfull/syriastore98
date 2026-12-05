@@ -1648,6 +1648,37 @@ run_one verify-prd005-complements-migration-on-mysql \
   "PRD005_MYSQL_PASSWORD=${PASS}"
 
 
+# -------------------------------------------------------------------------------------------
+# P04-RET-02 -- the return window (owner Decision 10): the boundary arithmetic, on the engine
+# that actually stores the delivery stamp.
+#
+# WHAT ONLY A REAL ENGINE CAN SAY HERE. `orders.delivery_date` is a `date` column and ALL FOUR
+# writers assign `now()` -- a Carbon carrying a time -- into it. MySQL TRUNCATES that to the day;
+# SQLite keeps `2026-03-10 14:32:07` verbatim. So the same order is a different value in the two
+# engines, and every day-count taken from it is arithmetic on a value the Feature suite has never
+# seen. That divergence is not hypothetical here: it is the same one commit `14f514dcf` fixed for
+# `return_date`. Section [2] measures the truncation and keeps a `datetime` column beside it as a
+# NEGATIVE CONTROL, so a server that did not truncate could not be read as a pass.
+#
+# AND IT DRIVES THE CLAUSES OF THE DECISION ITSELF against that stored value: that 14 days from a
+# 2026-03-10 delivery closes on 2026-03-24 with the closing day INSIDE the window; that the
+# truncated and the full-timestamp spellings answer the SAME closing date, so a late-evening
+# delivery does not lose a day; that a merchant shortening the setting afterwards cannot move an
+# existing order's entitlement; that the three statutory reasons are permitted after the window
+# closed while a discretionary one is refused, which is what makes those checks non-vacuous; and
+# that NO DATE -- NULL, or MySQL's `0000-00-00`, which SQLite cannot store at all -- is read as
+# "delivery date not recorded" and never enforced. That last one is the engine-only case: the
+# zero date is a real value in this schema's history and is unrepresentable in the test suite.
+#
+# Every date in it is anchored explicitly at 2026-03-10/2026-03-24 under `Carbon::setTestNow()`,
+# never relative to today -- `verify-ana005` ran on the 1st of a month and reported 4 failures
+# against correct behaviour because both its anchors had left the window.
+run_one verify-return-window-boundary-on-mysql \
+  "RETWIN_MYSQL_SOCKET=${SOCK}" "RETWIN_MYSQL_HOST=${HOST}" "RETWIN_MYSQL_PORT=${PORT}" \
+  "RETWIN_MYSQL_DATABASE=retwin_verify" "RETWIN_MYSQL_USERNAME=${USER_NAME}" \
+  "RETWIN_MYSQL_PASSWORD=${PASS}"
+
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then

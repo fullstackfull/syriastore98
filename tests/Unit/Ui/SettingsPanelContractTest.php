@@ -91,7 +91,12 @@ class SettingsPanelContractTest extends TestCase
            where resolving a figure by arithmetic would not be. The handler writes every posted name
            into `settings` for the caller's store, so a new one is a schema decision and belongs
            here in the same change. */
-        /* `shipping_policy_confirmed` ADDED 2026-12-05 by `J371`/`J332`: the owner ruled that
+        /* BOTH NAMES ARRIVED ON 2026-12-05, FROM TWO LANES, AND THIS CELL IS THE UNION OF THEIR
+           TWO CONFLICTING EDITS -- resolved by the integrator, with both reasons kept, because each
+           explains a different property of the field it names and neither is derivable from the
+           other.
+
+           `shipping_policy_confirmed` (`J371`/`J332`, owner Decision 2): the owner ruled that
            merchants must confirm their actual shipping-refund policy once, because the
            `shiping_deduct` switch's label was BACKWARDS in both languages until `GAP-1114` and a
            stored value may be the opposite of what the merchant intended. The panel posts the name
@@ -99,10 +104,18 @@ class SettingsPanelContractTest extends TestCase
            screen and UNCONDITIONAL in this file's scan -- which is the right way round: this census
            reads the source, and a name the source can post is contract whether or not today's state
            renders it. `OrderRefundController::updateStatus()` needed no change; it writes one row
-           per posted name. */
+           per posted name.
+
+           `return_window_days` (`P04-RET-02`, owner Decision 10): the per-store return window joins
+           this panel and is the one field here that does NOT go to `refund.settings` -- that
+           handler writes every posted name into `order_refund_settings.is_active`, a boolean-ish
+           column for a switch, and a window is a number of days in `settings`. It posts to
+           `return.window.settings` (`ReturnPolicySettingController`), which validates a real range.
+           The route assertion above is a `contains`, so the panel's two forms do not disturb it; the
+           field set is one set per panel file, which is why the name is declared here. */
         'refund_setting' => ['refund.settings', [
             'attachment', 'manage_stock', 'require_inspection', 'shiping_deduct',
-            'shipping_policy_confirmed',
+            'shipping_policy_confirmed', 'return_window_days',
         ]],
         /* `display_tax_option` LEFT THIS LIST BECAUSE IT LEFT THE PRODUCT (`J183`, 2026-12-02).
            The owner ruled the control redundant: `TaxOptionController::taxSettings()`'s assignment

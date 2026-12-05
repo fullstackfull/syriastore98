@@ -6412,5 +6412,21 @@
     "That cash collection state is not recognised.": "حالة التحصيل النقدي هذه غير معروفة.",
     "The store": "المتجر",
     "The delivery driver": "مندوب التوصيل",
-    "The delivery company": "شركة التوصيل"
+    "The delivery company": "شركة التوصيل",
+    "The return window for this order closed on :date.": "انتهت مدة إرجاع هذا الطلب في :date.",
+    "Return policy": "سياسة الإرجاع",
+    "Return window": "مدة الإرجاع",
+    "Return window (calendar days)": "مدة الإرجاع (بالأيام التقويمية)",
+    "Calendar days from confirmed delivery. The window applied to an order is fixed when the order is placed, so changing this does not alter orders you have already taken.": "أيام تقويمية تبدأ من تأكيد التسليم. وتُثبَّت المدة المطبَّقة على الطلب لحظة إنشائه، لذا فإن تغيير هذه القيمة لا يغيّر الطلبات التي استلمتها بالفعل.",
+    "Returns are open until :date": "الإرجاع متاح حتى :date",
+    "Returns closed on :date": "انتهى الإرجاع في :date",
+    "The return window starts when this order is delivered.": "تبدأ مدة الإرجاع عند تسليم هذا الطلب.",
+    "This order has no recorded delivery date, so no return window can be shown.": "لا يوجد تاريخ تسليم مسجَّل لهذا الطلب، لذا لا يمكن عرض مدة الإرجاع.",
+    "No return policy was recorded for this order.": "لم تُسجَّل سياسة إرجاع لهذا الطلب.",
+    ":count days left": "بقي :count يوماً",
+    "Last day to return": "آخر يوم للإرجاع",
+    "Defective, incorrect or misdescribed goods keep their statutory return rights regardless of this window.": "تبقى الحقوق القانونية في إرجاع السلع المعيبة أو الخاطئة أو المخالفة للوصف قائمة بصرف النظر عن هذه المدة.",
+    "Return policy saved successfully.": "تم حفظ سياسة الإرجاع بنجاح.",
+    "Enter a return window between :min and :max days.": "أدخل مدة إرجاع بين :min و :max يوماً.",
+    "Return window applied to this order": "مدة الإرجاع المطبَّقة على هذا الطلب"
 }
