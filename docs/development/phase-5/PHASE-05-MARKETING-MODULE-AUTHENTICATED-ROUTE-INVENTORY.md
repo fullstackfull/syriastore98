@@ -68,10 +68,10 @@ scanner is the same hazard as a second copy of a figure.
 
 | module | routed | route-level `auth` | authenticated | ownership-gated | plan-checked |
 |---|---|---|---|---|---|
-| BoostSales | 11 | 0 | 9 | 1 | 0 |
+| BoostSales | 11 | 0 | 9 | 2 | 0 |
 | Campaigns | 81 | 0 | 55 | 25 | 36 |
 | Marketing | 76 | 62 | 62 | 41 | 62 |
-| **total** | **168** | **62** | **126** | **67** | **98** |
+| **total** | **168** | **62** | **126** | **68** | **98** |
 
 - **routed** — rows in the booted table, one per verb, HEAD folded into GET.
 - **route-level `auth`** — the route itself carries an authentication middleware.
@@ -89,8 +89,8 @@ scanner is the same hazard as a second copy of a figure.
 | | BoostSales | Campaigns | Marketing | total |
 |---|---|---|---|---|
 | `principal` — every row keyed on a value derived from the authenticated principal | 0 | 3 | 24 | **27** |
-| `guarded` — target from request input, a first-party rule supplies the predicate | 1 | 15 | 34 | **50** |
-| `storefront` — bound to the public slug; anonymous by design | 2 | 44 | 16 | **62** |
+| `guarded` — target from request input, a first-party rule supplies the predicate | 2 | 15 | 34 | **51** |
+| `storefront` — bound to the public slug; anonymous by design | 1 | 44 | 16 | **61** |
 | `inert` — no body, or a view with no row lookup | 8 | 1 | 1 | **10** |
 | `platform` — reads platform-wide rows on purpose | 0 | 2 | 0 | **2** |
 | `operator` — the platform operator only | 0 | 11 | 0 | **11** |
@@ -345,6 +345,43 @@ module route file and the host's.
 built from the **stored** slug, and `stores.slug` carries no character rule anywhere in the
 application, so a merchant could point their own store's consent file outside `uploads/sample/`. The
 shape limb of the new rule closes it at this sink; the column is untouched and is the finding.
+
+## 6d. What the 2026-12-05 re-read changed: `P1-SEC-102`, and a `storefront` disposition that was wrong
+
+This inventory was re-measured on 2026-12-05 against the booted table. **Every count in §3 survived
+re-measurement unchanged** (BoostSales 11/0, Campaigns 81/0, Marketing 76/62), and so did both
+plan-gating claims in §5 and the `0 unaccounted for` row — the figures are not restated here for the
+reason §3 gives. What did not survive was one **disposition**, and the failure mode is the one this
+document's own §2 is about: it was taken from the route's SHAPE and not from the handler's BODY.
+
+**`BoostSalesController::product_price` was `storefront` and is now `guarded` (`P1-SEC-102`).**
+`storefront` in this vocabulary means *acting inside the tenant the slug resolves to*. That handler
+does not: it opens `Product::find($request->product_id)` with no predicate — `Product` is absent from
+`config/tenancy.php` `scoped_models`, so `StoreScope` adds nothing for any principal — and **returns
+that product's `sale_price`** in the quoted subtotal. Driven anonymously through store A's slug
+before the fix: a store-B product with `status = 0` came back as `{"subtotal":777}`, and an id no
+product has came back **500**. A cross-tenant read of unpublished pricing, an enumeration oracle over
+`products`, and an anonymous 500, with no credential at all.
+
+**What it does NOT close, measured:** the rule is store membership, not publication, so an anonymous
+caller can still learn an unpublished price of the shop they are *browsing*. That is deliberate and
+the reason is in the module: both `ViewComposer`s offer the popup's products with **no `status`
+predicate**, so demanding `status = 1` would refuse a quote for a product the popup is displaying. A
+product decision, pinned by a test, recorded under `P1-SEC-102`.
+
+Closed host-side by two names and one arm in `App\Http\Middleware\ModuleStorefrontInputGuard`, reusing
+its existing `productOfStoreOrAbsent()` predicate (P1-SEC-34) rather than copying it; both manifest
+keys became `guarded:ModuleStorefrontInputGuard`, a category `RouteCensusGateTest` verifies against the
+guard's own constant. `FrequentlyProduct`'s byte-identical twin is covered by the same change, which is
+`ModuleCartWriteGuard`'s own precedent for these two modules. Evidence, failing-first:
+`tests/Feature/Security/StorefrontPriceQuoteTenantScopeTest` — 14 passed, RED 12/2 before the fix and
+again on reverting it. Full account in `docs/security/P01-SECURITY-WORK-QUEUE.md` under `P1-SEC-102`.
+
+**THE LESSON IS NARROWER THAN "READ THE HANDLER" AND WORTH STATING:** of this inventory's eight
+dispositions, `guarded` is **asserted** (the rule must be on every route of that handler) and
+`residual` is **printed**. `principal`, `storefront` and `inert` are **claims that nothing checks** —
+they are the dispositions a reader must distrust, and `storefront` is the one whose name reads like a
+clean bill. Three of them were re-driven in this re-read; this is the one that moved.
 
 ## 7. Reproducing it
 

@@ -34,7 +34,14 @@ class ModuleStorefrontInputGuardTest extends SecurityTestCase
     {
         parent::setUp();
 
-        $failed = $this->enableWorkdoModules(['SpamPrevent', 'ProductReview', 'SkipCart']);
+        /*
+         * BoostSales and FrequentlyProduct own the two price-quote routes P1-SEC-102 added to this
+         * guard. They are loaded here rather than exempted from the premise loop below, because that
+         * loop asserts the guard's WHOLE rule set is reachable in this file -- an exemption would let
+         * a future route be claimed by the guard and never driven by anything. The two routes' own
+         * cases live in `StorefrontPriceQuoteTenantScopeTest`.
+         */
+        $failed = $this->enableWorkdoModules(['SpamPrevent', 'ProductReview', 'SkipCart', 'BoostSales', 'FrequentlyProduct']);
 
         foreach (\App\Http\Middleware\ModuleStorefrontInputGuard::ROUTE_NAMES as $name) {
             $this->assertTrue(Route::has($name), "Premise: the route {$name} is not loaded, so this test reaches nothing. Failed migrations: " . implode('; ', $failed));
