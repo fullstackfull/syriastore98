@@ -244,7 +244,15 @@ would start mattering the moment the window above is built.
 
 # Added later the same day — item 11
 
-## 11. `J331` was left off this list while both its siblings are on it
+> **ITEM 11 IS AN OPEN QUESTION, NOT A DECISION. The ten items above are the owner's; this one is
+> not and must never be read as one.** It was appended by the engineering lane that measured
+> `J331`'s siblings, for the single reason named below: the owner's list carries `J330` and `J332`
+> and §AE says to read `J331` first. Nothing in it is authorised, and no engineering may proceed on
+> it. This note is here because a reader who opens a file called OWNER-DECISIONS and finds an
+> eleventh numbered item is entitled to assume the owner wrote it — the project has already paid
+> for that class of ambiguity more than once.
+
+## 11. `J331` was left off this list while both its siblings are on it — OPEN, AWAITING THE OWNER
 
 **This is a routing correction, not a new question.** `J331` already has a full, costed entry in
 `OWNER-DECISION-PACKAGE.md` §AE with three options and engineering's recommendation. It is raised
