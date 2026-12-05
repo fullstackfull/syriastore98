@@ -16,12 +16,17 @@ use Tests\Support\StripsSourceComments;
  * their own docblocks that "EVERY `Order::` QUERY IN THIS METHOD IS NARROWED BY `newSales()`".
  * That was true of their `seven-day` branches alone -- 11 of 11 and 10 of 10 narrowed there --
  * against 15 un-narrowed sites across their other four branches, including the `$orders`
- * collection every money series in those branches is accumulated from.
+ * collection every money series in those branches is accumulated from. **Of those 15, three were
+ * dead code and one -- the seven-day count -- was already narrowed, so "fifteen" is the census
+ * figure and not a count of live money sites.** Nothing asserts the 15; what the census below
+ * asserts is that every surviving `Order::` entry point is `newSales()`.
  * =================================================================================================
  *
  * This handler feeds ONE screen, `resources/views/reports/bar_chart_order_report.blade.php`, and
- * `TotalOrderCount` is consumed there at `:210` as one slice of an ApexCharts DONUT --
+ * `TotalOrderCount` is consumed there as one slice of an ApexCharts DONUT --
  * `series: [data.PurchasedItemTotal, data.TotalOrderCount]`, `labels: ['Total Items','Total Order']`.
+ * (Cited by that text and not by a line number: CLAUDE.md §3 measured 147 hard-stale citations
+ * across 104 test files, and an absolute line key rots on any insertion above it.)
  * A donut takes a flat array of numbers, one per slice, so a SCALAR is the correct shape and this
  * file does not question it. What it pins is the SET that scalar counts.
  *
@@ -93,7 +98,23 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
     private function merchantWhoMayRead(): array
     {
         [$merchant, $store] = $this->makeTenant();
-        $this->grantPermission($merchant, 'Manage Reports');
+        /*
+         * `Manage Order Reports`, not `Manage Reports`, and the difference is worth the comment
+         * because the shorter name is INERT: `ReportPermission::ACTIONS` maps both of these
+         * handlers to `Manage Order Reports`, so the grant this line used to make was for a name
+         * the gate never consults. It could not make a 200 assertion vacuous -- a refusal is a 302
+         * for a non-ajax `get()` or a 403 for a JSON caller, and `read()` asserts 200 AND both
+         * payload keys -- but it misled a reader into thinking the permission was pinned here when
+         * what actually admits this principal is `ReportAccess::permits()`'s tenant-owner limb
+         * (`makeMerchant()` sets `type => 'admin'`). Copied verbatim from
+         * `ChartReportsSuiteReachabilityTest`, so the wrong name is an idiom rather than a slip.
+         */
+        $this->grantPermission($merchant, 'Manage Order Reports');
+
+        /* AND DEBUG OFF, which that file has and this one had dropped: with it on a 500 renders the
+           debug bar instead of the exception, which only degrades the failure message -- but these
+           are money assertions and the message is how the next reader finds out why. */
+        config(['app.debug' => false]);
         Cache::forget('admin_details');
 
         return [$merchant, $store];
@@ -200,11 +221,15 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
      * scalar's lower bound was that day at the CURRENT CLOCK TIME, so it excluded the row while
      * every bar and every money series included it.
      *
-     * ONE DEGENERATE INSTANT, stated rather than hidden: run in the second that `now()` is exactly
-     * midnight, the old bound coincides with the fixture and the old code answers correctly too. The
-     * premise assertion still holds and the case still passes, so this is a loss of detection power
-     * for one second a day, never a false reading. As a regression guard -- its real job -- a revert
-     * reddens it in 86,399 of 86,400 seconds.
+     * THE "ONE DEGENERATE INSTANT" THIS PARAGRAPH USED TO DISCLOSE DOES NOT EXIST, and the
+     * correction is worth keeping because it ran the safe way round. It said that at exactly
+     * midnight the old bound coincides with the fixture, so the old code answers correctly and the
+     * case loses its power for one second a day. In fact the old bound is `order_date <= now()` as
+     * well, so at that instant it excludes the *other* fixture -- the one seeded at
+     * `startOfDay()->addHours(1)`, which is then in the FUTURE -- and the old code answers 1 where
+     * the bars show 2. The case is red in all 86,400 seconds. A disclosure that overstates a
+     * weakness is the harmless direction, but it still tells the next reader to trust this case
+     * less than they should.
      */
     public function test_the_seven_day_slice_counts_an_order_at_the_start_of_the_earliest_day(): void
     {
@@ -246,17 +271,44 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
             'replaced_order_id' => $original->id,
         ]);
 
+        /*
+         * THE `bool` IS "DOES THIS ARM CONTAIN THE FIXTURE UNCONDITIONALLY", and it is why the
+         * positive half below can be asserted at all. Three of these windows cover
+         * `startOfMonth()+14` on every day of every month; `seven-day` covers it only for part of
+         * each month, so it is the one arm that cannot carry a positive premise and is the stated
+         * control.
+         *
+         * WITHOUT THAT HALF THIS CASE COULD NOT TELL THE FIX FROM THE OPPOSITE ERROR, which is the
+         * specific way it was weak until 2026-12-05: sixteen `assertNotSame`es against 500.00 and
+         * 2 are ALL satisfied by 0.00 and 0 -- i.e. by a product that excludes BOTH rows of a
+         * reissue pair, which is exactly what `Order::onlyNewSales()`'s own docblock warns against
+         * (*"THE ORIGINAL IS KEPT. Excluding both rows would report ZERO for a sale the customer
+         * really made"*). They were also satisfied by a store predicate selecting nothing and by a
+         * window silently emptying. The case did go red on a straight revert, so it was a real
+         * regression guard -- but a guard that passes on the opposite defect is half an instrument.
+         */
         $arms = [
-            'this-month' => ['chart_data' => 'this-month'],
-            'seven-day' => ['chart_data' => 'seven-day'],
-            'year' => ['chart_data' => 'year'],
-            'custom range' => ['Date' => now()->startOfYear()->toDateString().' to '.now()->endOfYear()->toDateString()],
+            'this-month' => [['chart_data' => 'this-month'], true],
+            'seven-day' => [['chart_data' => 'seven-day'], false],
+            'year' => [['chart_data' => 'year'], true],
+            'custom range' => [['Date' => now()->startOfYear()->toDateString().' to '.now()->endOfYear()->toDateString()], true],
         ];
 
         foreach (self::CHARTS as $handler => $path) {
-            foreach ($arms as $label => $query) {
+            foreach ($arms as $label => [$query, $containsTheFixture]) {
                 $where = $handler.' / '.$label;
                 $read = $this->read($merchant, $query, $path);
+
+                if ($containsTheFixture) {
+                    $this->assertSame(250.00, $read['money'],
+                        $where.': the ONE real sale is not being reported. This window covers the '
+                        .'fixture on every day of every month, so 0.00 means the arm excluded BOTH '
+                        .'rows of the reissue pair -- which reports zero for a sale the customer '
+                        .'really made -- or that the store predicate or the window selected nothing');
+                    $this->assertSame(1, $read['count'],
+                        $where.': the ONE real order is not being counted, for one of the same '
+                        .'three reasons');
+                }
 
                 /* `seven-day` is the control: the fixture is mid-month, so it is inside the last
                    seven days only for part of each month. Its money is 250.00 or 0.00, never
@@ -293,13 +345,27 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
             $this->assertArrayHasKey($method, $bodies,
                 $method.' was not found, so this census measures nothing -- it was probably renamed');
 
-            $this->assertSame(0, preg_match_all('/Order::query\(/', $bodies[$method]),
-                $method.'() contains `Order::query(` again. Its own docblock says every `Order::` '
-                .'query in it is narrowed by `newSales()`, and a figure built from an un-narrowed '
-                .'one counts a reissue as a second sale. Narrow it, or correct the docblock.');
+            /*
+             * THE SAFE SET, NOT A DANGEROUS-SPELLINGS LIST. This asserted `Order::query(` does not
+             * occur, which CLAUDE.md §3 says is always short by the one nobody thought of -- and
+             * here the unthought-of one is not hypothetical: an older tree of this very handler
+             * spells `Order::where('order_date', '>=', $startDate)`, and `Order::whereDate(`,
+             * `Order::find(` and `(new Order)->newQuery()` would all have passed too. So collect
+             * every static entry point instead and require each to be the narrowed one. An
+             * unthought-of spelling now FAILS by default rather than passing by omission.
+             */
+            preg_match_all('/Order::(\w+)\(/', $bodies[$method], $entries);
 
-            $this->assertGreaterThan(0, preg_match_all('/Order::newSales\(/', $bodies[$method]),
-                $method.'() narrows nothing at all, so the assertion above passed vacuously');
+            $this->assertSame(['newSales'], array_values(array_unique($entries[1])),
+                $method.'() reaches the orders table by an entry point other than `newSales()`: '
+                .implode(', ', array_unique($entries[1])).'. Its own docblock says every `Order::` '
+                .'query in it is narrowed, and a figure built from an un-narrowed one counts a '
+                .'reissue as a second sale. Narrow it, or correct the docblock.');
+
+            $this->assertGreaterThan(0, count($entries[1]),
+                $method.'() reaches the orders table not at all, so the assertion above is '
+                .'satisfied by two empty arrays -- the shape CLAUDE.md records as silently '
+                .'emptying a set comparison');
         }
     }
 

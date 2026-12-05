@@ -962,9 +962,20 @@ class ReportController extends Controller
          * WAS GREEN THE WHOLE TIME. It was true of the `seven-day` branch alone. The other four
          * branches built `$orders` -- the hydrated collection every money series in those branches
          * is accumulated from -- and their own order-count figure from an un-narrowed
-         * `Order::query()`: fifteen sites across the two methods. So a reissue was reported as a
-         * second sale on `this-month`, `last-month`, `year` and a custom range, which is the exact
+         * `Order::query()`: fifteen sites across the two methods, of which three were dead code
+         * and one -- the seven-day count -- was already narrowed, so the figure is a census count
+         * and not a tally of live money sites. So a reissue was reported as a second sale on
+         * `this-month`, `last-month`, `year` and a custom range, which is the exact
          * 500.00-for-250.00 figure the paragraph above describes as already prevented.
+         *
+         * AND IT CLOSED A SECOND DEFECT NOBODY WAS LOOKING FOR, worth stating because the half
+         * that was already right is the one that makes it visible. The custom-range X axis
+         * (`$monthLists` -> `$data`/`$monthList_data`) was ALREADY narrowed by `newSales()` while
+         * `$orders` was not. So a day whose only order was a reissue got no label, its money was
+         * accumulated into `$grossSaleTotalArray[$day]` and then never read by the label loop --
+         * while the "Total" tile beside the chart counted it. Money in the tile that no bar
+         * accounted for, in a screen a merchant reconciles against. The two sets now agree by
+         * construction rather than by one of them happening to be correct.
          *
          * WHY THE RATCHET COULD NOT SEE IT, which is the part worth carrying to the next census.
          * It scans QUERY lines for a money column. In those four branches the money is not summed
@@ -1591,9 +1602,20 @@ class ReportController extends Controller
          * WAS GREEN THE WHOLE TIME. It was true of the `seven-day` branch alone. The other four
          * branches built `$orders` -- the hydrated collection every money series in those branches
          * is accumulated from -- and their own order-count figure from an un-narrowed
-         * `Order::query()`: fifteen sites across the two methods. So a reissue was reported as a
-         * second sale on `this-month`, `last-month`, `year` and a custom range, which is the exact
+         * `Order::query()`: fifteen sites across the two methods, of which three were dead code
+         * and one -- the seven-day count -- was already narrowed, so the figure is a census count
+         * and not a tally of live money sites. So a reissue was reported as a second sale on
+         * `this-month`, `last-month`, `year` and a custom range, which is the exact
          * 500.00-for-250.00 figure the paragraph above describes as already prevented.
+         *
+         * AND IT CLOSED A SECOND DEFECT NOBODY WAS LOOKING FOR, worth stating because the half
+         * that was already right is the one that makes it visible. The custom-range X axis
+         * (`$monthLists` -> `$data`/`$monthList_data`) was ALREADY narrowed by `newSales()` while
+         * `$orders` was not. So a day whose only order was a reissue got no label, its money was
+         * accumulated into `$grossSaleTotalArray[$day]` and then never read by the label loop --
+         * while the "Total" tile beside the chart counted it. Money in the tile that no bar
+         * accounted for, in a screen a merchant reconciles against. The two sets now agree by
+         * construction rather than by one of them happening to be correct.
          *
          * WHY THE RATCHET COULD NOT SEE IT, which is the part worth carrying to the next census.
          * It scans QUERY lines for a money column. In those four branches the money is not summed
