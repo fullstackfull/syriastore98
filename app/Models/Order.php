@@ -271,7 +271,7 @@ class Order extends Model
         'order_status_label',
         'delivered_image',
         'order_id_string',
-        'return_date',
+        // `return_date` stood here: a real column an accessor shadowed. See the note below.
         'delivery_date',
         'user_name'
     ];
@@ -420,29 +420,29 @@ public function getFormattedSubTotalAttribute()
         return '#' . $this->attributes['product_order_id'];
     }
 
-    public function getReturnDateAttribute()
-    {
-        $return = date('Y-m-d', strtotime($this->order_date));
-        $Shipping = Shipping::find($this->delivery_id);
-        if (!empty($Shipping)) {
-            if (!empty($this->order_date)) {
-                $return_date = $Shipping->return_order_dutation * 2;
-                $return_date = date('Y-m-d', strtotime($this->delivery_date . ' + ' . $return_date . ' days'));
-                if ($return_date > date('Y-m-d')) {
-                    $return = $return_date;
-                }
-            }
-
-            if ($this->delivered_status == 1 && !empty($this->delivery_date)) {
-                $return_date = $Shipping->return_order_dutation;
-                $return_date = date('Y-m-d', strtotime($this->delivery_date . ' + ' . $return_date . ' days'));
-                if ($return_date > date('Y-m-d')) {
-                    $return = $return_date;
-                }
-            }
-        }
-        return $return;
-    }
+    /*
+     * `getReturnDateAttribute()` STOOD HERE AND SHADOWED A STAMPED COLUMN. Removed 2026-12-05. The full
+     * account, and every measurement behind it, is in
+     * `tests/Feature/Commerce/ReturnDateIsTheStampedColumnTest`.
+     *
+     * `orders.return_date` is a real column, stamped by the three sites that record a return: this
+     * model's `order_status_change()` `return` arm, `Api\DashboardController`'s status door and
+     * `Api\DeliverySyriaOrderController`'s courier push. An accessor wins over a column --
+     * `transformModelValue()` asks `hasGetMutator()` before casts, and `attributesToArray()` applies it
+     * over the column's own value -- so the stamp landed in the database and nothing could read it
+     * back.
+     *
+     * It answered the ORDER DATE instead: `Shipping::find($this->delivery_id)` reads the wrong table
+     * and is unscoped, `return_order_dutation` is created by no migration anywhere so `null * 2` made
+     * both branches `delivery_date + 0 days`, and both were gated on a FUTURE check a returned order
+     * always fails -- leaving its initialiser. That is what the shopper's *"Returned on"* line, the
+     * merchant's *"Return :"* badge, the order board and the Flutter app all printed.
+     *
+     * The return WINDOW it expressed was never built -- no table carries a return-duration column -- so
+     * it is escalated as an owner decision, not invented here; if built it belongs in its OWN accessor.
+     * This column is deliberately NOT cast: casting would send the Flutter app an ISO-8601 datetime
+     * where its three order models declare `String? returnDate` and expect `Y-m-d`.
+     */
 
     public function getDeliveryDateAttribute()
     {
@@ -919,7 +919,7 @@ if ($order_status == 'cancel') {
                 /* The "not delivered yet" rule that stood here is now one row of
                    `FulfilmentStateMachine::PERMITTED`, asked at the top of this method with the
                    same message. One definition, not two. */
-                $order->return_date = now();
+                $order->return_date = now()->toDateString(); // DATE column: a Carbon binds as 'Y-m-d H:i:s', which MySQL truncates and SQLite keeps. ReturnDateIsTheStampedColumnTest.
                 $order->delivered_status = 3;
                 $order->return_status = 1;
                 $order->save();

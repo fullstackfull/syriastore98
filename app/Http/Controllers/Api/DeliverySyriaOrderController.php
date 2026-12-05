@@ -456,7 +456,7 @@ class DeliverySyriaOrderController extends Controller
 
                     case 3:
                         // Return
-                        $order->return_date = now();
+                        $order->return_date = now()->toDateString(); // `orders.return_date` is a DATE column; a Carbon binds as 'Y-m-d H:i:s', which MySQL truncates silently and SQLite keeps, so the stamp did not round-trip identically on the two engines. ReturnDateIsTheStampedColumnTest.
 
                         /*
                          * حسب نظامك:
