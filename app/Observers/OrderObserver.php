@@ -200,6 +200,7 @@ class OrderObserver
     public function updated(Order $order): void
     {
         $this->reverseReferralRewardIfSettled($order);
+        $this->withdrawVerifiedPurchaseIfSettled($order);
 
         /*
          * ما نهتم بأي تعديل آخر على الطلب.
@@ -365,6 +366,56 @@ class OrderObserver
             $order,
             $state === \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED ? 'cancelled' : 'returned'
         );
+    }
+
+    /**
+     * `CUST-005` — A REVIEW MUST NOT GO ON CLAIMING A PURCHASE THE SHOP ITSELF UNDID.
+     * =============================================================================================
+     *
+     * `testimonials.verified_purchase` was written at review creation by two storefront doors and
+     * **cleared by nothing**, which `PHASE-03-BLOCKED-DISPOSITIONS.md` records against `CUST-005`
+     * in terms: *"the record is point-in-time with no reversal, so a later cancellation does not
+     * withdraw the badge — named, not assumed safe"*. So a shopper bought, reviewed, cancelled, and
+     * the review kept «شراء موثّق» for ever.
+     *
+     * WHY AN OBSERVER LIMB AND NOT A LINE IN EACH DOOR, which is the same argument this file
+     * already makes for the referral reversal above. `delivered_status = 2` is written by
+     * `Order::order_status_change()` — five doors share it, the vendored `LotteryPrizes` one
+     * included, which cannot be edited at all — AND by direct writers that bypass it, which is why
+     * `Api\DashboardController` carries its own `OrderEntitlementReversal` call. A control that
+     * must be remembered at every branch is one that will be missed at one.
+     *
+     * IT READS THE SAME TERMINAL SET THE REVERSAL ABOVE DOES.
+     * `FulfilmentStateMachine::TERMINAL` is `[cancelled, return]` = `[2, 3]`, which is
+     * `VerifiedPurchase::WITHDRAWN_FULFILMENT_STATUSES` by the same two integers — the two
+     * constants agree today and a disagreement would be a real question, so the state machine's is
+     * used here (it is the vocabulary this file already speaks) and the predicate's own is what
+     * actually decides the answer inside `VerifiedPurchase`.
+     *
+     * NO BOOLEAN AND NO EARLY RETURN FOR THE CALLER. Unlike the referral limbs, this one cannot
+     * double-count: {@see \App\Support\Commerce\VerifiedPurchaseReversal} re-asks the predicate and
+     * writes the answer, so running it twice on one save produces the same row and no second
+     * effect. It therefore sits beside the referral call rather than inside its `if`/`return`
+     * chain, where a `return` taken for the referral's reasons would have silently skipped it.
+     *
+     * THE LINE-LEVEL RETURN AND THE `return_status`-ONLY APPROVAL ARE DELIBERATELY NOT CAUSES
+     * HERE; the reversal class's docblock carries the measurement and the argument.
+     */
+    private function withdrawVerifiedPurchaseIfSettled(Order $order): void
+    {
+        if (! $order->wasChanged('delivered_status')) {
+            return;
+        }
+
+        $state = \App\Support\Orders\FulfilmentStateMachine::stateOf(
+            $order->getAttributes()['delivered_status'] ?? null
+        );
+
+        if ($state === null || ! in_array($state, \App\Support\Orders\FulfilmentStateMachine::TERMINAL, true)) {
+            return;
+        }
+
+        \App\Support\Commerce\VerifiedPurchaseReversal::reassessForOrder($order);
     }
 
     /**

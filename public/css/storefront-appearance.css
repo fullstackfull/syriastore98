@@ -438,3 +438,29 @@
     [data-ss-theme="auto"] .stock_status_color.text-green-700 { color: #4ade80 !important; }
     [data-ss-theme="auto"] .stock_status_color.text-red-600   { color: #f87171 !important; }
 }
+
+/* ===================================================================================
+   PRODUCT-DETAIL VERIFIED-PURCHASE MARKER — `CUST-005`
+   ===================================================================================
+
+   The same two-arm problem as the stock status above, and deliberately the same two
+   measured values rather than a second green chosen by eye.
+
+   `front_end/common/product/reviews.blade.php` paints the marker `text-green-700`
+   (#15803d), which `P03-A-03` measured at 5.02:1 on white — a pass. The dark arm cannot
+   be a utility for the reason that block states: a darker green on rgb(38,43,51) is
+   worse, not better (green-700 is 2.84:1 there). `green-400` (#4ade80) is 8.17:1 on the
+   same surface and is what the sibling already uses.
+
+   SCOPED TO THE COMPONENT, for the sibling's reason: `text-green-600` and `text-green-700`
+   appear across the storefront views, and a blanket override would repaint elements
+   nothing in this slice measured. The selector is the marker's own class.
+
+   The marker is the ONLY coloured text this surface adds. Everything else in the review
+   list uses `text-gray-600` / `text-gray-700` / `text-gray-300`, which the layer at the
+   top of this file already remaps, so no further rule is needed. */
+[data-ss-theme="dark"] .storefront-review-verified { color: #4ade80 !important; }
+
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .storefront-review-verified { color: #4ade80 !important; }
+}

@@ -5988,5 +5988,9 @@
     "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.": "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.",
     "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.": "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.",
     "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.": "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.",
-    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "This store's page-view record begins on :date; visits before that were not attributed to any store."
+    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "This store's page-view record begins on :date; visits before that were not attributed to any store.",
+    "No reviews yet.": "No reviews yet.",
+    "Be the first to review this product.": "Be the first to review this product.",
+    "out of 5": "out of 5",
+    "Anonymous": "Anonymous"
 }

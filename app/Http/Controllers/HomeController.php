@@ -1520,7 +1520,25 @@ class HomeController extends Controller
         $productQuery = Product::where('store_id', $store->id)->where('product_type', null)->where('status', 1);
 
         $products = (clone $productQuery)->inRandomOrder()->limit(20)->get();
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products'));
+
+        /*
+         * `CUST-005` — THE REVIEWS THEMSELVES, WHICH THIS PAGE HAS NEVER SHOWN.
+         *
+         * Until now the only rating markup on this view was a five-star block printing
+         * `products.average_rating`, and that block is commented out: a shopper was told a score
+         * and could not read one review. `App\Support\Commerce\ProductReviews` is the store-scoped
+         * read; its docblock carries the whole account, including why the author is never resolved
+         * through `Testimonial::UserData()` (a `users` relation over a column the storefront
+         * writers fill with a `customers.id` — the `GAP-335` cross-tenant PII read).
+         *
+         * `$store` comes from `getStore($storeSlug)` at the top of this method, never from
+         * `getCurrentStore()`: that reads the default `web` guard, which is null for a shopper and
+         * answers for the WRONG store for a shopper who also holds a panel login (`CLAUDE.md` §1).
+         */
+        $reviews = \App\Support\Commerce\ProductReviews::forProduct($product->id, $store->id);
+        $review_count = \App\Support\Commerce\ProductReviews::countForProduct($product->id, $store->id);
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count'));
 
     }
 

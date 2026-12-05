@@ -5953,5 +5953,9 @@
     "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.": "لم تُسجَّل أي زيارات في هذه الفترة، لذلك لا يوجد تفصيل حسب الجهاز والصفحة المُحيلة. لا يُقدَّر أي رقم.",
     "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.": "كل صف هو جهاز واحد مقترن بصفحة مُحيلة واحدة، فيظهر الجهاز مرة لكل صفحة مُحيلة وصل منها.",
     "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.": "تمت قراءة :count من أكثر أزواج الجهاز والصفحة المُحيلة شيوعًا فقط، لذلك لا تساوي الأعداد أعلاه مشاهدات الصفحات لهذه الفترة: :missing زيارة غير ممثَّلة في أي صف.",
-    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "يبدأ سجل مشاهدات الصفحات لهذا المتجر في :date؛ أما الزيارات قبل ذلك فلم تُنسَب إلى أي متجر."
+    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "يبدأ سجل مشاهدات الصفحات لهذا المتجر في :date؛ أما الزيارات قبل ذلك فلم تُنسَب إلى أي متجر.",
+    "No reviews yet.": "لا توجد تقييمات بعد.",
+    "Be the first to review this product.": "كن أول من يقيّم هذا المنتج.",
+    "out of 5": "من 5",
+    "Anonymous": "مجهول"
 }

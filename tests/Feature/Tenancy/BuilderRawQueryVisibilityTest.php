@@ -386,7 +386,22 @@ class BuilderRawQueryVisibilityTest extends TestCase
                happens to give 348, and an arithmetic that agrees by luck teaches the wrong
                habit: the builder-raw figure below could not be reached by any sum of the two
                lanes' readings, because they BRACKET it rather than add to it. */
-            ['app' => 348, 'packages' => 45],
+            /* 335 -> 336 in app/ on 2026-12-05 [`CUST-005`]: ONE `DB::table()` statement in
+               `App\Support\Commerce\VerifiedPurchase::settledRefundOrderIds()` -- clause 3b, the
+               refund exclusion that stops a refunded order going on verifying a purchase. THE
+               CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN: the statement is
+               deliberately raw rather than `OrderRefund::query()`, which is `Cachable`, and the
+               argument is written out where the code is.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: the statement is NOT builder-raw. It is
+               `whereIn`/`where`/`whereNull`/`orWhere`/`pluck` with bound parameters, and the file
+               contains no `DB::raw`, `selectRaw`, `whereRaw` or `havingRaw` -- so the
+               invisible-site counts below do not move and no new dynamic fragment needs declaring.
+               MEASURED BY THE LANE, not at integration: `tests/Feature/Tenancy` is in no lane's
+               per-slice set, which CLAUDE.md records as how such a red reaches the integrator two
+               merges later. It was run here because this diff adds a raw statement to `app/`. */
+            /* 348 -> 349 [2026-12-05, the `m-reviews` merge]: the premise follows the live
+               census, where the one new `order_refunds` site is attributed. */
+            ['app' => 349, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
