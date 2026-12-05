@@ -214,6 +214,73 @@ class ExchangeControlRendersTest extends SecurityTestCase
         $this->assertSame(self::STORE_B, (int) $foreign->store_id, 'premise: the foreign product is in store B');
     }
 
+    /**
+     * **THE PICKER MUST NOT OFFER A PRODUCT THE ACCEPT PATH CANNOT SHIP CORRECTLY.**
+     *
+     * The form posts `replacement_product_id` and nothing else -- there is no variant selector --
+     * and `OrderExchange::resolveReplacement()` branches on the posted variant id ALONE:
+     * `if ($variantId <= 0)` takes the non-variant limb, which routes the stock movement to
+     * `products.product_stock`. Every other caller in the codebase picks that branch from the
+     * ORDER LINE instead (`AppliesCartStockChanges`, `PaymentService`, `OrderController`,
+     * `Api\DashboardController`), so an absent id means "this line has no variant" there and
+     * "this product has no variants" here. Those are different questions.
+     *
+     * SO CHOOSING A VARIANT PRODUCT MOVES THE WRONG STOCK, in one of two directions and both
+     * wrong. Where the row allows backorder the decrement has no `>=` predicate, so
+     * `products.product_stock` falls -- possibly negative -- while the variant that actually ships
+     * is never debited: the goods leave and no correct record moves. Where it does not, a variant
+     * parent whose own `product_stock` is 0 makes the merchant read "there is not enough stock of
+     * the replacement item" about something that is in stock.
+     *
+     * THE ENGINE WAS ALWAYS LIKE THIS; WHAT CHANGED IS THAT IT HAS A CALLER. `order-exchange` was
+     * reachable only by a hand-built POST until this slice added the picker, so this is latent
+     * code becoming live -- which is why the fix belongs on the picker rather than deep in the
+     * engine. One predicate makes the UI offer only what the door ships correctly; a variant
+     * selector is the fuller answer and a larger slice than this.
+     *
+     * `variant_product` IS 0/1 WITH A DEFAULT OF 1, so the predicate whitelists the safe value
+     * (`= 0`) rather than blacklisting the dangerous one (`!= 1`): a third value, or a NULL from
+     * some future import, passes `!= 1` and fails `= 0`. Same reason the censuses in this
+     * repository enumerate safe sets.
+     */
+    #[Test]
+    public function test_the_replacement_picker_does_not_offer_a_product_that_has_variants(): void
+    {
+        $product = $this->makeProduct(['name' => 'Alpha']);
+        $plain = $this->makeProduct(['name' => 'PlainSibling']);
+        $variantParent = $this->makeProduct(['name' => 'VariantParentItem', 'variant_product' => 1]);
+
+        $order = $this->orderWithLines([
+            ['product_id' => $product->id, 'variant_id' => 0, 'qty' => 1, 'final_price' => 10,
+             'name' => 'Alpha', 'return' => 1],
+        ]);
+        $this->makeRefund($order, [['product_refund_id' => $product->id, 'quantity' => 1, 'return_price' => '10']]);
+
+        $html = $this->screen($order);
+
+        /* THE POSITIVE CONTROL FIRST. Without it, a picker that rendered nothing at all -- or a
+           screen that 500ed -- would satisfy the assertion below. */
+        $this->assertStringContainsString(
+            'PlainSibling',
+            $html,
+            'the picker is offering nothing at all, so the exclusion below proves nothing'
+        );
+
+        $this->assertStringNotContainsString(
+            'VariantParentItem',
+            $html,
+            'the picker offers a product that HAS variants, while the form posts no variant id. '
+                . 'Choosing it decrements products.product_stock and never debits the variant '
+                . 'that ships. Add ->where(\'variant_product\', 0) to the picker query.'
+        );
+
+        $this->assertSame(1, (int) $variantParent->variant_product,
+            'premise: the excluded fixture is not actually a variant product, so this case is '
+                . 'measuring nothing');
+        $this->assertSame(0, (int) $plain->variant_product,
+            'premise: the included fixture is itself a variant product');
+    }
+
     #[Test]
     public function test_no_exchange_control_is_offered_for_a_line_that_has_not_come_back(): void
     {

@@ -379,6 +379,30 @@ class ShopperSeesTheirExchangeTest extends SecurityTestCase
 
         $walked = $this->returnsList(self::SHOPPER_A, 'store-b-shopexch');
 
+        /*
+         * AND A SECOND POSITIVE CONTROL, ON THE WALKED SLUG ITSELF. The one above is the same
+         * shopper on a DIFFERENT render, which proves the predicate works somewhere else rather
+         * than proving this render drew anything: without a same-slug control the two exclusions
+         * below are satisfied by store B's page being empty for any reason at all, and
+         * `returnsList()`'s 200 assertion does not distinguish an empty rows area from a page
+         * that rendered nothing but its own table header.
+         *
+         * THE OBVIOUS INSTRUMENT DOES NOT WORK HERE, and it is worth saying why so nobody adds
+         * it back: `shopper-exchange-none` is the empty cell of a ROW, so a shopper with no
+         * orders on this store produces no rows and therefore no marker. Measured -- the
+         * assertion was written, run, and was red against correct behaviour. Driving store B's
+         * OWN shopper on store B's slug is the control that actually holds: it proves the slug
+         * renders exchange rows, so SHOPPER_A seeing none there is the customer predicate and
+         * not an empty page.
+         */
+        $this->assertStringContainsString(
+            'WalkForeignReplacement',
+            $this->returnsList(self::SHOPPER_OTHER_STORE, 'store-b-shopexch'),
+            'premise: store B\'s own shopper cannot see their own exchange on store B\'s slug, '
+                . 'so that page renders no exchange rows for anybody and the exclusions below '
+                . 'prove nothing'
+        );
+
         $this->assertStringNotContainsString(
             'WalkForeignReplacement',
             $walked,

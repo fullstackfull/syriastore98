@@ -808,7 +808,32 @@ class OrderRefundController extends Controller
                 }
 
                 if ($anyOffered) {
+                    /*
+                     * TWO PREDICATES, AND THE SECOND IS NOT COSMETIC.
+                     *
+                     * `store_id` because `Product` is absent from `config/tenancy.php`'s
+                     * `scoped_models`, so `StoreScope` adds nothing and the tenant predicate has
+                     * to be written -- `getGlobalScopes()` answering `[StoreScope]` is the wrong
+                     * question for this model.
+                     *
+                     * `variant_product = 0` because the form posts `replacement_product_id` and
+                     * NO variant id, while `OrderExchange::resolveReplacement()` branches on the
+                     * posted variant id alone: an absent id takes the non-variant limb and routes
+                     * the stock movement to `products.product_stock`. Offering a variant parent
+                     * here therefore decrements the parent while the variant that actually ships
+                     * is never debited -- or, on a `not_allow` row, tells the merchant there is no
+                     * stock of something that is in stock. Every other caller picks that branch
+                     * from the ORDER LINE, where an absent id means "this line has no variant";
+                     * here it would mean "this product has no variants", which is a different
+                     * question. Until there is a variant selector, the picker offers only what
+                     * the door ships correctly.
+                     *
+                     * `= 0` AND NOT `!= 1`: the column is 0/1 with a DEFAULT OF 1, so whitelisting
+                     * the safe value keeps a third value or a NULL out, where blacklisting the
+                     * dangerous one would let it through.
+                     */
                     $exchangeReplacements = Product::where('store_id', $orderModel->store_id)
+                        ->where('variant_product', 0)
                         ->orderBy('name')
                         ->get(['id', 'name', 'price']);
                 }
