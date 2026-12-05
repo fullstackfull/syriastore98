@@ -5840,5 +5840,6 @@
     "A shopper pays now, per unit": "A shopper pays now, per unit",
     "This breakdown is incomplete": "This breakdown is incomplete",
     "The amounts below do not add up to the price the pricing engine returned, so they must not be relied on as the reason for the price.": "The amounts below do not add up to the price the pricing engine returned, so they must not be relied on as the reason for the price.",
-    "What this figure does and does not include": "What this figure does and does not include"
+    "What this figure does and does not include": "What this figure does and does not include",
+    "No store is selected, so this setting cannot be saved.": "No store is selected, so this setting cannot be saved."
 }

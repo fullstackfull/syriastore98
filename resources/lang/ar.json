@@ -5805,5 +5805,6 @@
     "A shopper pays now, per unit": "ما يدفعه المشتري الآن، للوحدة",
     "This breakdown is incomplete": "هذا التفصيل غير مكتمل",
     "The amounts below do not add up to the price the pricing engine returned, so they must not be relied on as the reason for the price.": "المبالغ أدناه لا تساوي السعر الذي أرجعه محرك التسعير، لذا لا يجوز الاعتماد عليها كسبب لهذا السعر.",
-    "What this figure does and does not include": "ما يشمله هذا الرقم وما لا يشمله"
+    "What this figure does and does not include": "ما يشمله هذا الرقم وما لا يشمله",
+    "No store is selected, so this setting cannot be saved.": "لم يتم اختيار متجر، لذلك لا يمكن حفظ هذا الإعداد."
 }

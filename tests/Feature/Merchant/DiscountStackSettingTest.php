@@ -392,6 +392,74 @@ final class DiscountStackSettingTest extends SecurityTestCase
         );
     }
 
+    /**
+     * AN ARABIC MERCHANT MUST READ THE REFUSAL IN ARABIC, AND ONE OF THIS HANDLER\'S FOUR DID NOT.
+     *
+     * `__()` falls back to its own key, so a sentence missing from BOTH language files renders
+     * perfectly in English and silently ships raw English to an Arabic merchant. It is invisible
+     * to `TranslationFileIntegrityTest`, which compares `ar.json` AGAINST `en.json` and therefore
+     * passes on a key absent from both -- the blind spot
+     * `Tests\Unit\Localisation\RefusalReasonsAreTranslatedTest` was written for, and which that
+     * test only covers for the one class named in its `SOURCES`. Found by an independent review,
+     * 2026-12-05; the coordinator hit the identical defect the same day on a different label.
+     *
+     * THE CONTROL IS WHY THIS CASE PROVES A TRANSLATION AND NOT A LANGUAGE SWITCH. The same
+     * handler\'s permission refusal is already in both files, so it is driven first through the
+     * same door with the same session language: if the switch were inert, the control would come
+     * back English and say so, and the real assertion below could not be read as a missing key.
+     */
+    public function test_an_arabic_merchant_reads_the_no_store_refusal_in_arabic(): void
+    {
+        $english = 'No store is selected, so this setting cannot be saved.';
+        $payload = ['discount_stacking' => DiscountStackPolicy::HIGHEST_PRIORITY_ONLY];
+
+        /* CONTROL: a refusal from this same handler that IS translated. */
+        $staff = $this->makeStaff($this->merchant);
+        $control = $this->actingAs(User::find($staff->id))
+            ->withSession(['LANGUAGE' => 'ar'])
+            ->post(route('discount.settings'), $payload);
+
+        $this->assertMatchesRegularExpression('/\p{Arabic}/u', (string) session('error'), sprintf(
+            'premise: the language switch did not reach this handler at all -- the permission '
+            . 'refusal, which IS in ar.json, came back as "%s". Until that is fixed the assertion '
+            . 'below cannot distinguish a missing key from an inert switch.', (string) session('error')
+        ));
+        $this->assertNotSame(401, $control->getStatusCode());
+
+        /*
+         * THE PRINCIPAL IS STAFF WITH `Manage Setting` AND NO STORE, AND IT IS NOT THE OPERATOR.
+         * The operator looks like the obvious fit and is the wrong one: `getCurrentStore()`
+         * RETURNS 1 for a `super admin` with no `current_store` -- a hard-coded default store --
+         * so they never reach this branch at all. Measured here, 2026-12-05: the first draft of
+         * this case drove the operator and failed on its own English premise with a null flash.
+         * Staff resolve no store honestly: `current_store` null, `type` not `super admin`, and no
+         * `stores` row created by them, so the helper's last arm answers null.
+         */
+        $homeless = $this->makeStaff($this->merchant, ['current_store' => null]);
+        $this->grantPermission($homeless, StoreSettingsAccess::PERMISSION);
+
+        /* PREMISE: in English this is the branch that answers -- so the Arabic run below is the
+           same branch in another language, not a different refusal. */
+        $this->actingAs(User::find($homeless->id))
+            ->withSession(['LANGUAGE' => 'en'])
+            ->post(route('discount.settings'), $payload)
+            ->assertSessionHas('error', $english);
+
+        $response = $this->actingAs(User::find($homeless->id))
+            ->withSession(['LANGUAGE' => 'ar'])
+            ->post(route('discount.settings'), $payload);
+
+        $flash = (string) session('error');
+
+        $this->assertNotSame($english, $flash,
+            'an Arabic merchant is shown the raw English refusal: the sentence is in neither '
+            . 'resources/lang/en.json nor ar.json, so __() fell back to its own key.');
+        $this->assertMatchesRegularExpression('/\p{Arabic}/u', $flash, sprintf(
+            'the refusal an Arabic merchant reads contains no Arabic at all: "%s"', $flash
+        ));
+        $this->assertNotSame(401, $response->getStatusCode());
+    }
+
     /*
     |--------------------------------------------------------------------------
     | FIXTURE

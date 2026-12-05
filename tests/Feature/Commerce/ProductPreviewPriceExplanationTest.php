@@ -216,6 +216,61 @@ class ProductPreviewPriceExplanationTest extends SecurityTestCase
         ));
     }
 
+    /**
+     * THE PRICING PANEL ABOVE THE BREAKDOWN HAD THE SAME DEFECT, IN THE SAME VIEW.
+     *
+     * `price_explanation.blade.php` was fixed on 2026-12-05 and `preview.blade.php` -- the view
+     * that `@include`s it -- was not: its two `currency_format_with_sym()` calls passed no store
+     * either, so the `Pricing` section printed the CALLER\'s symbol over the product store\'s
+     * `price` and `sale_price`. The two slots sit directly above the breakdown, so before this
+     * case the operator read a correct breakdown under an incorrectly-denominated panel. These
+     * calls pre-date the breakdown work (`git show 4072156af`); they are the same class of defect
+     * and are fixed the same way.
+     *
+     * WHAT THE FIX ACHIEVES, STATED EXACTLY -- the same caveat as the breakdown case and for the
+     * same reason. `getAdminAllSetting()`\'s signed-in branch filters by `created_by` as well as
+     * by store, so the operator does not get the merchant\'s symbol; they get the platform
+     * default. What is closed is the operator\'s OWN currency being asserted over another
+     * store\'s figures. The merchant\'s own panel -- every real user of this screen -- is
+     * unchanged, and is the premise below.
+     */
+    public function test_the_pricing_panel_does_not_print_the_callers_currency_over_another_stores_prices(): void
+    {
+        [$merchant, $store, $product] = $this->catalogue(self::SALE_PRICE);
+        $this->symbol($merchant, $store, 'MERCHANT-SYM');
+
+        $operator = $this->makePlatformAdmin();
+        $operatorStore = $this->makeStore($operator);
+        $operator->current_store = $operatorStore->id;
+        $operator->save();
+        $this->symbol($operator, $operatorStore, 'OPERATOR-SYM');
+
+        $merchantPricing = self::pricing((string) $this->actingAs($merchant)
+            ->get('/product-preview/' . $product->id)->getContent());
+
+        $this->assertStringContainsString('MERCHANT-SYM', $merchantPricing,
+            'premise: the merchant\'s own Pricing section prints their own store\'s symbol, so '
+            . 'the formatter is live and store-sensitive and the assertion below can see a symbol '
+            . 'at all.');
+
+        Cache::flush();
+
+        $operatorPricing = self::pricing((string) $this->actingAs(User::find($operator->id))
+            ->get('/product-preview/' . $product->id)->getContent());
+
+        $this->assertStringContainsString(number_format(self::LIST_PRICE, 2), $operatorPricing,
+            'premise: the operator\'s Pricing section rendered its list price, so the absence '
+            . 'below is a symbol that is not there and not a section that is not there.');
+        $this->assertStringContainsString(number_format(self::SALE_PRICE, 2), $operatorPricing,
+            'premise: the sale-price slot rendered too -- it is behind an @if and is the SECOND '
+            . 'of the two calls this case exists to pin.');
+
+        $this->assertStringNotContainsString('OPERATOR-SYM', $operatorPricing, sprintf(
+            'the operator\'s own currency symbol was printed over a merchant\'s listed prices. '
+            . 'Pricing section: %s', $operatorPricing
+        ));
+    }
+
     /*
     |--------------------------------------------------------------------------
     | fixture
@@ -294,6 +349,28 @@ class ProductPreviewPriceExplanationTest extends SecurityTestCase
     private static function breakdown(string $html): string
     {
         $at = strpos($html, 'How this price was reached');
+
+        if ($at === false) {
+            return '';
+        }
+
+        $end = strpos($html, '</section>', $at);
+        $slice = $end === false ? substr($html, $at) : substr($html, $at, $end - $at);
+
+        return trim(preg_replace('/\s+/', ' ', $slice));
+    }
+
+    /**
+     * The `Pricing` SECTION alone, raw and with whitespace collapsed.
+     *
+     * Scoped for the same reason `breakdown()` is: the breakdown renders the same figures a few
+     * lines below, so a page-wide assertion about a symbol beside a price cannot say WHICH of the
+     * two sections carried it. Keyed on the heading\'s `id`, which is also what the section\'s
+     * `aria-labelledby` points at, so the anchor cannot drift from the markup silently.
+     */
+    private static function pricing(string $html): string
+    {
+        $at = strpos($html, 'ss-product-preview-pricing');
 
         if ($at === false) {
             return '';

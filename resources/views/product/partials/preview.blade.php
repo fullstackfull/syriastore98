@@ -51,15 +51,24 @@
     <section class="ss-order-preview__totals" aria-labelledby="ss-product-preview-pricing">
         <h3 id="ss-product-preview-pricing" class="ss-order-preview__h">{{ __('Pricing') }}</h3>
 
+        {{-- The store is the PRODUCT'S, not the caller's. `currency_format_with_sym()` takes it
+             as its second argument and both calls omitted it, so the symbol resolved from
+             whoever was signed in: the platform operator -- the one principal this gate admits
+             whose own store differs from the product's -- read another store's figures
+             denominated in their own currency. Same defect, same fix, same view as the
+             breakdown's two slots below. What this does NOT do is show the operator the
+             MERCHANT's symbol: `getAdminAllSetting()`'s signed-in branch filters by
+             `created_by` too, so they get the platform default. What is closed is the caller's
+             own currency being asserted over somebody else's prices. --}}
         <dl class="ss-order-preview__totalgrid">
             <div>
                 <dt>{{ __('Price') }}</dt>
-                <dd>{{ currency_format_with_sym($product->price) }}</dd>
+                <dd>{{ currency_format_with_sym($product->price, $product->store_id) }}</dd>
             </div>
             @if ((float) ($product->sale_price ?? 0) > 0)
                 <div>
                     <dt>{{ __('Sale price') }}</dt>
-                    <dd>{{ currency_format_with_sym($product->sale_price) }}</dd>
+                    <dd>{{ currency_format_with_sym($product->sale_price, $product->store_id) }}</dd>
                 </div>
             @endif
         </dl>
