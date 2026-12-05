@@ -382,7 +382,7 @@ class Customer extends Authenticatable implements CanResetPasswordContract
         /*
          * `DATA-007`. `withoutReissues()`, NOT `newSales()`, and the difference is the whole point.
          *
-         * A REISSUE IS A DUPLICATE ROW AND IS NEVER SPENDING. `OrderReplacement::replace()`
+         * A REISSUE IS A DUPLICATE ROW AND IS NEVER SPENDING. `OrderReplacement::cancelAndReplace()`
          * cancels the original and writes a second row carrying the SAME `final_price`, so a
          * customer who once had an order replaced showed DOUBLE their lifetime spend here — and
          * AOV, computed as `total_spend() / Ordercount()` at the three sites the docblock above

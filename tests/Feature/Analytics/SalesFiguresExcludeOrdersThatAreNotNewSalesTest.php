@@ -20,7 +20,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * EXISTS TODAY.
  *
  * (1) A REPLACEMENT ORDER, which is one sale written as two rows.
- *     `OrderReplacement::replace()` cancels the original and creates a second `orders` row whose
+ *     `OrderReplacement::cancelAndReplace()` cancels the original and creates a second `orders` row whose
  *     every economic value is COPIED from it — `final_price`, `tax_price`, `delivery_price`, the
  *     line json — stamped `replaced_order_id = <original>`. The original keeps its `final_price`
  *     and becomes `delivered_status = 2`.
@@ -61,7 +61,7 @@ class SalesFiguresExcludeOrdersThatAreNotNewSalesTest extends SecurityTestCase
     /**
      * THE LIVE DEFECT: ONE SALE, TWO ROWS, COUNTED TWICE.
      *
-     * The fixture is the exact shape `OrderReplacement::replace()` leaves behind rather than a
+     * The fixture is the exact shape `OrderReplacement::cancelAndReplace()` leaves behind rather than a
      * call to it, because that service needs a paid-state, stock-evidence and lock gauntlet to
      * reach its `Order::create` and this test is about the FIGURE, not about the gate. The two
      * properties that matter are copied verbatim from its `Order::create` block: the economic

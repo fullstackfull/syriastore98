@@ -2123,7 +2123,7 @@ public function ShippingMethod()
      * figure that reports what a store SOLD. Two populations are excluded and both are rows that
      * exist today or will:
      *
-     *   1. **A REISSUE** — `replaced_order_id IS NOT NULL`. `OrderReplacement::replace()` cancels
+     *   1. **A REISSUE** — `replaced_order_id IS NOT NULL`. `OrderReplacement::cancelAndReplace()` cancels
      *      the original and writes a second `orders` row whose every economic value is COPIED from
      *      it, so the pair is ONE sale in two rows. Measured before this predicate existed: a
      *      250.00 sale that had been replaced reported 500.00 of gross merchandise value, and

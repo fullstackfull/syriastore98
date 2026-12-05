@@ -678,7 +678,7 @@ rows themselves need a coordinated edit — the per-phase totals are asserted ag
 
 ### `DATA-007` — «الطلبات التاريخية لا تُحسب كمبيعات جديدة»
 
-A **live money defect**, not future-proofing. `OrderReplacement::replace()` writes a second `orders`
+A **live money defect**, not future-proofing. `OrderReplacement::cancelAndReplace()` writes a second `orders`
 row copying every economic value, and `replaced_order_id` appeared in **zero** files under
 `app/Support/Metrics/` or `app/Support/Analytics/`. Measured before the fix: a replaced sale of 250.00
 reported **500.00** of GMV, and a customer with one replaced order reported **135.00** of lifetime

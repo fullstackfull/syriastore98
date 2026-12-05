@@ -2007,7 +2007,7 @@ class HomeController extends Controller
          * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» This method builds a SALES report, so a
          * row that is not a sale this store received must not be in any of its series. Two
          * populations are excluded by `Order::onlyNewSales()`, which carries the measurement: a
-         * REISSUE (`OrderReplacement::replace()` copies every economic value onto a second row, so
+         * REISSUE (`OrderReplacement::cancelAndReplace()` copies every economic value onto a second row, so
          * the pair is one sale twice — gross merchandise value reported 500.00 for a replaced
          * 250.00 sale before this predicate existed) and an order whose `order_source` is an
          * imported history.
