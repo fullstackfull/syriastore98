@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,401 Blade
+ * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,402 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1058,7 +1058,23 @@ final class UnescapedOutputCensusTest extends TestCase
            both, not assumed: every interpolation is `{{ }}`, the two `Form::` calls return
            `Htmlable` and are escaped-safe, and the only `{{--` matches are the files' own comment
            delimiters -- so the other five figures did NOT move: 500, 2,356, 377, 1,979, 1,883. */
-        $this->assertSame(1401, count(Census::bladeFiles($this->root())),
+        /* 1,401 -> 1,402 on 2026-12-05 (lane S-FRONT, the `P03-MP-01`/`GAP-117` merchant-facing
+           residual): ONE first-party view, `resources/views/setting/partials/storefront_visibility`
+           `.blade.php`, the SEO tab's read-only statement of what the store publishes. ZERO raw
+           prints, and established TWO ways rather than inferred from the other five standing still:
+           the whole file was read -- every interpolation is the escaped form, every URL sits in a
+           `dir="ltr"` element, and its only Blade-comment opener matches are its own delimiters --
+           and `Census::scannableFiles()` does not list it, which is this census's own answer to the
+           same question. ALL SIX figures were re-measured in ONE pass by calling the helper on this
+           tree, not read off successive failing runs: 1,402 / 503 / 2,379 / 377 / 2,002, with
+           `Form::`/`Html::` at 1,906 -- so the other five did NOT move.
+
+           AND THE COMMENT ABOVE IS WORDED THE WAY IT IS FOR THE REASON THE `CUST-005` ENTRY IN THE
+           J43 REPORT RECORDS. This census is a text scan over Blade sources and this file is not a
+           Blade source, so a comment here is harmless -- but the view's own docblock is not, and its
+           first draft would have counted as a site had it spelled the raw form out while forbidding
+           it. The view names the construct in words instead. */
+        $this->assertSame(1402, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

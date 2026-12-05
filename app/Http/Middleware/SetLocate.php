@@ -124,6 +124,26 @@ class SetLocate
              */
             $lang = \App\Support\Seo\PublicLocales::forRequest($request) ?? $lang;
 
+            /*
+             * `GAP-117`. NOTHING ABOVE THIS LINE IS VALIDATED, AND THIS MIDDLEWARE RUNS ON THE
+             * WHOLE `web` GROUP.
+             *
+             * The ladder above reads, in order, `Session('LANGUAGE')`, `Cookie('LANGUAGE')`,
+             * `users.language` for a signed-in user and the SUPER ADMIN's own `language` row for
+             * every anonymous visitor. Not one of those has a constraint on it, and
+             * `App::setLocale()` THROWS on a value outside the translator's accepted byte set — so
+             * before this guard, one anonymous `GET /change-language-store/a!` (which writes its
+             * route parameter straight into the session and a 1440-minute cookie) made every page
+             * the platform serves answer HTTP 500 for that visitor: the storefront, `/`, the login
+             * form and a signed-in merchant's entire panel. Measured, 2026-12-05.
+             *
+             * `SafeLocale` carries that measurement and the two throwing sites. It returns an
+             * acceptable value UNCHANGED, so every language any store serves today is untouched;
+             * only a value the translator would have refused is replaced, and the alternative to
+             * replacing it is a 500.
+             */
+            $lang = \App\Support\Localization\SafeLocale::orFallback($lang);
+
             App::setLocale($lang);
 
             // Check the current route name

@@ -103,3 +103,13 @@
     </div>
     {!! Form::close() !!}
 </div>
+
+{{-- `P03-MP-01` / `GAP-117`: the indexing half of this tab, read-only. `$ssVisibility` is null
+     only when no store row resolves for the signed-in user -- `getCurrentStore()` answers the
+     hardcoded literal 1 for a `super admin` who has never used the store switcher -- in which case
+     the tab renders exactly as it did before the panel existed. --}}
+@isset($ssVisibility)
+    @if ($ssVisibility)
+        @include('setting.partials.storefront_visibility')
+    @endif
+@endisset

@@ -213,8 +213,17 @@ versions multiplies crawl waste instead of reach. It is served exactly as before
    platform with more active stores than `StorefrontSeo::SITEMAP_MAX_URLS` truncates — the honest
    failure of the two, rather than emitting an invalid document. A paged index is the follow-up and
    is recorded in `GAP-117`'s own engineering-remainder list, which already names this bound.
-4. **`page.custom` and `page.article` are still absent from the per-store sitemap**, unchanged from
-   the earlier slice: they live in module tables that load in no test run.
+4. ~~**`page.custom` and `page.article` are still absent from the per-store sitemap**, unchanged from
+   the earlier slice: they live in module tables that load in no test run.~~ **BOTH ARE IN THE
+   DOCUMENT, AND THE REASON GIVEN HERE WAS FALSE WHEN IT WAS WRITTEN** (corrected 2026-12-05 by
+   reading `SitemapController`). `App\Models\Page` and `App\Models\Blog` are HOST models, both
+   imported by `HomeController`, and `SitemapController`'s own header had already retracted the
+   module-table claim as false and recorded what really blocked `page.custom`: a live cross-tenant
+   leak in `HomeController::customPage()`, since closed. `articlesOf()` and `customPagesOf()` ship.
+   A lane dispatched from this bullet would have built the second copy of something already built —
+   the `GAP-305` mis-dispatch shape — which is why the superseded text is struck rather than
+   deleted. The predicates now live in `App\Support\Storefront\StorefrontSitemapContents`, read by
+   both the document and the merchant's own panel.
 5. **The case-folding duplicate-URL case still needs a real MySQL.** `Store::where('slug', …)` runs
    under the column's collation, so `/SEO-STORE-A/home` resolves the same store on MySQL and 404s
    on this suite's SQLite. The canonical normalisation is what fixes it; the proof is not a test
@@ -229,8 +238,24 @@ versions multiplies crawl waste instead of reach. It is served exactly as before
    cost that store both language versions. `PublicLocales::isLanguageTag()` fails closed: no
    alternates, canonical unchanged. Found by reading the input source, not by a failing test.
 7. **A SEPARATE, PRE-EXISTING DEFECT MEASURED WHILE WRITING THAT CASE, AND REPORTED RATHER THAN
-   FIXED.** A `default_language` containing a space or a `!` makes the store's whole storefront
-   answer **HTTP 500**. Probed against a rendered page: `'en'` 200, `'english'` 200, `'fr'` 200,
+   FIXED — NOW FIXED, AND THE LAST SENTENCE OF THIS BULLET WAS WRONG IN THE DIRECTION THAT
+   MATTERS (2026-12-05).** It read *"it is reachable by a merchant through a form that validates
+   nothing, and it takes down only their own shop"*. Measured through rendered pages: it needs no
+   form at all. `GET /change-language-store/a!` is the storefront's own language switch — anonymous,
+   a GET, no CSRF token — and it wrote its route parameter straight into the session and a
+   1440-minute cookie, which `SetLocate` reads on **every request of the `web` group**. One such GET
+   then answered **500** on `/{slug}/home`, on `/`, on `/login` and on `/{slug}/sitemap.xml`, so a
+   visitor was locked out of the whole platform until the cookie expired, and a GET can be fired at
+   any visitor from any third-party page — a signed-in merchant's entire panel included. Closed by
+   `App\Support\Localization\SafeLocale` at the three locale resolvers plus `SetLocate`, and by a
+   refusal in all three switch handlers;
+   `tests/Feature/Storefront/StorefrontLocaleOutageTest` and
+   `tests/Unit/Localization/SafeLocaleTest` hold it (36 cases / 101 assertions, measured on the settled tree), with a 10-mutation battery at
+   `tests/Support/bin/mutate-s-front-locale-outage.py`, 8 caught and 2 declared. The WRITERS are
+   still unvalidated, deliberately — see this bullet's own superseded text and §8.6: the rule
+   applied is "validate where it is PRINTED", and the merchant is now TOLD about a junk language by
+   the new visibility panel rather than silently losing their annotations. The original measurement
+   of the stored-column half, kept verbatim: Probed against a rendered page: `'en'` 200, `'english'` 200, `'fr'` 200,
    `'xx-YY-zz'` 200, `'not a language!!'` **500**. The view composer has always called
    `App::setLocale($store->default_language)` with the raw column value, so this predates this
    work; it is reachable by a merchant through a form that validates nothing, and it takes down

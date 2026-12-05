@@ -3,10 +3,8 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
-use App\Models\Category;
-use App\Models\Product;
 use App\Models\Store;
-use App\Support\Storefront\StorefrontSeo;
+use App\Support\Storefront\StorefrontSitemapContents;
 use Illuminate\Http\Response;
 
 /**
@@ -69,26 +67,6 @@ use Illuminate\Http\Response;
  */
 final class SitemapController extends Controller
 {
-    /**
-     * The store's own content pages. A subset of `StorefrontSeo::INDEXABLE_ROUTES`: exactly the
-     * indexable routes that need no parameter beyond the slug, so they can be listed without
-     * enumerating anything. The parameterised ones (`page.product`, `collections.all`,
-     * `brands.all`) are expanded from the store's own rows below; `page.custom` and `page.article`
-     * are module-backed and are the documented omission above.
-     *
-     * @var array<int,string>
-     */
-    private const PAGE_ROUTES = [
-        'landing_page',
-        'page.product-list',
-        'collections',
-        'page.about',
-        'page.faq',
-        'page.blog',
-        'page.contact_us',
-        'privacy_page',
-    ];
-
     public function show(string $storeSlug): Response
     {
         /*
@@ -105,207 +83,19 @@ final class SitemapController extends Controller
             abort(404);
         }
 
-        $entries = [];
-
-        foreach (self::PAGE_ROUTES as $name) {
-            $entries[] = ['loc' => route($name, $store->slug), 'lastmod' => null];
-        }
-
-        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
-
-        foreach ($this->categoriesOf($store, $remaining) as $category) {
-            $entries[] = [
-                'loc' => route('collections.all', [$store->slug, $category->slug]),
-                'lastmod' => $category->updated_at?->toAtomString(),
-            ];
-        }
-
-        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
-
-        foreach ($this->productsOf($store, $remaining) as $product) {
-            $entries[] = [
-                'loc' => route('page.product', [$store->slug, $product->slug]),
-                'lastmod' => $product->updated_at?->toAtomString(),
-            ];
-        }
-
-        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
-
-        foreach ($this->articlesOf($store, $remaining) as $article) {
-            $entries[] = [
-                'loc' => route('page.article', [$store->slug, $article->slug]),
-                'lastmod' => $article->updated_at?->toAtomString(),
-            ];
-        }
-
-        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
-
-        foreach ($this->customPagesOf($store, $remaining) as $page) {
-            $entries[] = [
-                'loc' => route('page.custom', [$store->slug, $page->page_slug]),
-                'lastmod' => $page->updated_at?->toAtomString(),
-            ];
-        }
-
-        return response($this->toXml($entries, $store), 200)
-            ->header('Content-Type', 'application/xml; charset=UTF-8');
-    }
-
-    /**
-     * This store's listable categories.
-     *
-     * `where('store_id', …)` is the tenant predicate — see the class docblock. `status = 1` matches
-     * what the storefront itself lists (`HomeController::product_page` builds `$MainCategoryList`
-     * with `Category::where('status', 1)->where('store_id', $store_id)`), so the sitemap cannot
-     * advertise a collection the store does not show. A row with no slug has no URL, and listing
-     * one would publish a link to nothing.
-     *
-     * @return \Illuminate\Support\Collection<int,Category>
-     */
-    private function categoriesOf(Store $store, int $limit)
-    {
-        if ($limit <= 0) {
-            return collect();
-        }
-
         /*
-         * `disableCache()` — KEEP A WHOLE CATALOGUE OUT OF THE SHARED DATABASE CACHE.
+         * THE FIVE CONTENT PREDICATES AND THE CAP LADDER NOW LIVE IN
+         * `App\Support\Storefront\StorefrontSitemapContents`, verbatim and with each
+         * measurement that produced them.
          *
-         * Added after an independent review. `Category` is `Cachable`, model caching is enabled, and the
-         * default store is `database` in production — which is NOT taggable, so the flush that
-         * laravel-model-caching performs after ANY model save is a `Cache::flush()` over the whole
-         * store. `config/laravel-model-caching.php` records the measured consequence in its own
-         * header: one `Setting::updateOrCreate()` erased four of four seeded payment keys.
-         *
-         * So without this, every anonymous sitemap fetch serialises up to the cap's worth of rows
-         * into a single `cache` row that the next product or setting write throws away — a read
-         * amplifier turned into a write amplifier against a table this repository has already
-         * measured as fragile. The document is cheap to rebuild and nothing else wants this blob.
+         * They moved for `P03-MP-01`'s merchant-facing surface: the panel tells a merchant how many
+         * URLs this document publishes, and a panel that counted rows with its own `where()` clauses
+         * beside these ones would be a second copy of a figure — the hazard CLAUDE.md records twice
+         * over. `StorefrontSitemapContentsTest` fetches THIS route and asserts its `<url>` count
+         * equals what the panel reports, in both directions, so neither reader can drift.
          */
-        return Category::query()
-            ->disableCache()
-            ->where('store_id', $store->id)
-            ->where('status', 1)
-            ->whereNotNull('slug')
-            ->where('slug', '!=', '')
-            ->orderBy('id')
-            ->limit($limit)
-            ->get(['id', 'slug', 'updated_at']);
-    }
-
-    /**
-     * This store's listable products.
-     *
-     * `status = 1` is the column the product editor writes and the storefront filters on
-     * (`0 => Inactive, 1 => Active`, per the table's own comment), so a merchant who deactivates a
-     * product removes it from the next crawl.
-     *
-     * `whereNull('product_type')` MATCHES THE STOREFRONT EXACTLY, and leaving it out was a real
-     * gap in the first draft of this handler — found by working the change through
-     * `.claude/agents/tenant-authz-reviewer.md`. EVERY host storefront product listing carries
-     * `->where('product_type', null)`: `HomeController` lines 1172, 1251, 1294, 1332 and 1459. The
-     * non-null values are module-owned product kinds — `'auction'` and `'digital'` are the two the
-     * host names (`ModuleResourceOwnershipGuard:128,253`) — which have their own surfaces and are
-     * absent from the shop's own list. `product_detail` has no such predicate, so they ARE
-     * reachable by direct URL; a sitemap that listed them would therefore advertise products the
-     * shop itself does not show. A sitemap must claim exactly what the shop claims.
-     *
-     * A KNOWN PRE-EXISTING ODDITY INHERITED ON PURPOSE, not fixed here: the ImportExport module
-     * writes `'product_type' => $row['product_type'] ?? ''` (`ProductsImportData:148`) — the empty
-     * STRING, not null — and `where('product_type', null)` compiles to `is null`, which `''` does
-     * not satisfy. So an ordinary product imported without a declared type is invisible on the
-     * storefront's own product list today, and is therefore absent from this sitemap too.
-     * Consistent with the shop, and both are wrong; recorded rather than silently diverged from.
-     *
-     * @return \Illuminate\Support\Collection<int,Product>
-     */
-    private function productsOf(Store $store, int $limit)
-    {
-        if ($limit <= 0) {
-            return collect();
-        }
-
-        return Product::query()
-            ->disableCache()
-            ->where('store_id', $store->id)
-            ->whereNull('product_type')
-            ->where('status', 1)
-            ->whereNotNull('slug')
-            ->where('slug', '!=', '')
-            ->orderBy('id')
-            ->limit($limit)
-            ->get(['id', 'slug', 'updated_at']);
-    }
-
-    /**
-     * This store's articles.  P03-MP-01 — the addition this class's own header called "only work".
-     *
-     * `Blog` IS A HOST MODEL (`app/Models/Blog.php`), imported by `HomeController`, and
-     * `article_page()` already reads it with an explicit `store_id` predicate. The header's earlier
-     * claim that it "lives in a vendored module table that does not load in any test run" was
-     * retracted in the same header as false; nothing blocked this but the work.
-     *
-     * `where('store_id', …)` IS THE WHOLE TENANCY CONTROL. `Blog` carries no global scope and is
-     * absent from `config/tenancy.php`'s `scoped_models` — the same position as `Product` and
-     * `Category` — so an unscoped enumeration here would publish every tenant's articles under
-     * every tenant's slug, in an anonymous public document. There is no `status` column on
-     * `blogs`, so every row the store owns is content the shop shows (`article_page()` applies no
-     * further predicate either): the sitemap claims exactly what the shop claims.
-     *
-     * `disableCache()` for the reason `categoriesOf()` records: `Blog` is `Cachable`, the
-     * production cache store is not taggable, and serialising up to the cap's worth of rows into
-     * one `cache` row that the next write throws away turns a read amplifier into a write
-     * amplifier.
-     *
-     * @return \Illuminate\Support\Collection<int,\App\Models\Blog>
-     */
-    private function articlesOf(Store $store, int $limit)
-    {
-        if ($limit <= 0) {
-            return collect();
-        }
-
-        return \App\Models\Blog::query()
-            ->disableCache()
-            ->where('store_id', $store->id)
-            ->whereNotNull('slug')
-            ->where('slug', '!=', '')
-            ->orderBy('id')
-            ->limit($limit)
-            ->get(['id', 'slug', 'updated_at']);
-    }
-
-    /**
-     * This store's published custom pages.  P03-MP-01.
-     *
-     * THE HEADER'S REASON FOR OMITTING THESE WAS A LIVE LEAK, AND IT IS CLOSED.
-     * `HomeController::customPage()` read `Page` with **no `store_id` predicate**, so any store's
-     * page rendered under any slug; listing them here would have turned an obscure URL into a
-     * document the platform publishes for every store. That handler now carries the predicate
-     * (`->where('store_id', …)->where('page_status', 1)`), so enumerating it is only work — and
-     * this method mirrors both halves of that handler's own predicate.
-     *
-     * `page_status = 1` is not decoration: `customPage()` answers only for a published page, so a
-     * draft listed here would be a published link to a page the handler refuses. `Page` carries no
-     * scope either, so again the explicit `store_id` is the only control there is.
-     *
-     * @return \Illuminate\Support\Collection<int,\App\Models\Page>
-     */
-    private function customPagesOf(Store $store, int $limit)
-    {
-        if ($limit <= 0) {
-            return collect();
-        }
-
-        return \App\Models\Page::query()
-            ->disableCache()
-            ->where('store_id', $store->id)
-            ->where('page_status', 1)
-            ->whereNotNull('page_slug')
-            ->where('page_slug', '!=', '')
-            ->orderBy('id')
-            ->limit($limit)
-            ->get(['id', 'page_slug', 'updated_at']);
+        return response($this->toXml(StorefrontSitemapContents::entriesFor($store), $store), 200)
+            ->header('Content-Type', 'application/xml; charset=UTF-8');
     }
 
     /**
@@ -331,7 +121,7 @@ final class SitemapController extends Controller
      * published links the ruling refuses — so a crawler reaches the Arabic versions through these
      * annotations and through each page's own `<head>`, and through nothing else.
      *
-     * @param array<int,array{loc:string,lastmod:?string}> $entries
+     * @param array<int,array{kind:string,loc:string,lastmod:?string}> $entries
      */
     private function toXml(array $entries, Store $store): string
     {

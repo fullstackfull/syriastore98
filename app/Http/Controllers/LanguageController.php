@@ -113,6 +113,33 @@ class LanguageController extends Controller
      */
     public function changeLanquageStore($lang = '')
     {
+        /*
+         * `GAP-117`. REFUSE A VALUE THE APPLICATION CANNOT USE, RATHER THAN STORE IT.
+         *
+         * `$lang` is a ROUTE PARAMETER on an anonymous GET with no CSRF token, and it was written
+         * straight into the session and a 1440-minute cookie. `SetLocate` then reads that session
+         * key on EVERY request of the `web` group and hands it to `App::setLocale()`, which throws
+         * on a value outside the translator's accepted byte set -- so `GET
+         * /change-language-store/a!` made the storefront, `/`, `/login` and a signed-in merchant's
+         * whole panel answer HTTP 500 until the cookie expired, and a GET can be fired at any
+         * visitor from any third-party page. Measured 2026-12-05;
+         * `App\Support\Localization\SafeLocale` carries the measurement and the two throwing
+         * sites.
+         *
+         * The three resolvers are ALSO guarded, which is what actually closes the outage -- rows
+         * written before this line still exist. This refusal is the other half: it stops the bad
+         * value entering the session, the cookie and `users.language` at all, because three other
+         * consumers read those without going through a resolver (`PaymentService` reads the cookie
+         * at three sites).
+         *
+         * IT REFUSES ONLY WHAT WOULD HAVE THROWN. Every value that switches a language today --
+         * `en`, `ar`, `fr`, and the non-tag values such as `english` that stores really hold -- is
+         * acceptable and passes through unchanged, so no working switch changes behaviour.
+         */
+        if (! \App\Support\Localization\SafeLocale::isAcceptable($lang)) {
+            return redirect()->back()->with('error', __('That is not a language this store can serve.'));
+        }
+
         /* No flush and no forget: this handler writes NO setting at all -- only a cookie and the
            session, both of which `SetLocate`/`ThemeLanguage` read fresh on the next request. There
            is nothing cached for it to invalidate, and it is the anonymous storefront route. */
@@ -123,6 +150,13 @@ class LanguageController extends Controller
 
     public function changeLanquage($lang)
     {
+        /* `GAP-117`, the same refusal as `changeLanquageStore()` and for the same reason: this
+           writes `users.language`, which `SetLocate` reads on every request of the `web` group and
+           `EmailTemplateController` reads again. See that handler for the measurement. */
+        if (! \App\Support\Localization\SafeLocale::isAcceptable($lang)) {
+            return redirect()->back()->with('error', __('That is not a language this store can serve.'));
+        }
+
         // Cookie::queue('LANGUAGE',$lang, 1440);
         // Session::put(['LANGUAGE' => $lang]);
         $user = auth()->user();
@@ -183,6 +217,14 @@ class LanguageController extends Controller
 
     public function changelanguage($lang = '')
     {
+        /* `GAP-117`, the same refusal as `changeLanquageStore()` and for the same reason: the
+           session, the cookie and -- for a signed-in caller -- `users.language` all reach
+           `App::setLocale()` through `SetLocate` on every request of the `web` group. See that
+           handler for the measurement. */
+        if (! \App\Support\Localization\SafeLocale::isAcceptable($lang)) {
+            return redirect()->back()->with('error', __('That is not a language this store can serve.'));
+        }
+
         Cookie::queue('LANGUAGE',$lang, 1440);
         Session::put(['LANGUAGE' => $lang]);
        
