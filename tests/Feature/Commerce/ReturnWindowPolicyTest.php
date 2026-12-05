@@ -681,6 +681,154 @@ final class ReturnWindowPolicyTest extends SecurityTestCase
             . 'spelled it `Other damaged`.');
     }
 
+    // =============================================================================================
+    //  TENANCY — THE ROW IS READ FOR THE STORE THAT OWNS THE ORDER, AND FOR NO OTHER
+    // =============================================================================================
+
+    /**
+     * WHY THESE THREE EXIST, AND WHY THEY ARRIVED AFTER THE FEATURE DID.
+     *
+     * `create_order_return_policies_table`'s header states the contract in its own words:
+     *
+     *   > *"`store_id` is here as the **tenancy predicate** -- `ReturnWindowPolicy` writes
+     *   >  `where('store_id', ...)` itself on every read, because this table is not in
+     *   >  `config/tenancy.php`'s `scoped_models` and `null_tenant => 'open'` means an unresolved
+     *   >  tenant adds no predicate at all."*
+     *
+     * It did not. Both reads were keyed on `order_id` alone, and
+     * `ServiceLayerRawQueryInventoryTest` found them on the integrated tree -- the two sites
+     * arriving as `app/Services/ReturnWindowPolicy.php:301` and `:409` in an assertion whose whole
+     * subject is a raw statement that names `store_id` nowhere. **The schema's docblock asserted a
+     * property of the service, which is prose, so nothing checked it.** These three cases are that
+     * check, and they are behavioural rather than a grep, because the grep already passes the
+     * moment the string `store_id` appears anywhere in the method.
+     *
+     * THE HONEST SIZE OF THE DEFECT, so the fix is not oversold. `orders.id` is a global
+     * auto-increment and this table is `UNIQUE(order_id)`, so an order id already names one store
+     * and no *shipped* door could hand a mismatched pair -- both callers pass the `Order` model
+     * they already resolved. What the predicate buys is that the service no longer depends on that
+     * being true of every future caller, in a codebase where `Order` carries **no global scope at
+     * all** (CLAUDE.md's scoped-model table) and a bare `Order::find($id)` therefore reaches every
+     * tenant's orders. The defect was the gap between a stated contract and the code; the remedy is
+     * to make the statement true.
+     */
+    #[Test]
+    public function test_the_policy_row_is_read_for_the_store_that_owns_the_order_only(): void
+    {
+        $order = $this->deliveredOrder('2026-03-10');
+        $this->assertNotNull($this->policyRowFor($order),
+            'premise: the observer must have captured a row, or the mismatch below is satisfied by '
+            . 'there being no row to read in the first place.');
+
+        [, $otherStore] = $this->makeTenant();
+
+        /*
+         * The same order id, handed to the reader as though it belonged to the other store. An
+         * object rather than a model, because that is the shape `forOrder()` accepts from a theme
+         * partial and it is the shape a future caller is most likely to build from a payload.
+         */
+        $foreign = (object) [
+            'id' => $order->id,
+            'store_id' => $otherStore->id,
+            'delivered_status' => 1,
+            'delivery_date' => '2026-03-10',
+        ];
+
+        $policy = ReturnWindowPolicy::forOrder($foreign);
+
+        $this->assertSame(ReturnWindowPolicy::STATE_NOT_RECORDED, $policy['state'], sprintf(
+            'store %d read the return-policy terms of an order belonging to store %d. The row '
+            . 'states a customer entitlement and it is keyed on `order_id`, which is globally '
+            . 'unique -- so without an explicit `store_id` predicate the read is answered by '
+            . 'whichever store\'s row happens to carry that id. State was %s, window %s.',
+            $otherStore->id, $this->store->id,
+            var_export($policy['state'], true), var_export($policy['window_days'], true)
+        ));
+        $this->assertNull($policy['window_days'],
+            'the foreign read must disclose no term of the other store\'s agreement, not even the '
+            . 'number of days.');
+        $this->assertNull($policy['closes_on']);
+        $this->assertFalse($policy['enforceable'],
+            'and it must not be ENFORCEABLE against the other store\'s shopper: an unrecorded '
+            . 'policy is never enforced, which is the shopper-favourable direction Decision 10 '
+            . 'requires for an order with no recorded terms.');
+    }
+
+    /**
+     * FAIL CLOSED, NOT OPEN. A caller that cannot name a store gets the unrecorded answer -- never
+     * an unpredicated read. `$empty` is the same answer an order placed before this change gets, so
+     * the degraded path is one the product already handles: never enforced, nothing disclosed.
+     */
+    #[Test]
+    public function test_a_reader_that_cannot_name_a_store_is_refused_rather_than_served(): void
+    {
+        $order = $this->deliveredOrder('2026-03-10');
+        $this->assertNotNull($this->policyRowFor($order), 'premise: a row must exist.');
+
+        foreach ([
+            'no store_id key at all' => (object) ['id' => $order->id],
+            'a null store_id' => (object) ['id' => $order->id, 'store_id' => null],
+            'a zero store_id' => (object) ['id' => $order->id, 'store_id' => 0],
+            'a non-numeric store_id' => (object) ['id' => $order->id, 'store_id' => 'all'],
+        ] as $label => $shape) {
+            $policy = ReturnWindowPolicy::forOrder($shape);
+
+            $this->assertSame(ReturnWindowPolicy::STATE_NOT_RECORDED, $policy['state'],
+                "a reader with {$label} was served the stored terms. With `null_tenant => 'open'` "
+                . 'an absent predicate is not a narrower query, it is NO query predicate -- so a '
+                . 'missing store id must refuse, not widen.');
+            $this->assertNull($policy['window_days']);
+        }
+    }
+
+    /**
+     * THE WRITE SIDE OF THE SAME PREDICATE. `captureForOrder()`'s "already written?" check is what
+     * makes the capture idempotent across the thirteen writers that reach `OrderObserver::created()`
+     * and across a replayed gateway return. Scoped, it can no longer answer that question with
+     * ANOTHER store's row -- so a store never adopts terms it did not write, and never silently
+     * skips capturing its own.
+     *
+     * The schema's `UNIQUE(order_id)` means the insert that follows cannot succeed here, and that
+     * is the designed outcome: `captureForOrder()` swallows and returns false, the foreign row is
+     * left byte-for-byte as it was, and the order has no recorded terms -- never enforced. A
+     * silently ADOPTED row would be the opposite: one store's order enforcing another store's
+     * window, which is the state this asserts cannot arise.
+     */
+    #[Test]
+    public function test_the_write_once_check_does_not_answer_with_another_stores_row(): void
+    {
+        $order = $this->deliveredOrder('2026-03-10');
+        $row = $this->policyRowFor($order);
+        $this->assertNotNull($row, 'premise: a row must exist for the owning store.');
+        $this->assertSame((int) $this->store->id, (int) $row->store_id);
+
+        [, $otherStore] = $this->makeTenant();
+
+        $foreign = new Order;
+        $foreign->setRawAttributes(['id' => $order->id, 'store_id' => $otherStore->id], true);
+
+        $this->assertFalse(ReturnWindowPolicy::captureForOrder($foreign), sprintf(
+            'store %d\'s capture reported SUCCESS for an order id whose only recorded terms belong '
+            . 'to store %d. `true` here means one of two things, and both are wrong: it adopted the '
+            . 'foreign row as its own, or it believes it wrote terms it did not write.',
+            $otherStore->id, $this->store->id
+        ));
+
+        $after = $this->policyRowFor($order);
+        $this->assertNotNull($after, 'the owning store\'s row must still be there.');
+        $this->assertSame((int) $this->store->id, (int) $after->store_id,
+            'the owning store\'s row was re-pointed at another store. These rows ARE a customer\'s '
+            . 'entitlement and nothing may rewrite one.');
+        $this->assertSame((int) $row->window_days, (int) $after->window_days);
+        $this->assertSame($row->terms, $after->terms,
+            'and the recorded TERMS must be unchanged, byte for byte.');
+
+        $this->assertSame(1, DB::table(ReturnWindowPolicy::TABLE)
+            ->where('order_id', $order->id)->count(),
+            'exactly one set of terms per order, ever -- a second row is not a re-statement, it is '
+            . 'an ambiguity about what a customer is entitled to.');
+    }
+
     /** An order delivered long enough ago that the default window has closed. */
     private function closedWindowOrder(): Order
     {

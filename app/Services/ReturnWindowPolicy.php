@@ -298,7 +298,26 @@ final class ReturnWindowPolicy
         }
 
         try {
-            if (DB::table(self::TABLE)->where('order_id', $orderId)->exists()) {
+            /*
+             * SCOPED, AND THE SCHEMA'S HEADER IS WHY: *"`store_id` is here as the tenancy
+             * predicate -- `ReturnWindowPolicy` writes `where('store_id', ...)` itself on every
+             * read."* It did not, and `ServiceLayerRawQueryInventoryTest` is what found the two
+             * sites. A docblock asserting a property of a METHOD is prose; nothing checked it.
+             *
+             * The predicate changes the answer to the idempotency question from *"does anyone hold
+             * terms for this order id"* to *"do WE"*. With `UNIQUE(order_id)` the insert below then
+             * cannot succeed where another store already holds the id, so this store records
+             * nothing and the order is never enforced -- the shopper-favourable outcome this
+             * class's header requires of a failed write. The alternative, which is what the
+             * unpredicated check did, is to ADOPT the foreign row and report success: one store's
+             * order enforcing another store's window.
+             * `ReturnWindowPolicyTest::test_the_write_once_check_does_not_answer_with_another_stores_row`
+             * drives it.
+             */
+            if (DB::table(self::TABLE)
+                ->where('order_id', $orderId)
+                ->where('store_id', $storeId)
+                ->exists()) {
                 return true;
             }
 
@@ -405,8 +424,33 @@ final class ReturnWindowPolicy
             return $empty;
         }
 
+        /*
+         * THE TENANCY PREDICATE, DERIVED FROM THE ORDER AND NEVER FROM A RESOLVED TENANT.
+         *
+         * This table is not in `config/tenancy.php`'s `scoped_models`, and `null_tenant => 'open'`
+         * means an unresolved tenant adds NO predicate rather than a narrow one -- so a read with
+         * no `store_id` of its own is answered by whichever store's row carries the id. `Order`
+         * itself carries no global scope at all, so a caller that resolved its order with a bare
+         * `Order::find($id)` has already crossed the tenant boundary before reaching here.
+         *
+         * FAIL CLOSED. An order whose store cannot be named gets `$empty` -- the same answer an
+         * order placed before this change gets, and one the product already handles everywhere:
+         * no terms disclosed, nothing enforceable. Widening the query instead would disclose
+         * another store's agreed terms to settle a dispute about this one.
+         * `ReturnWindowPolicyTest::test_a_reader_that_cannot_name_a_store_is_refused_rather_than_served`
+         * drives all four shapes.
+         */
+        $storeId = filter_var(self::column($order, 'store_id'), FILTER_VALIDATE_INT);
+
+        if ($storeId === false || $storeId <= 0) {
+            return $empty;
+        }
+
         try {
-            $row = DB::table(self::TABLE)->where('order_id', $orderId)->first();
+            $row = DB::table(self::TABLE)
+                ->where('order_id', $orderId)
+                ->where('store_id', $storeId)
+                ->first();
         } catch (\Throwable $e) {
             return $empty;
         }
