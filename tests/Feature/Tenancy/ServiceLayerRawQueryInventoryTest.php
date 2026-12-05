@@ -442,6 +442,34 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             'The failure count for one provider, keyed on a label that came from the distinct list '
             . 'immediately above and never from a caller. A handful of queries on any deployment, '
             . 'and each one a count.',
+
+        /* `INV-008` (2026-12-05): the shipment-line BULK INSERT.
+
+           THE STATEMENT IS SCOPED AND THE CENSUS CANNOT SEE IT, which is the one shape this list
+           exists for that is not really an exception. `OrderShipments::record()` builds `$rows`
+           in the loop directly above, and EVERY row carries `'store_id' => $key['store_id']`
+           explicitly — the service holds no Eloquent model and no global scope, so each row names
+           its tenant or nothing does. What the census reads is the statement line, where the
+           predicate sits in the PAYLOAD rather than in a `where`, so it reports `store_id`
+           nowhere.
+
+           THE STORE ID NEVER COMES FROM REQUEST INPUT. `$key['store_id']` is the ORDER row's own
+           store, read after `OrderPolicy::updateStatus` has authorised the caller against that
+           order — the merchant door and the API door both take it that way, and
+           `Inv008ShipmentApiDoorTest::test_a_store_id_in_the_request_body_does_not_move_the_parcel`
+           sends a hostile `store_id` and asserts the parcel is still filed under the order's.
+
+           IT DISCLOSES NOTHING AND READS NOTHING. It is an INSERT: it cannot return another
+           tenant's row, and the `shipment_id` it writes against was created two statements earlier
+           inside the same transaction. The reads that could disclose — `forOrder()`,
+           `shipmentFor()`, `committedUnits()` — all carry a `where('store_id', …)` and are counted
+           on the scoped side of this census, which is the figure to read beside this entry. */
+        "DB::table(self::LINES)->insert(\$rows)" =>
+            'The shipment lines of one parcel, inserted together. Each row in `$rows` carries its '
+            . '`store_id` explicitly, taken from the ORDER row after the policy authorised the '
+            . 'caller; the predicate is in the payload rather than in a `where`, which is what '
+            . 'makes it invisible here. An INSERT discloses nothing, and every READ in this '
+            . 'service is scoped.',
     ];
 
     /**

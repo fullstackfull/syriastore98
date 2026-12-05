@@ -1644,6 +1644,41 @@ run_one verify-prd005-complements-migration-on-mysql \
   "PRD005_MYSQL_DATABASE=prd005_verify" "PRD005_MYSQL_USERNAME=${USER_NAME}" \
   "PRD005_MYSQL_PASSWORD=${PASS}"
 
+# INV-008 -- THE SHIPMENT MIGRATIONS AND THE OVER-SHIP BOUND. Owner decision of 2026-12-05:
+# "Authorize the necessary development/test migrations ... No production migration authorized."
+# The script creates and drops its own throwaway database and promotes nothing.
+#
+# TWO THINGS HERE ARE INVISIBLE TO THE SUITE, and the second is the reason this script exists:
+#
+#   * `order_shipment_lines.quantity` IS UNSIGNED. SQLite accepts a negative integer in it, and a
+#     negative quantity is the single shape that would ADD headroom to the over-ship bound --
+#     SUM(quantity) falls, so units already gone are offered for shipping again. Measured on the
+#     STRICT and on the production-shaped NON-STRICT connection, because config/database.php ships
+#     `strict => false` and coerces where strict refuses (it coerces -1 to 0, which adds nothing).
+#   * THE OVER-SHIP BOUND UNDER A REAL RACE. `OrderShipments::record()` holds `lockForUpdate()` on
+#     the ORDER row, and on SQLite that compiles to NOTHING while each `:memory:` connection is a
+#     different database -- so a race test in the suite would prove nothing and would be exactly the
+#     "passes for the wrong reason" failure this project keeps hitting. Here the parent records 3 of
+#     3 units inside an UNCOMMITTED transaction and a SECOND PHP PROCESS asks for 3 more: it blocks
+#     on the lock, the parent commits, and the child re-reads inside its own lock and answers
+#     REFUSED_EXCEEDS_REMAINING. With a positive control, a partial case (a child asking for the one
+#     unit that really is left is ACCEPTED) and the invariant read back from the table each time.
+#
+# AND THE CHILD NAMES ITS OWN REFERENCE ON PURPOSE. With `lockForUpdate()` mutated away, a child
+# using a GENERATED reference counted the parent's parcels from a snapshot without the parent's
+# uncommitted row, produced the same `SH-<order>-1`, and was refused by the unique key on
+# `(store_id, reference)` -- the run then showed the invariant holding for the WRONG REASON. With a
+# distinct reference the same mutation records 6 units against a 3-unit order and the script fails,
+# which is what makes section [9] a measurement of the lock rather than of the unique key (that is
+# section [7]).
+#
+# RUN BY HAND FIRST, not wired blind: 55 checks, 0 failed on 10.11.14-MariaDB; and 2 failed with the
+# row lock mutated away, naming "recorded 6" against a 3-unit order.
+run_one verify-inv008-shipment-migrations-on-mysql \
+  "INV008_MYSQL_SOCKET=${SOCK}" "INV008_MYSQL_HOST=${HOST}" "INV008_MYSQL_PORT=${PORT}" \
+  "INV008_MYSQL_DATABASE=inv008_verify" "INV008_MYSQL_USERNAME=${USER_NAME}" \
+  "INV008_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
