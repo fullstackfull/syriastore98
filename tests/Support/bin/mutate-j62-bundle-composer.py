@@ -35,6 +35,8 @@ CONTROLLER = 'app/Http/Controllers/ProductBundleDefinitionController.php'
 SERVICE = 'app/Services/Commerce/ProductBundleDefinitions.php'
 BUNDLE = 'app/Support/Commerce/ProductBundle.php'
 ROW = 'resources/views/product/action.blade.php'
+VIEW = 'resources/views/product_bundle/index.blade.php'
+ARABIC = 'resources/lang/ar.json'
 TEST = 'tests/Feature/Commerce/ProductBundleComposerScreenTest.php'
 
 MUTATIONS = [
@@ -242,6 +244,29 @@ MUTATIONS = [
             ->get();""",
         test_file=TEST,
         filter='test_the_pricing_rule_chooser_lists_only_this_stores_rules',
+    ),
+    #
+    # ── AND THE TWO THAT MEASURE THE OTHER LANGUAGE ────────────────────────────────────────────
+    #
+    # `__()` FALLS BACK TO THE KEY, so a missing Arabic entry is not an error anywhere: the screen
+    # renders the English key, which reads correctly in English BY ACCIDENT because the key is
+    # English. Only an Arabic reader would ever find it, and this slice added 52 keys.
+    #
+    Mutation(
+        name="the Arabic entry for one of the two bundle kinds is dropped",
+        path=ARABIC,
+        old='    "Flexible bundle": "حزمة مرنة",',
+        new='    "Flexible bundle__withdrawn": "حزمة مرنة",',
+        test_file=TEST,
+        filter='test_the_composer_renders_in_arabic_with_no_untranslated_label',
+    ),
+    Mutation(
+        name='the composer uses a physical direction that does not flip for Arabic',
+        path=VIEW,
+        old='<dl class="ss-deflist mb-0">',
+        new='<dl class="ss-deflist mb-0 text-left">',
+        test_file=TEST,
+        filter='test_the_composer_markup_carries_no_physical_direction_and_no_bare_literal',
     ),
 ]
 

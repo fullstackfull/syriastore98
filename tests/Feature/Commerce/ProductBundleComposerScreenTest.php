@@ -657,6 +657,117 @@ class ProductBundleComposerScreenTest extends SecurityTestCase
             . 'to prevent');
     }
 
+    // ══════════════════════════════════════════════════════════════════ BOTH LANGUAGES
+
+    /**
+     * THE SCREEN RENDERS IN ARABIC WITH NO ENGLISH LABEL LEFT ON IT.
+     *
+     * `CLAUDE.md`: any UI change is checked in BOTH directions. `__()` falls back to the KEY, so a
+     * missing Arabic entry does not fail — it renders the English key, which in English reads
+     * correctly **by accident**, because the key is English. Only an Arabic reader would ever find
+     * it, and this slice added 52 keys.
+     *
+     * TWO ASSERTIONS PER LABEL AND THE FIRST IS THE ONE THAT MATTERS: that the Arabic differs from
+     * the key at all. Without it, a label with no entry would satisfy "the page contains `__($k)`"
+     * trivially, since `__($k)` IS `$k`. That is the shape `ActionPartialContractTest` records nine
+     * keys shipping in.
+     *
+     * The labels chosen are the ones a merchant must read to use the screen rather than a sample:
+     * both kinds, both selection bounds, and the two column headings that say what a number means.
+     */
+    public function test_the_composer_renders_in_arabic_with_no_untranslated_label(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayEdit();
+        $parent = $this->productIn($store, 'Parent');
+        $this->productIn($store, 'Choice A');
+
+        /*
+         * THE SESSION KEY AND NOT ONLY `setLocale()`, AND THE FIRST DRAFT FAILED FOR THAT REASON.
+         * `SetLocate` runs on the whole `web` group and re-reads the language on every request --
+         * `Session('LANGUAGE')`, then the cookie, then `users.language`, then the super admin's own
+         * row -- so an `App::setLocale()` in the test body is overwritten by the middleware before
+         * the view renders, and restored to `en` for the assertions that follow. Set the session
+         * key for the REQUEST, and set the locale again for the ASSERTIONS, which read `__()` in
+         * this process after the request has finished.
+         */
+        $markup = (string) $this->actingAs($merchant)
+            ->withSession(['LANGUAGE' => 'ar'])
+            ->get(route('product-bundle.index', $parent->id))
+            ->assertOk()
+            ->getContent();
+
+        $this->app->setLocale('ar');
+
+        foreach ([
+            'Fixed bundle',
+            'Flexible bundle',
+            'Fewest that may be chosen',
+            'Most that may be chosen',
+            'In the bundle',
+            'Eligible',
+            'How many',
+            'No bundle yet',
+        ] as $english) {
+            $this->assertNotSame($english, __($english),
+                "`{$english}` has no Arabic entry, so the Arabic composer shows an English label. "
+                . '`__()` falls back to the key, which is why this is an assertion and not a '
+                . 'rendering failure.');
+
+            $this->assertStringContainsString(__($english), $markup,
+                "the Arabic label for `{$english}` is not on the rendered screen");
+        }
+
+        /*
+         * NO `dir="rtl"` ASSERTION HERE, AND THE REASON IS WORTH STATING RATHER THAN OMITTING.
+         * The first draft asserted it and failed against a correct screen: `layouts/app.blade.php`
+         * takes the document direction from the `SITE_RTL` SETTING, not from the locale --
+         * `dir="{{ isset($setting['SITE_RTL']) && $setting['SITE_RTL'] == 'on' ? 'rtl' : 'ltr' }}"`
+         * -- so an Arabic page with the setting off is `ltr` by design and that is the layout's
+         * behaviour, not this screen's. What IS this screen's is below: no physical direction in
+         * its own markup, which is the thing that actually breaks when the document flips.
+         */
+    }
+
+    /**
+     * AND THE SCREEN'S OWN MARKUP CARRIES NO PHYSICAL DIRECTION AND NO UNTRANSLATABLE STRING.
+     *
+     * The document direction is the layout's (`SITE_RTL`), but a `text-left` or `ml-2` written
+     * HERE does not flip with it, which is how a screen passes an Arabic label check and still
+     * reads wrongly. Measured over the comment-stripped source, because `CLAUDE.md` records a
+     * census being satisfied — or broken — by prose about the thing it measures eight times, and a
+     * Blade comment explaining why `text-left` is wrong would be one.
+     *
+     * The bare-literal half is keyed on the Blade echo rather than on a list of words: a
+     * `{{ 'Save' }}` would be invisible to the Arabic case above, which can only check labels it
+     * names.
+     */
+    public function test_the_composer_markup_carries_no_physical_direction_and_no_bare_literal(): void
+    {
+        foreach ([
+            'resources/views/product_bundle/index.blade.php',
+            'resources/views/product_bundle/pricing_rule.blade.php',
+        ] as $relative) {
+            $source = (string) preg_replace(
+                '/\{\{--.*?--\}\}/s',
+                '',
+                (string) file_get_contents(base_path($relative))
+            );
+
+            foreach (['text-left', 'text-right', 'ml-', 'mr-', 'pl-', 'pr-', 'float-left', 'float-right'] as $physical) {
+                $this->assertStringNotContainsString($physical, $source,
+                    $relative . ' uses the physical direction `' . $physical . '`, which does not '
+                    . 'flip for Arabic. Use the logical pair (`text-start`/`text-end`, `ms-`/`me-`, '
+                    . '`ps-`/`pe-`).');
+            }
+
+            $this->assertDoesNotMatchRegularExpression(
+                '/\{\{\s*[\'"][A-Za-z][^\'"]*[\'"]\s*\}\}/',
+                $source,
+                $relative . ' echoes a bare quoted string without `__()`, so it cannot be '
+                . 'translated and the Arabic case above could never see it');
+        }
+    }
+
     // ═══════════════════════════════════════════════════════════════════════════ THE WAY IN
 
     /**
