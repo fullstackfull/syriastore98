@@ -6,6 +6,7 @@ use App\Models\SupportAccessApproval;
 use App\Models\SupportAccessGrant;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use Illuminate\Support\Carbon;
 
 /**
  * THE ONE PREDICATE: may this person reach this store's data, in this scope, right now?
@@ -18,14 +19,21 @@ use App\Policies\UserPolicy;
  *  THE CLAUSES, AND WHERE EACH IS ENFORCED
  * -------------------------------------------------------------------------------------------------
  *
- *   temporary    `grantIsActive()` — `hasExpired()`, and `expires_at` is NOT NULL in the schema.
+ *   temporary    `grantIsActive()` — `hasExpired()`, and `expires_at` is NOT NULL in the schema;
+ *                plus `withinKindCeiling()`, which applies to BOTH kinds (the ordinary ceiling to a
+ *                `support` grant, the shorter one to an `emergency` grant), so "temporary" is a
+ *                property of every USE and not only of the moment of issue.
  *   scoped       `grantIsActive()` — `SupportAccessScope::covers()`, plus the store predicate in
  *                `activeGrant()`, which is explicit because this model is deliberately unscoped.
  *   consent      `grantIsActive()` — a `support` grant without `consented_at` is inactive.
  *   audit        `App\Support\SupportAccess\SupportAccessAudit` — written by the callers, not here,
  *                because this class is a pure predicate and a predicate that writes rows gets
  *                called twice by the next author and double-counts.
- *   emergency    `grantIsActive()` — N distinct approvals, none from the grantee, no decline.
+ *   emergency    `grantIsActive()` — N distinct approvals, none from the grantee, no decline, AND
+ *                `withinKindCeiling()` reading the SHORTER of the two ceilings for this kind, which
+ *                is the half of the elevation that used to be recorded and never read.
+ *                `SUPPORT-005`'s «بصلاحيات أعلى» — see that method for why the elevation had to be
+ *                enforced here rather than stamped at the point of issue.
  *
  * -------------------------------------------------------------------------------------------------
  *  WHY `allows()` DOES NOT CONSULT `isAbleTo()`
@@ -198,6 +206,17 @@ final class SupportAccessGate
             return false;
         }
 
+        /*
+         * `SUPPORT-005`'s SHORTER EMERGENCY CEILING, RE-DERIVED FROM THE KIND ON EVERY USE.
+         *
+         * Deliberately AFTER `isKnown()` -- the ceiling is a property OF the kind, so an unknown
+         * kind is refused above rather than looked up here -- and BEFORE the scope test, because a
+         * grant that is not entitled to be live at all should not be judged on what it covers.
+         */
+        if (! self::withinKindCeiling($grant)) {
+            return false;
+        }
+
         if (! SupportAccessScope::covers($grant->scope, $scope)) {
             return false;
         }
@@ -205,6 +224,136 @@ final class SupportAccessGate
         return $grant->isEmergency()
             ? self::emergencyIsApproved($grant)
             : $grant->isConsented();
+    }
+
+    /**
+     * Is this grant still entitled to the window it is carrying? — `SUPPORT-005`, «بصلاحيات أعلى».
+     *
+     * THE ELEVATION, ENFORCED AT THE POINT OF USE RATHER THAN STAMPED AT THE POINT OF ISSUE.
+     * `SupportAccessElevationCeilingTest` measured that «أعلى» cannot mean a higher CAPABILITY on
+     * this platform -- nothing sits above `full`, and there is no platform support permission to
+     * bind an elevation to -- and recorded the one reading that IS expressible: emergency access is
+     * higher than ORDINARY support access because it is authorised by N distinct approvals instead
+     * of merchant consent AND because its ceiling is shorter. The approval half was always checked
+     * on every use (`emergencyIsApproved()` is re-evaluated here on each door hit, so a later
+     * decline ends live access). The CEILING half was not: `AccessKind::maxDurationMinutes()` was
+     * read by `SupportAccessGrants::request()` when it stamped `expires_at`, and by two display
+     * reads in `SupportAccessOperatorController`, and by nothing else ever again.
+     *
+     * So the shorter ceiling was a number in a column -- which is the failure `SUPPORT-005`'s own
+     * row names one clause earlier. Two states reached a longer window than the kind allows:
+     *
+     *   THE KIND FLIP (latent). `kind` and `expires_at` are both `$fillable`. A grant requested as
+     *   `support` carries the 1440-minute ordinary window; flipping its `kind` to `emergency` made
+     *   the break-glass path run for six times its own ceiling. The flip buys nothing else -- a
+     *   flipped grant still needs its approvals -- so the window was the whole of the gain. No route
+     *   updates a grant today; it is closed here for the reason `SupportAccessGrants::request()`
+     *   gives for closing its own latent hole, that "the caller will check" is how that shape
+     *   produced four separate defects.
+     *
+     *   THE OWNER'S TIGHTENING (not latent). `emergency.max_duration_minutes` is a PLACEHOLDER
+     *   awaiting owner question 2b. With the only reader at creation, answering it downwards bound
+     *   nothing that already existed -- the opposite of what tightening a ceiling means.
+     *
+     * THE BOUND HAS TWO LIMBS, AND THE SECOND ONE EXISTS BECAUSE THE FIRST VERSION OF THIS METHOD
+     * HAD ONLY THE OTHER. Applying the `tenant-authz-reviewer` checklist to the fix found that a
+     * ceiling on the REMAINING life is not a ceiling on the access -- see limb 1 below. So:
+     *
+     *   LIMB 1  `expires_at <= requested_at + ceiling`  -- was this window one the kind could have
+     *           been ISSUED? Closes the slide, where `expires_at` is pushed forward in individually
+     *           legal steps until a 240-minute grant has run for days.
+     *   LIMB 2  `expires_at <= now + ceiling`           -- does it still have no more than the
+     *           ceiling LEFT? Closes a row whose whole window was forged into the future, where the
+     *           span is legal and the grant has two days ahead of it.
+     *
+     * Neither is redundant and each is asserted with the other's case as its control.
+     *
+     * BOTH ARE MONOTONE ON ANYTHING THE MECHANISM ITSELF ISSUED, which is the property that keeps
+     * this from taking support access away instead of confining it. `request()` stamps
+     * `requested_at = T` and `expires_at = T + D` with `D <= ceiling`: limb 1 holds exactly, with
+     * equality at the ceiling, and limb 2 holds at every later instant t because `T + D <= T +
+     * ceiling <= t + ceiling`. So no grant created through the front door is ever refused here, and
+     * `SupportAccessElevationIsEnforcedAtUseTest` asserts that direction too.
+     *
+     * AN UNUSABLE CEILING REFUSES, through the comparison itself rather than through a guard of its
+     * own -- see the note at the `$ceiling` lookup, which records the mutation that proved a guard
+     * there unreachable. `AccessKind::maxDurationMinutes()` floors at 0 so a deleted key cannot read
+     * as unbounded, and a 0-minute entitlement cannot cover a grant that has not yet expired. So a
+     * config file that failed to load makes live emergency grants inert rather than permanent.
+     *
+     * THE BOUND IS INCLUSIVE, and that is asserted with the clock FROZEN. A grant issued for exactly
+     * the ceiling has `expires_at == now + ceiling` only at the instant it is issued; a running test
+     * takes microseconds to reach the gate, so under a moving clock a strict `lessThan()` passes
+     * every case here and the choice would be unpinned. `Carbon::setTestNow()` is what makes the
+     * equality reachable -- see `::test_the_inclusive_boundary_admits_a_grant_at_exactly_its_ceiling`.
+     *
+     * NO POLICY IS DECIDED HERE. No number is chosen, no scope added, no role invented, and
+     * `config('support_access.enforce')` is not read -- the bound enforced is the one the owner's
+     * own config already declares, and whether a DOOR refuses on it stays question 1's to answer.
+     */
+    public static function withinKindCeiling(?SupportAccessGrant $grant): bool
+    {
+        if ($grant === null || ! AccessKind::isKnown($grant->kind)) {
+            return false;
+        }
+
+        /*
+         * Stated here as well as in `hasExpired()`, so this method is safe to call on its own: a
+         * null `expires_at` must mean EXPIRED and never "no ceiling applies".
+         */
+        if ($grant->expires_at === null) {
+            return false;
+        }
+
+        /*
+         * A MISSING `requested_at` MUST NOT MEAN "NO SPAN TO CHECK". The column is NOT NULL and
+         * `request()` always stamps it, so this is the hand-edited and older-migration case the
+         * model's `hasExpired()` names -- and the limb below is the one that bounds the TOTAL
+         * window, so a row that evades it by presenting null would be the whole escalation back.
+         */
+        if ($grant->requested_at === null) {
+            return false;
+        }
+
+        $ceiling = AccessKind::maxDurationMinutes((string) $grant->kind);
+
+        /*
+         * NO SEPARATE `$ceiling < 1` GUARD, AND ITS ABSENCE IS MEASURED RATHER THAN ASSUMED.
+         *
+         * A first draft had one, mirroring `SupportAccessGrants::request()`. A mutation that
+         * deleted it SURVIVED the whole suite, because no input distinguishes it: an unusable key
+         * reads 0 (`maxDurationMinutes()` floors there precisely so a deleted key cannot read as
+         * unbounded), `addMinutes(0)` is this instant, and an unexpired grant's `expires_at` is by
+         * definition later than this instant -- so a 0 ceiling refuses THROUGH the comparison
+         * below. Keeping an unreachable branch would have left a predicate nothing can assert,
+         * which is the hazard this project's test discipline exists to catch, so it is gone and the
+         * BEHAVIOUR is asserted instead: `::test_an_unusable_emergency_ceiling_refuses_at_the_point_of_use`.
+         * The direction holds for a negative value too, which would refuse strictly more.
+         */
+        /*
+         * LIMB 1 -- THE ISSUED SPAN: was this a window the kind could have been GIVEN?
+         *
+         * Found by applying the `tenant-authz-reviewer` checklist to the first version of this
+         * method, which had limb 2 only. A bound on the remaining life is not a bound on the
+         * access: whoever can write `expires_at` (it is `$fillable`, which is what made the kind
+         * flip reachable) can slide it forward in steps that are each individually inside the
+         * ceiling, and the total window then grows without limit -- a 240-minute break-glass grant
+         * running for days, one legal write at a time. That turns a one-write escalation into a
+         * repeated-write one rather than closing it.
+         */
+        if ($grant->expires_at->greaterThan($grant->requested_at->copy()->addMinutes($ceiling))) {
+            return false;
+        }
+
+        /*
+         * LIMB 2 -- THE REMAINING LIFE: does it still have no more than the ceiling left?
+         *
+         * NEITHER LIMB IS REDUNDANT, and the measurement is in the test file rather than asserted
+         * here. Limb 1 alone admits a grant whose whole window was moved into the future (a legal
+         * span, two days of life ahead of it); limb 2 alone admits the slide. Each case names the
+         * limb it measures and the other limb's case is the control.
+         */
+        return $grant->expires_at->lessThanOrEqualTo(Carbon::now()->addMinutes($ceiling));
     }
 
     /**
