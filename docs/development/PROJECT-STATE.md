@@ -98,7 +98,128 @@ branch name does not narrow it.
 >
 > ---
 >
-> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-12-05, EVENING)
+> ### NEXT EXECUTABLE ACTION (2026-12-05, LATE — the account AFTER the evening transfer. Read this block first; the EVENING block below it is superseded but kept, and its five-step list was CARRIED OUT)
+>
+> **Integration branch: `claude/affectionate-mendel-298yrd` in BOTH repositories.** Every reference the
+> evening block named was confirmed with `git rev-parse` before anything was touched, and all seven matched
+> exactly. `claude/wizardly-turing-yx6ndm` (`2722dda67` Laravel, `0a66d8f81` Flutter) is the base this branch
+> was cut from; `claude/w13-q-comm` was confirmed an ancestor of it, so lane Q was not re-merged.
+>
+> #### THE EVENING BLOCK'S FIVE STEPS: 1, 2 AND 3 ARE DONE AND 4 IS DELIBERATELY DEFERRED
+>
+> 1. **`SecurityLogInventoryTest` IS GREEN — 7 passed.** It was 1 failed / 6 passed on `2722dda67`. Merging
+>    `claude/w13-r-saas` was the fix, exactly as the evening block predicted; nothing was re-derived.
+> 2. **Lane R merged clean. Lane S merged with the four predicted conflicts**, all resolved as UNIONS, none
+>    by discarding a side: both `resources/lang/*.json` (re-parsed with `json.loads`, so an invalid union
+>    would have failed loudly — en **6409** keys, ar **6374**), `UnescapedOutputCensusTest` and the J43
+>    report. Both lanes' census evidence paragraphs are kept verbatim; only the figure is the integrator's.
+> 3. **THE SIX CENSUS FIGURES, RE-MEASURED IN ONE PASS ON THE MERGED TREE: 1,405 / 503 / 2,379 / 377 /
+>    2,002, with `Form::`/`Html::` at 1,906.** Only `bladeFiles` moved, by lane S's one view. Arithmetic over
+>    the two sides (1,404 + 1) would have given the same answer **this** time — that is luck and not method,
+>    because the same arithmetic gave the WRONG answer at the lane Q merge one commit earlier. It was not used.
+> 4. **The full gates were NOT run across these merges, on purpose**, and that is step 4 held rather than
+>    skipped: a suite that spans a merge measures a mixture of trees. They belong on the final integrated
+>    candidate, once the lanes below have landed. Focused integration verification instead, all on the merged
+>    tree: lane R's three suites **55 passed**, lane S's four **51 passed**, `tests/Unit/Governance` +
+>    `tests/Unit/Tenancy` **167 passed**, `--testsuite=Contract` **75 passed** (was 74), `ArabicUiCoverageTest`
+>    + `SlotLayoutViewsRenderTest` **6 passed**, `UnescapedOutputCensusTest` **14 passed**.
+> 5. **Lanes P and K-egress are being RECOVERED, not merged as they stand** — see the lane table below.
+>
+> #### READ THIS BEFORE YOU BELIEVE ANY ROW THAT SAYS "ENVIRONMENT-BLOCKED". ALL THREE TOOLCHAINS ARE HERE.
+>
+> Measured in this container, not inherited:
+>
+> | | |
+> |---|---|
+> | Laravel `vendor/` | **installed**, Laravel 11.57.1. `composer install --prefer-dist` FAILS on every GitHub-hosted package (*"Could not authenticate against github.com"* — the proxy injects the literal string `proxy-injected` as `GITHUB_TOKEN`, so **do not pass `COMPOSER_AUTH`**, composer rejects it as an invalid character). `--prefer-source` works: it clones through the proxy's git credentials. Budget several retries and `COMPOSER_MAX_PARALLEL_HTTP=2`; the proxy answers 429 on too many concurrent connections. |
+> | MariaDB | **10.11.14, installed and RUNNING** on `/run/mysqld/mysqld.sock`. `apt-get update` FIRST, then `apt-get install -y mariadb-server`, then `service mariadb start`. Root authenticates by **unix socket**, so PDO over `127.0.0.1` answering *"Access denied for user 'root'@'localhost'"* is NOT a permissions problem. |
+> | Flutter | **the pinned 3.47.7, installed** at `/opt/fl/flutter/bin`. `pub get --enforce-lockfile` exit 0 with `pubspec.lock` md5 unchanged. |
+>
+> **A `--prefer-source` vendor tree is ~10 GB** because every package keeps its full `.git`. Strip them
+> (`find vendor -mindepth 2 -maxdepth 4 -name .git -type d -prune -exec rm -rf {} +`) → **1.4 GB**, and
+> delete `/root/.cache/composer` (**9.3 GB**) once installed. This container hit **97% full** before that.
+> For a worktree, **hardlink** it: `cp -al <main>/vendor <worktree>/vendor && composer dump-autoload -q` —
+> costs no disk and `php artisan` works.
+>
+> #### THREE ROWS WERE RECORDED AS OUTSTANDING AND ARE BUILT. ONE MECHANISM IS WORSE THAN THE OTHER.
+>
+> Checked three matrix rows in one hour; **all three were stale in the same direction — work already done.**
+>
+> * **`ORD-008` (b)** *"the shipped app does not read them"* — false in every clause. The model reads all
+>   four keys, the screen renders them, `_moveFulfilmentStage()` writes them, and the two stages are
+>   correctly ABSENT from the `statusIds` picker. **44 Flutter tests pass.** This limb had ALREADY been
+>   withdrawn — in `PROJECT-STATE.md`, not in the matrix — so the two files disagreed for four days and the
+>   row a requirement census actually reads kept the false half. **A withdrawal recorded in one file is not
+>   recorded.**
+> * **`P05-08`'s Flutter half** — built: `customer_ledger.dart`, both models, and
+>   `customers_details.dart::_ledgerGroup()`, which renders `payments_collected`, prints
+>   `'figure_withheld'.tr` rather than `0.00`, and shows the `billing_email` mismatch. **20 tests pass.**
+>   **THIS ONE IS THE MORE DANGEROUS MECHANISM:** the row says *"cannot be from here: there is no Flutter SDK
+>   in this container"*, which was TRUE when written — and **a residual recorded as environment-blocked stops
+>   being re-measured**, so when somebody later built it in a container that had the SDK, nothing came back
+>   to the field. ORD-008's bullet was a snapshot that aged; this one was actively protected by a correct
+>   statement about a container.
+> * **`PRD-005`** in `IMPLEMENTATION-BACKLOG-2026-12-02.md`'s **dispatch** bucket — *"the unscoped historical
+>   READ still renders bundle rows written before the guard"*. The row refutes it in terms, the day AFTER
+>   the backlog was written. What remains is a **data migration over live rows, which is the owner's** — so
+>   the entry aimed the dispatch bucket at an owner-reserved data operation. Withdrawn, with the evidence.
+>
+> A sweep of the other seven matrix rows whose `Next action` names Flutter work found **no fourth**: the rest
+> are correctly held by an owner decision, a device, or an explicit discharge. **So this is not general rot —
+> it is specific to rows whose residual was recorded as BLOCKED.** Re-probe those against the environment you
+> actually have, in both directions, before believing or dismissing them.
+>
+> #### `D11` RE-VERIFIED ON THE INTEGRATED TREE, AND THE ONE COMMAND IS STILL THE OWNER'S
+>
+> `tests/Support/Security/bin/resolve-d11-root-upload-conflict.sh` (verify-only) on this tree: **443 tracked
+> under `uploads/` = 407 approved baseline + 36 quarantined residue**; union equals the tree; the baseline
+> equals the set at the merge-base with `origin/main` (`4e878b8df`); the quarantine is **1 blob of 695
+> bytes**; **no references outside the manifests**. *All preconditions hold.* **Nothing was removed** —
+> `--apply` contradicts the literal instruction *"preserve all 443 tracked uploads"* and the 2026-12-05
+> transfer did not override it. `guard-no-new-root-uploads.sh` is untouched and still exits 1 naming all 36.
+>
+> #### `GAP-151`'s MySQL-CI CLAUSE IS CLOSED — CONFIRMED, NOT REBUILT
+>
+> `.github/workflows/ci.yml`'s `mysql-verifications` job runs a `mariadb:10.11` service container and the
+> roster and nothing else. `MysqlVerificationRosterIsCompleteTest` **10 passed, 478 assertions**, including
+> `test_a_ci_job_runs_the_mysql_verification_roster`. **If you add a `verify-*-on-mysql.php`, register it on
+> the roster in the same commit** or you hand the integrator a red Unit suite.
+>
+> #### TEN LANES ARE LIVE, EACH IN ITS OWN WORKTREE, ON THE OWNER'S ANSWERED DECISIONS
+>
+> The owner answered all ten open decisions on 2026-12-05. They are **authorisations, not re-decisions** —
+> do not re-ask them. Lane → worktree → requirement:
+>
+> | lane | worktree | requirement |
+> |---|---|---|
+> | A | `/home/user/wt/a-collect` | **`J330`** — build the exchange-difference COLLECTION RAIL (owner option C) |
+> | B | `/home/user/wt/b-entitle` | **`J332`** — one entitlement calculation for both doors, four components kept separate; + `GAP-1401` |
+> | C | `/home/user/wt/c-cod` + `/home/user/wtf/c-cod` | **`GAP-1409`** COD migration (dev/test only) + **`P04-FL-03`** COD state round trip + `J410` |
+> | D | `/home/user/wt/d-price` | **`PRICE-002`/`PRICE-003`** — legacy `STACK_ALL` as explicit compatibility, `HIGHEST_PRIORITY_ONLY` for new configs |
+> | E | `/home/user/wt/e-ship` + `/home/user/wtf/e-ship` | **`INV-008`** — recorded shipments, independent data model, partial fulfilment |
+> | F | `/home/user/wt/f-return` + `/home/user/wtf/f-return` | **return window** (14 days from confirmed delivery) + the `delivery_id` tenant-ownership fix + `H4`/`GAP-255` |
+> | G | `/home/user/wt/g-i18n` + `/home/user/wtf/g-i18n` | **`P03-D-03`** Arabic/English quality + the localization gate |
+> | H | `/home/user/wt/h-mkt` | **RECOVER lanes P and K** — `MKT-001` (b)(d) and the CinetPay outbound-call seam |
+> | I | `/home/user/wt/i-resid` | **`P01-SEC-13`**, `GAP-962`, `J331`/`J74` migration preparation, `SAAS-004` |
+> | J | `/home/user/wt/j-modroutes` | **`P05-09`** residual — the authenticated-route inventory of the three vendored marketing modules |
+>
+> **Rules given to every lane, and the ones that matter to whoever integrates them:** no lane may edit a
+> census FIGURE — it reports the delta and the integrator re-measures on the merged tree, because a lane
+> cannot state a property of a tree it is not on. New strings are **appended at the END** of both
+> `resources/lang/*.json` to keep the merge cheap. No lane adds a file to `app/Models/`. Every lane owes a
+> **revert-and-confirm-red** cycle per fix, not just a green test.
+>
+> #### WHAT IS STILL THE OWNER'S OR A HUMAN'S, AND MUST NOT BE FABRICATED
+>
+> No production access, migration, credential rotation or deployment has been performed or is implied. The
+> **independent financial and security reviews** the owner's Decisions 1, 2, 3 and 4 each require are
+> HUMAN release requirements; engineering review by `tenant-authz-reviewer` is not one of them and the two
+> are reported separately. Native-speaker acceptance of the Arabic is OUTSTANDING and is not claimed.
+> `D11 --apply`, the APP_KEY rotation and incident **#120** are unchanged.
+>
+> ---
+>
+> ### NEXT EXECUTABLE ACTION (2026-12-05, EVENING — SUPERSEDED by the block above; kept because its five-step list is what was executed)
 >
 > **EVERYTHING IS PUSHED AND EVERY REMOTE REF WAS CONFIRMED BY `git ls-remote` BEFORE THIS WAS WRITTEN.
 > The previous account hit its weekly limit (resets 2026-12-10 02:00 UTC) and killed two lanes mid-task;
