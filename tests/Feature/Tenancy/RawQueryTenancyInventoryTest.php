@@ -1051,7 +1051,28 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            tables are already in this file's not-discriminated set, which therefore does not move.
            Per-site classification below: `products` 13 -> 14 with its unscoped half unmoved at 3,
            `stores` 31 -> 33 with its unscoped half 30 -> 32, `users` 8 -> 9 unscoped. */
-        $this->assertSame(['app' => 335, 'packages' => 45], $perDir,
+        /* 335 -> 337 in `app/` on 2026-12-05 [`PRD-003`/`PRD-006`], BY THE LANE AND NOT AT
+           INTEGRATION, for the reason the note above gives: this directory is in no lane's
+           per-slice set, so an unmoved figure here lands on the integrator two merges later.
+           TWO SITES, BOTH READS OF A REFERENCE TABLE, BOTH CARRYING `store_id`:
+             - `App\Services\ProductCollectionResolver::rulesNamingOwnRows()` — does the row a
+               smart-collection rule names belong to THIS store? `->where('id', $key)
+               ->where('store_id', (int) $storeId)->exists()`.
+             - `App\Http\Controllers\ProductCollectionController::formData()` — the id/label
+               reference list the rule editor prints, `->where('store_id', ...)->pluck('name','id')`.
+           RAW RATHER THAN ELOQUENT, DELIBERATELY: the table is chosen from a CLOSED MAP
+           (`CollectionRule::tables()`, four entries, asserted in both directions by
+           `CollectionRuleTest::test_every_field_naming_another_row_has_a_table_and_no_other_field_does`),
+           and the Eloquent alternative is a map of MODEL CLASS NAMES resolved at run time — a
+           worse object to hold dynamically than a table name, and two of the four models carry no
+           working scope anyway (`Category` is registered with `StoreScope` and absent from
+           `config/tenancy.php`'s `scoped_models`, so Eloquent would add no predicate here either).
+           The predicate is therefore written out at both call sites, which is what this census
+           asks for.
+           Per-table classification: `categories`, `product_brands`, `product_labels` and `tags`
+           each gain a SCOPED site, so no unscoped half moves and the per-table assertion below
+           does not change. */
+        $this->assertSame(['app' => 337, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1245,8 +1266,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            374 -> 376 [2026-12-03, P1-SEC-97/99]: the two `stores`-by-slug reads in
            `ModuleAdministrativeRouteGuard`, the same two sites as the per-directory delta above
            and for the reason recorded there. */
-        // 376 -> 380 with the four `P04-CH-01` sites above; this figure only follows that map.
-        $this->assertSame(380, array_sum($perDir));
+        /* 376 -> 380 with the four `P04-CH-01` sites above, then 380 -> 382 with the two
+           `PRD-003`/`PRD-006` reference-table reads. This figure only follows the map above —
+           it is the SUM of it, so it is not an independent measurement and must never be
+           reconciled on its own. */
+        $this->assertSame(382, array_sum($perDir));
     }
 
     /**

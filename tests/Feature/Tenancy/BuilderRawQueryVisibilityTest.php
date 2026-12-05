@@ -375,7 +375,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                per-slice set, so CLAUDE.md records the red landing on the integrator two merges
                later. It was run here deliberately because this diff adds raw statements to
                `app/`. */
-            ['app' => 335, 'packages' => 45],
+            /* 335 -> 337 in app/ on 2026-12-05 [`PRD-003`/`PRD-006`]: the two reference-table
+               reads of the collections feature, both carrying `store_id`. THE CENSUS THAT MOVED IS
+               THE LIVE ONE AND THE REASON IS KNOWN — it is recorded against
+               `RawQueryTenancyInventoryTest`'s own assertion, which is what this premise's message
+               asks for. RELEVANT TO THIS FILE'S OWN SUBJECT: neither of the two is builder-raw
+               (plain `where`/`exists`/`pluck` with bound parameters), but the same slice DID add
+               six builder-raw sites elsewhere in the feature, and those move the invisible-site
+               figures below and add one DYNAMIC_RAW_FRAGMENTS declaration. */
+            ['app' => 337, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -509,7 +517,23 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    It is reported with its measurement so the decision is cheap. The safe-set lesson
                    CLAUDE.md records applies to this pattern exactly: a list of dangerous spellings
                    is always short by the one nobody thought of, and here that spelling was `::`. */
-                'app builder-raw' => 77,
+                /* 77 -> 83 on 2026-12-05 [`PRD-003`/`PRD-006`]: SIX builder-raw sites, all in
+                   `app/Services/ProductCollectionResolver.php`, and every one of them classified
+                   in the disposition map below:
+                     - THREE `whereRaw('1 = 0')` DEFAULT DENIALS — `forStore()` and `find()` when
+                       no store resolves, and `whereLike()` when the field is not in
+                       `CollectionRule::fields()`. These are tenancy CONTROLS, not bypasses: the
+                       table is `product_collections` and `products`, neither of which the global
+                       scope filters (`Product` is registered with `StoreScope` and absent from
+                       `config/tenancy.php`'s `scoped_models`), so a missing store id must answer
+                       NOTHING rather than everything.
+                     - TWO `LIKE ? ESCAPE '!'` fragments, which NARROW and are declared with their
+                       mechanism in DYNAMIC_RAW_FRAGMENTS. Raw because Laravel's builder cannot
+                       attach an `ESCAPE` clause, and without one SQLite has no escape character
+                       at all, so a `%` in a merchant's rule value would be a wildcard.
+                     - ONE `selectRaw('1')` inside a `whereExists`, a PROJECTION, which cannot add
+                       a row to any result whatever it says. */
+                'app builder-raw' => 83,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -544,8 +568,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
            calls when an order-source scope was prefixed, and `BUILDER_RAW_PATTERN` only matches the
            arrow form. The full reasoning, and the measured 62-site static population this census
            still cannot see, is in the note on the figure above. */
+        /* 121 -> 127 on 2026-12-05 [`PRD-003`/`PRD-006`]: the six `ProductCollectionResolver`
+           sites, itemised where the per-directory map above moves 77 -> 83. This figure is DERIVED
+           from that map — it is its sum — so it is not an independent measurement and must never
+           be reconciled on its own. */
         $this->assertSame(
-            121,
+            127,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -681,6 +709,41 @@ class BuilderRawQueryVisibilityTest extends TestCase
         'app/Http/Controllers/ModuleReviewController.php' => [
             'count' => 1,
             'mechanism' => 'built from a class constant, so the text is fixed at compile time',
+        ],
+
+        /* A COLUMN NAME FROM A CLOSED MAP, WITH A DEFAULT DENIAL IN FRONT OF IT, AND THE VALUE
+           BOUND. Two fragments, both in `ProductCollectionResolver::whereLike()`:
+
+               $query->whereRaw($column . " LIKE ? ESCAPE '!'", [$pattern])
+               $query->whereRaw($column . " NOT LIKE ? ESCAPE '!'", [$pattern])
+
+           THREE THINGS MAKE IT SAFE, and the first is the one that matters:
+
+           1. `$column` cannot be request text. The method's FIRST statement is
+                  if (! array_key_exists($field, CollectionRule::fields())) {
+                      return $query->whereRaw('1 = 0');
+                  }
+              — a SAFE-SET check against a nine-entry private constant, not a scan for dangerous
+              characters, so a spelling nobody thought of is refused by default rather than let
+              through. `CollectionRuleTest` asserts the vocabulary is closed in both directions.
+              The quoting is then applied by this method, per driver; the field never arrives
+              pre-quoted.
+           2. The merchant's VALUE never reaches the SQL text. It travels as a binding, and its
+              wildcards are neutralised in `CollectionRule::likePattern()` before binding.
+           3. The fragment NARROWS. It is a `where`, conjunctive with the `products.store_id`
+              predicate its caller has already applied, so whatever it says it cannot reach another
+              tenant's row.
+
+           WHY RAW AT ALL, since this is otherwise `where($field, 'like', $pattern)`: Laravel's
+           builder has no way to attach an `ESCAPE` clause, and SQLite has NO default escape
+           character, so without one a `%` or `_` in a merchant's rule value is a live wildcard —
+           a rule for "50% off" would match the whole catalogue. The escape character is `!` and
+           not `\`, because `ESCAPE '\'` is an unterminated string literal on MySQL and
+           `ESCAPE '\\'` is refused by SQLite as "must be a single character"; `!` is ordinary on
+           all four engines, so one clause is correct everywhere. Both measured. */
+        'app/Services/ProductCollectionResolver.php' => [
+            'count' => 2,
+            'mechanism' => 'column taken from a closed map with a default denial, value bound',
         ],
 
         /* A LITERAL COLUMN NAME PASSED TO A HELPER, AND THE VALUE IS BOUND. All three read
@@ -994,11 +1057,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
            sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
-                'projection' => 78,
+                /* 78 -> 79, 19 -> 22 and 82 -> 84 on 2026-12-05 [`PRD-003`/`PRD-006`]: the six
+                   sites of `ProductCollectionResolver`, itemised in the blind-spot note above —
+                   one `selectRaw('1')` projection, three `whereRaw('1 = 0')` refusals and two
+                   narrowing `LIKE ... ESCAPE` filters. `can widen` is UNCHANGED at 2, which is the
+                   only one of these four figures whose movement would be a finding rather than
+                   bookkeeping. */
+                'projection' => 79,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
-                'refusal' => 19,
+                'refusal' => 22,
                 /* 84 -> 82, AND IT IS PRE-EXISTING DRIFT RATHER THAN THIS MERGE'S: two separate
                    lanes measured 82 against this declared 84 at the branch point `2c9cf7423`, one
                    of them re-running this census's own pattern over a pristine extract. I did NOT
@@ -1012,7 +1081,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 82,
+                'conjunctive filter' => 84,
                 'can widen' => 2,
             ],
             $counts,

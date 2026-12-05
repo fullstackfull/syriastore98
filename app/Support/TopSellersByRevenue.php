@@ -67,8 +67,29 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 171, `price` = 74, `final_price` = 60, `variant_id` = 73,
- *     **`quantity` = 57 and `qty` = 45**, in 26 and 19 distinct files respectively.
+ *     `product_id` = 175, `price` = 77, `final_price` = 60, `variant_id` = 73,
+ *     **`quantity` = 57 and `qty` = 45**, in 26 and 19 distinct files respectively. *
+ * (TWO MOVED ON 2026-12-05 WITH `PRD-003`/`PRD-006`, AND THE TWO ARE DIFFERENT IN KIND, WHICH
+ * MATTERS MORE HERE THAN THE NUMBERS: `product_id` 171 -> 175 and `price` 74 -> 77, while
+ * `final_price`, `variant_id`, `quantity` and `qty` all held. ALL SIX were re-measured through
+ * the census's OWN `census()` on this head, because the ratchet stops at its first failing key
+ * and `price` would not have been reported at all -- this file's history records that mistake
+ * twice already.
+ *
+ * NONE OF THE FOUR NEW `product_id` SITES IS A CART- OR ORDER-LINE WRITER, so the reassurance
+ * the 2026-12-03 batch above withdraws does apply to this one, per site:
+ * `ProductCustomisationController::store()` and `ProductCustomisations::put()` write the
+ * PRODUCT a customisation field belongs to and the product an ANSWER was given for, and the
+ * other two are `casts` entries on the two new models. A customisation answer is keyed on a
+ * cart line or an order, but it is not a line: it carries no quantity and no money.
+ *
+ * AND THE THREE NEW `price` SITES WRITE NOTHING AT ALL -- they are the only three in this
+ * census's history that are READS, and the distinction is load-bearing because `PRD-004`'s
+ * customisation price is explicitly another lane's (`PRICE-003`). All three are in
+ * `App\Support\Catalogue\CollectionRule`: the operator list a smart collection may use
+ * against `products.price`, that field's KIND, and its label. They name an EXISTING column so
+ * a merchant can write "price at most 50"; no price column was added to any table and no
+ * existing one was touched.)
  *
  * (FOUR MOVED ON 2026-12-03 WITH THE `GAP-143` SINGLE-TAX CORRECTION, AND UNLIKE THE
  * 2026-12-02 BATCH BELOW EVERY ONE OF THE 29 NEW SITES *IS* A CART- OR ORDER-LINE WRITER:

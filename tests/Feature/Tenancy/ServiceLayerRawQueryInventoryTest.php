@@ -872,7 +872,19 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             /* 133 -> 134 on 2026-12-03: `HistoricalTaxOverchargeReport::forStore()`'s single
                `DB::table('orders')` read, scoped on `store_id` at the call site. See the
                reasoning in `RawQueryTenancyInventoryTest`'s per-directory note. */
-            134,
+            /* 134 -> 135 on 2026-12-05 [`PRD-006`]: ONE more raw statement,
+               `ProductCollectionResolver::rulesNamingOwnRows()`'s existence check on the row a
+               smart-collection rule names. It carries `->where('store_id', (int) $storeId)` AND
+               returns `[]` for an unresolvable store before it is reached, so it lands in
+               `$scoped` and **`$storeLess` is UNCHANGED** — which is the half worth reading,
+               because it is the evidence that the collections feature added no store-less reach.
+               The store id is `getCurrentStore()`, taken from the authenticated principal by
+               `ProductCollectionController::storeId()`, never `$request->store_id`.
+               The TABLE is dynamic, from the closed four-entry map `CollectionRule::tables()`, and
+               that is declared as a dynamic fragment with its mechanism in
+               `BuilderRawQueryVisibilityTest::DYNAMIC_RAW_FRAGMENTS`. The controller's sibling read
+               is not counted here because this census covers `app/Services` only. */
+            135,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -931,7 +943,12 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                         /* 76 -> 77 on 2026-12-03 [`GAP-143` (a)]:
                            `HistoricalTaxOverchargeReport::forStore()`'s single `DB::table('orders')`
                            read, which names `store_id`, so `$storeLess` is UNCHANGED at 57. */
-                        $this->assertSame(77, $scoped, 'statements naming store_id');
+                        /* 77 -> 78 on 2026-12-05 [`PRD-006`]: the reference-row existence check in
+                           `ProductCollectionResolver::rulesNamingOwnRows()`. `$storeLess` is
+                           UNCHANGED at 57, which is the evidence that matters — a collections
+                           feature that reached a reference table WITHOUT a tenant predicate would
+                           move the other figure, and the total alone would have moved either way. */
+                        $this->assertSame(78, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

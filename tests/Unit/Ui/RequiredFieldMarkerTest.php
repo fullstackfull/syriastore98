@@ -209,9 +209,44 @@ class RequiredFieldMarkerTest extends TestCase
            way of saying that. The channel-state form's name, default publication and authority all
            have current values to fall back on. `resources/views/channels/rules.blade.php` and
            `channels/unavailable.blade.php` therefore contribute 0 counted blocks each. */
-        $this->assertSame(181, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 181 after '
-            . '`P04-CH-01`\'s merchant sales-channel screen added two (the channel code and name '
+        /* 181 -> 183 [2026-12-05, `PRD-003` / `PRD-006`]: product collections and per-product
+           customisations. MEASURED per view through this class's own `blocks()` and `isRequired()`,
+           for the reason the paragraphs above record three times:
+
+             +1  `resources/views/product_collection/_form.blade.php` -- the collection NAME, the
+                 one thing a collection cannot be saved without (1 counted block, 0 unmarked).
+             +1  `resources/views/product_customisation/index.blade.php` -- the customisation
+                 LABEL, which is what the shopper reads beside the field (1 counted block, 0
+                 unmarked).
+
+           The other three views of the slice contribute 0 counted blocks each: the two form
+           wrappers (`create`, `edit`) hold no control of their own, and the collection LIST holds
+           no form but the delete one.
+
+           BOTH ARRIVED UNMARKED AND THIS RATCHET IS WHAT FOUND THEM, which is the fourth time it
+           has done that and is recorded rather than smoothed over: the `required` attribute and
+           `'required' => 'required'` were on both controls, with no marker beside either label, so
+           the only way a merchant would learn the field was mandatory was to submit and read the
+           browser's own untranslated refusal. The markers were added in the same change.
+
+           NOTHING ELSE ON THESE SCREENS IS REQUIRED, deliberately. The collection KIND and the
+           product SORT are `<select>`s whose first option is the default the handler applies
+           anyway (`CollectionKind::MANUAL`, `CollectionSort::MANUAL`); the DESCRIPTION, the rule
+           rows and the product picker are all legitimately empty on a collection being built, and
+           a manual collection with no products yet is a real state the list renders. On the
+           customisation form the TYPE select defaults the same way, the HINT is optional, and the
+           LONGEST ANSWER box's EMPTINESS IS A MEANING -- `ProductCustomisationController::maxLength()`
+           reads an absent or non-positive value as "no ceiling", so marking it required would
+           remove the merchant's only way of saying that, exactly as the channel price override
+           above. The OPTION rows are required for some types and not others
+           (`CustomisationFieldType::needsOptions()`), which is a per-type rule the handler enforces
+           and a markup attribute cannot express: `required` on them would refuse a text field. */
+        $this->assertSame(183, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 183 after '
+            . '`PRD-003`/`PRD-006` added two (the collection name on '
+            . 'product_collection/_form.blade.php and the customisation label on '
+            . 'product_customisation/index.blade.php) on top of '
+            . '`P04-CH-01`\'s merchant sales-channel screen adding two (the channel code and name '
             . 'on channels/index.blade.php) on top of '
             . '`I19`\'s documentation-delegation form adding one (`deleg-user` on '
             . 'platform/docs/editorial.blade.php) on top of '

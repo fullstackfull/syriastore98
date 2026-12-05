@@ -999,8 +999,13 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 171, `price` = 74, `final_price` = 60,
-     * `variant_id` = 73, `quantity` = 57, `qty` = 45. A reader that knows one spelling silently
+     * comments do not count): `product_id` = 175, `price` = 77, `final_price` = 60,
+     * `variant_id` = 73, `quantity` = 57, `qty` = 45. (`product_id` 171 -> 175 and `price`
+     * 74 -> 77 on 2026-12-05 with `PRD-003`/`PRD-006`; the four customisation `product_id`
+     * sites are a field's product, an answer's product and two `casts` entries, none of them a
+     * line writer, and the three `price` sites are the first READS this census has counted --
+     * a smart collection's rule vocabulary naming the EXISTING `products.price`, not a new
+     * column. The reasoning per site is in `App\Support\TopSellersByRevenue`'s docblock.) A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.
      *
      * Four moved on 2026-12-03 with the `GAP-143` single-tax correction -- `product_id`
