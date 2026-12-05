@@ -70,6 +70,11 @@
         <x-ss.help>{{ __('This is the listed price. It is not revenue, and no margin is calculated here.') }}</x-ss.help>
     </section>
 
+    {{-- `PRICE-006`. The listed price above is what the merchant TYPED; this is what a shopper is
+         charged today and why the two differ. The breakdown comes from the one pricing service,
+         so the panel cannot disagree with the storefront. --}}
+    @include('product.partials.price_explanation')
+
     <section aria-labelledby="ss-product-preview-detail">
         <h3 id="ss-product-preview-detail" class="ss-order-preview__h">{{ __('Details') }}</h3>
 
