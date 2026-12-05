@@ -581,10 +581,10 @@
                                                          like one on the shelf. The word, not the colour, carries
                                                          the meaning, and a line from before that slice has no key
                                                          at all and is left unmarked rather than called in stock. --}}
-                                                    @if (\App\Support\Commerce\SaleAvailability::lineWasPreOrder($item))
+                                                    @if (\App\Support\Commerce\SaleAvailability::lineWasBackorder($item))
                                                         <br><span class="ss-badge ss-badge--info"
-                                                                  data-ss-line-preorder="1">{{ \App\Support\Commerce\SaleAvailability::preOrderLineLabel() }}</span>
-                                                        <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::preOrderLineNote() }}</span>
+                                                                  data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
+                                                        <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
                                                     @endif
                                                 </td>
                                                 <td>

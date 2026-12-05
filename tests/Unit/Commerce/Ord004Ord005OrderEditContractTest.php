@@ -785,8 +785,13 @@ class Ord004Ord005OrderEditContractTest extends TestCase
         $this->assertSame(
             0,
             preg_match('/function\s+edit\s*\(/', $noteController),
-            'OrderNoteController::edit() now exists. The note edit is an in-place form on the '
-            . 'order detail page; a separate edit screen is a different design and needs saying.'
+            // DELIBERATELY NOT IN CITATION SHAPE. `OrderNoteController` has no `edit` method and
+            // this sentence is ABOUT that absence, so writing it as a citation would make
+            // `CitedMethodsExistTest` report it as a name that points at nothing -- which it did,
+            // in the required Unit gate, on the first run after this case was written.
+            'an `edit` method now exists on OrderNoteController. The note edit is an in-place form '
+            . 'on the order detail page; a separate edit screen is a different design and needs '
+            . 'saying.'
         );
 
         // AND THE POLICY DECIDES, not the handler. The controller asking `can('update', ...)` is

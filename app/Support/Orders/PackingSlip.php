@@ -119,7 +119,8 @@ final class PackingSlip
                 'quantity' => $quantity,
                 'returned' => $isReturned,
                 /*
-                 * `INV-006`. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK?
+                 * `INV-006`. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK? (A BACKORDER, NOT A PRE-ORDER:
+                 * `orders.order_status = 8` is this panel's "Pre Order" and is a different fact.)
                  *
                  * NOT MONEY, so the no-money argument in this class's docblock is untouched: it is
                  * a fact about the UNITS, which is exactly what a picking list is for. Without it
@@ -131,7 +132,7 @@ final class PackingSlip
                  * second vocabulary for the column that decides whether a shop may oversell, and a
                  * missing key stays "the record does not say" rather than becoming a claim.
                  */
-                'preorder' => SaleAvailability::lineWasPreOrder($line),
+                'backorder' => SaleAvailability::lineWasBackorder($line),
             ];
 
             $units += $quantity;

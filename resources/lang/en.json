@@ -5847,5 +5847,6 @@
     "Only the wording changes. To change who can see a note, delete it and write a new one.": "Only the wording changes. To change who can see a note, delete it and write a new one.",
     "Save Note": "Save Note",
     "Note updated successfully.": "Note updated successfully.",
-    "Sold beyond available stock, so it is not on the shelf.": "Sold beyond available stock, so it is not on the shelf."
+    "Sold beyond available stock, so it is not on the shelf.": "Sold beyond available stock, so it is not on the shelf.",
+    "Backorder": "Backorder"
 }

@@ -234,7 +234,11 @@ final class SaleAvailability
     }
 
     /**
-     * WAS THIS STORED ORDER LINE A PRE-ORDER? — `INV-006`, the third place «صريح» has to hold.
+     * WAS THIS STORED ORDER LINE SOLD BEYOND AVAILABLE STOCK? — `INV-006`, the third place
+     * «صريح» has to hold.
+     *
+     * BACKORDER, NOT PRE-ORDER: see {@see self::backorderLineLabel()} for why the two words are
+     * not interchangeable here and for the draft that got it wrong.
      *
      * `Api\ApiController::place_order()` writes `orders.product_json` from
      * `$cartlist['product_list']` verbatim, so the `availability` key the basket slice added is
@@ -252,12 +256,12 @@ final class SaleAvailability
      * is print "in stock" for a line whose availability was never written down.
      *
      * EXACTLY ONE WORD MARKS. An unrecognised value — a typo, a word from a future release — is
-     * not a pre-order, for the same reason `BackorderPolicy` exists: the opposite default is how
+     * not a backorder, for the same reason `BackorderPolicy` exists: the opposite default is how
      * `mustNotOversell()` came to permit everything that was not one exact literal.
      *
      * @param  mixed  $line  one entry of a decoded `orders.product_json`
      */
-    public static function lineWasPreOrder(mixed $line): bool
+    public static function lineWasBackorder(mixed $line): bool
     {
         if ($line instanceof \stdClass) {
             $line = (array) $line;
@@ -279,14 +283,45 @@ final class SaleAvailability
      * merchant and their packer need the operational fact instead: this unit was sold beyond
      * available stock, so it is not on the shelf and its absence is not a stock error. Two
      * audiences, two sentences, one state.
+     *
+     * ═══════════════════════════════════════════════════════════════════════════════════════════
+     * «BACKORDER» AND NEVER «PRE-ORDER», AND THE FIRST DRAFT OF THIS METHOD GOT IT WRONG.
+     * ═══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * It returned `__('Pre-order')`, which is wrong TWICE over, and the class docblock above had
+     * already said why:
+     *
+     *   1. The owner's `J58` — *"Pre-order and ordinary backorder are independent explicit
+     *      permissions. Enabling one must not enable the other."* This state comes from
+     *      `products.stock_order_status`, which is the BACKORDER permission; the vendored
+     *      `PreOrder` module's release-date feature lives on its own store-level tables and the
+     *      oversell decider reads none of its signals. `J58` corrected exactly this conflation in
+     *      the Arabic product form, and a draft of this method put it straight back.
+     *
+     *   2. **`Pre Order` ALREADY NAMES SOMETHING ELSE IN THIS PANEL.** `orders.order_status = 8`
+     *      is "Pre Order", an ORDER TYPE: it has its own Kanban group (`order/kanban.blade.php`),
+     *      its own merchant filter (`order/partials/filters.blade.php`), its own storefront filter
+     *      (`front_end/pages/order.blade.php`), a row on the customer screen, and
+     *      `order/partials/preview.blade.php` renders it as
+     *      `<x-ss.status-badge tone="info" :label="__('Pre-order')" />`.
+     *
+     *      MEASURED, BECAUSE THE FIRST VERSION OF THIS PARAGRAPH OVERSTATED IT: that badge is on
+     *      the order LIST's preview drawer, not on the order detail page, so the two never appear
+     *      together and there is no layout collision. The vocabulary collision is the real one and
+     *      is worse for being spread out — a merchant who filters a list by "Pre Order" and then
+     *      opens an order whose LINE says "Pre-order" is reading two different facts under one
+     *      word, with no screen showing both to make the difference visible.
+     *
+     * THE TONE IS `info` ON BOTH SURFACES and says nothing on its own: the picking list is
+     * routinely printed in black and white, so the word has to carry the meaning there anyway.
      */
-    public static function preOrderLineLabel(): string
+    public static function backorderLineLabel(): string
     {
-        return __('Pre-order');
+        return __('Backorder');
     }
 
     /** The sentence beside that badge on the merchant's own screens. */
-    public static function preOrderLineNote(): string
+    public static function backorderLineNote(): string
     {
         return __('Sold beyond available stock, so it is not on the shelf.');
     }

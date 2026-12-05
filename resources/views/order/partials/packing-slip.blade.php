@@ -85,10 +85,10 @@
                                              cannot tell a deliberate pre-order from a stock error. The note
                                              is printed as WORDS and not as a colour, because this document
                                              is printed and is routinely printed in black and white. --}}
-                                        @if ($ssLine['preorder'])
+                                        @if ($ssLine['backorder'])
                                             <br><span class="ss-badge ss-badge--info"
-                                                      data-ss-line-preorder="1">{{ \App\Support\Commerce\SaleAvailability::preOrderLineLabel() }}</span>
-                                            <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::preOrderLineNote() }}</span>
+                                                      data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
+                                            <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
                                         @endif
                                     </th>
                                     <td class="ss-packing-slip__code">

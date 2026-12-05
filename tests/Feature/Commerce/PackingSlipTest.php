@@ -302,7 +302,7 @@ class PackingSlipTest extends TestCase
         }
 
         /*
-         * `preorder` JOINED THIS SET ON 2026-12-05 (`INV-006`), and the no-money argument above was
+         * `backorder` JOINED THIS SET ON 2026-12-05 (`INV-006`), and the no-money argument above was
          * re-read before it did, as this message asks. It is a fact about the UNITS and not about
          * money: the line was sold beyond available stock, so it is not on the shelf to pick, and
          * a packer who is not told searches for it and cannot tell that from a stock error. The
@@ -310,7 +310,7 @@ class PackingSlipTest extends TestCase
          * than argued.
          */
         $this->assertSame(
-            ['product_id', 'variant_id', 'name', 'variant_name', 'code', 'quantity', 'returned', 'preorder'],
+            ['product_id', 'variant_id', 'name', 'variant_name', 'code', 'quantity', 'returned', 'backorder'],
             array_keys($slip['lines'][0]),
             'the line shape changed; re-read the no-money argument before adding a key'
         );

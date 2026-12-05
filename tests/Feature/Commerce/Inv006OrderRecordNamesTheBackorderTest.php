@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
- * `INV-006` — THE ORDER RECORD SAYS WHICH LINES WERE PRE-ORDERS.
+ * `INV-006` — THE ORDER RECORD SAYS WHICH LINES WERE SOLD BEYOND AVAILABLE STOCK.
  * =================================================================================================
  *
  *     INV-006  الطلب المسبق الاختياري والصريح.     optional and EXPLICIT pre-order
@@ -28,13 +28,20 @@ use Tests\Feature\Security\SecurityTestCase;
  * (`CartTellsTheShopperAboutStockTest`). THIS FILE IS THE THIRD PLACE: the order record itself,
  * where the merchant and their packer read what was sold.
  *
+ * THE WORD IS **BACKORDER**, NEVER «PRE-ORDER», AND THAT IS THE OWNER'S `J58` AND NOT A
+ * PREFERENCE. `products.stock_order_status` is the BACKORDER permission; `orders.order_status = 8`
+ * is this panel's "Pre Order", an ORDER TYPE with its own Kanban group and two filters. A first
+ * draft of this slice shipped `__('Pre-order')` on the line badge, which is both halves of the
+ * conflation `J58` removed from the admin. {@see \App\Support\Commerce\SaleAvailability::backorderLineLabel()}
+ * carries the measurement.
+ *
  * -------------------------------------------------------------------------------------------------
  * WHAT WAS MEASURED BEFORE THIS EXISTED, AND WHY IT IS AN OPERATIONS DEFECT RATHER THAN A LABEL.
  *
  * `Api\ApiController::place_order()` builds `orders.product_json` from `$cartlist['product_list']`
  * verbatim, so the `availability` key the cart slice added is ALREADY STORED on every line of every
  * order placed since. **Nothing read it.** The merchant's order screen and the picking and packing
- * list both printed a pre-ordered line exactly like a line on the shelf — so a packer was sent to
+ * list both printed a backordered line exactly like a line on the shelf — so a packer was sent to
  * find a unit that does not exist, found nothing, and had no way to tell a stock error from a sale
  * the merchant deliberately accepted beyond stock. The data was there and the record was silent.
  *
@@ -48,11 +55,11 @@ use Tests\Feature\Security\SecurityTestCase;
  * rewritten. A legacy line must therefore render exactly as it did — no marker, and no claim that
  * it was in stock either, because the record does not say.
  */
-class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
+class Inv006OrderRecordNamesTheBackorderTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
-    private const MARKER = 'data-ss-line-preorder';
+    private const MARKER = 'data-ss-line-backorder';
 
     private User $merchant;
 
@@ -88,9 +95,9 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
         $this->countStock();
 
         $shelf = $this->product('Lamp on the shelf', 5, BackorderPolicy::NOT_ALLOW);
-        $preorder = $this->product('Lamp to order', 0, BackorderPolicy::NOTIFY_CUSTOMER);
+        $backordered = $this->product('Lamp to order', 0, BackorderPolicy::NOTIFY_CUSTOMER);
 
-        $order = $this->placeOrderFor([$shelf, $preorder]);
+        $order = $this->placeOrderFor([$shelf, $backordered]);
 
         $lines = collect(json_decode(
             (string) DB::table('orders')->where('id', $order->id)->value('product_json'),
@@ -105,7 +112,7 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
         );
         $this->assertSame(
             SaleAvailability::BACKORDER,
-            $lines[$preorder->id]['availability'] ?? null,
+            $lines[$backordered->id]['availability'] ?? null,
             'INV-006: the order record does not say this line was sold beyond available stock, so '
             . 'nothing downstream — the order screen, the packing list, a report — can say it '
             . 'either.'
@@ -116,8 +123,8 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
     // (2) THE MERCHANT'S ORDER SCREEN
     // =============================================================================================
 
-    /** The pre-ordered line is marked on the order detail screen, and the shelf line is not. */
-    public function test_the_order_screen_marks_the_pre_order_line_and_only_that_line(): void
+    /** The backordered line is marked on the order detail screen, and the shelf line is not. */
+    public function test_the_order_screen_marks_the_backorder_line_and_only_that_line(): void
     {
         $order = $this->orderWithLines([
             ['product_id' => 11, 'name' => 'Lamp on the shelf', 'availability' => SaleAvailability::IN_STOCK],
@@ -128,15 +135,15 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
         $rows = $this->rowsOf($html);
 
         $this->assertStringContainsString(self::MARKER, $rows['Lamp to order'],
-            'INV-006: the order screen does not say this line was a pre-order, so a merchant '
+            'INV-006: the order screen does not say this line was a backorder, so a merchant '
             . 'reading the order cannot tell it apart from one that is on the shelf.');
         $this->assertStringNotContainsString(self::MARKER, $rows['Lamp on the shelf'],
-            'a line that WAS in stock is marked as a pre-order, which is worse than silence.');
-        $this->assertStringContainsString(__('Pre-order'), $html);
+            'a line that WAS in stock is marked as a backorder, which is worse than silence.');
+        $this->assertStringContainsString(__('Backorder'), $html);
     }
 
     /** The packer reads the picking list, and that is where the marker matters operationally. */
-    public function test_the_picking_and_packing_list_marks_the_pre_order_line(): void
+    public function test_the_picking_and_packing_list_marks_the_backorder_line(): void
     {
         $order = $this->orderWithLines([
             ['product_id' => 11, 'name' => 'Lamp on the shelf', 'availability' => SaleAvailability::IN_STOCK],
@@ -150,11 +157,11 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
         $slip = (string) strstr($slip, '</table>', true);
 
         $this->assertStringContainsString(self::MARKER, $slip,
-            'INV-006: the picking list does not mark the pre-ordered line, so the packer walks the '
+            'INV-006: the picking list does not mark the backordered line, so the packer walks the '
             . 'warehouse looking for a unit that is not there and cannot tell that from a stock '
             . 'error.');
         $this->assertSame(1, substr_count($slip, self::MARKER),
-            'exactly one of the two lines is a pre-order.');
+            'exactly one of the two lines is a backorder.');
     }
 
     /**
@@ -177,7 +184,7 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
             . 'inventing one is a claim about history.');
     }
 
-    /** An unrecognised stored value is not a pre-order either — only the one word marks. */
+    /** An unrecognised stored value is not a backorder either — only the one word marks. */
     public function test_an_unrecognised_stored_value_does_not_mark_the_line(): void
     {
         $order = $this->orderWithLines([
@@ -195,7 +202,7 @@ class Inv006OrderRecordNamesThePreOrderTest extends SecurityTestCase
             ['product_id' => 22, 'name' => 'Lamp to order', 'availability' => SaleAvailability::BACKORDER],
         ]);
 
-        foreach (['en' => 'Pre-order', 'ar' => 'طلب مسبق'] as $language => $expected) {
+        foreach (['en' => 'Backorder', 'ar' => 'طلب خلفي'] as $language => $expected) {
             $this->merchant->language = $language;
             $this->merchant->save();
 
