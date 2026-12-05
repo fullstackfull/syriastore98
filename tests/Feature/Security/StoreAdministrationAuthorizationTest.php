@@ -404,6 +404,32 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
     public function test_the_operator_can_still_open_the_store_edit_form(): void
     {
         [$merchant] = $this->victim();
+
+        /*
+         * AN APOSTROPHE ON PURPOSE, AND THE ASSERTION BELOW ESCAPES.
+         *
+         * This case failed once in a full `tests/Feature/Security` run -- 8,627 passed, this one
+         * red -- against a CORRECT page, and the drawn name was `Lennie O'Reilly`. `makeTenant()`
+         * builds the merchant from `User::factory()`, whose name is `fake()->name()`, and **1.52%
+         * of that list carries an apostrophe** (measured here, 200,000 draws: 3,041 hits, 1 in 66,
+         * `O'Reilly` / `D'Amore` / `O'Hara` among them). The view prints the name through Blade's
+         * `{{ }}`, so the page carries `O&#039;Reilly` and an assertion spelling the raw name
+         * cannot match it. The status was 200 and the identity WAS on the page the whole time.
+         *
+         * This is the hazard `SecurityTestCase::uniqueFixtureRef()`'s docblock records for `1970`,
+         * arriving from the other side: there a fixture could CAUSE the defect the test hunts for,
+         * here a fixture could cause a failure the test is not hunting for at all. Both are a
+         * random fixture deciding the verdict.
+         *
+         * PINNED RATHER THAN LEFT TO THE DRAW, because `e()` alone would fix the flake and then go
+         * unexercised in 65 runs out of 66 -- a fix that passes for the wrong reason almost every
+         * time. With the name fixed here the escaping path runs every time, and reverting the
+         * `e()` below turns this case red on demand (measured in both directions).
+         */
+        $merchant->forceFill(['name' => "Lennie O'Reilly"])->save();
+        $merchant->flushCache();
+        $merchant = $merchant->fresh();
+
         $operator = $this->grantOperatorGlobalRole($this->makePlatformAdmin());
 
         // Reached with the OWNER'S USER ID, which is what this route takes.
@@ -418,7 +444,7 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
         );
 
         $this->assertStringContainsString(
-            $merchant->name,
+            e($merchant->name),
             $response->getContent(),
             'the form answered 200 but does not carry the merchant it was opened for, so the '
             . 'status alone is not evidence that the identity form was rendered'
