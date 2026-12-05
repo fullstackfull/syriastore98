@@ -31,6 +31,7 @@ runs `view:clear` after any `.blade.php` mutation; see its module docstring, way
 
 Run from the repository root:
     python3 tests/Support/bin/mutate-cust005-storefront-review-list.py
+    python3 tests/Support/bin/mutate-cust005-storefront-review-list.py --check
 """
 
 import os
@@ -38,7 +39,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 TEST = 'tests/Feature/Storefront/StorefrontProductReviewsRenderTest.php'
 
@@ -248,4 +249,4 @@ MUTATIONS = [
 ]
 
 if __name__ == '__main__':
-    sys.exit(run(MUTATIONS))
+    sys.exit(main(MUTATIONS))

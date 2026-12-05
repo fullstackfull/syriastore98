@@ -375,7 +375,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                per-slice set, so CLAUDE.md records the red landing on the integrator two merges
                later. It was run here deliberately because this diff adds raw statements to
                `app/`. */
-            ['app' => 335, 'packages' => 45],
+            /* 335 -> 336 in app/ on 2026-12-05 [`CUST-005`]: ONE `DB::table()` statement in
+               `App\Support\Commerce\VerifiedPurchase::settledRefundOrderIds()` -- clause 3b, the
+               refund exclusion that stops a refunded order going on verifying a purchase. THE
+               CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN: the statement is
+               deliberately raw rather than `OrderRefund::query()`, which is `Cachable`, and the
+               argument is written out where the code is.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: the statement is NOT builder-raw. It is
+               `whereIn`/`where`/`whereNull`/`orWhere`/`pluck` with bound parameters, and the file
+               contains no `DB::raw`, `selectRaw`, `whereRaw` or `havingRaw` -- so the
+               invisible-site counts below do not move and no new dynamic fragment needs declaring.
+               MEASURED BY THE LANE, not at integration: `tests/Feature/Tenancy` is in no lane's
+               per-slice set, which CLAUDE.md records as how such a red reaches the integrator two
+               merges later. It was run here because this diff adds a raw statement to `app/`. */
+            ['app' => 336, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

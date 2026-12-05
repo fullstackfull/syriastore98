@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 383 lines
+### `warning` — 386 lines
 > **[2026-12-03, same day] 375 -> 376. THE INDEPENDENT FINANCIAL REVIEW OF `J49-A` FOUND THE
 > RULING'S OWN NAMED REGRESSION STILL REACHABLE**, through the coupon arm: `taxable_base` is
 > `goods - coupon` under the tax-on-top identity, so a coupon approaching the goods value drives the
@@ -589,6 +589,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
+| `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
+| `app/Support/Commerce/VerifiedPurchaseReversal.php` (2 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
+| `app/Support/Commerce/VerifiedPurchaseReversal.php` | Verified-purchase withdrawal refused: the refund row names an order in another store. |
 | `app/Support/Events/FinancialEventClaim.php` | a financial event claim could not be completed |
 | `app/Support/Events/FinancialEventClaim.php` | a financial event claim was released after a failed effect |
 | `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |

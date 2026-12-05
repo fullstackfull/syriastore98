@@ -113,5 +113,32 @@ class OrderRefundObserver
         $storeId = (int) ($attributes['store_id'] ?? 0);
 
         ReferralRewards::reverseForOrderId($orderId, 'refunded', $storeId > 0 ? $storeId : null);
+
+        /*
+         * `CUST-005` — AND THE REVIEW'S VERIFIED-PURCHASE BADGE GOES WITH THE MONEY.
+         *
+         * `testimonials.verified_purchase` was written once at review creation and cleared by
+         * nothing, so a refunded purchase went on being advertised as verified for ever
+         * (`PHASE-03-BLOCKED-DISPOSITIONS.md`: *"point-in-time with no reversal … named, not
+         * assumed safe"*).
+         *
+         * IT BELONGS HERE RATHER THAN ON `delivered_status`, AND THIS OBSERVER'S OWN DOCBLOCK IS
+         * THE EVIDENCE: `delivered_status` occurs **zero** times in `OrderRefundController`,
+         * measured with the tokeniser. A refund settles without any fulfilment state moving, so
+         * the limb on `OrderObserver` cannot see it.
+         *
+         * SAME GUARDS, SAME REASONS, read off the same local variables so the two reversals cannot
+         * come to disagree about which order or which store this refund is: `STATE_REFUNDED` only
+         * (the one state that moves money), the order id from the row, and the row's own store
+         * passed for the cross-check — `null` when it has none, which is the documented
+         * degradation above and not an oversight.
+         *
+         * IT CANNOT FAIL THE REFUND: `reassessForOrderId()` catches and reports everything, for
+         * the reason this class's docblock already gives for `reverseForOrderId()`.
+         */
+        \App\Support\Commerce\VerifiedPurchaseReversal::reassessForOrderId(
+            $orderId,
+            $storeId > 0 ? $storeId : null
+        );
     }
 }

@@ -1051,7 +1051,42 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            tables are already in this file's not-discriminated set, which therefore does not move.
            Per-site classification below: `products` 13 -> 14 with its unscoped half unmoved at 3,
            `stores` 31 -> 33 with its unscoped half 30 -> 32, `users` 8 -> 9 unscoped. */
-        $this->assertSame(['app' => 335, 'packages' => 45], $perDir,
+        /* 335 -> 336 ON 2026-12-05 [`CUST-005`]: ONE `DB::table('order_refunds')` statement in
+           `App\Support\Commerce\VerifiedPurchase::settledRefundOrderIds()`. It is clause 3b of the
+           verified-purchase predicate: a refunded order must stop verifying a purchase, so creation
+           and the new withdrawal (`VerifiedPurchaseReversal`) ask one question rather than two.
+
+           WHY RAW AND NOT `OrderRefund::query()`, which is the question to ask of any new site
+           here, and the answer is a cache one rather than a scope one. `OrderRefund` is `Cachable`;
+           the obvious single-query form -- a `whereNotExists` subquery on the `Order::query()` read
+           above it -- was written first and MEASURED STALE in both directions, because a write to
+           `order_refunds` cannot invalidate an `orders` cache entry. A read that never reaches the
+           model layer cannot be stale, and this predicate is the one thing between a refunded
+           purchase and a badge still advertising it. `mutate-cust005-verified-purchase-withdrawal.py`
+           restores both rejected shapes and the suite catches both.
+
+           ITS unscoped HALF MOVES BELOW (`order_refunds` 2 -> 3) AND THAT THIRD SITE IS AN
+           ARTEFACT OF THIS FILE'S OWN EXTRACTOR, NOT A CROSS-TENANT QUERY. The statement reads
+           `->where(fn ($q) => $q->whereNull('store_id')->orWhere('store_id', $storeId))`, i.e.
+           `and (store_id is null or store_id = ?)`, and
+           `RawQueryTenancyInventoryTest`-independent evidence proves it behaves that way:
+           `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`
+           files a store-B refund naming store A's order and store A's verification survives.
+           What `statementAt()` sees is only the FIRST line, because its bound is
+           `min($index + 25, count($lines))` and `$lines` is the SPARSE array `codeLines()`
+           returns -- keyed by original line number with comment lines dropped. For any site whose
+           line number exceeds the file's code-line COUNT the loop never executes, and
+           `VerifiedPurchase.php` is 353 lines of which 96 are code with the statement at line 272.
+           MEASURED REPO-WIDE, because the figure decides how much of this map to trust: **190 of
+           408** raw sites are truncated to one line this way, concentrated in the comment-heavy
+           service files (`WarehouseInventory` 13, `PlanPurchaseIntent` 12, `SaasOperationsProbe`
+           10, ...), so the unscoped column is systematically OVER-reported wherever a predicate
+           sits on a continuation line. NOT FIXED HERE, deliberately and for the reason the sibling
+           file gives for not widening its pattern: a one-line change to the bound would re-classify
+           sites across this whole map at once, which is an integration decision affecting every
+           lane's branch rather than a side effect of a `CUST-005` slice. It is reported with its
+           measurement so that decision is cheap. */
+        $this->assertSame(['app' => 336, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1246,7 +1281,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `ModuleAdministrativeRouteGuard`, the same two sites as the per-directory delta above
            and for the reason recorded there. */
         // 376 -> 380 with the four `P04-CH-01` sites above; this figure only follows that map.
-        $this->assertSame(380, array_sum($perDir));
+        // 380 -> 381 [2026-12-05, `CUST-005`]: the one `order_refunds` site of clause 3b, same
+        // single site as the per-directory delta above and for the reason recorded there.
+        $this->assertSame(381, array_sum($perDir));
     }
 
     /**
@@ -1436,7 +1473,25 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                exchange guard, which refuses to refund a line an exchange has already paid for. Both
                are keyed on the order the session already bound, so neither widens what a caller can
                reach -- which is why only the first column moves. */
-            'order_refunds' => [4, 2],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
+            /* 4 -> 5 AND THE UNSCOPED HALF 2 -> 3 ON 2026-12-05 [`CUST-005`], AND THE THIRD
+               UNSCOPED SITE IS AN EXTRACTOR ARTEFACT RATHER THAN AN EXPOSURE. Clause 3b of
+               `VerifiedPurchase` (`settledRefundOrderIds()`) carries
+               `and (store_id is null or store_id = ?)` in a nested closure, which `statementAt()`
+               cannot reach for this site: see the measurement and the 190-of-408 repo-wide figure
+               on the per-directory assertion above. The behavioural proof is
+               `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`,
+               which files a store-B refund row naming store A's order and watches store A's
+               verification survive -- the predicate is there and it works. A NULL `store_id` row
+               counts on purpose: the column is `nullable()`, such rows predate the one writer in
+               `app/` that fills it, and refusing them would leave a refunded purchase verified for
+               ever, which is `OrderRefundObserver`'s documented degradation policy verbatim.
+               AND THIS PAIR WILL GO BACK TO `[5, 2]` BY ITSELF if `VerifiedPurchase.php` ever
+               gains enough CODE for its code-line count to exceed the statement's line number,
+               because the walk would then run and see the predicate. That is a property of the
+               extractor and not of the code, so when it happens the delta is a correction rather
+               than a regression -- said here so the next reader does not go looking for a fix
+               that was never made. */
+            'order_refunds' => [5, 3],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
             // 1 -> 3 [2026-11-01]: OrderReplacement's lockForUpdate re-read (E13 / D-15 condition 8) and
             // TopSellersByRevenue's line-revenue query (F242). **THE UNSCOPED HALF STAYS AT 0, which is the
             // assertion that matters** -- both new sites name `store_id` at the call site.
@@ -1962,7 +2017,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // itself. Four derived figures in this file move on two sites; each is annotated separately
         // because an undated jump is what sends the next reader looking for a defect.
         // 252 -> 256 with the four `P04-CH-01` sites: `products` +1, `stores` +2, `users` +1.
-        $this->assertSame(256, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 256 -> 257 [2026-12-05, `CUST-005`]: the one clause 3b site, which names `order_refunds`
+        // by a LITERAL and so reaches this attributable subtotal as well as the overall total.
+        $this->assertSame(257, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2137,7 +2194,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 116 -> 119 with `P04-CH-01`'s two `stores` reads and one `users` read, none of which
            CAN carry a `store_id` predicate -- the `stores` row IS the store and `users` has no
            such column. The `products` site does carry one, so it does not land here. */
-        $this->assertSame(119, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 119 -> 120 [2026-12-05, `CUST-005`], AND THIS ONE IS NOT A NEW UNSCOPED STATEMENT:
+           it is this file's `statementAt()` reading only the first line of clause 3b's
+           `order_refunds` query, whose `and (store_id is null or store_id = ?)` sits on a
+           continuation line inside a closure. The cause, the repo-wide measurement (190 of 408
+           sites truncated the same way) and the reason it is reported rather than fixed in a
+           `CUST-005` slice are on the per-directory assertion above; the behavioural proof that
+           the predicate is real and works is
+           `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`.
+           So the honest reading of this +1 is "the instrument cannot see one more predicate",
+           which is why it is annotated here rather than left to look like an exposure. */
+        $this->assertSame(120, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2341,7 +2408,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // proven the order belongs to this store AND this shopper. It is store-less deliberately -- see the
             // per-table note -- because `Order::refund()` is a hasOne keyed on `order_id`, and a check narrower than
             // the relation it protects would miss exactly the row that makes the relation ambiguous.
-            'order_refunds' => 2,
+            // `order_refunds` 2 -> 3 ON 2026-12-05 [`CUST-005`], AND THE THIRD IS NOT AN EXPOSURE
+            // EITHER -- IT IS THIS FILE'S OWN EXTRACTOR MIS-READING A PREDICATE THAT IS THERE.
+            // The statement is clause 3b of `App\Support\Commerce\VerifiedPurchase`
+            // (`settledRefundOrderIds()`), which asks which of an already-bound set of the
+            // caller's OWN order ids carry a settled refund. It carries
+            // `and (store_id is null or store_id = ?)` in a nested closure, and `statementAt()`
+            // reads only its first line for the reason measured on the per-directory assertion
+            // above (a sparse-array bound; 190 of 408 raw sites repo-wide are truncated the same
+            // way). The behavioural proof that the predicate works is
+            // `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`:
+            // a store-B refund row naming store A's order leaves store A's verification standing.
+            // Its `order_id` set comes from the store-predicated `orders` read above it, so even
+            // with no `store_id` at all it could not reach another tenant's refunds.
+            'order_refunds' => 3,
             // `orders` -- NEW WITH P4-F131, and it is NOT a live exposure. The single site is
             // `AppliesCartStockChanges::orderRowSurvived()`, which asks whether the order row
             // THIS REQUEST JUST INSERTED survived a rollback. Its argument is the handler's own
