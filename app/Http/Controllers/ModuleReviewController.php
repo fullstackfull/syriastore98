@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\ModuleReviewRecord;
+use App\Support\Modules\ModuleCompatibility;
 use App\Support\Modules\ModuleTrust;
+use App\Support\Modules\ModuleVersion;
 use Illuminate\Http\Request;
 
 /**
@@ -125,6 +127,20 @@ class ModuleReviewController extends Controller
 
         $executable = ModuleTrust::mayExecute($record->subject, $record->subject_type);
 
-        return view('module.review-detail', compact('record', 'executable'));
+        /*
+         * MARKET-002's COMPATIBILITY HALF, WHERE A REVIEWER CAN USE IT.
+         *
+         * `declared_dependencies` is the list the package declared at upload time and is stored so
+         * it cannot change afterwards. The STATE of each entry is resolved HERE, live, because it is
+         * a fact about this platform now and not about the archive: an add-on may have been switched
+         * off or removed since. A bare name reads identically whether the add-on is installed,
+         * switched off, or imaginary — and the third is the case an approval cannot fix, because
+         * `ModuleController::enable()` will refuse the module for ever as it stands.
+         */
+        $dependencyStates = ModuleCompatibility::statesOf($record->declaredDependencyNames());
+
+        $versionVerdict = $record->versionVerdict();
+
+        return view('module.review-detail', compact('record', 'executable', 'dependencyStates', 'versionVerdict'));
     }
 }

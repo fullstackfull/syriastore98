@@ -233,13 +233,24 @@ class ModuleReviewRegisterDoorTest extends SecurityTestCase
         $this->assertSame(ModuleReviewRecord::STATE_APPROVED, $record->fresh()->review_state);
     }
 
+    /**
+     * THE DEPENDENCY ASSERTION CHANGED SHAPE ON 2026-12-05, AND IT IS STRONGER, NOT LOOSER.
+     *
+     * It read `assertSee('ProductReview,Api')` — the stored column printed verbatim. MARKET-002's
+     * compatibility half now resolves each declared dependency against the platform
+     * (`ModuleCompatibility::statesOf()`), so the screen prints one list item per add-on with its
+     * state instead of the comma-joined string. Both names are still asserted individually, and the
+     * STATE is asserted too: `ProductReview` is a real vendored module with no `add_on_managers`
+     * row in this fixture, so it is installed-but-off, while a name nothing installs is missing.
+     * A reviewer could not tell those apart from the old string, which is why the screen changed.
+     */
     #[Test]
     public function test_the_detail_screen_shows_the_declared_review_inputs(): void
     {
         $record = $this->pendingRecord();
         $record->update([
             'declared_version' => '3.4',
-            'declared_dependencies' => 'ProductReview,Api',
+            'declared_dependencies' => 'ProductReview,zz9doorimaginary',
             'declared_permissions' => json_encode(['Manage Probe', 'Delete Probe']),
         ]);
 
@@ -249,9 +260,19 @@ class ModuleReviewRegisterDoorTest extends SecurityTestCase
         $response->assertOk();
         $response->assertViewIs('module.review-detail');
         $response->assertSee('3.4');
-        $response->assertSee('ProductReview,Api');
+        $response->assertSee('ProductReview');
+        $response->assertSee('zz9doorimaginary');
         $response->assertSee('Manage Probe');
         $response->assertSee('Delete Probe');
+
+        $response->assertSee(
+            \App\Support\Modules\ModuleCompatibility::describe(\App\Support\Modules\ModuleCompatibility::STATE_INACTIVE),
+            false
+        );
+        $response->assertSee(
+            \App\Support\Modules\ModuleCompatibility::describe(\App\Support\Modules\ModuleCompatibility::STATE_NOT_INSTALLED),
+            false
+        );
     }
 
     /**

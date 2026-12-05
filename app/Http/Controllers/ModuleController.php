@@ -323,39 +323,45 @@ class ModuleController extends Controller
         }
     }
 
+    /**
+     * MARKET-002. THE COMPATIBILITY CHECK, NOW DELEGATED TO `App\Support\Modules\ModuleCompatibility`.
+     *
+     * The contract is unchanged -- `['status' => bool, 'msg' => string]`, read by the two call
+     * sites in `enable()` above -- and so is the outcome for every module that ships: **0 of the
+     * 70** vendored manifests declare `parent_module`, measured, so both the old body and the new
+     * one answer `status = true` for all of them. `ModuleCompatibilityTest::
+     * test_every_vendored_module_is_satisfied_through_the_real_adapter` is that regression guard.
+     *
+     * FOUR THINGS THE BODY THAT STOOD HERE GOT WRONG, all of them in the walk, which is why the
+     * walk moved to a class that can be driven through a cycle and a diamond without a package on
+     * disk:
+     *
+     *   1. IT DISCARDED ITS OWN RECURSION. `$this->Check_Parent_Module($module);` -- no
+     *      assignment. So A needs B, B needs C, C switched off, and A was enabled. The intent to
+     *      walk the chain was the vendor's; only the propagation is new.
+     *   2. A CYCLE WAS AN INFINITE RECURSION, and `parent_module` is text an UPLOADER writes.
+     *   3. `foreach ($json['parent_module'] as ...)` OVER A STRING IS A TypeError. A manifest
+     *      declaring `"parent_module": "Beta"` is a fatal from the enable door;
+     *      `PackageDeclaration::declaredDependencies()` answers `[]` for a non-list.
+     *   4. THE MESSAGE SAID `please activate this module` AND THEN IMPLODED THE WHOLE PARENT LIST,
+     *      for a module that was never installed as much as for one merely switched off. An
+     *      operator can act on the second and not on the first.
+     *
+     * `$module->getPath()` IS NOT USED ANY MORE, AND THAT IS THE FIFTH FIX: `App\Classes\Module::
+     * getPath()` returns an ARRAY of every package directory when the module has no
+     * `add_on_managers` row, so `$module->getPath().'/module.json'` was `"Array/module.json"` plus
+     * an "Array to string conversion" warning, `file_get_contents` failed, and the check silently
+     * answered `status = true` -- i.e. it passed BECAUSE it could not read the manifest. The
+     * compatibility class resolves the directory by confined name instead.
+     *
+     * @param  \App\Classes\Module  $module
+     * @return array{status: bool, msg: string}
+     */
     public function Check_Parent_Module($module)
     {
-        $path =$module->getPath().'/module.json';
-        $json = json_decode(file_get_contents($path), true);
-        $data['status'] = true;
-        $data['msg'] = '';
+        $verdict = \App\Support\Modules\ModuleCompatibility::check((string) $module->name);
 
-        if(isset($json['parent_module']) && !empty($json['parent_module']))
-        {
-            foreach ($json['parent_module'] as $key => $value) {
-                $modules = implode(',',$json['parent_module']);
-                $parent_module = module_is_active($value);
-                if($parent_module == true)
-                {
-                    $module = Module::find($value);
-                    if($module)
-                    {
-                         $this->Check_Parent_Module($module);
-                    }
-                }
-                else
-                {
-                    $data['status'] = false;
-                    $data['msg'] = 'please activate this module '.$modules;
-                    return $data;
-                }
-            }
-            return $data;
-        }
-        else
-        {
-            return $data;
-        }
+        return ['status' => $verdict['status'], 'msg' => $verdict['msg']];
     }
 
     public function install(InstallAddonRequest $request)
@@ -462,7 +468,20 @@ class ModuleController extends Controller
              * and the module-removal door carry. It is worth closing because one operator action
              * should add a module, not silently destroy a different one.
              */
+            /*
+             * MARKET-002. THE VERSION BEING REPLACED, CAPTURED IN THE ONLY WINDOW IT EXISTS IN.
+             *
+             * Three lines below, `deleteDirectory($extractPath)` destroys it: the manifest is in the
+             * bytes this upload overwrites, `add_on_managers` has no version column, and
+             * `ModuleTrust::recordUpload()` runs after the move. So "is this upload newer or older
+             * than what was there?" -- the versioning half of MARKET-002 -- is answerable here and
+             * nowhere later. It is RECORDED, not acted on: no upload is refused for its version,
+             * because what the platform should do about a downgrade is an owner decision (`J34`).
+             */
+            $replacedVersion = null;
+
             if (is_dir($extractPath)) {
+                $replacedVersion = PackageDeclaration::declaredVersion($extractPath);
                 $installedName = PackageDeclaration::manifest($extractPath)['name'] ?? null;
                 $incomingName = PackageDeclaration::manifest($sourcePath)['name'] ?? null;
 
@@ -557,7 +576,8 @@ class ModuleController extends Controller
                 (string) $addon->module,
                 ModuleReviewRecord::TYPE_MODULE,
                 base_path('packages/workdo/' . $fileName),
-                auth()->id()
+                auth()->id(),
+                $replacedVersion
             );
 
             Module::moduleCacheForget($addon->module);

@@ -330,6 +330,64 @@ is safe; a row records that a named operator took responsibility for it on a dat
 `PHASE-06-OWNER-DECISION-PACKAGE.md:589` already records that `MARKET-002` "needs a review standard",
 and that remains the owner's.
 
+### 5.5 Versioning and compatibility, 2026-12-05 — the comparison exists and the check is no longer dead
+
+§5.1's two measurements were **re-measured before anything was built**, because a requirement row can
+describe as missing work that has already shipped. Both still held: `parent_module` in **0 of 70**
+`module.json` manifests, `version` in **70 of 70**, every one an unquoted JSON number.
+
+**VERSIONING.** `App\Support\Modules\ModuleVersion` orders two declared labels, and
+`ModuleReviewRecord::versionVerdict()` turns that into what a reviewer needs: upgrade, downgrade, same
+version, first install, or not comparable. The second version is the problem — the install destroys
+it. `ModuleController::install()` deletes `packages/workdo/<name>` before `ModuleTrust::recordUpload()`
+runs, `add_on_managers` has no version column, and `App\Classes\Module::$version` is read out of the
+bytes that have just been overwritten. So it is captured in the one window where it exists: the block
+that already reads the installed manifest to refuse an upload which would overwrite a *different*
+add-on (§5.2), and stored in a new nullable `replaced_version` column.
+
+**THREE WAYS THE OBVIOUS IMPLEMENTATION IS WRONG, each measured in this container before a line was
+written**, and each one a separate caught mutation:
+
+- **A float comparison orders `1.10` below `1.9`** — true for numbers, false for versions, and a
+  float is exactly what `json_decode` hands a reader of these manifests.
+- **`version_compare('1', '1.0')` is `-1`** — and `declaredVersion()` stores `(string) (float) 1.0`,
+  which is `'1'`, for the one vendored manifest that declares `1.0`. The stdlib function therefore
+  reports a re-upload of the *identical archive* as an upgrade. `'1.6'` vs `'1.6.0'` is the same trap.
+- **`version_compare('abc', '1.0')` is `-1`, not an error** — so an unparseable label silently becomes
+  the older of the two and a reviewer is told "upgrade". `NOT_COMPARABLE` is a fact; a direction would
+  be a fabrication.
+
+**NOTHING REFUSES AN UPLOAD FOR ITS VERSION.** Whether a downgrade should be blocked, warned about or
+confirmed is a business rule nobody has stated, `J34` is open, and `MARKET-002`'s row records that it
+must not be invented. A downgrade is the interesting case precisely because the platform cannot undo
+one — the newer version's migrations have already run — which is a fact to put in front of a person,
+not a licence to decide for them.
+
+**COMPATIBILITY.** The check was not merely unfired, it was **three defects deep**, and
+`ModuleController::Check_Parent_Module()` now delegates to `App\Support\Modules\ModuleCompatibility`:
+
+1. **Its own recursion's result was discarded** — `$this->Check_Parent_Module($module);`, no
+   assignment, inside the branch for a parent that IS active. The vendor plainly intended a
+   transitive check and the product got one level of it: A needs B, B needs C, C switched off, A
+   enabled. Propagating the result is that intent made real, not a new rule.
+2. **A cycle was an infinite recursion** — and `parent_module` is text an UPLOADER writes, so that is
+   an upload-controlled fatal reachable from the enable door. The walk carries a visited set, seeded
+   with the module being enabled, which is why a cyclic pair is still enableable.
+3. **"Not installed" was reported as "please activate"**, naming the whole parent list whichever entry
+   was at fault. An operator can act on *switched off* and cannot act on *not installed*.
+
+Two more, found while reading it: `foreach ($json['parent_module'] as …)` over a **string** is a
+TypeError (`PackageDeclaration::declaredDependencies()` answers `[]` for a non-list), and
+`Module::getPath()` returns an **array** of every package directory for a module with no
+`add_on_managers` row — so `getPath().'/module.json'` was `"Array/module.json"`, the read failed, and
+the check passed *because* it could not read the manifest.
+
+**NO DEPENDENCY WAS WRITTEN INTO A VENDORED MANIFEST.** That would fabricate a dependency the vendor
+never declared, and `packages/workdo/` is the vendored tree. So the 70 shipped modules are still
+`parent_module`-free and their verdict is unchanged — asserted, as the regression guard for the whole
+change. What changed is that the first third-party package to declare a dependency meets a check that
+works, and §5.1's ratchet still fires if an upstream update makes the shipped path live.
+
 ---
 
 ## 6. `MARKET-003` — deferred by the plan's own words
@@ -439,7 +497,36 @@ a unit assertion.
 | `tests/Feature/Marketplace/ModuleReviewRegisterDoorTest.php` | 15 | Feature |
 | `tests/Feature/Marketplace/SuspendingAnAppKeepsMerchantDataTest.php` | 6 | Feature |
 | `tests/Feature/Marketplace/AddonCatalogueSurvivesTheVendorFeedTest.php` | 9 | Feature |
-| **total** | **81** | 31 Unit, 50 Feature |
+| **total, 2026-11-26 pass** | **81** | 31 Unit, 50 Feature |
+| *added 2026-12-05 — versioning and compatibility* | | |
+| `tests/Unit/Modules/ModuleVersionTest.php` | 9 | Unit |
+| `tests/Unit/Modules/ModuleCompatibilityTest.php` | 13 | Unit |
+| `tests/Feature/Modules/ModuleCompatibilityGateTest.php` | 7 | Feature |
+| `tests/Feature/Modules/ModuleLoadingPremiseTest.php` | 5 | Feature |
+| `tests/Feature/Marketplace/UploadedModuleVersionIsComparedTest.php` | 8 | Feature |
+| **total, both passes** | **123** | 53 Unit, 70 Feature |
+
+**THE TWO PASSES ARE KEPT APART ON PURPOSE.** A single total would make the 2026-11-26 figure
+unreadable, and this file's own §7 records what happens when a figure is restated: it drifts and
+nothing notices. The 2026-12-05 figures are re-measured from the runs, not carried over.
+
+**21 mutations were run for the 2026-12-05 pass; 21 were caught**
+(`tests/Support/bin/mutate-market002-version-and-compatibility.py`), each predicate separately — the
+three version hazards one at a time, the discarded recursion, the two halves of the cycle guard, the
+*not installed* / *switched off* split, the node ceiling, the NUL-stripping trim, the capture in
+`install()`, the register column, the delegation in `Check_Parent_Module()` and both screen
+statements. **One declared, measured, expected survivor** is recorded at the foot of that script:
+removing the path confinement in `ModuleCompatibility::directoryOf()` survives, because
+`ModuleFacade::has()` independently refuses any name that is not a literal package-directory
+basename. It is kept as declared defence in depth and the script says so rather than claiming 22/22.
+
+**`ModuleLoadingPremiseTest` is the premise half**, and it exists because three of CLAUDE.md's module
+traps would each make a green compatibility test meaningless: `module_is_active()` resolves its
+principal from `Auth::check()` FIRST (so with nobody signed in it answers false for a module whose
+row says `is_enable = 1` — measured, in both directions, alongside `Module::isEnabled()` and
+`getByStatus(1)` reading true), `Module::find()` is `Cache::rememberForever`, and `AddOnManager` is
+`Cachable` so a raw write leaves an Eloquent read stale. All four are asserted, plus that
+`Module::has()` is keyed on the package directory rather than on a row.
 
 **No test is skipped.** One draft used `markTestSkipped` when no vendored module declared a
 `parent_module`; it was replaced by the positive ratchet in §5.1, because CLAUDE.md records that a

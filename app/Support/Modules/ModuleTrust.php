@@ -200,7 +200,8 @@ final class ModuleTrust
         string $subject,
         string $subjectType,
         ?string $directory,
-        ?int $uploadedBy
+        ?int $uploadedBy,
+        ?string $replacedVersion = null
     ): void {
         try {
             if (! Schema::hasTable(self::TABLE)) {
@@ -230,6 +231,14 @@ final class ModuleTrust
                     'provenance' => ModuleReviewRecord::PROVENANCE_UPLOADED,
                     'review_state' => ModuleReviewRecord::STATE_PENDING,
                     'declared_version' => $version,
+                    /*
+                     * MARKET-002. The version this upload REPLACED, which the caller must read
+                     * before the overwrite -- by the time this method runs, `install()` has already
+                     * deleted the old directory, so it cannot be recovered here. A null means
+                     * nothing was installed under this name, which `ModuleReviewRecord::
+                     * versionVerdict()` reads as a first install rather than as "unknown".
+                     */
+                    'replaced_version' => $replacedVersion,
                     'declared_dependencies' => $dependencies === [] ? null : implode(',', $dependencies),
                     'declared_permissions' => $permissions === null ? null : json_encode($permissions),
                     'uploaded_by' => $uploadedBy,

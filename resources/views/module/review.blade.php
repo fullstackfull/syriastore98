@@ -35,7 +35,15 @@
                                     <tr>
                                         <td>{{ $record->subject }}</td>
                                         <td>{{ $record->subject_type === 'theme' ? __('Theme') : __('Add-on') }}</td>
-                                        <td>{{ $record->declared_version ?? __('not declared') }}</td>
+                                        <td>
+                                            {{ $record->declared_version ?? __('not declared') }}
+                                            @php($verdict = $record->versionVerdict())
+                                            @if ($verdict === \App\Support\Modules\ModuleVersion::DOWNGRADE)
+                                                <span class="d-block"><x-ss.status-badge tone="warning" :label="__('Older than the version it replaced')" /></span>
+                                            @elseif ($verdict === \App\Support\Modules\ModuleVersion::NOT_COMPARABLE)
+                                                <span class="d-block"><x-ss.status-badge tone="warning" :label="__('Version cannot be compared')" /></span>
+                                            @endif
+                                        </td>
                                         <td>
                                             {{-- The design system's own badge, not `badge bg-*`: `.ss-badge--*`
                                                  carries tokens defined for light AND dark and is
