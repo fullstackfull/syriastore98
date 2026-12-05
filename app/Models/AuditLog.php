@@ -109,12 +109,11 @@ class AuditLog extends Model
          * `IAM-004`. WAS AN OPERATOR DRIVING THIS SESSION? See {@see self::IMPERSONATED_BY} for
          * the measurement and for why the answer lives in `new_values`.
          *
-         * ONLY WHEN THE ACTOR CAME FROM THE GUARD, and that condition is the whole correctness of
-         * this limb rather than an optimisation. An explicit `$actor` means the caller already
-         * knows who acted and is telling us — `RecordImpersonation` passes the OPERATOR for
-         * exactly that reason, because the guard holds the merchant at listener time. Marking
-         * those two bracket rows as "impersonated by" the operator they already name in `user_id`
-         * would read as a nested impersonation that did not happen.
+         * WHEN IT IS SUPPRESSED is decided below, and the rule there is NOT the one this paragraph
+         * first carried. It read "only when the actor came from the guard", which suppressed the
+         * marker for every caller that passes `$actor` — including callers that had simply re-read
+         * the same `web` guard. See the comment on the suppression itself for the two measured
+         * sites that cost, and for why the test is now whether the named actor IS the impersonator.
          *
          * READ FROM THE SESSION, NOT FROM THE GUARD. `lab404` keeps the impersonator's id under
          * `config('laravel-impersonate.session_key')` (`impersonated_by`), which is the only place
@@ -126,15 +125,43 @@ class AuditLog extends Model
          * writing a `0`, an empty string or an array into the trail would make a row that LOOKS
          * attributed. No marker is an honest absence; a wrong marker is not.
          */
+        $sessionKey = (string) (config('laravel-impersonate.session_key') ?: 'impersonated_by');
+        $candidate = session()->get($sessionKey);
         $impersonatorId = null;
 
-        if (! $actor instanceof User) {
-            $sessionKey = (string) (config('laravel-impersonate.session_key') ?: 'impersonated_by');
-            $candidate = session()->get($sessionKey);
+        if (is_int($candidate) || (is_string($candidate) && ctype_digit($candidate))) {
+            $impersonatorId = (int) $candidate > 0 ? (int) $candidate : null;
+        }
 
-            if (is_int($candidate) || (is_string($candidate) && ctype_digit($candidate))) {
-                $impersonatorId = (int) $candidate > 0 ? (int) $candidate : null;
-            }
+        /*
+         * SUPPRESSED ONLY WHEN THE CALLER HAS ALREADY NAMED THE IMPERSONATOR -- not whenever a
+         * caller passed an actor at all.
+         *
+         * THIS CONDITION WAS `! $actor instanceof User` AND IT SUPPRESSED THE MARKER AT EXACTLY
+         * THE SITES IT WAS BUILT FOR. The reasoning was that "an explicit `$actor` means the
+         * caller already knows who acted", and that is false for a caller which merely re-read
+         * the SAME `web` guard this marker exists to correct. Two were measured:
+         *
+         *   `OrderRefundController::recordCorrection()` reads `auth('web')->user()` and passes it
+         *   through `RefundRecordCorrection::record()` -- a MONEY correction;
+         *
+         *   `KycVerificationController`'s eight handlers read `Auth::guard('web')->user()` and
+         *   pass it to `KycAccessLog` and `KycDocumentStore` -- identity PII reads.
+         *
+         * During impersonation that guard IS THE MERCHANT, so those rows named the merchant and
+         * carried no marker. That was WORSE than before the marker existed: once most rows carry
+         * one, a MISSING marker reads as positive evidence that the merchant acted alone -- on a
+         * refund correction and on a KYC document read.
+         *
+         * The real question is not "did the caller pass an actor" but "is the actor it passed
+         * already the impersonator". `RecordImpersonation` passes the OPERATOR, so its two bracket
+         * rows match and stay unmarked -- marking them would assert a nested impersonation that
+         * did not happen. `TwoPersonApproval` and `OperatorSessionAudit` pass an operator acting as
+         * themself, which matches too whenever a session is impersonating at all. A caller that
+         * passed the MERCHANT does not match, and now gets the marker it should always have had.
+         */
+        if ($impersonatorId !== null && $actor instanceof User && $impersonatorId === $actor->id) {
+            $impersonatorId = null;
         }
 
         /*

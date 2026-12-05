@@ -205,6 +205,12 @@ class AuditTrailAttributesAnImpersonatedWriteTest extends SecurityTestCase
      *
      * This is the assertion that makes the first one informative. A marker present on every row
      * would satisfy a "names the operator" test while telling a reader of the trail nothing at all.
+     *
+     * A WRONG-FIX CONTROL, NOT A REVERT DETECTOR: with the marker removed entirely this case still
+     * passes, because an unmarked row is what it asserts. It earns its place by failing the
+     * OPPOSITE mistake — a marker written unconditionally. The same is true of
+     * `test_the_actor_column_is_not_quietly_repointed_at_the_operator`. Named so that a coverage
+     * claim does not count either of them among the cases that prove the fix.
      */
     public function test_an_ordinary_merchant_action_carries_no_impersonation_marker(): void
     {
@@ -268,5 +274,68 @@ class AuditTrailAttributesAnImpersonatedWriteTest extends SecurityTestCase
             'the impersonation_started row is marked as having been made under impersonation by '
             . 'the very operator it already names, which reads as a nested impersonation that did '
             . 'not happen');
+    }
+
+    /**
+     * THE TWO KINDS OF EXPLICIT ACTOR, WHICH THE FIRST VERSION OF THIS FIX COULD NOT TELL APART.
+     *
+     * `record()` used to skip the whole lookup whenever a caller passed `$actor`, on the reasoning
+     * that such a caller "already knows who acted". That is true of `RecordImpersonation`, which
+     * passes the OPERATOR — and false of a caller that merely re-read the same `web` guard the
+     * marker exists to correct, which during impersonation hands it THE MERCHANT.
+     *
+     * The second kind is not hypothetical. `OrderRefundController::recordCorrection()` does
+     * `$actor = auth('web')->user()` and passes it through `RefundRecordCorrection::record()`, and
+     * `KycVerificationController`'s handlers do `Auth::guard('web')->user()` and pass it to
+     * `KycAccessLog`. A money correction and an identity-document read, both filed under the
+     * merchant with no marker — and once most rows carry one, a MISSING marker reads as positive
+     * evidence that the merchant acted alone. That is why this case drives the real shape rather
+     * than asserting on the condition.
+     */
+    public function test_a_caller_that_merely_re_read_the_web_guard_does_not_suppress_the_marker(): void
+    {
+        $this->impersonate();
+
+        /* EXACTLY what `OrderRefundController::recordCorrection()` and the eight KYC handlers do:
+           read the guard, pass the result on. During impersonation this IS the merchant. */
+        $reReadFromTheGuard = auth('web')->user();
+
+        $this->assertSame((int) $this->merchant->id, (int) $reReadFromTheGuard->id,
+            'PREMISE: the web guard does not hold the merchant during impersonation, so this case '
+            . 'is not driving the shape it was written for');
+
+        AuditLog::record('refund.record_corrected', $this->merchant, [], ['reason' => 'x'],
+            $reReadFromTheGuard);
+
+        $row = $this->rowFor('refund.record_corrected');
+
+        $this->assertSame((int) $this->operator->id, $row->new_values[AuditLog::IMPERSONATED_BY] ?? null,
+            'a caller that passed the MERCHANT it had just re-read from the web guard suppressed '
+            . 'the marker. That is the money-correction and KYC-read case: the row names the '
+            . 'merchant, carries no marker, and therefore asserts the merchant acted alone.');
+
+        $this->assertSame((int) $this->merchant->id, (int) $row->user_id,
+            'user_id must still be the effective principal the caller named');
+    }
+
+    /**
+     * AND THE SUPPRESSION THAT IS CORRECT STILL HAPPENS, driven through a caller rather than
+     * through `RecordImpersonation`'s own rows, so the rule is pinned independently of that class.
+     */
+    public function test_a_caller_that_names_the_impersonator_itself_is_not_marked(): void
+    {
+        $this->impersonate();
+
+        AuditLog::record('operator.did_something', $this->merchant, [], [], $this->operator);
+
+        $row = $this->rowFor('operator.did_something');
+
+        $this->assertSame((int) $this->operator->id, (int) $row->user_id,
+            'PREMISE: the explicitly named actor was not recorded');
+
+        $this->assertArrayNotHasKey(AuditLog::IMPERSONATED_BY, (array) $row->new_values,
+            'a caller that named the OPERATOR as the actor had its row marked "impersonated by" '
+            . 'that same operator, which reads as a nested impersonation that did not happen. '
+            . '`TwoPersonApproval` and `OperatorSessionAudit` are the real callers of this shape.');
     }
 }
