@@ -113,7 +113,27 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 386 lines
+### `warning` — 390 lines
+> **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
+> MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
+> `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
+> `WarehouseInventory`'s *"Warehouse transfer could not be recorded"* were both in `app/` and in
+> neither table, so `test_the_observability_inventory_matches_the_source` was already failing before
+> the Phase 06 work below touched anything. They are registered here rather than left for whoever
+> notices next: both sit beside a sibling line already in this table, so the destination and reader
+> are that sibling's, and a REQUIRED gate left red is how an undeclared failure becomes the parked
+> baseline `CLAUDE.md` §3 forbids. The lane that merged them is named in the Phase 06 report, not
+> accused here — the pattern, not the author, is the finding.
+>
+> The two that ARE new are `IAM-004`'s, from `App\Support\Audit\CatalogueAudit`. **Destination and
+> reader:** the default channel, read by the platform operator, like every other line in this
+> section. Both record that the CENTRAL AUDIT TRAIL has a hole, not that a merchant's write failed —
+> the write stands either way, deliberately, because the trail is a record and nothing in this
+> product refuses a catalogue save because it could not be logged. The first fires when
+> `AuditLog::record()` throws; the second when a door hands the seam no subject, which is a coding
+> fault at that door rather than a runtime condition and is why it refuses to write a subject-less
+> row at all (a mutation proved such a row reads as coverage). Neither message carries an
+> apostrophe, for the extractor this file's own tooling uses.
 > **[2026-12-03, same day] 375 -> 376. THE INDEPENDENT FINANCIAL REVIEW OF `J49-A` FOUND THE
 > RULING'S OWN NAMED REGRESSION STILL REACHABLE**, through the coupon arm: `taxable_base` is
 > `goods - coupon` under the tax-on-top identity, so a coupon approaching the goods value drives the
@@ -497,6 +517,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderFinancialService.php` | Refused to credit a cash-on-delivery order with no authoritative collection evidence. |
 | `app/Services/OrderFinancialService.php` | Refused to credit a cash-on-delivery order at creation with no authoritative collection evidence. |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage could not be read; it reads as not started |
+| `app/Services/OrderFulfilment.php` | Order fulfilment stages could not be read; they read as not started |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/OrderTaxResolver.php` | Checkout: client-supplied tax_price discarded (server value used) |
 | `app/Services/OrderTaxResolver.php` | Checkout: non-numeric client tax_price discarded |
@@ -580,9 +601,12 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/StoredUpload.php` | a stored upload path names a platform default and was not touched |
 | `app/Services/StoredUpload.php` | a stored upload path names another tenant |
 | `app/Services/WarehouseInventory.php` | Warehouse sourcing could not be recorded |
+| `app/Services/WarehouseInventory.php` | Warehouse transfer could not be recorded |
 | `app/Services/WebuzoDomainService.php` | New Webuzo domain added but old domain could not be deleted |
 | `app/Services/WorkspacePreferences.php` | WorkspacePreferences could not read a stored preference. |
 | `app/Services/WorkspacePreferences.php` | WorkspacePreferences could not store a preference durably. |
+| `app/Support/Audit/CatalogueAudit.php` | CatalogueAudit was asked to record a catalogue write with no subject; nothing was written. |
+| `app/Support/Audit/CatalogueAudit.php` | CatalogueAudit could not record a catalogue write; the write itself stands. |
 | `app/Support/Channels/ChannelCatalogue.php` | a sales channel was not registered |
 | `app/Support/Channels/ChannelDataOwnership.php` | a channel sync was not allowed to overwrite a field the platform owns |
 | `app/Support/Channels/ExternalOrderImport.php` | a repeat channel order sighting was not timestamped |

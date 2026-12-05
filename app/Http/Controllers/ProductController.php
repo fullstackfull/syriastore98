@@ -1477,6 +1477,21 @@ $Product->cost_price = $request->cost_price;
                     }
                 }
 
+                /*
+                 * PHASE 06 `IAM-004` — THE CREATE REACHES THE CENTRAL AUDIT LOG.
+                 *
+                 * `$Product ?? $product` AND NOT EITHER ONE, because this method has TWO product
+                 * variables sharing this one success tail: `$Product` in the `variant_product == 0`
+                 * branch and `$product` in the variant branch. A call keyed on one name records
+                 * nothing for half of its own door, silently — and the create door is where the
+                 * `IAM-004` gap was widest, since there is no "before" to notice its absence.
+                 * `CatalogueWriteIsAuditedTest` drives BOTH branches for that reason.
+                 *
+                 * `??` rather than `isset()` so an undefined variable is a null and not a notice:
+                 * whichever branch did not run never declared its variable at all.
+                 */
+                \App\Support\Audit\CatalogueAudit::created($Product ?? $product ?? null);
+
                 $msg['flag'] = 'success';
                 $msg['msg'] =  __('Product saved successfully.');
 
@@ -1968,6 +1983,20 @@ $Product->cost_price = $request->cost_price;
         if (\App\Services\OperatorCatalogueWrite::refuses($ssActor)) {
             return \App\Services\OperatorCatalogueWrite::ajaxRefusal();
         }
+
+        /*
+         * PHASE 06 `IAM-004` — THE "BEFORE" HALF, TAKEN HERE AND NOT AT THE SUCCESS TAIL.
+         *
+         * `$product` is route-model bound and mutated IN PLACE by everything below, and `save()`
+         * runs `syncOriginal()` — so `getOriginal()` read after the save returns the NEW values and
+         * a snapshot taken late records a change of nothing to nothing. That reads exactly like a
+         * correct row, which is the failure mode this audit exists to stop.
+         *
+         * Taken AFTER the F206 refusal above and BEFORE the permission branch, so a refused write
+         * never reaches a recording path: a trail that logs attempts as changes asserts that a
+         * merchant's price moved when it did not.
+         */
+        $ssCatalogueBefore = \App\Support\Audit\CatalogueAudit::snapshot($product);
 
         if (
             $ssActor !== null
@@ -3294,6 +3323,14 @@ $Product->cost_price = $request->cost_price;
                 $settingController->saveData($product, $request->all());
             }
             
+            /*
+             * PHASE 06 `IAM-004` — WHAT THE SAVE REALLY CHANGED, recorded as a diff against the
+             * snapshot taken at the top of this method. `CatalogueAudit::updated()` writes nothing
+             * when no recorded field moved, so saving a product after changing only an image does
+             * not produce a row claiming a price change whose before and after are identical.
+             */
+            \App\Support\Audit\CatalogueAudit::updated($product, $ssCatalogueBefore);
+
             $msg['flag'] = 'success';
             $msg['msg'] =__('Product update successfully.');
 
@@ -3397,6 +3434,18 @@ $Product->cost_price = $request->cost_price;
 
                 Product::where('id', $product->id)->delete();
             }
+
+            /*
+             * PHASE 06 `IAM-004` — THE ROW IS THE ONLY PLACE THE DESTROYED PRODUCT STILL EXISTS.
+             *
+             * The snapshot comes from `$product`, which Eloquent keeps populated after the row is
+             * gone, and it goes in `old_values` — so an incident response can still answer "what
+             * was it called and what did it cost" for a product nobody can open any more. Placed
+             * after the delete rather than before it, so a row is recorded only for a deletion that
+             * really happened.
+             */
+            \App\Support\Audit\CatalogueAudit::deleted($product);
+
             return redirect()->back()->with('success', __('Product delete successfully.'));
         } else {
             return redirect()->back()->with('error', __('Permission denied.'));
