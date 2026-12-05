@@ -1,0 +1,136 @@
+# Five decisions waiting on you — 2026-12-05
+
+These are the only things the implementation lanes cannot settle themselves. Each one is a
+business or contract choice, not an engineering question, and each is blocking or shipping
+something a real person will feel. Nothing here has been actioned; where a lane changed code, the
+change is named and is deliberately the conservative half.
+
+Everything below was verified by reading the code in this tree, not repeated from a lane's report.
+
+---
+
+## 1. A shopper can be told they owe money this platform cannot collect — `J330`
+
+**What is live.** The shopper's own order page renders *"You owe the difference."*
+(`resources/views/front_end/sections/order_return_list.blade.php`). The merchant's view says the
+same in the third person, and the refund-details screen carries a `collect_from_customer` label.
+
+**What does not exist.** `App\Services\OrderExchange` has no rail to request that money. Its own
+source says so, in a constant's docblock: *"The customer owes the difference and this platform has
+no rail to request it."* The opposite direction is not symmetric — when the MERCHANT owes, the
+money really moves: `settleRefundDifference()` puts it through the approved refund rail and records
+what the provider said.
+
+So an exchange for a more expensive item creates an obligation that is displayed to the shopper,
+displayed to the merchant, stored with a sign and a direction — and has no next step. There is no
+payment request, no acceptance step, and nothing that marks it settled.
+
+**The code already asks you this question.** `OrderExchange`'s class docblock reads: *"WHETHER AN
+EXCHANGE SHOULD INSTEAD BE REFUSED while no rail can settle its difference is an..."* — it was
+written as an open question and left open.
+
+**The choice.**
+
+- **(a) Refuse the exchange** when the replacement costs more, until a collection rail exists. No
+  shopper is ever told they owe something that cannot be paid. Costs merchants a legitimate
+  upgrade-exchange flow.
+- **(b) Keep it, change the words.** Record the obligation but tell the shopper the store will
+  contact them, rather than asserting a debt. Honest, cheap, and leaves the money uncollected.
+- **(c) Build the collection rail.** The largest option, and the only one that makes the feature
+  whole. It is a payment flow, so it needs its own financial review.
+
+**My recommendation: (b) now, (c) scheduled.** (a) removes a flow merchants will want; (b) stops
+the platform making a claim it cannot honour, today, in one change. I have not made it — the
+wording is a product decision about what you are telling customers.
+
+---
+
+## 2. The exchange door and the refund door disagree by the delivery charge — `J332`
+
+Two doors that settle the same kind of obligation compute it differently; on the fixtures in the
+suite the gap is 20.00 per exchange. The divergence is the delivery charge: one door includes it in
+the base, the other does not. This is now released — it is on the integration branch.
+
+Both answers are defensible, and that is precisely why engineering should not pick. Either the
+delivery the customer already paid is part of what an exchange re-prices, or it is not.
+
+**The choice: which door is right.** I will make the other one match whichever you name. I will not
+choose, because the two readings have different answers to "did the customer pay for delivery of
+the item they are sending back", and that is a policy about your merchants' money.
+
+**No retrospective adjustment is in scope.** Your standing instruction on `J49-A`/`GAP-398` is that
+no retrospective financial adjustment is authorised, so whichever way this goes, historical
+exchanges stay as they are unless you say otherwise.
+
+---
+
+## 3. The COD collection migration needs a review and an execution authorisation — `GAP-1409`
+
+The `cod_collection_events` migration is **prepared and not run**, anywhere. It is a careful
+promotion, not a blind one: explicit index names, a `NOT NULL` tightening, `assertCompatible()`
+rather than a bare `hasTable()`, and a deliberately documented no-op `down()` — the project has
+already destroyed 45 `cost_price` values once with a `down()` that dropped a column because it
+existed.
+
+**Until it runs, the whole COD evidence workflow is inert by design.** Both recording doors and the
+settlement refusal are gated on the same `mechanismIsAvailable()` check, so today a merchant marks
+a COD order paid exactly as before. The moment the table exists, the refusal and the recording
+doors switch on together.
+
+**What I need from you, and cannot supply:**
+- the mandatory independent **financial and security review** of the migration and the rule it
+  switches on;
+- authorisation to **execute** it, and where.
+
+**I will not execute it, and I will not fabricate the review.** No production access, migration or
+deployment has been performed or is implied.
+
+---
+
+## 4. Two price-basis questions and a default — `PRICE-002` / `PRICE-003`
+
+The new discount-stacking setting defaults to `STACK_ALL`, which is byte-identical to today's
+behaviour on every branch — no shipped store is affected until a merchant opts in. That default was
+chosen to be safe, not because it is right.
+
+**The choices:**
+- **The default stacking mode.** `STACK_ALL` (today's behaviour; discounts compound) or
+  `HIGHEST_PRIORITY_ONLY` (one discount wins). Under the second, shoppers pay more. Keeping
+  `STACK_ALL` is the conservative choice and the one in the tree.
+- **The price basis** on the two `PRICE-002`/`PRICE-003` rows: which figure a tiered or campaign
+  price is computed FROM when more than one discount could apply.
+
+**One related defect is being fixed without asking you**, because it is unambiguous: the setting
+was writable through three other settings screens by staff holding only the weaker storefront
+permission, which would let them raise what every shopper of that store is charged. That is a
+permission hole, not a pricing choice.
+
+---
+
+## 5. Giving the Flutter app the COD state it already expects — `P04-FL-03`
+
+**This one is a public API contract change, which is why it is here.**
+
+The shipped admin app already carries the client half: `lib/core/model/cod_collection.dart`,
+`order_repository.dart` importing it, and the strings `record_cash_collection`,
+`cod_collection_required`, `cod_collector_merchant`.
+
+The server half does not exist. `Api\DashboardController::ViewOrder()` — the endpoint the app calls
+for order detail — returns **no COD collection key of any kind**. So a merchant who records a
+collection and then reopens the order cannot tell from the app that it was recorded: the state
+lives only in that session.
+
+**The choice: add the key.** It is additive and low risk, but it changes a contract the shipped app
+depends on, and your standing instruction is that public API compatibility changes come to you.
+
+A related constraint worth restating: `ApiResponser::error()` returns HTTP 200 by default and the
+shipped app **force-logs-out on any 401**, so this must not introduce one on a path the app calls.
+
+---
+
+## What is NOT waiting on you
+
+For completeness, so this list is not mistaken for the whole backlog: the lanes are proceeding on
+everything that does not need a decision from you. Four are in flight right now — pricing fixes,
+inventory and orders, marketing, and a fix for a live outbound call the test suite makes to a
+payment provider on every run. None of those needs your input and none is reported here.
