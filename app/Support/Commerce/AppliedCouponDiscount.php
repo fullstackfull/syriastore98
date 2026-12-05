@@ -94,11 +94,43 @@ use App\Models\OrderCouponDetail;
  *                                  something checks it. `AppliedCouponDiscountRecordedTest`
  *                                  ::test_both_writers_record_the_real_drop_in_the_stored_total
  *                                  is that check, and it drives BOTH writers.
- *   `PaymentService` / the gateway writers  pass NOTHING, so the column stays NULL and their
- *                                  orders keep today's arithmetic. Establishing the applied figure
- *                                  on those paths needs the `$total_sub_price` derivation each one
- *                                  builds separately; it is additive work on top of this, not a
- *                                  precondition for it.
+ *   The gateway writers           `$ssAppliedCouponDiscount`, added 2026-12-05 at all seventeen
+ *                                  `order_coupon_details` writers in nine files (`PaymentService`,
+ *                                  `PaymentController` x4, `AuthorizeNet`, `PayU`, `NMIPay`,
+ *                                  `Khalti`, `Easebuzz`, `PaiementPro`, `CinetPay`).
+ *
+ *                                  **THIS PARAGRAPH SAID THEY PASS NOTHING UNTIL THEN**, and gave
+ *                                  "needs the `$total_sub_price` derivation each one builds
+ *                                  separately" as the reason. That reason was wrong, and measuring
+ *                                  it was the whole of the work: thirteen of those seventeen sit in
+ *                                  a method that has ALREADY re-derived the figure server-side, as
+ *                                  `$coupon_price = $apply_coupon['amount']` from its own
+ *                                  `Api\ApiController::apply_coupon()` call -- the same quantity
+ *                                  the order's `final_price` is then reduced by. Nothing had to be
+ *                                  derived; it had to be CARRIED.
+ *
+ *                                  A SEPARATE VARIABLE and not `$coupon_price` itself, which is the
+ *                                  load-bearing half. On `PaymentService::getProductStatus()` and
+ *                                  `NMIPayController` that same local is ALSO assigned from
+ *                                  `$requests_data['coupon_info']['coupon_discount_amount']` (and
+ *                                  from `['coupon_final_amount']`) on the sibling branch where no
+ *                                  `coupon_code` is posted -- the `GAP-413` shape this class's own
+ *                                  note above refuses to read. `$ssAppliedCouponDiscount` is
+ *                                  assigned ONLY beside `$apply_coupon['amount']`, so on those
+ *                                  branches it is never set, the writer's `isset()` leaves the
+ *                                  column NULL, and those orders keep today's arithmetic exactly.
+ *                                  The invariant stated above -- *"written only from a
+ *                                  server-derived figure, so no request can reach it"* -- therefore
+ *                                  still holds with the gateway writers included, which is why this
+ *                                  could land on a money path at all.
+ *
+ *                                  WHAT IT IS NOT: the writers' figure is what `apply_coupon()`
+ *                                  took off the BASKET. On the PartialPayments deposit arm
+ *                                  (`GAP-1395`) `final_price` is the deposit and the module halves
+ *                                  the coupon, so the real drop in THAT stored figure can be less.
+ *                                  A cap that is too HIGH binds less and keeps today's deduction,
+ *                                  so the direction is the conservative one; a cap that was too low
+ *                                  would raise a refund ceiling, and none is written here.
  */
 final class AppliedCouponDiscount
 {

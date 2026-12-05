@@ -770,18 +770,70 @@ public function getFormattedSubTotalAttribute()
             $OrderCouponDetail = OrderCouponDetail::where('order_id', $order_id)->first();
             $order_array['coupon_info'] = null;
             if (!empty($OrderCouponDetail)) {
-                $discount_string = '-' . $OrderCouponDetail->coupon_discount_amount;
                 $CURRENCY = Utility::GetValueByName('CURRENCY', $store_id);
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME', $store_id);
 
-                $discount = '-' . $OrderCouponDetail->coupon_discount_amount;
+                /*
+                 * `P01-C2` -- THE PRINTED COUPON FIGURE, WHICH DISAGREED WITH THE CHARGED ONE IN
+                 * TWO DIFFERENT DIRECTIONS DEPENDING ON WHICH CHECKOUT WROTE THE ROW.
+                 * =========================================================================
+                 *
+                 * MEASURED 2026-12-05 through `POST {slug}/process-order` -> `POST {slug}/order-khalti`
+                 * with one 100.00 product x2, 10% tax, 25.00 delivery and a 10% coupon. The server
+                 * charged 223.00, having taken **22.00** off, and this method answered
+                 * `discount_amount` **10.00** and `discount_string2` **"( -0 USD)"**.
+                 *
+                 * Two separate causes, and the first is why the old arithmetic existed at all:
+                 *
+                 *   1. `coupon_discount_amount` HOLDS DIFFERENT THINGS ON THE TWO CHECKOUTS. Every
+                 *      web gateway writer fills it from `$coupon_data['coupon_discount_amount']`,
+                 *      which `Api\ApiController::apply_coupon()` answers as the coupon's CONFIGURED
+                 *      number -- the RATE, 10 -- for every type but `fixed product discount`
+                 *      (the money is that response's sibling `amount` key). `CouponRedemptionRecorder`,
+                 *      the API writer, puts the MONEY there, as `Metric::MONEY_COLUMNS` and
+                 *      `Support\Metrics\CouponRedemption` already read it. So no single reading of
+                 *      that one column is true for both.
+                 *   2. `$dis_amt = coupon_final_amount * coupon_discount_amount / 100` was a
+                 *      derivation, and a derivation here can only ever disagree with the record. It
+                 *      answered 0 on a web row (`coupon_final_amount` is 0.00 there) and
+                 *      `198 * 22 / 100` on an API row.
+                 *
+                 * WHAT IS PRINTED NOW, EACH FIGURE FROM THE COLUMN THAT HOLDS IT:
+                 *
+                 *   - the money, for the three money keys, from
+                 *     {@see \App\Support\Commerce\AppliedCouponDiscount::capFor()} -- the discount
+                 *     the SERVER established it took off, which `GAP-1401` added precisely because
+                 *     the three older columns cannot be trusted for money. It is NULL on every row
+                 *     written before that column existed and on the two writers whose figure can
+                 *     come from request input, and NULL falls back to `coupon_discount_amount`, i.e.
+                 *     to today's printed value byte for byte. **No historical row changes meaning.**
+                 *   - the percentage from `coupon_discount_number`, the configured value, which is a
+                 *     RATE under BOTH conventions (the `GAP-1401` migration's docblock states it and
+                 *     every writer fills it from the coupon row).
+                 *
+                 * AND THE `%` IS NOW CONDITIONAL ON `percentage` RATHER THAN ON `!= 'flat'`.
+                 * `fixed product discount` is neither, so it took the percentage arm and printed a
+                 * per-item CURRENCY amount with a `%` after it. It now prints that amount as money.
+                 *
+                 * THE `price` KEY IS DELIBERATELY UNCHANGED: `coupon_final_amount`, the total the
+                 * coupon left to pay. It is 0.00 on a web row and that is a WRITER defect, not a
+                 * reading one; filling it here would be the same derivation this change removes.
+                 *
+                 * `Tests\Feature\Commerce\PercentageCouponPrintedFigureTest` asserts this payload
+                 * end to end from a real checkout, and it is the SAME method the shipped Flutter
+                 * admin app reads -- no key is added, removed or retyped, only corrected.
+                 */
+                $ssAppliedDiscount = \App\Support\Commerce\AppliedCouponDiscount::capFor($OrderCouponDetail);
+                $ssCouponMoney = $ssAppliedDiscount ?? $OrderCouponDetail->coupon_discount_amount;
+
+                $discount = '-' . $ssCouponMoney;
                 $discount_string2 = '( ' . $discount . ' ' . $CURRENCY_NAME . ')';
-                if ($OrderCouponDetail->coupon_discount_type == 'flat') {
-                    $discount_string .= $CURRENCY;
+                if ($OrderCouponDetail->coupon_discount_type == 'percentage') {
+                    $discount_string = '-' . $OrderCouponDetail->coupon_discount_number . '%';
+                } elseif ($OrderCouponDetail->coupon_discount_type == 'flat') {
+                    $discount_string = '-' . $ssCouponMoney . $CURRENCY;
                 } else {
-                    $discount_string .= '%';
-                    $dis_amt = $OrderCouponDetail->coupon_final_amount * $OrderCouponDetail->coupon_discount_amount / 100;
-                    $discount_string2 = '( -' . $dis_amt . ' ' . $CURRENCY_NAME . ')';
+                    $discount_string = '-' . $OrderCouponDetail->coupon_discount_number . $CURRENCY;
                 }
                 $discount_string .= ' ' . __('for all products');
                 $order_array['coupon_info']['status'] = true;
@@ -790,7 +842,7 @@ public function getFormattedSubTotalAttribute()
                 $order_array['coupon_info']['discount_string'] = $discount_string;
                 $order_array['coupon_info']['price'] = SetNumber($OrderCouponDetail->coupon_final_amount);
                 $order_array['coupon_info']['discount_string2'] = $discount_string2;
-                $order_array['coupon_info']['discount_amount'] = SetNumber($OrderCouponDetail->coupon_discount_amount);
+                $order_array['coupon_info']['discount_amount'] = SetNumber($ssCouponMoney);
                 $order_array['coupon_info']['discount'] = SetNumber($discount);
             }
 

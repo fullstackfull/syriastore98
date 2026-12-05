@@ -4,6 +4,7 @@ namespace Tests\Unit\Localisation;
 
 use PHPUnit\Framework\TestCase;
 use Tests\Support\Localisation\TranslatableLiteralScanner as Scanner;
+use Tests\Support\ScansPhpMethods;
 use Tests\Support\Localisation\TranslationCoverage as Coverage;
 
 /**
@@ -41,6 +42,8 @@ use Tests\Support\Localisation\TranslationCoverage as Coverage;
  */
 final class ConstantPrefixedTranslationKeyTest extends TestCase
 {
+    use ScansPhpMethods;
+
     /**
      * The enumerated SAFE set: constant-prefixed dynamic translator calls that are not defects.
      *
@@ -53,15 +56,38 @@ final class ConstantPrefixedTranslationKeyTest extends TestCase
      * defect rather than a missing translation, it is pre-existing, and it is out of the scope of
      * Decision 6 — recorded here so it is not mistaken for something this ruling closed.
      *
+     * -------------------------------------------------------------------------------------------------
+     * KEYED BY METHOD, NOT BY LINE — CONVERTED 2026-12-05, AND THE CONVERSION IS THE POINT
+     * -------------------------------------------------------------------------------------------------
+     * These six rows were `<path>:<line>` until a change elsewhere in `PaymentService` inserted 28
+     * lines ABOVE them — a `GAP-1401` writer, nothing to do with translation — and all five
+     * PaymentService rows went stale at once: `5582 -> 5610`, `5650 -> 5678`, `5693 -> 5721`,
+     * `5751 -> 5779`, `5796 -> 5824`. Every CLAIM was still true and every NUMBER was wrong, which
+     * `CLAUDE.md` §3 records as the worse of the two failures: it sends a reader to the wrong place
+     * to verify a correct statement. The failure landed in the REQUIRED Unit gate, on a lane whose
+     * diff contained neither this file nor a translation.
+     *
+     * Re-pointing the numbers would have kept the key and bought one more insertion's grace, so
+     * they are keyed on the enclosing method through `Tests\Support\ScansPhpMethods` instead — the
+     * shared tokeniser-based scanner, not a second brace walk (a second copy of one was wrong AND
+     * passing; its docblock has the measurement). A method name cannot drift on an insertion and a
+     * grep finds it.
+     *
+     * AND THE SET'S SIZE IS ASSERTED SEPARATELY, because a bare method key is not free: two hits in
+     * one method collapse into one row and a set comparison then passes over a census that has
+     * silently shrunk. `test_every_constant_prefixed_translation_key_is_declared()` counts the raw
+     * hits as well as comparing the keyed set, so a second hit arriving inside `processPaynow()`
+     * fails here rather than disappearing.
+     *
      * @var array<string, string>
      */
     private const DECLARED = [
-        'app/Http/Controllers/MyFatoorahController.php:103' => 'myfatoorah.',
-        'app/Services/PaymentService.php:5582' => 'Paynow.',
-        'app/Services/PaymentService.php:5650' => 'myfatoorah.',
-        'app/Services/PaymentService.php:5693' => 'DPO.',
-        'app/Services/PaymentService.php:5751' => 'braintree.',
-        'app/Services/PaymentService.php:5796' => 'Powertranz.',
+        'app/Http/Controllers/MyFatoorahController.php::planPayWithmyfatoorah()' => 'myfatoorah.',
+        'app/Services/PaymentService.php::processBraintree()' => 'braintree.',
+        'app/Services/PaymentService.php::processDPO()' => 'DPO.',
+        'app/Services/PaymentService.php::processMyfatoorah()' => 'myfatoorah.',
+        'app/Services/PaymentService.php::processPaynow()' => 'Paynow.',
+        'app/Services/PaymentService.php::processPowerTranz()' => 'Powertranz.',
     ];
 
     private static function root(): string
@@ -126,14 +152,30 @@ final class ConstantPrefixedTranslationKeyTest extends TestCase
     public function test_every_constant_prefixed_translation_key_is_declared(): void
     {
         $found = [];
+        $hits = 0;
 
         foreach (Scanner::phpFilesIn(self::root() . '/app') as $path) {
             $relative = substr($path, strlen(self::root()) + 1);
 
             foreach (Scanner::constantPrefixedDynamicKeysIn((string) file_get_contents($path)) as $hit) {
-                $found[$relative . ':' . $hit['line']] = $hit['prefix'];
+                $hits++;
+
+                /* `?? 'file scope'` rather than a line: a hit outside any method is a real shape
+                   (a config array, a closure at file scope) and naming it that way keeps the key
+                   stable, which is the whole reason the line numbers went. */
+                $method = $this->enclosingMethodAt($relative, (int) $hit['line']) ?? 'file scope';
+
+                $found[$relative . '::' . $method . '()'] = $hit['prefix'];
             }
         }
+
+        $this->assertCount($hits, $found, sprintf(
+            'TWO HITS IN ONE METHOD. The census found %d constant-prefixed keys and they collapse '
+            . "into %d method keys, so a set comparison would pass over a census that has shrunk.\n"
+            . 'Name the second one — give that method its own row with a suffix, or go back to a '
+            . 'per-site key for it — rather than letting the shorter set stand.',
+            $hits, count($found)
+        ));
 
         ksort($found);
         $expected = self::DECLARED;
@@ -146,9 +188,11 @@ final class ConstantPrefixedTranslationKeyTest extends TestCase
             . "prints it — in Arabic too. Build the message instead:\n\n"
             . "    \$message = __('Sentence.');\n"
             . "    if (\$extra) { \$message .= '<br>' . __('The extra sentence.'); }\n\n"
-            . "A ROW THAT HAS GONE is the good direction and the entry must be deleted. A moved "
-            . "LINE NUMBER is also a failure, on purpose: the declaration cites a line and a "
-            . "stale citation is the defect this project keeps paying for.\n\nfound:\n  %s",
+            . "A ROW THAT HAS GONE is the good direction and the entry must be deleted. A RENAMED "
+            . "OR MOVED METHOD is also a failure, on purpose: the declaration names the method it "
+            . "found the call in. These rows were keyed by LINE until 2026-12-05, when an "
+            . "unrelated 28-line insertion above them staled all five at once — see the "
+            . "declaration's own note.\n\nfound:\n  %s",
             implode("\n  ", array_map(
                 static fn (string $k, string $v): string => $k . '  prefix=' . $v,
                 array_keys($found),

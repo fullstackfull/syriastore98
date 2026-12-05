@@ -2995,6 +2995,12 @@ public function handlePaymeraTrigger00($orderId)
         if (!empty($apply_coupon['final_price'])) {
             $cartlist_final_price = $apply_coupon['final_price'];
             $coupon_price = $apply_coupon['amount'];
+            /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+               handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+               A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+               from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+               not read a figure a caller can post. */
+            $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
         }
         
         /*
@@ -4390,6 +4396,12 @@ public function handlePaymeraTrigger00($orderId)
             if (!empty($apply_coupon['final_price'])) {
                 $cartlist_final_price = $apply_coupon['final_price'];
                 $coupon_price = $apply_coupon['amount'];
+                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+                   handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+                   A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+                   from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+                   not read a figure a caller can post. */
+                $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
                 $order_array['coupon']['status'] = true;
             }
         } elseif (!empty($requests_data['cartlist']['coupon_info'])) {
@@ -4415,6 +4427,12 @@ public function handlePaymeraTrigger00($orderId)
             if (!empty($apply_coupon['final_price'])) {
                 $cartlist_final_price = $apply_coupon['final_price'];
                 $coupon_price = $apply_coupon['amount'];
+                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+                   handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+                   A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+                   from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+                   not read a figure a caller can post. */
+                $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
                 $order_array['coupon']['status'] = true;
             }
         }
@@ -5011,6 +5029,14 @@ public function handlePaymeraTrigger00($orderId)
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                 $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                 $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
+                   itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
+                   existing figure alone, and the two writers whose `$coupon_price` can come from
+                   request input never set this variable at all -- see
+                   {@see \App\Support\Commerce\AppliedCouponDiscount}. */
+                $OrderCouponDetail->applied_discount_amount = isset($ssAppliedCouponDiscount)
+                    ? max(0.0, (float) $ssAppliedCouponDiscount)
+                    : null;
             
                 /* GAP-410: no resolved coupon, no record. The row used to be written with the
                    REQUEST's `coupon_id` even when nothing resolved in this store. */
@@ -5072,6 +5098,14 @@ public function handlePaymeraTrigger00($orderId)
                     $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                     $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                     $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                    /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
+                       itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
+                       existing figure alone, and the two writers whose `$coupon_price` can come from
+                       request input never set this variable at all -- see
+                       {@see \App\Support\Commerce\AppliedCouponDiscount}. */
+                    $OrderCouponDetail->applied_discount_amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : null;
                 
                     /* GAP-410: no resolved coupon, no record. The row used to be written with the
                        REQUEST's `coupon_id` even when nothing resolved in this store. */
@@ -5964,6 +5998,12 @@ $result = app(\App\Services\StoreNotificationService::class)
             if (!empty($apply_coupon['final_price'])) {
                 $cartlist_final_price = $apply_coupon['final_price'];
                 $coupon_price = $apply_coupon['amount'];
+                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+                   handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+                   A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+                   from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+                   not read a figure a caller can post. */
+                $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
                 $order_array['coupon']['status'] = true;
             }
         } elseif (!empty($requests_data['cartlist']['coupon_info'])) {
@@ -5989,6 +6029,12 @@ $result = app(\App\Services\StoreNotificationService::class)
             if (!empty($apply_coupon['final_price'])) {
                 $cartlist_final_price = $apply_coupon['final_price'];
                 $coupon_price = $apply_coupon['amount'];
+                /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+                   handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+                   A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+                   from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+                   not read a figure a caller can post. */
+                $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
                 $order_array['coupon']['status'] = true;
             }
         }
@@ -6623,6 +6669,14 @@ $result = app(\App\Services\StoreNotificationService::class)
             $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
             $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
             $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+            /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
+               itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
+               existing figure alone, and the two writers whose `$coupon_price` can come from
+               request input never set this variable at all -- see
+               {@see \App\Support\Commerce\AppliedCouponDiscount}. */
+            $OrderCouponDetail->applied_discount_amount = isset($ssAppliedCouponDiscount)
+                ? max(0.0, (float) $ssAppliedCouponDiscount)
+                : null;
             
             /* GAP-410: no resolved coupon, no record. The row used to be written with the
                REQUEST's `coupon_id` even when nothing resolved in this store. */
@@ -6681,6 +6735,14 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                 $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                 $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
+                   itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
+                   existing figure alone, and the two writers whose `$coupon_price` can come from
+                   request input never set this variable at all -- see
+                   {@see \App\Support\Commerce\AppliedCouponDiscount}. */
+                $OrderCouponDetail->applied_discount_amount = isset($ssAppliedCouponDiscount)
+                    ? max(0.0, (float) $ssAppliedCouponDiscount)
+                    : null;
                 
                 /* GAP-410: no resolved coupon, no record. The row used to be written with the
                    REQUEST's `coupon_id` even when nothing resolved in this store. */
