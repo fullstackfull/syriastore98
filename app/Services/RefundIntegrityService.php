@@ -971,7 +971,7 @@ class RefundIntegrityService
      * capping, so `cappedRefundAmount()`'s own arithmetic, coercion and sign refusal are untouched.
      *
      * @param  \App\Models\Order|object $order  The order the refund is against.
-     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, order_total_recorded: float, whole_order_returned: bool, returned_units: int, tax_source: string, order_total_source: string, charge_shape: string, taxable_base: float, bound: string, bound_amount: float, already_refunded: float, bound_before_prior_settlements: float, paid_ceiling_applied: bool}
+     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, order_total_recorded: float, whole_order_returned: bool, returned_units: int, shipping_offered: bool, shipping_policy_disclosure: string, shipping_source: string, tax_source: string, order_total_source: string, charge_shape: string, taxable_base: float, bound: string, bound_amount: float, already_refunded: float, bound_before_prior_settlements: float, paid_ceiling_applied: bool}
      */
     public function refundEntitlementLimit($order, string $site = __CLASS__): array
     {
@@ -1092,6 +1092,32 @@ class RefundIntegrityService
             $order->store_id ?? null
         );
 
+        /*
+         * `J371` / `J332` -- IS THAT ANSWER A CONFIRMED DISCLOSURE, OR IS IT AMBIGUOUS?
+         * =========================================================================================
+         *
+         * `J371`, 2026-12-03: *"Require merchants to confirm their actual shipping-refund policy
+         * once. ... Do not assume old stored settings necessarily represent the merchant's
+         * intention."* The switch's label was BACKWARDS in both languages until `GAP-1114`, and
+         * nothing seeds the table at all, so neither a stored value nor its absence is by itself a
+         * deliberate disclosure.
+         *
+         * **THIS CHANGES NO FIGURE ON THIS METHOD'S ARMS, AND THAT IS THE POINT.** `$shipping`
+         * above is decided by `$shippingOffered` exactly as it was; narrowing a ceiling a merchant
+         * already had because a confirmation is outstanding is the retrospective financial change
+         * both rulings forbid. It is REPORTED so the surfaces that render the shipping box, and the
+         * exchange door that now takes this arm's own figure, can require the confirmation the owner
+         * authorised instead of guessing on the merchant's behalf.
+         *
+         * Read once, before the fallback is built, for the reason `GAP-1100` gives for the toggle
+         * beside it: both of this method's exits must report the same answer, or a caller that
+         * renders a prompt from this key would see it appear and vanish with the readability of an
+         * order's lines, which is a different fact.
+         */
+        $shippingDisclosure = \App\Services\RefundPolicy::shippingRefundDisclosure(
+            $order->store_id ?? null
+        );
+
         $fallback = [
             'limit' => $orderTotal,
             'basis' => self::BASIS_ORDER_TOTAL,
@@ -1108,6 +1134,10 @@ class RefundIntegrityService
             /* `GAP-1100`: the store's disclosed answer is reported on this arm too -- see the note
                at the read. The SOURCE is the fallback's own, because no shipping arm ran. */
             'shipping_offered' => $shippingOffered,
+            /* `J371`: whether that answer is a CONFIRMED disclosure. Reported on this arm too, for
+               the reason given at the read -- a prompt must not appear and vanish with the
+               readability of an order's lines. */
+            'shipping_policy_disclosure' => $shippingDisclosure,
             'shipping_source' => self::SHIPPING_WITHHELD_ORDER_TOTAL_FALLBACK,
             /* The fallback ceiling IS the order's recorded total, which already contains whatever
                tax was charged, so there is nothing for the tax arm to add to it. */
@@ -1403,6 +1433,11 @@ class RefundIntegrityService
                reasons this arm took -- reported so the controller's refusal and the screen read the
                same answer rather than asking the policy a second time. */
             'shipping_offered' => $shippingOffered,
+            /* `J371` / `J332`: whether the merchant has CONFIRMED that preference. The figure above
+               does not depend on it -- see the note at the read -- but whether the merchant is
+               asked to confirm does, and so does what an exchange row records about the figure it
+               took from this arm. */
+            'shipping_policy_disclosure' => $shippingDisclosure,
             'shipping_source' => $shippingSource,
             'tax_source' => $taxSource,
             'order_total_source' => $totalSource,

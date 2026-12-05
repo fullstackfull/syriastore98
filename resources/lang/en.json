@@ -6423,5 +6423,19 @@
     "A pricing rule": "A pricing rule",
     "A coupon": "A coupon",
     "Orders already placed are not recalculated.": "Orders already placed are not recalculated.",
-    "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed.": "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed."
+    "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed.": "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed.",
+    "Enter the delivery charge for the replacement as an amount, or leave it empty if there is none.": "Enter the delivery charge for the replacement as an amount, or leave it empty if there is none.",
+    "Please confirm your shipping-refund policy": "Please confirm your shipping-refund policy",
+    "This switch used to be labelled the wrong way round, so the value stored for your store may not be what you meant. Check the switch above, then confirm it here. Refunds already settled are not affected.": "This switch used to be labelled the wrong way round, so the value stored for your store may not be what you meant. Check the switch above, then confirm it here. Refunds already settled are not affected.",
+    "I confirm the shipping-refund setting above is my store's policy": "I confirm the shipping-refund setting above is my store's policy",
+    "We ask once. Until you confirm, your refund and exchange screens will keep showing this reminder, and nothing about your current refunds changes.": "We ask once. Until you confirm, your refund and exchange screens will keep showing this reminder, and nothing about your current refunds changes.",
+    "Your shipping-refund policy has not been confirmed yet. Confirm it on the Refund tab of your settings; nothing about this refund changes until you do.": "Your shipping-refund policy has not been confirmed yet. Confirm it on the Refund tab of your settings; nothing about this refund changes until you do.",
+    "Original delivery charge refunded": "Original delivery charge refunded",
+    "Replacement delivery charge": "Replacement delivery charge",
+    "Replacement price": "Replacement price",
+    "Already refunded on another exchange for this order.": "Already refunded on another exchange for this order.",
+    "Your refund settings do not refund the delivery charge.": "Your refund settings do not refund the delivery charge.",
+    "Only part of this order came back, so the delivery charge is not refundable.": "Only part of this order came back, so the delivery charge is not refundable.",
+    "This order has no entitlement left to cover the delivery charge.": "This order has no entitlement left to cover the delivery charge.",
+    "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.": "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed."
 }

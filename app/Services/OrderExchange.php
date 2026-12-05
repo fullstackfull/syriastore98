@@ -98,9 +98,28 @@ use Illuminate\Support\Facades\Log;
  *
  * **AND A SECOND, INDEPENDENT BOUND: THE SUM OF EXCHANGES ALREADY RECORDED.** Two lines exchanged
  * separately must not together credit more than the order's own whole-order entitlement.
- * {@see creditAlreadyCommitted()} sums `original_refundable` over this order's existing rows and the
- * credit is clamped by the remainder. That is a sum of stored figures, not an apportionment — this
- * file still computes no share of anything.
+ * {@see creditAlreadyCommitted()} sums BOTH original-side components — `original_refundable` and,
+ * since `J332`, `original_shipping_refundable` — over this order's existing rows, and the credit is
+ * clamped by the remainder. That is a sum of stored figures, not an apportionment — this file still
+ * computes no share of anything.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ * 3b. `J332` — FOUR COMPONENTS, AND THE ORIGINAL DELIVERY CHARGE EXACTLY ONCE
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * The owner's `J332` of 2026-12-03 (option B approved) found that the refund door and this door
+ * computed the same obligation differently, and the divergence was the delivery charge. MEASURED on
+ * the canonical `J41` order with every line returned and a store whose disclosed policy refunds
+ * shipping: refund door **280.00** (goods 250.00 + shipping **20.00** + tax 10.00), exchange door
+ * 200.00 + 50.00 = **250.00**. The ruling, verbatim on the two points this file owns: *"Keep these
+ * components separate: Original merchandise credit. Original shipping refund entitlement.
+ * Replacement merchandise price. Replacement shipping charge. ... Do not count the original delivery
+ * charge twice."*
+ *
+ * Each is its own stored value now, `difference` nets all four, and
+ * {@see originalShippingEntitlement()} holds the whole of the once-per-order argument — including why
+ * the figure is still the ENGINE's and not this file's. `PHASE-04-J332-EXCHANGE-REFUND-CONSISTENCY.md`
+ * carries the measurements and the three mutations that proved the controls.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  * 4. "THE EXPLICITLY QUOTED REPLACEMENT PRICE" — AND NEVER THE CATALOGUE
@@ -246,6 +265,19 @@ class OrderExchange
     /** No explicitly quoted replacement price. Never defaulted — see clause 4. */
     public const REFUSED_NO_QUOTED_PRICE = 'no_quoted_replacement_price';
 
+    /**
+     * A replacement SHIPPING charge was supplied and is not a usable figure. `J332`.
+     *
+     * **ABSENT IS 0.00 AND UNUSABLE IS A REFUSAL, and the two are different on purpose.** Most
+     * exchanges carry no carriage charge, so an absent key must not refuse — that would make the
+     * operation unusable for every caller that has never sent one, which is the non-breaking
+     * posture `J40` asks for elsewhere. But a merchant who typed `9abc` has not quoted nothing:
+     * MySQL would coerce it to 9 in a money column, and silently storing 0.00 would record a
+     * carriage charge the merchant did not agree to as one they declined. Clause 4's reasoning for
+     * `replacement_price`, applied to the component beside it.
+     */
+    public const REFUSED_NO_QUOTED_SHIPPING = 'no_usable_replacement_shipping_charge';
+
     /** The replacement product does not belong to this order's store. */
     public const REFUSED_REPLACEMENT_FOREIGN = 'replacement_belongs_to_another_store';
 
@@ -315,6 +347,51 @@ class OrderExchange
 
     /** The stored credit was clamped by the value the order's own line record carries. */
     public const CLAMP_LINE_VALUE = 'recorded_line_value';
+
+    /**
+     * The stored credit was narrowed to the MERCHANDISE component of the per-line entitlement.
+     * `J332`.
+     *
+     * The ruling keeps the original merchandise credit and the original shipping refund entitlement
+     * separate, so `original_refundable` may never contain a delivery charge or a tax. The engine's
+     * per-line entitlement CAN: {@see lineOnlyView()} reads as a whole-order return whenever every
+     * other line sits at `qty 0`, and the engine then correctly adds the recorded shipping and tax
+     * for that view. This clamp is what keeps those out of the merchandise column, and it fires
+     * where the line-value ceiling cannot — on a line whose `final_price` is unreadable, so
+     * {@see recordedLineValue()} declines to answer.
+     */
+    public const CLAMP_MERCHANDISE_COMPONENT = 'merchandise_component_only';
+
+    /* ─────────────────────────────────────── `J332` — THE ORIGINAL SHIPPING ENTITLEMENT */
+
+    /**
+     * This exchange carries the original order's shipping refund entitlement.
+     *
+     * The FIGURE is `RefundIntegrityService::refundEntitlementLimit()`'s own `shipping` for the
+     * WHOLE order — the same arm, the same policy read and the same whole-order predicate the
+     * refund door uses. Nothing here computes it.
+     */
+    public const SHIPPING_GRANTED = 'original_shipping_entitlement';
+
+    /**
+     * Another exchange on this order already carries the original delivery charge, so this one does
+     * not. **`J332`: *"Do not count the original delivery charge twice."***
+     *
+     * It is one charge on one order. Which exchange carries it is whichever was recorded first, and
+     * that is a record rather than an apportionment — a share of a delivery charge written into a
+     * money column would be the guess this class refuses to make about every other figure.
+     */
+    public const SHIPPING_ALREADY_GRANTED = 'original_shipping_already_granted_on_this_order';
+
+    /**
+     * The order's remaining entitlement cannot carry the shipping component as well.
+     *
+     * The sum of everything credited against one order — this door's exchanges and the refund
+     * door's settled refunds — is bounded by that order's own whole-order entitlement, which
+     * contains the delivery charge ONCE. So a shipping component that would push the total past it
+     * is withheld rather than clamped to a part of itself.
+     */
+    public const SHIPPING_NO_HEADROOM = 'order_entitlement_remainder_cannot_carry_it';
 
     /** Is the table installed? */
     public static function available(): bool
@@ -403,6 +480,45 @@ class OrderExchange
                 null,
                 'an exchange needs an explicitly quoted replacement price; it is never taken from the catalogue',
             ];
+        }
+
+        /*
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         * `J332` — COMPONENT 4: THE REPLACEMENT SHIPPING CHARGE, QUOTED AND NEVER INFERRED
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         *
+         * The owner's `J332` of 2026-12-03 requires four components kept separate, and this is the
+         * one that did not exist: the carriage charge for sending the replacement out. Before it,
+         * a merchant who charged for redelivery had nowhere to record it, so the figure either went
+         * into `replacement_price` — merging two of the four components the ruling separates — or
+         * went unrecorded and the difference the customer was asked for did not match what they
+         * were charged.
+         *
+         * **NOT RESOLVED FROM A SHIPPING TABLE, A ZONE OR THE ORIGINAL ORDER'S `delivery_price`**,
+         * for clause 4's reason: `J41` reserved *"which price an exchange carries"* to the owner,
+         * and a carriage charge computed here would be this class deciding a second one. It is also
+         * why this is not symmetric with the ORIGINAL shipping entitlement below — that figure is a
+         * REFUND of something already charged and recorded, which the entitlement engine owns,
+         * while this is a NEW charge nobody has agreed to except the merchant quoting it.
+         *
+         * ABSENT MEANS 0.00 — see {@see REFUSED_NO_QUOTED_SHIPPING} for why absent and unusable are
+         * different answers.
+         */
+        $replacementShipping = 0.0;
+
+        if (array_key_exists('replacement_shipping_charge', $input)
+            && $input['replacement_shipping_charge'] !== null
+            && $input['replacement_shipping_charge'] !== '') {
+            $replacementShipping = self::quotedAmount($input['replacement_shipping_charge']);
+
+            if ($replacementShipping === null) {
+                return [
+                    self::REFUSED_NO_QUOTED_SHIPPING,
+                    null,
+                    'the replacement shipping charge is not a usable amount; leave it out for an '
+                    . 'exchange that carries no carriage charge',
+                ];
+            }
         }
 
         /*
@@ -500,7 +616,7 @@ class OrderExchange
         try {
             $exchangeId = DB::transaction(function () use (
                 $storeId, $original, $lines, $productId, $variantId, $replacement, $units,
-                $quoted, $engine, $actor, $input
+                $quoted, $replacementShipping, $engine, $actor, $input
             ) {
                 /*
                  * THE LOCK. `order_exchanges` rows for this order, taken first so the credit is
@@ -560,15 +676,17 @@ class OrderExchange
                     throw new \RuntimeException(self::REFUSED_REFUND_IN_FLIGHT);
                 }
 
-                $committed = self::creditAlreadyCommitted(
+                $commitments = self::creditAlreadyCommitted(
                     $storeId,
                     (int) $original->id,
                     self::returnedProductIds($lines)
                 );
 
-                if ($committed === null) {
+                if ($commitments === null) {
                     throw new \RuntimeException(self::REFUSED_ENTITLEMENT_UNREADABLE);
                 }
+
+                $committed = (float) $commitments['committed'];
 
                 /* NOT COMPUTED HERE -- see clause 3 on the class. */
                 $entitlement = $engine->refundEntitlementLimit(
@@ -641,7 +759,84 @@ class OrderExchange
                     $clampedBy = self::CLAMP_LINE_VALUE;
                 }
 
-                $difference = round($quoted - $credit, 2);
+                /*
+                 * ═════════════════════════════════════════════════════════════════════════════════
+                 * `J332` — COMPONENT 1 IS **MERCHANDISE ONLY**, AND THE THREE BOUNDS ABOVE DO NOT
+                 * GUARANTEE THAT
+                 * ═════════════════════════════════════════════════════════════════════════════════
+                 *
+                 * The ruling keeps the original merchandise credit and the original shipping refund
+                 * entitlement separate, so this column may never contain a delivery charge or a
+                 * recorded tax. The engine's per-line entitlement CAN contain both:
+                 * {@see lineOnlyView()} reads as a whole-order return whenever every OTHER line
+                 * sits at `qty 0` — the refund-request door's shape — and the engine then correctly
+                 * adds the recorded shipping and tax FOR THAT VIEW. Measured at the parent commit
+                 * on the canonical fixture, both lines back through that door: the per-line limit
+                 * was 230.00 against a 200.00 line, i.e. the 20.00 carriage and the 10.00 tax
+                 * arrived inside the merchandise figure — **once per exchange**, so twice on a
+                 * two-line order. The line-value ceiling clamped it away, which is why it was
+                 * latent rather than paid; a component is not kept separate by a bound that happens
+                 * to coincide with it.
+                 *
+                 * `goods` IS THE ENGINE'S OWN FIGURE for that view and is therefore the merchandise
+                 * component by construction — only the exchanged line carries a counter or a flag in
+                 * the narrowed view, so the engine's `goods` is that line's value and nothing else.
+                 * This can only ever REDUCE, never raise, so it cannot invent a payout.
+                 *
+                 * AFTER the line-value ceiling, deliberately: on the shapes where both apply the
+                 * ceiling is the figure a reviewer reads in the audit row, and it is the bound an
+                 * independent financial review asked for. This arm is what holds when
+                 * {@see recordedLineValue()} cannot answer — an unreadable `final_price` — which is
+                 * exactly where the ceiling is absent.
+                 */
+                $merchandise = max(0.0, (float) ($entitlement['goods'] ?? 0.0));
+
+                if ($credit > $merchandise) {
+                    Log::info('An exchange credit was narrowed to the merchandise component of the entitlement', [
+                        'store_id' => $storeId,
+                        'order_id' => $original->id ?? null,
+                        'product_id' => $productId,
+                        'entitlement_figure' => (string) $credit,
+                        'merchandise_component' => (string) $merchandise,
+                        'reason' => 'J332. The original merchandise credit and the original '
+                            . 'shipping refund entitlement are separate components and the first '
+                            . 'may not contain the second.',
+                    ]);
+
+                    $credit = $merchandise;
+                    $clampedBy = self::CLAMP_MERCHANDISE_COMPONENT;
+                }
+
+                /*
+                 * ═════════════════════════════════════════════════════════════════════════════════
+                 * `J332` — COMPONENT 2: THE ORIGINAL SHIPPING REFUND ENTITLEMENT, ONCE
+                 * ═════════════════════════════════════════════════════════════════════════════════
+                 *
+                 * The figure is `$wholeOrder['shipping']` — the refund door's own answer, computed
+                 * by the one entitlement calculation, for the WHOLE order. What is decided here is
+                 * only WHICH exchange on the order carries it, so the delivery charge is credited
+                 * once or not at all.
+                 */
+                [$shippingCredit, $shippingSource] = self::originalShippingEntitlement(
+                    $wholeOrder,
+                    (float) $commitments['shipping_granted'],
+                    max(0.0, round($remaining - $credit, 2)),
+                    $storeId,
+                    (int) $original->id
+                );
+
+                /*
+                 * THE DIFFERENCE NETS ALL FOUR COMPONENTS, and it netted two.
+                 *
+                 * `(replacement merchandise + replacement carriage) - (original merchandise credit
+                 * + original shipping entitlement)`. SIGNED, unchanged: positive means the customer
+                 * owes, negative means the merchant does. For a row that carries neither new
+                 * component — no quoted carriage charge, no original shipping entitlement, which is
+                 * every partially-returned order and every store whose disclosed policy deducts
+                 * shipping — this is `$quoted - $credit` exactly as it was, so nothing that was
+                 * already recordable changes shape.
+                 */
+                $difference = round(($quoted + $replacementShipping) - ($credit + $shippingCredit), 2);
                 $direction = self::directionOf($difference);
                 $currency = self::currencyOf($original);
 
@@ -698,8 +893,22 @@ class OrderExchange
                     'replacement_product_id' => $replacement['product_id'],
                     'replacement_variant_id' => $replacement['variant_id'],
                     'units' => $units,
+                    /* `J332`, THE FOUR COMPONENTS, EACH ITS OWN VALUE so that no caller can merge
+                       or double-count them: the original merchandise credit, the original shipping
+                       refund entitlement, the replacement merchandise price and the replacement
+                       carriage charge. `difference` is their netting and not a substitute for
+                       them. */
                     'original_refundable' => $credit,
+                    'original_shipping_refundable' => $shippingCredit,
+                    'original_shipping_source' => $shippingSource,
                     'replacement_price' => $quoted,
+                    'replacement_shipping_charge' => $replacementShipping,
+                    /* `J371`: whether the merchant had CONFIRMED the shipping-refund preference
+                       this row's shipping component rests on. A figure resting on an unconfirmed
+                       preference is a different fact from one resting on a confirmed one, and the
+                       ruling asks for the confirmation rather than for a guess. */
+                    'shipping_policy_confirmed' => ($wholeOrder['shipping_policy_disclosure'] ?? '')
+                        === \App\Services\RefundPolicy::DISCLOSURE_CONFIRMED,
                     'difference' => $difference,
                     'currency_code' => $currency,
                     'direction' => $direction,
@@ -769,7 +978,26 @@ class OrderExchange
             self::settleRefundDifference($storeId, (int) $exchangeId, $original, abs($difference), $currency);
         }
 
-        self::attribute($original, $storeId, $exchangeId, $productId, $credit, $quoted, $difference, $direction);
+        /*
+         * `J332`: THE AUDIT ROW CARRIES ALL FOUR COMPONENTS, read from the STORED row for the two
+         * original-side ones so the entry cannot disagree with the record. `J41`'s first clause is
+         * *"auditable"*, and an audit entry that named the merchandise credit and the replacement
+         * price alone would leave a reader to infer the delivery charges from the difference — the
+         * reconstruction the ruling's "keep these components separate" forbids.
+         */
+        self::attribute(
+            $original,
+            $storeId,
+            $exchangeId,
+            $productId,
+            $credit,
+            (float) ($stored->original_shipping_refundable ?? 0),
+            (string) ($stored->original_shipping_source ?? ''),
+            $quoted,
+            (float) ($stored->replacement_shipping_charge ?? 0),
+            $difference,
+            $direction
+        );
 
         return [self::EXCHANGED, self::rowById($storeId, (int) $exchangeId), ''];
     }
@@ -1440,13 +1668,46 @@ class OrderExchange
      * `FLOAT_PRECISION`'s basis. Both statements name `store_id`, which is why
      * `ServiceLayerRawQueryInventoryTest` counts them in `$scoped`.
      */
-    private static function creditAlreadyCommitted(int $storeId, int $orderId, array $returnedProductIds): ?float
+    private static function creditAlreadyCommitted(int $storeId, int $orderId, array $returnedProductIds): ?array
     {
         try {
-            $committed = (float) DB::table(self::TABLE)
+            /*
+             * `J332` — BOTH ORIGINAL-SIDE COMPONENTS, FROM ONE READ.
+             * =====================================================================================
+             *
+             * This was `->sum('original_refundable')`, and the figure it feeds is the remainder the
+             * NEXT exchange may credit. Once an exchange can also carry the original shipping
+             * refund entitlement, a sum of one column understates what has been committed by the
+             * delivery charge — which is the back door through which that charge gets paid twice,
+             * the thing the ruling forbids in terms.
+             *
+             * ONE `get()` RATHER THAN TWO `sum()`S, and the reason is not only tidiness. The
+             * shipping component's own gate needs to know whether ANY exchange on this order
+             * already carries it, and reading that separately would be a second snapshot of one set
+             * — inside the same transaction and the same `lockForUpdate()`, so consistent today,
+             * and a second thing to keep that way. Both answers now come from the rows this method
+             * already had to read. It is also one fewer raw entry point in
+             * `Feature\Tenancy\ServiceLayerRawQueryInventoryTest`'s census, which counts them.
+             *
+             * A LEGACY ROW IS COUNTED, NOT RECOMPUTED. `original_shipping_refundable` is 0.00 on
+             * every row written before `J332`, which is the honest reading of it: whatever such a
+             * row credited, it credited in one figure, and that figure is still counted here in
+             * full. `J332`: *"No retrospective financial adjustments."*
+             */
+            $exchangeRows = DB::table(self::TABLE)
                 ->where('store_id', $storeId)
                 ->where('original_order_id', $orderId)
-                ->sum('original_refundable');
+                ->get(['original_refundable', 'original_shipping_refundable']);
+
+            $committed = 0.0;
+            $shippingGranted = 0.0;
+
+            foreach ($exchangeRows as $exchangeRow) {
+                $committed += (float) ($exchangeRow->original_refundable ?? 0);
+                $shippingGranted += (float) ($exchangeRow->original_shipping_refundable ?? 0);
+            }
+
+            $committed += $shippingGranted;
 
             $refundRows = DB::table('order_refunds')
                 ->where('store_id', $storeId)
@@ -1467,7 +1728,17 @@ class OrderExchange
                 $refunded += max(0.0, (float) ($refund->refund_amount ?? 0));
             }
 
-            return round($committed + $refunded, 2);
+            /*
+             * `J332`: TWO ANSWERS FROM ONE SNAPSHOT. `committed` is what the next exchange must
+             * stay inside; `shipping_granted` is whether the original delivery charge has already
+             * been credited on this order, which decides whether THIS exchange may carry it. They
+             * are returned together because they are derived from one read of one set, inside one
+             * transaction, under one lock.
+             */
+            return [
+                'committed' => round($committed + $refunded, 2),
+                'shipping_granted' => round($shippingGranted, 2),
+            ];
         } catch (\Throwable $theReadFailed) {
             /*
              * **FAILS CLOSED, AND IT RETURNS `null` RATHER THAN A SENTINEL AMOUNT.** This returned
@@ -1495,6 +1766,125 @@ class OrderExchange
 
             return null;
         }
+    }
+
+    /**
+     * `J332` — THE ORIGINAL ORDER'S SHIPPING REFUND ENTITLEMENT FOR **THIS** EXCHANGE.
+     * =============================================================================================
+     *
+     * The owner's `J332` of 2026-12-03, verbatim on this point: *"Use the merchant's actual approved
+     * and disclosed shipping-refund policy, subject to applicable customer rights. ... Do not
+     * automatically grant or withhold the original delivery charge merely because the operation is
+     * called an exchange. Do not count the original delivery charge twice. Implement both doors
+     * using the same approved entitlement calculation."*
+     *
+     * **NO ARITHMETIC HERE PRODUCES THE FIGURE, exactly as clause 3 on the class says of the
+     * credit.** `$wholeOrder` is `RefundIntegrityService::refundEntitlementLimit()`'s answer for the
+     * WHOLE original order — the same method, the same shipping arm, the same single read of the
+     * merchant's disclosed `shiping_deduct` policy, the same whole-order-return predicate and the
+     * same paid-amount bound that the refund door takes its own shipping figure from. This method
+     * decides only WHICH of an order's exchanges carries it.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHAT WAS MEASURED BEFORE THIS EXISTED, IN BOTH DIRECTIONS — WHICH IS WHY THE RULING SAYS
+     * "GRANT **OR** WITHHOLD"
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * On the canonical `J41` order (goods 200.00 + 50.00, delivery 20.00, tax 10.00, paid 280.00),
+     * every line returned, store offering a shipping refund:
+     *
+     *   LINE-RETURN DOOR (`return: 1`, `qty` left alone). {@see lineOnlyView()} leaves the OTHER
+     *   line with `qty 1`, so the engine reads a PARTIAL return and withholds the shipping — for
+     *   every line, so the 20.00 the refund door grants was granted by the exchange door **nowhere**.
+     *   Refund door 280.00; exchanges 200.00 + 50.00 = **250.00**, a 20.00 shortfall to a customer
+     *   who had returned everything.
+     *
+     *   REFUND-REQUEST DOOR (`qty` driven to 0, value banked). The narrowed view satisfies the
+     *   engine's `everyLineEmpty` test, so EVERY per-line view reads as a whole-order return and
+     *   picked up the delivery charge — **once per exchange**. The line-value ceiling clamped it
+     *   away, so the double was latent rather than paid.
+     *
+     * Same order, same obligation, same disclosed policy, and the answer followed which return door
+     * the merchant had happened to use. That is the *"automatically grant or withhold merely because
+     * the operation is called an exchange"* the ruling forbids.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * "DO NOT COUNT THE ORIGINAL DELIVERY CHARGE TWICE" — TWO INDEPENDENT CONTROLS
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     *   1. **AT MOST ONE EXCHANGE ON AN ORDER CARRIES IT.** `$alreadyGranted` comes from the SAME
+     *      read as the committed credit — {@see creditAlreadyCommitted()}, inside the transaction
+     *      and under its `lockForUpdate()` — so two concurrent creates on one order serialise and
+     *      the second sees the first's component, and the two answers cannot come from two
+     *      snapshots of one set. Whichever exchange was recorded first carries it; the other records
+     *      {@see SHIPPING_ALREADY_GRANTED} so a 0.00 can be told from *"this order has no shipping
+     *      entitlement"*.
+     *   2. **THE ORDER'S OWN REMAINING ENTITLEMENT.** `$headroom` is what is left of the whole-order
+     *      entitlement after everything already committed and after this exchange's merchandise
+     *      credit — and that entitlement contains the delivery charge exactly ONCE. So even a
+     *      legacy row that folded a carriage charge into its single credit column cannot be joined
+     *      by a second grant of the same charge: the remainder has already absorbed it.
+     *
+     * A share is never written. If the headroom cannot carry the whole recorded charge the component
+     * is WITHHELD with {@see SHIPPING_NO_HEADROOM}, because a fraction of a delivery charge in a
+     * money column is the guess this class refuses to make about every other figure, and withholding
+     * is the direction that cannot overpay.
+     *
+     * @param  array<string, mixed>  $wholeOrder  the engine's entitlement for the whole original order
+     * @param  float  $alreadyGranted  what this order's existing exchanges already carry
+     * @param  float  $headroom  what is left of that entitlement for this exchange
+     * @return array{0: float, 1: string}  [the component, the reason it is what it is]
+     */
+    private static function originalShippingEntitlement(
+        array $wholeOrder,
+        float $alreadyGranted,
+        float $headroom,
+        int $storeId,
+        int $orderId
+    ): array {
+        $entitled = max(0.0, round((float) ($wholeOrder['shipping'] ?? 0.0), 2));
+
+        /*
+         * THE ENGINE'S OWN REASON IS CARRIED THROUGH, never restated. `SHIPPING_WITHHELD_POLICY`,
+         * `SHIPPING_WITHHELD_PARTIAL_RETURN` and `SHIPPING_WITHHELD_ORDER_TOTAL_FALLBACK` are the
+         * refund door's three answers, and an exchange that reported a fourth wording for one of
+         * them would be a second opinion about one merchant's disclosed terms — the defect
+         * `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`
+         * exists to prevent.
+         */
+        if ($entitled <= 0.0) {
+            return [0.0, (string) ($wholeOrder['shipping_source']
+                ?? RefundIntegrityService::SHIPPING_WITHHELD_PARTIAL_RETURN)];
+        }
+
+        /*
+         * **THE READ THAT PRODUCED `$alreadyGranted` FAILS CLOSED, AND IT IS
+         * {@see creditAlreadyCommitted()}'s OWN**: *"I could not read whether another exchange
+         * already took the delivery charge"* must not read as *"none did"*, because that is the
+         * reading under which one charge is credited twice. That method answers `null` on an
+         * unreadable table and `record()` refuses the whole exchange before reaching here, so this
+         * method is never handed a guess — which is why it has no `catch` of its own and no second
+         * query to put one around.
+         */
+        if (round($alreadyGranted, 2) > 0.0) {
+            return [0.0, self::SHIPPING_ALREADY_GRANTED];
+        }
+
+        if ($headroom + 0.005 < $entitled) {
+            Log::info('An exchange withheld the original shipping entitlement: the order\'s remaining entitlement cannot carry it', [
+                'store_id' => $storeId,
+                'order_id' => $orderId,
+                'entitled' => (string) $entitled,
+                'headroom' => (string) $headroom,
+                'reason' => 'J332. The sum of everything credited against one order is bounded by '
+                    . 'that order\'s own whole-order entitlement, which contains the delivery '
+                    . 'charge once. A share of it is never written.',
+            ]);
+
+            return [0.0, self::SHIPPING_NO_HEADROOM];
+        }
+
+        return [$entitled, self::SHIPPING_GRANTED];
     }
 
     /**
@@ -1907,7 +2297,10 @@ class OrderExchange
         $exchangeId,
         int $productId,
         float $credit,
+        float $originalShipping,
+        string $originalShippingSource,
         float $quoted,
+        float $replacementShipping,
         float $difference,
         string $direction
     ): void {
@@ -1917,11 +2310,17 @@ class OrderExchange
                 'order_id' => (int) $original->id,
                 'exchange_id' => (int) $exchangeId,
                 'product_id' => $productId,
+                /* `J332`'s four components, each named. `original_shipping_source` is why the
+                   second one is what it is -- a 0.00 with no reason cannot be told from "another
+                   exchange on this order already carries the delivery charge". */
                 'original_refundable' => (string) $credit,
+                'original_shipping_refundable' => (string) $originalShipping,
+                'original_shipping_source' => $originalShippingSource,
                 'replacement_price' => (string) $quoted,
+                'replacement_shipping_charge' => (string) $replacementShipping,
                 'difference' => (string) $difference,
                 'direction' => $direction,
-                'decision' => 'J41',
+                'decision' => 'J41, J332',
             ]);
         } catch (\Throwable $theAttributionFailed) {
             Log::error('An order exchange could not be attributed; the exchange itself stands', [

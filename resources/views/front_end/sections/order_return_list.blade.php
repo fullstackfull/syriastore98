@@ -84,6 +84,42 @@
                                     the engine. `OrderController::order_exchange()` records the same
                                     reason for the merchant side.
                                 --}}
+                                {{--
+                                    `J332`, 2026-12-03: «Keep these components separate: Original
+                                    merchandise credit. Original shipping refund entitlement.
+                                    Replacement merchandise price. Replacement shipping charge.»
+
+                                    The shopper saw only the netted difference, so the one number
+                                    they are asked to pay (or are owed) could not be checked against
+                                    anything. Each component is now shown beside it. The delivery
+                                    lines appear only when they carry a figure: a shopper who was
+                                    charged no redelivery fee, and whose order was only partly
+                                    returned, should not be shown two zeroes to puzzle over -- and a
+                                    0.00 "delivery refunded" on the SECOND exchange of one order
+                                    would be read as a refusal when the truth is that the first
+                                    exchange already carries the charge, which is what the ruling's
+                                    "do not count the original delivery charge twice" produces.
+                                --}}
+                                <div class="shopper-exchange-credit">
+                                    {{ __('Credit for the returned item') }}:
+                                    {{ number_format((float) ($exchange->original_refundable ?? 0), 2, '.', '') }}
+                                </div>
+                                @if (round((float) ($exchange->original_shipping_refundable ?? 0), 2) > 0)
+                                    <div class="shopper-exchange-original-shipping">
+                                        {{ __('Original delivery charge refunded') }}:
+                                        {{ number_format((float) ($exchange->original_shipping_refundable ?? 0), 2, '.', '') }}
+                                    </div>
+                                @endif
+                                <div class="shopper-exchange-replacement-price">
+                                    {{ __('Replacement price') }}:
+                                    {{ number_format((float) ($exchange->replacement_price ?? 0), 2, '.', '') }}
+                                </div>
+                                @if (round((float) ($exchange->replacement_shipping_charge ?? 0), 2) > 0)
+                                    <div class="shopper-exchange-replacement-shipping">
+                                        {{ __('Replacement delivery charge') }}:
+                                        {{ number_format((float) ($exchange->replacement_shipping_charge ?? 0), 2, '.', '') }}
+                                    </div>
+                                @endif
                                 <div class="shopper-exchange-difference">
                                     {{ __('Difference') }}:
                                     {{ number_format((float) ($exchange->difference ?? 0), 2, '.', '') }}

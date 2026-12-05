@@ -91,7 +91,19 @@ class SettingsPanelContractTest extends TestCase
            where resolving a figure by arithmetic would not be. The handler writes every posted name
            into `settings` for the caller's store, so a new one is a schema decision and belongs
            here in the same change. */
-        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'require_inspection', 'shiping_deduct']],
+        /* `shipping_policy_confirmed` ADDED 2026-12-05 by `J371`/`J332`: the owner ruled that
+           merchants must confirm their actual shipping-refund policy once, because the
+           `shiping_deduct` switch's label was BACKWARDS in both languages until `GAP-1114` and a
+           stored value may be the opposite of what the merchant intended. The panel posts the name
+           only while the confirmation is outstanding, so the field is CONDITIONAL in the rendered
+           screen and UNCONDITIONAL in this file's scan -- which is the right way round: this census
+           reads the source, and a name the source can post is contract whether or not today's state
+           renders it. `OrderRefundController::updateStatus()` needed no change; it writes one row
+           per posted name. */
+        'refund_setting' => ['refund.settings', [
+            'attachment', 'manage_stock', 'require_inspection', 'shiping_deduct',
+            'shipping_policy_confirmed',
+        ]],
         /* `display_tax_option` LEFT THIS LIST BECAUSE IT LEFT THE PRODUCT (`J183`, 2026-12-02).
            The owner ruled the control redundant: `TaxOptionController::taxSettings()`'s assignment
            was the only occurrence of the name anywhere under `app/`, so the value was written and

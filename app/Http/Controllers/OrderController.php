@@ -2222,6 +2222,11 @@ public function store(Request $request)
             'replacement_product_id' => $request->replacement_product_id,
             'replacement_variant_id' => $request->replacement_variant_id,
             'replacement_price' => $request->replacement_price,
+            /* `J332` component 4. Forwarded rather than resolved: the service refuses a value that
+               is not a usable amount and treats an absent one as no carriage charge, which is what
+               an exchange with no redelivery fee is. Nothing here infers it from a shipping table
+               or from the original order's own delivery charge. */
+            'replacement_shipping_charge' => $request->replacement_shipping_charge,
             'units' => $request->units,
             'notes' => $request->notes,
         ], auth()->user());
@@ -2271,7 +2276,22 @@ public function store(Request $request)
              * the answer does not move with the application locale either.
              */
             'original_refundable' => number_format((float) ($exchange->original_refundable ?? 0), 2, '.', ''),
+            /*
+             * `J332` — THE FOUR COMPONENTS, REPORTED SEPARATELY SO NO CLIENT CAN DOUBLE-COUNT THEM.
+             *
+             * The owner's ruling keeps the original merchandise credit, the original shipping refund
+             * entitlement, the replacement merchandise price and the replacement carriage charge
+             * apart, and a response that gave only the first and third would leave a merchant's
+             * screen to infer the other two from the difference — which is exactly the
+             * reconstruction the ruling forbids. `original_shipping_source` says WHY the shipping
+             * component is what it is, so a 0.00 can be told from "another exchange on this order
+             * already carries the delivery charge".
+             */
+            'original_shipping_refundable' => number_format((float) ($exchange->original_shipping_refundable ?? 0), 2, '.', ''),
+            'original_shipping_source' => (string) ($exchange->original_shipping_source ?? ''),
             'replacement_price' => number_format((float) ($exchange->replacement_price ?? 0), 2, '.', ''),
+            'replacement_shipping_charge' => number_format((float) ($exchange->replacement_shipping_charge ?? 0), 2, '.', ''),
+            'shipping_policy_confirmed' => (bool) ($exchange->shipping_policy_confirmed ?? false),
             'difference' => number_format((float) ($exchange->difference ?? 0), 2, '.', ''),
             'direction' => (string) ($exchange->direction ?? ''),
             'settlement_state' => (string) ($exchange->settlement_state ?? ''),
@@ -2299,6 +2319,9 @@ public function store(Request $request)
             \App\Services\OrderExchange::REFUSED_LINE_NOT_RETURNED => __('Mark the item returned first; there is nothing to exchange yet.'),
             \App\Services\OrderExchange::REFUSED_ALREADY_EXCHANGED => __('This item has already been exchanged.'),
             \App\Services\OrderExchange::REFUSED_NO_QUOTED_PRICE => __('Enter the price of the replacement item.'),
+            /* `J332`: the replacement carriage charge is quoted, never inferred. Absent means none,
+               so this sentence is only ever reached by a value that is not a usable amount. */
+            \App\Services\OrderExchange::REFUSED_NO_QUOTED_SHIPPING => __('Enter the delivery charge for the replacement as an amount, or leave it empty if there is none.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_FOREIGN => __('That replacement item does not belong to this store.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_MISSING => __('That replacement item could not be found.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_UNAVAILABLE => __('There is not enough stock of the replacement item.'),
