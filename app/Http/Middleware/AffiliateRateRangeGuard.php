@@ -144,6 +144,25 @@ class AffiliateRateRangeGuard
                 continue;
             }
 
+            /*
+             * EACH OF THE THREE RULES REFUSES SOMETHING DIFFERENT, AND TWO OF THEM LOOK REDUNDANT
+             * WHEN THEY ARE NOT -- measured, because both naive readings invite a simplification
+             * that silently widens what a merchant may configure (`F-6`).
+             *
+             *   `min:0`  IS WHAT REFUSES A NEGATIVE, NOT `numeric`. `is_numeric('-5')` is **true**,
+             *            so dropping `min:0` on the belief that `numeric` covers the sign readmits
+             *            `-5` -- which `$table->integer('percentage')` is signed enough to store.
+             *   `numeric` IS WHAT REFUSES `2,5` AND `٢٫٥`. `is_numeric()` is false for both, where
+             *            MySQL's string-to-number coercion would have taken the leading numeric
+             *            prefix (`2` and `0`) and said nothing. A bilingual product receives both.
+             *   `max:`   is the column's own ceiling, rendered exactly by `limitForColumn()`.
+             *
+             * AND `numeric` DOES NOT REFUSE AN EMPTY STRING HERE, although `is_numeric('')` is
+             * false: Laravel skips a non-implicit rule for `''`, so that decision stays with the
+             * vendored `'required'` and this guard does not duplicate it. `'0'` passes, being a
+             * legitimate zero-commission configuration. All four directions are pinned by
+             * {@see \Tests\Feature\Marketing\AffiliateRateRangeGuardTest}.
+             */
             $rules[$field] = 'numeric|min:0|max:' . $limit;
             $names[$field] = __($field === 'percentage' ? 'Commission Percentage' : 'Minimum Threshold Amount');
         }
