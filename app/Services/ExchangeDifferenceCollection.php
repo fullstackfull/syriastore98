@@ -122,15 +122,31 @@ use Illuminate\Support\Facades\Schema;
  *
  * So `store_id` is written out at **every** statement here, which is also why
  * `Feature\Tenancy\ServiceLayerRawQueryInventoryTest` counts them among the scoped statements.
- * **The three exceptions are deliberate and are all reads that must be table-wide**: the two
- * capture-reference checks in {@see confirm()}, whose whole question is *"does this reference
- * belong to somebody else"*, and {@see liveRequestFor()}, whose question is *"does ANY row already
- * block this exchange"*. A store predicate on any of them would make the guard MISS exactly the
- * thing it exists to refuse — the inverted failure direction `UserDeletionSafety` records for its
- * own store-less counts, where a scoped count would let a destructive delete through. Each is keyed
- * on an identifier the caller already holds and already validated (a capture reference it is
- * presenting, or an exchange id proved to be this store's two statements earlier), and the only
- * thing any of them can produce is a refusal, so none discloses anything.
+ * **FIVE statements do not, and this said THREE until the census was run** — which is the figure
+ * hazard `CLAUDE.md` records, arriving in the paragraph that was claiming the figure. The
+ * measurement is `ServiceLayerRawQueryInventoryTest`'s own: **12 scoped, 5 store-less**, and all
+ * five are declared by name in that file's `STORE_LESS_BY_DESIGN` with their reasons. They fall
+ * into THREE arguments, which is what the wrong number was counting:
+ *
+ *   * **The two capture-reference checks in {@see confirm()} are table-wide BECAUSE THAT IS THE
+ *     GUARD.** The question is *"does this reference belong to somebody else"*, so a `store_id`
+ *     predicate would make each one MISS exactly the attack it exists to refuse — the inverted
+ *     failure direction `UserDeletionSafety` records for its own store-less counts, where a scoped
+ *     count lets a destructive delete through. Each is an `->exists()` on a reference the caller is
+ *     presenting, and the only thing either can produce is a refusal.
+ *   * **{@see liveRequestFor()} is keyed on the EXCHANGE, which has exactly one store**, and its
+ *     caller has already validated that exchange against both the order row's `store_id` and the
+ *     order id. It must match the platform-wide UNIQUE key on `blocking_exchange_id` exactly: a
+ *     narrower read would answer "free" where the engine answers "taken", turning a refusal into
+ *     an HTTP 500.
+ *   * **The two reads keyed on the request's PRIMARY KEY resolve the subject before anything
+ *     compares a tenant**, which is the shape `OrderExchange` and `GatewayReference` already use. A
+ *     `store_id` predicate taken from the caller is not a tenant check — it compares the caller's
+ *     own two values, the shape `CLAUDE.md` records four separate defects for. {@see confirm()}
+ *     takes the store FROM THE ROW; {@see customerTransition()} carries `customer_id` from the
+ *     authenticated `Customer`, which is globally unique and so bounds the row on its own, and
+ *     compares `store_id` immediately afterwards. In both the AUTHORITY is the conditional UPDATE
+ *     that follows, and it carries `store_id`.
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════════
  * 6. WHAT THIS CLASS DELIBERATELY DOES NOT DO
