@@ -2174,6 +2174,19 @@ Route::get(
     // renders `support.edit`, the ticket conversation screen, at `support_ticket.edit`.
     Route::post('ticket/{id}/conversion', [SupportTicketController::class, 'conversion_store'])->name('conversion.store');
     Route::post('ticket-status-change/{id}', [SupportTicketController::class, 'ticket_status_change'])->name('support_ticket.status.change');
+    /*
+     * `SUPPORT-001` -- WHO OWNS A TICKET, AND BY WHEN. The assignee and SLA halves of gap (a).
+     *
+     * DECLARED ONCE, AND BELOW ITS SIBLINGS ON PURPOSE: CLAUDE.md records that a later declaration
+     * REPLACES an earlier one for the same method+URI and silently drops the earlier middleware,
+     * which is how `support_ticket.view` survived the resource being restricted. `ticket/{id}/assign`
+     * collides with nothing -- `conversion.store` is `ticket/{id}/conversion` and the resource's
+     * members are `support_ticket/{id}`.
+     *
+     * The group's middleware is the gate that answers first; the handler's own `Manage Support
+     * Ticket` check and tenant confinement are inside `SupportTicketController::assign()`.
+     */
+    Route::post('ticket/{id}/assign', [SupportTicketController::class, 'assign'])->name('support_ticket.assign');
 
     //Question-answer
     Route::resource('product-question', ProductQuestionController::class);

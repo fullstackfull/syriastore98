@@ -268,9 +268,11 @@ class RequiredFieldMarkerTest extends TestCase
            THE STOREFRONT HALF CONTRIBUTES NOTHING AND IS NOT COUNTED EITHER WAY:
            `resources/views/front_end/pages/complementary-products.blade.php` is under `front_end/`,
            which this census excludes by directory, and it holds no form. */
-        $this->assertSame(184, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 184 after '
-            . '`PRD-005` added one (the complementary-product picker on '
+        $this->assertSame(185, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 185 after '
+            . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
+            . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
+            . '`PRD-005` adding one (the complementary-product picker on '
             . 'product_complement/index.blade.php) on top of '
             . '`PRD-003`/`PRD-006` adding two (the collection name on '
             . 'product_collection/_form.blade.php and the customisation label on '

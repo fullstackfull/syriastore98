@@ -70,23 +70,60 @@ class SupportTicketController extends Controller
             return null;
         }
 
+        $root = $this->actingTenantRoot();
+
+        if ($root === null) {
+            return [];
+        }
+
+        return Store::withoutGlobalScopes()
+            ->where('created_by', $root->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
+    /**
+     * THE TYPE-`admin` MERCHANT AT THE ROOT OF THE ACTING PRINCIPAL'S TENANT, or null.
+     *
+     * EXTRACTED FROM {@see actingTenantStoreIds()} WITHOUT CHANGING ONE OF ITS ANSWERS, and the
+     * reason to extract rather than restate is this repository's most-repeated lesson: a second copy
+     * of a rule is the copy nobody updates. `SUPPORT-001`'s assignment door needs the ROOT itself
+     * (to ask which users belong to this tenant) where the three older doors need its STORES, and
+     * the P1-SEC-67b condition below is the load-bearing half for both.
+     *
+     * WHY THE ROOT MUST BE TYPE `admin`. Every merchant has `created_by = 1`, and a merchant can
+     * demote their own `type` through the product -- which drops `creatorId()` to 1 and used to make
+     * `sameTenant()` true against EVERY merchant (`docs/security/P0-USER-DELETION-CASCADE.md` §7).
+     * So `created_by = 1` is not a tenant, and a root that is not a type-`admin` row resolves
+     * nothing rather than resolving the operator.
+     *
+     * THE OPERATOR BRANCH STAYS IN THE CALLER, deliberately: `actingTenantStoreIds()` answers `null`
+     * for the operator BEFORE asking for a root, because `null` there means "add no predicate" and
+     * the operator has no tenant root to find. Moving that branch in here would make this method
+     * answer a question it is not asked.
+     */
+    private function actingTenantRoot(): ?\App\Models\User
+    {
+        $user = auth('web')->user();
+
+        if (! $user instanceof \App\Models\User) {
+            return null;
+        }
+
         $root = $user->creatorId();
 
         if (empty($root)) {
-            return [];
+            return null;
         }
 
         $rootUser = \App\Models\User::withoutGlobalScopes()->find($root);
 
         if (! $rootUser || strtolower(trim((string) $rootUser->type)) !== 'admin') {
-            return [];
+            return null;
         }
 
-        return Store::withoutGlobalScopes()
-            ->where('created_by', $root)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
+        return $rootUser;
     }
 
     /** Narrow a ticket query to the acting principal's tenant. Callers refuse on an empty set. */
@@ -127,8 +164,60 @@ class SupportTicketController extends Controller
             $ticket = $this->confineToTenant(SupportTicket::query(), $storeIds)->find($id);
             if($ticket)
             {
+                /*
+                 * `SUPPORT-001` -- the assignment and SLA card's data.
+                 *
+                 * `assignmentAvailable` IS ASKED RATHER THAN ASSUMED. The migration that creates
+                 * `support_ticket_assignments` is not authorised against production (CLAUDE.md §2),
+                 * so on an installation where it has not run the card must be ABSENT and the rest of
+                 * this screen must still work -- the `OrderShipments::available()` pattern. A view
+                 * that read the table unconditionally would answer HTTP 500 on the merchant's own
+                 * reply screen.
+                 *
+                 * `canAssign` IS A SEPARATE PERMISSION FROM THIS SCREEN'S OWN. `edit()` asks
+                 * `Replay Support Ticket`; the assign door asks `Manage Support Ticket`, the desk's
+                 * permission. A reply-only principal therefore SEES the owner and the deadline and
+                 * is offered no control to change them, which is what the two permissions already
+                 * mean elsewhere on this desk.
+                 */
+                $assignmentAvailable = \App\Services\SupportTicketAssignments::available();
+                $canAssign = (bool) (auth()->user() && auth()->user()->isAbleTo('Manage Support Ticket'));
+                $assignment = $assignmentAvailable
+                    ? \App\Services\SupportTicketAssignments::forTicket((int) $ticket->id)
+                    : null;
 
-                return view('support.edit', compact('ticket'));
+                /*
+                 * THE ASSIGNEE'S NAME IS RESOLVED HERE AND NOT IN THE VIEW, and it is read
+                 * INDEPENDENTLY of the dropdown's list rather than looked up inside it. The two
+                 * sets differ on purpose: a staff member who has since been deleted, or one moved
+                 * out of this tenant, is no longer assignable but IS still named on the row -- and
+                 * the migration's header argues that this is a fact the merchant should see and
+                 * re-assign, not one to hide. A view that resolved the name from `assignableUsers`
+                 * would render those tickets as assigned to nobody.
+                 *
+                 * `withoutGlobalScopes()` because `User` carries no StoreScope at all; the row was
+                 * already confined to this tenant when it was written.
+                 */
+                $assigneeName = null;
+
+                if ($assignment !== null) {
+                    $assignee = \App\Models\User::withoutGlobalScopes()->find($assignment->assigned_to);
+                    $assigneeName = $assignee->name ?? __('Unknown');
+                }
+
+                return view('support.edit', [
+                    'ticket' => $ticket,
+                    'assignmentAvailable' => $assignmentAvailable,
+                    'canAssign' => $canAssign && $assignmentAvailable,
+                    'assignment' => $assignment,
+                    'assigneeName' => $assigneeName,
+                    'sla' => $assignmentAvailable
+                        ? \App\Services\SupportTicketAssignments::slaStateFor((int) $ticket->id)
+                        : null,
+                    'assignableUsers' => $canAssign ? $this->assignableUsers() : collect(),
+                    'dueWindows' => \App\Services\SupportTicketAssignments::DUE_WITHIN_HOURS,
+                    'defaultDueWindow' => \App\Services\SupportTicketAssignments::DEFAULT_DUE_WITHIN_HOURS,
+                ]);
             }
         }
         else
@@ -322,6 +411,11 @@ class SupportTicketController extends Controller
             }
 
             SupportConversion::where('ticket_id', $ticket->id)->delete();
+            // `SUPPORT-001` -- the assignment goes with the ticket, by the RESOLVED ticket's id for
+            // the same reason the conversation does. There is no database-level cascade on purpose:
+            // the migration's header gives the reason (foreign keys are off on this application's
+            // SQLite connection, so a cascade would hold on MySQL and not in the suite).
+            \App\Services\SupportTicketAssignments::forget((int) $ticket->id);
             SupportTicket::where('id', $ticket->id)->delete();
             return redirect()->back()->with('success', __('Ticket Delete succefully.'));
         }
@@ -422,4 +516,162 @@ class SupportTicketController extends Controller
         }
     }
 
+    /**
+     * `SUPPORT-001` — GIVE A TICKET AN OWNER AND A RESPONSE DEADLINE.
+     *
+     * ---------------------------------------------------------------------------------------------
+     *  THE AUDIENCE IS THE DESK'S OWN, AND `D-P6-14` IS NOT ANSWERED HERE
+     * ---------------------------------------------------------------------------------------------
+     *
+     * This door asks `Manage Support Ticket` — the permission `index()` already asks for the ticket
+     * list — and adds **no operator bypass**. That is a deliberate non-decision, not an oversight of
+     * CLAUDE.md's operator-first rule:
+     *
+     *   - `isAbleTo()` refuses the platform operator by construction (`permissions_as_gates => false`
+     *     and there is no super-admin bypass), and `index()` additionally excludes them with a
+     *     `type != 'super admin'` string test. So the shipped support desk is MERCHANT-FACING.
+     *   - `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` records that exclusion as *"the shipped audience
+     *     and part of `D-P6-14`"* — an OPEN owner question. Writing `if ($isOperator || …)` here
+     *     would answer it by a side effect, in the one direction that widens who can act inside a
+     *     merchant's tenant.
+     *
+     * `TicketAssignmentAndSlaTest::test_the_platform_operator_is_refused_like_the_rest_of_this_desk`
+     * pins today's answer as a MEASUREMENT rather than an approval. If the owner rules the other way,
+     * that case is the line to change.
+     *
+     * ---------------------------------------------------------------------------------------------
+     *  THE ASSIGNEE ARRIVES AS A USER ID IN REQUEST INPUT, WHICH IS THE WHOLE RISK
+     * ---------------------------------------------------------------------------------------------
+     *
+     * CLAUDE.md: *"Always derive the target from the authenticated principal; never from request
+     * input"* — the shape behind five handlers in S16 and twenty-six more in S19. A `users.id` is
+     * exactly that input, and nothing about the column can defend it: without a predicate a merchant
+     * may attach ANY tenant's staff member to their own ticket, and that person's real name then
+     * renders on the screen beside the shopper's message — a cross-tenant disclosure of staff
+     * identity out of a field neither tenant can see.
+     *
+     * So the candidate is checked against {@see assignableUserIds()}, which is built from the ACTING
+     * PRINCIPAL'S OWN TENANT ROOT and never from anything the request said. `in_array(…, true)` —
+     * strict, because `in_array('5abc', [5])` is true in PHP's loose mode and the id comes off a
+     * query string as a string.
+     *
+     * ---------------------------------------------------------------------------------------------
+     *  THE REST, BRIEFLY
+     * ---------------------------------------------------------------------------------------------
+     *
+     *  - **THE TICKET COMES FROM THE ROUTE PARAMETER.** `ticket_status_change()`'s first defect was
+     *    reading `$request->id` so a posted id beat the URL; this handler never reads a body id.
+     *  - **TENANT CONFINEMENT IS EXPLICIT**, through `actingTenantStoreIds()`, because `StoreScope`
+     *    adds no predicate for an unresolved principal (`null_tenant => 'open'`) — the hole measured
+     *    on `edit()`, `destroy()`, `ticket_status_change()` and `conversion_store()` in turn.
+     *  - **THE ROW'S `store_id` IS THE TICKET'S**, never `getCurrentStore()`, which answers the
+     *    ACTOR's store: `null` for an unresolved staff member and the hardcoded `1` for the operator.
+     *    That is the measured defect that filed an operator's reply under store 1.
+     *  - **THE WINDOW IS A SAFE SET**, `SupportTicketAssignments::DUE_WITHIN_HOURS`, shared with the
+     *    control that renders it so the two cannot disagree about what is valid.
+     */
+    public function assign(Request $request, $id)
+    {
+        $user = auth()->user();
+
+        if (! $user || ! $user->isAbleTo('Manage Support Ticket')) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
+        if (! \App\Services\SupportTicketAssignments::available()) {
+            // The capability is not installed on this instance: the migration is CLAUDE.md §2's
+            // owner escalation and may not have run. Said plainly rather than answering 500.
+            return redirect()->back()->with('error', __('Ticket assignment is not available on this installation.'));
+        }
+
+        $storeIds = $this->actingTenantStoreIds();
+
+        if ($storeIds === []) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
+        $ticket = $this->confineToTenant(SupportTicket::query(), $storeIds)->find($id);
+
+        if (! $ticket) {
+            return redirect()->back()->with('error', __('Ticket not found'));
+        }
+
+        $assignee = $request->input('assigned_to');
+
+        if (! is_numeric($assignee) || ! in_array((int) $assignee, $this->assignableUserIds(), true)) {
+            return redirect()->back()->with('error', __('That is not a member of this team.'));
+        }
+
+        $window = $request->input('response_due_hours');
+
+        if ($window !== null && $window !== '' && ! \App\Services\SupportTicketAssignments::isAllowedWindow($window)) {
+            return redirect()->back()->with('error', __('That is not a response window this desk offers.'));
+        }
+
+        \App\Services\SupportTicketAssignments::assign(
+            (int) $ticket->id,
+            // The TICKET's store, never the actor's: see this method's docblock.
+            $ticket->store_id === null ? null : (int) $ticket->store_id,
+            (int) $assignee,
+            (int) $user->id,
+            ($window === null || $window === '') ? null : (int) $window
+        );
+
+        return redirect()->back()->with('success', __('Ticket assigned successfully.'));
+    }
+
+    /**
+     * THE PANEL USERS THE ACTING PRINCIPAL MAY NAME AS AN ASSIGNEE — the tenant root and everyone
+     * the root created.
+     *
+     * DERIVED FROM THE PRINCIPAL'S ROOT AND FROM NOTHING THE REQUEST SAID.
+     * {@see actingTenantRoot()} requires that root to be a type-`admin` row, which is the P1-SEC-67b
+     * condition: every merchant has `created_by = 1`, so without it a merchant who demoted their own
+     * `type` would resolve the OPERATOR as their root and this list would become every panel user on
+     * the platform.
+     *
+     * `withoutGlobalScopes()` because `User` carries no `StoreScope` at all (CLAUDE.md's table), so
+     * the call states that the absence of a predicate here is known rather than assumed — the
+     * confinement is the `created_by` / `id` pair, which is a real tenant predicate.
+     *
+     * TWO THINGS DELIBERATELY NOT FILTERED, both for the same reason the migration refuses a foreign
+     * key on `assigned_to`: a suspended colleague and a colleague with no support permission are
+     * FACTS A MERCHANT SHOULD SEE AND ACT ON, not rows to hide. Hiding them would silently change who
+     * can be given work, which is a product decision nobody has made. An operator row is excluded,
+     * through `UserPolicy::isOperator()` rather than a second spelling of the string test — belt and
+     * braces, since a type-`admin` root can own no operator.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\User>
+     */
+    private function assignableUsers()
+    {
+        $root = $this->actingTenantRoot();
+
+        if ($root === null) {
+            return collect();
+        }
+
+        return \App\Models\User::withoutGlobalScopes()
+            ->where(function ($query) use ($root) {
+                $query->where('created_by', $root->id)->orWhere('id', $root->id);
+            })
+            ->orderBy('name')
+            ->get()
+            ->reject(fn ($candidate) => \App\Policies\UserPolicy::isOperator($candidate))
+            ->values();
+    }
+
+    /**
+     * The same set as ids. ONE SOURCE: the dropdown the merchant sees and the predicate the door
+     * applies are the same query, so a candidate the screen offers cannot be one the door refuses
+     * and — the direction that matters — a candidate the screen does not offer cannot be accepted.
+     *
+     * @return list<int>
+     */
+    private function assignableUserIds(): array
+    {
+        return $this->assignableUsers()
+            ->map(fn ($candidate) => (int) $candidate->id)
+            ->all();
+    }
 }
