@@ -349,7 +349,33 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `ModuleAdministrativeRouteGuard`, which are security controls rather than new
                exposure. The reasoning is in `OwnedPathRawQueryInventoryTest`'s 47 -> 49 note and
                the sibling total's own note; it is not restated here. */
-            ['app' => 331, 'packages' => 45],
+            /* 331 -> 335 in `app/` on 2026-12-04 [`P04-CH-01` / `CHAN-001`..`CHAN-004`]: the four
+               `DB::table()` statements the merchant sales-channel screen needs, THREE of them the
+               tenant resolver itself. `MerchantChannelAccess`: `stores` by `created_by` (the
+               principal's owned set), `users` by id (is the tenant root a type-`admin` row, which
+               P1-SEC-67b requires), `stores` by id (does the operator's pointer name a row that
+               exists). `MerchantChannelController`: `products` by `store_id`, the catalogue the
+               per-channel rules screen walks.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: none of the four is builder-raw. All four are
+               `where`/`value`/`exists`/`pluck`/`get` with bound parameters, and the files contain
+               no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or any other builder-raw method —
+               so the invisible-site count below does NOT move and no new dynamic fragment needs
+               declaring. The one `havingRaw` this change introduced is in
+               `database/migrations/`, which this census does not scan (`app` and `packages` only).
+               WHY RAW AND NOT ELOQUENT, since that is the question a reader should ask of a
+               resolver: the `stores`/`users` reads ARE the tenancy decision, so they are asked of
+               the table rather than through a `Cachable` model that could answer from a cache a
+               raw write had left stale; and `Product` is `Cachable` AND absent from
+               `scoped_models`, so Eloquent would add no predicate and could serve a pre-write row.
+               The classification per site is in `RawQueryTenancyInventoryTest` (`products`
+               13 -> 14 with the unscoped half unmoved, `stores` 31 -> 33 with its unscoped half
+               30 -> 32, `users` 8 -> 9 unscoped), which is where the reasoning for each lives.
+               MEASURED BY THE LANE AND NOT AT INTEGRATION, which is the only reason this note
+               reads differently from the one above it: `tests/Feature/Tenancy` is in no lane's
+               per-slice set, so CLAUDE.md records the red landing on the integrator two merges
+               later. It was run here deliberately because this diff adds raw statements to
+               `app/`. */
+            ['app' => 335, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

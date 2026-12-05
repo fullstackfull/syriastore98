@@ -280,6 +280,152 @@ final class ChannelCatalogue
     }
 
     /**
+     * EVERY channel this store has registered, ascending by name.
+     *
+     * The merchant-facing READ of obligations 2 and 5: `is_ready` is the isolation switch
+     * («عزل التكاملات غير الجاهزة») and `catalogue_authority` is the data-ownership one
+     * («ملكية واضحة للبيانات»), and until this method existed a merchant could not see either.
+     *
+     * HERE RATHER THAN IN A CONTROLLER, for the reason this file's header gives about
+     * `channel_product_rules.store_id` being denormalised: *"so that EVERY statement in
+     * `ChannelCatalogue` can name the tenant in its own WHERE clause … a predicate that had to be
+     * reached through a join is a predicate a future reader can forget."* A list read in a
+     * controller is exactly that forgettable predicate, one layer up.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function channelsForStore(int $storeId): array
+    {
+        if (! $this->available() || $storeId <= 0) {
+            return [];
+        }
+
+        return $this->db->table(self::CHANNELS)
+            ->where('store_id', $storeId)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get()
+            ->map(static fn ($row) => (array) $row)
+            ->all();
+    }
+
+    /**
+     * This store's rules for ONE of its channels, keyed `"<productId>:<variantId>"`.
+     *
+     * KEYED, not a list, because the caller is a screen that walks the store's PRODUCTS and asks
+     * "what is the rule for this one" — and the alternative is a query per product. The key carries
+     * the variant because `channel_product_rules`' unique index is
+     * `(channel_id, product_id, variant_id)`: collapsing it to the product id would make two real
+     * rows one array entry and silently show the merchant whichever came back last.
+     *
+     * The channel is checked for ownership FIRST, so a channel id from request input can answer for
+     * no store but the one named here — the same ordering `setRule()` uses, for the same reason.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function rulesForChannel(int $storeId, int $channelId): array
+    {
+        if (! $this->available() || ! $this->channel($storeId, $channelId)) {
+            return [];
+        }
+
+        $keyed = [];
+
+        foreach (
+            $this->db->table(self::RULES)
+                ->where('store_id', $storeId)
+                ->where('channel_id', $channelId)
+                ->get() as $row
+        ) {
+            $keyed[((int) $row->product_id) . ':' . ((int) $row->variant_id)] = (array) $row;
+        }
+
+        return $keyed;
+    }
+
+    /**
+     * The channel row, only if it belongs to this store — as an array, for a caller outside this
+     * class. Null is "not yours or not there", and the two are deliberately one answer.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function channelForStore(int $storeId, int $channelId): ?array
+    {
+        if (! $this->available()) {
+            return null;
+        }
+
+        $row = $this->channel($storeId, $channelId);
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Record the two switches a merchant owns on a channel: their own on/off (`is_enabled`) and the
+     * integration's readiness (`is_ready`).
+     *
+     * OBLIGATION 5's MERCHANT-FACING DOOR. `registerChannel()` sets both at creation and nothing
+     * could change them afterwards, so a merchant whose integration broke had no way to take it out
+     * of publication — which is precisely what *«عزل التكاملات غير الجاهزة حتى لا توقف المتجر»*
+     * asks for. The merchant's typed rules are KEPT either way; `channelAccepts()` is what reads
+     * these two, and it publishes nothing when either is false.
+     *
+     * SEPARATE FROM `setCatalogueAuthority()` and from `registerChannel()`, for the reason that
+     * method's own docblock gives: who may overwrite a merchant's price is a decision, not a field
+     * on a form, and a door of its own is a door a reviewer can find.
+     *
+     * @param  array{is_enabled?: bool, is_ready?: bool, name?: string, default_publication?: string}  $attributes
+     */
+    public function setChannelState(int $storeId, int $channelId, array $attributes): string
+    {
+        if (! $this->available()) {
+            return self::REFUSED_UNAVAILABLE;
+        }
+
+        if (! $this->channel($storeId, $channelId)) {
+            return self::REFUSED_FOREIGN_CHANNEL;
+        }
+
+        $values = ['updated_at' => now()];
+
+        if (array_key_exists('default_publication', $attributes)) {
+            $default = (string) $attributes['default_publication'];
+
+            if (! in_array($default, self::PUBLICATION_STATES, true)) {
+                return self::REFUSED_UNKNOWN_PUBLICATION;
+            }
+
+            $values['default_publication'] = $default;
+        }
+
+        if (array_key_exists('is_enabled', $attributes)) {
+            $values['is_enabled'] = (bool) $attributes['is_enabled'];
+        }
+
+        if (array_key_exists('is_ready', $attributes)) {
+            $values['is_ready'] = (bool) $attributes['is_ready'];
+        }
+
+        // `code` is deliberately NOT accepted: it is the key a provider integration looks the
+        // channel up by (`channelIdFor()`), so renaming it would orphan every rule the integration
+        // writes. The display name is the merchant's to change; the code is not.
+        if (array_key_exists('name', $attributes)) {
+            $name = trim((string) $attributes['name']);
+
+            if ($name !== '') {
+                $values['name'] = $name;
+            }
+        }
+
+        $this->db->table(self::CHANNELS)
+            ->where('store_id', $storeId)
+            ->where('id', $channelId)
+            ->update($values);
+
+        return self::SAVED;
+    }
+
+    /**
      * The channel row, only if it belongs to this store.
      *
      * @return object|null

@@ -253,6 +253,46 @@ class CompanyMenuListener
             'permission' => 'Manage Products'
         ]);
 
+        /*
+         * `P04-CH-01` / `CHAN-001`…`CHAN-004` — THE CHANNEL DIMENSION'S WAY IN.
+         *
+         * Beside Product and Warehouses and on the SAME permission, for the reason the warehouse
+         * entry above gives: these three screens answer three questions about one catalogue —
+         * Product says what a store sells, Warehouses says where the units are, and this says which
+         * channels may sell it and at what price. `Manage Products` is a name
+         * `Utility::addNewData()` really seeds, and the skill is explicit that gating on a name no
+         * row exists for is a permanent 403 that would hide the item from everybody including the
+         * tenant owner.
+         *
+         * AND IT IS WHAT MAKES THE SCREEN REACHABLE AT ALL. `DeliveredScreenReachabilityTest`
+         * refuses a delivered feature with no entry point from outside itself; it once reported
+         * `merchant.announcements` as a screen that NO FILE IN THE APPLICATION NAMED, with handler,
+         * view, service and tests all passing and the uri the only way in.
+         *
+         * `order` IS 11, THE NEXT FREE SLOT, and not 6 beside Product. `menuTree()` sorts on this
+         * number, so inserting lower means renumbering Attributes, Tax, Testimonial, Question
+         * Answer and Warehouses — five unrelated entries moved for a cosmetic gain, and the
+         * warehouse entry's own comment records a first attempt at that producing a collision
+         * `menuTree()` resolves by array position.
+         *
+         * A CHILD ENTRY, so `'icon' => 'home'` matches its six siblings rather than introducing a
+         * glyph: `menu-tree.blade.php` emits the `<i>` only for a top-level entry, and
+         * `NavigationIconGlyphsResolveTest` asserts every icon this application asks for exists in
+         * the bundled Tabler font.
+         */
+        $menu->add([
+            'title' => __('Sales channels'),
+            'icon' => 'home',
+            'name' => 'salesChannels',
+            'parent' => 'products',
+            'order' => 11,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'merchant.channels',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
         $menu->add([
             'title' => __('Attributes'),
             'icon' => 'home',

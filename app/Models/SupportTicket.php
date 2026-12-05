@@ -77,14 +77,97 @@ class SupportTicket extends Model
      * says so) and would reintroduce the defect under a different spelling, and `rand()` is seeded
      * per process, so two workers that start in the same second can draw the same value.
      *
-     * NO UNIQUE INDEX IS ADDED. That is the structural fix, it is a persistent migration over a
-     * column that already holds colliding values, and CLAUDE.md section 2 makes such a migration an
-     * owner decision. 24 bits of entropy per second makes a collision improbable rather than
-     * impossible; the index is reported with GAP-176, not added here.
+     * THE UNIQUE INDEX IS NOW PREPARED, in
+     * `2026_12_04_000100_add_unique_index_to_support_tickets_ticket_id`, and is still not RUN
+     * against production -- that remains CLAUDE.md section 2's owner decision, and the migration
+     * refuses outright on a table that already holds duplicates because deciding the fate of an
+     * already-issued reference is destructive. 24 bits of entropy per second makes a collision
+     * improbable rather than impossible, which is why {@see newUniqueReference()} exists: with the
+     * index in place, the improbable case stops being a silent duplicate and becomes an HTTP 500 on
+     * a shopper's support request, and a writer has to ask for a reference that is actually free.
+     *
+     * THIS METHOD STAYS PURE and touches no database, so every caller that only needs a candidate
+     * -- a fixture, a probe -- pays for nothing.
      */
     public static function newReference(): string
     {
-        return time() . '-' . strtoupper(bin2hex(random_bytes(3)));
+        return static::referencePrefix() . strtoupper(bin2hex(random_bytes(3)));
+    }
+
+    /**
+     * The clock-led part of a reference, shared by {@see newReference()} and asserted by the tests.
+     *
+     * EXTRACTED RATHER THAN RESTATED. A test that spelled `time() . '-'` for itself would be a
+     * second copy of the format, and this project's record is that a second copy is wrong and
+     * passing: the format claim above ("every reference already in the table is a bare Unix second,
+     * so a number that stopped beginning with one would sort a six-month-old ticket after today's")
+     * is only worth anything if one expression produces it.
+     */
+    public static function referencePrefix(): string
+    {
+        return time() . '-';
+    }
+
+    /**
+     * A reference no row in `support_tickets` already carries.
+     *
+     * WHY A WRITER MUST USE THIS AND NOT {@see newReference()}. The unique index prepared for
+     * `SUPPORT-001` converts a collision from an invisible duplicate into a `QueryException`, and
+     * the shopper's ticket-create door does not wrap its `save()` -- so the index alone would trade
+     * a rare permanent defect for a rare HTTP 500 on a support request. Redrawing is the answer
+     * that leaves neither.
+     *
+     * BOUNDED, AND THE FALLBACK ADDS ENTROPY RATHER THAN REFUSING. An unbounded loop would hang a
+     * request if a second's draws were genuinely exhausted, and refusing would lose a shopper's
+     * support request over a 1-in-16,777,216 event. Six extra hex characters of the same shape
+     * extend the space by 2^24 while keeping the prefix -- so the sort order and every stored
+     * reference stay valid, which is the format constraint `newReference()`'s docblock records.
+     *
+     * THE PROBE IS `withoutGlobalScopes()` AND THE REASON IS NOT TENANCY. `SupportTicket` IS in
+     * `config/tenancy.php`'s `scoped_models`, so a plain `where()` here would ask "is this
+     * reference taken IN THE RESOLVED TENANT" -- and the index this guards is GLOBAL, so a scoped
+     * probe would answer the wrong question and hand back a reference another store holds.
+     * CLAUDE.md records the same trap from the assertion side: *"a plain `SupportTicket::find()` in
+     * a test answers against whichever tenant happens to be resolved, not against the table"*.
+     *
+     * `$candidate` IS A SEAM AND IT EXISTS BECAUSE THE RETRY CANNOT OTHERWISE BE PROVED. The real
+     * collision is a 1-in-16,777,216 event, so a test that waited for one would agree with a helper
+     * that probes and ignores the answer 16,777,215 times out of 16,777,216 -- CLAUDE.md's *"the
+     * test cannot tell the two readings apart"*, measured here as a surviving mutant. With the draw
+     * injectable, the collision is drivable and both the retry AND the fallback are deterministic.
+     * It is a parameter with a sensible default rather than a test-only hook: the default IS the
+     * production path and every caller uses it.
+     *
+     * AND IT IS A RACE BY CONSTRUCTION, WHICH IS WHY THE INDEX IS STILL THE CONTROL. Two requests
+     * can both probe and both find a reference free. `ExternalOrderImport`'s header makes the same
+     * argument for the same reason: the guarantee is the UNIQUE INDEX, and a check-then-insert only
+     * stops the overwhelmingly common case from reaching it. This narrows the window; it does not
+     * close it, and nothing here should be read as closing it.
+     */
+    public static function newUniqueReference(int $attempts = 8, ?callable $candidate = null): string
+    {
+        $draw = $candidate ?? static fn (): string => static::newReference();
+
+        for ($i = 0; $i < max(1, $attempts); $i++) {
+            $reference = (string) $draw();
+
+            try {
+                $taken = static::withoutGlobalScopes()->where('ticket_id', $reference)->exists();
+            } catch (\Throwable $e) {
+                // No table, or no connection. A candidate is better than no ticket at all, and the
+                // index -- where it exists -- is still the thing that decides.
+                return $reference;
+            }
+
+            if (! $taken) {
+                return $reference;
+            }
+        }
+
+        return static::referencePrefix()
+            . strtoupper(bin2hex(random_bytes(3)))
+            . '-'
+            . strtoupper(bin2hex(random_bytes(3)));
     }
 
     /**

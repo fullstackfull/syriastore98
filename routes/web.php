@@ -2511,6 +2511,55 @@ Route::get(
         ->name('merchant.help');
 
     /*
+     * PHASE 04 `P04-CH-01` / `CHAN-001`…`CHAN-004` — THE MERCHANT'S SALES-CHANNEL SCREENS.
+     *
+     * §04-G's five obligations shipped as engines (`App\Support\Channels\*`) with no reader at all:
+     * a census of `app/` for those class names found two vendored inbound controllers and one
+     * console command, and no route and no view. So the switches that are the MERCHANT's by the
+     * plan's own wording — «قواعد ظهور ونشر وتسعير حسب القناة» and «عزل التكاملات غير الجاهزة» —
+     * were settable only from a test. These five declarations are that reader.
+     *
+     * `merchant-sales-channels`, NOT `channels`: `routes/api.php`'s admin prefix and the
+     * notification vocabulary both use the bare word, and CLAUDE.md records that a later
+     * declaration silently REPLACES an earlier one for the same method+URI and drops its
+     * middleware with it. The prefix also matches `merchant-announcements` and `merchant-help`
+     * above, which carry the same reasoning.
+     *
+     * NO PERMISSION MIDDLEWARE, AND THAT IS NOT AN OMISSION. The gate is
+     * `MerchantChannelAccess`, called by the handler, because CLAUDE.md records twice that a
+     * handler-level check behind an `abort()`ing middleware is INVISIBLE to an HTTP test — once with
+     * a `Customer` typed `super admin` reaching a real handler at HTTP 200 (`GAP-307`). The group's
+     * `auth` redirects rather than aborting, so the handler's own clause is reachable and
+     * `MerchantChannelScreenTest` drives it by calling the method. The resolver also has to answer
+     * WHICH STORE, not only whether, and a middleware cannot hand that down.
+     *
+     * `{channel}` IS NOT ROUTE-MODEL-BOUND. There is no `SalesChannel` model, deliberately:
+     * CLAUDE.md's model-caching census asserts the contents of `app/Models/`, and more to the point
+     * route-model binding would resolve the row BEFORE any tenant predicate ran — the exact shape
+     * of the S19 stock drain. The handlers take the id as a method argument (so a posted body key
+     * cannot displace it, per the skill's `Request::__get` note), parse it with `filter_var`, and
+     * ask `ChannelCatalogue::channelForStore()` with the resolved tenant.
+     *
+     * NO DESTROY. Deleting a channel would orphan or destroy the per-product rules behind it, and
+     * `is_enabled` already answers "stop using this channel" without losing the merchant's work.
+     * A delete that also had to decide the fate of the rules is a data question, not a button.
+     */
+    Route::get('merchant-sales-channels', [\App\Http\Controllers\MerchantChannelController::class, 'index'])
+        ->name('merchant.channels');
+
+    Route::post('merchant-sales-channels', [\App\Http\Controllers\MerchantChannelController::class, 'store'])
+        ->name('merchant.channels.store');
+
+    Route::put('merchant-sales-channels/{channel}', [\App\Http\Controllers\MerchantChannelController::class, 'update'])
+        ->name('merchant.channels.update');
+
+    Route::get('merchant-sales-channels/{channel}/rules', [\App\Http\Controllers\MerchantChannelController::class, 'rules'])
+        ->name('merchant.channels.rules');
+
+    Route::post('merchant-sales-channels/{channel}/rules', [\App\Http\Controllers\MerchantChannelController::class, 'saveRule'])
+        ->name('merchant.channels.rules.save');
+
+    /*
      * P2-03-6. The product quick-preview fragment, read-only.
      *
      * Unlike the order preview, this needs NO entry in OrderDocumentAccessGuard -- that guard is

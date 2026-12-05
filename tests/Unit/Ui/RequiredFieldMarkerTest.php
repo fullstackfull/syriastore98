@@ -187,9 +187,33 @@ class RequiredFieldMarkerTest extends TestCase
            grant, which is the operator's commonest case), and the note is the operator's own words
            about why -- a MANDATORY note would invite writing a job title into a field the ruling
            reserves to the owner. */
-        $this->assertSame(179, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 179 after '
-            . '`I19`\'s documentation-delegation form added one (`deleg-user` on '
+        /* 179 -> 181 [2026-12-04, `P04-CH-01` / `CHAN-001`..`CHAN-004`]: the merchant's
+           sales-channel screen, which is section 04-G's five obligations becoming reachable by the
+           merchant they belong to. MEASURED per view through this class's own `blocks()` and
+           `isRequired()` rather than reasoned from the diff, for the reason the paragraphs above
+           record twice -- two workstreams moved this figure by less than their control count:
+
+             +2  `resources/views/channels/index.blade.php` -- the "add a sales channel" form: the
+                 channel CODE and the channel NAME (2 counted blocks, 0 unmarked).
+
+           Both arrive MARKED, and unlike the three rises above that is NOT because this ratchet
+           said so first -- it is, which is worth recording honestly: the first form of this view
+           shipped the `required` attribute with no marker beside either label, and this ratchet is
+           what found it, exactly as it found the incident views and the feature-control screen.
+
+           NOTHING ELSE ON THESE SCREENS IS REQUIRED, and that is deliberate rather than an
+           omission. The per-channel rule form's three controls are a `<select>` whose options are
+           the closed publication vocabulary, a checkbox, and a price box WHOSE EMPTINESS IS A
+           MEANING: `ChannelCatalogue::setRule()`'s contract is that an absent override means "the
+           central catalogue's own price", so marking it required would remove the merchant's only
+           way of saying that. The channel-state form's name, default publication and authority all
+           have current values to fall back on. `resources/views/channels/rules.blade.php` and
+           `channels/unavailable.blade.php` therefore contribute 0 counted blocks each. */
+        $this->assertSame(181, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 181 after '
+            . '`P04-CH-01`\'s merchant sales-channel screen added two (the channel code and name '
+            . 'on channels/index.blade.php) on top of '
+            . '`I19`\'s documentation-delegation form adding one (`deleg-user` on '
             . 'platform/docs/editorial.blade.php) on top of '
             . 'SUPPORT-004/SUPPORT-005\'s operator support-access queue landed on top of '
             . 'P04-P4-02\'s two warehouse forms landed on top of the platform incident log, '
