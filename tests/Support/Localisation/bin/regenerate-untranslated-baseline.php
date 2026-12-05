@@ -23,6 +23,7 @@ $root = dirname(__DIR__, 4);
 require $root . '/vendor/autoload.php';
 
 use Tests\Support\Localisation\TranslatableLiteralScanner as Scanner;
+use Tests\Support\Localisation\TranslationCoverage as Coverage;
 
 $baselinePath = $root . '/tests/Support/Localisation/untranslated-app-literals.json';
 
@@ -45,11 +46,12 @@ $ar = $language('ar.json');
 $missing = ['ar' => [], 'en' => []];
 
 foreach ($keys as $key => $files) {
-    if (! array_key_exists($key, $ar)) {
+    /* Through a group file too, not just the JSON — see TranslationCoverage. */
+    if (! Coverage::isTranslated($root, 'ar', $key)) {
         $missing['ar'][$key] = $files[0];
     }
 
-    if (! array_key_exists($key, $en)) {
+    if (! Coverage::isTranslated($root, 'en', $key)) {
         $missing['en'][$key] = $files[0];
     }
 }
@@ -110,13 +112,11 @@ foreach (['ar', 'en'] as $locale) {
      * seven keys that had only ever been a scanner artefact -- which reads as seven translations
      * that never happened.
      */
-    $table = $locale === 'ar' ? $ar : $en;
-
     foreach ($gone as $key => $file) {
         printf(
             "  [%s] %s  %s\n",
             $locale,
-            array_key_exists($key, $table) ? 'TRANSLATED ' : 'NOT EMITTED',
+            Coverage::isTranslated($root, $locale, $key) ? 'TRANSLATED ' : 'NOT EMITTED',
             $key
         );
     }

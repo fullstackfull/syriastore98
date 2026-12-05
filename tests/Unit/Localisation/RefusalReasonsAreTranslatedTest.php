@@ -4,6 +4,7 @@ namespace Tests\Unit\Localisation;
 
 use PHPUnit\Framework\TestCase;
 use Tests\Support\Localisation\TranslatableLiteralScanner as Scanner;
+use Tests\Support\Localisation\TranslationCoverage as Coverage;
 use Tests\Support\ScansPhpMethods;
 
 /**
@@ -253,6 +254,43 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
             . implode('; ', $offenders));
     }
 
+    /**
+     * A GROUP KEY IS TRANSLATED BY A PHP FILE, AND READING ONLY THE JSON CALLS IT MISSING.
+     *
+     * Laravel resolves a key naming a group through `resources/lang/<locale>/<group>.php` and
+     * falls back to `<locale>.json` only for keys that name no group. The first version of this
+     * gate read the JSON alone and reported `auth.failed`, `auth.throttle`, `validation.file` and
+     * `validation.mimes` as untranslated — four of 83. Measured on the booted application the
+     * same day: under `ar`, `__('auth.failed')` returns
+     * `بيانات الدخول هذه غير مطابقة لسجلاتنا.` It was never missing.
+     *
+     * A false positive is the worse direction here: it would have put `auth.failed` into
+     * `en.json`, where nothing reads it, and recorded four translations that did not happen. And
+     * a dot alone does not make a group key — `'No store is selected.'` ends in one — so the last
+     * two cases pin the discrimination rather than just the lookup.
+     */
+    public function test_the_premise_that_a_key_translated_in_a_php_lang_file_counts_as_translated(): void
+    {
+        $root = $this->repositoryRoot();
+
+        foreach (['auth.failed', 'auth.throttle', 'validation.file', 'validation.mimes'] as $key) {
+            $this->assertArrayHasKey($key, $this->applicationKeys(),
+                "this premise names {$key} as a key app/ emits and it no longer does; the case is "
+                . 'stale and proves nothing.');
+            $this->assertFalse(array_key_exists($key, Coverage::json($root, 'ar')),
+                "{$key} is in ar.json now, so this case no longer demonstrates the group-file "
+                . 'mechanism it was written for.');
+            $this->assertTrue(Coverage::isTranslated($root, 'ar', $key),
+                "{$key} resolves from resources/lang/ar/ and the resolver says it does not.");
+        }
+
+        $this->assertFalse(Coverage::isTranslated($root, 'ar', 'nosuchgroup.nosuchkey'),
+            'the resolver accepted a group file that does not exist.');
+        $this->assertTrue(Coverage::isTranslated($root, 'ar', 'No store is selected.'),
+            'a sentence ENDING in a dot is not a group key; it is an ordinary JSON key and this '
+            . 'one is translated.');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | the gate — unsafe by default, in both directions
@@ -369,12 +407,13 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
 
     private function assertGapsAreDeclared(string $file, string $bucket): void
     {
-        $language = $this->language($file);
+        $locale = basename($file, '.json');
         $declared = $this->baseline()[$bucket];
         $undeclared = [];
 
         foreach ($this->applicationKeys() as $key => $files) {
-            if (! array_key_exists($key, $language) && ! array_key_exists($key, $declared)) {
+            if (! Coverage::isTranslated($this->repositoryRoot(), $locale, $key)
+                && ! array_key_exists($key, $declared)) {
                 $undeclared[] = sprintf('%s  [%s]', $key, $files[0]);
             }
         }
@@ -392,22 +431,23 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
 
     private function assertDeclaredGapsStillExist(string $file, string $bucket): void
     {
-        $language = $this->language($file);
+        $locale = basename($file, '.json');
         $resolved = [];
 
         foreach ($this->baseline()[$bucket] as $key => $origin) {
-            if (array_key_exists($key, $language)) {
+            if (Coverage::isTranslated($this->repositoryRoot(), $locale, $key)) {
                 $resolved[] = $key;
             }
         }
 
         $this->assertSame([], $resolved, sprintf(
-            "%d string(s) declared as untranslated debt in %s now HAVE a resources/lang/%s "
-            . "entry.\n\nThat is the good direction, and the entry must be deleted: a baseline that "
-            . "keeps resolved rows stops being a statement about what is broken and starts hiding "
-            . "the next real one. Regenerate it with "
+            "%d string(s) declared as untranslated debt in %s are now RESOLVABLE in %s — through "
+            . "resources/lang/%s or through a resources/lang/%s/<group>.php file.\n\nThat is the "
+            . "good direction, and the entry must be deleted: a baseline that keeps resolved rows "
+            . "stops being a statement about what is broken and starts hiding the next real one. "
+            . "Regenerate it with "
             . "tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write.\n\n  %s",
-            count($resolved), self::BASELINE, $file, implode("\n  ", $resolved)
+            count($resolved), self::BASELINE, $locale, $file, $locale, implode("\n  ", $resolved)
         ));
     }
 }
