@@ -56,6 +56,31 @@ use Tests\TestCase;
  * capability above `full` exists, or a platform support role appears, these cases redden and
  * whoever added it has to decide whether it is the elevation `SUPPORT-005` asks for.
  *
+ * -------------------------------------------------------------------------------------------------
+ *  2026-12-05 — READING (a) IS NOW ENFORCED AT THE POINT OF USE, AND (b) AND (c) ARE UNCHANGED
+ * -------------------------------------------------------------------------------------------------
+ *
+ * This file called reading (a) *delivered* and pinned its two properties — N distinct approvals
+ * instead of consent, and a 240-minute ceiling against 1440. ONE OF THE TWO WAS ONLY RECORDED. The
+ * approval half was re-evaluated on every door hit (`SupportAccessGate::emergencyIsApproved()`, so a
+ * later decline ends live access); the CEILING half was stamped once by
+ * `SupportAccessGrants::request()` into `expires_at` and read again by nothing — measured, three
+ * callers of `AccessKind::maxDurationMinutes()` and not one of them at a point of use. So the
+ * shorter ceiling was a number in a column, which is the failure `SUPPORT-005`'s own row names one
+ * clause earlier, and two states reached a longer window than the kind allows: a `kind` flip
+ * (`$fillable`) carrying the ordinary 1440-minute window onto the break-glass path, and the owner
+ * answering question 2b downwards, which bound nothing already issued.
+ *
+ * `SupportAccessGate::withinKindCeiling()` now re-derives the kind's ceiling on every use, in two
+ * limbs — the issued span and the remaining life — and
+ * `tests/Feature/Support/SupportAccessElevationIsEnforcedAtUseTest` drives it.
+ *
+ * THAT CHANGES NOTHING THIS FILE MEASURES, which is why these cases stand unedited. No scope was
+ * added, no config key, no role, no capability: reading (b) is still impossible by fact 1 and
+ * reading (c) is still the OWNER'S. What changed is that the only reading this platform can express
+ * is now a property of every USE rather than of the moment of issue — enforcement of a bound the
+ * owner's own config already declares, not a choice about what that bound should be.
+ *
  * `J30` IS NOT THIS. Its 2026-11-30 answer — *"Measure first, then enforce."* — settled whether
  * ordinary support access is enforced at the door, and `SUPPORT-005`'s row says so explicitly:
  * *"Do not read the 2026-11-30 `J30` answer as covering either."* Emergency access is the path that

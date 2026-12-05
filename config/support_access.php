@@ -122,6 +122,16 @@ return [
         /*
          | OWNER QUESTION 2b: emergency access is meant to be shorter than ordinary support access,
          | because it skips the merchant entirely. 240 minutes (4 hours) is a placeholder.
+         |
+         | WHAT ANSWERING IT NOW DOES, CHANGED 2026-12-05. Until then this ceiling was read ONCE,
+         | by `SupportAccessGrants::request()`, when it stamped `expires_at` -- so lowering it bound
+         | only grants issued AFTERWARDS and every live grant kept its old window, which is the
+         | opposite of what tightening a ceiling means. `SupportAccessGate::withinKindCeiling()` now
+         | re-derives it on every use, so an answer here takes effect on access that is already
+         | live. Raising it only ever admits more; lowering it ends over-long access at the next
+         | door hit. That method is also where «بصلاحيات أعلى» of `SUPPORT-005` is enforced: the
+         | shorter ceiling is one of the two properties that make emergency access higher than
+         | ordinary support access, and it is the one that used to be recorded and never read.
          */
         'max_duration_minutes' => env('SUPPORT_ACCESS_EMERGENCY_MAX_DURATION_MINUTES', 240),
     ],

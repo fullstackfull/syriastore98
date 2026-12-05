@@ -209,9 +209,24 @@ class SupportAccessGrantMechanismTest extends SecurityTestCase
             'the gate treated an expiry-less grant as live'
         );
 
-        // CONTROL: the same object with a future expiry and consent IS live, so the assertions
-        // above are measuring the expiry and not some other missing field.
+        /*
+         * CONTROL: the same object with a future expiry and consent IS live, so the assertions
+         * above are measuring the expiry and not some other missing field.
+         *
+         * `requested_at` IS SET HERE AS OF 2026-12-05, AND SETTING IT IS WHAT KEEPS THIS A CONTROL.
+         * `SupportAccessGate::withinKindCeiling()` -- `SUPPORT-005`'s «بصلاحيات أعلى», the kind's
+         * ceiling re-derived on every use -- bounds the ISSUED SPAN, `expires_at` against
+         * `requested_at`, and so refuses a grant presenting no request time at all: an absent bound
+         * on the total window must not read as "no bound", which is the same direction this very
+         * case insists on for `expires_at`. So a second column became load-bearing, and an object
+         * carrying only `expires_at` stopped being a valid grant. Leaving it unset would have made
+         * this control fail for A DIFFERENT MISSING FIELD than the one it is about -- precisely the
+         * confound the comment above says it exists to exclude -- and the case would then have read
+         * as "the gate refuses an expiry-less grant" while actually proving nothing about the
+         * expiry. The assertions this case is FOR are untouched and still measure the null expiry.
+         */
         $withoutExpiry->expires_at = Carbon::now()->addHour();
+        $withoutExpiry->requested_at = Carbon::now();
         $withoutExpiry->consented_at = Carbon::now();
 
         $this->assertFalse($withoutExpiry->hasExpired());
