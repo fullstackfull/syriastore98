@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,385 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,386 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -907,6 +907,20 @@ final class UnescapedOutputCensusTest extends TestCase
            the measurements taken in THIS method, so the third copy is gone rather than re-pointed
            and the prose is the only thing left to edit.
 
+           AN EIGHTH MOVE, 1,385 -> 1,386, AND IT IS THE CENSUS-READS-COMMENTS TRAP RATHER THAN
+           A NEW FILE'S CONTENT. `CUST-005` added ONE first-party view,
+           `resources/views/front_end/common/product/reviews.blade.php` -- the shopper's per-review
+           list on the storefront product page. It holds ZERO raw prints, and its FIRST draft
+           measured as holding one: its own docblock carried the sentence "the raw echo form must
+           never appear in this file" WITH the delimiters spelled out, and this census is a text
+           scan over Blade sources, so the prose forbidding the construct registered as the
+           construct. CLAUDE.md §3's instruction is to reword the comment rather than add the file
+           to an exception list, and that is what was done -- the view now names the form in words.
+           All five other figures re-measured to completion in one pass on the reworded tree:
+           scannableFiles 500, sites 2,356, unsafe 377, safe-by-shape 1,979, Form::/Html:: 1,883 --
+           every one unchanged, which is also the evidence that the view is clean rather than
+           merely undisposed.
+
            A SEVENTH MOVE, 1,381 -> 1,385, ACROSS TWO LANES AND SETTLED ONLY IN THE MERGE.
            TWO lanes added Blade files to the same base and each was right about its own tree:
            the returns lane measured 1,382 for ONE view
@@ -932,7 +946,7 @@ final class UnescapedOutputCensusTest extends TestCase
            inventory 377 -- all unchanged, so the three views are clean rather than merely
            undisposed. The screen prints every merchant-supplied value through `{{ }}` and takes
            its store from `MerchantChannelAccess::storeIdFor()` rather than from request input. */
-        $this->assertSame(1385, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1386, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
