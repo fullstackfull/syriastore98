@@ -4805,14 +4805,22 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
              * is unaffected either way, because `$coupon_price` was already applied above.
              */
             if ($ssRecorded !== null) {
-                $discount_string = '-' . $ssRecorded->coupon_discount_amount;
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($ssRecorded->coupon_discount_type == 'flat') {
-                    $discount_string .= $CURRENCY;
-                } else {
-                    $discount_string .= '%';
-                }
+                /* `P01-C2`: one definition of which figure carries the `%` -- see
+                   {@see \App\Support\Commerce\PrintedCouponFigures}. This appended `'%'` for every type but
+                   `flat`, so `fixed product discount`, which is neither, printed a per-item CURRENCY amount as a
+                   percentage. AND the amount before the sign was `coupon_discount_amount`, which
+                   `Services\\CouponRedemptionRecorder` writes as the MONEY -- so a 10% coupon that took
+                   22.00 off printed "-22%" here. The rate is `coupon_discount_number`, which that same
+                   writer fills from the coupon row */
+                $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                    $ssRecorded->coupon_discount_type,
+                    $ssRecorded->coupon_discount_number,
+                    \App\Support\Commerce\AppliedCouponDiscount::capFor($ssRecorded)
+                        ?? $ssRecorded->coupon_discount_amount,
+                    (string) $CURRENCY,
+                );
 
                 $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $ssRecorded->coupon_code;
@@ -8890,14 +8898,19 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         if (!empty($request->coupon_info)) {
             $coupon_data = $request->coupon_info;
 
-            $discount_string = '-' . $coupon_data['coupon_discount_number'];
             $CURRENCY = Utility::GetValueByName('CURRENCY');
             $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-            if ($coupon_data['coupon_discount_type'] == 'flat') {
-                $discount_string .= $CURRENCY;
-            } else {
-                $discount_string .= '%';
-            }
+            /* `P01-C2`: one definition of which figure carries the `%` -- see
+               {@see \App\Support\Commerce\PrintedCouponFigures}. This appended `'%'` for every type but
+               `flat`, so `fixed product discount`, which is neither, printed a per-item CURRENCY amount as a
+               percentage. The rate half was already right here, which is where the shape
+               for the others came from */
+            $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                $coupon_data['coupon_discount_type'] ?? null,
+                $coupon_data['coupon_discount_number'] ?? 0,
+                $coupon_data['coupon_discount_amount'] ?? 0,
+                (string) $CURRENCY,
+            );
             $discount_string .= ' ' . __('for all products');
             $discount = '-' . $coupon_data['coupon_discount_amount'];
             $discount_string2 = '(' . $discount . ' ' . $CURRENCY_NAME . ')';
@@ -11294,14 +11307,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $discount_amount = $verified_coupon['coupon_discount_amount']
                 ?? ($verified_info['coupon_discount_amount'] ?? 0);
 
-            $discount_string = '-' . $discount_number;
             $CURRENCY = Utility::GetValueByName('CURRENCY', $store->id);
             $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME', $store->id);
-            if ($discount_type == 'flat') {
-                $discount_string .= $CURRENCY;
-            } else {
-                $discount_string .= '%';
-            }
+            /* `P01-C2`: one definition of which figure carries the `%` -- see
+               {@see \App\Support\Commerce\PrintedCouponFigures}. This appended `'%'` for every type but
+               `flat`, so `fixed product discount`, which is neither, printed a per-item CURRENCY amount as a
+               percentage. The rate half was already right here too; only the type test moves */
+            $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                $discount_type,
+                $discount_number,
+                $discount_amount,
+                (string) $CURRENCY,
+            );
             $discount_string .= ' ' . __('for all products');
             $discount = '-' . $discount_amount;
             $discount_string2 = '(' . $discount . ' ' . $CURRENCY_NAME . ')';
@@ -11732,15 +11749,21 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             );
 
             if ($ssRecorded !== null) {
-                $discount_string = '-' . $ssRecorded->coupon_discount_amount;
                 // `$store->id` is passed for the same reason the display block above passes it: with
                 // no web session the helper otherwise resolves whatever store it happens to find.
                 $CURRENCY = Utility::GetValueByName('CURRENCY', $store->id);
-                if ($ssRecorded->coupon_discount_type == 'flat') {
-                    $discount_string .= $CURRENCY;
-                } else {
-                    $discount_string .= '%';
-                }
+                /* `P01-C2`: one definition of which figure carries the `%` -- see
+                   {@see \App\Support\Commerce\PrintedCouponFigures}. This appended `'%'` for every type but
+                   `flat`, so `fixed product discount`, which is neither, printed a per-item CURRENCY amount as a
+                   percentage. AND the amount before the sign was the MONEY this writer records,
+                   so a percentage coupon printed its money as a rate */
+                $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                    $ssRecorded->coupon_discount_type,
+                    $ssRecorded->coupon_discount_number,
+                    \App\Support\Commerce\AppliedCouponDiscount::capFor($ssRecorded)
+                        ?? $ssRecorded->coupon_discount_amount,
+                    (string) $CURRENCY,
+                );
 
                 $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $ssRecorded->coupon_code;

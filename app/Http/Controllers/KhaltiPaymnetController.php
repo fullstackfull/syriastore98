@@ -1329,14 +1329,22 @@ class KhaltiPaymnetController extends Controller
                 $UserCoupon->save();
             }
 
-            $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410
             $CURRENCY = Utility::GetValueByName('CURRENCY');
             $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-            if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
-                $discount_string .= $CURRENCY;
-            } else {
-                $discount_string .= '%';
-            }
+            /* `P01-C2`: ONE DEFINITION OF WHICH FIGURE CARRIES THE `%`, and the figures come from the
+               columns that hold them. This read `'-' . $coupon_data['coupon_discount_amount']` and
+               appended `'%'` for every type but `flat` -- so `fixed product discount` printed a per-item
+               CURRENCY amount as a percentage, and on `apply_coupon()`'s free-shipping arm, which
+               overwrites that key with the cart's allocated MONEY, a 10% coupon printed "-22%".
+               {@see \App\Support\Commerce\PrintedCouponFigures} holds the decision for all twenty-one
+               copies of it; the configured value comes from the store-scoped coupon row this handler
+               already resolved, never from the request. */
+            $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                $coupon_data['coupon_discount_type'] ?? null,
+                $Coupon->discount_amount ?? ($coupon_data['coupon_discount_number'] ?? 0),
+                $ssAppliedCouponDiscount ?? ($coupon_data['coupon_discount_amount'] ?? 0),
+                (string) $CURRENCY,
+            );
 
             $discount_string .= ' ' . __('for all products');
             $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
@@ -1410,14 +1418,22 @@ class KhaltiPaymnetController extends Controller
             }
 
 
-            $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410
             $CURRENCY = Utility::GetValueByName('CURRENCY');
             $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-            if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
-                $discount_string .= $CURRENCY;
-            } else {
-                $discount_string .= '%';
-            }
+            /* `P01-C2`: ONE DEFINITION OF WHICH FIGURE CARRIES THE `%`, and the figures come from the
+               columns that hold them. This read `'-' . $coupon_data['coupon_discount_amount']` and
+               appended `'%'` for every type but `flat` -- so `fixed product discount` printed a per-item
+               CURRENCY amount as a percentage, and on `apply_coupon()`'s free-shipping arm, which
+               overwrites that key with the cart's allocated MONEY, a 10% coupon printed "-22%".
+               {@see \App\Support\Commerce\PrintedCouponFigures} holds the decision for all twenty-one
+               copies of it; the configured value comes from the store-scoped coupon row this handler
+               already resolved, never from the request. */
+            $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                $coupon_data['coupon_discount_type'] ?? null,
+                $Coupon->discount_amount ?? ($coupon_data['coupon_discount_number'] ?? 0),
+                $ssAppliedCouponDiscount ?? ($coupon_data['coupon_discount_amount'] ?? 0),
+                (string) $CURRENCY,
+            );
 
             $discount_string .= ' ' . __('for all products');
             $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;

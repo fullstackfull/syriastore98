@@ -815,6 +815,11 @@ public function getFormattedSubTotalAttribute()
                  * `fixed product discount` is neither, so it took the percentage arm and printed a
                  * per-item CURRENCY amount with a `%` after it. It now prints that amount as money.
                  *
+                 * THAT DECISION IS NO LONGER MADE HERE. There were TWENTY-ONE copies of it in
+                 * `app/` and they did not agree on which column the figure came from;
+                 * {@see \App\Support\Commerce\PrintedCouponFigures} is the one definition, and
+                 * this call site passes the two figures it holds. The output is unchanged.
+                 *
                  * THE `price` KEY IS DELIBERATELY UNCHANGED: `coupon_final_amount`, the total the
                  * coupon left to pay. It is 0.00 on a web row and that is a WRITER defect, not a
                  * reading one; filling it here would be the same derivation this change removes.
@@ -828,13 +833,12 @@ public function getFormattedSubTotalAttribute()
 
                 $discount = '-' . $ssCouponMoney;
                 $discount_string2 = '( ' . $discount . ' ' . $CURRENCY_NAME . ')';
-                if ($OrderCouponDetail->coupon_discount_type == 'percentage') {
-                    $discount_string = '-' . $OrderCouponDetail->coupon_discount_number . '%';
-                } elseif ($OrderCouponDetail->coupon_discount_type == 'flat') {
-                    $discount_string = '-' . $ssCouponMoney . $CURRENCY;
-                } else {
-                    $discount_string = '-' . $OrderCouponDetail->coupon_discount_number . $CURRENCY;
-                }
+                $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                    $OrderCouponDetail->coupon_discount_type,
+                    $OrderCouponDetail->coupon_discount_number,
+                    $ssCouponMoney,
+                    (string) $CURRENCY,
+                );
                 $discount_string .= ' ' . __('for all products');
                 $order_array['coupon_info']['status'] = true;
                 $order_array['coupon_info']['message'] = "Coupon is valid.";
