@@ -4759,4 +4759,73 @@ class ReportController extends Controller
         // selection comes back byte-identical to what it was before this guard existed.
         return collect($ids)->intersect($owned)->values();
     }
+
+    /**
+     * SECTION 04-D, BULLET 10 -- «تقارير أداء لشركات التوصيل من بيانات فعلية».
+     * =============================================================================================
+     *
+     * The merchant's carrier-performance screen. All the reading is in
+     * {@see \App\Support\Shipping\CarrierPerformance}, whose docblock carries the whole argument:
+     * why there is no on-time rate (the schema records when things HAPPENED and never when they
+     * were DUE), why there is no money column, and why both store predicates are written out.
+     *
+     * APPENDED AT THE END OF THE CLASS DELIBERATELY. Eleven absolute line citations point into this
+     * file from documents and tests, and an insertion above any of them is a silent break --
+     * `CLAUDE.md` §3 records a 14-line guard breaking eight citations at once and a required CI job
+     * finding one of them 35 minutes in. A new method at the end moves nothing.
+     *
+     * THE GATE IS THE MIDDLEWARE AND NOT A LIMB HERE. `ReportPermission` is attached in this
+     * class's constructor and resolves `deliveryPerformanceReport` to `Manage Order Reports`
+     * through its own `ACTIONS` map, so the operator-first ordering, the tenant-owner limb and the
+     * permission live in one place for all thirty-seven handlers.
+     * `ReportAuthorizationTest` asserts that every routed action of this controller is mapped, so
+     * adding the route without the map entry fails CI rather than falling back to a different
+     * permission.
+     *
+     * THE STORE COMES FROM `OperatorStoreSelection::reportStoreId()` AND FROM NO REQUEST KEY. A
+     * platform operator with no store selected resolves `NO_STORE` (0), which matches no row, so
+     * the screen is empty rather than being store 1's -- `getCurrentStore()` answers a literal 1
+     * for that principal, and store 1 is a real merchant's.
+     */
+    public function deliveryPerformanceReport(Request $request)
+    {
+        $storeId = OperatorStoreSelection::reportStoreId();
+
+        if ($storeId === OperatorStoreSelection::NO_STORE) {
+            OperatorStoreSelection::logRefusal('deliveryPerformanceReport');
+        }
+
+        /*
+         * `AnalyticsPeriod` DIRECTLY, AND NOT `ReportSavedPeriod`. The five screens that carry a
+         * SAVED period are rows of `ReportSavedPeriod::SCREENS`, and each row also needs a
+         * `SavedViewPolicy` screen permission and a `TableFilterMemory` vocabulary entry -- a
+         * separate mechanism with its own authorisation surface, which this slice is not the place
+         * to extend. The screen still speaks the `ss_period` vocabulary, so it converges on the
+         * newer one rather than inventing a third, and a saved period can be added later by making
+         * it a row without changing anything here.
+         *
+         * A PERIOD IS APPLIED ONLY WHEN ONE IS ASKED FOR. `fromRequest([])` falls through to
+         * `last_30_days`, so resolving unconditionally would answer a narrower question than the
+         * merchant asked -- the same mistake `showOrderStatusReport` records avoiding.
+         */
+        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
+            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->query())
+            : null;
+
+        $rows = \App\Support\Shipping\CarrierPerformance::forStore($storeId, $period);
+
+        return view('reports.delivery_performance', [
+            'carrierRows' => $rows,
+            'carrierTotals' => \App\Support\Shipping\CarrierPerformance::totals($rows),
+            // The caption follows the window. A true number under a false label is the defect the
+            // sibling report screens' docblocks keep recording.
+            'periodLabel' => $period === null ? __('All time') : $period->label(),
+            'periodOptions' => \App\Support\Analytics\AnalyticsPeriod::options(),
+            'periodKey' => $period === null ? '' : $period->key(),
+            'periodFrom' => $period === null ? '' : $period->from()->toDateString(),
+            'periodTo' => $period === null ? '' : $period->to()->toDateString(),
+            'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
+            'periodClamped' => $period === null ? null : $period->clampNote(),
+        ]);
+    }
 }

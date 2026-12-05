@@ -73,6 +73,11 @@ class ReportPermission
         'OrderSaleCategoryReport' => self::ORDERS, 'order_category_reports' => self::ORDERS, 'category_order_export' => self::ORDERS,
         'OrderDownlodableReport' => self::ORDERS, 'OrderSaleBrandReport' => self::ORDERS, 'order_brand_reports' => self::ORDERS,
         'brand_order_export' => self::ORDERS, 'showOrderStatusReport' => self::ORDERS, 'showCountryOrderReport' => self::ORDERS,
+        /* Section 04-D bullet 10's carrier-performance screen. An ORDER report: it counts a
+           store's own orders per carrier, so it belongs with the other order reports rather
+           than under the broader `Manage Reports`. An unmapped action would fall back to
+           `Manage Reports`, which is fail-closed but answers a different question. */
+        'deliveryPerformanceReport' => self::ORDERS,
 
         'financeReport' => self::FINANCE,
 

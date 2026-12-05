@@ -900,7 +900,27 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                which is the half worth reading, because it is the evidence that the collections
                feature added no store-less reach. The store id is `getCurrentStore()`, taken from
                the authenticated principal, never `$request->store_id`. */
-            143,
+            /* 143 -> 153 on 2026-12-05 [`PRD-005`, complementary products]: all ten of
+               `ProductComplements`' statements, and the figure to read beside it is `$storeLess`,
+               which did NOT move -- it stays at 57, so the feature added no store-less reach.
+
+               ONE OF THE TEN IS A STRING MATCH AND NOT A PREDICATE, AND SAYING SO IS THE POINT.
+               This census asks whether the statement CONTAINS `store_id`, and
+               `ProductComplements::isProductOfStore()` is
+               `DB::table('products')->where('id', $productId)->first(['store_id'])` -- it SELECTS
+               the column and filters on nothing, so it lands in `$scoped` while being deliberately
+               unfiltered. That is the hazard the `settings` note above records, arriving again, and
+               it is benign HERE for a reason that has to be read rather than assumed: the question
+               the handler needs is *"does this id name a product OF THIS STORE"*, and
+               `.claude/skills/store-syria-laravel-tenancy` §4 is explicit that this must be asked
+               of the ROW -- a `where('store_id', $id)->exists()` cannot tell "no such product" from
+               "another tenant's product", and under MySQL's default collation asking about the
+               VALUES is not the question the engine answers about the ROWS. The row's own
+               `store_id` is then compared in PHP, and the result is used only to REFUSE, never to
+               act: `ProductComplementsTest::test_another_stores_product_cannot_be_made_a_complement`
+               and `::test_a_product_with_no_store_cannot_be_suggested_or_offered` drive both
+               directions, and a mutation deleting the comparison turns the first red. */
+            153,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -973,7 +993,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            collections feature that reached a reference table without a tenant
                            predicate would have moved that one, and the total alone would have
                            risen either way. */
-                        $this->assertSame(86, $scoped, 'statements naming store_id');
+                        /* 86 -> 96 [2026-12-05, `PRD-005`]: the whole of the +10 above lands
+                           here and `$storeLess` is UNCHANGED at 57. Nine of the ten really do
+                           predicate on `store_id`; the tenth only SELECTS it, and the total's own
+                           note says which and why that one is deliberate. */
+                        $this->assertSame(96, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

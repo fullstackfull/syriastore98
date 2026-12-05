@@ -241,9 +241,38 @@ class RequiredFieldMarkerTest extends TestCase
            above. The OPTION rows are required for some types and not others
            (`CustomisationFieldType::needsOptions()`), which is a per-type rule the handler enforces
            and a markup attribute cannot express: `required` on them would refuse a text field. */
-        $this->assertSame(183, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 183 after '
-            . '`PRD-003`/`PRD-006` added two (the collection name on '
+        /* 183 -> 184 [2026-12-05, `PRD-005`]: the complementary-products screen, where a merchant
+           records which of their products go with which. MEASURED per view through this class's
+           own `blocks()`, `isRequired()` and `hasLabel()` -- called by reflection on this very
+           class so the instrument is the same one, not a re-reading of its rules -- for the reason
+           the paragraphs above record four times:
+
+             +1  `resources/views/product_complement/index.blade.php` -- the PRODUCT picker on the
+                 "add a complementary product" form (2 blocks, 1 counted, 0 unmarked).
+
+           It arrives MARKED, and this time not because this ratchet said so first: the marker was
+           written with the label. A suggestion naming no product is nothing at all, and the
+           `<select>` has no default -- its options are this store's own unchosen products, so
+           there is no sensible first option to fall back on and the handler refuses an absent or
+           unparseable value by reason (`ProductComplements::BAD_REQUEST` -> "Please choose a
+           product.").
+
+           NOTHING ELSE ON THIS SCREEN IS REQUIRED, deliberately. The reorder form's POSITION boxes
+           are pre-filled with each row's current position and an unchanged form is a valid
+           submission that reorders nothing; `ProductComplements::reorder()` ignores a key naming a
+           row the product does not have rather than refusing the whole post, so marking them
+           required would turn a no-op into an error. The remove forms carry no control at all --
+           `@csrf` and `@method('DELETE')` -- which is why they contribute no counted block even
+           though they are three forms on one screen.
+
+           THE STOREFRONT HALF CONTRIBUTES NOTHING AND IS NOT COUNTED EITHER WAY:
+           `resources/views/front_end/pages/complementary-products.blade.php` is under `front_end/`,
+           which this census excludes by directory, and it holds no form. */
+        $this->assertSame(184, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 184 after '
+            . '`PRD-005` added one (the complementary-product picker on '
+            . 'product_complement/index.blade.php) on top of '
+            . '`PRD-003`/`PRD-006` adding two (the collection name on '
             . 'product_collection/_form.blade.php and the customisation label on '
             . 'product_customisation/index.blade.php) on top of '
             . '`P04-CH-01`\'s merchant sales-channel screen adding two (the channel code and name '

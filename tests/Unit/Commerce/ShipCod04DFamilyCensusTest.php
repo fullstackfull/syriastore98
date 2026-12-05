@@ -64,7 +64,19 @@ use Tests\Support\StripsSourceComments;
  *     auditable records. **Auditable records YES** (driven); **pending amounts NO** (driven);
  *     **partial settlements** share bullet 8's D-15 gate.
  * 10. تقارير أداء لشركات التوصيل من بيانات فعلية — carrier performance reports from actual data.
- *     **NO mechanism**: `ReportController` names no driver or carrier dimension.
+ *     **HALF BUILT as of 2026-12-05, and it read "NO mechanism" until then.** The CARRIER half
+ *     exists: `ReportController::deliveryPerformanceReport()` and
+ *     `App\Support\Shipping\CarrierPerformance` group a store's own orders by
+ *     `orders.delivery_id` — the `shipping_methods` row the order was placed with — and report
+ *     volume, delivered/cancelled/returned counts and the day counts from `order_date` to
+ *     `shipped_date` and `delivery_date`. The DRIVER half does not: no report names
+ *     `delivery_boys`, and the `delivery_earnings` columns that would feed one
+ *     (`delivery_boy_id`, `shipping_cost`, `commission_amount`, `status`, `paid_at`) are still
+ *     unread by any report. **AND THE BULLET'S OWN CLAUSE BOUNDS WHAT CAN EVER BE BUILT**: "from
+ *     actual data" rules out an ON-TIME RATE, because `orders` carries six dates recording when
+ *     things HAPPENED (`delivery_date`, `confirmed_date`, `picked_date`, `shipped_date`,
+ *     `return_date`, `cancel_date`) and none recording when anything was DUE. So a punctuality
+ *     figure would have to invent its deadline, and the reader deliberately offers none.
  *
  * -------------------------------------------------------------------------------------------------
  * A SOURCE AND SCHEMA CENSUS, NOT A DRIVEN MEASUREMENT, and it says so.
@@ -418,28 +430,73 @@ final class ShipCod04DFamilyCensusTest extends TestCase
     }
 
     /**
-     * BULLET 10: no carrier or driver performance reporting from actual data.
+     * BULLET 10: the CARRIER half is built, the DRIVER half is not, and no punctuality figure
+     * exists anywhere.
      *
-     * Asserted against `ReportController`, which is where every other report in the product lives,
-     * and paired with a presence so the absence is a reading of the file. **Most of that controller
-     * cannot run under the suite** (37 `MONTH(` / 10 `YEAR(` in `selectRaw`, absent from SQLite),
-     * which is exactly why this is a SOURCE census and not a driven one.
+     * **THIS CASE USED TO ASSERT A FLAT ABSENCE AND IT WAS CORRECT UNTIL 2026-12-05.** It read
+     * `delivery_boy`, `deliveryboy_id`, `carrier` and `delivery_company` out of
+     * `ReportController` and required all four to be missing, with the message *"so this bullet is
+     * buildable rather than blocked"*. The carrier half was then built, which is what that message
+     * invited, and the word `carrier` appeared in the controller — so the case failed against
+     * PROGRESS. It is converted rather than exempted: adding `carrier` to an exception list would
+     * have left the census asserting an absence that is no longer true and said nothing about what
+     * replaced it, and deleting the case would have removed the only instrument watching the
+     * driver half. The three driver spellings are still asserted ABSENT, in the same safe
+     * direction, paired with the presences below.
+     *
+     * **THE OLD DOCBLOCK'S REASON FOR BEING A SOURCE CENSUS IS NOW HISTORICAL AND IS CORRECTED
+     * HERE RATHER THAN REPEATED.** It said *"most of that controller cannot run under the suite
+     * (37 `MONTH(` / 10 `YEAR(` in `selectRaw`, absent from SQLite)"*. Those constructs were
+     * removed on 2026-12-01: `MONTH(`, `YEAR(`, `DATE_FORMAT(` and `DAYNAME(` occur ZERO times in
+     * that file once comments are stripped (`CLAUDE.md` §1, re-measured three times that day), and
+     * `ChartReportsSuiteReachabilityTest` drives its chart handlers on SQLite. This stays a source
+     * census because it is asking a question about the WHOLE 4,800-line file — which dimensions
+     * any report names — and that is not a question a driven test can answer. The new handler
+     * itself IS driven, by `Tests\Feature\Merchant\DeliveryPerformanceReportScreenTest` and
+     * `Tests\Feature\Commerce\CarrierPerformanceTest`.
      */
-    public function test_bullet_10_no_carrier_or_driver_performance_report_exists(): void
+    public function test_bullet_10_the_carrier_half_is_built_and_the_driver_half_is_not(): void
     {
         $source = $this->sourceWithoutComments('app/Http/Controllers/ReportController.php');
 
         $this->assertStringContainsString('function', $source, 'premise: the file was read.');
         $this->assertGreaterThan(50000, strlen($source),
-            'premise: and it is the real 3,660-line report controller, not a stub.');
+            'premise: and it is the real report controller, not a stub.');
 
-        foreach (['delivery_boy', 'deliveryboy_id', 'carrier', 'delivery_company'] as $absent) {
+        /* THE CARRIER HALF, AS PRESENCES. A dimension that exists only in a support class is not a
+           report; the handler is what makes it reachable, and `ReportPermission::ACTIONS` is what
+           gates it (asserted in both directions by `ReportAuthorizationTest`). */
+        $this->assertStringContainsString('function deliveryPerformanceReport', $source,
+            'bullet 10\'s carrier report handler has left ReportController; if it moved, this '
+            . 'census must follow it rather than reporting the bullet unbuilt again.');
+
+        $reader = $this->sourceWithoutComments('app/Support/Shipping/CarrierPerformance.php');
+
+        $this->assertStringContainsString('shipping_methods', $reader,
+            'the carrier dimension is the shipping method the order was placed with.');
+        $this->assertStringContainsString('orders.store_id', $reader,
+            '`Order` is outside `scoped_models`, so the reader names its own tenant predicate.');
+
+        /* THE DRIVER HALF, AS ABSENCES — the same three spellings the flat version used, minus
+           `carrier`, which is now a presence above. `delivery_earnings` still holds
+           `delivery_boy_id`, `shipping_cost`, `commission_amount`, `status` and `paid_at`, so this
+           half remains buildable rather than blocked. */
+        foreach (['delivery_boy', 'deliveryboy_id', 'delivery_company'] as $absent) {
             $this->assertStringNotContainsString($absent, $source, sprintf(
-                'bullet 10 asks for delivery-company performance reports from ACTUAL data. '
-                . '`%s` has appeared in ReportController, so a carrier dimension may now exist. '
-                . 'Columns that would feed it already exist in `delivery_earnings` '
-                . '(delivery_boy_id, shipping_cost, commission_amount, status, paid_at), so this '
-                . 'bullet is buildable rather than blocked.', $absent
+                'bullet 10\'s DRIVER half: `%s` has appeared in ReportController, so a per-driver '
+                . 'performance dimension may now exist and the family disposition must be '
+                . 're-read. The carrier half is already built and is asserted above.', $absent
+            ));
+        }
+
+        /* AND THE CLAUSE THAT BOUNDS THE BULLET. "From actual data" forbids a punctuality figure,
+           because no expected delivery date is recorded anywhere; a later change that approximated
+           one would satisfy the bullet's words and break its meaning. The schema half of this is
+           in `CarrierPerformanceTest::test_the_reader_offers_no_on_time_or_sla_figure`. */
+        foreach (['on_time', 'onTime', 'sla_', 'promised_date'] as $invented) {
+            $this->assertStringNotContainsString($invented, $reader, sprintf(
+                '`%s` has appeared in the carrier reader. No order carries an expected delivery '
+                . 'date, so any punctuality figure is an invented deadline.', $invented
             ));
         }
     }

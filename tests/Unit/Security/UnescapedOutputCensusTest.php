@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,399 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,402 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
  * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,390 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
@@ -1042,7 +1042,35 @@ final class UnescapedOutputCensusTest extends TestCase
            an assertion; it caught an assertion that had stopped existing. The dead code was
            found with `token_get_all()`, which is the only way to ask that question -- a grep
            for the assertion finds it present and a lint finds the file valid. */
-        $this->assertSame(1399, count(Census::bladeFiles($this->root())),
+        /* A NINTH MOVE, AND THE ONLY FIGURE THAT MOVED [2026-12-05, `PRD-005` and section 04-D
+           bullet 10, one lane]: THREE first-party Blade files --
+           `resources/views/product_complement/index` (the merchant's complementary-products
+           screen), `resources/views/front_end/pages/complementary-products` (the storefront
+           section that prints them) and `resources/views/reports/delivery_performance` (the
+           carrier-performance report). NONE holds a raw print -- read, not inferred: every
+           interpolation in all three is `{{ }}`, a `trans_choice()` or a
+           `<x-ss.*>`/`<x-product-card>` component attribute, and the only `{{--` matches are
+           their own comment delimiters. ALL SIX were re-measured in ONE pass on this tree by
+           calling the census helpers directly, which is the discipline the entry above records
+           having to learn four times, and five did not move:
+
+             bladeFiles      1,399 -> 1,402   the three views named above
+             scannableFiles    503 ->   503   UNCHANGED
+             sites           2,379 -> 2,379   UNCHANGED
+             unsafe            377 ->   377   UNCHANGED
+             safe by shape   2,002 -> 2,002   UNCHANGED
+             Form::/Html::   1,906 -> 1,906   UNCHANGED
+
+           NONE OF THE THREE ADDS A `Form::` SITE, which is why the 1,906 did not move either and
+           is worth stating rather than leaving to an unchanged total. The merchant screen builds
+           its two forms as plain HTML rather than with the collective builder -- the reorder
+           form's inputs are `<input type="number">` with `{{ }}` values and the remove forms
+           carry nothing but `@csrf` and `@method('DELETE')`. The storefront section renders each
+           suggestion through the SAME `<x-product-card>` every other storefront grid uses, so it
+           introduces no new print of a product's own fields at all. The report screen's only
+           control is the shared `<x-ss.analytics-period-filter>` component, which already
+           existed and is counted where it lives. */
+        $this->assertSame(1402, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
