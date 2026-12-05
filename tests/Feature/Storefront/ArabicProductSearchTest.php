@@ -541,6 +541,82 @@ final class ArabicProductSearchTest extends SecurityTestCase
             . 'this door; an ungrouped `orWhere` reopens it.');
     }
 
+    /* ================================================== 6b — characters the shopper cannot type */
+
+    /**
+     * A NAME NOBODY CAN REACH: THE MARK AND THE BIDI CONTROL, DRIVEN AT A REAL DOOR.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The cases above vary the ORTHOGRAPHY — teh marbuta for heh, and so on — where the merchant
+     * and the shopper each typed something visible and different. These two vary something the
+     * merchant **cannot see in their own product name at all**:
+     *
+     *   - `U+0654 HAMZA ABOVE` on a bare alef: a **decomposed** `أ`. It renders identically to the
+     *     composed character and is what some paste paths produce. The fold's original mark range
+     *     stopped at `U+0652` and left it standing.
+     *   - `U+200F RIGHT-TO-LEFT MARK` beside the digits of `شاشة 32 بوصة`: zero width, invisible,
+     *     and what a browser copy of a mixed Arabic/Latin name carries.
+     *
+     * In both cases the merchant sees a correct name, every shopper sees an empty result set, and
+     * **no query whatever can reach the row** — not even the exact name retyped by hand, because a
+     * keyboard has no key for either character. That is strictly worse than the orthography cases,
+     * which at least have one spelling that works.
+     *
+     * Both doors are driven and `sceneWithDecoys` puts a second store's identically named product
+     * and an unpublished sibling in the table for each, so the widened fold cannot buy its new
+     * matches by loosening the `store_id` or `status` predicate.
+     */
+    public function test_a_name_carrying_a_decomposed_hamza_is_reachable(): void
+    {
+        /* `ا` + U+0654 + `طفال`: a decomposed `أطفال`. */
+        $stored = "\u{0627}\u{0654}طفال";
+        $typed = 'اطفال';
+
+        $this->assertNotSame($stored, $typed, 'premise: the two spellings are different bytes.');
+        $this->assertSame(ProductNameIndex::normalise($typed), ProductNameIndex::normalise($stored),
+            'premise: the fold must collapse the decomposed form. Without this the case below is '
+            . 'asking whether the raw limb happens to match, which it does not.');
+
+        [$store, $needle, $foreign, $unpublished] = $this->sceneWithDecoys('nfd1', $stored);
+        $shopper = $this->shopper($store);
+
+        $this->assertContains($needle->name, $this->typeahead($store, $typed),
+            'the web typeahead cannot reach a product whose name carries a decomposed hamza. No '
+            . 'shopper can type U+0654, so this row is unreachable by any query at all.');
+
+        $ids = $this->apiSearchIds($store, $shopper, ['type' => 'product_search', 'name' => $typed]);
+
+        $this->assertContains((int) $needle->id, $ids, 'the api search branch could not reach it');
+        $this->assertNotContains((int) $foreign->id, $ids,
+            'ANOTHER STORE\'S product came back. The widened fold must not buy its matches by '
+            . 'loosening the tenant predicate.');
+        $this->assertNotContains((int) $unpublished->id, $ids, 'an unpublished product came back');
+    }
+
+    public function test_a_name_carrying_an_invisible_bidi_mark_is_reachable(): void
+    {
+        /* What a browser copy of `شاشة 32 بوصة` really holds: an RLM beside the digits. */
+        $stored = "شاشة\u{200F} 32 بوصة";
+        $typed = 'شاشه 32 بوصه';
+
+        $this->assertNotSame($stored, $typed, 'premise: the two spellings are different bytes.');
+        $this->assertSame(ProductNameIndex::normalise($typed), ProductNameIndex::normalise($stored),
+            'premise: the fold must remove the RLM from the stored side.');
+
+        [$store, $needle, $foreign, $unpublished] = $this->sceneWithDecoys('rlm1', $stored);
+        $shopper = $this->shopper($store);
+
+        $this->assertContains($needle->name, $this->typeahead($store, $typed),
+            'the web typeahead cannot reach a product whose name carries a right-to-left mark. The '
+            . 'merchant sees a correct name and the shopper sees nothing.');
+
+        $ids = $this->apiSearchIds($store, $shopper, ['type' => 'product_filter', 'name' => $typed]);
+
+        $this->assertContains((int) $needle->id, $ids, 'the api filter branch could not reach it');
+        $this->assertNotContains((int) $foreign->id, $ids, 'another store\'s product came back');
+        $this->assertNotContains((int) $unpublished->id, $ids, 'an unpublished product came back');
+    }
+
     /* ======================================================================== 7 — the recorded census */
 
     /**

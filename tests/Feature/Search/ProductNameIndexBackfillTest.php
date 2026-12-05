@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Support\Search\ProductNameIndex;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
@@ -109,6 +110,60 @@ final class ProductNameIndexBackfillTest extends SecurityTestCase
 
         $this->assertNull($this->fold((int) $missing->id),
             'a contradictory invocation wrote anyway.');
+    }
+
+    /**
+     * THE `stale` WARNING MUST NAME BOTH CAUSES, AND UNTIL 2026-12-05 IT NAMED ONE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * It read: *"Nothing in this codebase writes products.name outside Eloquent, so a non-zero
+     * figure here means something does — worth finding before trusting the column."* True when it
+     * was written, and **actively misleading the moment the fold changed**: widening
+     * `ArabicSearchText::fold()` on 2026-12-05 made every pre-existing fold of a name carrying an
+     * Arabic combining mark or a `\p{Cf}` format character disagree with the current algorithm. The
+     * first operator to run this command after that change sees a non-zero `stale` and, on the old
+     * wording, reads an expected state as an integrity breach in live merchant data.
+     *
+     * The counts cannot tell the two causes apart, so the message must not claim one. This pins
+     * that it names both, and names the discriminator (`updated_at`) rather than leaving the
+     * operator to guess.
+     */
+    public function test_the_stale_warning_names_both_causes_and_not_only_the_integrity_one(): void
+    {
+        [$store, , $stale, ] = $this->catalogue('warn');
+
+        $this->assertSame('something else', $this->fold((int) $stale->id),
+            'premise: the fixture really holds a disagreeing fold, so the warning is reached.');
+
+        /*
+         * `Artisan::call()` AND THE CAPTURED BUFFER, NOT `$this->artisan()->expectsOutputToContain()`.
+         * The latter reads a recording output that does not carry everything the command writes,
+         * so an expectation against the warning passed or failed for reasons unrelated to the
+         * warning's text. The buffer is what an operator actually sees.
+         */
+        $exit = Artisan::call('products:backfill-name-normalised', ['--store' => (string) $store->id]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit, 'premise: the command succeeded. Output: ' . $output);
+
+        $this->assertStringContainsString('row(s) hold a fold that disagrees', $output,
+            'premise: the stale warning was reached at all. Output: ' . $output);
+
+        $this->assertStringContainsString('The fold itself', $output,
+            'the stale warning does not name the fold-change cause, which is the one an operator '
+            . 'will actually hit first. Output: ' . $output);
+
+        $this->assertStringContainsString('updated_at', $output,
+            'the stale warning does not name how to tell the two causes apart. Output: ' . $output);
+
+        /*
+         * And the old single-cause claim must be GONE, not merely accompanied: an operator who
+         * reads "means something does" stops reading and opens an incident.
+         */
+        $source = file_get_contents(base_path('app/Console/Commands/BackfillProductNameNormalised.php'));
+
+        $this->assertStringNotContainsString('here means something does', (string) $source,
+            'the stale warning still asserts the integrity cause as the only one.');
     }
 
     /* ======================================================================== 2 — apply */
