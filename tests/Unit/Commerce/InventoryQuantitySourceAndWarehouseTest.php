@@ -184,6 +184,7 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
            `INV-009`'s derived clamp and is computed, never stored, so it cannot drift. */
         'warehouse_id' => 'the warehouse dimension\'s key (INV-001/INV-007) — a PLACE, not a '
             . 'reserved or available quantity',
+        'shipment_id' => 'INV-008: the parcel a shipment LINE belongs to (`order_shipment_lines.shipment_id`). A foreign key to `order_shipments` above, not a quantity of any kind -- and the reason this column had to be declared at all is that the table assertion runs FIRST, so declaring only the two tables would have left this one to fail on the next run',
     ];
 
     /**
@@ -199,6 +200,19 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
         'warehouses' => 'INV-001: the warehouse entity, one default per store',
         'product_warehouse_stock' => 'INV-001: per-warehouse quantities. An ALLOCATION of units '
             . 'already counted in products.product_stock, never a second sellable total',
+        'order_shipments' => 'INV-008 (owner Decision 8, 2026-12-05): a parcel that LEFT, recorded '
+            . 'beside the order rather than derived from its status. It is not a quantity source '
+            . 'and cannot become one: the table carries units, a carrier and a waybill, it has no '
+            . 'sellable total, and `App\Services\OrderShipments` writes no column of `products` '
+            . 'and no column of `orders` -- asserted on the order row byte for byte, `updated_at` '
+            . 'included, by `Inv008ShipmentApiDoorTest`. Recording a parcel does not decrement '
+            . 'stock, because the units left the sellable total when the order was placed; '
+            . 'shipping them a second time would double-count, which is what `INV-002`\'s '
+            . 'reserved/available split is for and this table deliberately is not',
+        'order_shipment_lines' => 'INV-008: which units of the order went in which parcel. A '
+            . 'BREAKDOWN of quantities already counted on the order line -- the same relationship '
+            . '`product_warehouse_stock` has to `products.product_stock` above -- so the over-ship '
+            . 'guard compares it against the ORDER and never against stock',
     ];
 
     /** @return list<string> every host and vendored migration path */

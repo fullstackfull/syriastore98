@@ -51,7 +51,7 @@ use ReflectionClass;
  * GROUP 2 IS A STRICT SUBSET OF GROUP 3 -- measured, and asserted below, because it halves the
  * triage and nothing said so. Every value byte-identical to its key necessarily contains no
  * Arabic script; the only rows in group 3 and not group 2 are the two that differ from their key
- * by WHITESPACE ALONE. So the real universe is 28 values, not 26 + 28 = 54.
+ * by WHITESPACE ALONE. So the real universe is 29 values, not 27 + 29 = 56.
  *
  * THREE OF THEM WERE GENUINELY UNTRANSLATED AND ARE NOW TRANSLATED. Each was decided by the
  * house style already in the file rather than by taste:
@@ -159,6 +159,15 @@ final class ArabicInventoryRatchetTest extends TestCase
         // `value=` attribute, a comma-separated list of a gateway\'s channel codes.
         'MACHINE_VALUE' => 'a value consumed by code or by a third party, not read as language',
 
+        // A numeric notation that is already language-neutral (`24/7`, `5.0`). `:units × :item`
+        // is the same claim about a TEMPLATE rather than a literal: both of its placeholders are
+        // substituted before anybody reads it -- `:units` with an `(int)` quantity and `:item`
+        // with the product's own name (`order/partials/shipments.blade.php`) -- so the only thing
+        // the row itself contributes is the multiplication sign, and there is no word in it to
+        // translate. An identical Arabic value is therefore CORRECT here and not a missing one.
+        // If a native speaker wants the operands the other way round for Arabic that is a
+        // LINGUISTIC decision on rendered output, which no assistant may take on their behalf,
+        // and it would change this row's value without changing its disposition.
         // A numeric notation that is already language-neutral (`24/7`, `5.0`).
         'NOTATION' => 'a language-neutral numeric notation',
 
@@ -181,7 +190,7 @@ final class ArabicInventoryRatchetTest extends TestCase
     /**
      * GROUPS 2 AND 3 — every value with no Arabic script, and why each is correct as it stands.
      *
-     * 28 rows. The 26 of them that are BYTE-IDENTICAL to their key are group 2; the two listed in
+     * 29 rows. The 27 of them that are BYTE-IDENTICAL to their key are group 2; the two listed in
      * `WHITESPACE_ONLY` differ from their key by whitespace alone and are group 3's only extras.
      */
     private const DISPOSITION = [
@@ -191,6 +200,7 @@ final class ArabicInventoryRatchetTest extends TestCase
         '18761234567' => 'DEMO_DATA',
         '24/7' => 'NOTATION',
         '5.0' => 'NOTATION',
+        ':units × :item' => 'NOTATION',
         'AWS S3' => 'BRAND',
         'AuthorizeNet' => 'GATEWAY_BRAND',
         'CVV' => 'INITIALISM',
@@ -219,7 +229,7 @@ final class ArabicInventoryRatchetTest extends TestCase
     private const WHITESPACE_ONLY = [' : ', 'Twilio SID '];
 
     /**
-     * The 28 dispositioned keys as STRINGS.
+     * The 29 dispositioned keys as STRINGS.
      *
      * `DISPOSITION` is written as a PHP array literal, and PHP coerces a numeric string key in a
      * literal to an int exactly as `json_decode` does -- so `'18761234567' => 'DEMO_DATA'` is
@@ -241,8 +251,8 @@ final class ArabicInventoryRatchetTest extends TestCase
      */
     private const EXPECTED_COUNTS = [
         'missing Arabic row' => 35,
-        'value identical to its key' => 26,
-        'value with no Arabic script' => 28,
+        'value identical to its key' => 27,
+        'value with no Arabic script' => 29,
     ];
 
     private static function root(): string
@@ -266,7 +276,7 @@ final class ArabicInventoryRatchetTest extends TestCase
      * The keys of a decoded language file, every one of them a STRING.
      *
      * `json_decode` COERCES A NUMERIC KEY TO AN INT: `"18761234567"` -- a sample phone number, and
-     * one of the 28 dispositioned rows -- comes back as the integer 18761234567 while its VALUE
+     * one of the 29 dispositioned rows -- comes back as the integer 18761234567 while its VALUE
      * stays the string `"18761234567"`. So `$value === $key` is false for that row under strict
      * comparison, and it silently dropped out of the key-identical scan: measured 25 where the
      * same census run outside PHPUnit said 26.
@@ -420,7 +430,7 @@ final class ArabicInventoryRatchetTest extends TestCase
             implode("\n  ", $unknown)
         ));
 
-        $this->assertCount(28, self::DISPOSITION,
+        $this->assertCount(29, self::DISPOSITION,
             'premise: DISPOSITION should hold one row per value with no Arabic script; it holds '
             . count(self::DISPOSITION) . '. A row removed here without the translation that '
             . 'justifies it makes the set assertions below fail with a less useful message.');
@@ -539,7 +549,7 @@ final class ArabicInventoryRatchetTest extends TestCase
     /**
      * GROUP 2 IS A SUBSET OF GROUP 3, with the two whitespace-only rows as the only difference.
      *
-     * Not decoration: it is why the triage is 28 decisions and not 54, and the two assertions
+     * Not decoration: it is why the triage is 29 decisions and not 56, and the two assertions
      * above would otherwise look like independent numbers that happen to move together. If this
      * ever fails, one of the two scans has stopped measuring what it claims.
      */
@@ -577,7 +587,7 @@ final class ArabicInventoryRatchetTest extends TestCase
         ];
 
         $this->assertSame(self::EXPECTED_COUNTS, $measured,
-            "The three P03-ACC-02 numbers are no longer 35 / 26 / 28.\n"
+            "The three P03-ACC-02 numbers are no longer 35 / 27 / 29.\n"
             . 'Measured: ' . json_encode($measured) . "\n"
             . 'Update EXPECTED_COUNTS, this file\'s constants and the GAP-096 row in '
             . 'docs/development/MASTER-PLAN-GAP-REGISTER.md together. GAP-096 exists because a '

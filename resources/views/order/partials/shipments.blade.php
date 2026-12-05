@@ -370,7 +370,7 @@
                     </fieldset>
 
                     <button type="submit" class="ss-btn ss-btn--primary ss-btn--sm">
-                        <i class="ti ti-package-export" aria-hidden="true"></i>
+                        <i class="ti ti-package" aria-hidden="true"></i>
                         {{ __('Record this shipment') }}
                     </button>
                 </form>

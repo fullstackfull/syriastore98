@@ -999,8 +999,13 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 179, `price` = 77, `final_price` = 60,
-     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (SIX MOVED ON 2026-12-05 ACROSS THREE
+     * comments do not count): `product_id` = 184, `price` = 77, `final_price` = 60,
+     * `variant_id` = 79, `quantity` = 61, `qty` = 45. (RE-MEASURED 2026-12-05 on the integrated
+     * head after `INV-008`: `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61;
+     * the three money keys did not move, because a parcel line names a product and a quantity
+     * and carries no price. Both quoting docblocks were corrected in the same change -- this
+     * figure lives in two files and `ProductLineKeySpellingCensusTest::QUOTING_FILES` is what
+     * stops them drifting apart.) (SIX MOVED ON 2026-12-05 ACROSS THREE
      * LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS. `INV-003`'s warehouse transfer writes a
      * per-depot HOLDING and no order line; `PRD-003`/`PRD-006` adds four `product_id` sites that
      * are a field's product, an answer's product and two `casts` entries -- none a line writer --

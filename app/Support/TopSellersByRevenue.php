@@ -67,9 +67,18 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 179, `price` = 77, `final_price` = 60, `variant_id` = 75,
- *     **`quantity` = 59 and `qty` = 45**, in 26 and 19 distinct files respectively.
+ *     `product_id` = 184, `price` = 77, `final_price` = 60, `variant_id` = 79,
+ *     **`quantity` = 61 and `qty` = 45**, in 28 and 19 distinct files respectively.
  *
+ * (RE-MEASURED AGAIN ON THE INTEGRATED HEAD, 2026-12-05, AFTER `INV-008`: THREE MOVED --
+ * `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61 in 26 -> 28 files --
+ * and `price`, `final_price` and `qty` did not. The new sites are the shipment reader and its
+ * line rows (`App\Services\OrderShipments`, the two migrations and the order partial): a parcel
+ * line names a product and a quantity, so it writes those keys and no money key, which is why
+ * the three that moved are exactly the three that are not prices. **ALL SIX WERE RE-MEASURED IN
+ * ONE PASS THROUGH THE SUITE'S OWN SCANNER** -- not by bumping the one key the failure named,
+ * which would have left `variant_id` and `quantity` wrong and failed on the next run. That is
+ * the "figures read off successive failing runs" mistake this docblock already records twice.
  * (FIVE MOVED ON 2026-12-05 ACROSS TWO LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS, as this
  * docblock's own history twice records having to do after reading figures off successive failing
  * runs. Measured per key with the census's own definition on the MERGED head, not by counting

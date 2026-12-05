@@ -35,25 +35,51 @@ use Tests\Support\StripsSourceComments;
  *     authorised override. **The override exists and the suggestion does not**:
  *     `OrderController::order_assign()` validates `delivery_boy` as `required`, so a human always
  *     names the driver. There is nothing to override.
- *  3. شحنات جزئية ومستودعات متعددة — partial shipments, multiple warehouses. **THE TWO HALVES NOW
- *     HAVE DIFFERENT ANSWERS, and they did not when this file was written (2026-11-27).** The
- *     WAREHOUSE half has a mechanism: `warehouses` and `product_warehouse_stock` exist, delivered
- *     for `INV-001`/`INV-007` under `P04-P4-02`, with per-warehouse quantities and automatic
- *     fulfilment selection (`App\Support\Commerce\WarehouseSelector`). The PARTIAL-SHIPMENT half
- *     still has **NO mechanism**: no shipment table under any spelling, asserted over the whole
- *     schema below. So this bullet is **half built**, and a reconciliation that reads "warehouses
- *     exist" as the bullet being green would be marking partial shipments delivered on the strength
- *     of an unrelated table.
- *  4. بيانات تتبع وتكلفة وناقل لكل شحنة — tracking, cost and carrier PER SHIPMENT. **NO mechanism
- *     for the platform's own orders**: `orders` has no carrier, tracking or shipment column, and
- *     the one `parcel_tracking` column in the schema belongs to `zid_orders`, a channel table.
+ *  3. شحنات جزئية ومستودعات متعددة — partial shipments, multiple warehouses. **BOTH HALVES NOW
+ *     HAVE A MECHANISM, as of 2026-12-05, and this bullet has been re-read twice — it read "no
+ *     mechanism" for both halves when written (2026-11-27) and "half built" until today.** The
+ *     WAREHOUSE half: `warehouses` and `product_warehouse_stock`, delivered for `INV-001`/`INV-007`
+ *     under `P04-P4-02`, with per-warehouse quantities and automatic fulfilment selection
+ *     (`App\Support\Commerce\WarehouseSelector`). The PARTIAL-SHIPMENT half: `order_shipments`
+ *     and `order_shipment_lines`, delivered for `INV-008` under the owner's **Decision 8** of
+ *     2026-12-05 — *recorded beside the order, not derived from its status* — read and written only
+ *     by `App\Services\OrderShipments` behind two admin API doors, with per-parcel line rows and
+ *     an over-ship guard measured against the ORDER. So the bullet's own words are now met: an
+ *     order's units may leave in several parcels, each recorded.
+ *  4. بيانات تتبع وتكلفة وناقل لكل شحنة — tracking, cost and carrier PER SHIPMENT. **TWO OF THE
+ *     THREE ARE NOW BUILT AND THE THIRD IS NOT, 2026-12-05 — and the bullet names three things, so
+ *     it is NOT satisfied.** `order_shipments` carries `carrier` and `tracking_number` PER PARCEL,
+ *     which is exactly the granularity this bullet asks for and which `orders` could never express.
+ *     **COST IS ABSENT**: the table has `carrier`, `tracking_number`, `state`, `warehouse_id`,
+ *     `dispatched_at`, `delivered_at`, `cancelled_at`, `recorded_by` and `notes`, and **no cost or
+ *     charge column of any kind** — measured off the migration, not inferred. So a per-shipment
+ *     carrier charge cannot be recorded, and this bullet stays open on that third. It is named here
+ *     rather than folded into bullet 3's delivery because two thirds of a three-part obligation is
+ *     not the obligation. (The one `parcel_tracking` column that predates this belongs to
+ *     `zid_orders`, a channel table, and is still not the platform's own orders.)
  *  5. الحفاظ على فاتورة الطلب الأصلية الموحدة — preserve the order's original unified invoice.
- *     **VACUOUSLY HELD.** One order has one invoice because it cannot be split.
+ *     **HELD, AND NO LONGER VACUOUSLY — the reason changed on 2026-12-05 even though the answer did
+ *     not, which is why it is restated rather than left alone.** It used to hold because an order
+ *     *could not* be split; an order can now leave in several parcels, so the obligation is live
+ *     for the first time. It is met by construction: `order_shipments` writes no column of `orders`
+ *     — asserted on the order row byte for byte, `updated_at` included, by
+ *     `Inv008ShipmentApiDoorTest` — so splitting the SHIPMENT does not split the invoice, and the
+ *     order keeps the single unified invoice it had. A reader who left this bullet reading
+ *     "vacuously held" would be citing an absence that is gone.
  *  6. منع تكرار خصم المخزون أو التحصيل بسبب تقسيم الشحنة — prevent duplicate stock deduction or
  *     duplicate COLLECTION caused by splitting a shipment. **TWO HALVES, DIFFERENT ANSWERS.**
  *     Duplicate collection is genuinely guarded (`CodStateMachineTest`). The *shipment-split*
- *     cause is **UNREACHABLE, NOT SATISFIED** — there is no shipment entity to split, so a
- *     reconciliation that marks this bullet green is reading an absence as a control.
+ *     cause **BECAME REACHABLE ON 2026-12-05 AND IS ANSWERED — it read "UNREACHABLE, NOT
+ *     SATISFIED" until then, and that is the single most important line in this re-read**: the
+ *     bullet's premise now exists, so the control has to be a real one and not an absence.
+ *     Measured: recording or moving a parcel writes **no stock column at all**. The decrement
+ *     stays where it was, `ProductStockService`'s atomic conditional UPDATE on
+ *     `products.product_stock` at order placement, and a grep for `ProductStockService`,
+ *     `WarehouseInventory::sourceFrom` and `decrement` finds nothing in `App\Services\OrderShipments`
+ *     outside its own prose. So splitting a shipment cannot deduct twice, because shipping is not
+ *     what deducts — the units left the sellable total when the order was placed. What stops the
+ *     parcels themselves exceeding the order is a separate guard measured against the ORDER's own
+ *     lines, driven as an over-ship refusal that writes nothing.
  *  7. الفصل بين التسليم والتحصيل والتحويل للتاجر — separate delivery, collection, remittance.
  *     **TWO-WAY, NOT THREE-WAY.** Driven in `CodCollectionAndRemittanceSeparationTest`.
  *  8. استيراد كشوف COD والمطابقة واكتشاف الفروقات — import COD statements, reconcile, detect
@@ -106,6 +132,44 @@ final class ShipCod04DFamilyCensusTest extends TestCase
      *
      * @return list<string>
      */
+    /**
+     * The column names the two `INV-008` shipment migrations declare.
+     *
+     * Read off the migrations rather than a booted schema because this whole file is a source
+     * census and says so: nothing here boots the application or asserts a driven figure.
+     *
+     * @return list<string>
+     */
+    private function shipmentColumnNames(): array
+    {
+        $names = [];
+
+        foreach (['order_shipments', 'order_shipment_lines'] as $table) {
+            $files = glob($this->root() . '/database/migrations/*create_' . $table . '_table.php') ?: [];
+
+            $this->assertNotSame([], $files,
+                "premise: the migration creating `$table` was not found, so the cost-column "
+                . 'assertion below would be vacuous.');
+
+            foreach ($files as $file) {
+                preg_match_all(
+                    "/->\s*[a-zA-Z]+\(\s*'([a-z0-9_]+)'/",
+                    (string) file_get_contents($file),
+                    $matches
+                );
+
+                foreach ($matches[1] as $column) {
+                    $names[$column] = true;
+                }
+            }
+        }
+
+        $names = array_keys($names);
+        sort($names);
+
+        return $names;
+    }
+
     private function tableNames(): array
     {
         $files = glob($this->root() . '/database/migrations/*.php') ?: [];
@@ -155,8 +219,17 @@ final class ShipCod04DFamilyCensusTest extends TestCase
      * `consignments` or `parcels` would be caught by the same predicate. The warehouse tables are
      * subtracted BY NAME, and {@see test_bullets_3_and_4_the_warehouse_half_really_does_exist_now}
      * asserts the other direction, so a stale declaration fails too.
+     *
+     * **RENAMED 2026-12-05, BECAUSE THE OLD NAME STATED SOMETHING FALSE.** It was
+     * `test_bullets_3_and_4_no_shipment_entity_exists_in_the_whole_schema`, and `INV-008`
+     * (owner Decision 8) built one. This is the second time this method has had to be re-read
+     * rather than relaxed -- `P04-P4-02` did it for the warehouse half -- and the pattern is the
+     * point: the census enumerates what the schema HAS and requires every shipment-shaped table
+     * to be DECLARED with its argument, so a table called `consignments` or `parcels` still
+     * fails by default and the arrival of a real mechanism forces the reconciliation above to be
+     * re-read instead of a number being moved.
      */
-    public function test_bullets_3_and_4_no_shipment_entity_exists_in_the_whole_schema(): void
+    public function test_bullets_3_and_4_every_shipment_shaped_table_is_declared(): void
     {
         $tables = $this->tableNames();
 
@@ -179,6 +252,24 @@ final class ShipCod04DFamilyCensusTest extends TestCase
          *     affected either.
          */
         $declaredWarehouseTables = ['product_warehouse_stock', 'warehouses'];
+
+        /*
+         * DECLARED 2026-12-05 (`INV-008`, the owner's Decision 8 of the same day). UNLIKE the two
+         * declarations around it, THIS ONE DOES CHANGE THE FAMILY, and bullets 3, 4, 5 and 6 above
+         * were rewritten in the same change rather than being left to read as they did:
+         *
+         *   - bullet 3's partial-shipment half now HAS a mechanism, so the bullet is met;
+         *   - bullet 4 is TWO THIRDS met -- `carrier` and `tracking_number` per parcel -- and stays
+         *     OPEN, because the table carries no cost or charge column and the bullet names three
+         *     things. Measured off the migration;
+         *   - bullet 5 still holds but NO LONGER VACUOUSLY: an order can now be split into parcels,
+         *     and the invoice survives because these tables write no column of `orders`;
+         *   - bullet 6's shipment-split cause became REACHABLE and is answered: shipping deducts no
+         *     stock, so splitting cannot double-deduct.
+         *
+         * A declaration here is a redirection to that reading, never an exemption from it.
+         */
+        $declaredShipmentTables = ['order_shipment_lines', 'order_shipments'];
 
         /*
          * DECLARED 2026-11-29 (`ORD-008`, the owner's decision of the same day). It matches the
@@ -216,7 +307,8 @@ final class ShipCod04DFamilyCensusTest extends TestCase
         $suspects = array_values(array_diff(
             $suspects,
             $declaredWarehouseTables,
-            $declaredFulfilmentStageTables
+            $declaredFulfilmentStageTables,
+            $declaredShipmentTables
         ));
 
         $this->assertSame([], $suspects, sprintf(
@@ -267,13 +359,47 @@ final class ShipCod04DFamilyCensusTest extends TestCase
             );
         }
 
-        /* AND THE PARTIAL-SHIPMENT HALF IS STILL ABSENT, stated here beside the half that exists so
-           the two cannot be read as one answer. `INV-008`'s «شحنات جزئية» needs a shipment entity
-           and there is none; a partial shipment would also change what `orders.delivered_status`
-           means, which is `P04-P4-03`'s open owner question `H4`. */
-        $this->assertNotContains('shipments', $tables,
-            'bullet 3 is HALF built. If a shipment entity has arrived, the warehouse half is no '
-            . 'longer the whole of what exists and this reconciliation must be re-read.');
+        /*
+         * AND THE PARTIAL-SHIPMENT HALF EXISTS TOO, as of 2026-12-05 -- so this clause now asserts
+         * the OPPOSITE of what it did, and the way the old one failed is worth keeping.
+         *
+         * **IT WAS `assertNotContains('shipments', $tables)` AND IT PASSED WHILE THE THING IT
+         * WATCHES FOR ARRIVED.** `INV-008` named the tables `order_shipments` and
+         * `order_shipment_lines`, and an exact-name check for `shipments` matches neither. The
+         * census above -- which enumerates every table and tests each against a CONCEPT pattern --
+         * caught them and failed correctly; this guard, keyed on the one spelling somebody thought
+         * of, waved them through. That is `CLAUDE.md`'s dangerous-spellings trap landing inside the
+         * guard built to catch this very arrival, which is why both halves are now asserted by
+         * presence against the declared names the census subtracts.
+         */
+        foreach (['order_shipments', 'order_shipment_lines'] as $declared) {
+            $this->assertContains(
+                $declared,
+                $tables,
+                "The census above subtracts `$declared` by name as bullet 3's partial-shipment "
+                . 'half. That table is gone, so the subtraction is stale: delete it, and re-read '
+                . 'bullets 3 to 6, which now rest on it existing.'
+            );
+        }
+
+        /*
+         * WHAT IS STILL OPEN HERE, so the bullet is not read as finished: bullet 4's COST third
+         * (no cost or charge column on `order_shipments`), and what a partial shipment makes
+         * `orders.delivered_status` mean -- `P04-P4-03`'s owner question `H4`, which Decision 8
+         * did not answer.
+         */
+        $moneyish = array_values(array_filter(
+            $this->shipmentColumnNames(),
+            fn (string $c): bool => (bool) preg_match('/cost|charge|price|amount|fee|freight/', $c)
+        ));
+
+        $this->assertSame([], $moneyish,
+            'A money-shaped column has appeared on the shipment tables: '
+            . implode(', ', $moneyish) . ". Bullet 4 asks for tracking, COST and carrier per "
+            . 'shipment and is recorded above as two thirds met precisely because no such column '
+            . 'existed. Re-read that bullet rather than leaving it understating what is built. '
+            . 'Keyed on the money CONCEPT and not on one spelling, which is the mistake the clause '
+            . 'above this one records making.');
     }
 
     /**
@@ -341,7 +467,23 @@ final class ShipCod04DFamilyCensusTest extends TestCase
      * This test exists to make that conditional explicit — if a shipment table ever arrives, the
      * test above reddens and a reader lands here.
      */
-    public function test_bullet_6_the_split_shipment_cause_cannot_occur_because_the_order_has_one_delivery_state(): void
+    /**
+     * **RENAMED 2026-12-05 AND THE ASSERTIONS DELIBERATELY LEFT ALONE.** The old name was
+     * `test_bullet_6_the_split_shipment_cause_cannot_occur_because_the_order_has_one_delivery_state`,
+     * and `INV-008` made its first clause false: parcels exist, so the cause CAN occur. What this
+     * method actually measures was true before and is true now -- that `FulfilmentStateMachine`,
+     * which governs the ORDER's delivery progress, knows nothing of shipments or per-line states --
+     * and that is why it still passes. So the assertions stand and the NAME was the stale part,
+     * which is this file's recurring lesson in its smallest form.
+     *
+     * The two machines are separate on purpose: order progress stays single-state here, while a
+     * parcel's own lifecycle lives in `ShipmentState`. Bullet 6's stock half is answered elsewhere
+     * (shipping deducts nothing; see the bullet above), so this method is now one of two controls
+     * rather than the whole of one -- and it is the control that would fail first if order-level
+     * progress ever became per-shipment, which is the change that would give bullet 6 a live money
+     * consequence.
+     */
+    public function test_bullet_6_order_level_delivery_progress_is_still_single_state(): void
     {
         $machine = $this->sourceWithoutComments('app/Support/Orders/FulfilmentStateMachine.php');
 
