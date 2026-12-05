@@ -177,7 +177,7 @@ class WoocomCustomerController extends Controller
                 $Cutomer->original_id       = $cutomer->id;
                 $Cutomer->save();
                 
-                return redirect()->back()->with('success', __('Customer successfully Add.'));
+                return redirect()->back()->with('success', __('Customer added successfully.'));
             }
             catch(\Exception $e){
                     // P1-INV-13. TWO defects in one line. (a) a FAILURE was flashed as `success`, so the
@@ -193,7 +193,7 @@ class WoocomCustomerController extends Controller
 
                     return redirect()->back()->with('error', __('The customer could not be imported. The failure has been logged.'));
             }
-            return redirect()->back()->with('success', __('Customer successfully Add.'));
+            return redirect()->back()->with('success', __('Customer added successfully.'));
 
         }
         else
