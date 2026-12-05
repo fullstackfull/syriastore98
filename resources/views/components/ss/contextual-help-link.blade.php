@@ -15,8 +15,15 @@
     THE CONTROL IS ALWAYS PRESENT, EVEN WHERE THE ROUTE MAPS TO NOTHING. A help affordance that
     appears and disappears as a merchant moves around the panel is worse than one that is always
     where they left it; with no mapped surface the link carries no `surface` and the help screen
-    shows the whole documentation map. `ContextualHelp::surfaceForRoute()` answers null for most of
-    the panel and that is expected, not a defect.
+    shows the whole documentation map.
+
+    THIS COMMENT USED TO ADD *"`surfaceForRoute()` answers null for most of the panel and that is
+    expected, not a defect"*. IT IS NO LONGER TRUE AND WAS THE REQUIREMENT'S OWN GAP: the
+    2026-12-05 coverage slice took the merchant panel from 86 of 537 screens to 336, and
+    `ContextualHelpPanelCoverageTest` now reddens on a merchant screen that resolves nothing and is
+    not declared. The always-present branch stays, because a route this build does not map is still
+    reachable -- a bookmark, or a route added after this one -- and `Request::route()` can be null
+    on an exception page.
 
     `Request::route()` CAN BE NULL. The header partial is rendered by `layouts/app.blade.php`, which
     is also what an exception page can extend, and `Request::route()` outside a matched route is

@@ -80,12 +80,15 @@ final class ContextualHelp
      * their numeric file prefixes stripped by the library's own parser, so it is
      * `products/add-a-product` and not `03-products/01-add-a-product`.
      *
-     * EVERY SURFACE HERE HAS AN ARTICLE IN BOTH LANGUAGES ALREADY. Surfaces the corpus cannot yet
-     * answer — customers, coupons, reports, the wallet — are deliberately ABSENT rather than
-     * present-and-empty: a help affordance that opens on nothing is worse than one that is not
-     * offered, and adding the surface would require writing the articles, which is owner copy.
-     * Adding a row here once an article exists is a one-line change and lights up every screen on
-     * that route segment with no view edit at all.
+     * EVERY SURFACE HERE HAS AN ARTICLE IN BOTH LANGUAGES ALREADY, and that rule has not moved —
+     * a help affordance that opens on nothing is worse than one that is not offered.
+     *
+     * WHAT HAS MOVED IS HOW MANY SURFACES THERE ARE. This paragraph used to end *"surfaces the
+     * corpus cannot yet answer — customers, coupons, reports, the wallet — are deliberately
+     * ABSENT"*, and all four are now present: the 2026-12-05 coverage slice wrote the articles
+     * rather than mapping screens at guides that do not answer them. Seven surfaces became
+     * seventeen, eight mapped route segments became eighty-five, and the four named above are
+     * `customers`, `promotions`, `reports` and `account`.
      */
 
     /*
@@ -105,6 +108,13 @@ final class ContextualHelp
      * it to them "and nothing else". So NO surface and NO route segment was added here: `SURFACES`
      * still holds seven keys and `routeSegments()` still maps eight segments. Four articles that
      * already existed joined four surfaces that already existed.
+     *
+     * **THAT PARAGRAPH IS A RECORD OF THE 2026-12-01 CHANGE AND ITS NUMBERS ARE HISTORICAL — do
+     * not read "seven keys" or "eight segments" as current.** It is kept because its reasoning is
+     * still right: a surface must not be added at a guide that does not answer the screen. The
+     * coverage question it declined to answer was answered on 2026-12-05 by writing 27 bilingual
+     * articles, and the ANSWER IS STILL NOT THE OWNER'S DECISION — see the coverage section
+     * below, which records what was covered, what was declared uncoverable, and what is left.
      *
      * AND THE PLACEMENT IS NOT A JUDGEMENT OF MINE -- IT IS EACH ARTICLE'S OWN `related` FIELD,
      * read out of its front matter:
@@ -139,12 +149,62 @@ final class ContextualHelp
             'products/add-a-product',
             'products/variants-and-options',
             'products/stock-and-availability',
+            'products/organise-your-catalogue',
             'products/import-from-a-file',
             'troubleshooting/an-import-or-export-failed',
         ],
         'orders' => [
             'orders/how-an-order-moves',
             'orders/payment-and-delivery',
+            'orders/refunds-and-returns',
+        ],
+        'customers' => [
+            'customers/your-customer-list',
+            'customers/groups-and-segments',
+            'customers/carts-left-behind',
+        ],
+        'promotions' => [
+            'promotions/discount-coupons',
+            'promotions/flash-sales',
+            'promotions/email-to-your-customers',
+        ],
+        'reports' => [
+            'reports/reading-your-reports',
+            'reports/stock-reports',
+            'reports/your-analytics-screen',
+        ],
+        'shipping' => [
+            'shipping-and-delivery/zones-classes-and-methods',
+            'shipping-and-delivery/your-delivery-staff',
+        ],
+        /* `inventory` DRAWS ON THREE CATEGORIES AND OWNS NONE OF THEM, which is the map doing its
+           job: the stock question is answered by where stock sits, by what the product's own stock
+           figure means, and by the three lists that say what to reorder. A fourth article repeating
+           any of them would be the second corpus this class exists to avoid. */
+        'inventory' => [
+            'shipping-and-delivery/where-your-stock-sits',
+            'products/stock-and-availability',
+            'reports/stock-reports',
+        ],
+        'settings' => [
+            'settings/your-store-settings',
+            'settings/taxes-currencies-and-places',
+        ],
+        'content' => [
+            'your-content/pages-and-menus',
+            'your-content/your-blog-and-questions',
+            'your-content/what-shoppers-send-you',
+        ],
+        'support' => [
+            'support/your-customers-tickets',
+            'support/when-support-needs-to-see-your-store',
+            'support/announcements-and-what-is-new',
+        ],
+        'pos' => [
+            'selling-in-person/the-point-of-sale-screen',
+        ],
+        'channels' => [
+            'other-sales-channels/shops-you-run-elsewhere',
         ],
         'storefront' => [
             'your-storefront/choose-a-theme',
@@ -160,12 +220,208 @@ final class ContextualHelp
         ],
         'plan' => [
             'your-account/plan-limits',
+            'your-account/what-your-plan-includes',
             'getting-started/choose-a-plan',
         ],
         'account' => [
             'getting-started/create-your-account',
             'your-account/keeping-your-account-safe',
+            'your-account/money-and-payouts',
+            'your-account/verify-your-identity',
         ],
+    ];
+
+
+    // =============================================================================================
+    // THE OTHER HALF OF THE COVERAGE ANSWER: SCREENS THAT SHOULD NOT CARRY MERCHANT HELP.
+    // =============================================================================================
+
+    /*
+     * `SUPPORT-002`'s gap (a) is COVERAGE, and a coverage figure is only honest if the denominator
+     * is decided rather than assumed. Measured by driving `surfaceForRoute()` over the booted route
+     * table: 537 named GET routes sit behind `web` + `auth` without `PlatformOperatorOnly`, and
+     * before this slice 86 of them resolved a surface -- 16.0%.
+     *
+     * BUT MANY OF THOSE 537 ARE NOT SCREENS, so "cover all of them" is the wrong target and
+     * chasing it would mean inventing help prose for a payment provider's callback URL. Each
+     * segment below is therefore declared, with the reason it carries no merchant help, and
+     * `ContextualHelpPanelCoverageTest` requires every merchant panel route to be EITHER mapped by
+     * `routeSegments()` OR declared here. A new merchant screen is a red test until somebody
+     * decides which it is; that is the whole mechanism, and it is what stops this requirement
+     * drifting back to 16% with a green suite.
+     *
+     * ONE ENTRY IS A DEFERRAL AND SAYS SO (`lynomia`, 33 screens). The rest are statements that
+     * the screen should not carry merchant contextual help. Keeping the two in one list with
+     * reasons is deliberate: a separate "to do later" list is a list nobody reads, while a reason
+     * a reader disagrees with is a reason they can act on.
+     *
+     * THE REASONS ARE SHARED CONSTANTS RATHER THAN 104 COPIES of eight sentences -- the same rule
+     * CLAUDE.md states for a duplicated figure, applied to prose: one statement, one place to
+     * correct it.
+     */
+
+    private const WHY_LANDING_PAGE =
+        'The PLATFORM\'s own public website and add-on marketplace, built in the vendored '
+        . '`packages/workdo/LandingPage`. A merchant never reaches it: it is where Store Syria edits its '
+        . 'own marketing pages. The merchant-facing counterparts are all covered -- `pages`, `blog`, '
+        . '`faqs`, `testimonial` and `menus` are on the `content` surface -- and the one-letter traps are '
+        . 'measured rather than guessed: `testimonials` and `review` are THIS, while the singular '
+        . '`testimonial` is the merchant\'s own.';
+
+    private const WHY_OPERATOR_ONLY =
+        'A platform operator\'s screen that carries no `PlatformOperatorOnly` middleware and refuses a '
+        . 'merchant in the HANDLER instead. Measured, not assumed: every GET handler on these segments '
+        . 'opens with a `type == \'super admin\'` test and sends anyone else back, so a merchant cannot be '
+        . 'on the screen to want help with it.';
+
+    private const WHY_GATEWAY_RETURN =
+        'A payment provider\'s return or callback URL. Nobody navigates here -- the provider redirects a '
+        . 'browser to it and the handler redirects onward -- so there is no page and no header for a help '
+        . 'control to sit in. These are not screens, which is a different and simpler fact than CLAUDE.md\'s '
+        . 'rule about not driving them from a test.';
+
+    private const WHY_PLAN_PURCHASE_ACTION =
+        'A step in buying or requesting a plan, reached from the plan screen and answered with a '
+        . 'redirect. The plan screens themselves ARE covered -- `plan` and `plan-request` map to the '
+        . '`plan` surface -- so the help is one screen back, where the merchant actually is.';
+
+    private const WHY_DATA_ENDPOINT =
+        'A data endpoint rather than a screen: it answers JSON or a bare fragment to a script running on '
+        . 'another page. It renders no layout, so the header\'s help control is not on it at all, and a '
+        . 'mapping here would be a statement about a screen that does not exist.';
+
+    private const WHY_ACTION_AND_REDIRECT =
+        'A GET that performs an action and redirects -- switching language, saving one setting, entering '
+        . 'or leaving a store as the operator. There is nothing to read while it happens, and where the '
+        . 'action belongs to a screen that screen is covered: language sits under `settings`.';
+
+    private const WHY_SIGN_IN_PLUMBING =
+        'Part of signing in and confirming an email address, which happens BEFORE a merchant is in the '
+        . 'panel. The help these screens would need is about getting an account at all, which is '
+        . '`getting-started/create-your-account` and is readable in the documentation centre without a '
+        . 'panel session.';
+
+    private const WHY_LYNOMIA_DEFERRED =
+        'DEFERRED, and named as a deferral rather than as a decision: 33 screens, the largest single gap '
+        . 'left in this map. `lynomia.*` is the first-party chat and campaign module and this requirement\'s '
+        . 'documentation corpus has no article about it. Writing one would mean describing a module this '
+        . 'slice has not driven, which is the filler `SUPPORT-002`\'s own row warns against -- so it is '
+        . 'declared, counted, and left for whoever covers that module\'s help.';
+
+    /** @var array<string, string>  route-name first segment => why it carries no merchant help */
+    public const SEGMENTS_WITH_NO_MERCHANT_HELP = [
+        /* landing page */
+        'buildtech' => self::WHY_LANDING_PAGE,
+        'buildtech_card_create' => self::WHY_LANDING_PAGE,
+        'buildtech_card_delete' => self::WHY_LANDING_PAGE,
+        'buildtech_card_edit' => self::WHY_LANDING_PAGE,
+        'custom_page' => self::WHY_LANDING_PAGE,
+        'dedicated' => self::WHY_LANDING_PAGE,
+        'dedicated_card_create' => self::WHY_LANDING_PAGE,
+        'dedicated_card_delete' => self::WHY_LANDING_PAGE,
+        'dedicated_card_edit' => self::WHY_LANDING_PAGE,
+        'dedicated_theme_section_create' => self::WHY_LANDING_PAGE,
+        'dedicated_theme_section_delete' => self::WHY_LANDING_PAGE,
+        'dedicated_theme_section_edit' => self::WHY_LANDING_PAGE,
+        'discover' => self::WHY_LANDING_PAGE,
+        'discover_create' => self::WHY_LANDING_PAGE,
+        'discover_delete' => self::WHY_LANDING_PAGE,
+        'discover_edit' => self::WHY_LANDING_PAGE,
+        'faq' => self::WHY_LANDING_PAGE,
+        'faq_create' => self::WHY_LANDING_PAGE,
+        'faq_delete' => self::WHY_LANDING_PAGE,
+        'faq_edit' => self::WHY_LANDING_PAGE,
+        'feature_create' => self::WHY_LANDING_PAGE,
+        'feature_delete' => self::WHY_LANDING_PAGE,
+        'feature_edit' => self::WHY_LANDING_PAGE,
+        'features' => self::WHY_LANDING_PAGE,
+        'features_create' => self::WHY_LANDING_PAGE,
+        'features_delete' => self::WHY_LANDING_PAGE,
+        'features_edit' => self::WHY_LANDING_PAGE,
+        'footer' => self::WHY_LANDING_PAGE,
+        'footer_section_create' => self::WHY_LANDING_PAGE,
+        'footer_section_delete' => self::WHY_LANDING_PAGE,
+        'footer_section_edit' => self::WHY_LANDING_PAGE,
+        'homesection' => self::WHY_LANDING_PAGE,
+        'info' => self::WHY_LANDING_PAGE,
+        'join_us' => self::WHY_LANDING_PAGE,
+        'landingpage' => self::WHY_LANDING_PAGE,
+        'marketplace' => self::WHY_LANDING_PAGE,
+        'marketplace_addon' => self::WHY_LANDING_PAGE,
+        'marketplace_dedicated' => self::WHY_LANDING_PAGE,
+        'marketplace_embeded_url' => self::WHY_LANDING_PAGE,
+        'marketplace_embeded_url_create' => self::WHY_LANDING_PAGE,
+        'marketplace_embeded_url_delete' => self::WHY_LANDING_PAGE,
+        'marketplace_embeded_url_edit' => self::WHY_LANDING_PAGE,
+        'marketplace_page_url' => self::WHY_LANDING_PAGE,
+        'marketplace_page_url_create' => self::WHY_LANDING_PAGE,
+        'marketplace_page_url_delete' => self::WHY_LANDING_PAGE,
+        'marketplace_page_url_edit' => self::WHY_LANDING_PAGE,
+        'marketplace_product' => self::WHY_LANDING_PAGE,
+        'marketplace_screenshot' => self::WHY_LANDING_PAGE,
+        'marketplace_screenshots_create' => self::WHY_LANDING_PAGE,
+        'marketplace_screenshots_delete' => self::WHY_LANDING_PAGE,
+        'marketplace_screenshots_edit' => self::WHY_LANDING_PAGE,
+        'marketplace_whychoose' => self::WHY_LANDING_PAGE,
+        'menu-pages' => self::WHY_LANDING_PAGE,
+        'ownermenus' => self::WHY_LANDING_PAGE,
+        'packagedetails' => self::WHY_LANDING_PAGE,
+        'pricing_plan' => self::WHY_LANDING_PAGE,
+        'pricing_plan_create' => self::WHY_LANDING_PAGE,
+        'pricing_plan_delete' => self::WHY_LANDING_PAGE,
+        'pricing_plan_edit' => self::WHY_LANDING_PAGE,
+        'review' => self::WHY_LANDING_PAGE,
+        'review_create' => self::WHY_LANDING_PAGE,
+        'review_delete' => self::WHY_LANDING_PAGE,
+        'review_edit' => self::WHY_LANDING_PAGE,
+        'screenshots' => self::WHY_LANDING_PAGE,
+        'screenshots_create' => self::WHY_LANDING_PAGE,
+        'screenshots_delete' => self::WHY_LANDING_PAGE,
+        'screenshots_edit' => self::WHY_LANDING_PAGE,
+        'seo' => self::WHY_LANDING_PAGE,
+        'testimonials' => self::WHY_LANDING_PAGE,
+        'testimonials_create' => self::WHY_LANDING_PAGE,
+        'testimonials_delete' => self::WHY_LANDING_PAGE,
+        'testimonials_edit' => self::WHY_LANDING_PAGE,
+        /* operator only */
+        'addon' => self::WHY_OPERATOR_ONLY,
+        'platform' => self::WHY_OPERATOR_ONLY,
+        'store' => self::WHY_OPERATOR_ONLY,
+        'stores' => self::WHY_OPERATOR_ONLY,
+        /* gateway return */
+        'benefit' => self::WHY_GATEWAY_RETURN,
+        'braintree' => self::WHY_GATEWAY_RETURN,
+        'cashfreePayment' => self::WHY_GATEWAY_RETURN,
+        'coingate' => self::WHY_GATEWAY_RETURN,
+        'error' => self::WHY_GATEWAY_RETURN,
+        'myfatoorah' => self::WHY_GATEWAY_RETURN,
+        'nepalste' => self::WHY_GATEWAY_RETURN,
+        'pay' => self::WHY_GATEWAY_RETURN,
+        'payfast' => self::WHY_GATEWAY_RETURN,
+        'stripe' => self::WHY_GATEWAY_RETURN,
+        /* plan purchase action */
+        'apply' => self::WHY_PLAN_PURCHASE_ACTION,
+        'request' => self::WHY_PLAN_PURCHASE_ACTION,
+        'response' => self::WHY_PLAN_PURCHASE_ACTION,
+        'send' => self::WHY_PLAN_PURCHASE_ACTION,
+        /* data endpoint */
+        'generate' => self::WHY_DATA_ENDPOINT,
+        'get' => self::WHY_DATA_ENDPOINT,
+        'mobilescreen' => self::WHY_DATA_ENDPOINT,
+        'products' => self::WHY_DATA_ENDPOINT,
+        'search' => self::WHY_DATA_ENDPOINT,
+        /* action and redirect */
+        'change' => self::WHY_ACTION_AND_REDIRECT,
+        'create' => self::WHY_ACTION_AND_REDIRECT,
+        'exit' => self::WHY_ACTION_AND_REDIRECT,
+        'login' => self::WHY_ACTION_AND_REDIRECT,
+        'update' => self::WHY_ACTION_AND_REDIRECT,
+        /* sign in plumbing */
+        'password' => self::WHY_SIGN_IN_PLUMBING,
+        'verification' => self::WHY_SIGN_IN_PLUMBING,
+        'verify-email' => self::WHY_SIGN_IN_PLUMBING,
+        /* lynomia deferred */
+        'lynomia' => self::WHY_LYNOMIA_DEFERRED,
     ];
 
     /**
@@ -179,17 +435,143 @@ final class ContextualHelp
     {
         return [
             'dashboard' => 'overview',
+
+            /* THE CATALOGUE. Ten segments reach the product guides, because a merchant naming a
+               brand or an attribute option is doing one job -- getting a catalogue in -- and
+               splitting it across ten surfaces would be ten surfaces to keep in step. The guide
+               that answers them is `organise-your-catalogue`, added with this mapping. */
             'product' => 'products',
+            'category' => 'products',
+            'tag' => 'products',
+            'product-brand' => 'products',
+            'product-label' => 'products',
+            'product-collection' => 'products',
+            'product-attributes' => 'products',
+            /* `product-attribute-option` IS ITS OWN SEGMENT AND NOT COVERED BY THE LINE ABOVE.
+               The match is on the whole first segment, so `product-attributes` does not claim it --
+               which is the same property that stops `plan` claiming `plan-coupon`, met here from
+               the other side. */
+            'product-attribute-option' => 'products',
+            'product-complement' => 'products',
+            'product-customisation' => 'products',
+            'product-question' => 'products',
+
             'order' => 'orders',
+            'refund-request' => 'orders',
+
+            'customer' => 'customers',
+            'customer-segments' => 'customers',
+            'wishlist' => 'customers',
+            /* THE THREE SHAPES OF "NEARLY BOUGHT", all answered by one guide: an abandoned cart
+               (`abandon.carts.handled`), the cart behind it (`carts.show`) and the queue the sweep
+               builds (`recovery-queue.index`). */
+            'abandon' => 'customers',
+            'carts' => 'customers',
+            'recovery-queue' => 'customers',
+
+            'coupon' => 'promotions',
+            'flash-sale' => 'promotions',
+            'newsletter' => 'promotions',
+            'marketing' => 'promotions',
+
+            'reports' => 'reports',
+            'analytics' => 'reports',
+            'stockReport' => 'reports',
+            'stock' => 'reports',
+            /* FOUR SEGMENTS THAT ARE REPORTS DESPITE THEIR NAMES, and each was read off the
+               router rather than guessed: `orders.barchart_order_report`, `brand.order.export`,
+               `stock.report` and `stockReport.*` are all `ReportController`. `stockReport` is the
+               one camel-case segment in the whole map -- that is how the route is named, and a
+               tidied-up spelling here would simply never match. */
+            'orders' => 'reports',
+            'brand' => 'reports',
+            'theme_analytic' => 'reports',
+
+            'shipping' => 'shipping',
+            'shipping-zone' => 'shipping',
+            'shipping-method' => 'shipping',
+            'free-shipping' => 'shipping',
+            'local-shipping' => 'shipping',
+            'shippinglabel' => 'shipping',
+            'deliveryboy' => 'shipping',
+            'delivery-syria' => 'shipping',
+
+            'warehouses' => 'inventory',
+            'inventory' => 'inventory',
+
+            'setting' => 'settings',
+            'app-setting' => 'settings',
+            'cookie-consent' => 'settings',
+            'taxes' => 'settings',
+            'taxes-method' => 'settings',
+            'currency' => 'settings',
+            'currency-rates' => 'settings',
+            'countries' => 'settings',
+            'state' => 'settings',
+            'city' => 'settings',
+            'webhook' => 'settings',
+            'pixel-setting' => 'settings',
+            'otp' => 'settings',
+            'email_template' => 'settings',
+            'manage' => 'settings',
+
+            'pages' => 'content',
+            'menus' => 'content',
+            'blog' => 'content',
+            'blog-category' => 'content',
+            'faqs' => 'content',
+            /* `testimonial` (SINGULAR) IS THE MERCHANT'S, `testimonials` (PLURAL) IS NOT. The
+               first is `App\Http\Controllers\TestimonialController` behind `Manage Testimonial`
+               and shows on the merchant's own shop; the second is the vendored LandingPage
+               builder for the PLATFORM's public site, and is declared in
+               `SEGMENTS_WITH_NO_MERCHANT_HELP`. Measured, because the two names differ by one
+               letter and point at different products. */
+            'testimonial' => 'content',
+            'contacts' => 'content',
+
+            'support_ticket' => 'support',
+            'support-access' => 'support',
+            /* `merchant.*` IS THE PLATFORM TALKING TO THE MERCHANT -- help, announcements, release
+               notes, notifications and search -- which is what `announcements-and-what-is-new`
+               answers. Two of its nine routes are about features and sales channels instead, and
+               that guide closes by pointing at both: a segment is the unit this class matches on,
+               so a segment carrying two subjects is answered by naming the second rather than by
+               splitting the route table. */
+            'merchant' => 'support',
+
+            'pos' => 'pos',
+
+            /* BOTH EXTERNAL SHOPS, EIGHT SEGMENTS. The guide is about the decision -- which shop is
+               the authority for stock -- because that is what the screens cannot answer for a
+               merchant and what an oversell comes from. */
+            'shopify_product' => 'channels',
+            'shopify_category' => 'channels',
+            'shopify_coupon' => 'channels',
+            'shopify_customer' => 'channels',
+            'woocom_product' => 'channels',
+            'woocom_category' => 'channels',
+            'woocom_coupon' => 'channels',
+            'woocom_customer' => 'channels',
+
             'theme' => 'storefront',
+
             'users' => 'staff',
             /* BOTH halves of staff management reach the same two guides: `users.*` is who the staff
                are and `roles.*` is what they may do. The segment is `roles` and not `role` --
                measured against the router, and `every_mapped_route_segment_names_at_least_one_
                registered_route` is what will say so if either is ever renamed. */
             'roles' => 'staff',
+            /* `user` (SINGULAR) IS A THIRD STAFF SEGMENT: `user.list` is the staff list behind
+               `Manage User`. Not covered by `users` -- the match is on the whole segment. */
+            'user' => 'staff',
+
             'plan' => 'plan',
+            'plan-request' => 'plan',
+            'module' => 'plan',
+
             'profile' => 'account',
+            'finance' => 'account',
+            'kyc' => 'account',
         ];
     }
 
@@ -197,8 +579,16 @@ final class ContextualHelp
      * The surface key for a Laravel route name, or null when that screen has no help.
      *
      * Null rather than an empty array, so the caller can tell "this screen has no mapped surface"
-     * from "this surface's articles did not resolve" — the first is expected on most of the 334
-     * merchant screens and the second is a defect this class's test would have caught.
+     * from "this surface's articles did not resolve" — the second is a defect this class's test
+     * would have caught.
+     *
+     * THIS SENTENCE USED TO END *"the first is expected on most of the 334 merchant screens"*, and
+     * that is no longer true and was the whole of `SUPPORT-002`'s gap (a): a null answer on a
+     * merchant screen is now a RED TEST unless that screen's segment is declared in
+     * `SEGMENTS_WITH_NO_MERCHANT_HELP`. Measured by driving this method over the booted route
+     * table: 86 of 537 merchant panel screens resolved a surface before the coverage slice
+     * (16.0%) and 336 do after it (62.6%), with the remaining 201 declared segment by segment and
+     * `ContextualHelpPanelCoverageTest` asserting that no fourth category exists.
      */
     public static function surfaceForRoute(?string $routeName): ?string
     {
