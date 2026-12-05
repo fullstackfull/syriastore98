@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 390 lines
+### `warning` — 398 lines
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -519,6 +519,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage could not be read; it reads as not started |
 | `app/Services/OrderFulfilment.php` | Order fulfilment stages could not be read; they read as not started |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage was refused: it is not one this platform records |
+| `app/Services/OrderShipments.php` | The shipments recorded against an order could not be listed |
+| `app/Services/OrderShipments.php` | A shipment could not be read |
+| `app/Services/OrderShipments.php` | A shipment was refused: it would exceed the units still available to ship |
+| `app/Services/OrderShipments.php` | The shipped units of an order could not be read, so no shipment may be recorded against it |
+| `app/Services/OrderShipments.php` | The units an exchange withdrew from an order could not be read; no shipment may be recorded against it |
+| `app/Services/OrderShipments.php` | The recorded shipments of an order and its order status disagree |
+| `app/Services/OrderShipments.php` | An order could not be read for its shipments |
 | `app/Services/OrderTaxResolver.php` | Checkout: client-supplied tax_price discarded (server value used) |
 | `app/Services/OrderTaxResolver.php` | Checkout: non-numeric client tax_price discarded |
 | `app/Services/OrderTotalReconciler.php` | Order total reconciliation mismatch (warn-only) |
@@ -616,6 +623,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (2 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` | Verified-purchase withdrawal refused: the refund row names an order in another store. |
+| `app/Support/Orders/ShipmentSentences.php` | A shipment refusal had no merchant-facing sentence |
 | `app/Support/Events/FinancialEventClaim.php` | a financial event claim could not be completed |
 | `app/Support/Events/FinancialEventClaim.php` | a financial event claim was released after a failed effect |
 | `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
@@ -2289,6 +2297,68 @@ an empty table are indistinguishable from outside.
 | `ReleaseNotes could not read the release notes.` | the merchant's `What's new` screen and the operator's list show their empty states (`J46`) |
 | `DocumentationEditorialAccess could not read the delegations.` | the editorial gate fails **CLOSED** — operator-only, which is how the product behaved before `I19` — and this line is what distinguishes that from "nobody is delegated" (`I19`) |
 | `DocumentationReviewHistory could not read the history of an article.` | the editorial screen shows no review history for an article (`I19`). The message carries **no apostrophe** deliberately: the first draft said *an article's history* and this document's own census matched it as *could not read an article*, stopping at the escaped quote, so the row and the source could never agree |
+
+### The eight rows added 2026-12-05 (`INV-008`, recorded shipments), with their destination and reader
+
+The owner's ruling of 2026-12-05 approves *"proper recorded shipments with an independent shipment
+data model"*, requires that shipment quantities be prevented from *"exceeding legitimate remaining
+quantities"*, that *"inventory integrity, cancellation, return and exchange consistency"* be
+preserved, and that order-level fulfilment be derived or reconciled from the shipment rows *"so the
+two cannot silently disagree"*. **Seven of these eight rows exist because of that last word.**
+
+`App\Services\OrderShipments` is a raw-query service over two development-and-test tables
+(`order_shipments`, `order_shipment_lines`). It holds no Eloquent model, deliberately, and it writes
+`store_id` explicitly at every statement. Every one of its reads can fail for a reason that is not
+the caller's fault — the tables are not migrated on this installation, a column is unreadable, a row
+was written by something else — and **every one of those failures has to come out as "no shipment may
+be recorded" rather than as "nothing is shipped"**, because the two look identical on a merchant's
+screen and only one of them is safe. These lines are what separates them in the log.
+
+| the line | why it exists, and what its absence would hide |
+|---|---|
+| `The shipments recorded against an order could not be listed` | the panel and the API draw an order with NO parcels. Indistinguishable from an order that genuinely has none, which is the ordinary case, so without this line a store whose tables are half-migrated looks like a store nobody has shipped from |
+| `A shipment could not be read` | one parcel, by id, for a state move or a post-write re-read. The handler then answers *"That shipment was not found on this order"* — the same sentence a cross-order id gets, which is deliberate (it names no row to a caller who may not own one) and is exactly why the real reason has to be in the log |
+| `A shipment was refused: it would exceed the units still available to ship` | **THE OVER-SHIP BOUND FIRING.** Not an error: the refusal is the product working, and it is recorded because a merchant repeatedly hitting it is either mis-reading a screen or has a line whose cancelled/returned/exchanged withdrawal nobody told them about. It carries the order, the line key, the units asked for and the units available — no principal and no customer data |
+| `The shipped units of an order could not be read, so no shipment may be recorded against it` | the committed-units read that the bound is computed FROM. Fails CLOSED: with this unreadable the service refuses the whole write rather than treating zero as "nothing shipped yet", which would let a second parcel ship units a first already took |
+| `The units an exchange withdrew from an order could not be read; no shipment may be recorded against it` | the same, for the exchange side of the withdrawal. `max(returned, exchanged)` is the withdrawal because an exchanged unit is a SUBSET of a returned one, so an unreadable exchange table makes the remaining figure too HIGH — the one direction that oversells. It refuses |
+| `The recorded shipments of an order and its order status disagree` | **THE RECONCILIATION, AND THE ONE ROW THAT IS NOT A FAILED READ.** `orders.delivered_status` is written by nine other doors, by the shipped Flutter app and by a courier webhook, and `INV-008` is not authorised to change what it means, so the two CAN drift. `ShipmentState::reconcile()` classifies every way they can, the order screen prints the finding and this line records it. The ruling's operative word is *silently*: the disagreement is permitted, its being unnoticed is not |
+| `An order could not be read for its shipments` | the order row itself. Guards the case where a caller holds an id for a row that has gone, which would otherwise make the position read as an order with nothing to ship |
+| `A shipment refusal had no merchant-facing sentence` | `App\Support\Orders\ShipmentSentences` maps every refusal outcome to one bilingual sentence. A new outcome added to the service and not to the table would otherwise reach a merchant as *"Something was wrong."* — a screen that says nothing actionable, and the only signal that a sentence is missing. It carries the outcome key |
+
+**Their destination** is the application log, `storage/logs/laravel.log`, through the default stack —
+the same destination as every other row in this document. They carry order ids, store ids, shipment
+ids, line keys and unit counts; **no principal, no customer name, no address and no payment
+identifier**. The one line that carries a free-text value is the refusal-sentence row, and the value
+is the service's own outcome constant.
+
+**Their reader is the platform, and for six of the eight that is the only correct reader.** A
+merchant told *"the shipments table could not be read"* learns nothing they can act on and would
+reasonably conclude their own data was lost; what they are shown instead is the refusal sentence that
+says what to do next (*"Shipments are not available on this installation yet."*, *"That is more than
+this order has left to ship. Nothing was recorded."*). **The reconciliation row is the exception and
+is read by BOTH**: the merchant sees the verdict on the order screen in their own language, and the
+platform gets the line — because a divergence a merchant can see and nobody records is a divergence
+that is noticed once and then lived with.
+
+**What to do when the read-failure rows fire** is one thing in almost every case: the two tables are
+not migrated on that installation. **No production migration is authorised** (the ruling says so in
+terms), so the honest response is that the feature is off there, which is what the merchant is told.
+A read failure *with* the tables present is a real fault and belongs with the schema.
+
+**TWO OF THESE MESSAGES WERE REWORDED TO BE VISIBLE TO THIS DOCUMENT'S OWN CENSUS, which is worth
+recording because the next person will hit it.** `SecurityLogInventoryTest::censusFromSource()`
+matches a message with `[^\'"]{10,200}`, so a single-quoted PHP string containing an escaped
+apostrophe is captured only up to the backslash — and `'An order\'s shipped units could not be
+read…'` yields nine characters, below the ten-character floor, so the line was **invisible to the
+census and would have carried no entry here at all**. The two lines now read *"The shipped units of
+an order…"* and *"The recorded shipments of an order…"*. The same correction is recorded one section
+up for a documentation row, in the opposite direction (there the census matched a TRUNCATED message
+and the row could never agree with it); **both were found by the test rather than by reading it,
+which is the argument for keeping the ratchet rather than for widening the regex.** Measured
+repo-wide on 2026-12-05: these were the only two `critical`/`warning` call sites in `app/` with an
+escaped apostrophe inside the first ten characters, so nothing else is currently hidden — but the
+hole is in the instrument and not in the two lines, and `GAP`-worthy if a lane ever needs an
+apostrophe early in a message.
 
 ### The row added 2026-12-02 (`J45`, the announcement feed's scan ceiling), with its destination and reader
 
