@@ -72,7 +72,10 @@ cd "$(dirname "$0")/../../../.." || exit 2
 # THIS IS WHAT KEPT THE ROSTER OUT OF CI. A GitHub Actions service container is reachable only over
 # TCP at 127.0.0.1:3306 with a password; there is no socket to share. Measured 2026-12-04 on
 # 10.11.14-MariaDB: a password-authenticated TCP connection runs the harnesses correctly
-# (verify-sec13-migration-on-mysql, 31 checks, 0 failures, over 127.0.0.1 with MYSQL_SOCK empty),
+# (verify-sec13-migration-on-mysql, 0 failures, over 127.0.0.1 with MYSQL_SOCK empty),
+# the ZERO being the fact and the pass count deliberately not quoted here -- that harness went
+# 31 -> 34 checks on 2026-12-05 when its rollback section was inverted, and a figure restated in a
+# comment nothing asserts is the drift CLAUDE.md §3 records,
 # so the server was never the obstacle -- one character was. See the `mysql-verifications` job in
 # .github/workflows/ci.yml, which is the owner-authorised CI service (2026-12-04, P05-03/GAP-151).
 #

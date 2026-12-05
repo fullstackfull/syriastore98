@@ -170,7 +170,37 @@ class CustomerPasswordOtpColumnMigrationTest extends SecurityTestCase
             'The stored value is no longer a usable hash, so the web verify step would still fail.');
     }
 
-    public function test_the_prepared_migration_reverses_and_says_what_that_costs(): void
+    /**
+     * INVERTED 2026-12-05, NOT DELETED, which is this repository's convention for a pin that
+     * encoded a behaviour the project then decided was wrong. The case that stood here read:
+     *
+     *     public function test_the_prepared_migration_reverses_and_says_what_that_costs()
+     *         ...
+     *         // The hash cannot survive the narrowing, and is cleared rather than coerced to a 0
+     *         // the verify step would read as "a code exists".
+     *         $this->assertNull(DB::table('customers')->where('id', $customer->id)->value('password_otp'),
+     *             'The rollback left a coerced value in the column instead of clearing it.');
+     *
+     * Every word of that was TRUE of the draft it measured, and it is the measurement that makes
+     * the case against it: `down()` reached into `customers` and wrote NULL over a live reset
+     * credential, then narrowed the column, **because the column existed**. That is the exact
+     * shape `CLAUDE.md` §1 records as GATE F's founding defect -- *"two drafts dropped a column
+     * BECAUSE it existed and a rollback destroyed 45 `cost_price` values"* -- and the sibling
+     * `_j74_pending` draft's own `down()` cites that same sentence as the reason it is a no-op.
+     * The two prepared migrations in this repository therefore disagreed about the rule, and this
+     * one was the one on the wrong side of it.
+     *
+     * THE DECISIVE SCENARIO IS THE DRAFT'S OWN FIRST PRECONDITION, not a hypothetical:
+     * *"a server provisioned outside these migrations may already be VARCHAR, in which case this
+     * is a no-op and should simply be dropped."* On such a server `up()` changes nothing, so the
+     * widening is not this migration's to reverse -- and the old `down()` would still have NULLed
+     * every stored hash and narrowed a column it never touched. `migrate:rollback` is one command
+     * away from that, and no backup names it as the thing that was lost.
+     *
+     * So the reversal is now a documented no-op and these cases assert that, in the two directions
+     * the old one could not tell apart.
+     */
+    public function test_the_prepared_rollback_rewrites_no_customer_row(): void
     {
         [$merchant, $store] = $this->makeTenant();
 
@@ -184,8 +214,12 @@ class CustomerPasswordOtpColumnMigrationTest extends SecurityTestCase
         $migration = require $this->draftPath();
         $migration->up();
 
-        // An in-flight reset at the moment of rollback.
-        DB::table('customers')->where('id', $customer->id)->update(['password_otp' => Hash::make('123456')]);
+        // An in-flight reset at the moment of rollback: the merchant's shopper has a live code.
+        $hash = Hash::make('123456');
+        DB::table('customers')->where('id', $customer->id)->update([
+            'password_otp' => $hash,
+            'password_otp_datetime' => now(),
+        ]);
 
         $rows = DB::table('customers')->count();
 
@@ -194,13 +228,91 @@ class CustomerPasswordOtpColumnMigrationTest extends SecurityTestCase
         $this->assertSame($rows, DB::table('customers')->count(),
             'The rollback changed the number of customer rows.');
 
-        // The hash cannot survive the narrowing, and is cleared rather than coerced to a 0 the
-        // verify step would read as "a code exists".
-        $this->assertNull(DB::table('customers')->where('id', $customer->id)->value('password_otp'),
-            'The rollback left a coerced value in the column instead of clearing it.');
+        $this->assertSame($hash, (string) DB::table('customers')->where('id', $customer->id)->value('password_otp'),
+            'The rollback REWROTE a customer row. A `down()` that destroys the credential it '
+            . 'finds is the 45-`cost_price` shape: it damages data because the data was there. '
+            . 'Reverse this column by hand, on purpose, with a backup -- or not at all.');
 
         $this->assertNotNull(DB::table('customers')->where('id', $customer->id)->value('email'),
             'The rollback damaged the customer row.');
+    }
+
+    /**
+     * THE PRECONDITION-1 SERVER: the column is already wide before this migration is ever run, so
+     * `up()` is a no-op and there is nothing for `down()` to reverse. A `down()` keyed on the
+     * column's EXISTENCE cannot tell this server from one it widened itself.
+     */
+    public function test_the_prepared_rollback_does_not_narrow_a_column_it_did_not_widen(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        // Provisioned outside these migrations, which the draft's own precondition 1 names.
+        Schema::table('customers', function ($table) {
+            $table->string('password_otp', 255)->nullable()->change();
+        });
+
+        $customer = Customer::forceCreate([
+            'first_name' => 'Shopper', 'last_name' => 'sec13d',
+            'email' => 'sec13d-' . uniqid() . '@example.test',
+            'password' => bcrypt('original-password-not-real'),
+            'store_id' => $store->id, 'status' => 1, 'register_type' => 'email',
+        ]);
+
+        $hash = Hash::make('123456');
+        DB::table('customers')->where('id', $customer->id)->update(['password_otp' => $hash]);
+
+        $migration = require $this->draftPath();
+        $migration->up();
+        $migration->down();
+
+        /*
+         * THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE, and the spellings are why: this
+         * assertion first read `assertSame('string', ...)` and the driver answered `varchar`,
+         * because `getColumnType()` reports the raw declared type here rather than Laravel's
+         * abstract name -- the same call reads `integer` when the rollback has narrowed it. Keying
+         * on one spelling of "wide" would have failed against a correct fix; keying on one spelling
+         * of "narrow" would pass against the next engine's. So the two spellings a string column
+         * answers with are both named, and anything else -- `integer` included -- fails.
+         */
+        $this->assertContains(
+            DB::getSchemaBuilder()->getColumnType('customers', 'password_otp'),
+            ['string', 'varchar'],
+            'The rollback NARROWED a column this migration never widened.'
+        );
+
+        $this->assertSame($hash, (string) DB::table('customers')->where('id', $customer->id)->value('password_otp'),
+            'The rollback destroyed a hash on a server whose column this migration did not change.');
+    }
+
+    /**
+     * `up()` GUARDS ON THE COLUMN'S SHAPE, NOT ON ITS NAME.
+     *
+     * `GateFSchemaGuard`'s opening paragraph is the argument: a `hasColumn()` guard answers only
+     * *"is there something by this name"*, so it is proof that a `CREATE` would fail and NOT proof
+     * that proceeding -- or skipping -- is safe. The draft's `up()` guarded on exactly that.
+     * {@see \App\Support\Database\CustomerPasswordOtpSchema::assertAlterIsSafe()} refuses a shape
+     * this migration was not written for, naming it, and changes nothing.
+     */
+    public function test_the_prepared_migration_refuses_a_column_shape_it_was_not_written_for(): void
+    {
+        Schema::table('customers', function ($table) {
+            $table->date('password_otp')->nullable()->change();
+        });
+
+        $migration = require $this->draftPath();
+
+        try {
+            $migration->up();
+            $this->fail('The migration altered a column whose live shape it was never measured '
+                . 'against. It must refuse and change nothing.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('password_otp', $e->getMessage());
+            $this->assertStringContainsString('date', strtolower($e->getMessage()),
+                'The refusal does not name the shape it disagreed with, so it is not actionable.');
+        }
+
+        $this->assertSame('date', DB::getSchemaBuilder()->getColumnType('customers', 'password_otp'),
+            'The refusal altered the column anyway.');
     }
 
     public function test_the_prepared_migration_is_a_no_op_where_the_column_is_already_absent(): void

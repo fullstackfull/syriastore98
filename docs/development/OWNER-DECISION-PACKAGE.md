@@ -6434,6 +6434,14 @@ that file, next to the pin they qualify.
 
 ### `J331` — the legacy NULL backorder rows: does the strict reader apply to them, or does the backfill run first?
 
+> **ROUTING NOTE, 2026-12-05.** `OWNER-DECISIONS-2026-12-05.md` carries `J330` as its item 1 and
+> `J332` as its item 2, and **did not carry `J331`** — the one this section's own preamble calls
+> *"the one to read first, because it bears on a live revenue behaviour"*. Added there as item 11,
+> pointing back here rather than restating the options. The engineering half was re-verified by
+> execution the same day and nothing is blocked on it: `BackorderPolicy::permitsOversell()` asked by
+> both readers, `CommerceJourneyTest` 9 passed / 165 assertions, `J74LegacyBackorderNullMeasurement
+> Test` 8 passed, and the prepared backfill 19 checks / 0 failures on 10.11.14-MariaDB.
+
 **This is `J74`'s own part 2, which the ruling left open, and this lane's change decides it by
 default unless the owner says otherwise.** The `J74` entry of `OWNER-DECISION-PACKAGE.md` put it in
 these words: *"The existing NULL rows — a behaviour change for any live product currently relying on

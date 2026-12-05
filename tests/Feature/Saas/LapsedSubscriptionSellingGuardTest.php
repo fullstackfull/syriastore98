@@ -597,6 +597,121 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
         );
     }
 
+    /**
+     * `GAP-1403` ITEM (g), WHICH THAT ROW CARRIED AS **OPEN, RECORD ONLY** — closed 2026-12-05.
+     *
+     * The guard chose its answer shape from the CALLER's `Accept` header
+     * (`$request->expectsJson() || $request->ajax()`), so an `api/` caller that sent no such header
+     * fell to `redirect()->back()->with('error', ...)`. The `api` middleware group has no
+     * `StartSession`, so what that caller actually got was a **302 to `/` and a flash nobody can
+     * read** — on a path where every other answer in the product is JSON.
+     *
+     * THE SHAPE OF THE FIX IS THE PROJECT'S OWN RULE, not a preference. `CLAUDE.md` §1 records
+     * `P1-SEC-73`: *"decide 'panel' by the route (`PlatformUploadPolicy::panelSession()`), never by
+     * `auth('web')->check()`"*. A request's `Accept` header is caller-supplied in exactly the same
+     * way, and the question *"is this an API door"* has an answer that cannot be influenced from
+     * outside: the ROUTE the request was matched to. So the guard asks the route first and the
+     * header only for the routes where both answers are legitimate.
+     *
+     * WHAT IS NOT CHANGED, AND IT IS THE HALF THAT NEEDS AN OWNER. The same `GAP-1403` bullet also
+     * notes that this envelope is `{status: false}` at **403** where `ApiResponser` ships
+     * `{status: 0}` at **200**. That is a public API compatibility question — `CLAUDE.md` §2
+     * reserves those to the owner — and the 403 is deliberate for a reason recorded in this class's
+     * docblock (never 401, because the shipped Flutter client force-clears on one). So the status
+     * code and the envelope are untouched here; only the medium is corrected, and the row's
+     * remaining half is restated in `PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md`.
+     *
+     * Still latent rather than live: no endpoint in
+     * `tests/Support/ApiContract/manifests/flutter-endpoints.json` names any of the three API
+     * doors, so no shipped client sees either shape today.
+     */
+    #[Test]
+    public function test_an_api_door_answers_in_json_even_when_the_caller_sends_no_accept_header(): void
+    {
+        config(['saas.grace_period_days' => 0]);
+
+        $lapsed = $this->storeWhoseOwnerLapsed(30);
+        $shopper = \App\Models\Customer::forceCreate([
+            'first_name' => 'Shopper',
+            'last_name' => $this->uniqueFixtureRef(),
+            'email' => 'shop' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('shopper-password-1'),
+            'store_id' => $lapsed->id,
+        ]);
+        $token = $shopper->createToken('auth_token')->plainTextToken;
+
+        // `post()` rather than `postJson()`: no `Accept: application/json`, no `X-Requested-With`.
+        $refused = $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->post('/api/' . $lapsed->slug . '/place-order', []);
+
+        $this->assertFalse(
+            $refused->isRedirect(),
+            'an api/ caller was answered with a redirect. The `api` group has no StartSession, so '
+            . 'that is a 302 to / and a flash nobody can read, where every other answer on this '
+            . 'path is JSON. Location: ' . (string) $refused->headers->get('Location')
+        );
+
+        $this->assertStringContainsString(
+            'application/json',
+            (string) $refused->headers->get('Content-Type'),
+            'the refusal on an api/ route is not JSON'
+        );
+
+        /*
+         * KEYED ON THE REASON, NOT THE STATUS, which is this repository's rule for a refusal
+         * assertion: a 403 from some other gate and a 403 from this one are the same code and
+         * opposite facts.
+         */
+        $this->assertSame(
+            __('This store is not accepting new orders at the moment.'),
+            $refused->json('message'),
+            'the JSON answer is not THIS guard\'s refusal'
+        );
+
+        /*
+         * AND THE OTHER DIRECTION, because "always answer JSON" would satisfy the assertions above
+         * on a guard that had stopped refusing anything: the identical call against a paid-up store
+         * must not carry this guard's message. It may fail for `place_order`'s own reasons.
+         */
+        $current = $this->storeWhoseOwnerIsPaidUp();
+        $shopper2 = \App\Models\Customer::forceCreate([
+            'first_name' => 'Shopper',
+            'last_name' => $this->uniqueFixtureRef(),
+            'email' => 'shop' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('shopper-password-1'),
+            'store_id' => $current->id,
+        ]);
+        $token2 = $shopper2->createToken('auth_token')->plainTextToken;
+
+        $allowed = $this->withHeader('Authorization', 'Bearer ' . $token2)
+            ->post('/api/' . $current->slug . '/place-order', []);
+
+        $this->assertNotSame(
+            __('This store is not accepting new orders at the moment.'),
+            $allowed->json('message'),
+            'a paying merchant must not be refused by this guard'
+        );
+    }
+
+    /**
+     * THE WEB DOORS KEEP THEIR REDIRECT, which is the half a route-shaped rule could break. A
+     * shopper on `{slug}/process-order` is in a browser with a session, and a JSON body there would
+     * be a blank page instead of the storefront with a message on it.
+     */
+    #[Test]
+    public function test_a_storefront_browser_door_still_gets_a_redirect_with_the_flash(): void
+    {
+        config(['saas.grace_period_days' => 0]);
+
+        $result = $this->drive($this->storeWhoseOwnerLapsed(30), false);
+
+        $this->assertFalse($result['passed']);
+        $this->assertTrue(
+            $result['response']->isRedirect(),
+            'a browser door answered something other than a redirect, so the shopper gets no page'
+        );
+    }
+
     // ------------------------------------------------- the route wiring, both directions
 
     /**
