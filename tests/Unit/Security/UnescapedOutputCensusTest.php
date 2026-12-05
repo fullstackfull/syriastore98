@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,404 Blade
+ * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,405 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1110,7 +1110,12 @@ final class UnescapedOutputCensusTest extends TestCase
            stood at 1,404 and the s-front lane measured 1,402 from a base that did not carry
            q-comm's three views; 1,404 + s-front's one view is the only arithmetic either side
            could have done, and it is NOT what was relied on here. All six figures below were
-           re-measured in ONE pass by calling the census helpers on THIS merged checkout. Both
+           re-measured in ONE pass by calling the census helpers on THIS merged checkout, and
+           the measurement is: 1,405 / 503 / 2,379 / 377 / 2,002, with `Form::`/`Html::` at
+           1,906 -- so s-front's one view is the only figure that moved and the other five did
+           NOT. That the arithmetic would have given the same answer this time is luck and not
+           method: it gave the WRONG answer at the q-comm merge three commits ago, which is why
+           it was not used. Both
            lanes' paragraphs are kept verbatim, above and below, because their READING of their
            own files is the evidence and is not recoverable from the number. */
         /* 1,401 -> 1,402 on 2026-12-05 (lane S-FRONT, the `P03-MP-01`/`GAP-117` merchant-facing
