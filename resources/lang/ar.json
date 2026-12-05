@@ -6014,5 +6014,8 @@
     "Your ticket purchase could not be completed. Please start again from the lottery page.": "لم يتسنَّ إكمال شراء التذكرة. الرجاء البدء من جديد من صفحة السحب.",
     "New order": "طلب جديد",
     "A new order #:order_id has been received.": "تم استلام طلب جديد رقم #:order_id.",
-    "A new order #:order_id has been assigned to you": "تم تعيين طلبية جديدة لك برقم #:order_id"
+    "A new order #:order_id has been assigned to you": "تم تعيين طلبية جديدة لك برقم #:order_id",
+    "PAYMERA_TERMINAL_ID": "معرّف طرفية Paymera",
+    "PAYMERA_USERNAME": "اسم مستخدم Paymera",
+    "status_unrecognised": "حالة غير معروفة"
 }

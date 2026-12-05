@@ -4,6 +4,11 @@
         "why_a_baseline": "The gate is repo-wide and the debt predates it. Declaring the debt lets the gate bite for NEW strings immediately without reddening in-flight branches for strings they did not write. The baseline is meant to shrink and never to grow.",
         "how_to_change": "Translate the string, then rerun tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write. Editing this file by hand to silence a failure is the one thing it must not be used for.",
         "not_all_rows_are_defects": "Measured 2026-12-05: 34 of the missing_from_ar rows are payment gateway BRAND names (Stripe, Paystack, Mollie, ...) which ArabicInventoryRatchetTest pins as deliberately carrying no Arabic, each with a recorded reason. They are listed here because the fact is true -- ar.json has no row for them -- not because they should be translated. Translating one would be wrong and would redden that ratchet's exact count of 35. The list is NOT duplicated here: a duplicated figure is only safe if something checks it, and that one is checked there. So the floor for missing_from_ar is 34, not 0.",
+        "deliberate_rows_that_are_not_brand_names": {
+            "#": "A row-number column header in ShippingMethodDataTable. The honest Arabic is \"#\", and a value identical to its key would push ArabicInventoryRatchetTest's pinned key-identical count from 26 to 27. It wants a disposition, not a translation.",
+            "fail": "The top-level `message` of ApiResponser::error(), and a machine token: 112 of its 114 sites emit it as a bare PHP string no translator sees, only 2 wrap it in __(), and Gap135ShopperFulfilmentTransitionTest asserts it literally. Translating it would make one response field answer differently by locale and break the Flutter contract. The real defect is the 2 sites that wrap it.",
+            "Paymera": "A payment gateway brand name, the same class as the 34 below, but it is missing from BOTH files so it is not one of them."
+        },
         "tightening": "An owner decision, not a workstream one: the lanes in flight merge first.",
         "generated": "Counts are asserted by Tests\\Unit\\Localisation\\RefusalReasonsAreTranslatedTest."
     },
@@ -23,8 +28,6 @@
         "Mollie": "app/Http/Controllers/MolliePaymentController.php",
         "MyFatoorah": "app/Http/Controllers/MyFatoorahController.php",
         "Nepalste": "app/Http/Controllers/NepalstePaymnetController.php",
-        "PAYMERA_TERMINAL_ID": "app/Http/Controllers/SettingController.php",
-        "PAYMERA_USERNAME": "app/Http/Controllers/SettingController.php",
         "Paddle": "app/Http/Controllers/PaddlePaymentController.php",
         "Paiement Pro": "app/Http/Controllers/PaiementProPaymentController.php",
         "PayFast": "app/Http/Controllers/PayFastController.php",
@@ -46,15 +49,11 @@
         "Xendit": "app/Http/Controllers/SettingController.php",
         "Yookassa": "app/Http/Controllers/SettingController.php",
         "fail": "app/Http/Controllers/Api/DashboardController.php",
-        "status_unrecognised": "app/Support/Api/OrderStatusContract.php",
         "yookassa": "app/Http/Controllers/YookassaController.php"
     },
     "missing_from_en": {
         "#": "app/DataTables/ShippingMethodDataTable.php",
-        "PAYMERA_TERMINAL_ID": "app/Http/Controllers/SettingController.php",
-        "PAYMERA_USERNAME": "app/Http/Controllers/SettingController.php",
         "Paymera": "app/Http/Controllers/SettingController.php",
-        "fail": "app/Http/Controllers/Api/DashboardController.php",
-        "status_unrecognised": "app/Support/Api/OrderStatusContract.php"
+        "fail": "app/Http/Controllers/Api/DashboardController.php"
     }
 }

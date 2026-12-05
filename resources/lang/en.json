@@ -6049,5 +6049,8 @@
     "Your ticket purchase could not be completed. Please start again from the lottery page.": "Your ticket purchase could not be completed. Please start again from the lottery page.",
     "New order": "New order",
     "A new order #:order_id has been received.": "A new order #:order_id has been received.",
-    "A new order #:order_id has been assigned to you": "A new order #:order_id has been assigned to you"
+    "A new order #:order_id has been assigned to you": "A new order #:order_id has been assigned to you",
+    "PAYMERA_TERMINAL_ID": "Paymera terminal ID",
+    "PAYMERA_USERNAME": "Paymera username",
+    "status_unrecognised": "Unrecognised status"
 }

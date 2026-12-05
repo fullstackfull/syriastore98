@@ -69,6 +69,21 @@ final class EnglishValueInventoryRatchetTest extends TestCase
         'Attribute Terms' => 'Terms',
         'cod' => 'Cash on delivery',
         'pending' => 'Pending',
+
+        /*
+         * ADDED 2026-12-05, DELIBERATELY, which is what this const's docblock asks for.
+         *
+         * All three are keys that are NOT English prose, so the usual key-to-key entry would
+         * ship the key itself to an English reader -- a merchant configuring Paymera saw
+         * `PAYMERA_TERMINAL_ID` as the form label beside its input, and an unrecognised order
+         * status rendered as `status_unrecognised`. They are exactly the shape this const
+         * describes: a short code or an identifier whose English rendering can only live in the
+         * value. Found while closing the repo-wide translation gaps, because the Arabic cannot be
+         * written without deciding what the English says first.
+         */
+        'PAYMERA_TERMINAL_ID' => 'Paymera terminal ID',
+        'PAYMERA_USERNAME' => 'Paymera username',
+        'status_unrecognised' => 'Unrecognised status',
     ];
 
     /** Entries differing from their key by leading/trailing whitespace only. */

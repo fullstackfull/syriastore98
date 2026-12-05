@@ -83,6 +83,19 @@ $document = [
             . 'would redden that ratchet\'s exact count of 35. The list is NOT duplicated here: a '
             . 'duplicated figure is only safe if something checks it, and that one is checked there. '
             . 'So the floor for missing_from_ar is 34, not 0.',
+        'deliberate_rows_that_are_not_brand_names' => [
+            '#' => 'A row-number column header in ShippingMethodDataTable. The honest Arabic is '
+                . '"#", and a value identical to its key would push ArabicInventoryRatchetTest\'s '
+                . 'pinned key-identical count from 26 to 27. It wants a disposition, not a '
+                . 'translation.',
+            'fail' => 'The top-level `message` of ApiResponser::error(), and a machine token: 112 '
+                . 'of its 114 sites emit it as a bare PHP string no translator sees, only 2 wrap '
+                . 'it in __(), and Gap135ShopperFulfilmentTransitionTest asserts it literally. '
+                . 'Translating it would make one response field answer differently by locale and '
+                . 'break the Flutter contract. The real defect is the 2 sites that wrap it.',
+            'Paymera' => 'A payment gateway brand name, the same class as the 34 below, but it is '
+                . 'missing from BOTH files so it is not one of them.',
+        ],
         'tightening' => 'An owner decision, not a workstream one: the lanes in flight merge first.',
         'generated' => 'Counts are asserted by Tests\\Unit\\Localisation\\RefusalReasonsAreTranslatedTest.',
     ],
