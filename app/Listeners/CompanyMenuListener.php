@@ -207,6 +207,49 @@ class CompanyMenuListener
             'permission' => 'Manage Product Category'
         ]);
 
+        /*
+         * `PRD-002` — THE COLLECTIONS FEATURE'S ONLY WAY IN.
+         *
+         * Added 2026-12-05 because it was missing: `product-collection.index`, `.create` and
+         * `.edit` were named ONLY by each other and by their own controller, so the three screens
+         * linked among themselves and nothing in the application led to any of them — a delivered
+         * feature a merchant could reach only by typing its uri.
+         * `DeliveredScreenReachabilityTest::test_every_delivered_feature_has_an_entry_point_from_outside_itself`
+         * calls that the KYC shape and it was RED on the integrated tree; it is the only thing
+         * that says so, since every screen renders and every isolated test of the feature passes.
+         *
+         * `'order' => 4` puts it between Category and Product, which is where it belongs in the
+         * reading: Brand, Label, Category, Collection, then the products themselves. 4 was the one
+         * free slot in that run (1, 2, 3, 5-12 are taken), so no sibling moved.
+         *
+         * `Manage Products` is the permission the handler itself gates `index()` on
+         * ({@see \App\Http\Controllers\ProductCollectionController::refuseUnless()}), and it is
+         * one `Utility::addNewData()` really seeds -- a name absent from that seed can be held by
+         * no role and would hide the item from everybody, the tenant owner included. The three
+         * write handlers gate on `Create Product` / `Edit Product` / `Delete Product`, so a
+         * principal who can open this screen may still be refused on a button; that is the same
+         * arrangement every other catalogue screen here has.
+         *
+         * The handler ALSO refuses when {@see \App\Services\ProductCollectionResolver::available()}
+         * is false -- a schema-presence check over three tables, not a feature flag -- so an
+         * unmigrated environment shows the entry and answers "Product collections are not
+         * available yet." That is the behaviour of a missing migration, and gating the menu on a
+         * `hasTable()` round trip per page view is the cost the resolver's own memoisation note
+         * exists to avoid.
+         */
+        $menu->add([
+            'title' => __('Collection'),
+            'icon' => 'home',
+            'name' => 'productCollection',
+            'parent' => 'products',
+            'order' => 4,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'product-collection.index',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
         $menu->add([
             'title' => __('Product'),
             'icon' => 'home',
