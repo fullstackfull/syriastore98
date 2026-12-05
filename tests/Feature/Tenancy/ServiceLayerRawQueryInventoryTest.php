@@ -1034,7 +1034,31 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                `::test_a_product_with_no_store_cannot_be_suggested_or_offered` still drive both
                directions. The lesson to carry: when a census credits a statement, read the
                statement -- the figure cannot tell a predicate from a projection. */
-            153,
+            /* 153 -> 188 ON 2026-12-05 AT INTEGRATION: the whole eleven-lane batch, re-measured
+               in ONE pass on the integrated tree rather than summed from the lanes' own reports --
+               which is the rule those reports were written under, and the reason it exists is in
+               this file's own history: a lane measures on a base that does not carry the other
+               lanes' files, so ten correct deltas add up to a wrong total.
+
+               ATTRIBUTED, AND THE ATTRIBUTION CROSS-CHECKS AGAINST A SECOND CENSUS. +35 here:
+               `ExchangeDifferenceCollection` +17 (`J330` option C, owner Decision 1),
+               `OrderShipments` +13 (`INV-008`, Decision 8), `ReturnWindowPolicy` +3 (`P04-RET-02`,
+               Decision 10), `OrderExchange` +1 and `RefundPolicy` +1. `RawQueryTenancyInventoryTest`
+               measured +36 over the whole of `app/` in the same pass, and the one extra site is
+               `app/Support/Metrics/CouponRedemptionsByCoupon.php` -- outside `app/Services`, so the
+               two figures agree exactly where they should and differ exactly where they should.
+               Two independent instruments reaching the same split is the check; either one alone
+               would have been a number with nothing behind it.
+
+               THE BASELINE WAS VERIFIED RATHER THAN ASSUMED, and the first attempt at that was
+               WRONG IN THE DIRECTION THAT EXCUSES WORK: a throwaway worktree at the pre-lane commit
+               measured 175 -- i.e. "this census was already red before the lanes, 22 of these are
+               inherited" -- because its `vendor` was a symlink to the main checkout and composer's
+               classmap carries ABSOLUTE paths, so it loaded and scanned the integrated tree twice.
+               Re-measured by applying the scanner's own rule to each tree's own files: the pre-lane
+               commit `81bbc7037` holds exactly 153. This census was GREEN before the batch and all
+               35 statements are new work. */
+            188,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1111,8 +1135,15 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            here and `$storeLess` is UNCHANGED at 57. Nine of the ten really do
                            predicate on `store_id`; the tenth only SELECTS it, and the total's own
                            note says which and why that one is deliberate. */
-                        $this->assertSame(96, $scoped, 'statements naming store_id');
-        $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
+                        /* 96 -> 125 and 57 -> 63 in the same pass. THE SECOND FIGURE IS THE ONE
+                           TO READ: the six new store-less statements are five of
+                           `ExchangeDifferenceCollection`'s and ONE of `OrderShipments`', every one
+                           of them declared BY NAME in `STORE_LESS_BY_DESIGN` with its reason -- the
+                           `$undeclared` assertion below is empty on this tree, which is what makes
+                           63 a roster rather than a tally. 125 + 63 = 188, so the split accounts
+                           for the whole total and no statement fell between the two buckets. */
+                        $this->assertSame(125, $scoped, 'statements naming store_id');
+        $this->assertCount(63, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

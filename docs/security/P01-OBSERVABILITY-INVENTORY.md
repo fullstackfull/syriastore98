@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 399 lines
+### `warning` — 410 lines
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and

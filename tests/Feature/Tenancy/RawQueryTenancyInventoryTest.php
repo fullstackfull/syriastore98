@@ -1182,7 +1182,22 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            is a method parameter every caller derives from `getCurrentStore()`, and a non-positive
            one returns an empty tally rather than running the query, so there is no fail-open arm.
            Per-table classification: `order_coupon_details` enters the map below at [1, 0]. */
-        $this->assertSame(['app' => 361, 'packages' => 45], $perDir,
+        /* 361 -> 397 ON 2026-12-05 AT INTEGRATION, the eleven-lane batch re-measured in ONE pass
+           on the integrated tree. +36, fully attributed: `ExchangeDifferenceCollection` +17,
+           `OrderShipments` +13, `ReturnWindowPolicy` +3, `OrderExchange` +1, `RefundPolicy` +1 and
+           `app/Support/Metrics/CouponRedemptionsByCoupon.php` +1. `packages` is UNCHANGED at 45,
+           which is the half that says no lane reached into vendored code.
+
+           `ServiceLayerRawQueryInventoryTest` measured +35 over `app/Services` in the same pass,
+           and the difference is exactly the one site outside that directory -- two independent
+           instruments agreeing where they overlap and differing only where their scopes do. A
+           figure neither of them could cross-check would be a number with nothing behind it.
+
+           AND THE PER-TABLE MAP BELOW IS WHERE THE SAFETY ACTUALLY LIVES: both rows that moved
+           (`order_refund_settings` 1 -> 2, `orders` 16 -> 17) moved their TOTAL and left their
+           no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
+           ZERO new cross-tenant reach, which is the only thing this census is for. */
+        $this->assertSame(['app' => 397, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1397,7 +1412,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // than being a second one. The integrator re-measures both in one pass.
         // 396 -> 397 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `order_coupon_details` site;
         // this figure only follows the per-directory map above.
-        $this->assertSame(406, array_sum($perDir));
+        // 406 -> 442 [2026-12-05, the eleven-lane integration]: 397 + 45, and it FOLLOWS the
+        // per-directory map above rather than being a second measurement -- which is why it is
+        // written here with no attribution of its own: the attribution belongs to the figure it
+        // is derived from, and restating it would be the duplicated-figure hazard this file is
+        // largely a record of.
+        $this->assertSame(442, array_sum($perDir));
     }
 
     /**
@@ -1585,7 +1605,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // itself would not compile and a join without one would read every tenant's coupons.
             'order_coupon_details' => [1, 0],
             'order_partial_payments' => [1, 0],
-            'order_refund_settings' => [1, 0],    // GAP-140 / P4-F086: RefundPolicy::allows() -- one site, and it carries an explicit store_id predicate, so the unscoped half is zero
+            'order_refund_settings' => [2, 0],    // GAP-140 / P4-F086: RefundPolicy::allows() -- one site, and it carries an explicit store_id predicate, so the unscoped half is zero
             /* 2 -> 4 ON 2026-12-02 AT INTEGRATION, AND THE UNSCOPED COLUMN DOES NOT MOVE (stays 2).
                Two reads arrived from two lanes that merged the same day and both carry an explicit
                `store_id`: the refund remediation's cumulative bound, which subtracts an order's
@@ -1679,7 +1699,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             /* 14 -> 15 on 2026-12-03, unscoped UNCHANGED at 2: the `GAP-143` historical
                impact assessment's one read, which filters on `store_id` at the call site.
                See the note above the per-directory total. */
-            'orders' => [16, 2],    // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
+            'orders' => [17, 2],    // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -2165,7 +2185,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // `product_complements` name their table through a class constant and do not.
         // 263 -> 264 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the redemption count names
         // `order_coupon_details` by a LITERAL, so it reaches this attributable subtotal too.
-        $this->assertSame(264, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 264 -> 267 [2026-12-05, the eleven-lane integration], and the +3 decomposes into one
+        // NEW table row and two bumped ones: `order_coupon_details` [1, 0] arriving with
+        // `MKT-001`, `order_refund_settings` 1 -> 2 with `J332`'s entitlement read, and `orders`
+        // 16 -> 17. Every one of the three left its no-`store_id` half untouched.
+        //
+        // THIS FIGURE WAS ALREADY ONE BEHIND ITS OWN MAP WHEN THE BATCH ARRIVED, AND THE WAY IT
+        // GOT THERE IS WORTH THE THREE LINES. The lane that added `order_coupon_details` updated
+        // the map, and wrote the note above saying `263 -> 264` -- but the assertion already read
+        // 264 and needed to become 265. So the comment describes a transition that did not happen,
+        // the number it claimed to set was the number already sitting there, and the edit read as
+        // done to its author and to review. Measured against the pre-lane commit `81bbc7037`,
+        // whose map sums to 264 against an asserted 264: green there, one behind after that lane,
+        // three behind now. A derived figure needs deriving, not confirming.
+        $this->assertSame(267, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

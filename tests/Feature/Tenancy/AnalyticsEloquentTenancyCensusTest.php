@@ -104,10 +104,17 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            rather than the predicate, which is why the look-ahead could not vouch for them; after
            the conversion both land in `principal`. So this movement is two sites getting a BETTER
            verdict, not two reads disappearing -- the count moves because the shape key changed. */
-        'none' => 75,
+        /* 75 -> 76 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s `Order::find()`. The verdict
+           is `none` because `Gate::forUser(` is not in `PRINCIPAL_TOKENS`, not because the
+           site is unguarded -- the disposition below records what reading it found, and the
+           census's own limit is named there rather than worked around here. */
+        'none' => 76,
     ];
 
-    private const TOTAL_SITES = 352;   // 360 -> 352 [2026-12-05]: the eight deleted sites above
+    private const TOTAL_SITES = 353;   // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
+                                       // one `Order::find()`, dispositioned above with the
+                                       // reading that preceded the bump.
+                                       // 360 -> 352 [2026-12-05]: the eight deleted sites above
                                        // 355 -> 360 [2026-12-04, `DATA-007`]: the five wrappers above   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
                                        // 354 -> 355 [2026-11-30, ORD-008]: the one new `none` site,
                                        // the fulfilment-stage endpoint's `Order::find()`
@@ -130,7 +137,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Order::create|request' => [1,
             'NOT VOUCHED FOR: request-sourced at the predicate itself with no gate in the same expression; a gate ELSEWHERE in the handler is NOT established either way'],
-        'app/Http/Controllers/Api/DashboardController.php|Order::find|none' => [2,
+        'app/Http/Controllers/Api/DashboardController.php|Order::find|none' => [3,
             /* 1 -> 2 on 2026-11-30 [ORD-008]: the fulfilment-stage write endpoint resolves its
                order with a bare `Order::find()` too. STILL "NOT VOUCHED FOR" HERE, AND THE REASON
                IS THE CENSUS'S OWN LIMIT RATHER THAN AN ABSENT CONTROL: that handler authorises
@@ -141,9 +148,25 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
                "which is the safe direction for this census to be wrong in -- but it IS being
                wrong, and the dispositions say so". This is that, said. Adding the token would
                reclassify sites beyond this one, so it is named here rather than done quietly. */
+            /* 2 -> 3 on 2026-12-05 [`INV-008`, owner Decision 8]: `shipmentGate()`, which both
+               shipment-write endpoints call, is the SAME shape a third time -- a bare
+               `Order::find()` authorised by `Gate::forUser($actor)->allows('updateStatus', $order)`.
+               Read before registering, because a count that is bumped without reading the site is
+               the failure this census exists to prevent: the handler establishes the PRINCIPAL
+               first (`$actor instanceof User`, so a `Customer` or `DeliveryBoy` token that
+               `custom.auth` admitted cannot enumerate `order_id` from 1), looks the row up second,
+               and refuses a foreign order 403 through the policy, whose own ordering is
+               operator-first. So the control is present and it is the policy, exactly as the two
+               sites already here. A `store_id` predicate on the `find()` would be the WRONG remedy:
+               it would make the operator's own cross-store access -- which the policy grants
+               deliberately -- impossible, and it would turn a 403 into a "not found" for a foreign
+               order, collapsing the deliberate trade documented at the handler. The honest fix for
+               all three is to teach `PRINCIPAL_TOKENS` about `Gate::forUser(`, which reclassifies
+               sites beyond these and is therefore a change of its own, not a rider on a feature. */
             'NOT VOUCHED FOR by this census: no store predicate in the window and no gate token it '
-            . 'recognises. One of the two (the ORD-008 fulfilment-stage write) IS gated, by '
-            . 'OrderPolicy::updateStatus through Gate::forUser(), which PRINCIPAL_TOKENS does not name'],
+            . 'recognises. All THREE are in fact gated by OrderPolicy::updateStatus through '
+            . 'Gate::forUser() -- the ORD-008 fulfilment-stage write and the two INV-008 shipment '
+            . 'writes, which share shipmentGate() -- and PRINCIPAL_TOKENS does not name that call'],
         'app/Http/Controllers/Api/DashboardController.php|Order::orderBy|none' => [1,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Order::order_detail|none' => [1,
@@ -846,7 +869,12 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            un-moveable independently, and it is the reason this slice had to touch all of them:
            352 - 183 = 109 + 60. */
         $this->assertSame(109, $vouched, 'the vouched-for count moved');
-        $this->assertSame(60, $declared, 'the declared-but-unvouched count moved');
+        /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
+           rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
+           so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
+           NOT move, which is the honest reading: nothing about the new site is vouched for BY THIS
+           INSTRUMENT, and what makes it safe is recorded in its disposition instead. */
+        $this->assertSame(61, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],
             $vouched + $declared,
