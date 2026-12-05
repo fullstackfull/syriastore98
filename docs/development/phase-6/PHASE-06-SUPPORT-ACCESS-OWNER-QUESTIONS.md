@@ -218,6 +218,62 @@ not state, and admitting every staff member with a panel login would answer it t
 narrow reading is reversible; the wide one is not. `SupportAccessGrants::consent()` is where it
 changes.
 
+### 1c. Should the STORE-SWITCH door be gated too? — **OPEN, and it is a decision, not an omission**
+
+`config('support_access.enforce')` governs **one** door: `StoreController::LoginWithAdmin()`, which
+asks `SupportAccessGate::impersonationDecision()`. `StoreController::changeStore()` asks nothing
+about grants, so an operator switching stores is unaffected by the flag however it is set.
+
+**And how far that door reaches was understated in the first version of this section, which a second
+independent review refused the same day.** It said `changeStore()` *"constrains the caller to stores
+they own (`R4-03`, `P1-SEC-66`)"*. That is the **merchant's** case. The `where('created_by', $root)`
+limb sits inside `if ($user->type !== 'super admin')`, so for the platform operator — the principal
+this question is about — it is **skipped by design** and `Store::where('id', $id)` resolves any store
+on the platform. `POST change-store/{id}` is declared in the ordinary authenticated panel group, so
+it needs no impersonation to reach, and what it writes is `users.current_store`: the discriminator
+every `where('store_id', getCurrentStore())` read uses. The switch IS recorded —
+`changeStore()` writes an `operator_store_switched` audit row — and all of this is pre-existing and
+deliberate, not something the enforcement slice changed.
+
+Raised by an independent review of the enforcement slice on 2026-12-05. What was WRONG and is now
+fixed is the writing: `config/support_access.php`'s own heading said *"at the impersonation and
+store-switch doors"*, which overstated the control's reach, and `php artisan support:access-arm`
+now prints the uncovered door in its READY report, where the decision is actually taken
+(`SupportAccessArmCommandTest::test_the_ready_report_names_the_door_the_flip_does_not_cover`).
+
+**Why it is not simply closed.** Gating `changeStore()` would refuse an operator moving between
+stores during an incident, and that is a product decision about how support works: whether reaching
+a merchant's tenant must always pass a grant, or only when the operator acts *as* that merchant.
+
+The first version of this section also offered a second reason — that the operator *"reaches that
+door only after `LoginWithAdmin()` has already admitted them"*, making a gate redundant — and that
+reason is **false and has been withdrawn**: `change-store` is an independent authenticated route.
+For the operator it is therefore its own way into a merchant's tenant, and gating it would be
+neither redundant nor merely stricter — it would be the **only** grant check on that path. That
+makes the question bigger than it first read, which is the reason it is written down rather than
+deferred quietly.
+
+### 1d. When the start instant cannot be read, should support keep working or stop? — **OPEN**
+
+The mechanism's answer today is **keep working, loudly**: an `enforcement_starts_at` that cannot be
+resolved makes the mode `NOT_READY`, which admits the access and records
+`support_access_enforcement_not_ready` with the reason named. The reasoning is in
+`SupportAccessEnforcement::graceEndsAt()`: a refusal caused by a typo would lock every agent out of
+every merchant, and that is an unrecoverable outage of the support function.
+
+An independent review of the slice argued the opposite on 2026-12-05, and the argument is good: with
+the schema present a grant CAN be obtained, so refusing is not an unrecoverable lockout, and the
+current answer lets a typo stand a security control down while `enforce` still reads `true`. The
+counter is that obtaining one needs the merchant to act, which during an incident is hours.
+
+**Nothing was flipped.** It is a posture decision on a security control whose switch is already
+question 1's, and it is recorded here rather than taken. What WAS fixed, because it is a defect
+under either answer, is the value class that read as armed and never engaged: a RELATIVE expression
+(`+14 days`, `tomorrow`, `now`) resolved against the moment of each call, so the window never closed
+and the mode read `GRACE` for ever while this command printed a plausible instant. Such a value is
+now `NOT_READY` with its own reason, `relative_enforcement_starts_at`
+(`SupportAccessEnforcementModeTest::test_a_relative_window_opens_no_grace_and_is_named_as_such`).
+
 ---
 
 ## What is built, and where

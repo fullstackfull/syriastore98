@@ -141,6 +141,9 @@ final class SupportAccessGate
     /**
      * Impersonation needs a `full` grant, because impersonation IS full access.
      *
+     * A PREDICATE, NOT A DOOR: a `false` here refuses nothing on its own — see
+     * `impersonationDecision()`'s first paragraph and `SupportAccessEnforcement::refuses()`.
+     *
      * `SupportAccessScope::coversImpersonation()` holds the reasoning. This wrapper exists so the
      * door reads as the question it is asking rather than as a scope string the next author might
      * "generalise" to the narrow scopes.
@@ -154,6 +157,17 @@ final class SupportAccessGate
 
     /**
      * May `$actor` sign in AS `$target`? — the live door, and the answer is stricter than it looks.
+     *
+     * **WHAT "MAY" MEANS HERE, AND IT IS NARROWER THAN THE WORD: THIS IS A CEILING ON WHAT A GRANT
+     * AUTHORISES, NOT A STATEMENT OF WHAT THE DOOR ADMITS TODAY.** Everything below describes the
+     * predicate. Whether a `false` from it REFUSES the access is
+     * `SupportAccessEnforcement::mode()`'s decision, and exactly one of the four modes refuses:
+     * in `MEASURING` — the shipped default, `enforce => false` — and in `GRACE` the access
+     * proceeds whatever this method answers, and the gap is recorded instead. So the
+     * every-store rule below is what a consent BUYS an operator once enforcement is on; it is not
+     * a claim that an operator cannot reach a merchant's other three stores today. Added
+     * 2026-12-05 after an independent review read these paragraphs as the door's behaviour, which
+     * is what they sound like.
      *
      * IMPERSONATING A MERCHANT REACHES EVERY STORE THEY OWN, so authorisation must cover every
      * store they own. Measured rather than assumed: `Impersonate::take()` signs the operator into

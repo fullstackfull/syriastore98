@@ -25,11 +25,36 @@ return [
 
     /*
      |----------------------------------------------------------------------------------------------
-     | 1. Is the grant mechanism ENFORCED at the impersonation and store-switch doors?
+     | 1. Is the grant mechanism ENFORCED at the impersonation door?
      |----------------------------------------------------------------------------------------------
      |
      | OWNER QUESTION 1: should the platform operator be refused access to a merchant's panel when
      | no consented, unexpired grant exists?
+     |
+     | THE IMPERSONATION DOOR ONLY, AND THIS HEADING SAID "AND STORE-SWITCH" UNTIL 2026-12-05.
+     | `StoreController::LoginWithAdmin()` consults the gate; `StoreController::changeStore()` does
+     | NOT — it consults no grant at all, so an operator switching stores is not governed by this
+     | flag however it is set.
+     |
+     | AND THE FIRST CORRECTION OF THIS PARAGRAPH UNDERSTATED THE DOOR, WHICH A SECOND INDEPENDENT
+     | REVIEW CAUGHT THE SAME DAY. It said `changeStore()` *"constrains the caller to stores they
+     | own (`R4-03`, `P1-SEC-66`)"*. That is true for a MERCHANT and false for the platform
+     | operator — the only principal this heading is about: the `where('created_by', $root)` limb
+     | sits inside `if ($user->type !== 'super admin')`, so for an operator it is SKIPPED by design
+     | and `Store::where('id', $id)` resolves any store on the platform. `POST change-store/{id}`
+     | is an ordinary authenticated panel route and needs no impersonation to reach, so for the
+     | operator it is an INDEPENDENT way into a merchant's tenant: it writes `users.current_store`,
+     | the discriminator every `where('store_id', getCurrentStore())` read uses. It is recorded —
+     | `changeStore()` writes an `operator_store_switched` audit row — and it is pre-existing and
+     | deliberate, not something this slice changed.
+     |
+     | Whether that door should be gated too is a real question and it is the owner's: it is
+     | recorded in `docs/development/phase-6/PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md`, not
+     | decided here, because gating it changes what an operator can do during an incident. What is
+     | fixed here is the DOCUMENTATION — twice, in opposite directions, which is the lesson: a
+     | heading that overstates a control's reach is how somebody comes to believe a door is
+     | covered, and one that understates the door's reach is how they come to believe it does not
+     | matter.
      |
      | `SUPPORT-004` says support access requires merchant consent, so the approved answer is
      | eventually `true`. It ships `false` for one reason, stated plainly rather than hidden: with

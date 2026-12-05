@@ -28,6 +28,7 @@ GATE = "app/Support/SupportAccess/SupportAccessGate.php"
 DOOR = "app/Http/Controllers/StoreController.php"
 CONSENT = "app/Support/SupportAccess/SupportAccessConsent.php"
 QUEUE = "app/Support/SupportAccess/SupportAccessQueue.php"
+GRANTS = "app/Support/SupportAccess/SupportAccessGrants.php"
 READY_LINE = (
     "        return ! self::configuredStartIsUnreadable() && self::schemaFault() === null;"
 )
@@ -36,6 +37,8 @@ MODE_TEST = "tests/Unit/Support/SupportAccessEnforcementModeTest.php"
 SCREENS_TEST = (
     "tests/Feature/Support/SupportAccessScreensSurviveAnUnappliedMigrationTest.php"
 )
+ARM = "app/Console/Commands/SupportAccessArm.php"
+ARM_TEST = "tests/Feature/Support/SupportAccessArmCommandTest.php"
 
 MUTATIONS = [
     # ---------------------------------------------------------------------------------------------
@@ -234,6 +237,102 @@ MUTATIONS = [
         new="",
         test_file=SCREENS_TEST,
         filter="test_both_predicates_answer_empty_rather_than_raising",
+    ),
+    # ---------------------------------------------------------------------------------------------
+    # THE THREE FOUND BY AN INDEPENDENT REVIEW OF THE SLICE, 2026-12-05. Each was a live defect,
+    # so each gets an entry here: a fix a reviewer found is exactly the kind that a later author
+    # removes as redundant, because the comment explaining it reads as history.
+    # ---------------------------------------------------------------------------------------------
+    Mutation(
+        name="the CREATION door: remove the schema guard, restoring the operator's HTTP 500",
+        path=GRANTS,
+        old="""        if (! SupportAccessSchema::isApplied()) {
+            throw new InvalidArgumentException(
+                'Support access is not available: the support_access_grants table is not present.'
+            );
+        }
+
+""",
+        new="",
+        test_file=SCREENS_TEST,
+        filter="test_the_creation_door_refuses_rather_than_raising_while_the_schema_is_absent",
+    ),
+    Mutation(
+        name="parseConfiguredStart(): accept a relative expression, so the grace window never closes",
+        path=ENFORCEMENT,
+        old="""        if (self::isRelativeExpression($value)) {
+            return null;
+        }
+
+""",
+        new="",
+        test_file=MODE_TEST,
+        filter="test_a_relative_window_opens_no_grace_and_is_named_as_such",
+    ),
+    Mutation(
+        # ONE BASE INSTEAD OF TWO is the plausible "simplification", and it is the one that makes
+        # the discriminator answer FALSE for everything: a value compared with itself is equal.
+        name="isRelativeExpression(): compare one base with itself, so nothing is ever relative",
+        path=ENFORCEMENT,
+        old="        $fromLate = strtotime($value, 2000000000);",
+        new="        $fromLate = strtotime($value, 1000000000);",
+        test_file=MODE_TEST,
+        filter="test_the_discriminator_separates_an_instant_from_an_expression",
+    ),
+    # ---------------------------------------------------------------------------------------------
+    #  THE REPORT THE DECISION IS TAKEN FROM. Three of these are the review's F4: the predicate was
+    #  already right and the command still asked the older question, so the operator read the exact
+    #  wrong remedy off a correct mechanism. A mutation on a printed LINE is worth having for the
+    #  same reason the gate ones are: nothing else notices when prose and behaviour part company.
+    # ---------------------------------------------------------------------------------------------
+    Mutation(
+        # Ask "unreadable" first, which is what the command did until 2026-12-05. It answers TRUE
+        # for a relative value too, so the operator is told `+14 days` cannot be parsed.
+        name="arm: order the start-instant verdicts so a relative value reads as unparseable",
+        path=ARM,
+        old="""            $startIsRelative
+                ? 'is RELATIVE, so it names a different instant on every request: '""",
+        new="""            false
+                ? 'is RELATIVE, so it names a different instant on every request: '""",
+        test_file=ARM_TEST,
+        filter="test_it_names_a_relative_window_as_relative_rather_than_unreadable",
+    ),
+    Mutation(
+        # Drop the relative branch of the window block, so the report falls through to "none" and
+        # tells the operator enforcement will be IMMEDIATE from a value that enforces nothing.
+        name="arm: drop the unusable-window branch, so a relative value reads as immediate",
+        path=ARM,
+        old="        } elseif ($startIsRelative) {",
+        new="        } elseif (false) {",
+        test_file=ARM_TEST,
+        filter="test_it_names_a_relative_window_as_relative_rather_than_unreadable",
+    ),
+    Mutation(
+        # The understatement an independent review refused: for the operator reading this report
+        # the created_by predicate is SKIPPED, so "any store on the platform" is the fact. The
+        # replacement is a TRUE sentence about a merchant that reads as the whole truth.
+        name="arm: understate the ungated door by dropping the operator's unconstrained reach",
+        path=ARM,
+        old="""        $this->line('    all, and for YOU it is not constrained either: the created_by predicate is');
+        $this->line('    skipped for type "super admin" by design, so an operator can switch to any');
+        $this->line('    store on the platform without impersonating anyone, and that writes');
+        $this->line('    users.current_store — the tenant discriminator. It is recorded as');""",
+        new="""        $this->line('    all: it is constrained to stores the caller owns and nothing else, so');
+        $this->line('    switching stores is not governed by this flag however it is set.');
+        $this->line('    It is recorded as');""",
+        test_file=ARM_TEST,
+        filter="test_the_ready_report_names_the_door_the_flip_does_not_cover",
+    ),
+    Mutation(
+        # F3: the creation door's refusal. With the guard gone the handler reaches
+        # SupportAccessGrant::create() against a table that is not there -- a 500 and no flash,
+        # which is what the case asserts the absence of.
+        name="grants: drop the schema guard, so the creation door raises instead of refusing",
+        path=GRANTS,
+        old="        if (! SupportAccessSchema::isApplied()) {",
+        new="        if (false) {",
+        test_file=SCREENS_TEST,
+        filter="test_the_creation_door_refuses_rather_than_raising_while_the_schema_is_absent",
     ),
 ]
 

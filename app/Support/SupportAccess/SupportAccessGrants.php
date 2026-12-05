@@ -65,6 +65,31 @@ final class SupportAccessGrants
         int $durationMinutes,
         ?User $grantee = null
     ): SupportAccessGrant {
+        /*
+         * NO TABLE, NO REQUEST — AND THIS IS THE ONE DOOR ON THIS RAIL THAT DID NOT CHECK.
+         *
+         * Every READ path has this guard (`SupportAccessQueue::grants()`,
+         * `SupportAccessConsent::grantsFor()`, `SupportAccessGate`), and the gate fails CLOSED on
+         * the same condition. This WRITE path did not, so with the migration unapplied -- which
+         * `SUPPORT-004` (c) records as production's state -- `POST platform/support-access`
+         * reached `SupportAccessGrant::create()` and answered **HTTP 500** from a
+         * `QueryException`: `SupportAccessOperatorController::store()` catches
+         * `InvalidArgumentException` only, which is correct and is why this belongs here rather
+         * than in a wider catch. Found by an independent review of this slice, not by a test.
+         *
+         * IT THROWS RATHER THAN RETURNING SOMETHING EMPTY, because a read with no table has a
+         * truthful empty answer ("nobody has support access") and a write does not: silently
+         * doing nothing would tell an operator their request was recorded when no row exists. The
+         * controller turns this into the readable refusal it already has, and
+         * `php artisan support:access-arm` is what says WHY -- a fault an operator can act on,
+         * rather than an error page.
+         */
+        if (! SupportAccessSchema::isApplied()) {
+            throw new InvalidArgumentException(
+                'Support access is not available: the support_access_grants table is not present.'
+            );
+        }
+
         if (! AccessKind::isKnown($kind)) {
             throw new InvalidArgumentException('Unknown support access kind: ' . $kind);
         }
