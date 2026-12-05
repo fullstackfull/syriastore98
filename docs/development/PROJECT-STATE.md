@@ -125,6 +125,25 @@ branch name does not narrow it.
 >    + `SlotLayoutViewsRenderTest` **6 passed**, `UnescapedOutputCensusTest` **14 passed**.
 > 5. **Lanes P and K-egress are being RECOVERED, not merged as they stand** — see the lane table below.
 >
+> #### STEP 5 IS CLOSED: BOTH WIP BRANCHES ARE FULLY ABSORBED, MEASURED FILE BY FILE (2026-12-05, LATE)
+>
+> Neither needs resuming and neither should be merged. This was settled by comparing every file each WIP
+> commit touched against the integration head, not by reading the preservation commit messages — which is
+> the point, because both messages say *"nothing here has been verified by me"* and a reader who trusts
+> them concludes there is work outstanding.
+>
+> | branch | files touched | at the head |
+> |---|---|---|
+> | `claude/w11-k-egress` (`bf2c629b4`) | 11 | **every one present, with equal or MORE content** — `CinetPayTransactionVerifier` 149→160 lines, `NoTestReachesALivePaymentHostTest` 534→579, `OutboundTlsVerificationCensusTest` 32→106, the two railguard tests extended; `StrayOutboundCall`, the shims, `tests/TestCase.php`, `tests/bootstrap.php` and `CinetPayVerificationSeamTest` byte-identical |
+> | `claude/w13-p-mkt2` (`b54e7483b`) | 32 | **25 byte-identical**, including `app/Support/Metrics/CouponRedemptionsByCoupon.php`, the coupon DataTable and controller, `_redemption_coverage.blade.php`, all four of its tests and its mutation script. Of the 7 that differ: the three censuses its own message said MUST be re-measured on the merged tree (the head carries the merged figures), both `resources/lang/*.json` — whose only WIP-new keys are the three `Redemptions*` strings, already present in both languages with identical values — two docs, and `order_report.blade.php`, where the head has the WIP's `@include('marketing._marketing_link')` **plus** the carrier-report link |
+>
+> **So the branch states in the EVENING block's table are now historical.** `w13-q-comm`, `w13-r-saas` and
+> `w13-s-front` are ancestors of the head (`git merge-base --is-ancestor`); the two WIP branches are absorbed
+> in substance while remaining non-ancestors, which is why an ancestry check ALONE would have said
+> "outstanding" and is not the instrument. Do not cherry-pick either: the only thing a pick would bring is
+> a lane's census figure over the integrator's measured one, which is the exact error the preservation
+> commit was written to prevent.
+>
 > #### READ THIS BEFORE YOU BELIEVE ANY ROW THAT SAYS "ENVIRONMENT-BLOCKED". ALL THREE TOOLCHAINS ARE HERE.
 >
 > Measured in this container, not inherited:
