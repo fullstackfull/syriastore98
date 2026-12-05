@@ -708,6 +708,27 @@ final class GuestCouponRecheckTest extends SecurityTestCase
      * case never reaches the assignments at all. So the half with the refund consequence had no
      * test. This is it: an own-store `coupon_id` with junk identity fields beside it, and the
      * stored row must carry the RESOLVED values.
+     *
+     * -------------------------------------------------------------------------------------------
+     * REBUILT 2026-12-05, AND THE REASON IS THAT `P01-C2` REMOVED THE BRANCH THIS DROVE.
+     * -------------------------------------------------------------------------------------------
+     * `PaymentController::processCoupon()`'s `empty($request['coupon_code'])` early return used to
+     * omit the `coupon_info` key, so `processOrder()`'s `$request->merge((array) $couponData)`
+     * left the CALLER'S array in the request and `$request->except(...)` carried it into the
+     * stored checkout state. It now returns `'coupon_info' => []`, exactly as the declined branch
+     * beside it already did, so **no caller-supplied `coupon_info` reaches any order record** and
+     * on the no-code branch there is no `order_coupon_details` row at all.
+     *
+     * That made this case's own premise -- *"a row was written for an own-store coupon id"* --
+     * false, and it failed on the premise rather than on its claim. **The claim is a money claim
+     * and must not be lost with the branch**, so the case now measures BOTH halves:
+     *
+     *   (a) the caller-supplied branch writes NOTHING, which is the stronger form of "the posted
+     *       identity fields cannot steer the record";
+     *   (b) the APPLIED branch -- a real `coupon_code` with the same junk posted beside it --
+     *       still writes a row, and that row still carries the RESOLVED values. Without (b) the
+     *       four assignments `GAP-413` added would again have no test, which is the exact gap this
+     *       case was created to fill.
      */
     #[Test]
     public function test_posted_identity_fields_cannot_steer_the_recorded_coupon(): void
@@ -734,11 +755,62 @@ final class GuestCouponRecheckTest extends SecurityTestCase
 
         $orderId = (int) DB::table('orders')->where('store_id', $store->id)
             ->orderByDesc('id')->value('id');
-        $detail = DB::table('order_coupon_details')->where('order_id', $orderId)->first();
+
+        $this->assertGreaterThan(0, $orderId,
+            'premise: the caller-supplied-branch checkout wrote no order at all, so (a) below '
+            . 'would be satisfied by a refused checkout rather than by the fix');
+
+        // (a) NOTHING IS RECORDED FROM THE CALLER'S OWN ARRAY.
+        $this->assertNull(
+            DB::table('order_coupon_details')->where('order_id', $orderId)->first(),
+            'an `order_coupon_details` row was written from a `coupon_info` the CALLER posted on a '
+            . 'checkout that named no `coupon_code`, so the server granted no discount and the '
+            . 'order states one anyway. `P01-C2`: `processCoupon()` must return an empty '
+            . '`coupon_info` on its no-code early return, the way the declined branch beside it '
+            . 'already does.'
+        );
+        $this->assertSame(0, (int) DB::table('user_coupons')->where('coupon_id', $own)->count(),
+            'a REDEMPTION was recorded from the caller\'s own array, which is the table every '
+            . 'coupon cap and per-user allowance counts');
+
+        /*
+         * (b) AND THE APPLIED BRANCH STILL CARRIES THE RESOLVED VALUES, so `GAP-413`'s four
+         * assignments keep a live test. Same junk identity fields, now beside a real
+         * `coupon_code`: the server resolves the coupon, grants the discount, and the row must
+         * describe the coupon the MERCHANT created and not the one the caller described.
+         */
+        $cookie2 = $this->basket($store, $product);
+
+        $applied = $this->checkout($store, $cookie2, $this->billing(
+            'f064-identity-applied-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + [
+            'coupon_code' => 'F064REAL',
+            'coupon_info' => [
+                'coupon_id' => $own,
+                'coupon_name' => 'FORGED-NAME',
+                'coupon_code' => 'FORGED-CODE',
+                'coupon_discount_type' => 'percentage',
+                'coupon_discount_number' => 99.00,
+                'coupon_discount_amount' => 99999.00,
+                'coupon_final_amount' => 0.01,
+            ],
+        ]);
+
+        $this->assertNotSame(500, $applied->status());
+
+        $appliedOrderId = (int) DB::table('orders')->where('store_id', $store->id)
+            ->orderByDesc('id')->value('id');
+
+        $this->assertNotSame($orderId, $appliedOrderId,
+            'premise: the applied-branch checkout wrote no new order, so every assertion below '
+            . 'would be reading the first one');
+
+        $detail = DB::table('order_coupon_details')->where('order_id', $appliedOrderId)->first();
 
         $this->assertNotNull($detail,
-            'premise: no `order_coupon_details` row was written for an own-store coupon id, so '
-            . 'this case cannot see the fields it is about.');
+            'premise: a GRANTED coupon was not recorded on the applied branch either, so the '
+            . '`P01-C2` fix has taken the redemption with it -- which is `P4-F134`\'s harm and '
+            . 'exactly what the GAP-411 pin beside this case warned against');
 
         $this->assertSame('F064REAL', (string) $detail->coupon_name,
             "the caller's forged coupon NAME was recorded against this store's order");
@@ -751,6 +823,10 @@ final class GuestCouponRecheckTest extends SecurityTestCase
             . 'label.');
         $this->assertEqualsWithDelta(10.0, (float) $detail->coupon_discount_number, 0.005,
             'the caller set the recorded DISCOUNT NUMBER, the other input to that arithmetic');
+        $this->assertEqualsWithDelta(10.0, (float) $detail->coupon_discount_amount, 0.005,
+            'the caller\'s posted 99999.00 reached the PRINTED discount on the applied branch, '
+            . 'where the server granted 10.00 -- `P01-C2`: a coupon that is printed is a coupon '
+            . 'that is charged');
     }
 
     /**
@@ -775,9 +851,33 @@ final class GuestCouponRecheckTest extends SecurityTestCase
      * branch and an unasked question on this one. **INVERT this case when that is decided; do not
      * delete it**, and do not "fix" it by deleting the write, which would lose the redemption on
      * the applied branch.
+     *
+     * =========================================================================================
+     * INVERTED 2026-12-05, ON THAT INSTRUCTION. `GAP-411` IS CLOSED, AND NOT BY DECIDING THE
+     * QUESTION ABOVE — BY REMOVING THE BRANCH THAT ASKED IT.
+     * =========================================================================================
+     * The question this pin left open was *"what does a `user_coupons` row mean when nothing was
+     * discounted"*. `P01-C2` answers it by making the case impossible: a checkout that names no
+     * `coupon_code` now carries no `coupon_info` at all, because
+     * `PaymentController::processCoupon()`'s no-code early return returns `'coupon_info' => []`
+     * instead of omitting the key and leaving the caller's array in the request. So there is no
+     * longer a branch on which a coupon is recorded without a discount, and the eligibility rules
+     * never have to run where no discount was granted.
+     *
+     * BOTH HARMS THIS PIN NAMED ARE THEREFORE GONE, and each is asserted below rather than
+     * argued: an anonymous visitor can no longer drive their own store's coupon to exhausted one
+     * COD order at a time, and one request carrying a named shopper's address can no longer
+     * consume that shopper's per-user allowance through `PerUsesCouponCount()`'s e-mail match.
+     *
+     * AND THE WARNING THE PIN GAVE IS STILL LIVE, SO IT IS ASSERTED HERE TOO rather than trusted:
+     * *"do not close it by removing the write: that loses the redemption on the APPLIED branch,
+     * which is `P4-F134`"*. The applied branch's redemption is driven by the case above (b) and by
+     * `PrintedCouponIsTheChargedCouponTest`; this case adds the narrower control — the SAME
+     * coupon, made eligible, still produces a `user_coupons` row — so a future change that closed
+     * this one by deleting the write could not pass both halves.
      */
     #[Test]
-    public function test_pin_an_own_store_coupon_is_recorded_with_no_eligibility_check(): void
+    public function test_an_ineligible_coupon_is_no_longer_recorded_on_the_no_code_branch(): void
     {
         [, $store, $product] = $this->tenant();
 
@@ -796,15 +896,44 @@ final class GuestCouponRecheckTest extends SecurityTestCase
 
         $this->assertNotSame(500, $response->status());
 
-        $this->assertSame(1, (int) DB::table('user_coupons')->where('coupon_id', $id)->count(),
-            'an EXPIRED, DEACTIVATED coupon is no longer recorded as redeemed on the no-code '
-            . 'branch. That is the better behaviour and this case pins the worse one — INVERT it '
-            . 'and record the decision in GAP-411 rather than deleting it. Do not close it by '
-            . 'removing the write: that loses the redemption on the APPLIED branch, which is '
-            . 'P4-F134.');
+        $this->assertSame(0, (int) DB::table('user_coupons')->where('coupon_id', $id)->count(),
+            'an EXPIRED, DEACTIVATED coupon is recorded as REDEEMED on the no-code branch, which '
+            . 'is `GAP-411`: the visitor granted themselves nothing and spent a redemption. One '
+            . 'such request per COD order exhausts the coupon, and one carrying a named shopper\'s '
+            . 'address spends THAT shopper\'s per-user allowance, because `PerUsesCouponCount()` '
+            . 'matches on the billing e-mail.');
+
+        $this->assertSame(0, (int) DB::table('order_coupon_details')
+            ->where('coupon_id', $id)->count(),
+            'the order PRINTS an expired, deactivated coupon it was not given');
 
         /* And the shopper still paid full price, so the harm is the ALLOWANCE and not the money. */
         $this->assertLastOrderIsFullPrice($store, 'ineligible coupon on the no-code branch');
+
+        /*
+         * THE CONTROL THE PIN ASKED FOR: the same coupon, made ELIGIBLE and applied by code, still
+         * records its redemption. Without this, the two assertions above are also satisfied by a
+         * change that simply deleted the `UserCoupon` write -- which is the one way of closing
+         * `GAP-411` the pin's author explicitly forbade, because it loses `P4-F134`'s redemption
+         * on the branch where a discount really was granted.
+         */
+        DB::table('coupons')->where('id', $id)->update([
+            'coupon_expiry_date' => now()->addYear()->toDateString(),
+            'status' => 1,
+        ]);
+        (new \App\Models\Coupon)->flushCache();
+
+        $eligibleCookie = $this->basket($store, $product);
+
+        $this->checkout($store, $eligibleCookie, $this->billing(
+            'f064-elig-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_code' => 'F064INELIGIBLE', 'coupon_info' => ['coupon_id' => $id]]);
+
+        $this->assertSame(1, (int) DB::table('user_coupons')->where('coupon_id', $id)->count(),
+            'THE REDEMPTION IS GONE FROM THE APPLIED BRANCH TOO. `GAP-411` has been closed by '
+            . 'deleting the write rather than by removing the no-discount branch, which is what '
+            . 'this pin\'s author forbade: every coupon cap is a count on `user_coupons`, so a '
+            . 'missing row is a limit that cannot fire (`P4-F134`).');
     }
 
     // ────────────────────────────────────────────────────────────────────────────── controls
