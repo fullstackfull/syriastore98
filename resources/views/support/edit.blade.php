@@ -123,6 +123,97 @@
                 </div>
             </div>
 
+            {{-- `SUPPORT-001` -- WHO OWNS THIS TICKET, AND BY WHEN.
+                 The card is absent, not broken, on an installation where the assignment migration
+                 has not run: that migration is CLAUDE.md section 2's owner escalation, so
+                 `SupportTicketAssignments::available()` is asked rather than assumed and the rest of
+                 this screen keeps working either way. --}}
+            @if(!empty($assignmentAvailable))
+                @php
+                    $ssSlaState = $sla['state'] ?? 'unassigned';
+                    /* STATE -> LABEL AND BADGE, declared once. The six states are
+                       `SupportTicketAssignments::STATES`; the colours are the same Bootstrap badge
+                       classes the status badge above already uses, so no new stylesheet rule is
+                       introduced and the DS keeps deciding the contrast. `ss-ticket-sla--<state>` is
+                       a STABLE HOOK with no styling of its own: a test must not key on a label, or
+                       it would pass in English and fail in Arabic. */
+                    $ssSlaLabels = [
+                        'unassigned' => ['Not Assigned', 'bg-secondary'],
+                        'no_target' => ['No Response Target', 'bg-secondary'],
+                        'pending' => ['Awaiting Reply', 'bg-info'],
+                        'breached' => ['Overdue', 'bg-danger'],
+                        'met' => ['Replied In Time', 'bg-success'],
+                        'missed' => ['Replied Late', 'bg-warning text-dark'],
+                    ];
+                    [$ssSlaLabel, $ssSlaBadge] = $ssSlaLabels[$ssSlaState] ?? $ssSlaLabels['unassigned'];
+                @endphp
+                <div class="card ss-ticket-assignment">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h6 class="mb-0">{{ __('Assignment and SLA') }}</h6>
+                        <span class="badge rounded p-2 ss-ticket-sla ss-ticket-sla--{{ $ssSlaState }} {{ $ssSlaBadge }}">{{ __($ssSlaLabel) }}</span>
+                    </div>
+                    <div class="card-body">
+                        <dl class="row mb-0">
+                            <dt class="col-sm-4">{{ __('Assigned To') }}</dt>
+                            {{-- THE VALUE CARRIES ITS OWN CLASS so a test can assert THIS element
+                                 rather than the page. Without it an assertion on the assignee's name
+                                 passes on the DROPDOWN below, which lists the same person -- measured:
+                                 a mutation that stopped resolving the name entirely SURVIVED a
+                                 whole-page `assertSee`. CLAUDE.md's rule, from a stylesheet where a
+                                 dropped 44px target survived because another component had the same
+                                 rule: scope the search to the block. --}}
+                            <dd class="col-sm-8 ss-ticket-assignment__assignee">{{ $assigneeName ?? __('Not Assigned') }}</dd>
+
+                            @if(!empty($assignment) && !empty($assignment->response_due_at))
+                                <dt class="col-sm-4">{{ __('Respond By') }}</dt>
+                                {{-- Formatted through the application's own helper so the date reads
+                                     the same here as everywhere else on the desk. --}}
+                                <dd class="col-sm-8">{{ \Illuminate\Support\Carbon::parse($assignment->response_due_at)->format('Y-m-d H:i') }}</dd>
+                            @endif
+
+                            @if(!empty($sla['first_response_at']))
+                                <dt class="col-sm-4">{{ __('First Reply') }}</dt>
+                                <dd class="col-sm-8">{{ $sla['first_response_at']->format('Y-m-d H:i') }}</dd>
+                            @endif
+                        </dl>
+
+                        @if(!empty($canAssign) && $assignableUsers->isNotEmpty())
+                            <form method="post" action="{{ route('support_ticket.assign', $ticket->id) }}" class="row g-2 mt-3 align-items-end">
+                                @csrf
+                                <div class="form-group col-md-5">
+                                    {{-- THE DESIGN SYSTEM'S REQUIRED MARKER, which `RequiredFieldMarkerTest`
+                                         requires beside any control carrying the `required` attribute: a
+                                         browser's own untranslated refusal is the only other notice an
+                                         Arabic merchant would get. `aria-hidden` because the `required`
+                                         attribute is what announces the constraint to assistive
+                                         technology; the asterisk is for sighted readers. --}}
+                                    <label class="form-label" for="assigned_to">{{ __('Assigned To') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                                    <select name="assigned_to" id="assigned_to" class="form-control" required>
+                                        <option value="">{{ __('Select Staff Member') }}</option>
+                                        @foreach($assignableUsers as $ssCandidate)
+                                            <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-4">
+                                    <label class="form-label" for="response_due_hours">{{ __('Respond Within') }}</label>
+                                    {{-- The SAME safe set the door validates against, so the control
+                                         cannot offer a window the handler refuses. --}}
+                                    <select name="response_due_hours" id="response_due_hours" class="form-control">
+                                        @foreach($dueWindows as $ssWindow)
+                                            <option value="{{ $ssWindow }}" @if((int) $ssWindow === (int) $defaultDueWindow) selected @endif>{{ __('Within :hours hours', ['hours' => $ssWindow]) }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-3 text-end">
+                                    <button type="submit" class="btn btn-primary btn-badge">{{ __('Assign') }}</button>
+                                </div>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            @endif
+
             @foreach ($ticket->conversions as $conversion)
                 <div class="card">
                     <div class="card-header">

@@ -1616,6 +1616,30 @@ run_one verify-support001-ticket-reference-index-on-mysql \
   "SUPPORT001_MYSQL_DATABASE=support001_verify" "SUPPORT001_MYSQL_USERNAME=${USER_NAME}" \
   "SUPPORT001_MYSQL_PASSWORD=${PASS}"
 
+# `SUPPORT-001` gap (a) -- TICKET ASSIGNMENT AND THE RESPONSE SLA, the new `support_ticket_assignments`
+# table. Four things SQLite cannot answer and this script does, on the engine production runs:
+# whether `support_ticket_assignments_ticket_unique` is really a UNIQUE key (two requests can both
+# read "no row" and both insert, so the key and not the service is the guarantee); whether
+# `response_due_at` escaped the `explicit_defaults_for_timestamp` promotion to
+# `ON UPDATE CURRENT_TIMESTAMP`, which would let an unrelated UPDATE silently move an SLA deadline
+# (measured by UPDATEing a neighbouring column and comparing the stored value byte for byte);
+# whether `assigned_to` is really UNSIGNED, which SQLite accepts a negative integer in; and whether
+# the verbatim `SHOW CREATE TABLE` in `SupportTicketAssignmentSchema::MEASURED` still matches the
+# migration field for field.
+#
+# SECTION [7] BREAKS THE TABLE ON PURPOSE -- it drops the unique key and requires both the guard and
+# the MIGRATION to refuse, naming the key. That is the blind-early-return trap: `hasTable()` is true,
+# so a bare guard records the migration as Ran against a table where one ticket can hold two owners.
+# A harness that cannot fail proves nothing, which is what four roster harnesses were found doing.
+#
+# Section [9] drives `SupportTicketAssignments` end to end on the real engine, including the one
+# claim no schema can carry: a SHOPPER's reply (`sender = 'user'`) does not satisfy the merchant's
+# response SLA, while a merchant's (`sender = <users.id>`) does.
+run_one verify-support001-assignment-sla-on-mysql \
+  "SUPPORT001_MYSQL_SOCKET=${SOCK}" "SUPPORT001_MYSQL_HOST=${HOST}" "SUPPORT001_MYSQL_PORT=${PORT}" \
+  "SUPPORT001_MYSQL_DATABASE=support001_assign_verify" "SUPPORT001_MYSQL_USERNAME=${USER_NAME}" \
+  "SUPPORT001_MYSQL_PASSWORD=${PASS}"
+
 # `INV-003` -- THE WAREHOUSE TRANSFER, WHICH SQLITE CANNOT MEASURE AT ALL.
 #
 # Laravel's SQLite grammar compiles `lockForUpdate()` to NOTHING and SQLite serialises writers, so
