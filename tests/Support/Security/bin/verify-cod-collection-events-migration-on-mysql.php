@@ -623,6 +623,142 @@ check(in_array($subCent, ['10.01', '10.00'], true),
     "stored: {$subCent}");
 
 // ---------------------------------------------------------------------------------------
+// [10] THE REQUIRED INDEXES, BY NAME AND BY COLUMN ORDER
+// ---------------------------------------------------------------------------------------
+//
+// ADDED 2026-12-05 FOR THE OWNER'S SIX NAMED CHECKS (`GAP-1409`), one of which is *"required
+// indexes"* -- and until now this harness established them only INDIRECTLY, through the
+// byte-identical `SHOW CREATE TABLE` comparison in [1]. That comparison is strictly stronger as a
+// whole-table claim and strictly weaker as an ATTRIBUTABLE one: if it fails, it fails as one
+// disagreement about a 20-line string, and nothing in the output says which index is missing.
+//
+// COLUMN ORDER IS ASSERTED, NOT JUST MEMBERSHIP. `(store_id, collected_at)` is the reconciliation
+// query the owner's 2026-10-24 decision names ("what was collected in this store, over a period"),
+// and an index on `(collected_at, store_id)` has the same columns and does not serve it -- a
+// per-store range scan needs the discriminator leading. The same for `(collector_type,
+// collector_id)`, the collector-liability trail.
+//
+// AND THE ABSENCE OF A FOURTH IS ASSERTED TOO. The parked GATE F draft declared a standalone
+// `index('store_id')` beside the composite; the migration dropped it deliberately (header item 3)
+// because a prefix of a composite serves no query the composite does not, and a redundant index on
+// a money table is write cost and space for nothing. Nothing else would notice it coming back.
+
+echo "\n[10] the required indexes, by name and by column ORDER\n";
+
+$indexes = [];
+$uniqueness = [];
+
+/* `$indexRow`, NOT `$row`: `$row` is this script's shared event fixture, built far above and
+   inserted by every section below. A loop variable called `$row` here overwrote it with a
+   `SHOW INDEX` record, and section [11]'s first insert then failed with *"Unknown column
+   'Table'"* -- a fixture clobbered by a reader, three sections away from where it reads. */
+foreach (DB::select('SHOW INDEX FROM ' . CodCollectionService::TABLE) as $index) {
+    $indexRow = (array) $index;
+    $indexes[$indexRow['Key_name']][(int) $indexRow['Seq_in_index']] = $indexRow['Column_name'];
+    $uniqueness[$indexRow['Key_name']] = (int) $indexRow['Non_unique'] === 0;
+}
+
+foreach ($indexes as $name => $columns) {
+    ksort($columns);
+    $indexes[$name] = array_values($columns);
+}
+
+foreach ([
+    'PRIMARY' => ['id'],
+    'cod_collection_events_order_id_unique' => ['order_id'],
+    'cod_collection_events_store_collected_index' => ['store_id', 'collected_at'],
+    'cod_collection_events_collector_index' => ['collector_type', 'collector_id'],
+] as $name => $columns) {
+    check(isset($indexes[$name]),
+        "the index `{$name}` exists, named EXPLICITLY by the migration rather than left to "
+        . "Laravel's generated name -- which is what lets a later migration alter it by name",
+        'present: ' . implode(', ', array_keys($indexes)));
+
+    check(($indexes[$name] ?? null) === $columns,
+        "`{$name}` covers (" . implode(', ', $columns) . ') IN THAT ORDER',
+        'actual: (' . implode(', ', $indexes[$name] ?? []) . ')');
+}
+
+check(($uniqueness['cod_collection_events_order_id_unique'] ?? false) === true,
+    'the `order_id` index is UNIQUE, which is the replay and duplicate-collection guard itself '
+    . 'and not an optimisation -- [6] drives it, this names it');
+
+check(($uniqueness['cod_collection_events_store_collected_index'] ?? true) === false
+    && ($uniqueness['cod_collection_events_collector_index'] ?? true) === false,
+    'the two reporting indexes are NOT unique, so neither of them refuses a legitimate second '
+    . 'event in the same store or from the same collector');
+
+check(count($indexes) === 4,
+    'the table carries exactly four indexes, so the redundant standalone `store_id` index the '
+    . 'parked GATE F draft declared has not come back -- it is a prefix of the composite above '
+    . 'and serves no query the composite does not',
+    'found ' . count($indexes) . ': ' . implode(', ', array_keys($indexes)));
+
+// ---------------------------------------------------------------------------------------
+// [11] THE EVIDENCE FIELD: PRESENT, NOT NULL, AND BIG ENOUGH FOR THE DOOR'S OWN LIMIT
+// ---------------------------------------------------------------------------------------
+//
+// ADDED 2026-12-05, the owner's *"evidence fields"* check, and like [10] it was only implied by the
+// DDL comparison. The claim worth measuring on a real engine is the BYTE one, because it is the
+// claim SQLite cannot make at all: `text` holds 65,535 **bytes**, Laravel's `max` rule counts
+// **characters**, and `GAP-1260` finding (7) is that `max:65535` therefore truncated Arabic
+// evidence silently at about 32,000 characters. The door now says `max:16000`, and 16,000 x 4 (the
+// utf8mb4 worst case) is 64,000 < 65,535 -- so the arithmetic holds, and here it is driven rather
+// than recomputed: a 16,000-character Arabic string is written and read back whole.
+
+echo "\n[11] evidence is NOT NULL and holds the door's 16,000-character limit in Arabic\n";
+
+/* `SHOW COLUMNS ... LIKE ?` TAKES NO BINDING -- MariaDB answers 1064 on the `?` itself. The
+   literal is this script's own constant and carries nothing from any caller. */
+$evidenceColumn = (array) DB::selectOne(
+    'SHOW COLUMNS FROM ' . CodCollectionService::TABLE . " LIKE 'evidence'"
+);
+
+check(strtolower((string) ($evidenceColumn['Type'] ?? '')) === 'text',
+    '`evidence` is a `text`, which is 65,535 BYTES',
+    (string) ($evidenceColumn['Type'] ?? 'missing'));
+
+check(strtoupper((string) ($evidenceColumn['Null'] ?? '')) === 'NO',
+    '`evidence` is NOT NULL: an event with no supporting evidence is not a verified collection, '
+    . 'which is the 2026-10-24 decision\'s fourth named field');
+
+check(($evidenceColumn['Default'] ?? null) === null,
+    '`evidence` carries NO DEFAULT, so an insert that omits it cannot land an empty string that '
+    . 'reads as "evidence was provided"');
+
+/* THE DOOR'S LIMIT, IN THE WORST CASE THE COLUMN HAS TO HOLD. Arabic is this product's primary
+   language; `ا` is 2 bytes in utf8mb4 and an emoji is 4. 16,000 of the 4-byte kind is 64,000. */
+$worstCase = str_repeat("\u{1F4C4}", 16000);
+
+DB::table(CodCollectionService::TABLE)->insert(array_merge($row, [
+    'order_id' => 4020,
+    'evidence' => $worstCase . ' 4471',
+]));
+
+$storedEvidence = (string) DB::table(CodCollectionService::TABLE)->where('order_id', 4020)->value('evidence');
+
+check(mb_strlen($storedEvidence) === 16005,
+    'a 16,000-character evidence string at utf8mb4\'s WORST case (4 bytes each) round-trips '
+    . 'whole, so the door\'s `max:16000` cannot silently truncate on this column -- the shape of '
+    . 'GAP-1260 finding (7), which `max:65535` really did produce',
+    'stored ' . mb_strlen($storedEvidence) . ' characters, ' . strlen($storedEvidence) . ' bytes');
+
+check(strlen($storedEvidence) <= 65535,
+    'and it fits inside the 65,535-byte column with room to spare',
+    strlen($storedEvidence) . ' bytes');
+
+/* AND AN ARABIC VALUE IS NOT MANGLED, which is the collation half of the same question. */
+DB::table(CodCollectionService::TABLE)->insert(array_merge($row, [
+    'order_id' => 4021,
+    'evidence' => 'إيصال نقدي رقم 4471',
+]));
+
+check((string) DB::table(CodCollectionService::TABLE)->where('order_id', 4021)->value('evidence')
+    === 'إيصال نقدي رقم 4471',
+    'an Arabic evidence reference round-trips byte for byte, so the traceable-digit rule and any '
+    . 'configured evidence kind are matched against what the merchant really typed');
+
+// ---------------------------------------------------------------------------------------
 // TEARDOWN
 // ---------------------------------------------------------------------------------------
 
