@@ -270,23 +270,47 @@ class PercentageCouponPrintedFigureTest extends SecurityTestCase
     }
 
     /**
-     * AND THE TOTAL LEFT TO PAY IS STILL NOT RECORDED ON THIS PATH.
+     * AND THE TOTAL LEFT TO PAY, which was 0.00 and is why the order screen's "price" row read zero.
      *
-     * `coupon_final_amount` is written from a cart key this path does not set, so it is 0.00 and
-     * `coupon_info['price']` reads 0.00 on the order screen. Stated here because the first attempt
-     * at this fix filled it and an independent review found that two writers put that same key
-     * into `user_coupons.amount`, where 198.00 would be a nine-fold overstatement of a 22.00
-     * discount. It is a writer defect with its own next step, and this case is what a later fix
-     * has to come past.
+     * `coupon_final_amount` was written from `$coupon_data['coupon_final_amount']` — a cart key this
+     * path does not set — so every web order recorded 0.00 and `coupon_info['price']` printed it.
+     * It now takes `$apply_coupon['final_price']`, the same quantity
+     * `Services\CouponRedemptionRecorder` is passed on the API checkout, so the two checkouts agree
+     * about what this column means.
+     *
+     * **THE CHECK THIS CASE DEMANDED BEFORE IT COULD CHANGE HAS BEEN DONE.** It previously asserted
+     * 0.00 as a tripwire, and said: *"if this is no longer 0.00 the writer was changed: check
+     * `user_coupons.amount` at `PaymentController::getProductStatus()` and
+     * `PaiementProPaymentController`, which read this very key, before believing the change is
+     * safe."* Those two sites read `$coupon_data['coupon_final_amount']` — the REQUEST/stored-state
+     * key, not this column — so filling the column cannot reach them; and since `P01-C2`'s
+     * redemption fix they take the server-derived discount whenever one was established, so the
+     * fallback is only live on paths that establish neither figure. Nothing writes the post-coupon
+     * subtotal into a discount column.
+     *
+     * Asserted as a RANGE and against the stored row rather than as a hand-computed constant: the
+     * exact post-coupon figure depends on the carriage and tax arithmetic this fixture prices, and
+     * pinning it would make this case fail on an unrelated shipping change. What it may not be is
+     * zero, which is the defect, and it must not be the DISCOUNT either — a subtotal and a discount
+     * in the same column is how the first attempt at `P01-C2` went wrong.
      */
-    public function test_the_total_left_to_pay_is_still_zero_and_that_is_a_known_writer_defect(): void
+    public function test_the_total_left_to_pay_is_recorded(): void
     {
         $f = $this->checkoutWithTheCoupon();
 
-        $this->assertSame(0.0, (float) $f->printed->coupon_final_amount,
-            'if this is no longer 0.00 the writer was changed: check `user_coupons.amount` at '
-            . '`PaymentController::getProductStatus()` and `PaiementProPaymentController`, which '
-            . 'read this very key, before believing the change is safe');
+        $this->assertGreaterThan(0.0, (float) $f->printed->coupon_final_amount,
+            '`coupon_final_amount` is the total the coupon left to pay and it was written as 0.00 '
+            . 'from a cart key this path does not set, so the order screen\'s "price" row read '
+            . '0.00 for every web order');
+
+        $this->assertGreaterThan(self::CHARGED, (float) $f->printed->coupon_final_amount,
+            'and it must be a TOTAL, not the discount: ' . self::CHARGED . ' here would mean the '
+            . 'discount had been written into the column that holds what is left to pay');
+
+        $info = \App\Models\Order::order_detail($f->order->id)['coupon_info'] ?? null;
+
+        $this->assertSame(SetNumber((float) $f->printed->coupon_final_amount), $info['price'],
+            'and the order screen\'s "price" row is that column, which is the reader this fixes');
     }
 
     /**

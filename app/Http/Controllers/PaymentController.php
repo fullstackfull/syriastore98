@@ -4410,6 +4410,11 @@ public function handlePaymeraTrigger00($orderId)
                    from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
                    not read a figure a caller can post. */
                 $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+                /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
+                   below -- `coupon_final_amount` was written from a cart key this path does not set, so
+                   it was 0.00 on every web order and the order screen's "price" row read zero. Guarded
+                   identically to the figure above, for the same reason. */
+                $ssCouponFinalAmount = (float) $apply_coupon['final_price'];
                 $order_array['coupon']['status'] = true;
             }
         } elseif (!empty($requests_data['cartlist']['coupon_info'])) {
@@ -4441,6 +4446,11 @@ public function handlePaymeraTrigger00($orderId)
                    from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
                    not read a figure a caller can post. */
                 $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+                /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
+                   below -- `coupon_final_amount` was written from a cart key this path does not set, so
+                   it was 0.00 on every web order and the order screen's "price" row read zero. Guarded
+                   identically to the figure above, for the same reason. */
+                $ssCouponFinalAmount = (float) $apply_coupon['final_price'];
                 $order_array['coupon']['status'] = true;
             }
         }
@@ -5036,7 +5046,12 @@ public function handlePaymeraTrigger00($orderId)
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                 $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
+                   before, so a path that establishes nothing keeps its own figure -- which on the
+                   cash-on-delivery writers is the 0.00 this column has always held. */
+                $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
+                    ? max(0.0, $ssCouponFinalAmount)
+                    : ($coupon_data['coupon_final_amount'] ?? 0);
                 /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                    itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                    existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -5116,7 +5131,12 @@ public function handlePaymeraTrigger00($orderId)
                     $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                     $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                     $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                    /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
+                       before, so a path that establishes nothing keeps its own figure -- which on the
+                       cash-on-delivery writers is the 0.00 this column has always held. */
+                    $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
+                        ? max(0.0, $ssCouponFinalAmount)
+                        : ($coupon_data['coupon_final_amount'] ?? 0);
                     /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                        itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                        existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -6040,6 +6060,11 @@ $result = app(\App\Services\StoreNotificationService::class)
                    from `final_price` at all; the column stays NULL there regardless, which is what
                    every pre-`GAP-1401` row already is. */
                 $ssAppliedCouponDiscount = $hasStoredState ? (float) $apply_coupon['amount'] : null;
+                /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
+                   below -- `coupon_final_amount` was written from a cart key this path does not set, so
+                   it was 0.00 on every web order and the order screen's "price" row read zero. Guarded
+                   identically to the figure above, for the same reason. */
+                $ssCouponFinalAmount = $hasStoredState ? (float) $apply_coupon['final_price'] : null;
                 $order_array['coupon']['status'] = true;
             }
         } elseif (!empty($requests_data['cartlist']['coupon_info'])) {
@@ -6080,6 +6105,11 @@ $result = app(\App\Services\StoreNotificationService::class)
                    from `final_price` at all; the column stays NULL there regardless, which is what
                    every pre-`GAP-1401` row already is. */
                 $ssAppliedCouponDiscount = $hasStoredState ? (float) $apply_coupon['amount'] : null;
+                /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
+                   below -- `coupon_final_amount` was written from a cart key this path does not set, so
+                   it was 0.00 on every web order and the order screen's "price" row read zero. Guarded
+                   identically to the figure above, for the same reason. */
+                $ssCouponFinalAmount = $hasStoredState ? (float) $apply_coupon['final_price'] : null;
                 $order_array['coupon']['status'] = true;
             }
         }
@@ -6713,7 +6743,12 @@ $result = app(\App\Services\StoreNotificationService::class)
             $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
             $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
             $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-            $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+            /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
+               before, so a path that establishes nothing keeps its own figure -- which on the
+               cash-on-delivery writers is the 0.00 this column has always held. */
+            $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
+                ? max(0.0, $ssCouponFinalAmount)
+                : ($coupon_data['coupon_final_amount'] ?? 0);
             /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -6787,7 +6822,12 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                 $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
+                   before, so a path that establishes nothing keeps its own figure -- which on the
+                   cash-on-delivery writers is the 0.00 this column has always held. */
+                $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
+                    ? max(0.0, $ssCouponFinalAmount)
+                    : ($coupon_data['coupon_final_amount'] ?? 0);
                 /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                    itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                    existing figure alone, and the two writers whose `$coupon_price` can come from
