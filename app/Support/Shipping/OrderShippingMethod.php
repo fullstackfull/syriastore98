@@ -139,7 +139,7 @@ final class OrderShippingMethod
         }
 
         /*
-         * The `F263` predicate verbatim (`CartController::cart_list()`,
+         * The `F263` predicate verbatim (`CartController::cart_list_sidebar()`,
          * `CartController::get_shipping_method()`, `Api\ApiController::delivery_charge()`): the
          * method is this store's, or it carries no store at all.
          */

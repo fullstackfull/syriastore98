@@ -42,7 +42,7 @@ use Illuminate\Support\Facades\Mail;
  * order really can hold an id that names another store's shipping method"*. That reader defends
  * itself with its own `shipping_methods.store_id` predicate; the WRITE was never closed.
  *
- * `F263` closed the four **quote** paths (`CartController::cart_list()`,
+ * `F263` closed the four **quote** paths (`CartController::cart_list_sidebar()`,
  * `CartController::get_shipping_method()`, `Api\ApiController::delivery_charge()`, and the shipping
  * class reads) with exactly the predicate this file asks for. It did not touch a writer. So the
  * platform refuses to *quote* a foreign method and then *stores* one.
