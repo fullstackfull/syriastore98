@@ -3,61 +3,95 @@
 namespace Tests\Unit\Localisation;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\Localisation\TranslatableLiteralScanner as Scanner;
+use Tests\Support\ScansPhpMethods;
 
 /**
- * A REFUSAL REASON SHOWN TO A MERCHANT MUST EXIST IN BOTH LANGUAGE FILES.
+ * A SENTENCE THE APPLICATION CAN SHOW A MERCHANT MUST EXIST IN BOTH LANGUAGE FILES.
+ * ================================================================================
  *
- * `AbandonedMessageDispatch::blockedReason()` returns the sentence a merchant is shown when the
- * abandoned-basket WhatsApp nudge is not sent. Four of its five sentences were in both
- * `resources/lang/en.json` and `ar.json`; the fifth — the marketing-consent refusal added by D8-2b
- * — was in NEITHER, so an Arabic merchant was shown the raw English sentence while every sibling
- * reason rendered in Arabic.
+ * `__()` falls back to its own key. A sentence missing from BOTH `resources/lang/en.json` and
+ * `ar.json` therefore renders perfectly in English and ships raw English to an Arabic merchant,
+ * and `TranslationFileIntegrityTest` cannot see it: that test compares `ar.json` AGAINST
+ * `en.json`, so a key absent from both is symmetric and passes. The blind spot is only visible
+ * from the SOURCE side -- you have to start from the strings the code can emit.
  *
- * WHY THE EXISTING RATCHET CANNOT CATCH THIS, which is the whole reason this file exists.
- * `TranslationFileIntegrityTest` compares `ar.json` AGAINST `en.json`: it catches a key present in
- * one and missing from the other, which is the mistake that reddened CI earlier in this work
- * (seventeen Arabic strings against fourteen English ones). A key missing from BOTH files is
- * symmetric, so it passes that comparison silently — and `__()` returns the key itself, so the
- * screen looks fine in English and nobody notices. That is the blind spot, and it is only visible
- * from the SOURCE side: you have to start from the strings the code can emit.
+ * WHAT THIS USED TO BE, AND WHY IT WAS REPLACED (2026-12-05). It checked ONE file, named in a
+ * `SOURCES` const, and its own docblock argued that going repo-wide "would fail massively and for
+ * a legitimate reason". Three things were wrong with that, each measured:
  *
- * WHY THIS IS NOT REPO-WIDE, and that is deliberate rather than lazy. Asserting that every `__()`
- * literal in `app/` exists in both files would fail massively and for a legitimate reason: `__()`
- * falls back to its key, and much of this codebase relies on that for English. Making that a gate
- * would be a different, much larger decision about how this product is translated. What is pinned
- * here is the narrow class where the fallback is actually harmful: a sentence that EXPLAINS A
- * REFUSAL to a merchant working in Arabic. Add a method to `SOURCES` when it joins that class.
+ *   1. A HAND-MAINTAINED LIST OF SOURCES IS AN UNSAFE DEFAULT. A file nobody added is invisible,
+ *      so the next untranslated refusal slips past -- which is exactly what happened: the
+ *      discount-stacking no-store refusal shipped untranslated while this test was green, and a
+ *      second lane hit the identical defect on a different label the same day. `CLAUDE.md`'s rule
+ *      is to enumerate the SAFE set instead, so the scan is now every `.php` under `app/` and a
+ *      key is unsafe BY DEFAULT.
+ *   2. "WOULD FAIL MASSIVELY" WAS OVERSTATED. Measured: **2,067** distinct static keys in `app/`,
+ *      of which 258 were absent from `ar.json` and 224 from `en.json` -- 12% and 11%, not a wall.
+ *      That is a product defect worth fixing, not a reason to look away from it.
+ *   3. SHAPE-SCOPING IT WOULD HAVE BEEN A DANGEROUS-SPELLINGS LIST. A recogniser built from
+ *      refusal shapes (`with('error', …)`, `withErrors`, `abort`, `throw`) found 51 strings with
+ *      one shape and 57 with five. The sixth shape is the next reader's finding, so there is no
+ *      safe shape list and the scan does not use one.
+ *
+ * WHY THE BASELINE, AND WHAT IT IS NOT. The debt predates the gate. Declaring it lets the gate
+ * bite for NEW strings at once without reddening eight in-flight branches for strings they did not
+ * write. It is asserted in BOTH directions, the way `.github/known-test-outcomes.json` is: an
+ * undeclared missing key fails, AND a declared key that has since been translated fails and must
+ * be deleted from the file. So the baseline can only shrink, and it cannot be used to silence a
+ * new defect without the edit showing up in a diff. **Its remaining size is not evidence that the
+ * strings are acceptable** -- tightening it to zero is an owner decision, taken after the lanes
+ * merge, not a workstream one.
+ *
+ * THE NAME IS KEPT ON PURPOSE. Refusal reasons are the class that made this necessary and they
+ * are still the load-bearing case -- a refusal is the one sentence a merchant cannot ignore and
+ * cannot work around. The gate is now wider than the name, which is an understatement rather than
+ * a false claim, and `test_the_named_methods_refusal_sentences_are_translated` keeps the original
+ * subject as a case of its own.
  */
 final class RefusalReasonsAreTranslatedTest extends TestCase
 {
-    /** file => the method whose returns are merchant-facing refusal reasons. */
-    private const SOURCES = [
+    use ScansPhpMethods;
+
+    /**
+     * The method whose returns are merchant-facing refusal reasons — AND IT IS NOW READ.
+     *
+     * The previous version of this const carried the same comment and the value was never used:
+     * `strings()` took the file path only and scanned the WHOLE FILE, with the method name
+     * appearing solely inside a failure message. It was right by a coincidence of layout -- all
+     * five of this file's literals happen to sit inside `blockedReason()` (73–120; the next method
+     * starts at 130) -- so a `__()` added to `handOver()` would have been silently enrolled, and
+     * anyone adding a file to the list would have got every string in it. A const whose comment
+     * describes an intent the code does not implement is the same class of defect as a stale line
+     * citation, so `test_the_named_methods_refusal_sentences_are_translated` now scans THE METHOD,
+     * through the shared `ScansPhpMethods` brace walk.
+     */
+    private const REFUSAL_METHODS = [
         'app/Services/AbandonedMessageDispatch.php' => 'blockedReason',
     ];
 
-    /** @return array<string, array<string, bool>> */
-    private function strings(string $relative): array
+    private const BASELINE = 'tests/Support/Localisation/untranslated-app-literals.json';
+
+    /** @var array<string, list<string>>|null */
+    private static ?array $keys = null;
+
+    /** Every static key `app/` can emit => the files that emit it. Scanned once for the file. */
+    private function applicationKeys(): array
     {
-        $path = dirname(__DIR__, 3) . '/' . $relative;
+        if (self::$keys === null) {
+            self::$keys = Scanner::scanDirectory(
+                $this->repositoryRoot() . '/app',
+                $this->repositoryRoot() . '/'
+            );
+        }
 
-        $this->assertFileExists($path, "{$relative} does not exist — this test's premise is stale.");
-
-        preg_match_all(
-            "/__\(\s*'((?:[^'\\\\]|\\\\.)*)'/",
-            (string) file_get_contents($path),
-            $matches
-        );
-
-        return array_fill_keys(
-            array_map(static fn (string $s): string => str_replace("\\'", "'", $s), $matches[1]),
-            true
-        );
+        return self::$keys;
     }
 
     /** @return array<string, string> */
     private function language(string $file): array
     {
-        $path = dirname(__DIR__, 3) . '/resources/lang/' . $file;
+        $path = $this->repositoryRoot() . '/resources/lang/' . $file;
 
         $this->assertFileExists($path);
 
@@ -68,51 +102,267 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
         return $decoded;
     }
 
-    public function test_the_premise_that_these_sources_emit_refusal_sentences(): void
+    /** @return array{missing_from_ar: array<string, string>, missing_from_en: array<string, string>} */
+    private function baseline(): array
     {
-        foreach (self::SOURCES as $relative => $method) {
-            $found = $this->strings($relative);
+        $path = $this->repositoryRoot() . '/' . self::BASELINE;
 
-            // Without this the two real assertions below would pass vacuously on an empty scan —
-            // the failure mode this project has actually hit with source-scanning tests.
-            $this->assertGreaterThanOrEqual(
-                4,
-                count($found),
-                "Found " . count($found) . " translatable strings in {$relative}; the scan is probably stale "
-                . "(expected the {$method}() reasons)."
-            );
-        }
+        $this->assertFileExists($path, self::BASELINE . ' is missing; regenerate it with '
+            . 'tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write');
+
+        $decoded = json_decode((string) file_get_contents($path), true);
+
+        $this->assertIsArray($decoded, self::BASELINE . ' is not valid JSON: ' . json_last_error_msg());
+        $this->assertArrayHasKey('missing_from_ar', $decoded);
+        $this->assertArrayHasKey('missing_from_en', $decoded);
+
+        return $decoded;
     }
 
-    public function test_every_refusal_sentence_exists_in_english(): void
+    /*
+    |--------------------------------------------------------------------------
+    | premises — a source-scanning census that scans nothing passes vacuously
+    |--------------------------------------------------------------------------
+    */
+
+    public function test_the_premise_that_the_scan_reads_the_application(): void
+    {
+        $files = Scanner::phpFilesIn($this->repositoryRoot() . '/app');
+
+        $this->assertGreaterThan(800, count($files),
+            'the scan walked ' . count($files) . ' files under app/; it is not reading the application.');
+
+        $calls = 0;
+
+        foreach ($files as $path) {
+            $calls += Scanner::callCount((string) file_get_contents($path));
+        }
+
+        $this->assertGreaterThan(4000, $calls,
+            "found {$calls} translator calls in app/; the scan is broken, not the application.");
+        $this->assertGreaterThan(1500, count($this->applicationKeys()),
+            'found ' . count($this->applicationKeys()) . ' distinct keys; the scan is broken.');
+    }
+
+    /**
+     * THE SCAN DOES NOT READ COMMENTS, AND THE REASON IS NOT THE ONE THIS TEST FIRST CLAIMED.
+     *
+     * `CLAUDE.md` records eight censuses satisfied or broken by prose about the thing they
+     * measure, so this premise was written first and the scanner was given a comment-stripping
+     * pass to satisfy it. **Then the mutation refuted the explanation**: removing the strip left
+     * this premise GREEN. `token_get_all()` emits an entire comment as ONE `T_COMMENT` or
+     * `T_DOC_COMMENT` token and never lexes its contents, so `__` inside prose is not a
+     * `T_STRING` and cannot be found however the walk is written. The immunity is STRUCTURAL --
+     * it is the reason to read tokens rather than bytes, and it is not something this file's code
+     * provides.
+     *
+     * So the premise now asserts the thing that is actually at risk: that this scan and a regex
+     * over the same bytes DISAGREE, and by how much. A future "simplification" to a regex -- the
+     * shape every previous census in this repository used -- turns the 1 into 5 and fails here.
+     * The strip itself is load-bearing for a different reason, pinned by the case below it.
+     */
+    public function test_the_premise_that_a_literal_only_a_comment_contains_is_not_scanned(): void
+    {
+        $source = <<<'FIXTURE'
+        <?php
+        /** A docblock that says __('key only in a docblock') and nothing else. */
+        // A line comment mentioning __('key only in a line comment').
+        $a = __('key in real code');
+        # A hash comment with __('key only in a hash comment').
+        /* A block comment with __('key only in a block comment'). */
+        FIXTURE;
+
+        $this->assertSame(['key in real code'], Scanner::literalsIn($source),
+            'the scanner read a key out of a comment, so every census built on it can be '
+            . 'satisfied by prose describing the defect it ratchets.');
+
+        preg_match_all("/__\(\s*'((?:[^'\\\\]|\\\\.)*)'/", $source, $naive);
+
+        $this->assertCount(5, $naive[1],
+            'the fixture no longer contains four comment-borne call sites, so the contrast below '
+            . 'proves nothing and this premise has gone vacuous.');
+        $this->assertSame(4, count($naive[1]) - count(Scanner::literalsIn($source)),
+            'a regex over these bytes reports four keys that do not exist. That gap is the whole '
+            . 'reason this scanner reads tokens, and it is what a rewrite to a regex would lose.');
+    }
+
+    /**
+     * EVERY ENTRY POINT, BOTH QUOTE STYLES, AND NOT A METHOD THAT MERELY SHARES THE SPELLING.
+     *
+     * The last fixture line is why comments are dropped from the token stream. With them left in,
+     * the token before `__` in `$obj-> /* noise *\/ __(…)` is the COMMENT rather than the
+     * `T_OBJECT_OPERATOR`, so the guard that excludes a method of the same name does not fire and
+     * a method call is counted as a translation key. Measured 2026-12-05: that is the one thing
+     * the strip actually buys, and without this line the strip was unasserted.
+     */
+    public function test_the_premise_that_both_quote_styles_and_every_entry_point_are_read(): void
+    {
+        $source = <<<'FIXTURE'
+        <?php
+        $a = __('single quoted');
+        $b = __("double quoted");
+        $c = trans('through trans');
+        $d = trans_choice('through trans_choice', 2);
+        $e = $this->__('a method of the same name');
+        $f = Helper::__('a static of the same name');
+        $g = $obj-> /* noise */ __('a method behind a comment');
+        $h = __($runtime);
+        FIXTURE;
+
+        $this->assertSame(
+            ['single quoted', 'double quoted', 'through trans', 'through trans_choice'],
+            Scanner::literalsIn($source),
+            'a regex written for one quote style misses the other: app/ has 165 double-quoted '
+            . 'call sites, and the first census of this work under-counted by exactly those.'
+        );
+        $this->assertSame(1, Scanner::dynamicCallCount($source),
+            'a key assembled at run time cannot be checked by reading source and must be counted '
+            . 'separately, not silently dropped.');
+    }
+
+    public function test_the_premise_that_no_literal_needs_an_escape_this_scanner_cannot_read(): void
+    {
+        $offenders = [];
+
+        /*
+         * SCOPED TO THE TRANSLATOR'S OWN ARGUMENTS, and that scoping is the whole case. The first
+         * draft read every double-quoted literal in each FILE and failed against 50 of them --
+         * `"\0"` sentinels in the import controllers, GIF magic bytes in `ImageVariants`, the
+         * `\u{2066}`/`\u{2069}` RTL isolates in the money formatters -- not one of which is a
+         * translation key. An assertion over a whole file answers "does this exist anywhere",
+         * which `CLAUDE.md` records costing a mutation that survived because another component
+         * carried the same rule.
+         */
+        foreach (Scanner::phpFilesIn($this->repositoryRoot() . '/app') as $path) {
+            foreach (Scanner::rawKeyTokensIn((string) file_get_contents($path)) as $token) {
+                if ($token[0] === '"' && preg_match('/\\\\(x[0-9A-Fa-f]|[0-7]|u\{)/', $token)) {
+                    $offenders[] = substr($path, strlen($this->repositoryRoot()) + 1) . ': ' . $token;
+                }
+            }
+        }
+
+        $this->assertSame([], $offenders,
+            'TranslatableLiteralScanner::decode() keeps hex, octal and unicode escapes verbatim '
+            . 'instead of decoding them, which is safe only while none exist. One now does, so the '
+            . 'key this scanner reports differs from the key the translator is handed: '
+            . implode('; ', $offenders));
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | the gate — unsafe by default, in both directions
+    |--------------------------------------------------------------------------
+    */
+
+    public function test_every_arabic_gap_is_either_fixed_or_declared(): void
+    {
+        $this->assertGapsAreDeclared('ar.json', 'missing_from_ar');
+    }
+
+    public function test_every_english_gap_is_either_fixed_or_declared(): void
+    {
+        $this->assertGapsAreDeclared('en.json', 'missing_from_en');
+    }
+
+    public function test_no_declared_arabic_gap_has_since_been_translated(): void
+    {
+        $this->assertDeclaredGapsStillExist('ar.json', 'missing_from_ar');
+    }
+
+    public function test_no_declared_english_gap_has_since_been_translated(): void
+    {
+        $this->assertDeclaredGapsStillExist('en.json', 'missing_from_en');
+    }
+
+    /**
+     * THE ORIGINAL SUBJECT, AND NOW THE METHOD IS ACTUALLY READ.
+     *
+     * `blockedReason()` returns the sentence a merchant is shown when the abandoned-basket
+     * WhatsApp nudge is not sent. Four of its five sentences were translated; the fifth, added by
+     * `D8-2b`, was in neither file. This case is kept as its own because the repo-wide gate above
+     * carries a baseline and this claim does not: these sentences must be translated outright, and
+     * no baseline entry may excuse one.
+     */
+    public function test_the_named_methods_refusal_sentences_are_translated(): void
     {
         $en = $this->language('en.json');
+        $ar = $this->language('ar.json');
 
-        foreach (self::SOURCES as $relative => $method) {
-            foreach (array_keys($this->strings($relative)) as $sentence) {
-                $this->assertArrayHasKey(
-                    $sentence,
-                    $en,
-                    "{$relative} can show this sentence and resources/lang/en.json has no entry for it:\n  "
-                    . $sentence
-                );
+        foreach (self::REFUSAL_METHODS as $relative => $method) {
+            $bodies = array_values(array_filter(
+                $this->methodsIn($relative),
+                static fn (array $found): bool => $found['name'] === $method
+            ));
+
+            $this->assertCount(1, $bodies,
+                "{$relative} has " . count($bodies) . " methods named {$method}(); this test's "
+                . 'premise is stale. The const named it and the previous version of this test '
+                . 'never read it.');
+
+            $sentences = array_values(array_unique(Scanner::literalsIn($bodies[0]['body'])));
+
+            $this->assertGreaterThanOrEqual(5, count($sentences),
+                'found ' . count($sentences) . " refusal sentences in {$relative}::{$method}(); "
+                . 'the scan is stale, and an empty scan would pass the two assertions below.');
+
+            foreach ($sentences as $sentence) {
+                $this->assertArrayHasKey($sentence, $en,
+                    "{$relative}::{$method}() can show this sentence and en.json has no entry for "
+                    . "it:\n  " . $sentence);
+                $this->assertArrayHasKey($sentence, $ar,
+                    "{$relative}::{$method}() can show this sentence and ar.json has no entry for "
+                    . "it, so an Arabic merchant is shown the raw English:\n  " . $sentence);
             }
         }
     }
 
-    public function test_every_refusal_sentence_exists_in_arabic(): void
-    {
-        $ar = $this->language('ar.json');
+    /*
+    |--------------------------------------------------------------------------
+    | shared assertions
+    |--------------------------------------------------------------------------
+    */
 
-        foreach (self::SOURCES as $relative => $method) {
-            foreach (array_keys($this->strings($relative)) as $sentence) {
-                $this->assertArrayHasKey(
-                    $sentence,
-                    $ar,
-                    "{$relative} can show this sentence and resources/lang/ar.json has no entry for it, so an "
-                    . "Arabic merchant is shown the raw English:\n  " . $sentence
-                );
+    private function assertGapsAreDeclared(string $file, string $bucket): void
+    {
+        $language = $this->language($file);
+        $declared = $this->baseline()[$bucket];
+        $undeclared = [];
+
+        foreach ($this->applicationKeys() as $key => $files) {
+            if (! array_key_exists($key, $language) && ! array_key_exists($key, $declared)) {
+                $undeclared[] = sprintf('%s  [%s]', $key, $files[0]);
             }
         }
+
+        $this->assertSame([], $undeclared, sprintf(
+            "%d string(s) that app/ can emit are missing from resources/lang/%s and are not "
+            . "declared in %s.\n\nAdd the translation — or, if it is pre-existing debt, regenerate "
+            . "the baseline with tests/Support/Localisation/bin/regenerate-untranslated-baseline.php "
+            . "--write and say in the commit message why it is not being fixed now. __() falls back "
+            . "to its key, so in English this looks correct and an Arabic merchant reads the "
+            . "English.\n\n  %s",
+            count($undeclared), $file, self::BASELINE, implode("\n  ", $undeclared)
+        ));
+    }
+
+    private function assertDeclaredGapsStillExist(string $file, string $bucket): void
+    {
+        $language = $this->language($file);
+        $resolved = [];
+
+        foreach ($this->baseline()[$bucket] as $key => $origin) {
+            if (array_key_exists($key, $language)) {
+                $resolved[] = $key;
+            }
+        }
+
+        $this->assertSame([], $resolved, sprintf(
+            "%d string(s) declared as untranslated debt in %s now HAVE a resources/lang/%s "
+            . "entry.\n\nThat is the good direction, and the entry must be deleted: a baseline that "
+            . "keeps resolved rows stops being a statement about what is broken and starts hiding "
+            . "the next real one. Regenerate it with "
+            . "tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write.\n\n  %s",
+            count($resolved), self::BASELINE, $file, implode("\n  ", $resolved)
+        ));
     }
 }

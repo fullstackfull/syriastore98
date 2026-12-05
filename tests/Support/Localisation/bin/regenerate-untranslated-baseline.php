@@ -1,0 +1,120 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * REGENERATE THE DECLARED UNTRANSLATED-STRING BASELINE.
+ * ====================================================
+ *
+ * `Tests\Unit\Localisation\RefusalReasonsAreTranslatedTest` asserts the baseline in BOTH
+ * directions: a key the application can emit that is absent from a language file and NOT declared
+ * here fails it, and a key declared here that has SINCE been translated fails it too. So this
+ * script is how you move the figure after doing translation work -- never by hand, and never by
+ * deleting the assertion.
+ *
+ * PRECONDITIONS: run from the repository root; `resources/lang/{en,ar}.json` must be valid JSON.
+ * It writes one file and prints what moved. It is NOT a test and asserts nothing: the test does.
+ *
+ *   php tests/Support/Localisation/bin/regenerate-untranslated-baseline.php          # show
+ *   php tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write  # save
+ */
+
+$root = dirname(__DIR__, 4);
+
+require $root . '/vendor/autoload.php';
+
+use Tests\Support\Localisation\TranslatableLiteralScanner as Scanner;
+
+$baselinePath = $root . '/tests/Support/Localisation/untranslated-app-literals.json';
+
+$keys = Scanner::scanDirectory($root . '/app', $root . '/');
+
+$language = static function (string $file) use ($root): array {
+    $decoded = json_decode((string) file_get_contents($root . '/resources/lang/' . $file), true);
+
+    if (! is_array($decoded)) {
+        fwrite(STDERR, "resources/lang/{$file} is not valid JSON: " . json_last_error_msg() . "\n");
+        exit(1);
+    }
+
+    return $decoded;
+};
+
+$en = $language('en.json');
+$ar = $language('ar.json');
+
+$missing = ['ar' => [], 'en' => []];
+
+foreach ($keys as $key => $files) {
+    if (! array_key_exists($key, $ar)) {
+        $missing['ar'][$key] = $files[0];
+    }
+
+    if (! array_key_exists($key, $en)) {
+        $missing['en'][$key] = $files[0];
+    }
+}
+
+ksort($missing['ar']);
+ksort($missing['en']);
+
+$previous = file_exists($baselinePath)
+    ? (json_decode((string) file_get_contents($baselinePath), true) ?: [])
+    : ['missing_from_ar' => [], 'missing_from_en' => []];
+
+$document = [
+    '_README' => [
+        'what' => 'Translation keys app/ can emit that resources/lang/{ar,en}.json has no entry for. '
+            . '__() falls back to its own key, so a missing key renders as correct English and ships '
+            . 'raw English to an Arabic merchant: it is invisible to TranslationFileIntegrityTest, '
+            . 'which compares the two files against each other.',
+        'why_a_baseline' => 'The gate is repo-wide and the debt predates it. Declaring the debt lets '
+            . 'the gate bite for NEW strings immediately without reddening in-flight branches for '
+            . 'strings they did not write. The baseline is meant to shrink and never to grow.',
+        'how_to_change' => 'Translate the string, then rerun '
+            . 'tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write. '
+            . 'Editing this file by hand to silence a failure is the one thing it must not be used for.',
+        'not_all_rows_are_defects' => 'Measured 2026-12-05: 34 of the missing_from_ar rows are '
+            . 'payment gateway BRAND names (Stripe, Paystack, Mollie, ...) which '
+            . 'ArabicInventoryRatchetTest pins as deliberately carrying no Arabic, each with a '
+            . 'recorded reason. They are listed here because the fact is true -- ar.json has no row '
+            . 'for them -- not because they should be translated. Translating one would be wrong and '
+            . 'would redden that ratchet\'s exact count of 35. The list is NOT duplicated here: a '
+            . 'duplicated figure is only safe if something checks it, and that one is checked there. '
+            . 'So the floor for missing_from_ar is 34, not 0.',
+        'tightening' => 'An owner decision, not a workstream one: the lanes in flight merge first.',
+        'generated' => 'Counts are asserted by Tests\\Unit\\Localisation\\RefusalReasonsAreTranslatedTest.',
+    ],
+    'missing_from_ar' => $missing['ar'],
+    'missing_from_en' => $missing['en'],
+];
+
+$json = json_encode($document, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+
+printf(
+    "scanned %d distinct static keys in app/\n  missing from ar.json: %d (was %d)\n  missing from en.json: %d (was %d)\n",
+    count($keys),
+    count($missing['ar']),
+    count($previous['missing_from_ar'] ?? []),
+    count($missing['en']),
+    count($previous['missing_from_en'] ?? [])
+);
+
+foreach (['ar', 'en'] as $locale) {
+    $gone = array_diff_key($previous['missing_from_' . $locale] ?? [], $missing[$locale]);
+    $new = array_diff_key($missing[$locale], $previous['missing_from_' . $locale] ?? []);
+
+    foreach ($gone as $key => $file) {
+        printf("  [%s] TRANSLATED  %s\n", $locale, $key);
+    }
+
+    foreach ($new as $key => $file) {
+        printf("  [%s] NEW DEBT    %s  (%s)\n", $locale, $key, $file);
+    }
+}
+
+if (in_array('--write', $argv, true)) {
+    file_put_contents($baselinePath, $json);
+    echo "written: tests/Support/Localisation/untranslated-app-literals.json\n";
+} else {
+    echo "(dry run — pass --write to save)\n";
+}
