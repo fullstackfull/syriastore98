@@ -134,3 +134,108 @@ For completeness, so this list is not mistaken for the whole backlog: the lanes 
 everything that does not need a decision from you. Four are in flight right now — pricing fixes,
 inventory and orders, marketing, and a fix for a live outbound call the test suite makes to a
 payment provider on every run. None of those needs your input and none is reported here.
+
+---
+
+# Added later the same day — items 6 to 9
+
+Same rule as above: everything here was verified by reading the code in this tree. Where a lane's
+report did not survive that check, it is withdrawn below rather than passed on to you.
+
+---
+
+## 6. The Arabic that just landed is machine-written and has had no native review — `P03-D-03`
+
+**What happened.** 212 strings were missing from `ar.json` and 212 from `en.json`, so a reader was
+being shown the other language, or in three cases the raw key. All of them are now present in both
+files. Measured: `missing_from_ar` 258 → 37, `missing_from_en` 224 → 3, and the 37 that remain are
+34 payment-gateway brand names that deliberately carry no Arabic plus three dispositioned rows.
+
+**What this does NOT do.** It does not close the localisation requirement. **The Arabic is machine
+output and no native speaker has read it.** A native Arabic review is still an open item and I am
+not representing it as done. What *is* closed is a string being absent.
+
+**Three wordings I will not decide for you**, each correct but arguable:
+- `بيع فجائي` is the vendored rendering of "flash sale" and reads oddly; `عرض خاطف` is better
+  Arabic. I kept the vendored one for consistency. Changing both is a wording decision.
+- `Insufficient available balance.` and `Insufficient wallet balance.` are **two different
+  balances** in one controller, and I kept them distinct. If the product means one thing by both,
+  the English is the bug, not the Arabic.
+- `Enter Trial days` was already translated as `أدخل أيام المحاكمة` — "court trial". That
+  mistranslation predates this work; correcting it is a one-line change on your word.
+
+Two pre-existing **English** bugs are flagged and untouched, because the source sentence is wrong
+rather than the translation: `'Customer successfully Add.'`, and a `UserController` key built by
+concatenation that can never resolve.
+
+---
+
+## 7. Whether the localisation gate should start biting — a one-word decision
+
+A gate now derives its own set from the code: it scans 869 PHP files, finds 5,045 translator calls
+and 2,061 wholly-static keys, and asks the translator whether each resolves. It is asserted in three
+directions, so it cannot rot. **It is deliberately not tightened yet** — its baseline file says in
+its own README that tightening is yours to authorise. Tightened, a new untranslated string fails CI.
+
+My recommendation: tighten it. The floor is honest (34 brand names and three dispositioned rows), so
+the only thing it would newly refuse is a genuinely untranslated string.
+
+---
+
+## 8. `INV-008` — should shipments be derived from the order status, or recorded beside it?
+
+There is no `shipments` table and no partial-shipment plumbing; fulfilment state lives in
+`orders.delivered_status`. Two readings, and they are not equivalent:
+
+- **Derive** shipments from `delivered_status`. Cheap, no migration, and cannot disagree with the
+  order. It cannot express a partial shipment, which is what the requirement is about.
+- **Record** them beside it, in their own table. Expresses partial fulfilment properly, and
+  introduces a second source of truth that can disagree with `delivered_status`.
+
+This is a data-model decision with a migration behind it, so it is not engineering's to take. No
+code has been written either way.
+
+---
+
+## 9. WITHDRAWN — the "warehouse allocation oversell" is not a defect
+
+A lane reported a pre-existing oversell in `WarehouseInventory::allocate()` (an explicit allocation
+sum of 150 against an authoritative total of 100). **I checked it and it does not stand.**
+`allocate()` refuses exactly that: `array_sum($allocations) + $quantity > $total` returns
+`REFUSED_BEYOND_TOTAL`, with the warehouse being written excluded from the sum first. Neither MySQL
+harness contains such an assertion.
+
+The one case where allocations CAN exceed the total is when a merchant later reduces the product's
+stock, and that is tolerated **on purpose** — `INV-009`'s rule, in the method's own docblock: a
+negative remainder that *arrives* is tolerated, but one may not be *created* on purpose.
+
+Nothing is waiting on you here. It is recorded because a report reached me as a money finding and
+the code refuted it, and you should know which of these lists survived checking.
+
+---
+
+# Added at the account transfer — item 10
+
+## 10. The shopper's return window was never built — `GAP-255` family, new on 2026-12-05
+
+**What I fixed without asking you, because it is unambiguous.** Your shopper's own order page, the
+merchant's customer view, the merchant order board and the Flutter admin app all printed **the date
+the order was placed** under the label *"Returned on"*. `orders.return_date` is a real column and
+three places stamp it correctly when a return is recorded — but an accessor on the model shadowed
+it and computed something else, so the recorded date landed in the database and nothing could read
+it back. That is now fixed (`14f514dcf`), and both halves of the fix were reverted and confirmed to
+fail before being kept.
+
+**What I will not decide.** The accessor was trying to express a return *window* — how many days a
+shopper has to return an order. **That feature was never built.** It read a column called
+`return_order_dutation`, and I checked every migration in the repository and both candidate tables:
+no table has a return-duration column, and none ever did. So the window was never configurable and
+there is no correct value to read.
+
+**The choice is a number, and it is yours:** how many days after delivery may a shopper return an
+order? Once you name it, the column, the merchant setting and the two reading sites are a small
+change. Until then the product correctly reports only the date a return actually happened.
+
+One related gap, measured and not changed: nothing validates that an order's `delivery_id` belongs
+to the store taking the order. It is latent — the only attribute read off it does not exist — but it
+would start mattering the moment the window above is built.

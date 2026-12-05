@@ -98,7 +98,84 @@ branch name does not narrow it.
 >
 > ---
 >
-> ### NEXT EXECUTABLE ACTION (read this first — 2026-12-01, EIGHT LANES LIVE)
+> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-12-05, EVENING)
+>
+> **EVERYTHING IS PUSHED AND EVERY REMOTE REF WAS CONFIRMED BY `git ls-remote` BEFORE THIS WAS WRITTEN.
+> The previous account hit its weekly limit (resets 2026-12-10 02:00 UTC) and killed two lanes mid-task;
+> their uncommitted work is preserved on their own branches, labelled WIP, and MUST NOT be merged as it
+> stands.** The integration branch is `claude/wizardly-turing-yx6ndm` in BOTH repositories.
+>
+> | ref | sha | state |
+> |---|---|---|
+> | `syriastore98` `claude/wizardly-turing-yx6ndm` | **`4aa1446bf`** | integration head. Lane Q merged; lanes R and S NOT yet merged |
+> | `StoreSyria_app98` `claude/wizardly-turing-yx6ndm` | **`0a66d8f81`** | clean, fully pushed. Gates re-verified 2026-12-05: `pub get --enforce-lockfile` exit 0 with the lockfile md5 **unchanged**, `analyze` **248 issues** (the ceiling — never raise it), `flutter test` **2832 passed / ~80 skipped / 0 failed** |
+> | `claude/w13-q-comm` | `60409b2c4` | **MERGED** into the integration head. Nothing left to do |
+> | `claude/w13-r-saas` | `773f0234d` | **READY, reviewed by its own author, NOT MERGED** |
+> | `claude/w13-s-front` | `1bf7c2f31` | **READY, NOT MERGED** |
+> | `claude/w13-p-mkt2` | `b54e7483b` | **WIP, UNFINISHED, UNREVIEWED — do not merge** |
+> | `claude/w11-k-egress` | `bf2c629b4` | **WIP, UNFINISHED, UNREVIEWED — do not merge** |
+>
+> #### THE FIVE THINGS TO DO, IN THIS ORDER
+>
+> 1. **`tests/Feature/Security/SecurityLogInventoryTest` IS RED ON THE INTEGRATION HEAD.** Confirmed
+>    independently, not taken from a report: 1 failed / 6 passed, two undocumented log lines —
+>    `app/Services/OrderFulfilment.php :: Order fulfilment stages could not be read; they read as not
+>    started` and `app/Services/WarehouseInventory.php :: Warehouse transfer could not be recorded`. It is
+>    a REQUIRED gate. **Lane R already fixed it** (it registered four rows and bumped the heading 386 ->
+>    390), so merging `claude/w13-r-saas` is the fix — do that rather than re-deriving it.
+> 2. **Merge `claude/w13-r-saas`, then `claude/w13-s-front`.** Both are complete and tested on their own
+>    trees. Expect conflicts in `resources/lang/{en,ar}.json`, `tests/Unit/Security/UnescapedOutputCensusTest`
+>    and `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md`.
+> 3. **RE-MEASURE THE SIX CENSUS FIGURES ON THE MERGED TREE. DO NOT TAKE EITHER SIDE'S NUMBER.** This has
+>    now been settled in a merge THREE CONSECUTIVE TIMES, and the lane Q merge proved the rule: two lanes
+>    each measured `bladeFiles` as **1,402** from different bases and the true merged figure was **1,404**.
+>    A lane *cannot* state this figure, because it is a property of the integrated tree. The method is in
+>    the test's own note: write a throwaway PHPUnit test that calls `Census::bladeFiles()`,
+>    `scannableFiles()`, `sites()` and `unsafeByShape()` in ONE pass (`StripsSourceComments` calls
+>    `assertFileExists()`, so it cannot run outside a TestCase), read the six numbers, delete the test.
+>    Current merged values: **1,404 / 503 / 2,379 / 377 / 2,002 / 1,906**.
+> 4. **Then run the full gates ONCE on the final integrated tree** — Unit, Contract, Feature with the
+>    known-outcome assertion. They were deliberately NOT run after the lane Q merge, because a suite that
+>    spans a merge measures a MIXTURE of trees, and one measurement of the final tree beats three of
+>    intermediate ones. Do not merge into a worktree while a suite runs there.
+> 5. **Lanes P and K-egress**: both were killed mid-task. Their last self-reported state is in their WIP
+>    commit messages. Lane P's battery had run (23 caught / 1 declared equivalent); lane K-egress had the
+>    seam in place but had NOT run the revert-and-confirm-red cycle. Either resume them or re-derive; do
+>    not treat either as verified.
+>
+> #### TEN OWNER DECISIONS ARE WAITING, AND NONE HAS BEEN ANSWERED
+>
+> No human approval, acceptance or attestation has been given at any point. Items 1-9 are written up in
+> full for the owner; item 10 is new on 2026-12-05 and is recorded here because its measurement is the
+> evidence: **the shopper-facing return WINDOW was never built.** `return_order_dutation` is created by no
+> migration anywhere and neither `shippings` nor `shipping_methods` has any return-duration column, so
+> there is no correct value to read and naming a number is a business decision. The related *defect* —
+> an accessor shadowing the stamped `orders.return_date` so every "Returned on" surface printed the ORDER
+> date — IS fixed, at `14f514dcf`, with the window deliberately left to the owner.
+>
+> The other nine: `J330` (a shopper is told they owe money the platform cannot collect), `J332` (two doors
+> disagree by the delivery charge), `GAP-1409` (the COD migration needs a financial/security review and an
+> execution authorisation), `PRICE-002`/`PRICE-003` (price basis and the default stacking mode),
+> `P04-FL-03` (a public API contract addition the shipped app already expects), `P03-D-03` (the Arabic that
+> landed is MACHINE-WRITTEN and has had no native review — this does NOT close the localisation
+> requirement), whether to tighten the localisation gate, `INV-008` (derive shipments or record them), and
+> one WITHDRAWN item kept on the list because a lane reported a warehouse oversell and the code refuted it.
+>
+> #### WHAT WAS BUILT ON 2026-12-05 (product functionality, not audit)
+>
+> * **`PRD-005` complementary products** — a merchant chooses what goes with a product; the storefront
+>   prints it on the product page. Plus a **carrier-performance report**. Merged at `4aa1446bf`.
+> * **Five findings from an independent authorization review of that lane, all fixed in the merge, not
+>   filed.** The sharpest: `ProductComplementController::gate()` had one limb, a permission check, and
+>   `getCurrentStore()` returns a HARD-CODED `1` for `users.type == 'super admin'` where a real merchant's
+>   shop lives. Not exploitable today — measured: `$superadminNewPermission` grants 29 names and neither
+>   product permission is among them — but that refusal is a property of a GRANT SET, which is data.
+> * **`orders.return_date`** — the accessor shadowing a stamped column, above. Both halves reverted
+>   independently and confirmed red before the fix was kept.
+>
+> #### THE 2026-12-01 BLOCK FOLLOWS, SUPERSEDED BUT KEPT — its guidance on how to read a traceability row, and on which residuals are owner-owned, is still correct
+>
+> ### NEXT EXECUTABLE ACTION (2026-12-01, EIGHT LANES LIVE — SUPERSEDED by the block above, kept for history)
 >
 > **NOTHING IS LOST AND NOTHING IS WAITING ON A TRANSFER. Eight lanes are working and three independent
 > reviews are in flight. Every lane's work is committed and pushed to its own `claude/wip-*` branch.** The
