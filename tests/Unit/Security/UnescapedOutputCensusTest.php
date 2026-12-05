@@ -29,9 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,399 Blade
- * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
- * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,390 Blade
+ * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,401 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1041,8 +1039,26 @@ final class UnescapedOutputCensusTest extends TestCase
            figure is only safe if something checks it. It was added to stop prose drifting from
            an assertion; it caught an assertion that had stopped existing. The dead code was
            found with `token_get_all()`, which is the only way to ask that question -- a grep
-           for the assertion finds it present and a lint finds the file valid. */
-        $this->assertSame(1399, count(Census::bladeFiles($this->root())),
+           for the assertion finds it present and a lint finds the file valid.
+
+           A NINTH MOVE, SETTLED IN THIS MERGE AND NOT IN EITHER LANE. The a-price lane
+           added two views to an older base and recorded 1,383 for them; this tree already
+           stood at 1,399, so NEITHER number is true here and neither was added to the other.
+           The figure below was measured by calling `Census::bladeFiles()` on the merged
+           checkout, and so were all five figures under it -- the a-price lane's paragraph
+           asserts its two views moved none of them, which is a claim about ITS tree and is
+           re-measured here rather than inherited. The lane's own paragraph follows verbatim,
+           because its reading of those two files is the evidence and is not reproducible
+           from the number. */
+
+        /* 1,381 -> 1,383 on 2026-12-04 (`PRICE-004`/`PRICE-005`/`PRICE-006`, owner ruling `J18`):
+           `resources/views/setting/discount_setting.blade.php`, the merchant's discount-stacking
+           rule, and `resources/views/product/partials/price_explanation.blade.php`, the price
+           breakdown in the product quick preview. NEITHER holds a raw print -- checked by reading
+           both, not assumed: every interpolation is `{{ }}`, the two `Form::` calls return
+           `Htmlable` and are escaped-safe, and the only `{{--` matches are the files' own comment
+           delimiters -- so the other five figures did NOT move: 500, 2,356, 377, 1,979, 1,883. */
+        $this->assertSame(1401, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

@@ -1505,6 +1505,30 @@ if ($order_status == 'cancel') {
             if ($detail->coupon_discount_type == 'percentage') {
                 $coupon_price = $returned * (float) $detail->coupon_discount_number / 100;
             }
+
+            /*
+             * `GAP-1401` -- AND IT MAY NOT EXCEED WHAT THE ORDER ACTUALLY LOST.
+             *
+             * OWNER AUTHORISATION, 2026-12-04: *"Financial records and payable-total
+             * reconciliation must use the actual applied monetary discount, not the coupon's
+             * configured value."* The figures above are the CONFIGURED value -- a 7.00 flat coupon
+             * reads 7.00 whatever the basket did, and `GAP-1401` measured an order-save order whose
+             * basket lost NOTHING beside a recorded coupon of 7.00. Deducting it gave the shopper
+             * 93.00 back for a 100.00 line.
+             *
+             * A CAP, SO IT MOVES IN ONE DIRECTION ONLY, and a row that establishes no applied
+             * figure (every row written before
+             * `2026_12_04_000100_add_applied_discount_amount_to_order_coupon_details`) keeps the
+             * figure above untouched -- the authorisation's "preserve historical rows". The cap
+             * also takes NO allocation decision: the percentage arm still derives its figure from
+             * the returned subset and the flat arm still does not prorate, which is the narrow
+             * choice `performProductReturn()`'s own note records for the sibling copy.
+             *
+             * See App\Support\Commerce\AppliedCouponDiscount for why it is NOT
+             * `coupon_discount_amount` -- `GAP-413` leaves that column request-writable on one web
+             * branch, and a money ceiling must not read a column a caller can write.
+             */
+            $coupon_price = \App\Support\Commerce\AppliedCouponDiscount::cappedDeduction($coupon_price, $detail);
         }
 
         return max(0.0, $returned - $coupon_price);
@@ -1947,6 +1971,26 @@ if ($order_status == 'cancel') {
             if ($order_coupon_detail->coupon_discount_type == 'percentage') {
                 $coupon_price = $return_price * $order_coupon_detail->coupon_discount_number / 100;
             }
+
+            /*
+             * `GAP-1401` -- THE SAME CAP AS `returnedAmountOf()`, IN THE SAME CHANGE.
+             *
+             * This is the copy that WRITES the money (`orders.return_price` and `final_price`);
+             * the sibling reconstructs the base for the refund ceiling. The two have drifted
+             * before -- `SecondReturnTotalTest` and `RefundReconstructionConsistencyTest` both
+             * exist because of it -- so the cap lands at both or at neither.
+             * `AppliedCouponDiscountCapTest::test_the_live_return_writer_takes_the_same_cap`
+             * drives this door for real rather than comparing the two fragments as text.
+             *
+             * The note above about prorating stands unchanged: a cap is not an allocation, so the
+             * flat arm still does not prorate and the percentage arm still derives its figure from
+             * the returned subset. What changes is only that neither may exceed the discount the
+             * order actually lost. See App\Support\Commerce\AppliedCouponDiscount.
+             */
+            $coupon_price = \App\Support\Commerce\AppliedCouponDiscount::cappedDeduction(
+                (float) $coupon_price,
+                $order_coupon_detail
+            );
         }
         /*
          * GAP-261 / P04-P6-04 (FIN) -- THE RETURNED TOTAL IS FLOORED AT ZERO, SO A RETURN CAN NEVER

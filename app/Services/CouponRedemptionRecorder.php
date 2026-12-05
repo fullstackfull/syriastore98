@@ -72,6 +72,14 @@ final class CouponRedemptionRecorder
      * @param float       $discountAmount what the SERVER granted; <= 0 records nothing
      * @param float       $finalAmount    the post-discount total the server computed
      * @param int|null    $customerId     server-derived; null for a guest checkout
+     * @param float|null  $appliedDiscount `GAP-1401`: the amount by which THIS ORDER'S STORED
+     *                                     TOTAL is lower because of the coupon -- not the coupon's
+     *                                     configured value, and not what `apply_coupon()` said it
+     *                                     would be. `null` means the caller cannot establish it,
+     *                                     which leaves `applied_discount_amount` NULL and every
+     *                                     reader on its pre-existing arithmetic. See
+     *                                     App\Support\Commerce\AppliedCouponDiscount for the two
+     *                                     API writers' figures and why they differ.
      *
      * @return OrderCouponDetail|null the row written, or null when there was nothing to record
      */
@@ -82,6 +90,7 @@ final class CouponRedemptionRecorder
         float $discountAmount,
         float $finalAmount,
         ?int $customerId = null,
+        ?float $appliedDiscount = null,
     ): ?OrderCouponDetail {
         // The server granted nothing, so there is nothing to record. This is F135's whole fix.
         if ($discountAmount <= 0.0) {
@@ -138,6 +147,23 @@ final class CouponRedemptionRecorder
         // FROM THE SERVER'S ARITHMETIC: what it actually took off, and what it left to pay.
         $detail->coupon_discount_amount = $discountAmount;
         $detail->coupon_final_amount = $finalAmount;
+        /*
+         * `GAP-1401` -- THE DISCOUNT THE ORDER'S STORED TOTAL REALLY LOST, which is a DIFFERENT
+         * question from either column above and is why a fourth money field exists on this row.
+         *
+         * `coupon_discount_number` is the coupon's configured value (7.00 for a 7.00 flat coupon
+         * whatever the basket did; a RATE for a percentage one) and `coupon_discount_amount` is
+         * the figure this handler granted -- which on `place_order` is `apply_coupon()`'s answer
+         * even though that handler's `final_price` keeps the PRE-coupon total. Only the caller
+         * knows which of its own variables is "what the stored total lost", so it passes it; a
+         * caller that cannot tell passes nothing and the column stays NULL, meaning *unknown*.
+         *
+         * Assigned explicitly rather than mass-assigned, and deliberately NOT in `$fillable`: the
+         * column caps a refund entitlement, and `GAP-413` records a web branch that still writes
+         * `coupon_discount_amount` from the request. Keeping this one off `$fillable` means a
+         * future `create($request->all())` drops it instead of honouring it.
+         */
+        $detail->applied_discount_amount = $appliedDiscount === null ? null : max(0.0, $appliedDiscount);
         $detail->save();
 
         /*

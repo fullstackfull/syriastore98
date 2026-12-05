@@ -4000,13 +4000,23 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 // guard reverted. Leaving dead code that looks like a control is worse than not
                 // having it: the next reader would trust it.
                 //
-                // AND THE REAL FINDING UNDERNEATH: place_order never applies the coupon to its
-                // stored totals at all. It records `$order->coupon_price = $apply_coupon['amount']`
-                // while `final_price` keeps the PRE-coupon `total_final_price`, so a shopper who
-                // uses a coupon here is charged full price with a discount printed beside it -- the
-                // mirror image of the ordersave defect E6 fixed. That is an order-calculation
-                // change, not an authorization one, so it is S21/S24 in
-                // docs/security/P01-SECURITY-WORK-QUEUE.md and not made here.
+                // AND THE REAL FINDING UNDERNEATH -- **CLOSED SINCE THIS PARAGRAPH WAS WRITTEN,
+                // AND THE STALE TEXT COST A REAL DEFECT, SO IT IS CORRECTED HERE RATHER THAN LEFT
+                // AS HISTORY.** It read: "place_order never applies the coupon to its stored
+                // totals at all ... a shopper who uses a coupon here is charged full price with a
+                // discount printed beside it ... it is S21/S24 and not made here." `P1-ORD-01`
+                // criteria 1 and 4 then made ALL FOUR `final_price` arms subtract `$coupon_price`
+                // (see the block at `$ssPreCouponPayable` below), so the handler DOES discount the
+                // stored total: measured 2026-12-04 through the real route, a 10% coupon on a
+                // 100.00 basket charges 90.00.
+                //
+                // WHY THE CORRECTION IS HERE: `GAP-1401`'s writer was first built to pass a hard
+                // `0.0` as the APPLIED discount **on the authority of this paragraph**, which
+                // would have removed the refund deduction for a discount the shopper really
+                // received -- an over-refund of the whole coupon. A premise test written to pin the
+                // behaviour this text describes is what caught it
+                // (`AppliedCouponDiscountRecordedTest`). The figure is now measured from the
+                // handler's own two totals.
                 $coupon_price = $apply_coupon['amount'];
                 $ssServerCouponFinalPrice = (float) $apply_coupon['final_price'];
                 $order_array['coupon']['status'] = true;
@@ -4495,6 +4505,30 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $ssMerchandiseCharge = (float) $final_sub_total_price;
         $ssDeliveryCharge = (float) $delivery_price;
 
+        /*
+         * `GAP-1401` -- THE PAYABLE BEFORE THE COUPON, so the APPLIED discount can be measured
+         * rather than copied from the coupon.
+         *
+         * All four arms below are `max(0, <payable> - $coupon_price)` over two distinct payables,
+         * so this is those payables and nothing else; it is read only below the branches, where
+         * `$order->final_price` is already decided. It CHANGES NO CHARGE -- `final_price` is still
+         * assigned by the four lines that always assigned it.
+         *
+         * WHY A MEASUREMENT AND NOT `$coupon_price`. The `max(0, ...)` floor is exactly the
+         * owner's second example -- *"a fixed-amount coupon larger than the subtotal is capped"* --
+         * so on a floored order the discount really applied is the payable, not the coupon's face
+         * value. Subtracting the two figures gets that right without a second rule.
+         *
+         * THE DUPLICATED EXPRESSION IS GUARDED BY A MEASUREMENT, not by a convention:
+         * `AppliedCouponDiscountRecordedTest` places the same basket twice -- once plain, once
+         * with the coupon -- and asserts the recorded figure equals the drop in the stored
+         * `orders.final_price`. If an arm below ever stops matching this, that case fails and says
+         * which figure moved.
+         */
+        $ssPreCouponPayable = $planShippingMethod == 'on'
+            ? $ssMerchandiseCharge + $ssDeliveryCharge
+            : (is_numeric($final_price) ? (float) $final_price : 0.0);
+
         if (!\Auth::guard('customers')->user()) {
             if ($planShippingMethod == 'on') {
                 $order->final_price = max(0, $ssMerchandiseCharge + $ssDeliveryCharge - $coupon_price);
@@ -4740,6 +4774,28 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 (float) $coupon_price,
                 $ssServerCouponFinalPrice,
                 $customerId,
+                /*
+                 * `GAP-1401` -- `applied_discount_amount`: THE DROP IN THIS ORDER'S OWN STORED
+                 * TOTAL, measured, not the coupon's configured value.
+                 *
+                 * **THE FIRST VERSION OF THIS LINE PASSED `0.0` AND IT WAS WRONG.** The comment at
+                 * the `apply_coupon()` block above still described the pre-`P1-ORD-01` handler --
+                 * *"a shopper who uses a coupon here is charged full price with a discount printed
+                 * beside it"* -- so `0.0` looked like the truthful record of an order that lost
+                 * nothing. `P1-ORD-01` had since made all four `final_price` arms subtract
+                 * `$coupon_price`, and a premise case written to pin the old behaviour measured the
+                 * real figure instead: a 10% coupon on a 100.00 basket charges **90.00**. So the
+                 * stale prose, not the code, was the thing out of date -- and recording `0.0` would
+                 * have removed the refund deduction for a discount the shopper really received,
+                 * i.e. over-refunded by the whole coupon.
+                 *
+                 * `$ssPreCouponPayable - $order->final_price` is therefore the figure, and it is a
+                 * subtraction of two numbers this handler itself wrote rather than a second
+                 * derivation of the discount. It is also correct on a FLOORED order -- the owner's
+                 * *"a fixed-amount coupon larger than the subtotal is capped"* -- where
+                 * `$coupon_price` would overstate what was actually taken off.
+                 */
+                max(0.0, round($ssPreCouponPayable - (float) $order->final_price, 4)),
             );
 
             /*
@@ -11664,6 +11720,15 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $ssCouponChargedDiscount,
                 $ssCouponChargedFinal,
                 !empty($customer_id) ? (int) $customer_id : null,
+                /*
+                 * `GAP-1401` -- `applied_discount_amount`: the amount this order's STORED TOTAL is
+                 * lower by. On this handler that is `$ssCouponChargedDiscount`, the same figure the
+                 * gate above uses, computed as `$cartlist_final_price - $couponedTotal` and
+                 * positive only when the basket really lost that much. `orders.coupon_price` keeps
+                 * the configured number, which is why the refund arithmetic needed a second field
+                 * rather than a re-reading of the first.
+                 */
+                $ssCouponChargedDiscount,
             );
 
             if ($ssRecorded !== null) {

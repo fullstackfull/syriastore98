@@ -2071,6 +2071,7 @@ $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
                 'whatsapp_msg_setting' => 'setting.whatsapp_msg_setting',
                 'tax_opt_setting' => 'setting.tax_opt_setting',
                 'refund_setting' => 'setting.refund_setting',
+                'discount_setting' => 'setting.discount_setting',
                 'seo_setting' => 'setting.seo_setting'
             ];
 

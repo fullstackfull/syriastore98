@@ -199,6 +199,14 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
                             {{ __('Stock Settings') }}
                             </button>
                         </li>
+                        {{-- `PRICE-004` / `PRICE-005` / owner ruling `J18`: the discount-stacking
+                             rule. Its pane is fetched into `.tab-content` by `data-url`, like
+                             every sibling tab, so there is no second settings screen. --}}
+                        <li class="nav-item col-xxl-2 col-xl-3 col-md-4 col-sm-6  col-12 text-center" role="presentation">
+                            <button class="nav-link btn-sm f-w-600 {{ $activeTab == 'discount_setting' ? 'active' : '' }}" data-url="{{ route('setting.form') }}" data-tab="discount_setting" id="pills-discount-tab" data-bs-toggle="pill" data-bs-target="#eco-discount" type="button" role="tab" aria-controls="pills-discount" aria-selected="{{ $activeTab == 'discount_setting' ? 'true' : 'false' }}">
+                            {{ __('Discount Rules') }}
+                            </button>
+                        </li>
                         <li class="nav-item col-xxl-2 col-xl-3 col-md-4 col-sm-6  col-12 text-center" role="presentation">
                             <button class="nav-link btn-sm f-w-600 {{ $activeTab == 'tax_opt_setting' ? 'active' : '' }}" data-url="{{ route('setting.form') }}" data-tab="tax_opt_setting" id="pills-tax_opt-tab" data-bs-toggle="pill" data-bs-target="#eco-tax_opt" type="button" role="tab" aria-controls="pills-tax_opt" aria-selected="{{ $activeTab == 'tax_opt_setting' ? 'true' : 'false' }}">
                             {{ __('Tax Option Settings') }}

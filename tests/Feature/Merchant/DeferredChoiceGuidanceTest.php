@@ -124,6 +124,14 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
            sentences say. `StorageSettingsArePlatformManagedTest` carries the removal. */
         'storage_setting',
         'local_storage_validation', 's3_storage_validation', 'wasabi_storage_validation',
+        /* `PRICE-004`/`PRICE-005` (owner ruling `J18`, 2026-12-03) -- the discount-stacking rule.
+           Instructed from the moment it shipped rather than added to this list by a later audit:
+           the fieldset carries `discount_stacking-group-help` describing the whole group, and each
+           radio carries its own `aria-describedby` hint giving the figure that option charges, so
+           a merchant can read what the choice does to a price before making it. The panel also
+           states in its own words that the second option raises what shoppers pay, which is the
+           one consequence a merchant cannot see from the control. */
+        'discount_stacking',
     ];
 
     /**
@@ -523,8 +531,18 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         $this->assertSame(21, count($census['selects']),
             'the census no longer finds exactly the 21 selects in resources/views/setting/ (22 '
             . 'before J183 removed display_tax_option)');
-        $this->assertSame(6, count($census['radios']),
-            'the census no longer finds exactly the 6 radio groups measured there');
+        /* 6 UNTIL 2026-12-04. `J18`'s discount-stacking rule added `discount_setting.blade.php`
+           with ONE radio group (`discount_stacking`), so the radio figure rises by exactly one.
+           THE FIELDSET AND LEGEND FIGURES DO NOT MOVE, and that is worth knowing before the next
+           panel is written: this census reads SOURCE, and the group is `<x-ss.choice-group>`, so
+           the `<fieldset>` and `<legend>` it renders are in the COMPONENT's file and not in any
+           file this glob scans. A hand-rolled fieldset would have moved both -- and would have
+           lengthened `MerchantGuidanceCoverageTest`'s list of views still awaiting the design
+           system. One figure moving where three would have is the signature of a panel that
+           adopted the component. */
+        $this->assertSame(7, count($census['radios']),
+            'the census no longer finds exactly the 7 radio groups measured there (6 before J18 '
+            . 'added the discount-stacking rule)');
         $this->assertSame(11, $census['fieldsets'],
             'resources/views/setting/ no longer holds exactly 11 <fieldset> elements');
         $this->assertSame(5, count($census['legends']),

@@ -490,7 +490,7 @@ final class J17ZeroSalePriceIsAbsentTest extends SecurityTestCase
      *   (c) the module still DISCARDS a flash sale (80.00, not 72.00). That discarding is
      *       `GAP-346` / `J18` and must not move here.
      */
-    public function test_route_two_a_genuine_sale_price_a_tier_and_a_discarded_flash_sale_are_all_unchanged(): void
+    public function test_route_two_a_genuine_sale_price_and_a_tier_are_unchanged_and_the_flash_sale_now_applies(): void
     {
         [, $store] = $this->tenant('WholesaleProduct');
         $this->loadWholesaleProduct();
@@ -517,10 +517,20 @@ final class J17ZeroSalePriceIsAbsentTest extends SecurityTestCase
         $shopperC = $this->shopper($store);
         $this->basket($store, $shopperC, $flashed);
 
-        $this->assertSame('80.00', (string) ($this->cartList($store, $shopperC)['total_sub_price'] ?? ''),
-            '(c) unchanged by J17: the price-list engine still DISCARDS the flash sale, so this is '
-            . '80.00 and not 72.00. Which engine should govern is GAP-346 / J18 and is undecided; '
-            . '72.00 here would mean J17 answered it.');
+        /*
+         * (c) MOVED, AND NOT BY `J17`. This pinned 80.00 and said in as many words: *"Which engine
+         * should govern is GAP-346 / J18 and is undecided; 72.00 here would mean J17 answered
+         * it."* `J18` has since answered it -- APPROVED 2026-12-03, requiring the same basket to
+         * produce the same financial result on every path and naming `GAP-346` to be completed
+         * consistently -- so the figure is now the control's 72.00. `J17` still did not answer it:
+         * the change is in `WholesaleLinePrice::line()` under `J18`, and this case is updated
+         * because the decision it was waiting for arrived, not because this file's own change
+         * reached it.
+         */
+        $this->assertSame('72.00', (string) ($this->cartList($store, $shopperC)['total_sub_price'] ?? ''),
+            '(c) GAP-346 under J18: with no matching tier the price-list layer does not apply, so '
+            . 'the campaign governs and the charge is the control\'s 72.00. 80.00 means the '
+            . 'module is discarding the merchant\'s flash sale again.');
     }
 
     /**

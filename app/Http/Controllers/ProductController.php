@@ -1582,7 +1582,58 @@ $Product->cost_price = $request->cost_price;
             // being shown, not from the caller's own settings -- the two differ for a staff
             // member, and P1-SEC-26 is the row that records why that matters.
             'outOfStockThreshold' => getAdminAllSetting(null, $product->store_id)['out_of_stock_threshold'] ?? 0,
+            /*
+             * `PRICE-006` -- THE EXPLANATION A MERCHANT CAN ACTUALLY SEE.
+             *
+             * `price_explanation()` below has returned this breakdown as JSON since Phase 04, and
+             * MEASURED 2026-12-04: **nothing in `resources/views/` or `public/` referenced that
+             * route or its name**, so a merchant had no screen on which to read it. A requirement
+             * that says *"preview the final price and explain how it was calculated"* is not
+             * delivered by an endpoint with no consumer, so the breakdown now renders in the panel
+             * the product list already opens from every row.
+             *
+             * It is the SAME service, so the panel and the endpoint cannot disagree, and the gate
+             * above has already run: the product is this caller's (or the caller is the platform
+             * operator), which is what authorises showing list price, sale price, tier prices and
+             * tax bands by name.
+             */
+            'priceExplanation' => self::panelPriceExplanation($product),
         ]);
+    }
+
+    /**
+     * The price breakdown for the quick-preview panel, or `null` when it cannot be produced.
+     *
+     * THE SLUG COMES FROM THE PRODUCT'S OWN STORE, not from `getCurrentStore()`. For a merchant
+     * the two are the same by the predicate above; for the platform operator they are NOT, and
+     * taking the caller's store would explain the wrong store's pricing -- or, with no current
+     * store, fail. The product has already been proved to be the caller's, so its `store_id` is
+     * the authorised one to read.
+     *
+     * AND IT NEVER THROWS. A panel is a read of one row; `PriceExplanation` calls the shipped
+     * pricing engine, which dereferences a store, a tax option set and -- with a price-list module
+     * active -- a vendored class. Any of those failing must cost the merchant the BREAKDOWN, not
+     * the panel: the view renders an honest line saying the price could not be calculated. This is
+     * the same discipline the service itself uses when its components do not sum to the engine's
+     * answer -- it stops explaining rather than explain wrongly.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function panelPriceExplanation(Product $product): ?array
+    {
+        try {
+            $store = \App\Models\Store::find($product->store_id);
+
+            if (empty($store) || empty($store->slug)) {
+                return null;
+            }
+
+            return \App\Services\Commerce\PriceExplanation::forProduct(
+                (string) $store->slug, (int) $product->id
+            );
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

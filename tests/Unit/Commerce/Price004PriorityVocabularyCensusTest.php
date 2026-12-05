@@ -253,33 +253,66 @@ final class Price004PriorityVocabularyCensusTest extends TestCase
     }
 
     /**
-     * AND THE SEVEN LAYERS STILL HAVE NO RULE BETWEEN THEM, asserted where `GAP-311` asserted it
-     * so that this file narrows the claim without weakening it.
+     * AND THE SEVEN LAYERS NOW HAVE A RULE BETWEEN THEM — `GAP-311`'s absence, closed.
      *
-     * The host's own pricing path — the product reader and the basket coupon allocator — carries
-     * no priority vocabulary of any kind. That was `GAP-311`'s finding and it stands; what this
-     * file adds is that the absence is the HOST's, not the repository's.
+     * This method asserted that the host's own pricing path carried no priority vocabulary, and
+     * said so in its own failure message: *"A priority rule arriving in the HOST pricing path is
+     * PRICE-004 being answered, which is owner decision `J18` — so this test turning red is news."*
+     * `J18` was decided on 2026-12-03 and implemented as `App\Support\Commerce\DiscountStackPolicy`,
+     * so the news has arrived and the census now measures the rule instead of its absence.
+     *
+     * **IT DID NOT GO RED FIRST**, because the four tokens it forbade are not the spellings the
+     * implementation chose — which is why it was inverted rather than trusted: an absence census
+     * keyed on four names states nothing about a fifth, and it would have gone on reporting
+     * `PRICE-004` as unanswered while the rule sat in the next directory.
+     *
+     * What the file's other cases measure is unchanged and still the point: the VENDORED module's
+     * own two-level vocabulary stays its own, its `apply_smaller_price_rule` option stays
+     * commented out, and the host does not reach into it. This class governs the HOST's five
+     * layers and orders the module's rules as a single block (`DiscountStackPolicy::PRIORITY`), so
+     * the two vocabularies do not compete.
      */
-    public function test_the_hosts_own_pricing_path_still_declares_no_priority_rule(): void
+    public function test_the_hosts_own_pricing_path_now_declares_a_priority_rule(): void
     {
+        $policyPath = 'app/Support/Commerce/DiscountStackPolicy.php';
 
-        foreach (['app/Models/Product.php', 'app/Services/Commerce/CouponBasketAllocator.php'] as $relative) {
-            $source = $this->sourceWithoutComments($relative);
+        $this->assertFileExists(base_path($policyPath),
+            'premise: the class answering PRICE-004 exists. Every assertion below is vacuous '
+            . 'without it.');
 
-            foreach (['DISCOUNT_PRIORITY', 'discount_priority', 'allRulesConditions', 'ruleConditions'] as $token) {
-                $this->assertStringNotContainsString($token, $source, sprintf(
-                    '%s now names `%s`. A priority rule arriving in the HOST pricing path is '
-                    . 'PRICE-004 being answered, which is owner decision J18 — so this test '
-                    . 'turning red is news, and the register must be updated rather than the test '
-                    . 'relaxed.', $relative, $token
-                ));
-            }
+        $policy = $this->sourceWithoutComments($policyPath);
+
+        /*
+         * THE MODULE'S VOCABULARY IS ORDERED AS ONE BLOCK, not merged into the host's. The host
+         * must name the module layer so that a merchant reading the priority can see where the
+         * module's own rules sit, and must NOT re-declare the module's internal tokens -- which
+         * would be the host taking over a vocabulary this file's other cases prove is the
+         * module's.
+         */
+        $this->assertStringContainsString('LAYER_PRICING_RULE', $policy,
+            'the host priority no longer places the vendored pricing module at all, so "which '
+            . 'wins, a module rule or a flash sale" has no answer -- the absence PRICE-004 names.');
+
+        foreach (['allRulesConditions', 'ruleConditions', 'apply_smaller_price_rule'] as $token) {
+            $this->assertStringNotContainsString($token, $policy, sprintf(
+                'the host policy now names `%s`, which is the vendored module\'s own internal '
+                . 'vocabulary. The host orders the module as a block and leaves its internal '
+                . 'order to it; copying a token across is how the two drift.', $token
+            ));
         }
 
-        // PREMISE, the other direction: the files were read and are the pricing path.
+        /* AND THE HOST'S TWO PRICING FILES CONSULT IT, which is what makes it a rule. */
+        $this->assertStringContainsString('DiscountStackPolicy::flashSaleBaseFor',
+            $this->sourceWithoutComments('app/Models/Product.php'),
+            'the product reader does not consult the priority rule.');
+        $this->assertStringContainsString('DiscountStackPolicy::couponIsSuppressedFor',
+            $this->sourceWithoutComments('app/Services/Commerce/CouponBasketAllocator.php'),
+            'the coupon allocator does not consult the priority rule.');
+
+        // PREMISE, the other direction: the file was read and is the pricing path.
         $this->assertStringContainsString('ProductPrice',
             $this->sourceWithoutComments('app/Models/Product.php'),
-            'premise: Product.php really is the file holding the pricing engine, so the four '
-            . 'absences above are a reading of it and not of an empty string.');
+            'premise: Product.php really is the file holding the pricing engine, so the readings '
+            . 'above are of it and not of an empty string.');
     }
 }

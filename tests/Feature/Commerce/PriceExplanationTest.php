@@ -98,6 +98,19 @@ final class PriceExplanationTest extends SecurityTestCase
     }
 
     /** @param array<string, mixed> $explanation */
+    /** This store's configured stacking mode, written the way the merchant panel writes it. */
+    private function stackingMode($store, string $value): void
+    {
+        \App\Models\Setting::forceCreate([
+            'name' => \App\Support\Commerce\DiscountStackPolicy::SETTING,
+            'value' => $value,
+            'store_id' => $store->id,
+            'created_by' => $store->created_by,
+        ]);
+
+        (new \App\Models\Setting)->flushCache();
+    }
+
     private function amountFor(array $explanation, string $code): ?float
     {
         foreach ($explanation['components'] as $component) {
@@ -199,9 +212,94 @@ final class PriceExplanationTest extends SecurityTestCase
             '10% of the SALE price (80.00), not of the list price (which would be 10.00).');
         $this->assertReconciles($explanation, $store->slug, $product);
 
-        $this->assertContains('no_discount_priority_rule', $explanation['notes'],
-            'two discounts apply and PRICE-004 does not exist, so the explanation must say that '
-            . 'the order is not governed by any rule rather than implying one.');
+        $this->assertContains('discounts_compound_by_configuration', $explanation['notes'],
+            'two discounts apply and this store stacks, so the explanation must say that the '
+            . 'discounts compound BY CONFIGURATION and that the merchant can change it. The '
+            . 'superseded code said there was no priority rule at all, which owner ruling J18 '
+            . 'and App\\Support\\Commerce\\DiscountStackPolicy falsified.');
+        $this->assertNotContains('no_discount_priority_rule', $explanation['notes'],
+            'and the superseded code is gone, not merely unused: noteText() no longer carries it, '
+            . 'so emitting it would render as a bare identifier.');
+        $this->assertNotContains('discount_priority_rule_applied', $explanation['notes'],
+            'a store that has configured nothing must not be told that a rule held a discount '
+            . 'back, because none was held back.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PRICE-004 / PRICE-005 — the configured rule is EXPLAINED, and it reconciles
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE RULE IS EXPLAINED AND THE BREAKDOWN STILL ADDS UP.
+     *
+     * Under `HIGHEST_PRIORITY_ONLY` the engine charges 90.00: the flash sale outranks the sale
+     * price, so the 10% comes off the 100.00 list price and the sale price is held back. The
+     * explanation has to say so, and its components have to sum to 90.00 -- if it still reported
+     * the sale price as applied it would account for 72.00 and `reconciled` would be false, which
+     * is the failure this case exists to catch. `PRICE-006` is that the preview can be relied on;
+     * a preview that silently stops reconciling is worse than one that refuses.
+     */
+    public function test_the_configured_discount_rule_is_explained_and_reconciles(): void
+    {
+        [, $store] = $this->tenant();
+        $product = $this->product($store);
+        $this->flashSale($store, $product, 'percentage', 10.0);
+
+        $this->stackingMode($store, \App\Support\Commerce\DiscountStackPolicy::HIGHEST_PRIORITY_ONLY);
+
+        $explanation = PriceExplanation::forProduct($store->slug, $product->id);
+
+        $this->assertSame(90.00, $explanation['unit_charged'],
+            'premise: the engine applies the rule. Without this the explanation below would be '
+            . 'reconciling against the wrong charge.');
+        $this->assertReconciles($explanation, $store->slug, $product);
+
+        $this->assertSame(-10.00, $this->amountFor($explanation, 'flash_sale'),
+            '10% of the LIST price (100.00) under the rule, not of the sale price (which would be '
+            . '8.00 and is what a stacking store gets).');
+        $this->assertSame(0.00, $this->amountFor($explanation, 'sale_price_suppressed'),
+            'the held-back sale price is reported with a ZERO amount: it is an explanation of why '
+            . 'a discount is missing, not a charge. A non-zero amount here would stop the '
+            . 'breakdown reconciling.');
+        $this->assertNull($this->amountFor($explanation, 'sale_price_override'),
+            'and the sale price must not also be reported as applied, which would account for the '
+            . 'discount twice.');
+
+        $this->assertContains('discount_priority_rule_applied', $explanation['notes'],
+            'the merchant is not told that a rule decided this, so PRICE-006 cannot explain how '
+            . 'the price was calculated.');
+        $this->assertNotContains('discounts_compound_by_configuration', $explanation['notes']);
+
+        /* AND THE PROSE NAMES THE PROMOTION THAT WON, not merely that one did. */
+        $detail = '';
+        foreach ($explanation['components'] as $component) {
+            if ($component['code'] === 'sale_price_suppressed') {
+                $detail = $component['detail'];
+            }
+        }
+        $this->assertStringContainsString('flash sale', $detail,
+            'the explanation does not name the promotion that outranked the sale price.');
+    }
+
+    /** With no campaign the rule holds nothing back, so the sale price is still explained. */
+    public function test_the_configured_rule_holds_nothing_back_when_only_one_discount_applies(): void
+    {
+        [, $store] = $this->tenant();
+        $product = $this->product($store);
+
+        $this->stackingMode($store, \App\Support\Commerce\DiscountStackPolicy::HIGHEST_PRIORITY_ONLY);
+
+        $explanation = PriceExplanation::forProduct($store->slug, $product->id);
+
+        $this->assertSame(80.00, $explanation['unit_charged'],
+            'nothing outranks the sale price, so suppressing it would charge the shopper MORE '
+            . 'than the merchant advertised.');
+        $this->assertReconciles($explanation, $store->slug, $product);
+        $this->assertSame(-20.00, $this->amountFor($explanation, 'sale_price_override'));
+        $this->assertNull($this->amountFor($explanation, 'sale_price_suppressed'));
+        $this->assertNotContains('discount_priority_rule_applied', $explanation['notes']);
     }
 
     public function test_a_flat_flash_sale_is_explained_as_a_fixed_reduction(): void

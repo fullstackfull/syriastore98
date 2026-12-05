@@ -115,21 +115,49 @@ final class J17SalePriceBasePredicateTest extends TestCase
      * `SalePriceBase`, and the specific raw expressions `J17` replaced must be gone. A list of
      * dangerous spellings is always short by the one nobody thought of; these three are the exact
      * strings the decision removed, so their absence is checkable and their return is a regression.
+     *
+     * **ONE OF THE THREE NOW REACHES THE PREDICATE THROUGH A SEAM, AND THIS GUARD CAUGHT THAT
+     * RATHER THAN BEING WEAKENED FOR IT.** `PRICE-004` / `PRICE-005` (owner ruling `J18`,
+     * 2026-12-03) made `ProductPrice()`'s flash-sale base come from
+     * `DiscountStackPolicy::flashSaleBaseFor()`, which returns `SalePriceBase::baseFor()` for a
+     * store that stacks — every store until a merchant configures otherwise — and the LIST price
+     * for a store configured for one discount only. Both arms honour `J17` (a stored `0` is never
+     * the base either way), so the decision is intact; what moved is one level of indirection.
+     *
+     * So the assertion became a CHAIN rather than a single mention, asserted at both links:
+     * `Product.php` must name the seam, and the seam must name the predicate. That is strictly
+     * more than the original — cutting either link reddens this test — where a direct
+     * `assertStringContainsString('SalePriceBase', $product)` would now have been satisfied by
+     * nothing but a comment, which is the failure mode this file's own docblock warns about.
      */
     public function test_the_three_corrected_readers_all_name_the_predicate(): void
     {
         $product = $this->sourceWithoutComments('app/Models/Product.php');
         $flashSale = $this->sourceWithoutComments('app/Models/FlashSale.php');
         $seam = $this->sourceWithoutComments('app/Support/Commerce/WholesaleLinePrice.php');
+        $policy = $this->sourceWithoutComments('app/Support/Commerce/DiscountStackPolicy.php');
 
-        foreach (['app/Models/Product.php' => $product,
-                  'app/Models/FlashSale.php' => $flashSale,
-                  'app/Support/Commerce/WholesaleLinePrice.php' => $seam] as $path => $source) {
+        foreach (['app/Support/Commerce/WholesaleLinePrice.php' => $seam] as $path => $source) {
             $this->assertStringContainsString('SalePriceBase', $source, sprintf(
                 '%s is one of the three readers J17 corrected and must take its base from the '
                 . 'shared predicate. Without it the three can drift, which is how one route stayed '
                 . 'open while the other was reported fixed.', $path));
         }
+
+        /* THE TWO INDIRECT READERS' CHAIN, both links each. */
+        $this->assertStringContainsString('DiscountStackPolicy::flashSaleBaseFor', $flashSale,
+            'FlashSale::saleDiscount() takes its base from neither the shared predicate nor the '
+            . 'J18 stacking seam. It answers ProductController::product_price(), the storefront '
+            . 'product-detail price, so a drift here shows the shopper one price and charges '
+            . 'another.');
+        $this->assertStringContainsString('DiscountStackPolicy::flashSaleBaseFor', $product,
+            'ProductPrice() takes its flash-sale base from neither the shared predicate nor the '
+            . 'J18 stacking seam, so it can now drift from the other two readers -- which is the '
+            . 'exact failure J17 was corrected to prevent.');
+        $this->assertStringContainsString('SalePriceBase::baseFor($product)', $policy,
+            'DiscountStackPolicy::flashSaleBaseFor() no longer delegates to the shared predicate, '
+            . 'so the J17 zero-sale-price rule is now re-implemented inside the stacking seam. '
+            . 'ProductPrice() reaches the predicate only through this call.');
 
         $this->assertStringNotContainsString('$price = $product->sale_price - $saleData', $product,
             'ProductPrice()\'s flat flash-sale arm must not read `sale_price` raw again (GAP-310).');
