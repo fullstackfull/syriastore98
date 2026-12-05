@@ -8359,8 +8359,8 @@ carried by a sibling.
 **What this heading does NOT claim.** It does not restate a severity, a discovery date or a fix
 commit, because this file holds no primary record of them and `CLAUDE.md` §4.1 forbids inventing
 one. Nothing is deployed. The remaining limb of these two screens — `$request->status` written to a
-`varchar` with no validation rule — is **`P1-SEC-101`, still OPEN**, and is not closed by anything
-here.
+`varchar` with no validation rule — is **`P1-SEC-101`, FIXED on the branch 2026-12-04** by a host route-level rule, and
+was not closed by anything here.
 
 ---
 
@@ -8389,7 +8389,7 @@ implement today, survives the module gaining them in a vendored update nobody he
 Covered by
 `MarketingAppointmentOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_appointment`.
 The appointment screens also carry `P1-SEC-96` (two raw-print sinks, both fixed) and the same
-`P1-SEC-101` validation limb, which stays OPEN. Nothing is deployed.
+`P1-SEC-101` validation limb, FIXED on the branch 2026-12-04. Nothing is deployed.
 
 ---
 
@@ -8825,7 +8825,7 @@ also how "the guard refused before the vendored outbound call" is measured rathe
 
 ---
 
-## P1-SEC-98 — `status` is a RAW LIST CELL on two Marketing lists — **the SINK is FIXED on the branch 2026-12-03 (both lists; each badge REBUILT in the bound host subclass, the vendored markup byte-for-byte unchanged); the UNVALIDATED WRITER is a second limb, split out as `P1-SEC-101` and still OPEN; found by an independent review of P1-SEC-96; nothing is deployed**
+## P1-SEC-98 — `status` is a RAW LIST CELL on two Marketing lists — **the SINK is FIXED on the branch 2026-12-03 (both lists; each badge REBUILT in the bound host subclass, the vendored markup byte-for-byte unchanged); the UNVALIDATED WRITER is a second limb, split out as `P1-SEC-101` and FIXED on the branch 2026-12-04; found by an independent review of P1-SEC-96; nothing is deployed**
 
 **Severity: S3 MEDIUM.** Within-tenant: it needs an edit permission on your own tenant's row. The
 reader is the merchant and their colleagues, which is the staff-to-owner direction `P1-SEC-80`
@@ -9016,14 +9016,49 @@ extrapolated.
 
 | | |
 |---|---|
-| **The stored rows are still RAW, and that is `P1-SEC-101`, OPEN** | this is an output filter at the two lists. `note_store()` is vendored and validates nothing and the column stays a `varchar`, so any other reader of `appointment_deatails.status` or `marketing_contacts.status` that renders HTML is still open. Split out rather than listed here because the owner's `J440` makes input validation a limb of its own, and a closed row that quietly contained an open limb would overstate this one and lose that one |
+| **The stored rows are still RAW, and that is `P1-SEC-101` — FIXED 2026-12-04, so a NEW row can no longer be written outside the set; rows written before the rule are untouched, which is why the sink fix below is still the control for them** | this is an output filter at the two lists. `note_store()` is vendored and validates nothing and the column stays a `varchar`, so any other reader of `appointment_deatails.status` or `marketing_contacts.status` that renders HTML is still open. Split out rather than listed here because the owner's `J440` makes input validation a limb of its own, and a closed row that quietly contained an open limb would overstate this one and lose that one |
 | `marketing::contacts.add_note` prints `{!! $contact->note !!}`, and the appointment one the same | both already on the `J43`/`P1-SEC-80` disposition-`M` list (`J43-DISPOSITION-M-CONTAINMENT.md` #11 and #12), not re-opened here |
 | **There is no Marketing raw-sinks LEDGER** | `HelpdeskRawSinksTest` counts the vendored module's raw-column declarations per file so a THIRD raw list added upstream fails the Unit suite. Marketing has no equivalent; the two classes are pinned individually, which covers drift in the two known lists and not the arrival of a new one. A lead, not a finding |
 | Nothing is deployed | the owner's |
 
 ---
 
-## P1-SEC-101 — both Marketing `note_store()` writers put `$request->status` on a `varchar` with no rule — **OPEN; measured, not fixed; split out of `P1-SEC-98` because the owner's `J440` makes input validation a limb of its own**
+## P1-SEC-101 — both Marketing `note_store()` writers put `$request->status` on a `varchar` with no rule — **FIXED on the branch 2026-12-04 by a host route-level rule over the product's own enumerated set; split out of `P1-SEC-98` because the owner's `J440` makes input validation a limb of its own; nothing is deployed**
+
+**THE FIX, AND THE TWO DESIGN CHOICES THIS ROW ITSELF PRESCRIBED.** `App\Http\Middleware\ModuleAdministrativeValueGuard`,
+appended to the `web` group, refuses a `status` that is PRESENT and outside `['pending', 'completed']` on the two route
+names `appointment.note.store` and `contact.note.store`. Both writers stay untouched: they are in `packages/workdo/`.
+
+* **A ROUTE-LEVEL RULE, NOT A `saving` OBSERVER**, which is the vehicle this row named and the reason it gave: an observer
+  would also judge every later save of a row whose `status` was already outside the set — by this defect, by an import or
+  by a fixture — and would start refusing unrelated updates to that row.
+* **NOT `required`, AND THAT HALF IS MEASURED RATHER THAN ARGUED.** Both note screens render the radios with `checked`
+  only when the stored value matches, so for a row whose status is outside the set — the row this defect produces — NEITHER
+  radio is checked and a browser posts **no `status` field at all**. Demanding one would refuse a merchant saving an
+  ordinary note on exactly those rows. Absence hands the writer `null`, not a value of the caller's choosing, and "the
+  request chooses this string" is the whole finding. `MarketingListStatusCellEscapingTest::test_a_note_saved_with_no_status_field_is_not_refused`
+  holds that half so it cannot be tidied away.
+* **THE SET IS THE PRODUCT'S, NOT ENGINEERING'S**, and the writer population is complete: a grep of both vendored
+  controllers finds exactly two `->status =` assignments, both in `note_store()`, so the rule covers 2 of 2.
+* **THE OPERATOR IS NOT EXEMPT**, for the reason `P1-SEC-68` established on `ModuleAdministrativeRouteGuard`: a SHAPE
+  question is settled before a WHOSE question. The ownership rule for these two uris (`store-row:` in
+  `App\Support\ModuleRouteManifest`) is untouched and still runs first.
+
+**EVIDENCE, DRIVEN FAILING-FIRST.** `MarketingListStatusCellEscapingTest` — 12 passed, 164 assertions. The P1-SEC-101 pin
+this row asked to be re-pointed (`test_the_vendored_writers_store_a_status_no_screen_offers`, green while the row was open)
+is now `test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not`, which was RED before the guard
+existed (`'pending'` vs `'not-a-status-ZZ9'`) and carries its positive control in the same case: both values the radios can
+post still land through the real route. **Un-registering the middleware reddens that one case and nothing else** — the five
+`P1-SEC-98` sink cases stay green because their payload is now PLANTED with `DB::table()->update()`, the sink's property
+being that the cell escapes whatever the column holds however it got there. Those cases were re-proved able to fail against
+the new fixture: dropping `e(` from the non-pending badge branch in `SafeMarketingAppointmentData` reddens the appointment
+sink case and not the contact one; the subclass was restored byte-identical.
+
+**J440 IS ADVANCED, NOT PRE-EMPTED.** That ruling requires input validation AND context-specific output escaping at every
+affected sink before the global substring strip is retired. This adds the first at these two writers; it adds no exemption
+to `XSS::handle()` and retires nothing. The retirement decision stays the owner's.
+
+**The original row follows, unchanged, as the record of what was measured.**
 
 **Severity: S4 LOW as it stands, and that is not the reason it matters.** The two HTML readers of
 these columns are now escaped (`P1-SEC-98`), so what is left is a data-integrity defect and a feed
@@ -9065,17 +9100,28 @@ every later save of a row whose `status` was put outside the set earlier (by thi
 import, or by a test fixture), and start refusing unrelated updates to that row. A route-level rule
 or a FormRequest judges only the new value and is the safer vehicle for that reason.
 
-**Why this slice did not fix it.** Both writers are in `packages/workdo/`, which is not edited. A
-host-side rule needs a vehicle — a route middleware, a model mutator or a `saving` observer — and
-choosing between them is design work with a compatibility question attached (the Flutter admin app
-and any existing stored values that are already outside whatever set is chosen). That is a slice,
-not a line.
+**Why the slice that FOUND it did not fix it (historical, 2026-12-03).** Both writers are in
+`packages/workdo/`, which is not edited. A host-side rule needs a vehicle — a route middleware, a
+model mutator or a `saving` observer — and choosing between them is design work with a
+compatibility question attached (the Flutter admin app and any existing stored values that are
+already outside whatever set is chosen). That is a slice, not a line. **That slice was done on
+2026-12-04** and the vehicle chosen is a route-level rule, for the reason this row itself gave: an
+observer would also judge every later save of an already-polluted row.
 
-**The pin.** `MarketingListStatusCellEscapingTest::test_the_vendored_writers_store_a_status_no_screen_offers`
-is GREEN while this row is open and goes RED the day a rule lands — which is the signal to close
-this row and re-point the case at the refusal, not a regression. Its sentinel is deliberately not an
-attack string: the property is "no rule, so an unoffered value is stored", which a harmless value
-proves exactly as well, and both repositories are public while this is open.
+**The pin, and it moved exactly as this row said it would.** The old case asserted the DEFECT —
+that the vendored writers store a status no screen offers — and this row said it *"is GREEN while
+this row is open and goes RED the day a rule lands, which is the signal to close this row and
+re-point the case at the refusal, not a regression."* The rule landed, the case went red, and it is
+re-pointed: `MarketingListStatusCellEscapingTest::test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not`
+now asserts the column still holds `'pending'`, then the 403, then drives BOTH offered values
+through the real route as the positive control, and
+`MarketingListStatusCellEscapingTest::test_a_note_saved_with_no_status_field_is_not_refused` holds
+the half that keeps the rule from locking a merchant out. **The old method name is deliberately not
+kept as an alias** — a citation of a renamed test can assert the opposite of what the code does,
+which is why `CitedTestMethodsExistTest` reported this paragraph the moment the rename landed and
+is how this sentence came to be rewritten rather than merely re-pointed. The sentinel remains
+deliberately not an attack string: the property under test is a value outside an enumerated set,
+which a harmless value proves exactly as well, and both repositories are public.
 
 ---
 
@@ -9128,7 +9174,10 @@ both and both fail; restored, both pass.
    the inventory of what guards it was not.
 
 **What survives.** Only `P1-SEC-101`: neither handler validates what it writes. That is an input
-limb, not an isolation limb, and it is unchanged by this withdrawal.
+limb, not an isolation limb, and it is unchanged by this withdrawal. **It was closed host-side on
+2026-12-04** by `ModuleAdministrativeValueGuard`, which is the same shape this withdrawal's own
+lesson 1 describes: a vendored handler's control is a host middleware rule, not a line in the
+handler.
 
 ---
 
