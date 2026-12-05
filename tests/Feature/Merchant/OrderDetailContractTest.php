@@ -56,10 +56,26 @@ class OrderDetailContractTest extends SecurityTestCase
      * NOTE that `notes` here is the PARCEL's free-text field on an `order_shipments` row, which is
      * a third thing with a similar name to `note` and `additional_note` above. Three names, three
      * destinations, no duplicate.
+     *
+     * `amount`, `collected_at`, `collector_id`, `collector_type` and `evidence` JOINED IT ON
+     * 2026-12-05, with `GAP-1409`'s cash-collection form
+     * (`order/partials/cod-collection.blade.php`, posting to `cod-collection`). They are the five
+     * fields `App\Http\Controllers\CodCollectionController::store()`'s validator accepts beside
+     * the `order_id` already declared above, and this test is once more what required them to be
+     * declared in the same commit rather than appearing unannounced.
+     *
+     * THEY ARE RENDERED ONLY ON THE INNERMOST OF FOUR BRANCHES -- a COD order, on an installation
+     * whose mechanism is available, with no collection already recorded, to a principal the policy
+     * lets record one -- and this fixture satisfies all four: `SecurityTestCase::makeOrder()`
+     * seeds `payment_type => 'cod'`, nothing seeds a `cod_collection_events` row, and `setUp()`
+     * grants `Manage Order`. That matters because the forward half of this census asserts every
+     * declared name is PRESENT, so a change narrowing any of those four branches now fails here
+     * rather than silently taking the form off the page.
      */
     private const FIELD_NAMES = [
-        'additional_note', 'carrier', 'delivery_boy', 'delivery_comment', 'note', 'note_type',
-        'notes', 'order_id', 'payment_status', 'reference', 'shipment_lines', 'tracking_number',
+        'additional_note', 'amount', 'carrier', 'collected_at', 'collector_id', 'collector_type',
+        'delivery_boy', 'delivery_comment', 'evidence', 'note', 'note_type', 'notes', 'order_id',
+        'payment_status', 'reference', 'shipment_lines', 'tracking_number',
     ];
 
     /** Every route the page targets. */
@@ -72,11 +88,14 @@ class OrderDetailContractTest extends SecurityTestCase
      * anyway, because the set's purpose is to say what the page targets, and the value of the
      * silent half is that a later migration moving this form's target now breaks here instead of
      * breaking the save.
+     *
+     * `cod.collection.store` joined on 2026-12-05 with `GAP-1409`'s cash-collection form. It is a
+     * parameterless POST, so the bare `route()` branch below covers it.
      */
     private const ROUTES = [
-        'order.assign', 'order.delivery.detail.update', 'order.index', 'order.payment.status',
-        'order.receipt', 'order.return', 'order.shipment.state', 'order.shipment.store',
-        'order.status.change', 'shippinglabel.pdf',
+        'cod.collection.store', 'order.assign', 'order.delivery.detail.update', 'order.index',
+        'order.payment.status', 'order.receipt', 'order.return', 'order.shipment.state',
+        'order.shipment.store', 'order.status.change', 'shippinglabel.pdf',
     ];
 
     private User $merchant;

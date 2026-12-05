@@ -437,6 +437,49 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
          */
         $censused[] = 'POST order-exchange';
 
+        /*
+         * `J330`'s EXCHANGE-DIFFERENCE COLLECTION RAIL, declared 2026-12-05.
+         *
+         * CENSUSED HERE RATHER THAN IN THE `ACTIONS` TABLE for the same reason as its three
+         * neighbours above: that table is for GET reads keyed on an id ENCODING, and this is a POST
+         * writer whose refusals a status code cannot tell apart -- it answers 404 for a missing
+         * order, 422 for an unrecognised action and for an exchange that is not on the order, and
+         * `AuthorizationException` for exactly one thing, the authorisation refusal.
+         *
+         * BOTH HALVES ARE ASSERTED:
+         *   REFUSED -- `J330ExchangeCollectionDoorTest::test_another_stores_merchant_is_refused_by_the_policy`
+         *     catches `AuthorizationException` SPECIFICALLY, which `$this->authorize()` raises and
+         *     nothing else in this handler does, with a premise granting the other merchant
+         *     `Manage Order` through the shared global `admin` role so the refusal is the OWNERSHIP
+         *     limb and not the permission limb, and a positive control in which the owning merchant
+         *     gets through on the same exchange; `::test_a_foreign_exchange_id_is_refused_at_the_door`
+         *     keeps a cross-store exchange id from being accepted by an admitted merchant;
+         *     `::test_a_missing_order_is_a_404` keeps the 404 and the authorisation answer from
+         *     collapsing into one status with opposite meanings; and
+         *     `::test_an_unrecognised_action_is_refused` covers the safe-set default. The shopper's
+         *     half of the rail has its own three-principal case
+         *     (`::test_only_the_owing_shopper_can_accept_through_the_storefront_door`), which drives
+         *     a MERCHANT token as well as a second shopper, because `custom.auth` logs a merchant
+         *     into the `web` guard while `auth('customers')` stays null.
+         *   HIDDEN -- `Tests\Feature\Merchant\ExchangeCollectionControlVisibilityTest`, written
+         *     2026-12-05 **because this half was really missing**: the request and withdraw forms
+         *     in `order/partials/exchange-record.blade.php` carried no permission condition at all,
+         *     so order-desk staff holding `Show Order` and not `Manage Order` were offered a button
+         *     whose only possible answer was a 403. The screen's gate and the door's gate are
+         *     different abilities, which is exactly the divergence
+         *     `ExchangeControlRendersTest::test_staff_who_may_see_refunds_but_may_not_change_the_order_are_offered_no_exchange`
+         *     records for the card above it. Both forms are now gated on
+         *     `$ssExchangeMayCollect` -- `Gate::allows('updateStatus', $order)`, the door's own
+         *     ability -- and the test asserts the refusal, a same-fixture positive control for the
+         *     owning merchant, and that the collection STATE stays readable, because what is
+         *     withheld is the action and not the record.
+         *
+         * It invents no permission: the door is `OrderPolicy::updateStatus`, shared with six
+         * sibling web order doors. A new permission name would be a row no role holds, which the
+         * tenancy skill records as a permanent 403.
+         */
+        $censused[] = 'POST order-exchange-collection';
+
         // Routes whose guard is elsewhere, each with the reason. Not a list of exceptions to the
         // requirement -- a list of where the requirement is met by a different mechanism.
         $guardedElsewhere = [

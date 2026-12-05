@@ -247,7 +247,8 @@
                                              difference would be collected twice -- and the service
                                              refuses it as well, so this is the screen agreeing with
                                              the door rather than deciding anything. --}}
-                                        @if (in_array((string) ($ssExchangeRequests[(int) $ssExchange->id]->state ?? ''), ['requested', 'accepted'], true))
+                                        @if (! empty($ssExchangeMayCollect)
+                                            && in_array((string) ($ssExchangeRequests[(int) $ssExchange->id]->state ?? ''), ['requested', 'accepted'], true))
                                             <form method="POST" action="{{ route('order.exchange.collection') }}" class="mt-2 exchange-collection-withdraw">
                                                 @csrf
                                                 <input type="hidden" name="id" value="{{ $ssExchange->original_order_id ?? '' }}">
@@ -260,15 +261,25 @@
                                         @endif
                                     @else
                                         <span class="d-block exchange-collection-state">{{ __('No payment has been requested yet.') }}</span>
-                                        <form method="POST" action="{{ route('order.exchange.collection') }}" class="mt-2 exchange-collection-request">
-                                            @csrf
-                                            <input type="hidden" name="id" value="{{ $ssExchange->original_order_id ?? '' }}">
-                                            <input type="hidden" name="exchange_id" value="{{ $ssExchange->id ?? '' }}">
-                                            <input type="hidden" name="action" value="request">
-                                            <button type="submit" class="ss-btn ss-btn--primary ss-btn--sm">
-                                                {{ __('Ask the customer to pay the difference') }}
-                                            </button>
-                                        </form>
+
+                                        {{-- THE STATE IS READ BY ANYONE WHO MAY READ THE ORDER; THE
+                                             ASK IS OFFERED ONLY TO A PRINCIPAL THE DOOR ADMITS.
+                                             This page is admitted on `Show Order` and the door
+                                             authorises `updateStatus` -- `Manage Order` -- so
+                                             order-desk staff were being offered a button that could
+                                             only answer 403. Hiding it decides nothing: the handler
+                                             asks the same gate again. --}}
+                                        @if (! empty($ssExchangeMayCollect))
+                                            <form method="POST" action="{{ route('order.exchange.collection') }}" class="mt-2 exchange-collection-request">
+                                                @csrf
+                                                <input type="hidden" name="id" value="{{ $ssExchange->original_order_id ?? '' }}">
+                                                <input type="hidden" name="exchange_id" value="{{ $ssExchange->id ?? '' }}">
+                                                <input type="hidden" name="action" value="request">
+                                                <button type="submit" class="ss-btn ss-btn--primary ss-btn--sm">
+                                                    {{ __('Ask the customer to pay the difference') }}
+                                                </button>
+                                            </form>
+                                        @endif
                                     @endif
 
                                     {{-- J330: «Do not perform irreversible fulfilment or financial

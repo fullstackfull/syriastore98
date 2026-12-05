@@ -1143,6 +1143,22 @@ public function store(Request $request)
                 $ssExchangeProductNames = [];
                 $ssExchangeRequests = [];
 
+                /*
+                 * `J330` — MAY *THIS* READER ASK THE CUSTOMER FOR THE DIFFERENCE, OR WITHDRAW THE
+                 * ASK. An affordance and never the check: `order_exchange_collection()` asks the
+                 * SAME gate again, so withholding the button never decides anything.
+                 *
+                 * COMPUTED BECAUSE THE SCREEN'S GATE AND THE DOOR'S GATE ARE DIFFERENT ABILITIES.
+                 * `OrderDocumentAccessGuard::PERMISSION` admits this page on `'Show Order'`, while
+                 * the collection door authorises `updateStatus` — `'Manage Order'`. Order-desk
+                 * staff who may read an order and may not change its commercial state therefore
+                 * reached a control that could only answer 403 — the same divergence
+                 * `ExchangeControlRendersTest` exists for at the exchange-RECORDING panel on the
+                 * refund-details screen, arriving a second time at the exchange-COLLECTION control
+                 * on this one.
+                 */
+                $ssExchangeMayCollect = false;
+
                 if ($ssOrderModel !== null) {
                     $ssExchanges = \App\Services\OrderExchange::forOrder(
                         $ssOrderModel->store_id,
@@ -1186,6 +1202,11 @@ public function store(Request $request)
                      */
                     $ssExchangeRequests = app(\App\Services\ExchangeDifferenceCollection::class)
                         ->governingRequestsForOrder($ssOrderModel->store_id, $ssOrderModel->id);
+
+                    $ssExchangeMayCollect = \Illuminate\Support\Facades\Gate::allows(
+                        'updateStatus',
+                        $ssOrderModel
+                    );
                 }
 
                 /*
@@ -1505,6 +1526,7 @@ public function store(Request $request)
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
                     'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
                     'ssExchanges', 'ssExchangeProductNames', 'ssExchangeRequests',
+                    'ssExchangeMayCollect',
                     'ssShipping', 'ssShipments', 'ssShipmentTargets', 'ssShipmentWarehouses', 'ssCanShip',
                     'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds',
                     'ssCodApplies', 'ssCodMechanism', 'ssCodMayRecord', 'ssCodCollection',

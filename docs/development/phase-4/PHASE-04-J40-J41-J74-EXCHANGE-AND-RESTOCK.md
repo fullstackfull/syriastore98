@@ -586,6 +586,30 @@ says *"verify authoritative payment confirmation"*. Opening that door is an owne
 ruling's *"mandatory independent financial and security review"* is OWNER-ARRANGED and is **not
 discharged by any of that**.
 
+**ONE DEFECT IN THIS RAIL'S OWN MERCHANT SCREEN, FOUND AND CLOSED 2026-12-05 BY A CENSUS AND NOT BY
+A TEST OF THE RAIL.** `OrderActionPermissionCensusTest::test_the_census_covers_every_order_route`
+reported `POST order-exchange-collection` as a route nothing asserted was both REFUSED and HIDDEN.
+The refusal half was covered; **the hidden half was genuinely absent, and so was the control's
+gate** — the request and withdraw forms in `order/partials/exchange-record.blade.php` carried no
+permission condition at all. The order detail screen is admitted on `Show Order`
+(`OrderController::mayUseOrderScreen()`, and `OrderDocumentAccessGuard::PERMISSION` over HTTP) while
+the door authorises `OrderPolicy::updateStatus` — `Manage Order` — so order-desk staff who may read
+an order and may not change its commercial state were offered a button whose only possible answer
+was an `AuthorizationException`. **The same divergence is what `ExchangeControlRendersTest` already
+existed for at the exchange-RECORDING panel on the refund-details screen**, which is why the gap is
+worth recording rather than quietly patching: the lesson did not transfer to the next control, on
+the next screen.
+
+Both forms are now gated on `$ssExchangeMayCollect`, computed in `OrderController::order_view()`
+from `Gate::allows('updateStatus', $order)` — the door's own ability, asked of the order row the
+screen is already showing. **It changes no enforcement**: `order_exchange_collection()` authorises
+the same gate again, so this is an affordance and never the check. The collection **state** stays
+readable to anyone who may read the order; what is withheld is the action.
+`tests/Feature/Merchant/ExchangeCollectionControlVisibilityTest` asserts the refusal for both forms,
+a same-fixture positive control for the owning merchant, and that the state is still printed — and
+the gate was reverted once to confirm all of it goes red (2 failed) rather than passing for the
+wrong reason.
+
 ---
 
 ## 5. Evidence
