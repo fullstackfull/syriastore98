@@ -445,8 +445,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
                        before:  $orders = Order::selectRaw('orders.*,DATE(order_date) ...');
                        after:   $orders = Order::newSales()->selectRaw('orders.*,DATE(...) ...');
 
-                   Three in `ReportController::order_reports_chart()` and
-                   `order_reports_chart_data()`, two in `HomeController::best_selling_brand_chart()`.
+                   ALL FIVE ARE IN `HomeController::best_selling_brand_chart()`, at :2041, :2103,
+                   :2241, :2316 and :2337. This note first said three were in `ReportController`'s
+                   two chart handlers and that was FALSE: measured on this tree, that file's only
+                   arrow-form builder-raw line is a pre-existing `selectRaw('delivered_status,
+                   COUNT(*) as aggregate')` which DATA-007 never touched -- consistent with
+                   CLAUDE.md §1's record that its MySQL-only constructs were removed on 2026-12-01.
+                   The totals were unaffected either way, which is exactly why the wrong
+                   attribution survived a green run: a figure can be right while the sentence
+                   explaining it sends the next reader to the wrong file.
+
                    Measured both ways on the commit's own diff: FIVE raw lines removed, FIVE added,
                    so the raw-SQL population is unchanged and every fragment is byte-identical.
 

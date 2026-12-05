@@ -73,6 +73,50 @@ use Illuminate\Support\Facades\Log;
  *
  * A caller that cannot honour step 4 should say so, because the failure is a stuck event rather
  * than a double one — the safer of the two, and still a defect.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *  NO METHOD HERE IS SAFE BEHIND A REQUEST-DRIVEN SURFACE
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * **EVERY WRITE AND EVERY LOOKUP ON THIS CLASS FILTERS ON `event_type` + `event_key` AND NOTHING
+ * ELSE.** That is the design — the key is globally unique within its type, and `store_id` is
+ * deliberately outside it — but it means NONE of these methods is a tenant boundary, and a route
+ * that passed a request value into any of them would hand one tenant another tenant's claim:
+ *
+ *   - `complete()` would let any caller mark another tenant's in-flight event FINISHED, with an
+ *     outcome of their choosing. The real effect never ran, and nothing would ever retry it.
+ *   - `release()` would re-arm a second execution of somebody else's event — the single harm this
+ *     class exists to prevent.
+ *   - `isClaimed()` is a cross-tenant EXISTENCE ORACLE: it answers for any key, so it discloses
+ *     whether another store has processed a given order, settlement or payment.
+ *
+ * `claimsForStore()` is the ONE method shaped for a surface, and even it performs no
+ * authorization — see its own docblock. These belong on the code path that owns the effect: a
+ * `catch`, a job's retry, a console command. If an operator ever needs to clear a stuck claim by
+ * hand, that is a dangerous action in `IAM-003`'s sense and belongs behind `TwoPersonApproval`,
+ * not behind a button.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *  THE FAILURE MODE THE FIRST CALLER CANNOT SEE, AND MUST BE TOLD ABOUT
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * `claim()` answers {@see ALREADY_CLAIMED} the same way whether the existing row is THE CALLER'S
+ * OWN EVENT or **another tenant's row under a colliding key** — and the caller cannot tell the
+ * difference, because `claimsForStore()` is scoped and will never show them the row that blocked
+ * them. Tenant B is told to skip a real financial event, the reason is invisible to B, and the
+ * evidence sits in a row B is not allowed to read.
+ *
+ * **A SILENTLY SKIPPED FINANCIAL EVENT WITH NO OBSERVABLE CAUSE IS THE WORST OUTCOME THIS CLASS
+ * CAN PRODUCE** — worse than the double execution it prevents, because a double is noticed and an
+ * absence is not. It is reachable ONLY by breaking the key rule, which is why that rule is stated
+ * at {@see claim()} and in the migration header as well as here: key on something globally unique
+ * (`'order:' . $order->id`), never on a per-tenant counter (an invoice number, a per-store import
+ * row number).
+ *
+ * Two things a caller should therefore do. Namespace the key with the identifier's SOURCE when it
+ * is not a platform primary key — `'zid:order:' . $external` rather than `'order:' . $external` —
+ * and log the `ALREADY_CLAIMED` answer at the call site with its key, so a skipped event leaves a
+ * trace somebody can correlate even when the blocking row is not theirs to see.
  */
 final class FinancialEventClaim
 {
@@ -192,6 +236,21 @@ final class FinancialEventClaim
              * defect that silently DROPPED events in this class's older sibling.
              */
             if (! $this->rowExists($type, $key)) {
+                /*
+                 * `$e->getMessage()` IS NOT JUST AN ERROR STRING — IT CONTAINS THE BOUND VALUES.
+                 * `QueryException::formatMessage()` builds it as the driver's message plus
+                 * `Str::replaceArray('?', $bindings, $sql)`, so this line writes the whole INSERT
+                 * with every binding substituted — INCLUDING the caller's `context` JSON — into
+                 * `storage/logs`. Measured in `vendor/laravel/framework`, not assumed.
+                 *
+                 * It is logged anyway, because a non-duplicate write failure on a money path is
+                 * exactly what an operator has to be able to read. What bounds the exposure is the
+                 * rule already stated at `claim()`: `context` is for what a human auditing the
+                 * ledger should see and NEVER an amount, because the figure belongs on the ledger
+                 * the event writes. A caller that puts a card number, an address or a token in
+                 * `context` puts it in the log file too, and the same is true at the two
+                 * `Log::warning`/`Log::error` calls below.
+                 */
                 Log::error('a financial event claim failed and is NOT a duplicate', [
                     'event_type' => $type,
                     'event_key' => $key,
@@ -254,11 +313,10 @@ final class FinancialEventClaim
      * key or the retry is refused as a duplicate. The attempt is not lost: it is logged here, and
      * the caller's own failure path is where an operator-visible record belongs.
      *
-     * **NOT FOR A REQUEST-DRIVEN SURFACE.** Releasing a claim is the one operation here that makes
-     * a second execution possible again, so it belongs on the failure path of the code that took
-     * the claim — a `catch`, a job's retry — and never behind a route whose identifier comes from
-     * the request. If an operator ever needs to clear a stuck claim by hand, that is a dangerous
-     * action in `IAM-003`'s sense and belongs behind `TwoPersonApproval`, not behind a button.
+     * **NOT FOR A REQUEST-DRIVEN SURFACE**, and neither are `complete()` and `isClaimed()` — the
+     * warning was written here first and then moved to the class docblock, because it is a
+     * property of every method on this class and not of this one. Releasing a claim happens to be
+     * the most dangerous of the three, since it is what makes a second execution possible again.
      *
      * @return bool whether a claim was released
      */

@@ -405,7 +405,7 @@ called for a product, a price, a stock level or a variant.
 in the record from one the merchant made themselves"*, AND HALF OF IT IS NO LONGER TRUE — corrected
 2026-12-04.** The indistinguishability was *two* problems wearing one sentence, and §9 closes one of
 them. A price edit is still invisible, but the reason is now only that **nothing logs it**: it is not
-also that an impersonated write cannot be attributed. For the 38 call sites that DO log, an
+also that an impersonated write cannot be attributed. For the call sites that DO log, an
 operator's impersonated action now names the operator.
 
 So the remaining work is to add the audit call on the catalogue write — a different family's door
@@ -635,6 +635,35 @@ changes meaning. One consequence worth knowing: a marked row's `new_values` is n
 action recorded no values, so code reading "null `new_values`" as "nothing recorded" must ask about
 the payload keys instead. A case pins exactly that.
 
+### The first version of this fix suppressed the marker at the sites it was built for
+
+**Found by independent review, 2026-12-05, and it is worth recording because the reasoning sounded
+right.** The suppression condition was `! $actor instanceof User`, justified as *"an explicit
+`$actor` means the caller already knows who acted"*. That is true of `RecordImpersonation`, which
+passes the operator deliberately — and **false of a caller that merely re-read the same `web` guard
+the marker exists to correct.** Two were measured:
+
+| caller | what it passes | what it records |
+|---|---|---|
+| `OrderRefundController::recordCorrection()` → `RefundRecordCorrection::record()` | `auth('web')->user()` | a **money correction** |
+| `KycVerificationController`'s eight handlers → `KycAccessLog`, `KycDocumentStore` | `Auth::guard('web')->user()` | **identity PII** reads |
+
+During impersonation that guard IS the merchant, so those rows named the merchant and carried no
+marker. **That was worse than before the marker existed.** Once most rows carry one, a MISSING
+marker reads as positive evidence that the merchant acted alone — on a refund correction and on a
+KYC document read.
+
+The real question is not *"did the caller pass an actor"* but *"is the actor it passed already the
+impersonator"*. The condition is now `$impersonatorId === $actor->id`, which keeps
+`RecordImpersonation`'s bracket rows unmarked (it passes the operator, so they match) and marks the
+two kinds of caller above (they pass the merchant, so they do not). `TwoPersonApproval` and
+`OperatorSessionAudit` pass an operator acting as themself and match too, correctly.
+
+**An earlier draft of this section claimed "for the 38 call sites that DO log, an operator's
+impersonated action now names the operator."** That was not true while those ten sites suppressed
+it, and the sentence is corrected rather than deleted because a document that quietly stops
+claiming something a reader relied on is worse than one that is wrong.
+
 Pinned by `tests/Feature/Security/AuditTrailAttributesAnImpersonatedWriteTest` (6 cases), which drives
 the real impersonation door rather than setting the session by hand.
 
@@ -671,6 +700,30 @@ The exclusion was demanded by an earlier lane's tripwire, which this package **d
 relaxed**: `HistoricalOrderImportSalesExclusionTest` asserted the `order_source` vocabulary had not
 grown, precisely so that adding a historical-import value would force every aggregation site to be
 narrowed first.
+
+**THE FIRST PASS NARROWED THE NUMERATOR AND NOT THE DENOMINATOR** — found by independent review,
+2026-12-05. `Customer::total_spend()` was narrowed; `Customer::Ordercount()` was not, and they are
+divided together in `CustomerDataTable`, in `customer/filter.blade.php` and inside
+`CustomerListFilter`, where AOV is a **filter axis** — so "AOV between X and Y" selected a different
+set of customers. For one 60.00 order that was reissued: `120.00 / 2 = 60.00` before (right answer,
+both halves wrong), `60.00 / 2 = 30.00` after the first pass, with the row reading "2 orders,
+60.00". The two `Api\DashboardController` sites had wrapped both halves from the start, so for one
+release the Flutter app and the web panel disagreed about the same customer.
+
+**Nothing could have caught it**, which is the part that mattered more than the fix: the census's
+`AGGREGATES_ORDER_MONEY` pattern matched `SUM`/`sum('final_price')` only, so a `->count()` was
+structurally invisible to it. The pattern now has a **second axis** — the shared resolver
+`ownStoreOrders()`, keyed on the resolver rather than on `count(` so that any future aggregate over
+a customer's orders is caught while the thousands of unrelated `->count()` calls in `app/` are not
+swept in. The alternative was measured before being rejected: matching aggregates over any
+order-shaped receiver returns 63 lines, mostly `is_guest` and `delivered_status` splits this
+requirement does not govern.
+
+**A known limit of the DATA-007 evidence, stated so "the aggregation-site test is green" is not read
+as more than it is.** `best_selling_brand_chart()` still carries five `MONTH(order_date)` constructs
+inside `selectRaw`, so on SQLite those branches answer HTTP 500 and the nineteen `Order::newSales()`
+insertions there are covered by the **source census only, never behaviourally**. The metric layer,
+the customer figures and the AOV pair ARE covered behaviourally.
 
 ### `DATA-010` — «منع إعادة تنفيذ الأحداث المالية والمخزنية»
 
