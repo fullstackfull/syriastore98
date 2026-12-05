@@ -290,6 +290,33 @@ class PercentageCouponPrintedFigureTest extends SecurityTestCase
     }
 
     /**
+     * THE REDEMPTION ROW, which is what every coupon limit and per-user cap counts.
+     *
+     * `user_coupons.amount` took `$coupon_data['coupon_discount_amount']` at fifteen of the
+     * seventeen writers and `['coupon_final_amount']` at the other two, so on the unflagged arm it
+     * recorded the RATE — 10.00 against 22.00 given away. Nothing in `app/` SUMS that column
+     * (every coupon cap is a `count()`: `Coupon::usesByCustomer`, `UsesCouponCount`,
+     * `PerUsesCouponCount`), so no cap and no charge moves when it becomes the money; what changes
+     * is that `Api\DashboardController`'s coupon-redemption list, which returns these rows whole,
+     * stops understating every redemption it reports.
+     *
+     * It takes the same server-derived figure as the `order_coupon_details` writer beside it, and
+     * falls back to today's expression when none was established — so the cod path, where nothing
+     * is established, keeps exactly the figure it has.
+     */
+    public function test_the_redemption_records_the_money_that_was_given(): void
+    {
+        $f = $this->checkoutWithTheCoupon();
+
+        $this->assertNotNull($f->redeemed, 'premise: the redemption row exists');
+
+        $this->assertSame(self::CHARGED, (float) $f->redeemed->amount,
+            '`user_coupons.amount` recorded ' . $f->redeemed->amount . ' against a discount of '
+            . self::CHARGED . ', so every report built on this table understates what the store '
+            . 'gave away by the difference between a rate and the money it came to');
+    }
+
+    /**
      * AND THE PAYLOAD A HUMAN AND THE SHIPPED FLUTTER APP ACTUALLY READ.
      *
      * `Order::order_detail()` is the SAME method behind the merchant's order screen and the order

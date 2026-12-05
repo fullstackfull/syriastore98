@@ -3604,7 +3604,15 @@ $products_weight_array[] = [
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                     $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                    /* `P01-C2`: the money the server really gave away, when this handler derived it
+                       itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                       what this line said before, so a path that establishes nothing keeps its own figure.
+                       `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+                       discount. */
+                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : ($coupon_data['coupon_discount_amount'] ?? 0);
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 
@@ -3717,7 +3725,15 @@ $products_weight_array[] = [
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                     $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                    /* `P01-C2`: the money the server really gave away, when this handler derived it
+                       itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                       what this line said before, so a path that establishes nothing keeps its own figure.
+                       `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+                       discount. */
+                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : ($coupon_data['coupon_discount_amount'] ?? 0);
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 

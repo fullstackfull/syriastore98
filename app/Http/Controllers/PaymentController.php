@@ -5057,7 +5057,18 @@ public function handlePaymeraTrigger00($orderId)
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($requests_data['customer_id']) ? $requests_data['customer_id'] : null;
                     $UserCoupon->coupon_id = $Coupon?->id;
-                    $UserCoupon->amount = $coupon_data['coupon_final_amount'] ?? 0;
+                    /* `P01-C2`: the money the server really gave away, when this handler derived it
+                       itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                       what this line said before, so a path that establishes nothing keeps its own figure.
+                       NOTE THE FALLBACK HERE IS `coupon_final_amount`, THE TOTAL LEFT TO PAY, which is a
+                       subtotal and not a discount -- one of only two sites that read it into this column.
+                       It is left alone rather than swapped for the sibling key, because on the web path
+                       that key holds the coupon's configured RATE and both are wrong; the right figure is
+                       the one above, and the fallback stays as it was so nothing moves unmeasured. */
+                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : ($coupon_data['coupon_final_amount'] ?? 0);
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 
@@ -5125,7 +5136,15 @@ public function handlePaymeraTrigger00($orderId)
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                     $UserCoupon->coupon_id = $Coupon?->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                    /* `P01-C2`: the money the server really gave away, when this handler derived it
+                       itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                       what this line said before, so a path that establishes nothing keeps its own figure.
+                       `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+                       discount. */
+                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : ($coupon_data['coupon_discount_amount'] ?? 0);
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 
@@ -6714,7 +6733,15 @@ $result = app(\App\Services\StoreNotificationService::class)
             $UserCoupon = new UserCoupon();
             $UserCoupon->user_id = !empty($requests_data['customer_id']) ? $requests_data['customer_id'] : null;
             $UserCoupon->coupon_id = $Coupon?->id;
-            $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
+            /* `P01-C2`: the money the server really gave away, when this handler derived it
+               itself -- the same figure as the `order_coupon_details` writer beside this one, for
+               the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+               what this line said before, so a path that establishes nothing keeps its own figure.
+               `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+               discount. */
+            $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                ? max(0.0, (float) $ssAppliedCouponDiscount)
+                : ($coupon_data['coupon_discount_amount'] ?? 0);
             $UserCoupon->order_id = $order->id;
             $UserCoupon->date_used = now();
             
@@ -6780,7 +6807,15 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $UserCoupon = new UserCoupon();
                 $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                 $UserCoupon->coupon_id = $Coupon?->id;
-                $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                /* `P01-C2`: the money the server really gave away, when this handler derived it
+                   itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                   the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                   what this line said before, so a path that establishes nothing keeps its own figure.
+                   `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+                   discount. */
+                $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                    ? max(0.0, (float) $ssAppliedCouponDiscount)
+                    : ($coupon_data['coupon_discount_amount'] ?? 0);
                 $UserCoupon->order_id = $order->id;
                 $UserCoupon->date_used = now();
                 
