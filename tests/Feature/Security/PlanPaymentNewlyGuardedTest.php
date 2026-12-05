@@ -42,9 +42,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
  *   A SESSION KEY THE          Skrill -- `session()->has('skrill_data')`, written by the
  *   CALLER'S OWN ABANDONED     initiator before the browser ever leaves for Skrill. Yookassa's
  *   CHECKOUT WROTE             defect exactly.
- *   A VERIFICATION THAT IS     Razorpay, which curls api.razorpay.com and then never reads the
- *   PERFORMED AND DISCARDED    answer -- there is no conditional at all between the curl and
- *                              assignPlan(). The PayTabs pattern.
+ *   A VERIFICATION THAT IS     Razorpay, which fetches the payment from the provider and then
+ *   PERFORMED AND DISCARDED    never reads the answer -- there is no conditional at all between
+ *                              the fetch and assignPlan(). The PayTabs pattern. (The transport
+ *                              moved to `App\Services\RazorpayPaymentVerifier` on 2026-12-05 so
+ *                              that it could be doubled; what it answers is still not judged.)
  *   AN SDK THAT IS NOT HERE    PaymentWall, whose gate WOULD be a real charge but whose
  *                              \Paymentwall_Charge class does not exist in this environment, so
  *                              its contract cannot be read or tested. The Yookassa precedent.
@@ -68,7 +70,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * unguarded handler would 500 rather than sell a plan, and the 403 would prove nothing.
  *
  * WHAT IS NOT CLAIMED. None of this verifies that money moved. No payment provider is reachable
- * from this environment. All eleven are FAIL-CLOSED -- DISABLED PENDING VERIFICATION, not
+ * from a test in this repository -- because `Tests\Support\Security\StrayOutboundCall` refuses
+ * every raw transfer, NOT because the container lacks egress. This sentence read *"not reachable
+ * from this environment"* until 2026-12-05, which is the exact sentence class CLAUDE.md §3 records
+ * as having sent a fabricated bearer token to a live provider -- and this class was itself the
+ * counter-example until the Razorpay transport became doubleable in the same change.
+ * All eleven are FAIL-CLOSED -- DISABLED PENDING VERIFICATION, not
  * verified; config/payments.php carries each one's reason and its exact re-enable conditions.
  */
 class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
@@ -76,34 +83,51 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
     use RefreshDatabase;
 
     /**
-     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * NOTHING IS DECLARED ANY MORE, BECAUSE THE ONE RAIL THIS CLASS REACHED GOT A SEAM.
      * =============================================================================================
      *
-     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
-     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
-     * with no seam a test can replace.
+     * This class used to carry `$outboundHostsThisTestMayAttempt = ['api.razorpay.com']`, because
+     * `RazorpayPaymentController::getPaymentStatus()` opened a raw `curl_init()` inside the handler
+     * -- invisible to `Http::fake()`, absent from the container, nothing for a test to replace --
+     * and this class's subject is that an ENABLED provider gets PAST the fail-closed guard, so
+     * choosing an input refused earlier would have deleted the measurement.
      *
-     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
-     * reading the ledger. The recovered branch that added the harness asserted *"the 25
-     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
-     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
-     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
-     * classes reach six sites, and every one of them is an initiation or a verification written as
-     * a raw handle INSIDE its handler:
+     * The transport now lives in {@see \App\Services\RazorpayPaymentVerifier}, the handler resolves
+     * it from the container, and `setUp()` below binds a double for every case here. So the remedy
+     * is remedy 1 -- the first answer, not the third -- and the declaration is gone rather than
+     * suppressed. `Tests\Unit\Security\NoTestReachesALivePaymentHostTest` asserts the declaring set
+     * in both directions, so this class had to leave it in the same change.
      *
-     *   `App\Http\Controllers\RazorpayPaymentController::getPaymentStatus()`  ->  `api.razorpay.com`
-     *
-     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
-     *   This one is a VERIFICATION, not an initiation -- the same shape CinetPay's was before it got a
-     *   seam -- so it is the next one that should get one, and the register says so. It is reached
-     *   because this class's subject is that an ENABLED provider gets PAST the fail-closed guard,
-     *   which is the same positive control the plan railguard has: an input refused earlier deletes
-     *   the measurement. Note for whoever takes the seam: that handler curls Razorpay and then never
-     *   reads the answer's `status`, which its own comment records as a live defect.
-     *
-     * @var list<string>
+     * **A GREEN RUN WITH NO DECLARATION IS ALSO WHAT A CLASS THAT STOPPED REACHING THE RAIL
+     * PRODUCES**, and `StrayOutboundCall` cannot tell those apart -- it reports attempts, and both
+     * stories report none. {@see \Tests\Feature\Security\RazorpayVerificationSeamTest} is what
+     * separates them: it drives this same route and asserts the double was asked, with the payment
+     * id and the credential pair the handler holds.
      */
-    protected array $outboundHostsThisTestMayAttempt = ['api.razorpay.com'];
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->app->instance(
+            \App\Services\RazorpayPaymentVerifier::class,
+            new class extends \App\Services\RazorpayPaymentVerifier
+            {
+                /**
+                 * WHAT AN UNREACHABLE PROVIDER HAS ALWAYS ANSWERED HERE, so this class's own
+                 * claims are unchanged by the seam: `curl_exec()` returned false, `json_decode`
+                 * made that null, and `$response->amount` on null is a warning that becomes an
+                 * ErrorException under Laravel's handler, which the handler's own
+                 * `catch (\Exception)` turns into 'Plan not found!'. The row that calls razorpay
+                 * "unfinishable here" still reads true for exactly that reason, and it now reads
+                 * true WITHOUT a credential leaving the application.
+                 */
+                public function fetch($paymentId, $publicKey, $secretKey)
+                {
+                    return null;
+                }
+            }
+        );
+    }
 
     /**
      * Every newly guarded provider: [config key, HTTP verb, route name, a builder for the
@@ -270,8 +294,10 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
      *                           do with the guard.
      *   IyziPay                 runs a MySQL-only BINARY query after the order is saved and
      *                           before assignPlan().
-     *   Razorpay                needs the provider to answer; with no network its own
-     *                           catch (\Exception) swallows the result.
+     *   Razorpay                needs the provider to answer. The seam double bound in setUp()
+     *                           returns null, which is what an unreachable provider has always
+     *                           answered here, and the handler's own catch (\Exception) swallows
+     *                           the result. Unchanged by the extraction, deliberately.
      *   PaymentWall             \Paymentwall_Charge does not exist here.
      *
      * For those five, test_an_enabled_provider_gets_past_the_guard() asserts the other half of
@@ -385,19 +411,33 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
      * RAZORPAY'S VERIFICATION IS PERFORMED AND THEN DISCARDED -- asserted on the code, because
      * it cannot be asserted on the behaviour here.
      *
-     * getPaymentStatus() curls https://api.razorpay.com/v1/payments/{pay_id} and then falls
+     * getPaymentStatus() fetches the payment through the verification seam and then falls
      * straight through to the PlanOrder write and assignPlan() with NO conditional between
      * them: $response is read only for `$response->amount / 100` and the txn_id, so the
      * payment's `status` is never judged. The payment id is a route parameter, so a merchant's
      * own ABANDONED or FAILED payment -- which Razorpay returns happily, with an amount -- is
      * enough.
      *
-     * WHY NOT DRIVE THE ROUTE. With no outbound network the handler does not reach activation at
-     * all: curl_exec() returns false, `$response->amount` on null becomes an ErrorException
-     * under Laravel's error handler, and its own catch (\Exception) redirects with 'Plan not
-     * found!'. Faking it is not available either -- this is raw curl, not the Http facade. So
-     * the honest proof is the absence of the gate, and that is what is asserted. The behavioural
-     * half is covered by test_an_enabled_provider_gets_past_the_guard().
+     * WHY NOT DRIVE THE ROUTE **HERE**. The seam double bound in setUp() answers null, which is
+     * what an unreachable provider has always answered: `$response->amount` on null becomes an
+     * ErrorException under Laravel's error handler, and the handler's own catch (\Exception)
+     * redirects with 'Plan not found!'. So the honest proof of the MISSING GATE is the absence of
+     * the conditional, and that is what is asserted.
+     *
+     * **WHAT CHANGED ON 2026-12-05 AND IS WORTH KNOWING:** since the transport is doubleable, the
+     * behavioural half IS now reachable -- a double answering a full payment body drives the whole
+     * activation, which is what `RazorpayVerificationSeamTest` does. It is not done here, because
+     * moving razorpay out of `unfinishableHere()` would change what three data-provider-driven
+     * claims in this class measure, and that is a separate slice rather than part of a seam.
+     *
+     * The last line of this paragraph used to read *"The behavioural half is covered by
+     * `test_an_enabled_provider_gets_past_the_guard()`"*, and an independent review refused it as a
+     * FALSE CROSS-REFERENCE: that case's `setUp()` double answers null and it asserts only
+     * `assertNotSame(403, ...)`, so it covers the ATTRIBUTION half -- that the guard admits an
+     * enabled provider -- and cannot drive an activation at all. Written as it was, it invited the
+     * next reader to delete `RazorpayVerificationSeamTest`'s behavioural case as a duplicate.
+     * The behavioural half is covered by `RazorpayVerificationSeamTest`; the attribution half by
+     * `test_an_enabled_provider_gets_past_the_guard()`.
      *
      * THIS GOES RED ON A FIX AS WELL AS ON A REGRESSION. If someone adds the missing
      * `$response->status` check, this test fails and sends them to move razorpay off the
@@ -410,14 +450,25 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
             (string) file_get_contents(app_path('Http/Controllers/RazorpayPaymentController.php'))
         );
 
-        $curl = strpos($src, 'curl_exec');
-        $this->assertNotFalse($curl, 'RazorpayPaymentController no longer calls curl_exec.');
+        /*
+         * KEYED ON THE SEAM CALL, NOT ON `curl_exec`. The transport left this controller for
+         * `App\Services\RazorpayPaymentVerifier` on 2026-12-05 and this case went RED on the
+         * move -- loudly, which is the good outcome and is more than CinetPay's census managed
+         * for the same move (it kept passing, because `assertArrayNotHasKey` is satisfied by a
+         * method with no curl in it). What is re-pointed is the RECOGNISER; the claim below is
+         * the same one, word for word.
+         */
+        $fetch = strpos($src, 'RazorpayPaymentVerifier');
+        $this->assertNotFalse($fetch, 'RazorpayPaymentController no longer asks the Razorpay '
+            . 'verification seam at all. If the transport moved again, re-point this case; if it '
+            . 'was deleted, this handler now activates a plan without fetching the payment, '
+            . 'which is a bigger finding than the one this case records.');
 
-        $assign = strpos($src, 'assignPlan(', $curl);
-        $this->assertNotFalse($assign, 'No assignPlan() after the curl; the handler has changed '
+        $assign = strpos($src, 'assignPlan(', $fetch);
+        $this->assertNotFalse($assign, 'No assignPlan() after the fetch; the handler has changed '
             . 'shape and this test must be re-read rather than adjusted.');
 
-        $between = substr($src, $curl, $assign - $curl);
+        $between = substr($src, $fetch, $assign - $fetch);
 
         $this->assertDoesNotMatchRegularExpression(
             '/\b(if|while)\s*\([^;{]*\$response/',

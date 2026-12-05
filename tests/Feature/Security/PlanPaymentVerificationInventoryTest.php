@@ -665,11 +665,40 @@ class PlanPaymentVerificationInventoryTest extends TestCase
      * The parameter list is read from the enclosing method, not file-wide: a name that is a
      * parameter of some OTHER method in the same controller is an ordinary local variable here,
      * and treating it as caller input is how a census starts crying wolf.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  A SIXTH ARRIVED FROM A CHANGE THAT TOUCHED NO PRICE: EXTRACTING A `curl` HANDLE TO A SEAM.
+     * -------------------------------------------------------------------------------------------
+     *
+     * `RazorpayPaymentController::getPaymentStatus()` has always priced from its `{pay_id}` route
+     * parameter -- `$order->price = $response->amount / 100`, where `$response` is Razorpay's
+     * record of whichever payment the URL names. This census could not SEE it, because the chain
+     * ran through a local handle:
+     *
+     *     $ch = curl_init('https://api.razorpay.com/v1/payments/' . $pay_id . '');
+     *     $response = json_decode(curl_exec($ch));          // variables: $ch. No parameter.
+     *
+     * Moving that transport into `App\Services\RazorpayPaymentVerifier` so a test could double it
+     * (the handler was reaching the live provider on every run of the required Feature gate) left
+     * the parameter in the assignment the tracer reads:
+     *
+     *     $response = app(RazorpayPaymentVerifier::class)->fetch($pay_id, ...);
+     *
+     * -- and the handler was flagged. NOTHING ABOUT THE PRICING CHANGED; a one-hop tracer simply
+     * stopped being blinded by an intermediate handle. Worth recording because it is the opposite
+     * of the usual drift: a refactor made a census MORE accurate and the red was the truth.
+     *
+     * It is listed below rather than repaired because it already satisfies this case's own rule --
+     * guarded by `assertPlanActivationEnabled('razorpay')` and shipped disabled, with the defect
+     * written out in `config/payments.php` -- and because changing what a money row RECORDS (the
+     * provider's amount, to the plan's) is a payment-behaviour decision, not a census fix. The
+     * three assertions at the foot of this method now hold Razorpay to the same standing as the
+     * other five.
      */
     public function test_a_plan_purchase_writer_that_prices_from_a_route_parameter_must_be_disabled(): void
     {
         /**
-         * The five that price from a parameter and are refused before the write. Each value is
+         * The SIX that price from a parameter and are refused before the write. Each value is
          * the config/payments.php key that must be guarding it.
          *
          * Aamarpay and PayFast reach it through a Crypt::decrypt() of the parameter -- which is
@@ -678,11 +707,12 @@ class PlanPaymentVerificationInventoryTest extends TestCase
          * caller's own browser. Sealed is not the same as paid.
          */
         $parameterPricedButGuarded = [
-            'AamarpayController'   => 'aamarpay',
-            'IyziPayController'    => 'iyzipay',
-            'PayFastController'    => 'payfast',
-            'SspayController'      => 'sspay',
-            'ToyyibpayController'  => 'toyyibpay',
+            'AamarpayController'          => 'aamarpay',
+            'IyziPayController'           => 'iyzipay',
+            'PayFastController'           => 'payfast',
+            'RazorpayPaymentController'   => 'razorpay',
+            'SspayController'             => 'sspay',
+            'ToyyibpayController'         => 'toyyibpay',
         ];
 
         $flagged = [];
