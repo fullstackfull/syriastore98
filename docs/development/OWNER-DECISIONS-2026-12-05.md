@@ -239,3 +239,35 @@ change. Until then the product correctly reports only the date a return actually
 One related gap, measured and not changed: nothing validates that an order's `delivery_id` belongs
 to the store taking the order. It is latent — the only attribute read off it does not exist — but it
 would start mattering the moment the window above is built.
+
+---
+
+# Added later the same day — item 11
+
+## 11. `J331` was left off this list while both its siblings are on it
+
+**This is a routing correction, not a new question.** `J331` already has a full, costed entry in
+`OWNER-DECISION-PACKAGE.md` §AE with three options and engineering's recommendation. It is raised
+here only because of where it was not: §AE's own preamble says *"`J331` is the one to read first,
+because it bears on a live revenue behaviour"*, and it names three decisions from that batch —
+`J330`, `J331`, `J332`. **Items 1 and 2 of this list are `J330` and `J332`. `J331` is absent.** The
+one of the three that changes what a shopper can buy today is the one that did not reach you.
+
+**What it decides, in one paragraph.** Two shipped checkout surfaces — the storefront's
+`POST {slug}/process-order` pre-flight and the WhatsApp order path, which share
+`PaymentController::assertStockAvailable()` — now **refuse a product whose backorder choice was
+never recorded** once it is at or below its stock, where they previously sold it. That is `J74`'s
+*"overselling must require explicit permission"* applied to legacy `NULL` rows. The backfill that
+would make those rows say `not_allow` explicitly is **prepared and deliberately unapplied**
+(`database/migrations/_j74_pending/`), so the refusal lands on live rows while the stored record
+still says nobody chose. The options are A (what ships), B (run the backfill first — engineering's
+recommendation, and the only one that leaves no row disagreeing with how the platform reads it) and
+C (a dated cutoff). **Read §AE, not this paragraph, before deciding.**
+
+**Verified 2026-12-05 rather than asserted:** the reader-side half is built and green —
+`BackorderPolicy::permitsOversell()` is asked by both readers, `CommerceJourneyTest` 9 passed / 165
+assertions with the oversell case now asserting a refusal, `J74LegacyBackorderNullMeasurementTest`
+8 passed, and the prepared backfill ran **19 checks / 0 failures** on 10.11.14-MariaDB. Nothing is
+blocked on engineering. **The population cannot be sized from here** — no production access, and a
+development count would be a number about the fixture; §AE gives the two `SELECT`s an operator can
+run, with the `COLLATE utf8mb4_bin` caveat that makes the count honest.
