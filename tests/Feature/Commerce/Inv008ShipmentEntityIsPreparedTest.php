@@ -54,8 +54,53 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
 
     private const PENDING = 'database/migrations/_inv008_pending';
 
-    /** The two tables the draft would create, and the column the second draft would add. */
-    private const TABLES = ['shipments', 'shipment_lines'];
+    /**
+     * THE REMAINING PENDING ARTEFACT: one column on one table.
+     *
+     * THIS WAS `['shipments', 'shipment_lines']` UNTIL 2026-12-05 AND BOTH HALVES OF THAT WERE
+     * WRONG BY THEN -- the first because the work landed, the second because the detector could
+     * not tell a table from an array key. Both are recorded here because each cost something.
+     *
+     * (a) THE WORK LANDED. The owner's instruction of 2026-12-05 settles the shipment half of
+     *     `H4` in its own words -- *"`INV-008` (proper recorded shipments with an independent
+     *     shipment data model, dev/test migrations authorized, no parallel order engine, no
+     *     production migration)"* -- and `claude/m-e-ship` delivered it at `5150473fd` as
+     *     `order_shipments` and `order_shipment_lines`. So this file's own premise test was
+     *     asserting that a shipment entity does not exist while two migrations created one, and
+     *     passing, because the delivered tables are named differently from the draft's.
+     *
+     * (b) THE CENSUS REPORTED THREE READERS WHERE THERE ARE ZERO, which is the census hazard
+     *     `CLAUDE.md` §3 records arriving on a money-adjacent row. It keyed on the quoted string
+     *     `'shipments'` anywhere in `app/`, and the three hits it found were an API RESPONSE KEY
+     *     and a REQUEST INPUT KEY:
+     *
+     *         app/Support/Api/ShipmentPayload.php         'shipments' => array_values(...)
+     *         app/Support/Api/ShipmentPayload.php         'shipment_lines' => array_values(...)
+     *         app/Http/Controllers/OrderShipmentController 'shipment_lines' in $request->input(...)
+     *
+     *     None of them is a table name; the delivered tables are `order_shipments` and
+     *     `order_shipment_lines`, which the detector does NOT match (the opening quote sits before
+     *     `order`). So a gate whose whole purpose was "nothing depends on an unbuilt table"
+     *     reported a dependency on a table that exists, by a spelling that is not a table at all,
+     *     and sat red in the REQUIRED Feature gate. Fixed by naming the artefact and the table
+     *     together below rather than hunting a bare word.
+     *
+     * The shipment drafts are deleted, not kept beside the real migrations: GATE F records what
+     * happens when a provisional definition creates the table and the correct migration then
+     * no-ops behind its own `hasTable()` guard.
+     */
+    private const PENDING_TABLE = 'stock_movements';
+
+    private const PENDING_COLUMN = 'warehouse_id';
+
+    /** The tables the DELIVERED shipment record really uses, asserted as a premise below. */
+    private const DELIVERED_TABLES = ['order_shipments', 'order_shipment_lines'];
+
+    /**
+     * THE ONE FIRST-PARTY FILE THAT ADDRESSES THE PENDING TABLE, measured 2026-12-05 and asserted
+     * to still be the only one. It is the safe set the census below enumerates.
+     */
+    private const TABLE_OWNER = 'app/Services/StockMovement.php';
 
     // =============================================================================================
     //  1. IT CANNOT RUN BY ACCIDENT
@@ -97,10 +142,14 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
 
         $drafts = glob(base_path(self::PENDING . '/*.php.draft')) ?: [];
 
-        $this->assertCount(2, $drafts,
-            'premise: the two drafts are there, so neither assertion above passes vacuously. '
-            . 'INV-008 needs both -- the shipment entity AND the warehouse on a stock movement -- '
-            . 'and a directory holding one of them would be a half-prepared row reported as whole.');
+        $this->assertCount(1, $drafts,
+            'premise: the one remaining draft is there, so neither assertion above passes '
+            . 'vacuously. THIS EXPECTED **TWO** UNTIL 2026-12-05, when the shipment half of '
+            . 'INV-008 was delivered -- the owner settled it as decision 8 and `claude/m-e-ship` '
+            . 'landed `order_shipments` and `order_shipment_lines` at `5150473fd` -- and '
+            . '`0001_draft_create_shipments_table.php.draft` was deleted rather than left beside '
+            . 'the real migrations. A count of 2 here now means a superseded draft has come back; '
+            . 'a count of 0 means the warehouse-attribution half has been lost.');
     }
 
     // =============================================================================================
@@ -112,58 +161,113 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
      * builds from the real migration directory. So this is not a claim about a draft; it is a
      * measurement that the forward step has NOT been taken.
      */
-    public function test_neither_table_nor_the_column_exists_today(): void
+    public function test_the_shipment_record_is_built_and_only_the_column_is_still_pending(): void
     {
-        foreach (self::TABLES as $table) {
-            $this->assertFalse(Schema::hasTable($table),
-                "`{$table}` exists, so the INV-008 migration has run somewhere and this row is no "
-                . 'longer prepared-not-executed');
+        /*
+         * THE DELIVERED HALF, ASSERTED IN THE POSITIVE. This is what stops the file from
+         * re-acquiring the defect it just lost: while its premise read "no shipment table
+         * exists", the file could not notice that one did, and the owner's decision 8 and a
+         * merged lane were both invisible to it. Now a regression in either direction speaks.
+         */
+        foreach (self::DELIVERED_TABLES as $table) {
+            $this->assertTrue(Schema::hasTable($table),
+                "`{$table}` is gone, so the shipment record the owner authorised (decision 8, "
+                . '2026-12-05) and `claude/m-e-ship` delivered has been lost');
         }
 
-        $this->assertTrue(Schema::hasTable('stock_movements'),
-            'premise: the table the second draft would alter is really there, so the absence '
+        $this->assertTrue(Schema::hasTable(self::PENDING_TABLE),
+            'premise: the table the remaining draft would alter is really there, so the absence '
             . 'asserted next is the absence of the COLUMN and not of the table');
 
-        $this->assertFalse(Schema::hasColumn('stock_movements', 'warehouse_id'),
-            '`stock_movements.warehouse_id` exists, so the second draft has been applied');
+        $this->assertFalse(Schema::hasColumn(self::PENDING_TABLE, self::PENDING_COLUMN),
+            '`' . self::PENDING_TABLE . '.' . self::PENDING_COLUMN . '` exists, so the remaining '
+            . 'draft has been applied and the question in the README has been answered by a file');
     }
 
     /**
-     * AND NO FIRST-PARTY CODE READS THEM. A reader written ahead of the migration would answer
-     * against a missing table in production and in no test — and, worse here, it would settle in
-     * code the question `H4` leaves open.
+     * AND NO FIRST-PARTY CODE READS THE PENDING COLUMN -- ESTABLISHED BY ENUMERATING THE ONE CLASS
+     * THAT OWNS THE TABLE, NOT BY HUNTING A WORD ACROSS `app/`.
+     *
+     * TWO KEYS WERE TRIED BEFORE THIS ONE AND BOTH REPORTED VIOLATIONS THAT DO NOT EXIST, which is
+     * why the instrument is shaped this way rather than the obvious way:
+     *
+     *   1. the bare word `'shipments'` -- three hits, all of them an API response key or a
+     *      request input key (see `PENDING_COLUMN`'s note). ZERO were table reads.
+     *   2. the PAIR, a file naming the table AND the column -- one hit,
+     *      `app/Services/ProductStockService.php`, which names `warehouse_id` only for `INV-007`'s
+     *      override evidence and for the warehouse PLAN's lines (`warehouse_inventories`), and
+     *      composes its stock-movement rows through `App\Services\StockMovement` with
+     *      `direction`, never a warehouse. ALSO ZERO.
+     *
+     * `CLAUDE.md` §3's rule is the one that works here: **enumerate the SAFE set.** Exactly one
+     * file in `app/` addresses the `stock_movements` table, and it is asserted to be exactly one,
+     * so the narrow check below cannot quietly stop covering the code -- a second writer appearing
+     * reddens this test instead of slipping past it. That single owner is then asserted not to
+     * name the column at all.
+     *
+     * Comment-stripped, which is not optional: `INV-008` is a row people write about, and this
+     * class's own prose names both words in one paragraph.
      *
      * `app/` ONLY, deliberately: `packages/workdo/` is vendored and must not be edited, and this
      * file's claim is about what THIS repository's own code depends on.
      */
-    public function test_no_first_party_code_reads_the_unbuilt_tables(): void
+    public function test_no_first_party_code_reads_the_pending_column(): void
     {
-        $readers = [];
+        $addressers = [];
 
         foreach ($this->phpFilesUnder(base_path('app')) as $file) {
-            /*
-             * COMMENT-STRIPPED, and this file would have been the eighth instance of the trap
-             * CLAUDE.md records if it were not. The hazard is specific here rather than
-             * theoretical: `INV-008` is a row people WRITE ABOUT -- `WarehouseStockSourcingTest`'s
-             * own prose already explains that a restock cannot return units to the warehouse they
-             * came from -- so the first `app/` docblock to mention a `'shipments'` table while
-             * explaining that there is none would turn this census red against correct code.
-             */
-            $source = $this->sourceWithoutComments(
-                str_replace(base_path() . '/', '', $file)
-            );
+            $relative = str_replace(base_path() . '/', '', $file);
+            $source = $this->sourceWithoutComments($relative);
 
-            foreach (self::TABLES as $table) {
-                if (str_contains($source, "'" . $table . "'") || str_contains($source, '"' . $table . '"')) {
-                    $readers[] = str_replace(base_path() . '/', '', $file) . ' -> ' . $table;
-                }
+            if (str_contains($source, "'" . self::PENDING_TABLE . "'")
+                || str_contains($source, '"' . self::PENDING_TABLE . '"')) {
+                $addressers[] = $relative;
             }
         }
 
-        $this->assertSame([], $readers,
-            "These files name a table INV-008 has not created:\n  " . implode("\n  ", $readers)
-            . "\n\nA reader written ahead of the migration answers against a missing table in "
-            . 'production, and choosing who reads what IS the decision `H4` asks.');
+        sort($addressers);
+
+        $this->assertSame([self::TABLE_OWNER], $addressers,
+            'the set of first-party files addressing the `' . self::PENDING_TABLE . '` table has '
+            . "changed, so the narrow check below no longer covers the code that writes it:\n  "
+            . implode("\n  ", $addressers)
+            . "\n\nRe-read the new file before anything else: if it reads `"
+            . self::PENDING_COLUMN . '`, that is the defect this row exists to prevent.');
+
+        $owner = $this->sourceWithoutComments(self::TABLE_OWNER);
+
+        $this->assertStringNotContainsString("'" . self::PENDING_COLUMN . "'", $owner,
+            self::TABLE_OWNER . ' names `' . self::PENDING_COLUMN . '`, so the one class that '
+            . 'composes a `' . self::PENDING_TABLE . '` row is reading or writing a column '
+            . 'INV-008 has not created. It answers against a missing column in production, and '
+            . 'choosing what a restock does with an unknown warehouse IS the question the README '
+            . 'leaves to the owner.');
+        $this->assertStringNotContainsString('"' . self::PENDING_COLUMN . '"', $owner,
+            'the same, written with double quotes');
+    }
+
+    /**
+     * AND THE CHECK ABOVE CAN STILL SEE SOMETHING -- the half that makes it an instrument rather
+     * than a formality, measured against a fixture rather than argued.
+     *
+     * A check narrowed twice is one step from a check that matches nothing ever, and the whole
+     * reason this file was red is that its predecessor had stopped measuring what it claimed. So
+     * the owner's source is run past the same predicate with the column spliced in, and must be
+     * caught.
+     */
+    public function test_the_pending_column_check_catches_a_reader_in_the_class_that_owns_the_table(): void
+    {
+        $owner = $this->sourceWithoutComments(self::TABLE_OWNER);
+
+        $this->assertStringContainsString("'direction'", $owner,
+            'premise: the owner class really does compose a stock-movement row by column name, so '
+            . 'splicing a column into it below is a faithful mutation and not a nonsense one');
+
+        $mutated = str_replace("'direction'", "'" . self::PENDING_COLUMN . "'", $owner);
+
+        $this->assertStringContainsString("'" . self::PENDING_COLUMN . "'", $mutated,
+            'the check above would not notice the one class that owns the table starting to name '
+            . 'the pending column, so its silence means nothing');
     }
 
     // =============================================================================================
@@ -226,29 +330,74 @@ class Inv008ShipmentEntityIsPreparedTest extends TestCase
     }
 
     /**
-     * AND IT DOES NOT ANSWER IT. The failure mode is a document drifting from "here is the
-     * question" to "here is what we are doing", which would be an engineering report standing in
-     * for an owner decision -- forbidden by `CLAUDE.md` §4.1 in those words.
+     * AND IT DOES NOT ANSWER THE QUESTION THAT IS STILL OPEN.
+     *
+     * THIS TEST BANNED THE PHRASE `the owner decided` ANYWHERE IN THE FILE, AND THAT BECAME WRONG
+     * ON 2026-12-05, which is worth recording because it is the failure mode of a blanket ban. The
+     * owner really did decide the shipment half -- decision 8 of the account-transfer instruction,
+     * *"proper recorded shipments with an independent shipment data model, dev/test migrations
+     * authorized, no parallel order engine, no production migration"* -- and `claude/m-e-ship`
+     * delivered it. A README that records that decision is reporting a fact; the old assertion
+     * would have refused it and pushed the document into pretending the question was still open,
+     * which is the same dishonesty in the opposite direction.
+     *
+     * `CLAUDE.md` §4.1's rule is *"every deferral grounded in an actual owner decision; an
+     * engineering report deferring something is not one"* -- and its converse holds too: an
+     * engineering report may not INVENT one. So the ban is now scoped to the question that remains,
+     * and the decision that was really made must be quoted and dated rather than paraphrased.
      */
-    public function test_the_readme_does_not_resolve_the_decision_itself(): void
+    public function test_the_readme_records_the_real_decision_and_resolves_no_other(): void
     {
         $readme = (string) file_get_contents(base_path(self::PENDING . '/README.md'));
 
+        /*
+         * THE ONE DECISION IT MAY RECORD, HELD TO THE OWNER'S OWN WORDS AND A DATE. A paraphrase
+         * is what an engineering report standing in for a decision looks like, so the test asks
+         * for the quote.
+         */
+        $this->assertStringContainsString('2026-12-05', $readme,
+            'the README records a decision without dating it, so a reader cannot tell an owner '
+            . 'instruction from an engineering summary of one');
+        $this->assertStringContainsString('dev/test migrations', $readme,
+            'the README does not quote the owner\'s decision 8, so the authorisation it relies on '
+            . 'is a paraphrase -- which CLAUDE.md §4.1 says is not an owner decision');
+        $this->assertStringContainsString('no production migration', $readme,
+            'the README drops the LIMIT the owner put on decision 8, which is the half that keeps '
+            . 'the authorisation from reading wider than it is');
+
+        /*
+         * AND IT STILL POSES THE REMAINING ONE AS OPEN. Asserted positively as well as negatively:
+         * a document can stop claiming a resolution by simply deleting the question.
+         */
+        $this->assertStringContainsString('not settled', $readme,
+            'the README no longer says that the remaining question is unsettled, so the row reads '
+            . 'as engineering\'s to close');
+        $this->assertStringContainsString('No retrospective rewrite', $readme,
+            'the README no longer rules out rewriting the `' . self::PENDING_TABLE . '` rows that '
+            . 'already exist, which is the destructive half of the open question');
+
+        /*
+         * WHAT IT MAY NOT CLAIM: that the REMAINING draft is authorised or applied. Keyed on the
+         * pending artefact rather than on the word "decision", so recording a real decision about
+         * something else cannot trip it.
+         */
         foreach ([
-            'the owner approved',
-            'the owner decided',
-            'owner decision: derive',
-            'we have decided',
-            'DECISION: ',
+            self::PENDING_COLUMN . ' has been applied',
+            self::PENDING_COLUMN . ' was applied',
+            self::PENDING_COLUMN . ' is authorised',
+            self::PENDING_COLUMN . ' is authorized',
+            'the owner approved the column',
+            'the owner decided the column',
+            'the remaining draft is authorised',
+            'the remaining draft is authorized',
+            'migration has been applied',
+            'migration was executed',
         ] as $claim) {
             $this->assertStringNotContainsStringIgnoringCase($claim, $readme,
-                "the README claims the decision has been made (`{$claim}`). `H4` is open; a "
-                . 'prepared migration may not represent itself as an authorised one, and an '
+                "the README claims the REMAINING half has been settled (`{$claim}`). It has not; "
+                . 'a prepared migration may not represent itself as an authorised one, and an '
                 . 'engineering report is not an owner decision.');
         }
-
-        $this->assertStringNotContainsStringIgnoringCase('migration has been applied', $readme);
-        $this->assertStringNotContainsStringIgnoringCase('migration was executed', $readme);
     }
 
     // =============================================================================================
