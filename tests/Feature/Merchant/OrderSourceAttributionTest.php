@@ -172,20 +172,41 @@ class OrderSourceAttributionTest extends SecurityTestCase
      * controller, MANUAL from the two merchant-manual writers and STOREFRONT from the rest.
      * Bitten by stamping the till STOREFRONT, which turns it red.
      *
-     * This test keeps a narrow and honest job: the three values are distinct and in the order the
+     * This test keeps a narrow and honest job: the values are distinct and in the order the
      * filter offers them.
+     *
+     * A FOURTH SOURCE ARRIVED ON 2026-12-05 and this is where it was noticed. `DATA-007` added
+     * `import` for rows brought in from an external channel as history, and the ratchet went red
+     * naming four values where it expected three -- which is the ratchet doing its job, because
+     * nothing else in the suite would have said that the vocabulary had grown. Checked before
+     * widening it rather than after: `OrderDataTable` matches the filter against `Order::SOURCES`
+     * and `TableFilterMemory` reads the same constant, so `import` really is filterable, and
+     * `Order::orderSourceLabel()` names it. The distinctness assertions are now a loop, so a fifth
+     * value cannot be added as a duplicate of an existing one and go unnoticed.
      */
-    public function test_the_three_sources_are_distinct_values_in_a_fixed_order(): void
+    public function test_the_sources_are_distinct_values_in_a_fixed_order(): void
     {
-        $this->assertNotSame(Order::SOURCE_POS, Order::SOURCE_MANUAL);
-        $this->assertNotSame(Order::SOURCE_POS, Order::SOURCE_STOREFRONT);
-        $this->assertNotSame(Order::SOURCE_MANUAL, Order::SOURCE_STOREFRONT);
-
         $this->assertSame(
-            ['pos', 'manual', 'storefront'],
+            ['pos', 'manual', 'storefront', 'import'],
             Order::SOURCES,
             'the vocabulary the filter, the bar and the labels all read from'
         );
+
+        $this->assertSame(
+            array_values(array_unique(Order::SOURCES)),
+            Order::SOURCES,
+            'two sources share a value, so the filter cannot tell them apart'
+        );
+
+        /* EVERY VALUE IS LABELLED. A source the list can filter on and cannot name renders as a
+           blank cell, which reads as "no source recorded" -- the one meaning `Order::SOURCES`'
+           own docblock reserves for NULL. */
+        foreach (Order::SOURCES as $source) {
+            $this->assertNotNull(
+                Order::orderSourceLabel($source),
+                'the source `' . $source . '` is in the filter vocabulary and has no label'
+            );
+        }
     }
 
     // =======================================================================================
