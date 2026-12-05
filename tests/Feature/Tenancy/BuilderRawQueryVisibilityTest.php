@@ -438,7 +438,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                figures below move by one each. No dynamic fragment is declared because the string
                is constant: `$storeId` and the coverage boundary are bound parameters on the
                builder, not interpolated into SQL. */
-            ['app' => 397, 'packages' => 45],
+            ['app' => 398, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

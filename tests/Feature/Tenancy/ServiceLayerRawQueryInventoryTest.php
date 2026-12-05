@@ -495,30 +495,46 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 're-introduced the stale figure in the one place no ratchet reads). No store_id column exists on the table; the row carries '
             . 'the provider label, the exception class, the rail and the time, and nothing else.',
 
-        "DB::table('platform_integration_failures')->count()" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->count()" =>
             'Every failure ever recorded, platform-wide. The screen shows it beside the windowed '
             . 'count for the reason the queue rows give: a figure with no window is the commonest '
             . 'way an operations page misleads, and the all-time total is the context that stops '
             . 'the windowed one being read as the whole history.',
 
-        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->count()" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('occurred_at', '>=', \$cutoff) ->count()" =>
             'The same count inside a stated window. The window is a parameter the controller '
             . 'supplies and is never read from the request — the same rule the failed-job window '
             . 'already follows on this screen.',
 
-        "DB::table('platform_integration_failures')->max('occurred_at')" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->max('occurred_at')" =>
             'When the newest recorded failure happened. One timestamp, no row data.',
 
-        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->distinct() ->pluck('integration')" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('occurred_at', '>=', \$cutoff) ->distinct() ->pluck('integration')" =>
             'The distinct PROVIDER LABELS inside the window — strings the failing code chose, such '
             . 'as `aamarpay` or `processAamarPay`, not data. Asked for so the per-provider counts '
             . 'below need no `GROUP BY`: an aggregate would have to be `selectRaw`, which '
             . 'BuilderRawQueryVisibilityTest records as invisible to this very census.',
 
-        "DB::table('platform_integration_failures') ->where('integration', \$integration) ->where('occurred_at', '>=', \$cutoff)" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('integration', \$integration) ->where('occurred_at', '>=', \$cutoff)" =>
             'The failure count for one provider, keyed on a label that came from the distinct list '
             . 'immediately above and never from a caller. A handful of queries on any deployment, '
             . 'and each one a count.',
+
+        /* ---- OPS-001 (2026-12-05): THE SIXTH STATEMENT, and the five above gained `kind`.
+           Every reader is now scoped to ONE rail, because `GAP-368`'s single kind became four
+           (payment start, mail, SMS, payment verification) and an unscoped count would have
+           reported mail failures as failed payment starts on a shipped figure. Store-less for the
+           same reason as the other five: the table has no `store_id` column at all.
+           ------------------------------------------------------------------------------------- */
+
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('failure_class', \$reason) ->where('occurred_at', '>=', \$cutoff)" =>
+            'The count for ONE declared reason inside the window, asked once per member of '
+            . '`PlatformIntegrationFailureLog::DECLARED_REASONS` — six counts, not a `GROUP BY`, '
+            . 'because an aggregate would be `selectRaw` and BuilderRawQueryVisibilityTest records '
+            . 'that shape as invisible to this census. `$reason` is never a caller\'s string: it '
+            . 'comes from the writer\'s own declared set, which is what keeps an exception class '
+            . '(possibly `class@anonymous/absolute/path/...`) and a provider\'s words off the '
+            . 'operator screen while still being stored.',
 
         /* `INV-008` (2026-12-05): the shipment-line BULK INSERT.
 
@@ -1034,7 +1050,14 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                `::test_a_product_with_no_store_cannot_be_suggested_or_offered` still drive both
                directions. The lesson to carry: when a census credits a statement, read the
                statement -- the figure cannot tell a predicate from a projection. */
-            /* 153 -> 188 ON 2026-12-05 AT INTEGRATION: the whole eleven-lane batch, re-measured
+            /* 188 -> 189 ON 2026-12-05 [OPS-001, lane G]: ONE new statement, the per-reason
+               count in `SaasOperationsProbe::integrationFailureReasons()`. The other five
+               `platform_integration_failures` readers did not grow in NUMBER but every one of
+               their declared fragments changed, because each gained `->where('kind', $kind)` --
+               a reminder that this census reddens on a statement's TEXT and not only on a count,
+               which is what caught it rather than a reviewer.
+
+               153 -> 188 ON 2026-12-05 AT INTEGRATION: the whole eleven-lane batch, re-measured
                in ONE pass on the integrated tree rather than summed from the lanes' own reports --
                which is the rule those reports were written under, and the reason it exists is in
                this file's own history: a lane measures on a base that does not carry the other
@@ -1058,7 +1081,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                Re-measured by applying the scanner's own rule to each tree's own files: the pre-lane
                commit `81bbc7037` holds exactly 153. This census was GREEN before the batch and all
                35 statements are new work. */
-            188,
+            189,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1140,10 +1163,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            `ExchangeDifferenceCollection`'s and ONE of `OrderShipments`', every one
                            of them declared BY NAME in `STORE_LESS_BY_DESIGN` with its reason -- the
                            `$undeclared` assertion below is empty on this tree, which is what makes
-                           63 a roster rather than a tally. 125 + 63 = 188, so the split accounts
+                           64 a roster rather than a tally. 125 + 64 = 189, so the split accounts
                            for the whole total and no statement fell between the two buckets. */
                         $this->assertSame(125, $scoped, 'statements naming store_id');
-        $this->assertCount(63, $storeLess, 'statements naming store_id nowhere');
+        $this->assertCount(64, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

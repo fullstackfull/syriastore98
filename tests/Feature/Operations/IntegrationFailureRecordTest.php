@@ -582,12 +582,26 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
      */
 
     /**
-     * `CLAUDE.md`: when a census hunts for something dangerous, enumerate the SAFE set instead. The
-     * safe set here is "the files in `app/` that may write an integration-failure row", and it has
-     * exactly one member. A second writer is how two screens come to disagree about what a failure
-     * is; it is also how a row gets written with a message in it.
+     * `CLAUDE.md`: when a census hunts for something dangerous, enumerate the SAFE set instead. A
+     * second writer is how two screens come to disagree about what a failure is; it is also how a
+     * row gets written with a message in it.
+     *
+     * **THE SAFE SET HELD ONE MEMBER UNTIL 2026-12-05 AND THIS CASE'S QUESTION NARROWED WHEN THE
+     * OTHER THREE RAILS LANDED.** It greps for `PlatformIntegrationFailureLog::record(` — the
+     * EXCEPTION door, whose reason is `get_class($e)` and therefore code identity by construction —
+     * so it now answers *"which files record a failure they are holding an exception for"*: the
+     * payment funnel and `Utility`'s two mail catches plus its Twilio catch.
+     *
+     * IT IS NO LONGER THE WHOLE SET, AND THAT IS THE SPELLING TRAP THIS FILE'S HEADER WARNS ABOUT
+     * ONE LEVEL UP. A second door exists — `recordReason()`, for the two rails that have no
+     * exception to name — and a census keyed on one spelling is blind to it, which is exactly
+     * `CLAUDE.md`'s *"the spelling nobody thought of"*. The COMPLETE writer set, across both doors,
+     * is asserted by `IntegrationFailureRailsTest::test_every_file_that_writes_an_integration_
+     * failure_is_declared`, whose pattern is `record(Reason)?`. The two cases ask different
+     * questions and each catches something the other does not: this one reddens on a new `record()`
+     * caller even inside an already-declared file, that one reddens on a new FILE by either door.
      */
-    public function test_exactly_one_file_in_the_application_writes_an_integration_failure(): void
+    public function test_only_declared_files_write_an_integration_failure_through_the_exception_door(): void
     {
         $writers = [];
 
@@ -602,9 +616,10 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
         sort($writers);
 
         $this->assertSame(
-            ['app/Services/PaymentFailure.php'],
+            ['app/Models/Utility.php', 'app/Services/PaymentFailure.php'],
             $writers,
-            'the set of integration-failure writers changed; a new one must be read before it ships'
+            'the set of files writing an integration failure through `record()` changed; a new one must be read '
+            . 'before it ships'
         );
     }
 
@@ -687,10 +702,12 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
         $probe = $this->sourceWithoutComments('app/Services/SaasOperationsProbe.php');
 
         $this->assertSame(
-            5,
+            6,
             substr_count($probe, "DB::table('" . PlatformIntegrationFailureLog::TABLE . "')"),
-            'the reader no longer spells the writer\'s table name as a literal in all five of its '
-            . 'queries, so the two spellings can drift or a query is reading another table'
+            'the reader no longer spells the writer\'s table name as a literal in all six of its '
+            . 'queries, so the two spellings can drift or a query is reading another table. It was '
+            . 'FIVE until 2026-12-05, when `integrationFailureReasons()` added the sixth for the '
+            . 'reason breakdown the other three rails needed'
         );
     }
 
