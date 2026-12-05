@@ -123,6 +123,33 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
             /** @var list<array{0: mixed, 1: mixed}> */
             public array $calls = [];
 
+            /**
+             * THE OTHER ARM'S LOOKUP, RECORDED RATHER THAN LEFT TO THE NETWORK.
+             *
+             * `PaymentController` owns TWO charge-lookup seams -- `tapChargeStatus()` and
+             * `benefitChargeStatus()` -- each constructing its own `App\Package\Payment` with its
+             * own store credential. This spy used to override only the one this class is about, so
+             * the CROSS-ARM case below, which drives a return of the OTHER type, reached the other
+             * method for real: measured 2026-12-05 in the required Feature gate,
+             * `TapStorefrontCaptureVerificationTest::test_a_benefit_return_does_not_enter_the_tap_arm`
+             * opened a live handle on `https://api.tap.company/v2/charges/chg_captured` from
+             * `App\Package\Payment::getCharge()`. No packet left -- `StrayOutboundCall` refuses
+             * every raw transfer -- but the ATTEMPT is the defect, because on a payment rail the
+             * request carries a credential and the answer is what this application believes about
+             * whether money moved.
+             *
+             * ITS MIRROR WAS SILENT FOR A REASON THAT IS LUCK, NOT DESIGN: the Benefit class's
+             * cross-arm case drives a return with no charge id at all, so the Tap arm refuses
+             * above its lookup and no handle is opened. The hole was in both classes; only one
+             * fixture happened to walk into it.
+             *
+             * Recorded separately rather than into `$calls`, because `$calls` IS the subject of
+             * every other case here and must keep meaning "this arm's lookup".
+             *
+             * @var list<array{0: mixed, 1: mixed}>
+             */
+            public array $otherArmCalls = [];
+
             public mixed $answer = null;
         };
         $this->recorder->answer = $answer;
@@ -146,6 +173,20 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
                     }
 
                     return $this->recorder->answer;
+                }
+
+                /*
+                 * THE OTHER ARM'S SEAM, DOUBLED SO THE CROSS-ARM CASE BELOW ASKS NO NETWORK.
+                 * See `$otherArmCalls` for what it was doing before. It returns null rather than
+                 * `$this->recorder->answer`: a benefit return that reaches the tap lookup is a
+                 * failure of this class's cross-arm claim, so the double exists to record the
+                 * call and keep the packet in, not to make that path succeed.
+                 */
+                protected function benefitChargeStatus($chargeId, $storeId)
+                {
+                    $this->recorder->otherArmCalls[] = [$chargeId, $storeId];
+
+                    return null;
                 }
             };
         });
@@ -688,6 +729,23 @@ final class TapStorefrontCaptureVerificationTest extends SecurityTestCase
             [],
             $spy->calls,
             'A benefit return reached the Tap charge lookup, so the two arms are not separate.'
+        );
+
+        /*
+         * AND IT WENT SOMEWHERE, which is what makes the assertion above a SEPARATION and not
+         * merely "the handler did nothing". Measured: this return reaches
+         * `benefitChargeStatus()` -- that call is what opened a live handle on
+         * `api.tap.company` before the other arm was doubled -- so the two-sided claim is that
+         * the benefit return was verified by the BENEFIT lookup and by that one only.
+         *
+         * Without this half, deleting the whole Tap arm, or breaking the return before either
+         * lookup, would satisfy the case.
+         */
+        $this->assertNotSame(
+            [],
+            $spy->otherArmCalls,
+            'the benefit return reached NEITHER lookup, so this case no longer separates the two '
+            . 'arms -- it is satisfied by a return that is refused before both'
         );
     }
 }

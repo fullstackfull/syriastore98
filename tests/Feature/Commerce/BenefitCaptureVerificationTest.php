@@ -120,6 +120,33 @@ class BenefitCaptureVerificationTest extends SecurityTestCase
             /** @var list<array{0: mixed, 1: mixed}> */
             public array $calls = [];
 
+            /**
+             * THE OTHER ARM'S LOOKUP, RECORDED RATHER THAN LEFT TO THE NETWORK.
+             *
+             * `PaymentController` owns TWO charge-lookup seams -- `tapChargeStatus()` and
+             * `benefitChargeStatus()` -- each constructing its own `App\Package\Payment` with its
+             * own store credential. This spy used to override only the one this class is about, so
+             * the CROSS-ARM case below, which drives a return of the OTHER type, reached the other
+             * method for real: measured 2026-12-05 in the required Feature gate,
+             * `TapStorefrontCaptureVerificationTest::test_a_benefit_return_does_not_enter_the_tap_arm`
+             * opened a live handle on `https://api.tap.company/v2/charges/chg_captured` from
+             * `App\Package\Payment::getCharge()`. No packet left -- `StrayOutboundCall` refuses
+             * every raw transfer -- but the ATTEMPT is the defect, because on a payment rail the
+             * request carries a credential and the answer is what this application believes about
+             * whether money moved.
+             *
+             * ITS MIRROR WAS SILENT FOR A REASON THAT IS LUCK, NOT DESIGN: the Benefit class's
+             * cross-arm case drives a return with no charge id at all, so the Tap arm refuses
+             * above its lookup and no handle is opened. The hole was in both classes; only one
+             * fixture happened to walk into it.
+             *
+             * Recorded separately rather than into `$calls`, because `$calls` IS the subject of
+             * every other case here and must keep meaning "this arm's lookup".
+             *
+             * @var list<array{0: mixed, 1: mixed}>
+             */
+            public array $otherArmCalls = [];
+
             public mixed $answer = null;
         };
         $this->recorder->answer = $answer;
@@ -143,6 +170,20 @@ class BenefitCaptureVerificationTest extends SecurityTestCase
                     }
 
                     return $this->recorder->answer;
+                }
+
+                /*
+                 * THE OTHER ARM'S SEAM, DOUBLED SO THE CROSS-ARM CASE BELOW ASKS NO NETWORK.
+                 * See `$otherArmCalls` for what it was doing before. It returns null rather than
+                 * `$this->recorder->answer`: a tap return that reaches the benefit lookup is a
+                 * failure of this class's cross-arm claim, so the double exists to record the
+                 * call and keep the packet in, not to make that path succeed.
+                 */
+                protected function tapChargeStatus($chargeId, $storeId)
+                {
+                    $this->recorder->otherArmCalls[] = [$chargeId, $storeId];
+
+                    return null;
                 }
             };
         });
@@ -549,6 +590,29 @@ class BenefitCaptureVerificationTest extends SecurityTestCase
             [],
             $spy->calls,
             'A Tap return reached the Benefit charge lookup, so the two arms are not separate.'
+        );
+
+        /*
+         * THIS CASE'S OTHER SIDE IS EMPTY AND THAT IS STATED RATHER THAN LEFT UNSAID, because it
+         * is the opposite of its mirror in `TapStorefrontCaptureVerificationTest` and a reader
+         * comparing the two would otherwise take one of them for a mistake.
+         *
+         * `returnFromBenefit($store, $customer, [])` carries NO charge id, so the Tap arm refuses
+         * above its own lookup: the return reaches neither method. That is why this mirror never
+         * attempted an outbound call while the Tap one did -- the hole was in both classes and
+         * only one fixture walked into it.
+         *
+         * So this row proves the narrower thing honestly: a Tap-typed return does not enter the
+         * Benefit lookup. What it does NOT prove is that it entered the Tap one, and pinning the
+         * empty set here is what stops a later fixture change from quietly turning that into a
+         * real outbound attempt again.
+         */
+        $this->assertSame(
+            [],
+            $spy->otherArmCalls,
+            'this return now reaches the Tap lookup, which the empty query used to refuse above. '
+            . 'The case is still honest but its premise has changed -- re-read it before trusting '
+            . 'the assertion above'
         );
     }
 }
