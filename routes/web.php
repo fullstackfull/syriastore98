@@ -3211,6 +3211,22 @@ Route::get(
   Route::post('refund-settings', [OrderRefundController::class, 'updateStatus'])->name('refund.settings')->middleware('themelanguage');
 
   /*
+   * `P04-RET-02` -- THE PER-STORE RETURN WINDOW. Owner Decision 10, 2026-12-05.
+   *
+   * A SEPARATE DOOR FROM `refund.settings` ABOVE, although both save the same panel. That handler
+   * loops over every posted name and writes each into `order_refund_settings.is_active`, a
+   * boolean-ish column for a switch; a window is a NUMBER OF DAYS in `settings`. Routing it through
+   * a boolean writer would store `14` where every reader expects on/off and leave the window
+   * unreadable. `App\Http\Controllers\ReturnPolicySettingController` carries the full argument.
+   *
+   * Same gate as its neighbour (`StoreSettingsAccess::permits()`, which asks the OPERATOR limb
+   * first), same `themelanguage` middleware, same group -- so it inherits exactly the
+   * authentication and tenancy this block already establishes and reads no `store_id` from the
+   * request.
+   */
+  Route::post('return-window-settings', [\App\Http\Controllers\ReturnPolicySettingController::class, 'update'])->name('return.window.settings')->middleware('themelanguage');
+
+  /*
    * `J334` — THE CORRECTION PATH THAT REPLACES DELETING A REFUND RECORD. Owner ruling, 2026-12-03.
    *
    * Ordinary deletion of a financial refund record is prohibited for merchants, staff and platform

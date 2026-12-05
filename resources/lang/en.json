@@ -6407,5 +6407,21 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.",
     "No language versions are being published.": "No language versions are being published.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.",
-    "Articles": "Articles"
+    "Articles": "Articles",
+    "The return window for this order closed on :date.": "The return window for this order closed on :date.",
+    "Return policy": "Return policy",
+    "Return window": "Return window",
+    "Return window (calendar days)": "Return window (calendar days)",
+    "Calendar days from confirmed delivery. The window applied to an order is fixed when the order is placed, so changing this does not alter orders you have already taken.": "Calendar days from confirmed delivery. The window applied to an order is fixed when the order is placed, so changing this does not alter orders you have already taken.",
+    "Returns are open until :date": "Returns are open until :date",
+    "Returns closed on :date": "Returns closed on :date",
+    "The return window starts when this order is delivered.": "The return window starts when this order is delivered.",
+    "This order has no recorded delivery date, so no return window can be shown.": "This order has no recorded delivery date, so no return window can be shown.",
+    "No return policy was recorded for this order.": "No return policy was recorded for this order.",
+    ":count days left": ":count days left",
+    "Last day to return": "Last day to return",
+    "Defective, incorrect or misdescribed goods keep their statutory return rights regardless of this window.": "Defective, incorrect or misdescribed goods keep their statutory return rights regardless of this window.",
+    "Return policy saved successfully.": "Return policy saved successfully.",
+    "Enter a return window between :min and :max days.": "Enter a return window between :min and :max days.",
+    "Return window applied to this order": "Return window applied to this order"
 }

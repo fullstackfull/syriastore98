@@ -2071,6 +2071,46 @@ public function city_list(Request $request, $slug)
             return redirect()->back()->with('error', __('A refund has already been requested for this order.'));
         }
 
+        /*
+         * THE RETURN WINDOW.  OWNER DECISION 10, 2026-12-05.  `P04-RET-02`.
+         * =========================================================================================
+         *
+         * *"Authorize a configurable return window. The proposed initial default is 14 calendar
+         * days from confirmed delivery, not from order creation. ... Do not use the setting to
+         * remove mandatory rights relating to defective, incorrect or otherwise protected goods."*
+         *
+         * THIS IS THE ONE PLACE IT IS ENFORCED, and the choice is deliberate. This is the shopper's
+         * own door -- the only one that creates an `order_refunds` row from a shopper's request --
+         * and the window is a bound on the SHOPPER's discretionary period. A merchant marking a late
+         * return through `Order::order_status_change()` is NOT gated: accepting one is a merchant's
+         * prerogative, and refusing it there would be a new restriction on the merchant dressed as a
+         * customer protection. Stated so the absence is not read as an oversight.
+         *
+         * PLACED AFTER the delivery and duplicate rules above, so a window refusal is only ever
+         * shown to a shopper whose request would otherwise have been accepted -- and so that the
+         * established messages for those two conditions are unchanged.
+         *
+         * EVERY UNCERTAINTY FAVOURS THE SHOPPER. `refusalFor()` answers null -- permit -- when the
+         * snapshot table does not exist (production until an owner runs the migration), when the
+         * order has no recorded policy (every order placed before this change: *"no retrospective
+         * denial of existing legitimate return rights"*), when the delivery date is not recorded
+         * (*"do not invent a delivery date for historical orders where evidence is missing"*), and
+         * for the three statutory reasons the setting cannot bound. So this block can only ever
+         * refuse an order whose terms were recorded, whose delivery is evidenced, and whose stated
+         * reason is discretionary.
+         *
+         * A FLASH ERROR AND NOT A 404, matching the two rules above it: this is not an ownership
+         * failure. `ownedOrder()` answers those, uniformly, further up.
+         */
+        $ssReturnWindowRefusal = \App\Services\ReturnWindowPolicy::refusalFor(
+            $order,
+            $request->refund_reason
+        );
+
+        if ($ssReturnWindowRefusal !== null) {
+            return redirect()->back()->with('error', $ssReturnWindowRefusal);
+        }
+
         $productJson = json_decode($order->product_json, true);
 
         if (! is_array($productJson)) {

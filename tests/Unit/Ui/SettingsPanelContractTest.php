@@ -91,7 +91,15 @@ class SettingsPanelContractTest extends TestCase
            where resolving a figure by arithmetic would not be. The handler writes every posted name
            into `settings` for the caller's store, so a new one is a schema decision and belongs
            here in the same change. */
-        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'require_inspection', 'shiping_deduct']],
+        /* `return_window_days` ADDED 2026-12-05 (`P04-RET-02`, owner Decision 10): the per-store
+           return window joins this panel. It is the one field here that does NOT go to
+           `refund.settings` -- that handler writes every posted name into
+           `order_refund_settings.is_active`, a boolean-ish column for a switch, and a window is a
+           number of days in `settings`. It posts to `return.window.settings`
+           (`ReturnPolicySettingController`), which validates a real range. The route assertion
+           above is a `contains`, so the panel's two forms do not disturb it; the field set is one
+           set per panel file, which is why the name is declared here. */
+        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'require_inspection', 'shiping_deduct', 'return_window_days']],
         /* `display_tax_option` LEFT THIS LIST BECAUSE IT LEFT THE PRODUCT (`J183`, 2026-12-02).
            The owner ruled the control redundant: `TaxOptionController::taxSettings()`'s assignment
            was the only occurrence of the name anywhere under `app/`, so the value was written and

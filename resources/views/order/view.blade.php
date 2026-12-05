@@ -750,10 +750,68 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                         <span>{{ __('Order Status') }} :</span>
                                         <span class="text-start ps-3"><b>{{ $order['order_status_text'] }}</b></span>
                                     </li>
+                                    {{--
+                                        `P04-RET-02` -- THE RETURN WINDOW THAT APPLIES TO THIS
+                                        ORDER. Owner Decision 10, 2026-12-05.
+
+                                        THIS LINE PRINTED A HARD-CODED `-` FOR EVERY ORDER EVER
+                                        SHOWN. The label said *"Last Return Date"*, the value was
+                                        the literal dash, and nothing anywhere computed it -- the
+                                        merchant-facing half of the same gap `14f514dcf` closed on
+                                        the shopper's side, where an accessor answered the ORDER
+                                        DATE under the label *"Returned on"*. There was no window
+                                        to print, so there was nothing a non-dash could have said.
+
+                                        Now it answers from `Order::order_detail()`'s own
+                                        `return_window_*` keys, which is the SAME answer the
+                                        shipped Flutter admin app receives from
+                                        `Api\DashboardController::ViewOrder` -- one computation,
+                                        two surfaces, so the web screen and the app cannot disagree
+                                        about a customer's entitlement.
+
+                                        THE DASH SURVIVES AS ONE OF FIVE ANSWERS, not as the only
+                                        one: an order with no recorded policy (every order placed
+                                        before this change) and an order with no recorded delivery
+                                        date each say so in words, because *"do not invent a
+                                        delivery date for historical orders where evidence is
+                                        missing"* applies to what the MERCHANT is shown too. A
+                                        merchant told a window closed on a date the platform
+                                        fabricated would refuse a real claim on it.
+                                    --}}
                                     <li class="d-flex justify-content-end">
-                                        <span>{{ __('Last Return Date') }} :</span>
-                                        <span class="text-start ps-3"><b>-</b></span>
+                                        <span>{{ __('Last day to return') }} :</span>
+                                        <span class="text-start ps-3">
+                                            @switch($order['return_window_state'] ?? \App\Services\ReturnWindowPolicy::STATE_NOT_RECORDED)
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_OPEN)
+                                                    <b>{{ \Carbon\Carbon::parse($order['return_window_closes_on'])->translatedFormat('F j, Y') }}</b>
+                                                    @if (($order['return_window_days_left'] ?? null) !== null)
+                                                        <span>({{ __(':count days left', ['count' => $order['return_window_days_left']]) }})</span>
+                                                    @endif
+                                                    @break
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_CLOSED)
+                                                    <b>{{ __('Returns closed on :date', ['date' => \Carbon\Carbon::parse($order['return_window_closes_on'])->translatedFormat('F j, Y')]) }}</b>
+                                                    @break
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_NOT_DELIVERED)
+                                                    <b>{{ __('The return window starts when this order is delivered.') }}</b>
+                                                    @break
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_DELIVERY_DATE_NOT_RECORDED)
+                                                    <b>{{ __('This order has no recorded delivery date, so no return window can be shown.') }}</b>
+                                                    @break
+                                                @default
+                                                    <b>{{ __('No return policy was recorded for this order.') }}</b>
+                                            @endswitch
+                                        </span>
                                     </li>
+                                    {{-- The carve-out is stated beside the window on the merchant's
+                                         screen as well as the shopper's: a merchant reading
+                                         "Returns closed" is the person who will refuse a claim for
+                                         damaged goods, and Decision 10 forbids the setting removing
+                                         that right. --}}
+                                    @if (($order['return_window_state'] ?? null) === \App\Services\ReturnWindowPolicy::STATE_CLOSED)
+                                        <li class="d-flex justify-content-end">
+                                            <span class="text-start">{{ __('Defective, incorrect or misdescribed goods keep their statutory return rights regardless of this window.') }}</span>
+                                        </li>
+                                    @endif
                                 </ul>
                                 @if(isset($order['additional_note']) || isset($order['payment_comment']))
                                 <div>

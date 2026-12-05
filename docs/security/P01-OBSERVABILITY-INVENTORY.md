@@ -585,6 +585,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ReturnInspection.php` | The condition of a returned line could not be read; the restock was not blocked |
 | `app/Services/ReturnInspection.php` | The return inspections for an order could not be listed |
 | `app/Services/ReturnInspection.php` | Restock withheld: this store requires an inspection before returned goods go back on sale |
+| `app/Services/ReturnWindowPolicy.php` | return-policy terms were not recorded for an order |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API address was refused before the request was made |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API call answered with a redirect, which was not followed |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API write used a method this client does not make |
@@ -1998,6 +1999,24 @@ API path, `resolveStoreCustomer()`.
   refused it. **Deliberately not the foreign method's own store id or name** — that would put one
   tenant's data in another tenant's log context in order to describe a refusal. No customer field,
   no price, no credential.
+
+**AND ONE MORE, SAME DAY (`P04-RET-02`, owner Decision 10), ABOUT A SNAPSHOT THAT DID NOT HAPPEN.**
+
+- **`App\Services\ReturnWindowPolicy::captureForOrder()` — "return-policy terms were not recorded
+  for an order", `warning`.** Decision 10 requires the approved return-policy terms to be persisted
+  **on the order**, so that a later merchant setting change cannot silently move an existing
+  customer's entitlement. The capture runs from `OrderObserver::created()`, which
+  **deliberately swallows every exception** — an order must never fail to be written because a
+  downstream recorder did — so without this line a missing snapshot would be indistinguishable from
+  an order placed before the feature existed.
+
+  **Read it as "this order will never be refused a return"**, not as a lost right. An order with no
+  snapshot answers `policy_not_recorded`, is not enforceable, and a return on it is permitted
+  however old it is: the failure mode is deliberately open, because Decision 10 forbids
+  retrospective denial of existing legitimate return rights. So the line is an **operational**
+  signal (the table is missing, the write raced, the unique key rejected a replay) and never a
+  customer-facing refusal. Three fields: the order's store, the order id, and the reason the write
+  did not stand. No customer field, no address, no price, no credential.
 
   Reachable by any authenticated shopper of the store (and, on the gateway writers, by a gateway
   return carrying a stored checkout state), so volume rather than existence is the signal.

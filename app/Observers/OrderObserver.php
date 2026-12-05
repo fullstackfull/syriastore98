@@ -24,6 +24,31 @@ class OrderObserver
     {
         $this->bindPendingGatewayClaim($order);
 
+        /*
+         * `P04-RET-02` -- THE RETURN-POLICY TERMS THAT APPLY TO THIS ORDER, CAPTURED ONCE.
+         *
+         * Owner Decision 10, 2026-12-05: *"Persist the approved return-policy terms applicable to
+         * the order so a later merchant setting change does not silently alter existing customer
+         * entitlements."*
+         *
+         * HERE, AND NOT IN THE THIRTEEN WRITERS, for the reason `bindPendingGatewayClaim()`'s own
+         * docblock gives below: this is the one place every order write passes through, and *"a
+         * control that must be remembered at every branch is a control that will be missed at
+         * one."*
+         *
+         * IT CANNOT FAIL AN ORDER. `ReturnWindowPolicy::captureForOrder()` swallows and logs every
+         * throw of its own, so there is no `try` here to add: a throw would roll back the whole
+         * order write on the two storefront writers (`P4-F026` gave them a transaction) and stop a
+         * store selling. An order with no recorded terms reads `policy_not_recorded` and is NEVER
+         * enforced, so a failed capture withholds nothing from the shopper -- the direction every
+         * uncertainty in that class resolves to.
+         *
+         * BEFORE the financial write below, so a store whose `store_wallets` row is missing --
+         * the `ModelNotFoundException` the catch below exists for -- still gets its return terms
+         * recorded. The two are independent and neither should cost the other.
+         */
+        \App\Services\ReturnWindowPolicy::captureForOrder($order);
+
         try {
             // هذه الدالة ذكية: تنشئ السجل المالي، وإذا كان الطلب "Paid" تضيفه للمحفظة فوراً
             app(OrderFinancialService::class)->createForOrder($order);
