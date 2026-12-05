@@ -57,6 +57,28 @@ final class TranslatableLiteralScanner
     }
 
     /**
+     * The dynamic calls whose argument STARTS with a constant string — `__('Sentence' . $x)`.
+     *
+     * This is the one dynamic shape that is a localisation defect on its own, and it is invisible
+     * to every other instrument here. `dynamicCallCount()` counts it and moves on, because a key
+     * assembled at run time cannot be checked against a language file; the repo-wide gate in
+     * `RefusalReasonsAreTranslatedTest` never sees the sentence at all, because the scan only
+     * collects WHOLLY static keys. So an English sentence concatenated with a run-time value is
+     * neither translated nor reported: `__()` is handed a key no language file can ever hold,
+     * falls back to it, and prints the English — in both locales, for ever.
+     *
+     * Measured in `app/` on 2026-12-05: **7** such sites. Six carry a short gateway prefix
+     * (`'myfatoorah.' . $ex->getMessage()`), which is a label and not a sentence; the seventh was
+     * `UserController::store()` and it is the key Owner Decision 6 names as unable to resolve.
+     *
+     * @return list<array{prefix: string, line: int}> in source order
+     */
+    public static function constantPrefixedDynamicKeysIn(string $source): array
+    {
+        return self::walk($source)['prefixed'];
+    }
+
+    /**
      * The RAW token text of each static key — `"…"` or `'…'`, quotes and escapes intact.
      *
      * For the premise that asserts no key needs an escape this scanner cannot decode. That
@@ -131,7 +153,7 @@ final class TranslatableLiteralScanner
         return $files;
     }
 
-    /** @return array{literals: list<string>, raw: list<string>, dynamic: int} */
+    /** @return array{literals: list<string>, raw: list<string>, prefixed: list<array{prefix: string, line: int}>, dynamic: int} */
     private static function walk(string $source): array
     {
         if (! str_contains($source, '<?php')) {
@@ -150,6 +172,7 @@ final class TranslatableLiteralScanner
 
         $literals = [];
         $raw = [];
+        $prefixed = [];
         $dynamic = 0;
         $last = count($tokens) - 1;
 
@@ -228,9 +251,26 @@ final class TranslatableLiteralScanner
             }
 
             $dynamic++;
+
+            /*
+             * A dynamic key that BEGINS with a constant string loses that string: the translator
+             * is handed the whole concatenation and no language file can hold it. Recorded
+             * separately so `ConstantPrefixedTranslationKeyTest` can refuse a new one.
+             */
+            if ($parts !== []) {
+                $prefixed[] = [
+                    'prefix' => implode('', array_map([self::class, 'decode'], $parts)),
+                    'line' => is_array($token) ? (int) $token[2] : 0,
+                ];
+            }
         }
 
-        return ['literals' => $literals, 'raw' => $raw, 'dynamic' => $dynamic];
+        return [
+            'literals' => $literals,
+            'raw' => $raw,
+            'prefixed' => $prefixed,
+            'dynamic' => $dynamic,
+        ];
     }
 
     /**

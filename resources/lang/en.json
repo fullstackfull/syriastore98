@@ -1917,7 +1917,7 @@
     "Category update successfully.": "Category update successfully.",
     "Customer successfully Add , We set customer password 1234": "Customer successfully Add , We set customer password 1234",
     "This email alredy use.": "This email alredy use.",
-    "Customer successfully Add.": "Customer successfully Add.",
+    "Customer added successfully.": "Customer added successfully.",
     "This email already used.": "This email already used.",
     "ESewa": "ESewa",
     "Text was not generated due to Invalid API Key": "Text was not generated due to Invalid API Key",
@@ -6258,7 +6258,7 @@
     "Could not retrieve parcels.": "Could not retrieve parcels.",
     "Customer archived successfully.": "Customer archived successfully.",
     "Customer created successfully.": "Customer created successfully.",
-    "Customer successfully Add. The customer must use password reset to set a password.": "Customer successfully Add. The customer must use password reset to set a password.",
+    "Customer added successfully. The customer must use password reset to set a password.": "Customer added successfully. The customer must use password reset to set a password.",
     "Delivery Syria is not configured.": "Delivery Syria is not configured.",
     "Device ID is missing.": "Device ID is missing.",
     "Draft saved.": "Draft saved.",
@@ -6407,5 +6407,7 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.",
     "No language versions are being published.": "No language versions are being published.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.",
-    "Articles": "Articles"
+    "Articles": "Articles",
+    "User successfully created.": "User successfully created.",
+    "Webhook call failed.": "Webhook call failed."
 }

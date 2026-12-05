@@ -168,8 +168,8 @@ class ShopifyCustomerController extends Controller
                                 // P1-INV-13. The message said "We set customer password 1234." while the line
                                 // above sets Hash::make(Str::random(64)). A merchant reading it would tell their
                                 // customer a password that does not work, and it advertises a trivially guessable
-                                // one. The Woocom twin already says only "Customer successfully Add."
-                                return redirect()->back()->with('success', __('Customer successfully Add. The customer must use password reset to set a password.'));
+                                // one. The Woocom twin already says only "Customer added successfully."
+                                return redirect()->back()->with('success', __('Customer added successfully. The customer must use password reset to set a password.'));
                             } else {
                                 return redirect()->back()->with('error', __('Customer Not Found.'));
                             }

@@ -74,7 +74,8 @@ $document = [
             . 'strings they did not write. The baseline is meant to shrink and never to grow.',
         'how_to_change' => 'Translate the string, then rerun '
             . 'tests/Support/Localisation/bin/regenerate-untranslated-baseline.php --write. '
-            . 'Editing this file by hand to silence a failure is the one thing it must not be used for.',
+            . 'Editing this file by hand to silence a failure is the one thing it must not be used for, '
+            . 'and since Decision 7 neither is regenerating it: see `tightening` below.',
         'not_all_rows_are_defects' => 'Measured 2026-12-05: 34 of the missing_from_ar rows are '
             . 'payment gateway BRAND names (Stripe, Paystack, Mollie, ...) which '
             . 'ArabicInventoryRatchetTest pins as deliberately carrying no Arabic, each with a '
@@ -96,7 +97,7 @@ $document = [
             'Paymera' => 'A payment gateway brand name, the same class as the 34 below, but it is '
                 . 'missing from BOTH files so it is not one of them.',
         ],
-        'tightening' => 'An owner decision, not a workstream one: the lanes in flight merge first.',
+        'tightening' => 'DONE -- owner Decision 7 of 2026-12-05 authorised it and it is in force. This list is now a CLOSED SAFE SET: Tests\\Unit\\Localisation\\UntranslatedBaselineIsAClosedSafeSetTest refuses any row that is neither a canonical gateway brand name in PaymentTypeLabel::BRANDS nor one of the dispositioned rows above. So running this script with --write no longer makes a new untranslated PRODUCT string legal: it greens the repo-wide gate and reddens that one. Translate the string instead. Proved in both directions on 2026-12-05 by injecting a sentence, declaring it, and removing both.',
         'generated' => 'Counts are asserted by Tests\\Unit\\Localisation\\RefusalReasonsAreTranslatedTest.',
     ],
     'missing_from_ar' => $missing['ar'],

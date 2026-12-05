@@ -195,12 +195,29 @@ AuditLog::record('user_created', $user, [], [
                         // 1 parameter is  URL , 2 parameter is data , 3 parameter is method
                         $status = Utility::WebhookCall($webhook['url'], $parameter, $webhook['method']);
                         if ($status != true) {
-                            $msgs = 'Webhook call failed.';
+                            $msgs = __('Webhook call failed.');
                         }
                     }
-                    return redirect()->back()->with('success', __('User successfully created.' . (isset($msgs) ? '<br><span class="text-danger">' . $msgs . '</span>' : '')));
+
+                    /*
+                     * P03-D-03 / owner Decision 6. This WAS
+                     * `__('User successfully created.' . (isset($msgs) ? '<br>…' . $msgs . '…' : ''))`,
+                     * so whenever the webhook failed the translator was handed
+                     * `User successfully created.<br><span class="text-danger">Webhook call
+                     * failed.</span>` -- a key no language file holds or could hold. __() falls
+                     * back to its key, so an Arabic merchant read that string verbatim. Neither
+                     * sentence was in en.json or ar.json either; both are now. The second half is
+                     * built AFTER the translation rather than inside the key.
+                     */
+                    $message = __('User successfully created.');
+
+                    if (isset($msgs)) {
+                        $message .= '<br><span class="text-danger">' . $msgs . '</span>';
+                    }
+
+                    return redirect()->back()->with('success', $message);
                 }
-                return redirect()->back()->with('success', 'User successfully created.');
+                return redirect()->back()->with('success', __('User successfully created.'));
             } else {
                 return redirect()->back()->with('error', __('Your User limit is over, Please upgrade plan'));
             }
