@@ -6372,5 +6372,19 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "تُعلم واجهة متجرك محركات البحث بنسخ اللغات هذه. والعنوان الذي لا يحمل لغة هو العنوان الذي يستخدمه متجرك أصلاً.",
     "No language versions are being published.": "لا يتم نشر أي نسخة لغوية.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "لغة متجرك محفوظة بالقيمة \":language\"، وهي قيمة لا تستطيع محركات البحث قراءتها كلغة. وإلى أن تصبح رمز لغة مثل \"ar\" أو \"en\"، لا يتم الإعلان عن أي من نسختي متجرك اللغويتين لها.",
-    "Articles": "المقالات"
+    "Articles": "المقالات",
+    "Active rule": "القاعدة المطبَّقة",
+    "Legacy compatibility": "توافق مع الإعداد السابق",
+    "Your choice": "اختيارك",
+    "Nobody has chosen a discount rule for this store yet, so it keeps the behaviour it has always had: every discount that applies is combined. Your shoppers' prices have not changed.": "لم يختر أحد بعد قاعدة للخصومات في هذا المتجر، لذلك يحتفظ بالسلوك الذي كان عليه دائماً: يتم جمع كل خصم ينطبق. ولم تتغير الأسعار التي يدفعها المشترون.",
+    "For a store being set up today we recommend applying only the highest-ranked discount. Choose it below and save to make it take effect.": "للمتجر الذي يُجهَّز اليوم نوصي بتطبيق الخصم الأعلى ترتيباً فقط. اختره بالأسفل ثم احفظ ليصبح سارياً.",
+    "This rule was chosen for your store and is what your shoppers are charged under.": "هذه القاعدة اختيرت لمتجرك وهي التي يُحسب على أساسها ما يدفعه المشترون.",
+    "Your discount ranking, highest first": "ترتيب خصوماتك، الأعلى أولاً",
+    "A price list or quantity tier": "قائمة أسعار أو شريحة كمية",
+    "A flash sale campaign": "حملة تخفيضات سريعة",
+    "A product sale price": "سعر تخفيض المنتج",
+    "A pricing rule": "قاعدة تسعير",
+    "A coupon": "قسيمة خصم",
+    "Orders already placed are not recalculated.": "الطلبات التي تم إنشاؤها سابقاً لا يُعاد حسابها.",
+    "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed.": "يُطبَّق كل خصم على السعر الذي تركه الخصم الذي قبله. فمنتج بسعر 100 وسعر تخفيض 80 مع تخفيض سريع 10% يُباع بـ 72، ثم تُطبَّق القسيمة على ذلك. وهذا هو السلوك الذي كان في كل متجر قبل وجود هذا الإعداد."
 }

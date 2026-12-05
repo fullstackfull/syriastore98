@@ -6407,5 +6407,19 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.",
     "No language versions are being published.": "No language versions are being published.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.",
-    "Articles": "Articles"
+    "Articles": "Articles",
+    "Active rule": "Active rule",
+    "Legacy compatibility": "Legacy compatibility",
+    "Your choice": "Your choice",
+    "Nobody has chosen a discount rule for this store yet, so it keeps the behaviour it has always had: every discount that applies is combined. Your shoppers' prices have not changed.": "Nobody has chosen a discount rule for this store yet, so it keeps the behaviour it has always had: every discount that applies is combined. Your shoppers' prices have not changed.",
+    "For a store being set up today we recommend applying only the highest-ranked discount. Choose it below and save to make it take effect.": "For a store being set up today we recommend applying only the highest-ranked discount. Choose it below and save to make it take effect.",
+    "This rule was chosen for your store and is what your shoppers are charged under.": "This rule was chosen for your store and is what your shoppers are charged under.",
+    "Your discount ranking, highest first": "Your discount ranking, highest first",
+    "A price list or quantity tier": "A price list or quantity tier",
+    "A flash sale campaign": "A flash sale campaign",
+    "A product sale price": "A product sale price",
+    "A pricing rule": "A pricing rule",
+    "A coupon": "A coupon",
+    "Orders already placed are not recalculated.": "Orders already placed are not recalculated.",
+    "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed.": "Each discount comes off the price the one before it left. A product at 100 with a sale price of 80 and a 10% flash sale is sold at 72, and a coupon then comes off that. This is the behaviour every store had before this setting existed."
 }
