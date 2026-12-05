@@ -419,11 +419,17 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
          *     the STATE rather than the code. The service asks the same gate AGAIN
          *     (`J41OrderExchangeTest::test_a_stranger_cannot_record_an_exchange_and_the_operator_can`),
          *     because it is a public static method the whole application can reach.
-         *   HIDDEN -- **there is no screen to hide, and that is recorded rather than implied.**
-         *     `GAP-1003` states that the operation has a door and no merchant control: an exchange
-         *     needs a replacement-product picker and a quoted-price field, which is a Phase 02 UI
-         *     slice. So the "hidden" half of this requirement is met vacuously today, and when the
-         *     control lands it needs a screen test of its own and this comment corrected.
+         *   HIDDEN -- **the control landed on 2026-12-05 and this half is no longer vacuous.**
+         *     Until then `GAP-1003` was open: the operation had a door and no merchant control,
+         *     so there was no screen to hide and that was recorded rather than implied. The
+         *     replacement-product picker and quoted-price field now exist on the refund-details
+         *     screen, and the screen test this comment asked for is
+         *     `Tests\Feature\Merchant\ExchangeControlRendersTest` -- which drives the picker's
+         *     store scoping, its exclusion of variant products, and a staff member without
+         *     `Manage Order` seeing no control, each with a same-fixture positive control.
+         *     NOTE FOR THE NEXT READER: this paragraph was false for as long as it took somebody
+         *     to notice, because it is prose in a census and prose goes stale silently. It was
+         *     found by an independent review of the slice that closed it, not by anything red.
          *
          * It invents no permission: the door is `OrderPolicy::updateStatus`, which five sibling web
          * order doors now share. A new permission name would be a row no role holds, which the

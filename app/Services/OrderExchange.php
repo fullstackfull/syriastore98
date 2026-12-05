@@ -911,6 +911,108 @@ class OrderExchange
     }
 
     /**
+     * `GAP-1003` — MAY THIS LINE BE EXCHANGED, AND IF NOT, WHICH REFUSAL WOULD IT MEET?
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * WHY THIS EXISTS, AND WHY IT IS HERE RATHER THAN IN THE CONTROLLER
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * The merchant screen has to decide whether to OFFER the exchange control for a line. A screen
+     * that offers it where {@see record()} would refuse is a button that always fails, and the
+     * refusals here are not cosmetic — `REFUSED_REFUND_IN_FLIGHT` is the state the refund-details
+     * screen is most often looked at in, because that is the screen a refund is approved on.
+     *
+     * **IT ASKS THIS CLASS'S OWN PREDICATES AND DERIVES NOTHING OF ITS OWN.** `returnedLine()`,
+     * `rowFor()`, `aRefundIsAwaitingSettlement()` and `returnedUnitsOnLine()` are the same private
+     * methods `record()` consults, in the same order. A controller re-deriving *"is this line
+     * returned"* would be a second answer to one question, which is the mistake this file's own
+     * §3 docblock records about the credit — and it would drift the day the predicate changes, in
+     * the direction that shows a merchant a control the door then refuses.
+     *
+     * **IT WRITES NOTHING AND IT DECIDES NO MONEY.** No `original_refundable` is computed here: the
+     * credit is `RefundIntegrityService`'s and is produced once, by `record()`, at the moment the
+     * exchange is committed. Previewing it would mean either a second computation or a read that
+     * goes stale between render and submit, and a merchant shown 200.00 and charged against 180.00
+     * is worse served than one shown the figures the recorded row actually carries.
+     *
+     * **THE INPUTS THE MERCHANT HAS NOT SUPPLIED YET ARE NOT JUDGED.** The quoted price, the unit
+     * count and the replacement product are the form's content, so `REFUSED_NO_QUOTED_PRICE`,
+     * `REFUSED_UNITS_EXCEED_RETURN` and the three `REFUSED_REPLACEMENT_*` states cannot be answered
+     * before submission and are deliberately absent from this ladder. `returned_units` is returned
+     * so the form can bound its own number input, which turns one of them into a client-side
+     * limit — but the door still enforces it, because a client-side limit is not a control.
+     *
+     * @param  Order  $original  read, never written
+     * @param  mixed  $actor  the principal whose button this would be; `null` is refused
+     * @return array{offered: bool, reason: ?string, returned_units: ?int}
+     */
+    public static function eligibilityFor(Order $original, $productId, $variantId, $actor): array
+    {
+        $no = static fn (string $reason, ?int $units = null): array => [
+            'offered' => false, 'reason' => $reason, 'returned_units' => $units,
+        ];
+
+        /* AUTHORISATION FIRST, the same gate and the same ordering `record()` uses: `updateStatus`
+           is operator-first, because `isAbleTo()` alone refuses the platform operator. */
+        if (! $actor || ! Gate::forUser($actor)->allows('updateStatus', $original)) {
+            return $no(self::REFUSED_NOT_AUTHORISED);
+        }
+
+        if (! self::available()) {
+            return $no(self::REFUSED_TABLE_ABSENT);
+        }
+
+        if ((int) $original->delivered_status !== 1) {
+            return $no(self::REFUSED_NOT_DELIVERED);
+        }
+
+        $storeId = (int) ($original->store_id ?? 0);
+
+        if ($storeId <= 0) {
+            return $no(self::REFUSED_UNREADABLE_LINES);
+        }
+
+        $lines = json_decode((string) ($original->product_json ?? ''), true);
+
+        if (! is_array($lines) || $lines === []) {
+            return $no(self::REFUSED_UNREADABLE_LINES);
+        }
+
+        foreach ($lines as $line) {
+            if (! is_array($line)) {
+                return $no(self::REFUSED_UNREADABLE_LINE_SHAPE);
+            }
+        }
+
+        /* `FILTER_VALIDATE_INT` and not `is_numeric`, for the reason `record()` states: `(int)
+           '5.9'` is 5 and MySQL coerces `'5abc'` to row 5, so a near-miss must not become an id. */
+        $product = filter_var($productId, FILTER_VALIDATE_INT);
+        $variant = filter_var($variantId ?? 0, FILTER_VALIDATE_INT) ?: 0;
+
+        if ($product === false || $product <= 0) {
+            return $no(self::REFUSED_LINE_NOT_ON_ORDER);
+        }
+
+        $line = self::returnedLine($lines, $product, $variant);
+
+        if (! is_array($line)) {
+            return $no($line);
+        }
+
+        $units = self::returnedUnitsOnLine($lines, $product, $variant);
+
+        if (self::rowFor($storeId, (int) $original->id, $product, $variant) !== null) {
+            return $no(self::REFUSED_ALREADY_EXCHANGED, $units);
+        }
+
+        if (self::aRefundIsAwaitingSettlement($storeId, (int) $original->id)) {
+            return $no(self::REFUSED_REFUND_IN_FLIGHT, $units);
+        }
+
+        return ['offered' => true, 'reason' => null, 'returned_units' => $units];
+    }
+
+    /**
      * Every exchange recorded against one order, for a screen and for a reviewer.
      *
      * @return array<int, object>

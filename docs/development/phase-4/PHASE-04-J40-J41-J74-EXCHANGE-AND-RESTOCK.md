@@ -298,11 +298,15 @@ for a human to read.
   pre-existing and shared with the other three toggles; what `J40` changed is that this is the first
   value in that table that withholds inventory. The remedy is the writer's and changes the other
   three toggles too.
-* **No merchant UI for the exchange** (`GAP-1003`). The operation is reachable and returns its
-  figures; a replacement-product picker and a quoted-price field is a Phase 02 UI slice with the
-  four-combination bilingual and contrast obligations every UI change here carries, and shipping a
-  half-designed money input on a delivered order is worse than shipping none. Its shape also depends
-  on the owner question in §4.
+* ~~**No merchant UI for the exchange** (`GAP-1003`).~~ **CLOSED 2026-12-05.** This read: *"The
+  operation is reachable and returns its figures; a replacement-product picker and a quoted-price
+  field is a Phase 02 UI slice ... and shipping a half-designed money input on a delivered order is
+  worse than shipping none. Its shape also depends on the owner question in §4."* The picker, the
+  quoted-price field and the units field now exist on the refund-details screen; a merchant sees an
+  exchange on the order itself, and a shopper sees it on their returns list.
+  **THE "ITS SHAPE DEPENDS ON THE OWNER QUESTION" CLAUSE WAS NOT DISCHARGED, IT WAS OVERTAKEN** —
+  see the two `Blocks:` corrections below, which are the consequence and are the thing an owner
+  needs to read.
 * **No requirement-status promotion.** `P04-P1-05`'s status label is untouched. The traceability
   document's status totals, its headline, its per-phase table and `CLAUDE.md` §4's figures are
   asserted against each other by `MasterPlanTraceabilityCountsTest`, so a promotion moves four
@@ -467,8 +471,16 @@ disposition on the same engine).
 | **B** | The exchange consults `SHIPPING_DEDUCT` like the refund door. | The two doors agree. Every single-line exchange credits 20.00 less than today at every store, since the policy is off everywhere. |
 
 **Engineering recommends B on consistency grounds and does not take it**, because it reduces a
-customer credit platform-wide. `Blocks: NOTHING shipping` — no screen exposes the exchange yet
-(`GAP-1003`).
+customer credit platform-wide.
+
+> **`Blocks:` CORRECTED 2026-12-05 — THIS NOW BLOCKS SOMETHING SHIPPING.** The line read
+> *"`Blocks: NOTHING shipping` — no screen exposes the exchange yet (`GAP-1003`)"*. That premise is
+> retired: the merchant control shipped on 2026-12-05 and the shopper can read the figures on their
+> own returns list, so option A's 20.00-per-exchange divergence from the refund door is a **released
+> money behaviour** rather than a dormant one. Nothing was changed in either direction — the
+> divergence is exactly as it was — but the deferral no longer rests on the ground it was granted
+> on, and `CLAUDE.md` §2 reserves material changes to prices and business rules to the owner while
+> §4.1 requires a deferral to rest on an actual owner decision. **Carried to the owner as live.**
 
 ### `J330` — may an exchange be recorded while no approved rail can settle its difference?
 
@@ -506,9 +518,21 @@ cannot collect — a business rule about what a customer owes. The owner's stand
 explicit that an engineering recommendation of "none" is not a permanent deferral, so this is raised
 as a question with options rather than settled by the code that happens to be written.
 
-`Blocks: NOTHING SHIPPING.` Option A is live behind the new door and no screen exposes it yet
-(`GAP-1003`), so answering this changes a state constant and the UI slice's shape, not a released
-behaviour.
+> **`Blocks:` CORRECTED 2026-12-05 — THIS NOW BLOCKS SOMETHING SHIPPING, AND IT IS THE MORE
+> SERIOUS OF THE TWO.** The line read *"`Blocks: NOTHING SHIPPING.` Option A is live behind the new
+> door and no screen exposes it yet (`GAP-1003`), so answering this changes a state constant and the
+> UI slice's shape, not a released behaviour."* All three clauses are now false. The concrete path:
+> a merchant quotes a replacement above the credit, the row stores
+> `direction = collect_from_customer`, `settlement_state = collection_due`,
+> `settlement_rail = no_platform_rail_can_request_a_further_payment`, and the shopper is then told
+> in their own account — **"You owe the difference"**, with the figure. That is an obligation this
+> platform has, by its own record, **no rail at all** to collect, stated to a customer with no
+> acceptance step. Engineering did not settle it and must not. **Carried to the owner as live.**
+>
+> If the owner cannot be reached before this merges, the one limb that could be withheld without
+> removing any merchant capability is the shopper-facing `collect_from_customer` sentence; the
+> merchant-side record and the figures would be unaffected. That is an option for the owner, not a
+> decision taken here.
 
 ---
 

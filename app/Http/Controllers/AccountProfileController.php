@@ -953,7 +953,68 @@ public function city_list(Request $request, $slug)
 
             $orders = collect();
 
-            $return['html'] = view('front_end.sections.order_return_list', compact('orders', 'order_refunds', 'store'))->render();
+            // RET-003 / RET-004 / RET-007 -- THE SHOPPER'S OWN VIEW OF AN EXCHANGE.
+            //
+            // Owner ruling J41 records exchanges as auditable operations linked to the original
+            // delivered order, and `App\Services\OrderExchange` deliberately writes NOTHING onto
+            // `orders` -- a second order row would be a second sale in every revenue reader. The
+            // consequence for this screen is that a shopper whose returned goods were swapped saw
+            // only their refund request: same status, no replacement item, and -- when the
+            // replacement costs more -- no statement anywhere that they owe a difference. The
+            // merchant has had both figures since J41; the shopper had neither.
+            //
+            // THE TENANT AND OWNERSHIP PREDICATES ARE BORROWED, NOT REBUILT. The store comes from
+            // `getStore($slug)` -- the ROUTE -- because `getCurrentStore()` and `auth()->user()`
+            // read the default `web` guard, which is null for a shopper and answers for the
+            // MERCHANT of a shopper who also holds a panel login. The order ids come from
+            // `$order_refunds`, which is already bounded by this customer's own `$ownOrderIds` and
+            // by the store above, so nothing here widens what this handler may already read and
+            // no identifier is taken from request input.
+            $exchangesByOrder = [];
+            $exchangeProductNames = [];
+
+            foreach ($order_refunds as $refundOnThisPage) {
+                $refundedOrderId = (int) ($refundOnThisPage->order_id ?? 0);
+
+                if ($refundedOrderId <= 0 || isset($exchangesByOrder[$refundedOrderId])) {
+                    continue;
+                }
+
+                $recorded = \App\Services\OrderExchange::forOrder($store->id, $refundedOrderId);
+
+                if ($recorded === []) {
+                    continue;
+                }
+
+                $exchangesByOrder[$refundedOrderId] = $recorded;
+
+                foreach ($recorded as $exchange) {
+                    foreach (['product_id', 'replacement_product_id'] as $nameKey) {
+                        if (! empty($exchange->{$nameKey})) {
+                            $exchangeProductNames[(int) $exchange->{$nameKey}] = null;
+                        }
+                    }
+                }
+            }
+
+            if ($exchangeProductNames !== []) {
+                // `Product` carries `StoreScope` but is ABSENT from `config/tenancy.php`'s
+                // `scoped_models`, so the scope adds no predicate for any principal and a bare
+                // `whereIn` would reach every tenant's catalogue. The store predicate is written
+                // out for that reason.
+                $exchangeProductNames = \App\Models\Product::whereIn('id', array_keys($exchangeProductNames))
+                    ->where('store_id', $store->id)
+                    ->pluck('name', 'id')
+                    ->all();
+            }
+
+            $return['html'] = view('front_end.sections.order_return_list', compact(
+                'orders',
+                'order_refunds',
+                'store',
+                'exchangesByOrder',
+                'exchangeProductNames'
+            ))->render();
             return response()->json($return);
         // } else {
         //     return redirect()->back()->with('error', __('kindly please login  and explore our website'));
