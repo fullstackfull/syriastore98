@@ -183,7 +183,11 @@ rather than a word swap, and a wrong guess on a purchase button is the harm this
 
 **GAP-645 — `es` `Approve` is "Aprobar el proyecto", "approve the *project*".** It invents an
 object that does not exist on the order, withdrawal and module-review approve controls
-(`finance/withdrawals.blade.php:169`, `order/grid.blade.php:232`, `module/review-detail.blade.php:88`).
+(`finance/withdrawals.blade.php:169`, `order/grid.blade.php:232`, `module/review-detail.blade.php`'s
+`<option value="approved">`). The module-review citation was a line number until 2026-12-05, when a
+45-line insertion above it (MARKET-002's version and dependency rows) moved it onto an unrelated
+`{{ $permission }}`; it is keyed on the symbol now, per CLAUDE.md §3 — a line citation goes stale on
+any insertion above it and only the ones a TEST covers say so. Nothing asserts this one.
 Left only because the replacement is a choice between `Aprobar` and `Aprobar la solicitud`, which
 is a product-voice decision. **This is the strongest candidate for the next pass.**
 

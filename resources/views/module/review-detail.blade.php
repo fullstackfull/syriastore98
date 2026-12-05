@@ -32,8 +32,47 @@
                         <dt class="col-sm-5">{{ __('Declared version') }}</dt>
                         <dd class="col-sm-7">{{ $record->declared_version ?? __('not declared') }}</dd>
 
+                        <dt class="col-sm-5">{{ __('Version it replaced') }}</dt>
+                        <dd class="col-sm-7">
+                            {{ $record->replaced_version ?? __('nothing was installed under this name') }}
+                            <span class="d-block text-muted small">
+                                @if ($versionVerdict === \App\Support\Modules\ModuleVersion::DOWNGRADE)
+                                    <x-ss.status-badge tone="warning" :label="__('Downgrade')" />
+                                @elseif ($versionVerdict === \App\Support\Modules\ModuleVersion::UPGRADE)
+                                    <x-ss.status-badge tone="success" :label="__('Upgrade')" />
+                                @elseif ($versionVerdict === \App\Support\Modules\ModuleVersion::SAME)
+                                    <x-ss.status-badge tone="info" :label="__('Same version')" />
+                                @elseif ($versionVerdict === \App\Support\Modules\ModuleVersion::NOT_COMPARABLE)
+                                    <x-ss.status-badge tone="warning" :label="__('Unknown')" />
+                                @endif
+                                {{ \App\Support\Modules\ModuleVersion::describe($versionVerdict) }}
+                            </span>
+                        </dd>
+
                         <dt class="col-sm-5">{{ __('Requires these add-ons') }}</dt>
-                        <dd class="col-sm-7">{{ $record->declared_dependencies ?? __('none declared') }}</dd>
+                        <dd class="col-sm-7">
+                            @if ($dependencyStates === [])
+                                {{ __('none declared') }}
+                            @else
+                                <ul class="mb-0 ps-3">
+                                    @foreach ($dependencyStates as $dependency => $state)
+                                        <li>
+                                            {{ $dependency }}
+                                            @if ($state === \App\Support\Modules\ModuleCompatibility::STATE_ACTIVE)
+                                                <x-ss.status-badge tone="success" :label="__('Switched on')" />
+                                            @elseif ($state === \App\Support\Modules\ModuleCompatibility::STATE_INACTIVE)
+                                                <x-ss.status-badge tone="warning" :label="__('Switched off')" />
+                                            @else
+                                                <x-ss.status-badge tone="danger" :label="__('Not installed')" />
+                                            @endif
+                                            <span class="d-block text-muted small">
+                                                {{ \App\Support\Modules\ModuleCompatibility::describe($state) }}
+                                            </span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        </dd>
 
                         <dt class="col-sm-5">{{ __('Permissions it creates') }}</dt>
                         <dd class="col-sm-7">
