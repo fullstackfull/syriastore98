@@ -533,6 +533,154 @@ final class MerchantChannelScreenTest extends SecurityTestCase
      * AN HTTP TEST."* The route's `auth` middleware answers for a `Customer` before the handler
      * runs, so this calls the handler and asserts on what IT does.
      */
+    // ---- THE PLATFORM OPERATOR: READS YES, CATALOGUE WRITES NO (owner decision F206) ------- //
+
+    /**
+     * **THE OPERATOR MAY READ A MERCHANT'S CHANNELS AND MAY NOT WRITE THEIR PRICES.**
+     *
+     * Owner decision F206, verbatim in `OperatorCatalogueWrite`'s own docblock: *"the platform
+     * operator can read merchant catalogues and diagnose their problems, but cannot edit
+     * merchants' products, their prices, their stock or their variants, nor delete them, except by
+     * explicit and specific delegation."* `saveRule()` writes `price_override` and `update()`
+     * writes `catalogue_authority` -- which decides who may overwrite the merchant's price and
+     * stock -- so both are catalogue writes in F206's sense even though neither touches a
+     * `products` row directly.
+     *
+     * WHY THIS NEEDED A TEST RATHER THAN A READING. `MerchantChannelAccess` admits the operator on
+     * its operator-first limb, which is correct and is what preserves the READ half; it then
+     * resolves whatever store `current_store` points at, with no ownership requirement, which is
+     * also deliberate (`StoreController::changeStore()` lets an operator point it anywhere by
+     * design). Neither of those is the defect. The defect was that the three WRITE handlers did
+     * not then ask the question `ProductController::update()` asks nine lines in, so the read
+     * exemption silently became a write exemption. Nothing was red: `OperatorCatalogueWrite` has
+     * no source census of "every catalogue writer calls me", so a new writer that omits it is
+     * invisible to the suite.
+     *
+     * THE READ HALF IS ASSERTED IN THE SAME CASE, and it is the half that makes the refusals mean
+     * something: without it, removing the operator from `MerchantChannelAccess` altogether would
+     * turn every assertion below green while destroying the capability F206 preserves.
+     */
+    public function test_the_platform_operator_reads_a_merchants_channels_but_cannot_write_them(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+
+        $channelId = $this->makeChannel((int) $store->id, ['name' => 'Merchant owned']);
+        $productId = $this->makeProduct((int) $store->id);
+
+        $operator = $this->makePlatformAdmin();
+        $operator->current_store = $store->id;
+        $operator->save();
+        $operator = User::find($operator->id);
+
+        /* THE READ, FIRST AND AS THE PREMISE. F206 keeps this, and if it ever stops working the
+           refusals below are satisfied by the operator simply being locked out of the screen. */
+        $read = $this->actingAs($operator)->get('/merchant-sales-channels');
+
+        $this->assertSame(200, $read->status(),
+            'the operator can no longer READ the merchant channel screen. F206 preserves that '
+            . 'explicitly -- "can read merchant catalogues and diagnose their problems" -- so this '
+            . 'is a lost capability, and it also makes every refusal below meaningless.');
+
+        $read->assertSee('Merchant owned', false);
+
+        /* NOW THE THREE WRITES. Each is asserted by the STORED ROW, not by the status code: every
+           refusal on this surface is a 302 to the same route, and so is a successful write. */
+        $before = $this->channelRow($channelId);
+
+        $this->actingAs($operator)->put('/merchant-sales-channels/' . $channelId, [
+            'is_enabled' => 1,
+            'is_ready' => 1,
+            'name' => 'Renamed by the operator',
+            'catalogue_authority' => 'channel',
+        ]);
+
+        $after = $this->channelRow($channelId);
+
+        $this->assertSame((string) $before->name, (string) $after->name,
+            'the platform operator renamed a merchant\'s sales channel.');
+
+        $this->assertSame((string) $before->catalogue_authority, (string) $after->catalogue_authority,
+            'the platform operator changed who holds catalogue authority over a merchant\'s '
+            . 'channel. That decides who may overwrite the merchant\'s price and stock, which is '
+            . 'the centre of what F206 withholds.');
+
+        $this->actingAs($operator)->post('/merchant-sales-channels/' . $channelId . '/rules', [
+            'product_id' => $productId,
+            'price_override' => '1.0000',
+        ]);
+
+        $this->assertSame(0, (int) DB::table(self::RULES)->where('channel_id', $channelId)->count(),
+            'the platform operator priced a merchant\'s product through the channel screen. '
+            . 'F206: the operator "cannot edit merchants\' products, their prices, their stock or '
+            . 'their variants".');
+
+        $channelsBefore = (int) DB::table(self::CHANNELS)->where('store_id', $store->id)->count();
+
+        $this->actingAs($operator)->post('/merchant-sales-channels', [
+            'code' => 'operator-registered',
+            'name' => 'Registered by the operator',
+        ]);
+
+        $this->assertSame($channelsBefore, (int) DB::table(self::CHANNELS)->where('store_id', $store->id)->count(),
+            'the platform operator registered a new sales channel against a merchant\'s store.');
+    }
+
+    /**
+     * **A PUT THAT DOES NOT MENTION THE SWITCHES MUST NOT FLIP THEM.**
+     *
+     * `$request->boolean('is_enabled')` reads an ABSENT key as `false`, and the two switches were
+     * written unconditionally while `name` and `default_publication` were guarded by `filled()`.
+     * So any request that carried only `catalogue_authority` also turned the merchant's channel
+     * off and cleared its readiness -- silently, because the handler redirects with a success
+     * flash either way.
+     *
+     * The shipped form always posts hidden zeros, so the screen itself was fine; what was not fine
+     * is that the suite could not see it. The sibling case
+     * `test_an_unknown_authority_is_refused_and_the_row_is_untouched()` posts only the authority
+     * and asserts only the authority, so it photographed a half-applied write as "untouched" --
+     * the row WAS touched, and its own name said otherwise.
+     */
+    public function test_a_put_that_names_only_the_authority_leaves_the_switches_alone(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+
+        $channelId = $this->makeChannel((int) $store->id, [
+            'is_enabled' => 1,
+            'is_ready' => 1,
+        ]);
+
+        $before = $this->channelRow($channelId);
+
+        $this->assertSame(1, (int) $before->is_enabled,
+            'premise: the fixture channel is not enabled, so this case cannot see it being '
+            . 'disabled.');
+        $this->assertSame(1, (int) $before->is_ready,
+            'premise: the fixture channel is not ready.');
+
+        /* `channel`, not `merchant`: the two valid values are `platform` (the fixture default)
+           and `channel`, and an unknown one is REFUSED -- which would leave the row alone for the
+           wrong reason and make the two assertions below pass against a broken handler. The
+           premise at the end of this case caught exactly that when it was first written. */
+        $this->actingAs($merchant)->put('/merchant-sales-channels/' . $channelId, [
+            'catalogue_authority' => 'channel',
+        ]);
+
+        $after = $this->channelRow($channelId);
+
+        $this->assertSame(1, (int) $after->is_enabled,
+            'a PUT carrying only catalogue_authority DISABLED the merchant\'s channel. '
+            . '$request->boolean() reads an absent key as false, so every partial update turned '
+            . 'the channel off.');
+
+        $this->assertSame(1, (int) $after->is_ready,
+            'the same PUT cleared the channel\'s readiness.');
+
+        $this->assertSame('channel', (string) $after->catalogue_authority,
+            'premise: the authority the request DID carry was not applied, so the case above is '
+            . 'not measuring a partial update at all -- it would be measuring a refused request, '
+            . 'which leaves the switches alone whatever the handler does with them.');
+    }
+
     public function test_the_handler_itself_refuses_a_shopper(): void
     {
         $customer = Customer::create([

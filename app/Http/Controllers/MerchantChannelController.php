@@ -123,6 +123,34 @@ class MerchantChannelController extends Controller
      */
     public function store(Request $request)
     {
+        /*
+         * OWNER DECISION F206, AT THE DOOR RATHER THAN IN THE RESOLVER. *"The platform operator
+         * can read merchant catalogues and diagnose their problems, but cannot edit merchants'
+         * products, their prices, their stock or their variants, nor delete them, except by
+         * explicit and specific delegation."*
+         *
+         * THIS HANDLER IS A CATALOGUE WRITE IN F206'S SENSE even though it touches no `products`
+         * row: `saveRule()` writes `price_override`, and `update()` writes `catalogue_authority`,
+         * which decides who may overwrite the merchant's price and stock. `ProductController`
+         * asks the identical question nine lines into `update()`; this is the tenth catalogue
+         * writer and was the only ungoverned one.
+         *
+         * WHY HERE AND NOT IN `MerchantChannelAccess`. Removing the operator from the resolver
+         * would also remove the READ that F206 preserves in the same sentence, and would
+         * reintroduce the operator lockout that the operator-first ordering exists to avoid. The
+         * read/write split IS the decision, so it belongs per door -- which is what
+         * `OperatorCatalogueWrite`'s own docblock argues for.
+         *
+         * NOTHING WAS RED BEFORE THIS, and that is the part worth carrying: the service has no
+         * source census of "every catalogue writer calls me", so a new writer that omits it is
+         * invisible to the whole suite. `MerchantChannelScreenTest` now drives the read and the
+         * three writes in one case, so the split cannot silently collapse in either direction.
+         */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
         $storeId = $this->admittedStore();
 
         if ($storeId === null) {
@@ -164,6 +192,34 @@ class MerchantChannelController extends Controller
      */
     public function update(Request $request, $channel)
     {
+        /*
+         * OWNER DECISION F206, AT THE DOOR RATHER THAN IN THE RESOLVER. *"The platform operator
+         * can read merchant catalogues and diagnose their problems, but cannot edit merchants'
+         * products, their prices, their stock or their variants, nor delete them, except by
+         * explicit and specific delegation."*
+         *
+         * THIS HANDLER IS A CATALOGUE WRITE IN F206'S SENSE even though it touches no `products`
+         * row: `saveRule()` writes `price_override`, and `update()` writes `catalogue_authority`,
+         * which decides who may overwrite the merchant's price and stock. `ProductController`
+         * asks the identical question nine lines into `update()`; this is the tenth catalogue
+         * writer and was the only ungoverned one.
+         *
+         * WHY HERE AND NOT IN `MerchantChannelAccess`. Removing the operator from the resolver
+         * would also remove the READ that F206 preserves in the same sentence, and would
+         * reintroduce the operator lockout that the operator-first ordering exists to avoid. The
+         * read/write split IS the decision, so it belongs per door -- which is what
+         * `OperatorCatalogueWrite`'s own docblock argues for.
+         *
+         * NOTHING WAS RED BEFORE THIS, and that is the part worth carrying: the service has no
+         * source census of "every catalogue writer calls me", so a new writer that omits it is
+         * invisible to the whole suite. `MerchantChannelScreenTest` now drives the read and the
+         * three writes in one case, so the split cannot silently collapse in either direction.
+         */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
         $storeId = $this->admittedStore();
 
         if ($storeId === null) {
@@ -179,10 +235,24 @@ class MerchantChannelController extends Controller
             return $this->refuseUnknownChannel();
         }
 
-        $state = [
-            'is_enabled' => $request->boolean('is_enabled'),
-            'is_ready' => $request->boolean('is_ready'),
-        ];
+        /*
+         * GUARDED THE WAY `name` IS, AND THE UNGUARDED FORM WAS A SILENT DISABLE.
+         * `$request->boolean()` reads an ABSENT key as `false`, so a PUT that named only
+         * `catalogue_authority` also turned the merchant's channel off and cleared its readiness
+         * -- with a success flash, because this handler redirects the same way either way. The
+         * shipped form always posts hidden zeros so the screen was unaffected, which is exactly
+         * why nothing noticed: the only caller that could see it was a test, and the one that
+         * posts a partial PUT asserted only the authority.
+         */
+        $state = [];
+
+        if ($request->has('is_enabled')) {
+            $state['is_enabled'] = $request->boolean('is_enabled');
+        }
+
+        if ($request->has('is_ready')) {
+            $state['is_ready'] = $request->boolean('is_ready');
+        }
 
         if ($request->filled('name')) {
             $state['name'] = (string) $request->input('name');
@@ -282,6 +352,34 @@ class MerchantChannelController extends Controller
      */
     public function saveRule(Request $request, $channel)
     {
+        /*
+         * OWNER DECISION F206, AT THE DOOR RATHER THAN IN THE RESOLVER. *"The platform operator
+         * can read merchant catalogues and diagnose their problems, but cannot edit merchants'
+         * products, their prices, their stock or their variants, nor delete them, except by
+         * explicit and specific delegation."*
+         *
+         * THIS HANDLER IS A CATALOGUE WRITE IN F206'S SENSE even though it touches no `products`
+         * row: `saveRule()` writes `price_override`, and `update()` writes `catalogue_authority`,
+         * which decides who may overwrite the merchant's price and stock. `ProductController`
+         * asks the identical question nine lines into `update()`; this is the tenth catalogue
+         * writer and was the only ungoverned one.
+         *
+         * WHY HERE AND NOT IN `MerchantChannelAccess`. Removing the operator from the resolver
+         * would also remove the READ that F206 preserves in the same sentence, and would
+         * reintroduce the operator lockout that the operator-first ordering exists to avoid. The
+         * read/write split IS the decision, so it belongs per door -- which is what
+         * `OperatorCatalogueWrite`'s own docblock argues for.
+         *
+         * NOTHING WAS RED BEFORE THIS, and that is the part worth carrying: the service has no
+         * source census of "every catalogue writer calls me", so a new writer that omits it is
+         * invisible to the whole suite. `MerchantChannelScreenTest` now drives the read and the
+         * three writes in one case, so the split cannot silently collapse in either direction.
+         */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
         $storeId = $this->admittedStore();
 
         if ($storeId === null) {
