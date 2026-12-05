@@ -157,22 +157,55 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
         'app/Models/ActivityLog.php::totalspend()' => [
             'sites' => 1, 'feeds' => 'SUM(final_price) and COUNT(*) per activity window',
         ],
+        /* ADDED 2026-12-05, and it is the site the money axis alone could not see: the DENOMINATOR
+           of the average order value whose numerator is `total_spend()` below. It names no money
+           column, so until this census grew its second axis a narrowed numerator over an
+           unnarrowed denominator passed green while halving every reissued customer's AOV. */
+        'app/Models/Customer.php::Ordercount()' => [
+            'sites' => 1, 'feeds' => "the AOV denominator on the customer list, its FILTER axis, and the customer detail screen",
+        ],
         'app/Models/Customer.php::total_spend()' => [
-            'sites' => 1, 'feeds' => "a customer's lifetime spend in this store",
+            'sites' => 1, 'feeds' => "a customer's lifetime spend in this store, and the AOV numerator",
         ],
     ];
 
     /**
-     * The spellings that aggregate an order's money.
+     * The spellings that aggregate an order set into a money figure.
      *
-     * ENUMERATED AS A PATTERN OVER `final_price`, which is the column every one of them sums.
-     * CLAUDE.md §3's rule says a list of dangerous spellings is always short by one, and the safe
-     * set here is not enumerable — "every expression that does not sum an order" is unbounded. So
-     * the scope is narrowed instead: the census is over ONE COLUMN NAME inside an aggregate, which
-     * makes the question decidable, and the test asserts the pattern is not vacuous in both
-     * directions.
+     * TWO DECIDABLE AXES, NOT A LIST OF DANGEROUS SPELLINGS. CLAUDE.md §3's rule says such a list
+     * is always short by one, and the safe set here is not enumerable — "every expression that
+     * does not aggregate an order" is unbounded. So the SCOPE is narrowed instead, to things that
+     * can be decided by reading one line:
+     *
+     *   1. `final_price` inside an aggregate — the column every order-money sum uses;
+     *   2. `ownStoreOrders()` — the single resolver that decides which orders are one customer's.
+     *
+     * AXIS 2 WAS ADDED ON 2026-12-05 AND IT IS THERE BECAUSE AXIS 1 ALONE MISSED A LIVE DEFECT.
+     * `Customer::Ordercount()` is `ownStoreOrders()->count()`. It never names `final_price`, so it
+     * was STRUCTURALLY INVISIBLE to this census — and it is the DENOMINATOR of the average order
+     * value whose numerator, `total_spend()`, this census did cover. The first DATA-007 pass
+     * narrowed the numerator, left the denominator, and halved every reissued customer's AOV; the
+     * census stayed green throughout, because a `->count()` cannot match a pattern about a money
+     * column.
+     *
+     * The lesson generalises past this one method: A MONEY FIGURE IS A PAIR, AND A CENSUS THAT
+     * WATCHES ONLY THE AMOUNT WILL BLESS A NARROWED NUMERATOR OVER AN UNNARROWED DENOMINATOR.
+     * Keying the second axis on the shared RESOLVER rather than on `count(` is what makes it
+     * closed: any future aggregate over a customer's orders — `count`, `avg`, `min`, whatever
+     * nobody has thought of — routes through that one method and is caught, while the thousands of
+     * unrelated `->count()` calls in `app/` are not swept in. A quick measurement of the
+     * alternative: matching aggregates over any order-shaped receiver returns 63 lines, most of
+     * them `is_guest` and `delivered_status` splits this requirement does not govern, which is a
+     * classification exercise rather than a ratchet.
+     *
+     * THE RESOLVER'S OWN DECLARATION IS NOT A SITE, hence the `(?<!function )`: without it the
+     * line `private function ownStoreOrders()` matches itself, and the census would demand a
+     * disposition for the definition of the very method it is tracking calls to. A case below
+     * pins that, because a self-matching census is satisfied by its own subject.
+     *
+     * The test below asserts the pattern is not vacuous in both directions, on both axes.
      */
-    private const AGGREGATES_ORDER_MONEY = '/(?:SUM\(\s*`?(?:orders\.)?final_price`?\s*\)|sum\(\s*[\'"]final_price[\'"]\s*\))/i';
+    private const AGGREGATES_ORDER_MONEY = '/(?:SUM\(\s*`?(?:orders\.)?final_price`?\s*\)|sum\(\s*[\'"]final_price[\'"]\s*\)|(?<!function )ownStoreOrders\(\s*\))/i';
 
     /**
      * @return array<string, list<string>> "file::method()" => the matched lines, over app/ with
@@ -582,6 +615,43 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
             "\$label = 'call newSales() here'; \$t = Order::where('store_id', 1)->sum('final_price');"),
             'a mere MENTION of the predicate name satisfies the detector, so a comment or a string '
             . 'could mark an unguarded aggregation as guarded -- the census-reads-prose trap');
+
+        /*
+         * AXIS 2: THE DENOMINATOR SHAPE, which this detector was blind to until 2026-12-05 and
+         * which cost a live money defect. A `->count()` names no money column, so the first two
+         * assertions below are the ones that would have caught `Customer::Ordercount()`.
+         */
+        $this->assertTrue($this->matchesAnAggregationSite(
+            'return $this->ownStoreOrders()->count();'),
+            'an order COUNT over the shared resolver is not even seen by the census, so a '
+            . 'narrowed numerator over an unnarrowed denominator passes -- the exact defect that '
+            . 'halved every reissued customer\'s average order value');
+
+        $this->assertFalse($this->carriesASalesPredicate(
+            'return $this->ownStoreOrders()->count();'),
+            'a bare count over the resolver reads as guarded');
+
+        $this->assertTrue($this->carriesASalesPredicate(
+            'return Order::withoutReissues($this->ownStoreOrders())->count();'),
+            'the narrowed count is not recognised, so the fixed site would report as a gap');
+
+        /* AND THE SECOND AXIS DOES NOT SWEEP IN EVERY COUNT IN THE APPLICATION, which is what
+           keeps it a ratchet rather than a classification exercise. */
+        $this->assertFalse($this->matchesAnAggregationSite(
+            "\$n = Order::where('store_id', 1)->where('delivered_status', 1)->count();"),
+            'an unrelated order count is now a census site, so this ratchet would demand a '
+            . 'disposition for every delivered-status and is_guest split in the application');
+
+        $this->assertFalse($this->matchesAnAggregationSite('    private function ownStoreOrders()'),
+            'the resolver\'s own DECLARATION matches, so the census reports the definition of the '
+            . 'method it tracks calls to as a site that must be narrowed -- a census satisfied by '
+            . 'its own subject');
+    }
+
+    /** Does the census see this line at all? The question axis 2 exists to answer. */
+    private function matchesAnAggregationSite(string $line): bool
+    {
+        return (bool) preg_match(self::AGGREGATES_ORDER_MONEY, $line);
     }
 
     /**
