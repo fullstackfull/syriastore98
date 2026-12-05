@@ -98,6 +98,97 @@ branch name does not narrow it.
 >
 > ---
 >
+> ### NEXT EXECUTABLE ACTION (2026-12-05, NIGHT — read THIS block first. The LATE block below it is kept and is still accurate about the merges; this one supersedes its next-action list)
+>
+> **Branch: `claude/affectionate-mendel-298yrd`, head `5e0958280`. ALL THREE REQUIRED SUITES ARE GREEN ON
+> THAT COMMIT, measured on one settled tree with nothing merging into it and one PHPUnit process at a
+> time:** Unit **9478 passed / 1 skipped / 0 failed**, Contract **96 passed**, Feature **18938 passed /
+> 1 skipped / 0 failed** (3375s), and `assert-known-test-outcomes.php` **exit 0** — *"the observed
+> outcome set matches the manifest exactly"*, 0 declared failures and 1 declared skip.
+>
+> #### WHAT LANDED IN THIS STRETCH, AND IT IS PRODUCT FUNCTIONALITY, NOT GOVERNANCE
+>
+> 1. **`PRD-002` — the product collections feature had NO WAY IN** (`5a8b01fee`). `product-collection.index`,
+>    `.create` and `.edit` were named only by each other and by their own controller, so a merchant could
+>    open the feature only by typing its uri. Added the `Collection` entry to `CompanyMenuListener` between
+>    Category and Product on `Manage Products`, the permission `index()` itself gates on. Found by
+>    `DeliveredScreenReachabilityTest::test_every_delivered_feature_has_an_entry_point_from_outside_itself`,
+>    which was RED on the integrated tree and is the only instrument that says so — every screen renders
+>    and every isolated test of the feature passes. **That census is in no lane's per-slice set**, which is
+>    the recurring shape: the integrator finds it or nobody does.
+> 2. **`P01-C2` / `GAP-1401` — the web checkout never recorded the discount it took** (`021e6abeb`,
+>    corrected by `5e0958280`). The row's own next action asked for the percentage and free-shipping types
+>    to be driven; the percentage one was a second live defect. Measured: the server charged **223.00**,
+>    having taken **22.00** off, and `Order::order_detail()` — the method behind the merchant's order
+>    screen, the invoice and the shipped Flutter admin app — answered `discount_amount` **10.00** and
+>    `discount_string2` **"( -0 USD)"**. A flat coupon hides this perfectly, which is why the earlier
+>    file was green over it. Closed by carrying the server's own figure into
+>    `order_coupon_details.applied_discount_amount` at all seventeen writers in nine files, and by
+>    printing the rate from `coupon_discount_number` and the money from `AppliedCouponDiscount::capFor()`.
+> 3. **`ConstantPrefixedTranslationKeyTest` converted from line keys to METHOD keys.** 28 inserted lines in
+>    `PaymentService` staled all five of its rows at once, in the required Unit gate, on a diff containing
+>    neither that file nor a translation. The raw hit count is now asserted separately so two hits in one
+>    method cannot collapse the set.
+>
+> #### THE MOST USEFUL THING IN THIS STRETCH WAS A REFUSED FIX
+>
+> The obvious correction for (2) — override `coupon_info.coupon_discount_amount` at
+> `PaymentController::processCoupon()`, the one chokepoint every gateway return inherits — was written,
+> and an independent financial review refused it. That key is read as `$coupon_price` by
+> `PaymentService:2865` and `NMIPayController:563`, and `PartialPaymentsController::ManageDeposit()`
+> subtracts that from a DEPOSIT: the cod / bank-transfer deposit on that fixture would have fallen by
+> **12.00**. Two more writers put `coupon_final_amount` into `user_coupons.amount` (≈198.00 against a
+> 22.00 discount), and seventeen display sites build `'-' . that key . '%'`, two inside `whatsapp()`.
+> **Four named findings instead of four side effects**, and the landed change touches none of them.
+>
+> A second review then refuted three of my own claims, and each correction is now a measurement:
+> four of the seventeen writers record nothing on the LIVE route (the assignment sits in the `else` of
+> the condition the writer needs, and `processOrder()` fills `coupon_info` first); the figure is the
+> BASKET's drop rather than the stored total's in four places, not the one the docblock named; and
+> `fixed product discount` records 14.00 on an order charged the no-coupon total.
+>
+> #### THE NEXT EXECUTABLE ACTION, IN ORDER
+>
+> 1. **`user_coupons.amount` records the RATE on every web order** — 10.00 against 22.00 taken off, so
+>    every spend cap built on that table under-counts. Fifteen of the seventeen writers take
+>    `$coupon_data['coupon_discount_amount']` and two take `coupon_final_amount`; the money is already in
+>    scope as `$ssAppliedCouponDiscount`, so the shape is `isset(...) ? ... : <today's value>`, the same
+>    one the `order_coupon_details` writers already use. **Nothing in `app/` sums that column** (every
+>    coupon cap is a `count()`) and `Api\DashboardController:7710` returns the rows whole, so this is a
+>    record correction with no money movement and no contract change — verified by grep, not assumed.
+> 2. **`coupon_final_amount` is 0.00 on every web order**, so `coupon_info['price']` reads 0.00 on the
+>    order screen. Do it AFTER (1), because it is the key those two writers put into
+>    `user_coupons.amount`: filling it first would write the post-coupon subtotal into a money column.
+> 3. **The seventeen immediate gateway payloads still label money with `%`** on an API-written row. A
+>    display sweep that should reuse `order_detail()`'s corrected shape rather than repeat it.
+> 4. **Establish the applied figure on the cod / bank-transfer path.** It needs a server-priced figure
+>    derived inside `PaymentService::getProductStatus()`; it cannot be carried out of `processCoupon()`,
+>    because the merged array becomes `$request->all()` and that is request-reachable on `whatsapp()`'s
+>    fallback branch. `CodAppliedCouponDiscountCoverageTest` goes red when it lands and says so.
+>
+> **FOR THE OWNER, NOT FOR ENGINEERING:** `PaymentService:2865` / `NMIPayController:563` feed the coupon's
+> RATE into `PartialPaymentsController::ManageDeposit()`, while the deposit QUOTE uses the cart's money —
+> so quote and charge disagree by 12.00 on that fixture. Correcting it moves a charge, which the owner's
+> own scope rules reserve. The figure and the two file:line sites are on `P01-C2`'s row.
+>
+> #### ONE OPERATIONAL HAZARD, MEASURED TODAY AND NEW
+>
+> **`kill`ing `php artisan test` DOES NOT KILL THE PHPUNIT PROCESS IT STARTED.** The Artisan command is a
+> wrapper; `phpunit` is a child with its own pid. A gate run was killed here after a reviewer had
+> contaminated it by running suites in the same worktree — and the orphan `phpunit` kept running for
+> another 29 minutes, writing to the same `--log-junit` path, so the NEXT gate run started beside it and
+> there were briefly two PHPUnit processes in one worktree again, which is the very thing the kill was
+> meant to prevent. `pgrep -af "phpunit --configuration"` is what shows it; `pgrep -f "artisan test"`
+> does not. Kill the phpunit child, and check for orphans before starting a gate.
+>
+> **And the first cause is worth stating separately: do not give a review subagent a shell while a gate
+> runs in that worktree.** The reviewer did exactly what a reviewer should — it measured instead of
+> arguing, and its numbers are why two of my claims were corrected — but its `php artisan test` calls
+> landed in the tree a 56-minute gate was reading lazily, and that run had to be discarded. Either freeze
+> the tree for the gate and review afterwards, or give the reviewer a worktree of its own.
+>
+> ---
+>
 > ### NEXT EXECUTABLE ACTION (2026-12-05, LATE — the account AFTER the evening transfer. Read this block first; the EVENING block below it is superseded but kept, and its five-step list was CARRIED OUT)
 >
 > **Integration branch: `claude/affectionate-mendel-298yrd` in BOTH repositories.** Every reference the
