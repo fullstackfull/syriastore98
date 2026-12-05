@@ -32,9 +32,13 @@ use Illuminate\Support\Facades\Schema;
  *      those statements in `app/` by directory — `BuilderRawQueryVisibilityTest`,
  *      `RawQueryTenancyInventoryTest` and `ServiceLayerRawQueryInventoryTest`. Moving three of
  *      another lane's figures to store a configuration record is a poor trade, and the first of
- *      those three is **already red on this branch** (it declares 287 `DB::` entry points in `app/`
- *      against a real 288, measured identical at the branch tip), so an addition here would be
- *      indistinguishable from the cause.
+ *      those three WAS red on this branch when this was written (it declared 287 `DB::` entry points
+ *      in `app/` against a real 288), so an addition here would have been indistinguishable from the
+ *      cause. **That half is now stale and the gate is what says so: the required Feature suite is
+ *      18,941 passed / 1 skipped / 0 failed on `df03c8c88` (2026-12-05), so the census is not red
+ *      any more.** The reason for a `settings` row is unchanged — reasons 1 and 2 never depended on
+ *      it, and moving three of another lane's figures to store a configuration record is a poor
+ *      trade whether or not its guard happens to be passing.
  *
  * `settings` is already this application's per-store configuration table, and every Eloquent write
  * to it passes through `Setting::booted()` — `HostClaims::assertFree()`,

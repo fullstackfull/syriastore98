@@ -98,6 +98,50 @@ branch name does not narrow it.
 >
 > ---
 >
+> ### VERIFIED CANDIDATE (2026-12-05, LATE NIGHT) — THE CONSOLIDATED VERIFICATION THE BLOCK BELOW SAID WAS STILL OWED HAS BEEN RUN. READ THIS FIRST.
+>
+> **Both repositories are frozen and both candidates verified. `syriastore98` at `df03c8c88`,
+> `StoreSyria_app98` at `142c526` (clean and in sync with origin — nothing was owed there).**
+>
+> | gate | result |
+> |---|---|
+> | Unit | **9491 passed, 1 skipped, 0 failed** (164,362 assertions) — exit 0 |
+> | Contract | **96 passed** (649 assertions) — exit 0 |
+> | Feature | **18,941 passed, 1 skipped, 0 failed** (202,366 assertions) — exit 0 |
+> | known-outcome gate | **exit 0** — *"the observed outcome set matches the manifest exactly"*: 0 declared failures, 1 declared skip, nothing undeclared |
+> | Flutter `pub get --enforce-lockfile` | exit 0, **`pubspec.lock` byte-identical** |
+> | Flutter `analyze` | **0 errors, 0 warnings, 248 infos** — exactly the declared ceiling |
+> | Flutter `test` | **2942 passed, 80 skipped, 0 failed** — exit 0 |
+>
+> **READ THE KNOWN-OUTCOME GATE'S OWN CAVEAT RATHER THAN THE WORD "PASS":** *"This is NOT a
+> statement that the suite is green. It is a statement that the suite is failing and skipping exactly
+> the tests the project has recorded, for the reasons it has recorded."* **Nothing was added to the
+> manifest to get here.**
+>
+> **THE FLUTTER SDK IS NOT PREINSTALLED IN THIS CONTAINER AND IS INSTALLABLE, which is worth knowing
+> before anyone concludes the Flutter gates cannot be run here:** `flutter_linux_3.47.7-stable.tar.xz`
+> downloads and extracts, `git config --global --add safe.directory <sdk path>` is needed once (the
+> extracted SDK is a git checkout and `flutter --version` dies on *"dubious ownership"* without it,
+> which reads like a broken download and is not), and the whole admin app then verifies in place.
+> **`flutter analyze` EXITS 1 WITH INFOS PRESENT**, so its exit code is not the gate — the counts are;
+> at the 248 ceiling, exit 1 is the expected result and a reader treating it as failure would reject
+> a passing candidate.
+>
+> **The test count moved and the figure in the older block below is stale: 2144 -> 2548 -> 2942.** It
+> is recorded here as a measurement with its date, not carried forward as a target.
+>
+> #### WHAT IS LEFT, AND NONE OF IT IS A GATE
+>
+> **§14 E–G of the account instruction.** The new implementation of this stretch has had its
+> independent authorization/tenancy review (it cleared the provenance and found three claim errors,
+> all fixed — see `P01-C2`'s row). What remains is the owner's list, which no amount of engineering
+> discharges: the deposit-charge correction, the production COD migration, `D11 --apply`, the APP_KEY
+> rotation, incident #120, native-speaker Arabic acceptance, the independent financial and security
+> reviews, and human acceptance on every surface. **No merge into `main` without separate explicit
+> authorisation.**
+>
+> ---
+>
 > ### NEXT EXECUTABLE ACTION (2026-12-05, NIGHT — read THIS block first. The LATE block below it is kept and is still accurate about the merges; this one supersedes its next-action list)
 >
 > **Branch: `claude/affectionate-mendel-298yrd`. THE FOUR-STEP LIST THIS BLOCK ENDED WITH HAS BEEN
