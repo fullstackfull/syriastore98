@@ -431,10 +431,41 @@ text was unavailable until the Master Product Plan was recovered, so the 350-row
 carried them in any status — not complete, not partial, not deferred. They are listed here to
 satisfy the standing rule that no original requirement may be silently lost.
 
-**Status for all eighteen is `COVERAGE NOT ASSESSED`, deliberately.** `ARCH-009` — itself recovered
-today — says: *do not infer a feature's absence in production from the absence of its evidence in
-the repository.* Each row below therefore records what was **measured in this container** and stops
-there. None is marked NOT IMPLEMENTED, and none is marked complete.
+**THAT SENTENCE IS NOW STALE FOR MOST OF THEM, AND THIS IS THE MEASUREMENT — 2026-12-05, at
+integration, in answer to the transfer directive's "assess the twenty recovered untracked
+requirements".** It read *"Status for all eighteen is `COVERAGE NOT ASSESSED`, deliberately"*, and
+that was true when written. Measured against the matrix's own `###` headings rather than against
+this block's prose: **FOURTEEN of the twenty now have a dedicated matrix row per decision id, each
+carrying a status** — `GAP-182` (`INV-006`), `183` (`PRD-002`), `184` (`PRD-005`), `185` (`ORD-008`),
+`190` (`CUST-003`), `192` (`SAAS-007`), `193` (`CUST-005`), `194` (`KYC-001…003`), `195` (`OPS-002`),
+`196` (`MARKET-001…005`), `197` (`SUPPORT-004`), `199` (`CTRL-001…004`), `231` (`ADM-001`) and
+`232` (`ADM-002`). Their statuses, counted from the matrix rather than asserted, are **14 `PARTIALLY IMPLEMENTED`, 8
+`IMPLEMENTED - VERIFICATION INCOMPLETE` and 1 `OWNER-APPROVED DEFERRED` across the 23 decision ids
+those fourteen gaps carry** (14 + 8 + 1 = 23, which is the check worth doing: the first draft of
+this sentence said 13 / 8 / 1 of 25 and neither figure survived re-counting — the duplicated-figure
+hazard arriving in the paragraph that was recording one). **So they are
+assessed, and the assessments are in the matrix, not here.**
+
+**SIX ARE NOT, AND THE SIX ARE NAMED RATHER THAN LEFT AS "most":** `GAP-186` (`PRICE-002`),
+`GAP-187` (`PRICE-004`, `PRICE-005`), `GAP-188` (`PRICE-006`), `GAP-189` (`CHAN-002`, `CHAN-003`,
+`CHAN-004` — `CHAN-001` alone has a row), `GAP-191` (`MKT-005`) and `GAP-198` (`IAM-003`). Each of
+those six HAS a measured amendment in its row below — several of them dated 2026-12-05 and
+withdrawing a "not located" verdict — so what they lack is a matrix row, not an assessment.
+
+**AND SPLICING ROWS FOR THE SIX IS DELIBERATELY NOT DONE HERE, because it would make a known
+double-count worse rather than better.** The project-wide figure is *"386 recovered … plus 20
+recovered and untracked"*, and the fourteen above are now counted in BOTH halves: once as a matrix
+row with a status and once here as untracked. `P06-04`'s own row records exactly this and says the
+remedy moves the 386 denominator, which `GAP-198` established is *"a governance decision rather than
+a correction"* — it is lodged as **`J72`** and is the owner's. So the honest disposition is this
+measurement plus that existing escalation, not sixteen more rows and a changed denominator.
+**Nothing here reduces the scope: all twenty remain listed, and the 20 is still carried in the
+project-wide total.**
+
+**The original rule still governs every row below.** `ARCH-009` — recovered the same day — says: *do
+not infer a feature's absence in production from the absence of its evidence in the repository.*
+Each row records what was **measured in this container** and stops there. None is marked NOT
+IMPLEMENTED, and none is marked complete.
 
 **No category A/B/C/D/E is assigned.** Six of the eighteen fall in Phases 03 and 04, which are
 already declared engineering-complete; that is a disposition only the owner can make.
