@@ -13,8 +13,19 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * THE DEFECT. Two `Workdo\Marketing` handlers assign a request value straight onto a `varchar`:
  *
- *     AppointmentController::note_store()   $appointment->status = $request->status;
- *     ContactController::note_store()       $contacts->status    = $request->status;
+ *     Workdo\Marketing\app\Http\Controllers\AppointmentController::note_store()
+ *         $appointment->status = $request->status;
+ *     Workdo\Marketing\app\Http\Controllers\ContactController::note_store()
+ *         $contacts->status    = $request->status;
+ *
+ * THE NAMESPACES ARE WRITTEN IN FULL ON PURPOSE AND MUST NOT BE SHORTENED. `CitedMethodsExistTest`
+ * resolves a bare `Class::method()` citation against the classes declared under `app/`, `tests/`
+ * and `database/`, and **no `packages/workdo/` class autoloads in the test environment** -- a hole
+ * that gate records in its own docblock. `App\Http\Controllers\ContactController` exists and has
+ * no `note_store()`, so the short form made a CORRECT citation of the vendored writer resolve to
+ * the wrong class and report as a finding (measured 2026-12-04, one finding, on this line). The
+ * full namespace matches no first-party class and no suffix of one, so the gate correctly declines
+ * to speak for it, and a reader greps the real file.
  *
  * Neither has a `validate()` call, a FormRequest, a cast or an enum, and neither column is
  * constrained, so the column holds whatever was posted — measured through the real route, a value

@@ -9100,17 +9100,28 @@ every later save of a row whose `status` was put outside the set earlier (by thi
 import, or by a test fixture), and start refusing unrelated updates to that row. A route-level rule
 or a FormRequest judges only the new value and is the safer vehicle for that reason.
 
-**Why this slice did not fix it.** Both writers are in `packages/workdo/`, which is not edited. A
-host-side rule needs a vehicle — a route middleware, a model mutator or a `saving` observer — and
-choosing between them is design work with a compatibility question attached (the Flutter admin app
-and any existing stored values that are already outside whatever set is chosen). That is a slice,
-not a line.
+**Why the slice that FOUND it did not fix it (historical, 2026-12-03).** Both writers are in
+`packages/workdo/`, which is not edited. A host-side rule needs a vehicle — a route middleware, a
+model mutator or a `saving` observer — and choosing between them is design work with a
+compatibility question attached (the Flutter admin app and any existing stored values that are
+already outside whatever set is chosen). That is a slice, not a line. **That slice was done on
+2026-12-04** and the vehicle chosen is a route-level rule, for the reason this row itself gave: an
+observer would also judge every later save of an already-polluted row.
 
-**The pin.** `MarketingListStatusCellEscapingTest::test_the_vendored_writers_store_a_status_no_screen_offers`
-is GREEN while this row is open and goes RED the day a rule lands — which is the signal to close
-this row and re-point the case at the refusal, not a regression. Its sentinel is deliberately not an
-attack string: the property is "no rule, so an unoffered value is stored", which a harmless value
-proves exactly as well, and both repositories are public while this is open.
+**The pin, and it moved exactly as this row said it would.** The old case asserted the DEFECT —
+that the vendored writers store a status no screen offers — and this row said it *"is GREEN while
+this row is open and goes RED the day a rule lands, which is the signal to close this row and
+re-point the case at the refusal, not a regression."* The rule landed, the case went red, and it is
+re-pointed: `MarketingListStatusCellEscapingTest::test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not`
+now asserts the column still holds `'pending'`, then the 403, then drives BOTH offered values
+through the real route as the positive control, and
+`MarketingListStatusCellEscapingTest::test_a_note_saved_with_no_status_field_is_not_refused` holds
+the half that keeps the rule from locking a merchant out. **The old method name is deliberately not
+kept as an alias** — a citation of a renamed test can assert the opposite of what the code does,
+which is why `CitedTestMethodsExistTest` reported this paragraph the moment the rename landed and
+is how this sentence came to be rewritten rather than merely re-pointed. The sentinel remains
+deliberately not an attack string: the property under test is a value outside an enumerated set,
+which a harmless value proves exactly as well, and both repositories are public.
 
 ---
 
