@@ -198,8 +198,8 @@ final class MerchantAnalyticsFigures
          * READ ONCE AND SHARED, for the same reason the baseline counts are: the visits tile and
          * the rate derived from it must not disagree about when coverage starts.
          */
-        $visitCoverageStart = self::visitCoverageStart($storeId);
-        $visitCoverageNote = self::visitCoverageNote($visitCoverageStart, $from, $visits);
+        $visitCoverage = VisitCoverage::forStore($storeId);
+        $visitCoverageNote = $visitCoverage->partialPeriodNote($from, $visits);
 
         /*
          * ANA-002 — THE BASELINE, AND WHY ONLY THE TWO COUNTS GET ONE.
@@ -216,8 +216,9 @@ final class MerchantAnalyticsFigures
          *   complete as the 30 days after it". THAT IS FALSE. Visit rows carried no `store_id`
          *   at all until the attribution fix of 2026-11-20 (`SanitisedVisitor`'s docblock), and
          *   nothing is backfilled -- so an earlier window can be partly or wholly outside this
-         *   store's attributed history exactly as the money tiles are. `visitCoverageStart()`
-         *   is what measures it, and the two visit-derived comparisons are now suppressed when
+         *   store's attributed history exactly as the money tiles are. `VisitCoverage::forStore()`
+         *   is what measures it (a private helper of this class until `ANA-004`(f) moved it
+         *   whole), and the two visit-derived comparisons are now suppressed when
          *   the BASELINE window reaches back past coverage, for the same reason the money tiles
          *   were left alone. An independent review caught that the first version of this change
          *   disclosed only the CHOSEN window and left the baseline free to report a false trend.
@@ -269,10 +270,23 @@ final class MerchantAnalyticsFigures
          * its figure is a real non-zero number counted over only part of the window, so the
          * delta looks sound and is not.
          */
-        $baselineCovered = ! self::straddlesCoverage($visitCoverageStart, $baseline->from(), $baseline->to());
+        $baselineCovered = ! $visitCoverage->straddles($baseline->from(), $baseline->to());
 
         return [
             'coverage' => $money['coverage'],
+            /*
+             * `ANA-004`(f) / `GAP-227`(a)(3) — THE VISIT LOG'S OWN COVERAGE, beside the ledger's.
+             *
+             * It is the same KIND of thing as `coverage` above it: a statement about what the
+             * records can vouch for, not a figure. `MerchantAndPlatformFigureParityTest` declares
+             * both in `NOT_A_FIGURE_GROUP` for that reason.
+             *
+             * It travels as the OBJECT and not as a rendered sentence, which is the whole point:
+             * a string in a hint is reachable by one Blade, and an object can be asked. The
+             * screen prints `recordedFromStatement()`; the per-figure warnings it also produces
+             * are already composed into the hints above.
+             */
+            'visitCoverage' => $visitCoverage,
             'payments' => $money['payments'],
             'profit' => $money['profit'],
             /*
@@ -325,6 +339,11 @@ final class MerchantAnalyticsFigures
             'retention' => self::retention($storeId),
             'devices' => self::devices($storeId, $from, $to, $period),
             'channels' => self::channels($storeId, $from, $to, $period, $visits),
+            /*
+             * `ANA-004`(f). The CROSS-TAB of the two breakdowns above it -- see `deviceChannels()`
+             * for why the cross-tab is of these two dimensions and not of conversion by either.
+             */
+            'deviceChannels' => self::deviceChannels($storeId, $from, $to, $period, $visits),
             'sources' => self::sources($storeId, $from, $to, $period),
             'campaigns' => self::campaigns($storeId, $from, $to, $period),
             /*
@@ -770,7 +789,7 @@ final class MerchantAnalyticsFigures
      * NOTHING IS CLAMPED AND NOTHING IS INVENTED. The panel reads the merchant's CHOSEN period, like
      * the four breakdowns beside it, and when that period reaches back past the log's first row the
      * metric attaches `LOYALTY_LOG_COVERAGE` and this method answers it with the actual date. That
-     * is the `visitCoverageNote()` treatment rather than `retention()`'s, deliberately: a repeat
+     * is the `VisitCoverage::partialPeriodNote()` treatment rather than `retention()`'s, deliberately: a repeat
      * purchase needs two orders and therefore needs the longest honest window, whereas loyalty
      * activity is a period figure like orders and page views.
      *
@@ -889,87 +908,21 @@ final class MerchantAnalyticsFigures
     }
 
     /**
-     * The first page view this store ever logged, or null if it has never logged one.
+     * `ANA-004`(f) / `GAP-227`(a)(3) — THE THREE COVERAGE HELPERS MOVED TO `VisitCoverage`.
      *
-     * STORE-SCOPED BY HAND, because nothing else will do it. `shetabit_visits` carries `store_id`
-     * but the model is NOT in `config/tenancy.php`'s `scoped_models`, so `StoreScope` adds no
-     * predicate for any principal -- merchant, operator or guest. Without the `where` below, one
-     * tenant's long log would make every other tenant's short one look complete, and a
-     * single-tenant fixture cannot see the difference. Pinned by
-     * `VisitCoverageStartTest::test_the_coverage_start_is_this_stores_own`.
-     */
-    private static function visitCoverageStart(int $storeId): ?CarbonImmutable
-    {
-        $first = Visit::query()
-            ->where('store_id', $storeId)
-            ->min('created_at');
-
-        return $first === null ? null : CarbonImmutable::parse($first);
-    }
-
-    /**
-     * The sentence a figure carries when the window reaches back past the first page view --
-     * EMPTY STRING when it does not, which is most of the time and is the point.
+     * `visitCoverageStart()`, `visitCoverageNote()` and `straddlesCoverage()` were private statics
+     * here, so the knowledge they held was reachable only by this class and only as a string in a
+     * hint. The money tiles beside them have had an OBJECT since D1 (`LedgerCoverage`), which is
+     * why `/finance`, the export and a future figure can all ask it from when the ledger is
+     * complete. `GAP-227`(a)(3) records the asymmetry; `VisitCoverage` closes it and carries all
+     * three bodies, their boundaries and their two sentences verbatim.
      *
-     * THREE WAYS THIS RETURNS NOTHING, each for its own reason:
-     *
-     *   - NO ROWS AT ALL (`$start === null`). That is the no-page-views case, which the figures
-     *     already answer by refusing the division outright. A coverage sentence on top of it
-     *     would answer the same question a second time and differently.
-     *   - THE WINDOW STARTS AT OR AFTER COVERAGE. Nothing is missing, so there is nothing to say.
-     *     A permanent "data may be incomplete" note on every render is not a disclosure, it is
-     *     wallpaper: merchants stop reading it, and the real warning loses its meaning.
-     *   - NO VISITS IN THIS WINDOW (`$visits <= 0`), even though the store has logged some. Same
-     *     reason as the first: the refusal already covers it.
-     *
-     * IT DOES NOT RE-SCOPE THE FIGURES. The window stays exactly as the merchant asked for it,
-     * and the sentence says which part of it has data. Silently narrowing the period to the
-     * covered one would answer a question they did not ask and would make this tile disagree with
-     * the Orders tile beside it. Which of the two is wanted is a product question; saying nothing
-     * is wrong under either answer, which is why this is the part that can ship without one.
-     */
-    private static function visitCoverageNote(?CarbonImmutable $start, CarbonInterface $from, int $visits): string
-    {
-        if ($start === null || $visits <= 0 || ! $start->startOfDay()->greaterThan(CarbonImmutable::parse($from)->startOfDay())) {
-            return '';
-        }
-
-        return ' '.__('Page views are recorded against this store from :date, so this period is only partly covered. Earlier visits were not attributed to any store and cannot be counted here.', [
-            // `isoFormat` over `format` so the month name is translated; the locale is passed
-            // explicitly rather than relying on Carbon's global one being in step with the app's.
-            // `ltr()` because every other date this class prints is isolated, and an unwrapped
-            // Western-digit date reorders itself inside an Arabic sentence.
-            'date' => self::ltr($start->locale(app()->getLocale())->isoFormat('D MMM YYYY')),
-        ]);
-    }
-
-    /**
-     * Does this window BEGIN before page views were attributed to the store and END at or after
-     * that point? That is the case whose count is non-zero and still short.
-     *
-     * Whole days, for the same reason `visitCoverageNote()` uses them: coverage begins at a clock
-     * time while a window begins at midnight.
-     */
-    private static function straddlesCoverage(?CarbonImmutable $start, CarbonInterface $from, CarbonInterface $to): bool
-    {
-        if ($start === null) {
-            return false;
-        }
-
-        $day = $start->startOfDay();
-
-        return $day->greaterThan(CarbonImmutable::parse($from)->startOfDay())
-            && $day->lessThanOrEqualTo(CarbonImmutable::parse($to)->startOfDay());
-    }
-
-    /**
-     * Said when the EARLIER window is the one outside coverage, so its figure is understated and
-     * the delta is withheld. Separate from the note above because the two describe different
-     * windows and a merchant who sees one must not be told the other.
+     * The delegate below keeps this class's own call sites reading as they did; the object itself
+     * is returned to the caller under `visitCoverage`, beside the ledger's `coverage`.
      */
     private static function baselineUncoveredNote(): string
     {
-        return __('No change against the earlier period is shown: that period reaches back before page views were recorded against this store, so its figure would be understated and the comparison would report a trend that did not happen.');
+        return VisitCoverage::baselineUncoveredNote();
     }
 
     /** The one sentence every visit-derived figure has to carry. */
@@ -1237,7 +1190,7 @@ final class MerchantAnalyticsFigures
          */
         $buckets = [];
         foreach (self::groupedVisits($storeId, $from, $to, 'device') as $row) {
-            $label = trim((string) ($row->bucket ?? ''));
+            $label = self::deviceKey($row->bucket ?? null);
 
             $buckets[$label] = ($buckets[$label] ?? 0) + (int) $row->total;
         }
@@ -1248,7 +1201,7 @@ final class MerchantAnalyticsFigures
 
         foreach ($buckets as $label => $count) {
             $rows[] = [
-                'label' => $label === '' ? __('Device not recorded') : (string) $label,
+                'label' => self::deviceLabel((string) $label),
                 'count' => self::ltr(number_format($count)),
             ];
         }
@@ -1478,18 +1431,9 @@ final class MerchantAnalyticsFigures
         $hosts = [];
 
         foreach ($raw as $row) {
-            $referer = trim((string) ($row->bucket ?? ''));
-            $count = (int) $row->total;
+            $key = self::refererHostKey($row->bucket ?? null);
 
-            if ($referer === '') {
-                $key = '';
-            } else {
-                $host = parse_url($referer, PHP_URL_HOST);
-                // An unparseable referer is not a host and must not be printed as one.
-                $key = is_string($host) && $host !== '' ? strtolower($host) : '?';
-            }
-
-            $hosts[$key] = ($hosts[$key] ?? 0) + $count;
+            $hosts[$key] = ($hosts[$key] ?? 0) + (int) $row->total;
         }
 
         arsort($hosts);
@@ -1498,11 +1442,7 @@ final class MerchantAnalyticsFigures
 
         foreach ($hosts as $host => $count) {
             $rows[] = [
-                'label' => match ($host) {
-                    '' => __('No referring page recorded'),
-                    '?' => __('Referring page could not be read'),
-                    default => $host,
-                },
+                'label' => self::refererHostLabel((string) $host),
                 'count' => self::ltr(number_format($count)),
             ];
         }
@@ -1535,6 +1475,162 @@ final class MerchantAnalyticsFigures
 
             $notes[] = __('Only the :count most common referring pages were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.', [
                 'count' => self::ltr(number_format(self::MAX_REFERER_ROWS)),
+                'missing' => self::ltr(number_format($missing)),
+            ]);
+        }
+
+        return [
+            'rows' => $rows,
+            'period' => $period,
+            'hint' => implode(' ', $notes),
+        ];
+    }
+
+    /**
+     * `ANA-004`(f) — THE THREE FOLDING RULES, IN ONE PLACE BECAUSE THEY NOW HAVE TWO CALLERS EACH.
+     *
+     * `devices()` and `channels()` each held their own copy inline, which was right while each had
+     * one caller. The cross-tab below needs BOTH, and a second copy of "an unparseable referer is
+     * not a host" or "NULL and the empty string are one absence" is how two tables on one screen
+     * come to name the same visit differently -- the exact failure `devices()`'s own comment
+     * records SQL `GROUP BY` producing when it emitted two rows both labelled as an absence.
+     *
+     * The bodies are unchanged; only their location is.
+     */
+    private static function deviceKey(mixed $raw): string
+    {
+        return trim((string) ($raw ?? ''));
+    }
+
+    private static function deviceLabel(string $key): string
+    {
+        return $key === '' ? __('Device not recorded') : $key;
+    }
+
+    /** `''` for no referer, `'?'` for one that is not a URL, else the lower-cased host. */
+    private static function refererHostKey(mixed $raw): string
+    {
+        $referer = trim((string) ($raw ?? ''));
+
+        if ($referer === '') {
+            return '';
+        }
+
+        $host = parse_url($referer, PHP_URL_HOST);
+
+        // An unparseable referer is not a host and must not be printed as one.
+        return is_string($host) && $host !== '' ? strtolower($host) : '?';
+    }
+
+    private static function refererHostLabel(string $key): string
+    {
+        return match ($key) {
+            '' => __('No referring page recorded'),
+            '?' => __('Referring page could not be read'),
+            default => $key,
+        };
+    }
+
+    /** Distinct (device, referring page) pairs read before the list is capped; see the note the cap emits. */
+    private const MAX_DEVICE_CHANNEL_ROWS = 500;
+
+    /**
+     * `ANA-004`(f) — THE CROSS-TAB: DEVICE *BY* REFERRING PAGE.
+     *
+     * WHAT THE REQUIREMENT ASKED AND WHAT THE SCHEMA ALLOWS. `ANA-004` is "conversion, device and
+     * channel analysis", and its traceability row's (f) says what keeps it partial: *"the three
+     * named analyses each exist as a store-wide figure and none exists as a CROSS-TAB"*. The
+     * cross-tab a reader first wants is conversion BY device or BY channel, and that is not
+     * buildable here -- NOTHING links a visit row to an order row. Measured, not inherited:
+     * `shetabit_visits` carries `visitable_*` and `visitor_*` morphs and no order reference, and
+     * the only `orders` column that could have been the link is `order_source`, a three-value
+     * sales CHANNEL and not the identity of a visit. `GAP-227`(c) records it as structurally
+     * blocked and `D-N33` is the owner decision that would change it; the register explicitly
+     * refuses to infer attribution by time or address proximity, because that *"would be a guess
+     * presented as a measurement"*. `DeviceByChannelCrossTabTest` asserts the schema fact, so the
+     * day a link arrives this method's own hint is red rather than quietly false.
+     *
+     * SO THE CROSS-TAB IS OF THE TWO DIMENSIONS ON THE SAME ROW, and it is a real one: the joint
+     * distribution of page views over device and referring host. It answers what neither existing
+     * breakdown can -- that the traffic from one referrer is a different device mix from
+     * another's -- and it touches `D-N32` (what conversion counts) not at all.
+     *
+     * ONE ROW PER OBSERVED PAIR, NOT A GRID. A column per referring host is unbounded in width --
+     * a visitor authors the host -- and unreadable at the first long tail. Rows carry `device` and
+     * `channel` separately so the screen can put them in two columns, PLUS a composite `label`,
+     * because `FigureCsv::breakdownRows()` reads `label` and building the composite in the
+     * exporter would be a second definition of what a pair is called.
+     *
+     * THE CAP IS THE REFERRER LIST'S, FOR THE SAME REASON AND WITH THE SAME DISCLOSURE. Pairs are
+     * at least as numerous as hosts, so an uncapped read is strictly worse here; MAX + 1 is read
+     * so "exactly full" is distinguishable from "more than fits", and when the bound is reached
+     * the hint states how many visits are in no row -- a column that silently stops summing to
+     * the page-views tile is the defect this whole screen exists to prevent.
+     *
+     * @return array{rows: list<array{label: string, device: string, channel: string, count: string}>, period: string, hint: string}
+     */
+    private static function deviceChannels(int $storeId, CarbonInterface $from, CarbonInterface $to, string $period, int $visits): array
+    {
+        $raw = self::groupedVisits($storeId, $from, $to, ['device', 'referer'], self::MAX_DEVICE_CHANNEL_ROWS + 1);
+        $capped = count($raw) > self::MAX_DEVICE_CHANNEL_ROWS;
+
+        if ($capped) {
+            $raw = array_slice($raw, 0, self::MAX_DEVICE_CHANNEL_ROWS);
+        }
+
+        /*
+         * FOLDED IN PHP, which is not optional here. SQL groups NULL and the empty string apart on
+         * BOTH columns, so one absence can arrive as up to four rows; and the host is reduced from
+         * a full URL, which SQLite cannot do at all. Two distinct URLs on the same host are one
+         * pair, exactly as they are one row in `channels()`.
+         */
+        $pairs = [];
+
+        foreach ($raw as $row) {
+            $key = self::deviceKey($row->bucket0 ?? null)."\x00".self::refererHostKey($row->bucket1 ?? null);
+
+            $pairs[$key] = ($pairs[$key] ?? 0) + (int) $row->total;
+        }
+
+        arsort($pairs);
+
+        $rows = [];
+
+        foreach ($pairs as $key => $count) {
+            [$deviceKey, $hostKey] = explode("\x00", (string) $key, 2);
+
+            $device = self::deviceLabel($deviceKey);
+            $channel = self::refererHostLabel($hostKey);
+
+            $rows[] = [
+                // The composite is built HERE and nowhere else, so the file and the screen cannot
+                // disagree about what a pair is called.
+                'label' => $device.' — '.$channel,
+                'device' => $device,
+                'channel' => $channel,
+                'count' => self::ltr(number_format($count)),
+            ];
+        }
+
+        if ($rows === []) {
+            return [
+                'rows' => [],
+                'period' => $period,
+                'hint' => __('No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.'),
+            ];
+        }
+
+        $notes = [
+            self::visitsMeaning(),
+            __('Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.'),
+            __('There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.'),
+        ];
+
+        if ($capped) {
+            $missing = max(0, $visits - array_sum($pairs));
+
+            $notes[] = __('Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.', [
+                'count' => self::ltr(number_format(self::MAX_DEVICE_CHANNEL_ROWS)),
                 'missing' => self::ltr(number_format($missing)),
             ]);
         }
@@ -1705,17 +1801,40 @@ final class MerchantAnalyticsFigures
      *
      * @return list<object>
      */
-    private static function groupedVisits(int $storeId, CarbonInterface $from, CarbonInterface $to, string $column, ?int $limit = null, ?string $contains = null): array
+    private static function groupedVisits(int $storeId, CarbonInterface $from, CarbonInterface $to, string|array $column, ?int $limit = null, ?string $contains = null): array
     {
-        if (! in_array($column, self::GROUPABLE_VISIT_COLUMNS, true)) {
-            throw new \InvalidArgumentException('visits cannot be grouped by ' . $column);
+        /*
+         * `ANA-004`(f) — A LIST OF COLUMNS, SO THE CROSS-TAB IS THE SAME QUERY AND NOT A SECOND
+         * ONE. `deviceChannels()` groups by two dimensions; writing it its own `Visit::query()`
+         * would have added a second builder whose store predicate, window and column allowlist
+         * could drift from this one's, and the tenancy census would have had a second site to
+         * disposition. A single column still arrives as a string and the three existing callers
+         * are unchanged.
+         *
+         * THE BUCKET IS NUMBERED WHEN THERE IS MORE THAN ONE, because `bucket` cannot name two
+         * values: the caller reads `bucket` for one column and `bucket0`, `bucket1` for several.
+         */
+        $columns = is_array($column) ? array_values($column) : [$column];
+
+        if ($columns === []) {
+            throw new \InvalidArgumentException('visits cannot be grouped by nothing');
+        }
+
+        $projection = [];
+
+        foreach ($columns as $index => $name) {
+            if (! in_array($name, self::GROUPABLE_VISIT_COLUMNS, true)) {
+                throw new \InvalidArgumentException('visits cannot be grouped by ' . $name);
+            }
+
+            $projection[] = $name . ' as ' . (count($columns) === 1 ? 'bucket' : 'bucket' . $index);
         }
 
         $query = Visit::query()
-            ->selectRaw($column . ' as bucket, COUNT(*) as total')
+            ->selectRaw(implode(', ', $projection) . ', COUNT(*) as total')
             ->where('store_id', $storeId)
             ->whereBetween('created_at', [$from, $to])
-            ->groupBy($column)
+            ->groupBy($columns)
             ->orderByDesc('total');
 
         /*
@@ -1726,7 +1845,17 @@ final class MerchantAnalyticsFigures
          * comes back.
          */
         if ($contains !== null) {
-            $query->where($column, 'like', $contains);
+            /*
+             * THE FIRST COLUMN, AND THE ONE CALLER THAT USES THIS PASSES EXACTLY ONE. A pre-filter
+             * over several columns would have to decide whether it means any or all of them, and
+             * guessing either is how a campaign read starts silently dropping traffic -- so the
+             * question is refused rather than answered, because no caller asks it yet.
+             */
+            if (count($columns) !== 1) {
+                throw new \InvalidArgumentException('a visit pre-filter names one column, not ' . count($columns));
+            }
+
+            $query->where($columns[0], 'like', $contains);
         }
 
         if ($limit !== null) {

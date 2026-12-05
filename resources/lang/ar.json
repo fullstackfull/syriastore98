@@ -5939,5 +5939,19 @@
     "Collect the rest of the payment, then record it on the order.": "حصّل باقي المبلغ، ثم سجّله على الطلب.",
     "The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.": "تقول حالة الطلب إنّ جزءاً من المبلغ لا يزال مستحقاً، بينما يقول سجلّ الدفع إنه مدفوع. تحقّق من الصحيح قبل الشحن أو ردّ أي مبلغ.",
     "This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.": "يحمل هذا الطلب حالة لا يتعرّف عليها النظام، لذلك لن تحرّكه أي خطوة تلقائية. اضبط حالته يدوياً.",
-    "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.": "هذا الطلب مؤكّد ولم يبدأ أحد بتجهيزه. جهّز البضاعة، ثم سجّل المرحلة على الطلب."
+    "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.": "هذا الطلب مؤكّد ولم يبدأ أحد بتجهيزه. جهّز البضاعة، ثم سجّل المرحلة على الطلب.",
+    "Open the finance screen": "افتح شاشة المالية",
+    "The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.": "بطاقات الأموال أعلاه هي نفس أرقام شاشة المالية. افتحها لعرض حركات المحفظة وطلبات السحب والسجل المالي الكامل.",
+    "Pause": "إيقاف مؤقت",
+    "Resume": "استئناف",
+    "Paused — not being sent": "موقوف مؤقتًا — لا يُرسَل",
+    "Scheduled report paused.": "تم إيقاف التقرير المجدول مؤقتًا.",
+    "Scheduled report resumed.": "تم استئناف التقرير المجدول.",
+    "Pausing keeps the name, the period and the cadence; stopping deletes them.": "الإيقاف المؤقت يحتفظ بالاسم والفترة والتكرار؛ أما الإيقاف فيحذفها.",
+    "Devices by referring page": "الأجهزة حسب الصفحة المُحيلة",
+    "There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.": "لا يوجد في هذا المنتج أي ربط بين مشاهدة الصفحة والطلب، لذلك لا يمكن تحويل أي صف هنا إلى معدل تحويل.",
+    "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.": "لم تُسجَّل أي زيارات في هذه الفترة، لذلك لا يوجد تفصيل حسب الجهاز والصفحة المُحيلة. لا يُقدَّر أي رقم.",
+    "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.": "كل صف هو جهاز واحد مقترن بصفحة مُحيلة واحدة، فيظهر الجهاز مرة لكل صفحة مُحيلة وصل منها.",
+    "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.": "تمت قراءة :count من أكثر أزواج الجهاز والصفحة المُحيلة شيوعًا فقط، لذلك لا تساوي الأعداد أعلاه مشاهدات الصفحات لهذه الفترة: :missing زيارة غير ممثَّلة في أي صف.",
+    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "يبدأ سجل مشاهدات الصفحات لهذا المتجر في :date؛ أما الزيارات قبل ذلك فلم تُنسَب إلى أي متجر."
 }

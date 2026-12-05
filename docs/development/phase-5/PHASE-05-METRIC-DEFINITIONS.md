@@ -1662,9 +1662,12 @@ and not a count of sessions**, and §13 records the consequence for conversion.
 
 **Known limits, and the one that is quantified on screen.** `shetabit_visits.store_id` was NULL on
 every row until the attribution fix of 2026-11-20 and **nothing is backfilled**, so this store's
-history begins at its first attributed row. `visitCoverageStart()` measures that date per store and
-`visitCoverageNote()` prints it whenever the chosen window reaches back past it — by measurement,
-never by a hardcoded cut-over date. A comparison against an earlier window that **straddles** that
+history begins at its first attributed row. `VisitCoverage::forStore()` measures that date per store
+and `VisitCoverage::partialPeriodNote()` prints it whenever the chosen window reaches back past it —
+by measurement, never by a hardcoded cut-over date. (Both were private helpers of
+`MerchantAnalyticsFigures` named `visitCoverageStart` and `visitCoverageNote` until `ANA-004`(f)
+moved them whole into an object, the way the money tiles' coverage already was; neither name exists
+on that class any more, and the measurement, the boundaries and the sentence are unchanged.) A comparison against an earlier window that **straddles** that
 date is withheld entirely rather than shown, because its figure would be a real non-zero number
 counted over only part of the window and the delta would read as a trend that did not happen.
 

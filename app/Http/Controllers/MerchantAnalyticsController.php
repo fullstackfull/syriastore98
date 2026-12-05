@@ -546,6 +546,76 @@ class MerchantAnalyticsController extends Controller
     }
 
     /**
+     * ANA-003 (d) — PAUSE OR RESUME A STANDING REQUEST, WITHOUT DESTROYING IT.
+     *
+     * WHAT WAS WRONG. `is_active` has existed since ANA-003 and `ScheduledReportRunner::runDue()`
+     * has always filtered on it, so the engine could stop a schedule from the day it shipped —
+     * and nothing after `storeSchedule()` ever wrote the column. The merchant's only control was
+     * `destroySchedule()`, which DELETES: silencing a daily report for a week cost the name, the
+     * period and the cadence, to be rebuilt from memory afterwards. The requirement row calls that
+     * "IMPLEMENTED BUT UNREACHABLE — which for this requirement is ABSENT".
+     *
+     * THE DESIRED STATE IS SENT, NOT TOGGLED, and that is a correctness choice rather than a
+     * stylistic one. A toggle applied twice — a double submit, a re-POST after a back button, two
+     * tabs open on the same screen — lands on the opposite of what the merchant pressed, and the
+     * screen gives no indication of which state it reached. Sending `active` makes the request
+     * idempotent: pressing Pause twice leaves it paused, which is what the second press meant.
+     * `boolean` validation rather than a cast, so a value that is neither is refused in words
+     * instead of silently reading as `false` and pausing a report somebody tried to resume.
+     *
+     * THE ID IS RESOLVED THROUGH THE OWNERSHIP PREDICATE, never `find()` — the same reasoning as
+     * `destroySchedule()` below it, and the reason is `analytics_report_schedules` being absent
+     * from `config/tenancy.php`'s `scoped_models`: no global scope adds a predicate for anybody,
+     * so a bare `find()` would let one merchant silence another's report by guessing an id.
+     * `forCurrentPrincipal()` scopes to the store AND the employee and fails closed when either is
+     * absent.
+     *
+     * `$id` IS A METHOD ARGUMENT, so it is the ROUTE parameter and a posted `id` cannot change it.
+     * `Request::__get` reads `all()` BEFORE route parameters, so `$request->id` would have been
+     * the opposite answer — see the skill's "which request key does the handler read?".
+     *
+     * NOTHING ELSE ON THE ROW IS TOUCHED. `next_due_at` in particular is left alone: a schedule
+     * resumed after its due time passes is due at once, which is the honest reading of "resume",
+     * and recomputing it here would silently postpone the next report a merchant has just asked
+     * to start receiving again.
+     */
+    public function setScheduleActive(Request $request, $id)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        $validator = \Validator::make($request->all(), [
+            'active' => 'required|boolean',
+        ]);
+
+        if ($validator->fails()) {
+            return redirect()->route('analytics.index')
+                ->with('error', $validator->getMessageBag()->first());
+        }
+
+        $schedule = \App\Models\AnalyticsReportSchedule::forCurrentPrincipal()
+            ->where('id', (int) $id)
+            ->first();
+
+        if ($schedule === null) {
+            return redirect()->route('analytics.index')->with('error', __('Scheduled report not found.'));
+        }
+
+        $active = $request->boolean('active');
+
+        $schedule->is_active = $active;
+        $schedule->save();
+
+        return redirect()->route('analytics.index')->with(
+            'success',
+            $active ? __('Scheduled report resumed.') : __('Scheduled report paused.')
+        );
+    }
+
+    /**
      * ANA-003 — stop a standing request.
      *
      * THE ID IS RESOLVED THROUGH THE OWNERSHIP PREDICATE, never `find()`.

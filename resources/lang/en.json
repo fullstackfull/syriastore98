@@ -5974,5 +5974,19 @@
     "Collect the rest of the payment, then record it on the order.": "Collect the rest of the payment, then record it on the order.",
     "The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.": "The order status says part of the payment is outstanding while the payment record says it is paid. Check which is right before you ship or refund anything.",
     "This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.": "This order holds a status the system does not recognise, so no automatic step will move it. Set its status by hand.",
-    "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.": "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order."
+    "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.": "This order is confirmed and nobody has started picking it. Pick the goods, then record the stage on the order.",
+    "Open the finance screen": "Open the finance screen",
+    "The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.": "The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.",
+    "Pause": "Pause",
+    "Resume": "Resume",
+    "Paused — not being sent": "Paused — not being sent",
+    "Scheduled report paused.": "Scheduled report paused.",
+    "Scheduled report resumed.": "Scheduled report resumed.",
+    "Pausing keeps the name, the period and the cadence; stopping deletes them.": "Pausing keeps the name, the period and the cadence; stopping deletes them.",
+    "Devices by referring page": "Devices by referring page",
+    "There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.": "There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.",
+    "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.": "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.",
+    "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.": "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.",
+    "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.": "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.",
+    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "This store's page-view record begins on :date; visits before that were not attributed to any store."
 }

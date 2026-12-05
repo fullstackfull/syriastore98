@@ -69,7 +69,7 @@ a directly re-executable artefact, which is why it gets its own column.
 | `P5-6` | Retention and repeat purchase — **COMPLETE (metric 2026-11-17, surface 2026-11-20)** | 1 | `ARTEFACT` (1/1) | `ARTEFACT` (1/1) |
 | `P5-7` | Platform/operator reporting — **COMPLETE (2026-11-20)** | 5 | `ARTEFACT` (5/5) | `ARTEFACT` (5/5) |
 | `P5-8` | Export — **COMPLETE (half (a) 2026-11-20; half (b) 2026-11-21)** | 1 | `ARTEFACT` (1/1) | `NONE MAPPED` (0/1) |
-| `P5-9` | Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision** | 5 | `ARTEFACT` (5/5) | `ARTEFACT` (2/5) |
+| `P5-9` | Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision** | 5 | `ARTEFACT` (5/5) | `ARTEFACT` (3/5) |
 | `P5-10` | `/finance` profit figures — **ADDED AND SHIPPED 2026-11-17** | 1 | `ARTEFACT` (1/1) | `NONE MAPPED` (0/1) |
 | `P5-11` | `<x-ss.stat>` could not display a caveat — **SHIPPED 2026-11-17** | 1 | `ARTEFACT` (1/1) | `NONE MAPPED` (0/1) |
 | `P5-12` | the vendored reward listener destroys balances on orders that redeemed nothing — **SHIPPED 2026-11-17** | 2 | `ARTEFACT` (2/2) | `NONE MAPPED` (0/2) |
@@ -92,7 +92,7 @@ commit message, which is exactly the evidence `P05-23` says is not re-runnable.
 - **`P5-4`** — `Phase05BilingualAppearanceGateTest`, `CancelledOrders`, `CompletedRefunds`, `CustomerRetention`, `ShippingAndTax`, `UnpaidOrders`
 - **`P5-5`** — `CouponRedemption`, `CouponRedemptionCoverage`
 - **`P5-8`** — `ReportCsvHeaderLocalisationTest`
-- **`P5-9`** — `LoyaltyPanelTest`, `LoyaltyPointActivityMetricTest`, `AnalyticsExportRows`
+- **`P5-9`** — `LoyaltyPanelTest`, `LoyaltyPointActivityMetricTest`
 - **`P5-10`** — `FinanceInventoryValuationTest`
 - **`P5-11`** — `StatHintIsVisibleTest`
 - **`P5-12`** — `RewardRedemptionFlagTest`, `EventServiceProvider`
@@ -139,8 +139,10 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-iam001.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-nav004.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-p0518-handler-depth.py` (mapped by `PlatformOperatorOnly`)
+  - `tests/Support/bin/mutate-ana-001-003-004.py` (mapped by `ReportPermission`)
   - `tests/Support/bin/mutate-p0518-analytics-controller-census.py` (mapped by `ReportPermission`)
 - **`P5-9`** — Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision**
+  - `tests/Support/bin/mutate-ana-001-003-004.py` (mapped by `AnalyticsExportRows`)
   - `tests/Support/bin/mutate-p0511-loyalty-point-figures.py` (mapped by `LoyaltyPointFigures`)
   - `tests/Support/bin/mutate-mkt005-ledger.py` (mapped by `LoyaltyReconciliation`)
 - **`P5-13`** — D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED**

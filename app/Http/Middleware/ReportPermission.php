@@ -61,6 +61,10 @@ class ReportPermission
            can find by reading this map, and a future action that SHOULD carry a different
            permission would inherit this one silently. Named explicitly for that reason. */
         'storeSchedule' => self::REPORTS, 'destroySchedule' => self::REPORTS,
+        /* ANA-003(d). Pausing and resuming a schedule is the same authority as creating or
+           stopping one -- it decides whether store figures are e-mailed on a timer -- so it is
+           named here beside its siblings rather than inheriting the fallback. */
+        'setScheduleActive' => self::REPORTS,
         'storeThresholds' => self::REPORTS, 'storeMovementSettings' => self::REPORTS,
 
         'OrderReport' => self::ORDERS, 'order_reports_chart' => self::ORDERS, 'order_report_export' => self::ORDERS,

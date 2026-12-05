@@ -147,6 +147,13 @@ class AnalyticsRouteAuthorizationCensusTest extends TestCase
         'export' => 'Manage Reports',
         'storeSchedule' => 'Manage Reports',
         'destroySchedule' => 'Manage Reports',
+        /*
+         * `ANA-003`(d), 2026-12-05. SAME PERMISSION AS `destroySchedule` DELIBERATELY: pausing is
+         * the reversible half of stopping, so a principal who may delete a schedule may certainly
+         * suspend one, and a SEPARATE permission for the weaker action would be a name a merchant
+         * can assign themselves that unlocks nothing `Manage Reports` does not already unlock.
+         */
+        'setScheduleActive' => 'Manage Reports',
         'storeThresholds' => 'Manage Reports',
         'storeMovementSettings' => 'Manage Reports',
     ];

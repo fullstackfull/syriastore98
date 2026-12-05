@@ -279,7 +279,12 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'not a query: a static label helper on the model class'],
         'app/Support/Metrics/MerchantAnalyticsFigures.php|Order::query|parameter' => [5,
             'where(store_id, $storeId); $storeId is the entry parameter, fed only from getCurrentStore() or a schedule row'],
-        'app/Support/Metrics/MerchantAnalyticsFigures.php|Visit::query|parameter' => [3,
+        /* 3 -> 2 on 2026-12-05. The third site was `visitCoverageStart()`'s MIN(created_at),
+           which `ANA-004`(f) moved whole into `App\Support\Metrics\VisitCoverage` so a second
+           surface could ask the same question; it appears below under that file with the same
+           verdict and the same predicate. Nothing was removed and no site lost its `where`,
+           which is why the verdict totals did not move -- the row below is the same site. */
+        'app/Support/Metrics/MerchantAnalyticsFigures.php|Visit::query|parameter' => [2,
             'where(store_id, $storeId); $storeId is the entry parameter, fed only from getCurrentStore() or a schedule row'],
         'app/Support/Metrics/Metric.php|Order::onlyNewSales|none' => [1,
             'DATA-007, 2026-12-04. Metric::newSales() is `Order::onlyNewSales($this->orders($scope))` -- the ONE place every GMV entry point inherits the new-sale exclusion from, which is why it is in the metric base class rather than copied into each figure. The verdict is `none` because the static call carries no store predicate IN ITS OWN EXPRESSION, and that is the honest reading: the containment is the ARGUMENT. Order::orders($scope) is the scope-derived builder this whole file is built on, already counted as a `parameter` site in both figures classes, and onlyNewSales() only adds `replaced_order_id IS NULL` and an order_source predicate -- it can narrow a row set and cannot widen one, so it cannot reach a tenant the passed builder did not already allow'],
@@ -297,6 +302,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'whereIn(loyalty_point_transactions.store_id, $storeIds) from the metric scope, in the same expression that names the table; one builder factory feeds all eight aggregates so there is no second shape, and MetricScope refuses an empty list'],
         'app/Support/Metrics/StoreInventoryValuation.php|ProductVariant::disableCache|none' => [1,
             'window ended at a semicolon inside the join closure; the statement carries two store predicates and a whereColumn'],
+        'app/Support/Metrics/VisitCoverage.php|Visit::query|parameter' => [1,
+            'ANA-004(f). where(store_id, $storeId) in the same statement as the MIN(created_at); '
+            . '$storeId is the only constructor input, it is REFUSED when not positive (so the '
+            . 'open-ended "no store" read that `null_tenant => open` would otherwise permit cannot '
+            . 'be expressed), and the one caller is MerchantAnalyticsFigures::forStore(), whose own '
+            . 'store argument this file already vouches for in '
+            . 'test_the_merchant_figures_entry_point_takes_its_store_from_the_principal. This is '
+            . 'the site that left MerchantAnalyticsFigures above, carried over unchanged'],
     ];
 
     private function census(): AnalyticsTenancyCensus

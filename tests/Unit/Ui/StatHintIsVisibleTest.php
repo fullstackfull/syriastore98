@@ -432,8 +432,10 @@ class StatHintIsVisibleTest extends TestCase
         // backfills them, so a total across stores is only as covered as its least-covered
         // contributor; and the count of stores that have never logged one at all, whose zero
         // cannot be told apart from "never recorded". The last two are conditional, for the reason
-        // `MerchantAnalyticsFigures::visitCoverageNote()` records: a permanent "may be incomplete"
-        // note on every render is wallpaper, not a disclosure.
+        // `VisitCoverage::partialPeriodNote()` records: a permanent "may be incomplete" note on
+        // every render is wallpaper, not a disclosure. (Re-pointed 2026-12-05: the reason and the
+        // sentence are unchanged and both moved out of `MerchantAnalyticsFigures` with the method,
+        // under `ANA-004`(f).)
         // The file count stays at ten because this file already carried four hints.
         // 34 -> 35 and 10 -> 11 files [GAP-195 / OPS-002]: `superadmin/platform_resources.blade.php`,
         // the platform operator's resource measurements, carries ONE `:hint` -- inside a `@foreach`
