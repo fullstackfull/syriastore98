@@ -260,8 +260,16 @@ final class SupportAccessGate
      * ceiling on the REMAINING life is not a ceiling on the access -- see limb 1 below. So:
      *
      *   LIMB 1  `expires_at <= requested_at + ceiling`  -- was this window one the kind could have
-     *           been ISSUED? Closes the slide, where `expires_at` is pushed forward in individually
-     *           legal steps until a 240-minute grant has run for days.
+     *           been ISSUED? Closes an `expires_at`-ONLY slide, where that one column is pushed
+     *           forward in individually legal steps until a 240-minute grant has run for days.
+     *           IT DOES NOT CLOSE EVERY SLIDE, and saying so plainly because an earlier revision of
+     *           this docblock did not: `requested_at` sits in the SAME `$fillable` as `expires_at`,
+     *           so a writer who re-stamps BOTH to `now` and `now + ceiling` satisfies both limbs
+     *           for ever. Found by the `tenant-authz-reviewer` on the fix itself. What holds that
+     *           shut is not this bound -- it is that NO route and NO handler updates a grant at
+     *           all: the one `create()` is in `SupportAccessGrants::request()` and the three
+     *           `forceFill()` sites write consent, revocation and use counters only. That
+     *           containment was unasserted until `SupportAccessGrantHasNoUpdatePathTest`.
      *   LIMB 2  `expires_at <= now + ceiling`           -- does it still have no more than the
      *           ceiling LEFT? Closes a row whose whole window was forged into the future, where the
      *           span is legal and the grant has two days ahead of it.
@@ -340,6 +348,12 @@ final class SupportAccessGate
          * ceiling, and the total window then grows without limit -- a 240-minute break-glass grant
          * running for days, one legal write at a time. That turns a one-write escalation into a
          * repeated-write one rather than closing it.
+         *
+         * THE LIMIT OF WHAT THIS LIMB CAN DO, stated here and not only in the summary above:
+         * `requested_at` is `$fillable` too, so re-stamping the PAIR defeats limb 1 by moving its
+         * own anchor. No bound written inside this method can close that, because both of its
+         * operands are writable by whoever can write either. The real containment is the absence of
+         * any update path, which `SupportAccessGrantHasNoUpdatePathTest` now asserts.
          */
         if ($grant->expires_at->greaterThan($grant->requested_at->copy()->addMinutes($ceiling))) {
             return false;

@@ -58,8 +58,15 @@ return [
      | again? 1440 minutes (24 hours) is a placeholder chosen to be short enough to be obviously
      | temporary and long enough to span one support conversation.
      |
-     | `SupportAccessGrantFactory::request()` REFUSES a longer duration — the bound is enforced at
-     | the only place a grant can be created, not advertised in a comment.
+     | `SupportAccessGrants::request()` REFUSES a longer duration — the bound is enforced at the
+     | only place a grant can be CREATED, not advertised in a comment.
+     |
+     | CHANGED 2026-12-05, AND THIS KEY IS NO LONGER CREATION-ONLY. `SupportAccessGate::
+     | withinKindCeiling()` re-derives the ceiling on EVERY USE, for ordinary `support` grants as
+     | much as for emergency ones. So answering this question DOWNWARDS now kills grants that are
+     | already live and already consented, at their next door hit — it does not merely bind the next
+     | one. That consequence was documented under the emergency key only, where it reads as a
+     | break-glass concern; it applies here too, on the path every ordinary support session takes.
      */
     'max_duration_minutes' => env('SUPPORT_ACCESS_MAX_DURATION_MINUTES', 1440),
 

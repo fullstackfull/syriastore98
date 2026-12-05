@@ -72,7 +72,18 @@ class TicketAssignmentAndSlaTest extends SecurityTestCase
         [$owner, $store] = $this->makeTenant();
         $this->owner = $owner;
         $this->ownStore = $store;
-        $this->staff = $this->makeStaff($this->owner);
+        /*
+         * AN EXPLICIT NAME CARRYING A CHARACTER BLADE ESCAPES, and this is the fix for a real red
+         * rather than a decoration. The assignee assertion below compared a model attribute against
+         * RENDERED text, so it was green only while the generated name happened to contain no such
+         * character: it went red on 2026-12-05 against a correct page, `Mr. Owen O'Keefe` having
+         * rendered as `Mr. Owen O&#039;Keefe`. Decoding the page, or escaping the expectation,
+         * fixes the red but leaves the case driven by the faker's dice -- MEASURED: with a
+         * generated name the raw-print mutation (`{{ }}` -> `{!! !!}`) SURVIVES, because on most
+         * rolls the two spellings are identical. Pinning the name is what makes the case
+         * deterministic AND able to tell an escaped page from an unescaped one.
+         */
+        $this->staff = $this->makeStaff($this->owner, ['name' => "Mu'tazz O'Keefe"]);
         $this->ticket = $this->ticketFor((int) $this->ownStore->id);
 
         $this->grantPermission(User::find($this->owner->id), 'Manage Support Ticket');
@@ -508,7 +519,27 @@ class TicketAssignmentAndSlaTest extends SecurityTestCase
             ),
             'The assignment card\'s assignee element is not on the page at all.'
         );
-        $this->assertSame($this->staff->name, trim($matches[1]),
+        /*
+         * DECODED BEFORE COMPARING, AND THE REASON IS A MEASUREMENT RATHER THAN TIDINESS. This
+         * compared the model attribute against the RENDERED text, so it was green only while the
+         * fixture's generated name happened to contain no character Blade escapes. It went red on
+         * 2026-12-05 against correct code and a correct page -- `Mr. Owen O'Keefe` rendered as
+         * `Mr. Owen O&#039;Keefe` -- which is a test that passes on the faker's dice, the shape
+         * CLAUDE.md §3 keeps recording in other forms.
+         *
+         * `e()` AND NOT `html_entity_decode()`, having written the decode first and then measured
+         * what it gives up. Decoding the rendered text fixes the red too, but it compares a DECODED
+         * page against a raw attribute, so a card printing the name through `{!! !!}` would satisfy
+         * it just as well -- the assertion would stop being able to tell an escaped page from an
+         * unescaped one. `e()` is exactly what Blade's `{{ }}` does, so this compares the rendered
+         * text against what correct rendering produces.
+         *
+         * NEITHER HALF WORKS ALONE, and the mutation harness is what established it: with a
+         * GENERATED name the raw-print mutation SURVIVES `e()`, because on most rolls the escaped
+         * and unescaped spellings are identical. It is `setUp()`'s pinned `Mu'tazz O'Keefe` that
+         * makes this limb bite; the two changes are one fix and removing either re-opens the hole.
+         */
+        $this->assertSame(e($this->staff->name), trim($matches[1]),
             'The assignment card does not name the assignee; the page may still mention them in the '
             . 'dropdown, which is why this assertion reads the card\'s own element.');
     }
