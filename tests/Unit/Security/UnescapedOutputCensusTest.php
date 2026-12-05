@@ -29,9 +29,13 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,399 Blade
- * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
- * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,390 Blade
+ * SUPERSEDED READING, kept per this file's convention and marked because two sentences that both
+ * look current is how a reader picks the wrong one: *"1,979 of the 2,356 raw-print sites are safe
+ * by shape. 377 are named here, out of 1,399 Blade files of which 500 hold a raw print at all."*
+ * Every figure in it has moved; the measured ones are in the sentence below, and the integer
+ * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
+ *
+ * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,400 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1042,7 +1046,17 @@ final class UnescapedOutputCensusTest extends TestCase
            an assertion; it caught an assertion that had stopped existing. The dead code was
            found with `token_get_all()`, which is the only way to ask that question -- a grep
            for the assertion finds it present and a lint finds the file valid. */
-        $this->assertSame(1399, count(Census::bladeFiles($this->root())),
+/*
+           1,399 -> 1,400 on 2026-12-05, lane P-MKT2 / `MKT-001` (d): ONE first-party view,
+           `resources/views/coupon/_redemption_coverage.blade.php`, the sentence that states what
+           the coupon list's new `Redemptions` column counts. ZERO RAW PRINTS -- checked by reading
+           the whole file and by asking `scannableFiles()`, not inferred from the other figures:
+           every interpolation is `{{ }}`, over `MetricCaveat::message()` and `__()`, and the only
+           comment-delimiter matches are its own. ALL SIX figures were re-measured in ONE pass on
+           this tree by calling the helpers directly -- 1,400 / 503 / 2,379 / 377 / 2,002 -- rather
+           than read off successive failing runs, which is the mistake this cell records four
+           times. The five others did not move. */
+        $this->assertSame(1400, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

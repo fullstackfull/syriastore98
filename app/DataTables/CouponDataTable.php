@@ -6,6 +6,7 @@ use App\Services\TableFilterMemory;
 use App\Models\Coupon;
 use App\Support\DsBadge;
 use App\Models\Utility;
+use App\Support\Metrics\CouponRedemptionsByCoupon;
 use Illuminate\Database\Eloquent\Builder as QueryBuilder;
 use Yajra\DataTables\EloquentDataTable;
 use Yajra\DataTables\Html\Builder as HtmlBuilder;
@@ -60,6 +61,40 @@ class CouponDataTable extends DataTable
                 ? DsBadge::render('success', __('Active'))
                 : DsBadge::render('danger', __('In-Active'));
         })
+        /*
+         * `MKT-001` (d) -- HOW MANY ORDERS ACTUALLY USED THIS COUPON.
+         *
+         * The traceability row: *"(d) PARTIALLY IMPLEMENTED -- marketing PERFORMANCE figures. No
+         * per-coupon redemption count or revenue... The per-coupon redemption COUNT is buildable
+         * now."* Before this the list showed what a coupon IS -- name, code, discount, limit,
+         * expiry, status -- and nothing about whether anybody had taken it: a merchant could read
+         * `coupon_limit` of 50 and had no way to learn that 3 had gone.
+         *
+         * `null` RENDERS AS "Not available", NEVER AS 0 -- `CustomerDataTable`'s rule for the
+         * ledger money columns, and the reason is the same one in a different table. A 0 here is a
+         * claim ("this coupon has never been used"), and for a store with no countable redemption
+         * records it would be false for every row at once. {@see
+         * \App\Support\Metrics\CouponRedemptionsByCoupon} decides which of the two this is, from
+         * the store's own coverage, and `coupon/_redemption_coverage.blade.php` states it on the
+         * screen beside the column.
+         *
+         * NO RATE. `coupon_limit` is one cell away and the division is NOT made: a redemption rate
+         * needs a denominator nobody has defined, and the row records it as a decision rather than
+         * work. `CouponListShowsRedemptionsTest::test_the_list_states_no_rate()` pins that.
+         *
+         * ONE QUERY PER DRAW, not one per row: the tally is resolved once for the page and read by
+         * key. A per-row lookup would be the N+1 `CustomerDataTable`'s money columns could not
+         * avoid and this one can, because the figure is a whole-store aggregate rather than a
+         * per-model resolve.
+         *
+         * NOT IN `rawColumns()` -- it is a formatted integer or a translated phrase and yajra
+         * escapes it, which is the right answer when nothing in the cell is ever markup.
+         */
+        ->addColumn('redemptions', function (Coupon $coupon) {
+            $count = $this->redemptions()->countFor((int) $coupon->id);
+
+            return $count === null ? __('Not available') : number_format($count);
+        })
         ->addColumn('action', function (Coupon $coupon) {
             return view('coupon.action', compact('coupon'));
         })
@@ -67,6 +102,29 @@ class CouponDataTable extends DataTable
         // and escapes the number. `status` is a DS badge built here, so it is raw AND has a
         // closure -- the shape DataTableRawColumnsTest requires -- and DsBadge escapes its label.
         ->rawColumns(['discount_amount','status','action']);
+    }
+
+    /** `MKT-001` (d). Memoised per draw; see {@see self::redemptions()}. */
+    private ?CouponRedemptionsByCoupon $redemptions = null;
+
+    /**
+     * `MKT-001` (d). The per-coupon redemption counts for THIS draw, resolved once.
+     *
+     * THE STORE COMES FROM THE AUTHENTICATED PRINCIPAL, exactly as `query()` below takes its tenant
+     * predicate: `getCurrentStore()`, never a request value. A non-positive id yields no counts
+     * rather than every tenant's -- the class fails closed and says so.
+     *
+     * AND IT IS THE SAME CALL `query()` MAKES, WHICH IS THE POINT RATHER THAN A COINCIDENCE.
+     * `getCurrentStore()` answers 1 for a platform operator with no `current_store` (measured in
+     * `app/Helper/helper.php`), so the list this operator is served and the counts in it are about
+     * the SAME store. A figure resolved from a different store than the rows beside it would be
+     * worse than no figure: it would be a true number against the wrong list. That operator read
+     * access is an existing owner decision (`CouponOperatorRightsTest`: read and export only) and
+     * nothing here widens it.
+     */
+    private function redemptions(): CouponRedemptionsByCoupon
+    {
+        return $this->redemptions ??= CouponRedemptionsByCoupon::forStore((int) getCurrentStore());
     }
 
     /**
@@ -160,6 +218,10 @@ class CouponDataTable extends DataTable
             'coupon_code' => ['title' => __('Code')],
             'discount_amount' => ['title' => __('Discount'), 'addClass' => 'ss-dt-num'],
             'coupon_limit' => ['title' => __('Limit')],
+            /* `MKT-001` (d). NOT ORDERABLE AND NOT SEARCHABLE, because the value is not in the
+               query: it is a whole-store aggregate joined in afterwards, so yajra has no column to
+               sort or filter on and offering either would be a control that silently does nothing. */
+            'redemptions' => ['title' => __('Redemptions'), 'orderable' => false, 'searchable' => false, 'addClass' => 'ss-dt-num'],
             'coupon_expiry_date' => ['title' => __('Expiry Date')],
             'status' => ['title' => __('Status')],
         ]);

@@ -64,6 +64,9 @@
 
 <div class="row">
     <div class="col-xl-12">
+    {{-- `MKT-001` (d). The `Redemptions` column says how many orders used each coupon; this says
+         what that number covers. The partial carries the reasoning. --}}
+    @include('coupon._redemption_coverage')
     <x-datatable :dataTable="$dataTable" />
     </div>
 </div>

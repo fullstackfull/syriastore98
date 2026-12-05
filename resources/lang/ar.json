@@ -6054,5 +6054,8 @@
     "Delete this collection?": "حذف هذه المجموعة؟",
     "The products themselves are not deleted.": "لا يتم حذف المنتجات نفسها.",
     "Delete this customisation?": "حذف هذا التخصيص؟",
-    "Answers already given on past orders are kept.": "يتم الاحتفاظ بالإجابات التي قُدِّمت على الطلبات السابقة."
+    "Answers already given on past orders are kept.": "يتم الاحتفاظ بالإجابات التي قُدِّمت على الطلبات السابقة.",
+    "Redemptions": "مرات الاستخدام",
+    "Redemptions count every order this store has on record with the coupon applied.": "تحتسب مرات الاستخدام كل طلب مسجَّل في هذا المتجر طُبِّقت عليه القسيمة.",
+    "Redemptions are counted from :date onwards.": "تُحتسب مرات الاستخدام اعتباراً من :date فصاعداً."
 }

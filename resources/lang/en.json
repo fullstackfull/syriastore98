@@ -6089,5 +6089,8 @@
     "Delete this collection?": "Delete this collection?",
     "The products themselves are not deleted.": "The products themselves are not deleted.",
     "Delete this customisation?": "Delete this customisation?",
-    "Answers already given on past orders are kept.": "Answers already given on past orders are kept."
+    "Answers already given on past orders are kept.": "Answers already given on past orders are kept.",
+    "Redemptions": "Redemptions",
+    "Redemptions count every order this store has on record with the coupon applied.": "Redemptions count every order this store has on record with the coupon applied.",
+    "Redemptions are counted from :date onwards.": "Redemptions are counted from :date onwards."
 }

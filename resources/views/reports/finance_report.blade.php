@@ -8,6 +8,20 @@
     <li aria-current="page" class="ss-breadcrumb__item">{{ __('Finance Report') }}</li>
 @endsection
 
+@section('action-button')
+    {{-- `MKT-001` (b) -- THE REVERSE DIRECTION. The traceability row: *"No analytics, report or
+         finance screen links to any marketing screen. Buildable with no owner decision: it is the
+         mirror of (a), one shared partial plus an include."*
+
+         THIS SCREEN HAD NO `action-button` SECTION AT ALL, so the section is created here rather
+         than an existing action area reused. The layout yields this section, so a view that
+         defines none simply renders no action area -- adding one is additive and changes nothing
+         else on the page. The gate is the DESTINATION's own predicate and lives in the partial. --}}
+    <div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
+        @include('marketing._marketing_link')
+    </div>
+@endsection
+
 @section('content')
     {{--
         ANA-001 -- FINANCE IN THE REPORTS CENTRE.
