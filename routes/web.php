@@ -106,6 +106,8 @@ use App\Http\Controllers\ModuleReviewController;
 use App\Http\Controllers\KhaltiPaymnetController;
 use App\Http\Controllers\PayHerePaymnetController;
 use App\Http\Controllers\ProductBrandController;
+use App\Http\Controllers\ProductCollectionController;
+use App\Http\Controllers\ProductCustomisationController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2756,6 +2758,39 @@ Route::get(
      */
     Route::post('product-brand-status', [ProductBrandController::class, 'changeStatus'])->name('product-brand.status');
     Route::post('product-brand-popular', [ProductBrandController::class, 'changePopular'])->name('product-brand.popular');
+
+    /*
+     * PRD-006 — product collections, manual and smart, and their link to a theme.
+     *
+     * A RESOURCE ROUTE PLUS ONE EXTRA POST, and the extra one is POST rather than GET on purpose:
+     * `placements` WRITES. Four handlers on this same page were GETs that wrote a column from
+     * query input, so an `<img src>` on any page a signed-in merchant visited flipped a row with
+     * no token and no click — see the note on `product-brand-status` below.
+     *
+     * `only(...)` and not the bare resource: there is no `show` screen, and a declared route with
+     * no handler is a 500 rather than a 404.
+     */
+    Route::resource('product-collection', ProductCollectionController::class)
+        ->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+    Route::post('product-collection/{id}/placements', [ProductCollectionController::class, 'placements'])
+        ->name('product-collection.placements');
+
+    /*
+     * PRD-003 — per-product customisations (text, file, colour, and a chosen option).
+     *
+     * Nested under the product because a customisation has no meaning without one, and the id in
+     * the path is checked against the caller's store in the handler — `Product` is registered with
+     * `StoreScope` and is NOT in `config/tenancy.php`'s `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     */
+    Route::get('product/{product}/customisation', [ProductCustomisationController::class, 'index'])
+        ->name('product-customisation.index');
+    Route::post('product/{product}/customisation', [ProductCustomisationController::class, 'store'])
+        ->name('product-customisation.store');
+    Route::put('product/{product}/customisation/{id}', [ProductCustomisationController::class, 'update'])
+        ->name('product-customisation.update');
+    Route::delete('product/{product}/customisation/{id}', [ProductCustomisationController::class, 'destroy'])
+        ->name('product-customisation.destroy');
 
     // Product Label
     Route::resource('product-label', ProductLabelController::class);

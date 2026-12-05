@@ -1594,6 +1594,29 @@ run_one verify-warehouse-transfer-on-mysql \
   "FRESH_MYSQL_DATABASE=warehouse_transfer_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
   "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# -------------------------------------------------------------------------------------------
+# PRD-003 / PRD-006 -- the product-collection and per-product-customisation migrations.
+#
+# WHAT ONLY A REAL ENGINE CAN SAY HERE, and it is the whole reason this harness exists rather
+# than a Feature test: SQLite's type affinity accepts everything the guards declare and reports
+# a different structure back. This one compares the migrated DDL with
+# `ProductCollectionSchema`/`ProductCustomisationSchema` column for column, so a `decimal(15,2)`
+# that MySQL would widen, an `unsignedBigInteger` that arrives signed, or a JSON column that
+# arrives as TEXT is a failure rather than an affinity. It also proves the three things SQLite
+# cannot: that the composite unique keys refuse a duplicate INCLUDING the `NULL != NULL` case on
+# `(cart_id, customisation_id)`, that Arabic survives the `utf8mb4` round trip in a JSON option
+# list, and that `LIKE ... ESCAPE '!'` matches a literal `%` in a merchant's rule value -- the
+# escape character is `!` because `ESCAPE '\'` is an unterminated string on MySQL and `ESCAPE
+# '\\'` is refused by SQLite, so one clause has to be correct on both.
+#
+# AND IT ASSERTS EVERY `down()` IS A NO-OP THAT LEAVES ALL ROWS, which is the rule GATE F wrote
+# in blood: two drafts dropped a column BECAUSE it existed and a rollback destroyed 45 real
+# `cost_price` values.
+run_one verify-prd-catalogue-migrations-on-mysql \
+  "PRDCAT_MYSQL_SOCKET=${SOCK}" "PRDCAT_MYSQL_HOST=${HOST}" "PRDCAT_MYSQL_PORT=${PORT}" \
+  "PRDCAT_MYSQL_DATABASE=prdcat_verify" "PRDCAT_MYSQL_USERNAME=${USER_NAME}" \
+  "PRDCAT_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

@@ -891,7 +891,16 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
 
                `$storeLess` is UNCHANGED at 57 through all eight, which is the evidence that none
                of them added cross-tenant exposure: every one names `store_id` at the call site. */
-            142,
+            /* 142 -> 143 [2026-12-05, the `n-catalog` merge]: ONE more raw statement,
+               `ProductCollectionResolver::rulesNamingOwnRows()`'s existence check on the row a
+               smart-collection rule names. The lane read 134 -> 135 against its own tree and
+               said so; 143 is the merged tree's, measured. It carries
+               `->where('store_id', (int) $storeId)` and returns `[]` for an unresolvable store
+               before it is reached, so it lands in `$scoped` and `$storeLess` is UNCHANGED --
+               which is the half worth reading, because it is the evidence that the collections
+               feature added no store-less reach. The store id is `getCurrentStore()`, taken from
+               the authenticated principal, never `$request->store_id`. */
+            143,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -953,7 +962,18 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                         /* 77 -> 85 on 2026-12-05: the whole of the +8 above lands here -- one
                            statement from `ORD-003` and seven from `INV-003`, which had been
                            unreflected since `3d86c11b5`. See the total's own note. */
-                        $this->assertSame(85, $scoped, 'statements naming store_id');
+                        /* 77 -> 78 on 2026-12-05 [`PRD-006`]: the reference-row existence check in
+                           `ProductCollectionResolver::rulesNamingOwnRows()`. `$storeLess` is
+                           UNCHANGED at 57, which is the evidence that matters — a collections
+                           feature that reached a reference table WITHOUT a tenant predicate would
+                           move the other figure, and the total alone would have moved either way. */
+                        /* 85 -> 86 [2026-12-05, the `n-catalog` merge]: the one
+                           `ProductCollectionResolver` site above, which NAMES `store_id`. The
+                           figure to read beside it is `$storeLess`, which did NOT move -- a
+                           collections feature that reached a reference table without a tenant
+                           predicate would have moved that one, and the total alone would have
+                           risen either way. */
+                        $this->assertSame(86, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

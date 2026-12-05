@@ -29,8 +29,10 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,394 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,399 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
+ * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,390 Blade
+ * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1002,15 +1004,53 @@ final class UnescapedOutputCensusTest extends TestCase
            that is a text scan over Blade sources. It was fixed the way CLAUDE.md prescribes,
            by rewording the comment to name the form in words, not by adding the file to an
            exception list. */
-        $this->assertSame(1394, count(Census::bladeFiles($this->root())),
+        /* AN EIGHTH MOVE, AND THE FIRST IN WHICH FIVE OF THE SIX FIGURES MOVED TOGETHER
+           [2026-12-05, `PRD-003` / `PRD-006`]: product collections and per-product customisations
+           add FIVE first-party Blade files, and unlike every rise recorded above THREE of them
+           hold raw prints, so this is the first entry where the lane could not write "the other
+           five did not move". ALL SIX were measured in one pass by calling the census helper on
+           this tree -- the mistake this comment records four times is reading them off successive
+           failing runs, and the method stops at the FIRST failing assertion, so a lane that edits
+           only this line never sees the other four:
+
+             bladeFiles      1,385 -> 1,390   the five views of the two screens
+             scannableFiles    500 ->   503   `product_collection/{edit,_form}`, `product_customisation/index`
+             sites           2,356 -> 2,379   +23
+             unsafe            377 ->   377   UNCHANGED, which is the claim worth making
+             safe by shape   1,979 -> 2,002   +23, the same 23
+             Form::/Html::   1,883 -> 1,906   +23, the same 23 again
+
+           THE THREE +23s BEING THE SAME 23 IS THE EVIDENCE, not a coincidence worth leaving
+           implicit: every raw print these screens add is a `{!! Form::… !!}` call, dispositioned
+           by shape as `laravelcollective/html: values and attributes through e()`, measured per
+           site through `Census::safeReason()` rather than inferred from the unsafe total staying
+           still. So the inventory needs no new entry and no new disposition was taken. The forms
+           are built with the collective builder for the same reason the rest of the merchant admin
+           is -- it escapes values and attributes -- and the only interpolations outside it are
+           `{{ }}`: a collection name, a product name, a customisation label, a colour swatch's
+           value, all merchant-written and all escaped.
+
+           1,390 AND 1,394 WERE EACH ONE TREE'S READING; THE MERGED TREE HOLDS 1,399, measured.
+           AND THE WAY THAT WAS NEARLY MISSED IS THE MOST IMPORTANT LINE IN THIS PARAGRAPH: the
+           merge that spliced this very comment in left it UNCLOSED, so FIVE of the six integer
+           assertions below spent a run inside a comment -- syntactically valid, reported as
+           passing, measuring nothing. `php -l` was clean and the test was green on those five.
+           The only instrument that noticed was the DERIVED PROSE RATCHET at the foot of this
+           method, which re-measures `bladeFiles()` itself rather than trusting the literal
+           above, and which exists because this file's own history records that a duplicated
+           figure is only safe if something checks it. It was added to stop prose drifting from
+           an assertion; it caught an assertion that had stopped existing. The dead code was
+           found with `token_get_all()`, which is the only way to ask that question -- a grep
+           for the assertion finds it present and a lint finds the file valid. */
+        $this->assertSame(1399, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(500, count(Census::scannableFiles($this->root())),
+        $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2356, count($sites),
+        $this->assertSame(2379, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(1979, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(2002, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
@@ -1026,7 +1066,7 @@ final class UnescapedOutputCensusTest extends TestCase
             }
         }
 
-        $this->assertSame(1883, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
+        $this->assertSame(1906, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
 
         /*

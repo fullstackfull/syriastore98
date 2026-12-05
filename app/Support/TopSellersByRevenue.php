@@ -67,21 +67,36 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 173, `price` = 74, `final_price` = 60, `variant_id` = 75,
+ *     `product_id` = 177, `price` = 77, `final_price` = 60, `variant_id` = 75,
  *     **`quantity` = 59 and `qty` = 45**, in 26 and 19 distinct files respectively.
  *
- * (THREE MOVED ON 2026-12-05 AND ALL SIX WERE RE-MEASURED IN ONE PASS, as this docblock's own
- * history twice records having to do after reading figures off successive failing runs:
- * `product_id` 171 -> 173, `variant_id` 73 -> 75 and `quantity` 57 -> 59, while `price` 74,
- * `final_price` 60 and `qty` 45 held, and the 26 / 19 file counts held too. ALL SIX NEW SITES ARE
- * ONE ARRAY LITERAL IN ONE METHOD AND NONE IS AN ORDER-LINE WRITER: `INV-003`'s
- * `WarehouseInventory::transfer()` upserts and increments a row of `product_warehouse_stock`, a
- * per-depot HOLDING -- how many of a product one warehouse has -- which this reader never sees.
- * A transfer moves units between a store's own depots and changes no order, no cart and no
- * revenue, which is exactly why it needed no owner authority. Measured per key with the census's
- * own definition on this head, not by counting the diff's `+` lines: a diff count cannot tell a
- * moved line from a new one, and this file's history already records a grep over-counting by 3
- * against the same census.)
+ * (FIVE MOVED ON 2026-12-05 ACROSS TWO LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS, as this
+ * docblock's own history twice records having to do after reading figures off successive failing
+ * runs. Measured per key with the census's own definition on the MERGED head, not by counting
+ * either lane's diff: a diff count cannot tell a moved line from a new one, and this file's
+ * history already records a grep over-counting by 3 against the same census. Neither lane's
+ * figures are true of this tree -- `variant_id` and `quantity` moved on one branch and not the
+ * other, `price` on the other and not the first, so the two docblocks disagreed on four of the
+ * six keys and each was right about itself.
+ *
+ * `INV-003` -- NO ORDER LINE. `WarehouseInventory::transfer()` upserts and increments a row of
+ * `product_warehouse_stock`, a per-depot HOLDING -- how many of a product one warehouse has --
+ * which this reader never sees. A transfer moves units between a store's own depots and changes
+ * no order, no cart and no revenue, which is exactly why it needed no owner authority.
+ *
+ * `PRD-003`/`PRD-006` -- NOR ARE THESE. The four new `product_id` sites are
+ * `ProductCustomisationController::store()` and `ProductCustomisations::put()`, which write the
+ * PRODUCT a customisation field belongs to and the product an ANSWER was given for, plus two
+ * `casts` entries on the two new models. A customisation answer is keyed on a cart line or an
+ * order, but it is not a line: it carries no quantity and no money.
+ *
+ * AND THE THREE NEW `price` SITES WRITE NOTHING AT ALL -- they are the only three in this
+ * census's history that are READS, and the distinction is load-bearing because `PRD-004`'s
+ * customisation price is explicitly another lane's (`PRICE-003`). All three are in
+ * `App\Support\Catalogue\CollectionRule`: the operator list a smart collection may use against
+ * `products.price`, that field's KIND, and its label. They name an EXISTING column so a merchant
+ * can write "price at most 50"; no price column was added to any table and no existing one was
+ * touched.)
  *
  * (FOUR MOVED ON 2026-12-03 WITH THE `GAP-143` SINGLE-TAX CORRECTION, AND UNLIKE THE
  * 2026-12-02 BATCH BELOW EVERY ONE OF THE 29 NEW SITES *IS* A CART- OR ORDER-LINE WRITER:

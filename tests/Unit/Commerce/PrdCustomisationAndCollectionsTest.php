@@ -35,18 +35,31 @@ use PHPUnit\Framework\TestCase;
  *              else. So an option can be offered but cannot cost anything, which is the half
  *              `PRD-004` then asks to be stored in the order.
  *
- *   TEXT       ORDER-LEVEL ONLY, and not per product. The vendored `AdditionalFieldInCheckout`
- *              offers `text`, `textarea`, `number` and `select` at checkout and stores the answers
- *              in `checkout_additional_fields(order_id, field_name, value)`. There is no product
- *              link and no price.
+ *   TEXT       BUILT PER PRODUCT, 2026-12-05. It WAS order-level only: the vendored
+ *              `AdditionalFieldInCheckout` offers `text`, `textarea`, `number` and `select` at
+ *              checkout and stores the answers in
+ *              `checkout_additional_fields(order_id, field_name, value)`, with no product link.
+ *              That table is UNCHANGED and still holds whatever past orders wrote. The per-product
+ *              path is `product_customisations(store_id, product_id, type, label, ...)` with
+ *              answers in `product_customisation_values`, keyed on `cart_id` before checkout and
+ *              `order_id` after, so two personalised products in one basket each carry their own.
+ *              Still no price -- see `PRD-004` below, which is deliberate and is asserted.
  *
- *   FILE       ORDER-LEVEL ONLY. `CheckoutAttachment` stores
- *              `checkout_attachments(product_order_id, attachment)` -- ONE attachment per order,
- *              with no product or variant column, so it cannot be a per-product customisation.
+ *   FILE       BUILT PER PRODUCT, 2026-12-05, same pair of tables. It WAS order-level only:
+ *              `CheckoutAttachment` stores `checkout_attachments(product_order_id, attachment)` --
+ *              ONE attachment per order, with no product or variant column -- and that table is
+ *              also unchanged. `product_customisation_values.file_path` is per answer, so a basket
+ *              with two personalised items can carry two files.
  *
- *   COLOUR     ABSENT. Neither field-type vocabulary offers a colour input: the product-field
- *              module offers text/textarea/date/select/radio/checkbox and the checkout module
- *              offers text/textarea/number/select.
+ *   COLOUR     BUILT, 2026-12-05, in a FIRST-PARTY vocabulary and NOT by editing a vendored one.
+ *              Both vendored vocabularies still lack it, which this file still asserts: the
+ *              product-field module offers text/textarea/date/select/radio/checkbox and the
+ *              checkout module offers text/textarea/number/select, and `packages/workdo/` is out
+ *              of bounds. `App\Support\Catalogue\CustomisationFieldType` is the one list --
+ *              text/textarea/colour/file/select, with `color` normalising to `colour` so an
+ *              existing integration posting the American spelling still works. A colour value is
+ *              judged by the SHARED `RichText::cssColor()` rule rather than by a second rule
+ *              written beside it.
  *
  * ONE SURFACE LOOKS LIKE THE ANSWER AND IS NOT, which is why it is named here. The vendored
  * `AdditionalCustomFields` module has a `type` column and an `options` JSON column and looks like a
@@ -63,15 +76,47 @@ use PHPUnit\Framework\TestCase;
  *           `order_id`, and `carts.size_data` (the `SizeGuideline` module's size selection) rides
  *           the cart line into `orders.product_json`.
  *
- *   PRICE   ABSENT, measured in both schema and code. **Not one** of the seven customisation and
+ *   PRICE   STILL ABSENT, AND NOW ABSENT ON PURPOSE. **Not one** of the NINE customisation and
  *           option tables carries a price, amount, surcharge or cost column, and `app/` contains no
- *           customisation-price concept under any spelling. So a customisation cannot cost anything
- *           anywhere in the platform, and `PRD-004`'s second half has no implementation to verify.
+ *           customisation-price concept under any spelling. The two tables PRD-003 added on
+ *           2026-12-05 are in that list, so the price-absence assertion below now covers them too
+ *           -- which is what keeps the exclusion honest rather than merely stated.
+ *
+ *           WHY IT IS AN EXCLUSION. `PRD-004` is owned by the pricing lane as `PRICE-003`, and the
+ *           missing column is the same object. A second lane adding it would be two lanes writing
+ *           one schema. WHERE IT GOES when that lane arrives, recorded here so the shape does not
+ *           have to be re-derived: `product_customisations` for the merchant's PRICE LIST (one
+ *           nullable decimal for a per-field surcharge, or a `price` key inside each entry of the
+ *           existing `options` JSON for a per-option one), and `product_customisation_values` for
+ *           the CHARGED amount, beside the `label_snapshot` and `type_snapshot` columns that are
+ *           already there for the same reason -- `PRD-004` says the ORDER RECORD, and a price read
+ *           live off the field at invoice time would re-price a historical order every time the
+ *           merchant edited their list. Nothing in `PRD-003` needs the price, which is why it was
+ *           built rather than blocked.
  *
  * -------------------------------------------------------------------------------------------------
- * `PRD-006`: NO COLLECTION ENTITY EXISTS.
+ * `PRD-006`: BUILT, 2026-12-05. THE PARAGRAPHS BELOW ARE WHY IT COULD NOT BE ASSEMBLED FROM WHAT
+ * WAS THERE, and they are kept because that is the argument for the three tables that now exist:
+ * `product_collections` (manual or smart by its `kind` column, with the rule set in `rules` and
+ * `rule_match` for all/any), `product_collection_products` (the manual membership, with a
+ * `position` so the merchant's arrangement is theirs), and `product_collection_placements` --
+ * THE THEME LINK, which is the piece this file said there was nothing to link TO.
  *
- * There is no `collections` or `product_collections` table. What exists is taxonomy and one
+ * WHY A PLACEMENT TABLE RATHER THAN A `theme_customizes` KEY, decided on three measured grounds:
+ * that table is read as a flat `pluck('value', 'name')` so a repeating structure has no place in
+ * it; it has a known duplicate-row hazard; and a placement needs ordering, an on/off switch and a
+ * joinable key, none of which a key/value row gives. A placement is per `(store_id, theme_id,
+ * slot)`, so switching theme does not destroy the arrangement built for the other one.
+ *
+ * WHAT IS NOT BUILT, STATED PLAINLY: no theme template renders a placement yet. The slots are
+ * declared (`App\Support\Catalogue\CollectionSlot`) and `ProductCollectionResolver::slotContent()`
+ * answers them, but `front_end/layouts/app.blade.php` exists in FOUR copies -- one per theme plus
+ * the `resources/views` fallback -- and editing storefront templates is Phase 03's lane.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT WAS THERE BEFORE, AND WHY IT WAS NOT A COLLECTION
+ *
+ * There was no `collections` or `product_collections` table. What existed is taxonomy and one
  * rule engine that is not reusable:
  *
  *   - `categories` -- and `products.category_id` is SINGLE-VALUED, so a product belongs to one
@@ -101,7 +146,12 @@ class PrdCustomisationAndCollectionsTest extends TestCase
     private const PRICE_LIKE = '/(^|_)(price|amount|surcharge|cost|fee|extra)(_|$)/i';
 
     /**
-     * The seven tables that model a customisation, an option or a checkout answer.
+     * The NINE tables that model a customisation, an option or a checkout answer.
+     *
+     * SEVEN UNTIL 2026-12-05. The last two arrived with `PRD-003` and are listed here deliberately:
+     * this is the set `test_no_customisation_table_can_hold_a_price()` walks, so adding them is
+     * what makes the `PRD-004` exclusion an ASSERTION rather than a promise in prose. A lane that
+     * puts a price column on either of them fails that test and has to come and read why.
      *
      * @var list<string>
      */
@@ -113,6 +163,8 @@ class PrdCustomisationAndCollectionsTest extends TestCase
         'checkout_attachments',
         'additional_custom_fields',
         'product_additional_custom_fields',
+        'product_customisations',
+        'product_customisation_values',
     ];
 
     /** @return list<string> every host and vendored migration path */
@@ -168,6 +220,35 @@ class PrdCustomisationAndCollectionsTest extends TestCase
     }
 
     /** @return list<string> the quoted field-type literals a module's PHP offers */
+    /**
+     * One repository file's source with its PHP comments stripped, or null when it is not there.
+     *
+     * COMMENTS ARE STRIPPED because this file's own docblocks quote the very constants the
+     * assertions look for — `const COLOUR = 'colour'` appears in prose two screens above — and a
+     * census that reads comments can be satisfied by writing about the thing it measures. CLAUDE.md
+     * records eight occasions, four of them on one day.
+     */
+    private function sourceOf(string $relative): ?string
+    {
+        $path = dirname(__DIR__, 3) . '/' . $relative;
+
+        if (! is_file($path)) {
+            return null;
+        }
+
+        $out = '';
+
+        foreach (token_get_all((string) file_get_contents($path)) as $token) {
+            if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+
+            $out .= is_array($token) ? $token[1] : $token;
+        }
+
+        return $out;
+    }
+
     private function fieldTypeLiteralsIn(string $packageRelativePath): array
     {
         $root = dirname(__DIR__, 3) . '/packages/workdo/' . $packageRelativePath;
@@ -313,7 +394,16 @@ class PrdCustomisationAndCollectionsTest extends TestCase
     }
 
     /**
-     * `PRD-003`, THE COLOUR HALF: neither field-type vocabulary offers a colour input.
+     * `PRD-003`, THE COLOUR HALF — BOTH SIDES OF IT, which is why this method kept its assertion
+     * and gained a sibling rather than being deleted.
+     *
+     * THE VENDORED VOCABULARIES STILL LACK COLOUR, and that is still worth asserting: they are in
+     * `packages/workdo/`, which is out of bounds, so if a colour type ever appears in one of them
+     * somebody has edited vendored code and the next upgrade will silently drop it. This assertion
+     * now means "the vendored modules were NOT the place this was fixed" rather than "colour is
+     * missing".
+     *
+     * Where it WAS fixed is `test_the_first_party_vocabulary_offers_colour()` below.
      */
     public function test_no_field_type_vocabulary_offers_a_colour_customisation(): void
     {
@@ -333,19 +423,70 @@ class PrdCustomisationAndCollectionsTest extends TestCase
                 $this->assertNotContains(
                     $colour,
                     $types,
-                    "PRD-003 names colour customisations and $description now offers a '$colour' "
-                    . "field type. PRD-003's disposition must be updated."
+                    "$description now offers a '$colour' field type. PRD-003's colour half was "
+                    . 'closed on 2026-12-05 in a FIRST-PARTY vocabulary '
+                    . '(App\\Support\\Catalogue\\CustomisationFieldType) precisely so that '
+                    . 'packages/workdo/ did not have to be touched. A colour type appearing HERE '
+                    . 'means vendored code was edited, and the next vendor upgrade will drop it.'
                 );
             }
         }
     }
 
     /**
-     * `PRD-003`, THE FILE HALF: the only file a shopper can attach is attached to the ORDER, not to
-     * a product line.
+     * `PRD-003`, THE COLOUR HALF, THE OTHER DIRECTION: the first-party vocabulary DOES offer it.
      *
-     * Asserted by the ABSENCE of a product column, which is what makes it an order attachment
-     * rather than a per-product customisation.
+     * BOTH DIRECTIONS OR NEITHER. Without this, the assertion above is satisfied by colour being
+     * absent everywhere — which was the state this file was written to record, and is exactly the
+     * reading a future reader would get from a green run. Together they say something sharper:
+     * colour exists, and it exists in the one place that survives a vendor upgrade.
+     *
+     * Read out of SOURCE rather than by calling the class, because this test case is also the
+     * premise for the one above and must not depend on an autoloader or a container to be
+     * comparable with it.
+     */
+    public function test_the_first_party_vocabulary_offers_colour(): void
+    {
+        $source = $this->sourceOf('app/Support/Catalogue/CustomisationFieldType.php');
+
+        $this->assertNotNull($source, 'PREMISE: the first-party vocabulary must exist at all');
+
+        foreach ([
+            "const COLOUR = 'colour'" => 'the canonical token',
+            "const TEXT = 'text'" => "PRD-003's text half",
+            "const FILE = 'file'" => "PRD-003's file half",
+            "'color' => self::COLOUR" => 'the American spelling, aliased so an existing caller works',
+        ] as $fragment => $why) {
+            $this->assertStringContainsString(
+                $fragment,
+                (string) $source,
+                'App\\Support\\Catalogue\\CustomisationFieldType no longer declares ' . $why
+                . ". PRD-003 names text, file and colour customisations; if this vocabulary has "
+                . 'moved or been renamed, update this test and the disposition above together.'
+            );
+        }
+
+        $this->assertStringNotContainsString(
+            'price',
+            strtolower((string) $source),
+            'the customisation PRICE is PRD-004 and belongs to the pricing lane (PRICE-003). A '
+            . 'price concept in this vocabulary would be two lanes writing one schema.'
+        );
+    }
+
+    /**
+     * `PRD-003`, THE FILE HALF: `checkout_attachments` IS STILL ORDER-LEVEL, AND THAT IS NOW THE
+     * POINT RATHER THAN THE GAP.
+     *
+     * The per-product file path was added on 2026-12-05 as `product_customisation_values.file_path`
+     * — a NEW pair of tables — and this one was deliberately left alone, because it holds what
+     * past orders really uploaded and a migration that reshaped it would rewrite history. So this
+     * assertion has changed meaning: it used to say "a shopper cannot attach a file to a product
+     * line", and now it says "the old order-level table was not repurposed". If a `product_id`
+     * appears here, two tables are answering the same question and an order's attachment can be
+     * read from whichever one a given handler happens to use.
+     *
+     * `test_the_per_product_answer_table_exists()` below is the other half.
      */
     public function test_the_shopper_attachment_is_order_level_and_not_per_product(): void
     {
@@ -362,24 +503,139 @@ class PrdCustomisationAndCollectionsTest extends TestCase
             $this->assertNotContains(
                 $productColumn,
                 $columns,
-                "checkout_attachments.$productColumn now exists, so a shopper file can be attached "
-                . "to a product line. That is PRD-003's file customisation and its disposition "
-                . 'must be updated.'
+                "checkout_attachments.$productColumn now exists. PRD-003's per-product file "
+                . 'customisation is `product_customisation_values.file_path`; this vendored '
+                . 'order-level table was left alone on purpose, because it holds what past orders '
+                . 'uploaded. Two tables answering one question is worse than either alone.'
             );
         }
     }
 
     /**
-     * `PRD-006`: there is no collection entity, manual or smart.
+     * `PRD-003`, THE TEXT AND FILE HALVES, THE OTHER DIRECTION: the per-product answer table exists
+     * and is keyed so that two lines in one basket cannot share an answer.
+     *
+     * THE CART KEY IS THE WHOLE DIFFERENCE from the tables this replaces.
+     * `checkout_additional_fields` is keyed on `order_id` and `checkout_attachments` holds one row
+     * per order, so a basket with two personalised products had one answer and one file between
+     * them. A `cart_id` plus a `customisation_id` gives each line its own.
      */
-    public function test_no_product_collection_entity_exists(): void
+    public function test_the_per_product_answer_table_exists(): void
     {
-        foreach (['collections', 'product_collections', 'smart_collections'] as $table) {
-            $this->assertNull(
-                $this->columnsOf($table),
-                "A `$table` table now exists. PRD-006 asks for manual and smart product "
-                . 'collections linked to themes; its disposition must be updated and the '
-                . 'theme link checked.'
+        $fields = $this->columnsOf('product_customisations');
+        $values = $this->columnsOf('product_customisation_values');
+
+        $this->assertNotNull($fields, 'PRD-003 built `product_customisations`; it must still exist');
+        $this->assertNotNull($values, 'PRD-003 built `product_customisation_values`');
+
+        foreach (['store_id', 'product_id', 'type', 'label'] as $column) {
+            $this->assertContains($column, $fields, "product_customisations.$column");
+        }
+
+        foreach (['store_id', 'customisation_id', 'product_id', 'order_id', 'cart_id'] as $column) {
+            $this->assertContains(
+                $column,
+                $values,
+                "product_customisation_values.$column — the cart key is what gives each basket "
+                . 'line its own answer, and the order key is what makes it part of the order record'
+            );
+        }
+
+        foreach (['label_snapshot', 'type_snapshot'] as $column) {
+            $this->assertContains(
+                $column,
+                $values,
+                "product_customisation_values.$column — an answer stays legible after the merchant "
+                . 'renames or retires the field it was given against, which is also where PRD-004 '
+                . "'s charged price belongs when the pricing lane adds it"
+            );
+        }
+    }
+
+    /**
+     * `PRD-006`: THE COLLECTION ENTITY EXISTS, IS BOTH MANUAL AND SMART, AND IS LINKED TO A THEME.
+     *
+     * This method used to assert the ABSENCE of all three tables and was the red run that brought
+     * whoever built them here — which is what the docblock at the top of this file says should
+     * happen. It is now the positive assertion, naming each piece of the decision text separately,
+     * because "collections exist" and "collections can be linked to themes" are different claims
+     * and `PRD-006` asks for both: «مجموعات منتجات يدوية وذكية وربطها بالثيمات».
+     *
+     * ONE TABLE PER CLAUSE, so a partial regression names itself:
+     *   يدوية  (manual) -> `product_collection_products`, with a `position`
+     *   ذكية   (smart)  -> `product_collections.rules` + `rule_match`
+     *   بالثيمات (themes) -> `product_collection_placements`, per `(theme_id, slot)`
+     */
+    public function test_the_product_collection_entity_exists_in_all_three_parts(): void
+    {
+        $collections = $this->columnsOf('product_collections');
+
+        $this->assertNotNull($collections, 'PRD-006 built `product_collections`');
+
+        foreach (['store_id', 'name', 'slug', 'kind', 'status'] as $column) {
+            $this->assertContains($column, $collections, "product_collections.$column");
+        }
+
+        // ذكية — a smart collection is a rule set, and `rule_match` is the all/any switch.
+        foreach (['rules', 'rule_match'] as $column) {
+            $this->assertContains(
+                $column,
+                $collections,
+                "product_collections.$column — without it a collection cannot be SMART, which is "
+                . "half of PRD-006's text"
+            );
+        }
+
+        // يدوية — a manual collection is an arranged list, so `position` is not optional.
+        $members = $this->columnsOf('product_collection_products');
+        $this->assertNotNull($members, 'PRD-006 built `product_collection_products`');
+
+        foreach (['store_id', 'collection_id', 'product_id', 'position'] as $column) {
+            $this->assertContains(
+                $column,
+                $members,
+                "product_collection_products.$column — `position` is what makes a MANUAL "
+                . "collection the merchant's own arrangement rather than a set"
+            );
+        }
+
+        // ربطها بالثيمات — the clause this file previously recorded as having nothing to link TO.
+        $placements = $this->columnsOf('product_collection_placements');
+        $this->assertNotNull(
+            $placements,
+            "PRD-006's theme link is `product_collection_placements`. This file used to record "
+            . 'that `theme_customizes` is key/value and so there was nothing for a collection to '
+            . 'link to; if this table has gone, that gap is back.'
+        );
+
+        foreach (['store_id', 'collection_id', 'theme_id', 'slot', 'position', 'status'] as $column) {
+            $this->assertContains($column, $placements, "product_collection_placements.$column");
+        }
+    }
+
+    /**
+     * AND THE OLD ROUTE IS STILL CLOSED: `theme_customizes` is still key/value, so nothing has
+     * quietly started storing a collection in it alongside the placement table.
+     *
+     * Two stores for one fact is the hazard, not the key/value shape itself.
+     */
+    public function test_the_theme_customise_table_is_still_key_value(): void
+    {
+        $columns = $this->columnsOf('theme_customizes');
+
+        $this->assertNotNull($columns, 'PREMISE: theme_customizes is the table this is about');
+
+        foreach (['name', 'value'] as $column) {
+            $this->assertContains($column, $columns);
+        }
+
+        foreach (['collection_id', 'slot'] as $column) {
+            $this->assertNotContains(
+                $column,
+                $columns,
+                "theme_customizes.$column now exists, so a collection's placement can live in two "
+                . 'tables at once. The placement table is `product_collection_placements`; a flat '
+                . "pluck('value', 'name') read is why this one cannot hold a repeating structure."
             );
         }
     }

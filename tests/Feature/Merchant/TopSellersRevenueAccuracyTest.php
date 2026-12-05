@@ -999,11 +999,15 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 173, `price` = 74, `final_price` = 60,
-     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (Three moved on 2026-12-05 with `INV-003`'s
-     * warehouse transfer, which writes a per-depot HOLDING and no order line; the reasoning and the
-     * one-pass re-measurement of all six are in `TopSellersByRevenue`'s own docblock, which this
-     * one deliberately does not duplicate.) A reader that knows one spelling silently
+     * comments do not count): `product_id` = 177, `price` = 77, `final_price` = 60,
+     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (FIVE MOVED ON 2026-12-05 ACROSS TWO
+     * LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS. `INV-003`'s warehouse transfer writes a
+     * per-depot HOLDING and no order line; `PRD-003`/`PRD-006` adds four `product_id` sites that
+     * are a field's product, an answer's product and two `casts` entries -- none a line writer --
+     * and three `price` sites that are the FIRST READS this census has counted, a smart
+     * collection's rule vocabulary naming the EXISTING `products.price` rather than a new column.
+     * The reasoning per site is in `App\Support\TopSellersByRevenue`'s docblock, which this one
+     * deliberately does not duplicate.) A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.
      *
      * Four moved on 2026-12-03 with the `GAP-143` single-tax correction -- `product_id`

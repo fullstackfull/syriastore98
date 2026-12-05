@@ -383,7 +383,36 @@ class TenantModelClassificationTest extends TestCase
         // whose plan had lapsed passing a gate until the queue worker restarted), and on
         // production's non-taggable `database` store a model-cache flush degrades to a
         // `Cache::flush()` over everything, so every flag edit would erase the application cache.
-        $this->assertSame(120, $total, 'The model count changed. Re-run the classification and '
+        // 124, UP FROM 120 [2026-12-05, `PRD-003`/`PRD-006`], MEASURED by running this test: the four
+        // catalogue models -- App\Models\ProductCollection, ProductCollectionPlacement,
+        // ProductCustomisation and ProductCustomisationValue.
+        //
+        // ALL FOUR CARRY `store_id`, so all four land in the tenant-discriminated partition below,
+        // and NONE is allowlisted for scope enforcement, carries BelongsToStore, or is `Cachable`.
+        // Each of those three is a decision and not an omission:
+        //
+        // NOT ALLOWLISTED, NOT A TRAIT CARRIER: the same reasoning already recorded for
+        // FavouritePages and the theme-versioning models. `null_tenant => 'open'` means the global
+        // scope adds NO predicate when no tenant resolves, so a second implicit predicate would
+        // MASK a missing explicit one rather than back it up -- and these rows are read on the
+        // STOREFRONT, where `getCurrentStore()` reads the `web` guard and answers null for a
+        // shopper (or, for a shopper who also holds a panel login, answers for THAT merchant).
+        // Every read goes through `ProductCollectionResolver` or `ProductCustomisations`, which
+        // take the store as an argument and refuse with `whereRaw('1 = 0')` when it does not
+        // resolve -- fail closed rather than fail open. Driven, not described:
+        // `ProductCollectionResolverTest::test_a_null_or_unparseable_store_resolves_nothing_rather_than_everything`.
+        //
+        // NOT `Cachable`, measured rather than assumed. A manual collection's membership is a PIVOT
+        // write (`sync()`), which fires no model event on either side, so a cached read would serve
+        // the previous membership to a storefront page -- a merchant removing a product from a
+        // collection and watching it stay there. And a smart collection is a QUERY, not a row, so
+        // there is nothing for a row cache to invalidate. `ProductCollectionCacheTest` drives both
+        // halves, and found a live defect in the caching package while doing it: `CacheKey::
+        // getNestedClauses()` writes a nested group's TYPE into the key but not its BOOLEAN, so an
+        // `A AND B` group and an `A OR B` group collide -- two of one merchant's collections
+        // showing each other's products. That is why `ProductCollectionResolver::uncachedProducts()`
+        // opts out of the cache for the `Product` read too, which is not a performance choice.
+        $this->assertSame(124, $total, 'The model count changed. Re-run the classification and '
             . 'review the new model before anything is allowlisted: ' . implode(', ', $this->eloquentModels()));
     }
 
@@ -459,8 +488,21 @@ class TenantModelClassificationTest extends TestCase
         // the one of CTRL's five whose table carries `store_id`. CTRL's reasoning for it is the
         // paragraph immediately above, which arrived with the branch and declared 77 from a base
         // of 76 -- the reasoning is right and only the total had moved underneath it.
+        // 85, UP FROM 81 [2026-12-05, `PRD-003`/`PRD-006`]: `product_collections`,
+        // `product_collection_placements`, `product_customisations` and
+        // `product_customisation_values` all carry `store_id`. The column is real on all four, the
+        // rows are tenant-owned, and what changed is the count and not the classification rule.
+        // `product_collection_products` -- the manual membership pivot -- carries `store_id` too,
+        // DENORMALISED beside its two foreign keys and for the same reason
+        // `customer_segment_members` does: "which collections is this product in" must be
+        // answerable with a tenant predicate and no join, because a join whose predicate sits on
+        // the far table is the shape this codebase keeps getting wrong. It has no model, so this
+        // census cannot see it; `ProductCollectionResolverTest::
+        // test_a_planted_membership_row_cannot_pull_in_another_tenants_product` is what asserts it.
+        // Why none of the four is scope-enforced or `Cachable` is recorded beside the model count
+        // above.
         $this->assertCount(
-            81,
+            85,
             $this->tenantDiscriminated,
             "The set of models whose table carries a `store_id` column changed.\nMeasured now:\n  "
             . implode("\n  ", $this->tenantDiscriminated)
