@@ -964,6 +964,13 @@ Route::get(
     Route::post('chatgpt-setting', [SettingController::class, 'ChatgptSettings'])->name('chatgpt.setting');
     Route::post('stock-settings', [SettingController::class, 'StockSettings'])->name('stock.settings');
 
+    /*
+     * `PRICE-004` / `PRICE-005` / owner ruling `J18` — the merchant's discount-stacking rule.
+     * Its own controller, gated by `StoreSettingsAccess::permits()` in the handler, inside this
+     * group's middleware exactly as the 28 sibling settings writers are.
+     */
+    Route::post('discount-settings', [\App\Http\Controllers\DiscountStackSettingController::class, 'store'])->name('discount.settings');
+
     /** Email Setting Routes */
     Route::post('email-settings', [SettingController::class, 'saveEmailSettings'])->name('email.settings');
     Route::post('email-test', [SettingController::class, 'TestMail'])->name('email.test');

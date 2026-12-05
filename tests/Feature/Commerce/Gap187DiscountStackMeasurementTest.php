@@ -555,47 +555,73 @@ final class Gap187DiscountStackMeasurementTest extends SecurityTestCase
     */
 
     /**
-     * THE REGISTER SAYS "NO DISCOUNT-PRIORITY RULE SET". This asserts that, so the row's own
-     * finding cannot go stale silently: if somebody adds a priority rule, this test fails and
-     * `GAP-187` gets looked at.
+     * THE ABSENCE THIS CENSUS MEASURED HAS BEEN CLOSED, SO IT NOW MEASURES THE RULE.
+     * ==============================================================================
      *
-     * COMMENT-STRIPPED AND SCOPED, because CLAUDE.md §3 records EIGHT occasions where a census was
-     * satisfied — or broken — by prose about the thing it measures, four of them in one day. This
-     * file's own docblocks contain the phrase "discount priority" repeatedly; without stripping,
-     * this census would be satisfied by its own explanation of why it exists.
+     * This method asserted that no discount-priority mechanism existed in the pricing or coupon
+     * path, and said in its own failure message: *"If that is no longer true the register is
+     * stale — update it rather than this census."* `PRICE-004`/`PRICE-005` were decided by the
+     * owner on 2026-12-03 (`docs/development/OWNER-RULINGS-2026-12-03.md` §2, `J18`) and
+     * implemented as `App\Support\Commerce\DiscountStackPolicy`, so the absence is no longer
+     * the fact and an absence census over it would be a false instrument — it would keep reading
+     * as evidence that `PRICE-004` is unbuilt.
+     *
+     * **IT WAS INVERTED RATHER THAN DELETED, AND NOT BECAUSE IT WENT RED — IT DID NOT.** The
+     * needles it hunted (`discount_priority`, `stackingRule`, `noStack`, …) are spellings the
+     * implementation happens not to use, so the census would have gone on passing while stating
+     * the opposite of the truth. That is `CLAUDE.md` §3's dangerous-spellings lesson arriving from
+     * the other side: a list of forbidden names is short by the one that was actually chosen.
+     * Enumerating the SAFE set instead — *the rule exists and both paths consult it* — is
+     * checkable, and cutting either call site reddens this test.
+     *
+     * The seven measurement cases above are untouched and still pin the SHIPPED charges (72.00,
+     * 52.00, 54.00) through `api/{slug}/cart-list`. They are the strongest statement this file
+     * makes about `J18`: the rule's default is `STACK_ALL`, so those figures did not move when it
+     * landed, and if they ever do, these cases say so before a shopper does.
      */
-    public function test_no_discount_priority_rule_exists_in_the_pricing_or_coupon_path(): void
+    public function test_the_discount_priority_rule_now_exists_and_both_pricing_paths_consult_it(): void
     {
-        $paths = [
-            'app/Models/Product.php',
-            'app/Services/Commerce/CouponBasketAllocator.php',
-        ];
+        $policyPath = 'app/Support/Commerce/DiscountStackPolicy.php';
 
-        $needles = ['discount_priority', 'discountPriority', 'DISCOUNT_PRIORITY',
-            'priorityFor', 'stackingRule', 'STACKING', 'exclusiveDiscount', 'noStack'];
+        $this->assertFileExists(base_path($policyPath),
+            'PRICE-004 is answered by this class (owner ruling J18). Without it every assertion '
+            . 'below is vacuous.');
 
-        foreach ($paths as $path) {
-            $this->assertFileExists(base_path($path), 'premise: the file this census reads still '
-                . 'exists at this path. A census over a renamed file passes vacuously.');
+        $policy = $this->sourceWithoutComments($policyPath);
 
-            /* The TRAIT method, which takes a path relative to the repository root and asserts for
-               itself that stripping did not empty the file. */
-            $source = $this->sourceWithoutComments($path);
-
-            /* REACHABILITY: prove the stripped source is still the file, so a stripper that
-               returned '' could not make every assertion below pass. */
-            $this->assertStringContainsString('function', $source,
-                'premise: comment-stripping left real code behind.');
-
-            foreach ($needles as $needle) {
-                $this->assertStringNotContainsString($needle, $source, sprintf(
-                    'A discount-priority or anti-stacking mechanism named `%s` now exists in %s. '
-                    . 'GAP-187 records PRICE-004 as "Not located. No discount-priority rule set." '
-                    . 'If that is no longer true the register is stale — update it rather than '
-                    . 'this census.',
-                    $needle, basename($path)
-                ));
-            }
+        /* THE RULE ITSELF: a declared priority and the two stacking modes, in code not prose. */
+        foreach (['PRIORITY', 'STACK_ALL', 'HIGHEST_PRIORITY_ONLY', 'LAYER_FLASH_SALE',
+                  'LAYER_SALE_PRICE', 'LAYER_COUPON'] as $declaration) {
+            $this->assertStringContainsString($declaration, $policy, sprintf(
+                'the stacking policy no longer declares `%s`. PRICE-004 asks for an EXPLICIT '
+                . 'priority rule, and a rule with no named layers or no named modes is not one.',
+                $declaration
+            ));
         }
+
+        /* AND BOTH CALL SITES, which is what makes it a rule rather than a document. */
+        $this->assertStringContainsString(
+            'DiscountStackPolicy::flashSaleBaseFor',
+            $this->sourceWithoutComments('app/Models/Product.php'),
+            'the product reader no longer consults the stacking policy for its flash-sale base, '
+            . 'so a store configured for one discount only would silently compound the campaign '
+            . 'on the sale price again -- the exact figure the measurement cases above pin at '
+            . '72.00 for a STACKING store.'
+        );
+
+        $this->assertStringContainsString(
+            'DiscountStackPolicy::couponIsSuppressedFor',
+            $this->sourceWithoutComments('app/Services/Commerce/CouponBasketAllocator.php'),
+            'the coupon allocator no longer consults the stacking policy, so a coupon would stack '
+            . 'on an already-discounted line whatever the merchant configured.'
+        );
+
+        /* PREMISE, the other direction: these are the pricing files, read and not empty. */
+        $this->assertStringContainsString('ProductPrice',
+            $this->sourceWithoutComments('app/Models/Product.php'),
+            'premise: Product.php really is the file holding the pricing engine.');
+        $this->assertStringContainsString('discountForLine',
+            $this->sourceWithoutComments('app/Services/Commerce/CouponBasketAllocator.php'),
+            'premise: the allocator really is the file holding the per-line coupon share.');
     }
 }

@@ -472,22 +472,39 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
     */
 
     /**
-     * **KNOWN BAD. ACTIVATING THE PRICE-LIST MODULE SILENTLY SWITCHES OFF THE FLASH SALE.**
+     * **WAS KNOWN BAD. CLOSED 2026-12-03/04 BY OWNER RULING `J18`, AND THE PIN IS INVERTED RATHER
+     * THAN RELAXED — which is what this file's own register row asked for by name.**
      *
-     * Identical fixture to the control — same 10% flash sale, no tier rows at all — with
-     * `WholesaleProduct` in the plan's `modules`. The reader stops calling
-     * `Product::ProductPrice()` and asks `Wholesale_Product_price()` instead, which resolves its
-     * base from `$product->sale_price` and knows nothing about flash sales. So:
+     * The measurement that put it here: identical fixture to the control — same 10% flash sale,
+     * no tier rows at all — with `WholesaleProduct` in the plan's `modules`. The reader stopped
+     * calling `Product::ProductPrice()` and asked `Wholesale_Product_price()` instead, which
+     * resolves its base from `$product->sale_price` and knows nothing about flash sales:
      *
      *     control  (module off)  72.00     100.00 -> 80.00 sale -> 72.00 flash
-     *     measured (module on)   80.00     100.00 -> 80.00 sale.  FLASH SALE LOST.
+     *     WAS      (module on)   80.00     100.00 -> 80.00 sale.  FLASH SALE LOST.
+     *     NOW      (module on)   72.00     the same answer as the control.
      *
-     * The merchant's configured 10% flash sale does not reach the shopper, and nothing anywhere
-     * reports that it did not. A **higher** charge than the control, so it is not an auto-pick of
-     * the lowest price — it is `PRICE-004`'s missing precedence rule with the two engines
-     * disagreeing, and `PRICE-001`'s "one central pricing engine" measured as two.
+     * A merchant's configured promotion did not reach the shopper and nothing reported that it had
+     * not. `J18` (`docs/development/OWNER-RULINGS-2026-12-03.md` §2, APPROVED) requires that *"the
+     * same basket must produce the same financial result across every supported checkout and
+     * payment path"* and names `GAP-346` to be *"completed consistently"*, which is this.
+     *
+     * THE PRIORITY DID NOT CHANGE, THE SCOPE OF THE TOP LAYER DID.
+     * `DiscountStackPolicy::LAYER_PRICE_LIST` still outranks `LAYER_FLASH_SALE`, and the case
+     * below this one proves it: with a matching quantity tier the tier price wins outright, 5 x
+     * 60.00 = 300.00, with neither the sale price nor the campaign modifying it. What changed is
+     * the line where NO tier matches, where the price-list layer does not apply at all — so the
+     * next layer down governs. The old figure was the top layer claiming a line it had nothing to
+     * say about.
+     *
+     * AND IT IS NOT AN AUTO-PICK OF THE LOWEST PRICE, which `PRICE-005` forbids: the rule is the
+     * declared priority in `App\Support\Commerce\DiscountStackPolicy::PRIORITY`, and
+     * `DiscountStackRuleTest::test_the_rule_is_priority_and_not_the_lowest_price` drives a fixture
+     * where following the priority charges MORE than the lowest available figure.
+     *
+     * @see \App\Support\Commerce\WholesaleLinePrice::line()  the seam, host-side; no vendored file changed
      */
-    public function test_KNOWN_BAD_with_the_module_active_and_no_tier_rows_the_flash_sale_is_discarded(): void
+    public function test_with_the_module_active_and_no_tier_rows_the_flash_sale_now_applies(): void
     {
         [, $store] = $this->tenant('WholesaleProduct');
         $this->loadWholesaleProduct();
@@ -500,13 +517,75 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
 
         $data = $this->cartList($store, $shopper);
 
-        $this->assertSame('80.00', (string) ($data['total_sub_price'] ?? ''), sprintf(
-            'KNOWN BAD: 80.00 means the flash sale was discarded because WholesaleProduct is '
-            . 'active — the module replaced the pricing engine rather than adding a layer to it. '
-            . '72.00 would mean a precedence rule now exists (PRICE-004 arriving, or the wholesale '
-            . 'reader rebased on Product::ProductPrice()) and belongs in the register. Payload: %s',
+        $this->assertSame('72.00', (string) ($data['total_sub_price'] ?? ''), sprintf(
+            '80.00 means the price-list engine is discarding the merchant\'s flash sale again, on '
+            . 'a line with no matching tier -- GAP-346 reopened. 72.00 is the control\'s own '
+            . 'figure, which is what J18 requires of every path. Payload: %s',
             json_encode($data)
         ));
+    }
+
+    /**
+     * AND THE EXPLANATION MOVED WITH THE CHARGE, which is the half that fails silently.
+     *
+     * `PriceExplanation`'s wholesale arm accounted for `SalePriceBase::baseFor()` on a no-tier
+     * line and its prose said *"It does not apply a flash sale"*. Both were true before `J18` and
+     * both were false after it, and the symptom would not have been a wrong price: it would have
+     * been `reconciled => false` on every discounted wholesale line -- the explanation accounting
+     * for 80.00 while the shopper is charged 72.00. `PRICE-006` is that the preview can be relied
+     * on, so an explanation that quietly stops reconciling IS the defect.
+     *
+     * The engine key is asserted too, because an explanation that had fallen back to engine 1
+     * would reconcile for the wrong reason: it would be explaining a price nobody is charged.
+     */
+    public function test_the_explanation_reconciles_for_the_no_tier_line_the_campaign_now_governs(): void
+    {
+        [$merchant, $store] = $this->tenant('WholesaleProduct');
+        $this->loadWholesaleProduct();
+
+        $product = $this->product($store);
+        $this->flashSale($store, $product, 'percentage', 10.0);
+
+        /*
+         * THE PREVIEW IS NOT A STOREFRONT ROUTE, SO THE OTHER HALF OF THE SWITCH HAS TO BE SET.
+         * This measured as a red run against a correct implementation, which is why it is written
+         * down: `module_is_active()` reads `plans.modules` only when the REQUEST carries a
+         * `{slug}` or `{storeSlug}` route parameter (`app/Helper/helper.php`). The cases above
+         * drive `api/{slug}/cart-list`, so the plan column `tenant('WholesaleProduct')` sets is
+         * the switch for them; this one calls the preview service directly from the test body,
+         * where there is no route at all. There the helper falls through to `Auth::check()` and
+         * `ActivatedModule()`, so with nobody signed in it answers FALSE while every row in the
+         * fixture reads true -- exactly the trap `CLAUDE.md` records -- and the explanation would
+         * then reconcile against engine 1, for the wrong reason. `PriceExplanationTest`'s
+         * `activateWholesale()` sets both switches for the same reason.
+         */
+        \App\Models\userActiveModule::create([
+            'user_id' => $merchant->id, 'module' => 'WholesaleProduct',
+        ]);
+        Cache::flush();
+        $this->actingAs($merchant);
+
+        $explanation = \App\Services\Commerce\PriceExplanation::forProduct($store->slug, $product->id);
+
+        $this->assertSame(
+            \App\Services\Commerce\PriceExplanation::ENGINE_WHOLESALE,
+            $explanation['engine'],
+            'premise: the price-list engine is the one governing, so this is an explanation of the '
+            . 'charge and not of engine 1\'s separate answer.'
+        );
+
+        $this->assertTrue($explanation['reconciled'], sprintf(
+            'the breakdown no longer accounts for the charge. Residual %s. Explanation: %s',
+            (string) $explanation['residual'], json_encode($explanation)
+        ));
+
+        $this->assertSame(72.00, round((float) $explanation['unit_charged'], 2),
+            'the explanation reports a unit price other than the one GAP-346/J18 settled.');
+
+        $codes = array_column($explanation['components'], 'code');
+        $this->assertContains('flash_sale', $codes,
+            'the campaign that now governs this line is not named in the breakdown, so a merchant '
+            . 'reading it cannot see why the price fell.');
     }
 
     /**

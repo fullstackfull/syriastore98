@@ -1,0 +1,397 @@
+<?php
+
+namespace App\Support\Commerce;
+
+use App\Models\Product;
+use App\Models\Setting;
+
+/**
+ * `PRICE-004` + `PRICE-005` / owner ruling `J18` — THE EXPLICIT DISCOUNT PRIORITY AND STACKING RULE.
+ * =================================================================================================
+ *
+ * THE TWO RECOVERED REQUIREMENTS, verbatim from `DECISION-ID-REGISTER.md`:
+ *
+ *   `PRICE-004`  قواعد صريحة لأولويات الخصومات.
+ *                — *Explicit discount-priority rules*
+ *   `PRICE-005`  عدم اختيار أقل سعر أو جمع الخصومات تلقائياً.
+ *                — *Never auto-pick the lowest price, never auto-stack discounts*
+ *
+ * AUTHORITY: `docs/development/OWNER-RULINGS-2026-12-03.md` §2 (`J18`), APPROVED —
+ * *"Implement **deterministic, explainable** discount evaluation **through the existing pricing
+ * architecture**. **No parallel pricing engine.** … Explicit **eligibility, compatibility,
+ * priority and stacking** rules. **Do not stack mutually exclusive promotions.** Allow stacking
+ * **only** where explicitly authorized by merchant configuration and the approved business rules.
+ * **Prevent duplicate application** of a discount. … **the payable amount cannot become
+ * negative.** … **The same basket must produce the same financial result across every supported
+ * checkout and payment path.** … **If a specific conflict between two existing approved discount
+ * rules remains unresolved, present that exact conflict** — do not reopen the entire pricing
+ * policy."*
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT THE SHIPPED CODE DOES WITHOUT THIS CLASS, MEASURED
+ * -------------------------------------------------------------------------------------------------
+ * `Tests\Feature\Commerce\Gap187DiscountStackMeasurementTest` measured the stack and found **no
+ * priority table, no ordering constant and no "one discount only" gate anywhere in the path**. The
+ * order is an emergent property of which function each layer happens to sit in, and three of the
+ * layers are independent discounts that **COMPOUND**:
+ *
+ *   1. `sale_price` replaces `price`              `Product::ProductPrice()`'s base arm
+ *   2. a **flash sale**, taken off the SALE PRICE  the same method's `$latestSales` loop
+ *   3. a **coupon**, per line                     `CouponBasketAllocator::discountForLine()`
+ *
+ * So a 100.00 product with an 80.00 sale price under a 10% flash sale and a 10% coupon is charged
+ * 64.80: three discounts the merchant configured independently, applied on top of one another with
+ * nothing asking whether another had already applied. That is `PRICE-005`'s prohibition stated the
+ * other way round, and `J18`'s *"Do not stack mutually exclusive promotions"*.
+ *
+ * **ONE HALF OF `PRICE-005` WAS ALREADY SATISFIED, BY ACCIDENT, AND IS PRESERVED DELIBERATELY.**
+ * `sale_price` is an UNCONDITIONAL override, not a comparison, so a `sale_price` ABOVE `price` is
+ * honoured and the shopper pays the higher figure. The product therefore does **not** auto-pick the
+ * lowest price. This class keeps that property: {@see HIGHEST_PRIORITY_ONLY} applies the
+ * **highest-priority** discount, never the largest, which is what makes it deterministic and
+ * explainable rather than a cheapest-price search `PRICE-005` forbids by name.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE DEFAULT IS TODAY'S CHARGE, BYTE FOR BYTE, AND THAT IS THE POINT
+ * -------------------------------------------------------------------------------------------------
+ * {@see STACK_ALL} is the default and every expression it governs returns exactly what the shipped
+ * code returned. **No shopper's charge moves until a merchant changes the setting**, which is
+ * `J18`'s *"Allow stacking only where explicitly authorized by merchant configuration"* read in the
+ * one direction engineering may take on its own: a merchant who has configured three overlapping
+ * promotions and has been honouring all three is, today, explicitly configured for stacking. What
+ * the default should be for a store that has never seen the setting is **the owner's**, and it is
+ * stated as such in this lane's report rather than chosen here — `CLAUDE.md` §2 reserves a material
+ * change to what a shopper is charged, and flipping this default lowers every discounted shopper's
+ * saving.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * IT IS NOT A SECOND PRICING ENGINE, WHICH `J18` FORBIDS IN AS MANY WORDS
+ * -------------------------------------------------------------------------------------------------
+ * This class computes **no price**. It answers two questions the shipped engine then acts on:
+ * *which base does a flash sale come off* and *may a coupon reach this line*. Every figure stays
+ * `Product::ProductPrice()`'s and `Cart::getCouponTotalAmount()`'s, which is the same discipline
+ * {@see \App\Support\Commerce\SingleTaxApplication} and
+ * {@see \App\Services\Commerce\PriceExplanation} already use here. It reimplements no discount, no
+ * flash-sale window, no variant arm and no coupon gate.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * HOW THE STORE'S MODE IS READ, AND WHY NOT THROUGH `Utility::Setting()`
+ * -------------------------------------------------------------------------------------------------
+ * The predicate is an explicit `store_id` taken from the authenticated principal's own row — the
+ * product's, or the already-store-scoped coupon's — never from request input. `Setting` is not in
+ * `config/tenancy.php`'s `scoped_models`, so it carries no effective global scope and the
+ * predicate has to be written here (`CLAUDE.md` §1).
+ *
+ * `Utility::Setting()` is deliberately NOT used: it resolves its store from `\Auth::check()` first,
+ * so from a storefront request with no panel session it answers for whatever store it finds — the
+ * same trap `CLAUDE.md` records for `module_is_active()`. A pricing rule must not depend on who
+ * happens to be signed in.
+ *
+ * A missing, unreadable or unknown value reads as {@see STACK_ALL}. Failing to the shipped
+ * behaviour is the conservative arm: a typo in a settings row must not silently reduce what a
+ * shopper has already been promised at the basket.
+ */
+final class DiscountStackPolicy
+{
+    /*
+    |--------------------------------------------------------------------------
+    | THE LAYERS, AND THE DECLARED PRIORITY — `PRICE-004`
+    |--------------------------------------------------------------------------
+    */
+
+    /** The vendored `WholesaleProduct` price list / quantity tier. `PRICE-002`'s engine. */
+    public const LAYER_PRICE_LIST = 'price_list_tier';
+
+    /** An active `flash_sales` row naming this product. */
+    public const LAYER_FLASH_SALE = 'flash_sale';
+
+    /** `products.sale_price`, when present (`J17`: a stored `0` is absent). */
+    public const LAYER_SALE_PRICE = 'sale_price';
+
+    /** The vendored `ProductPricing` module's own rules. */
+    public const LAYER_PRICING_RULE = 'product_pricing_rule';
+
+    /** A `coupons` row the shopper applied, allocated per line. */
+    public const LAYER_COUPON = 'coupon';
+
+    /**
+     * THE PRIORITY, HIGHEST FIRST. Lower rank wins.
+     *
+     * **WHY THIS ORDER, each reason from the shipped code rather than from taste** — `PRICE-004`
+     * asks for an EXPLICIT rule, and a rule nobody can account for is not explicit:
+     *
+     *   1 `price_list_tier`  it REPLACES the engine, it does not discount its output.
+     *      `Price002WholesaleTierLayerMeasurementTest` measured that with `WholesaleProduct`
+     *      active the cart readers do not call `Product::ProductPrice()` at all, so a price list
+     *      is not a discount competing with the others — it is a different engine, and it outranks
+     *      them by construction.
+     *   2 `flash_sale`       time-boxed and merchant-initiated per campaign. A campaign is the
+     *      narrower, more deliberate act than a standing sale price, so it wins the pair the
+     *      engine actually compounds.
+     *   3 `sale_price`       a standing attribute of the product row.
+     *   4 `product_pricing_rule`  module-gated, and it already carries its OWN two-level priority
+     *      vocabulary (`Price004PriorityVocabularyCensusTest`), so it is ordered as a block and its
+     *      internal order stays its own.
+     *   5 `coupon`           basket-level and shopper-initiated, so it is the layer a merchant is
+     *      most likely to want to withhold from an already-discounted line — which is exactly what
+     *      `coupons.sale_items` is for, and that existing per-coupon flag is the approved business
+     *      rule this class defers to rather than replacing.
+     *
+     * @var array<string, int>
+     */
+    public const PRIORITY = [
+        self::LAYER_PRICE_LIST => 1,
+        self::LAYER_FLASH_SALE => 2,
+        self::LAYER_SALE_PRICE => 3,
+        self::LAYER_PRICING_RULE => 4,
+        self::LAYER_COUPON => 5,
+    ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE STACKING MODES — `PRICE-005`
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Every applicable discount applies, compounding, exactly as the shipped code does.
+     *
+     * THE DEFAULT. It is not a recommendation: it is the behaviour every existing store has been
+     * charging, and changing it is the owner's.
+     */
+    public const STACK_ALL = 'stack_all';
+
+    /**
+     * Only the highest-priority applicable discount applies; the rest are suppressed by rule.
+     *
+     * HIGHEST PRIORITY, NOT LOWEST PRICE. `PRICE-005` forbids auto-picking the lowest price by
+     * name, so this mode never compares outcomes — it consults {@see PRIORITY}, which a merchant
+     * can read and predict.
+     */
+    public const HIGHEST_PRIORITY_ONLY = 'highest_priority_only';
+
+    /** The `settings` row a merchant writes. One name, store-scoped. */
+    public const SETTING = 'discount_stacking';
+
+    public const DEFAULT_MODE = self::STACK_ALL;
+
+    /** @var list<string> */
+    public const MODES = [self::STACK_ALL, self::HIGHEST_PRIORITY_ONLY];
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE RULE
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * This store's configured stacking mode.
+     *
+     * Unknown, blank, missing store or unreadable value => {@see STACK_ALL}, the shipped charge.
+     */
+    public static function modeFor($storeId): string
+    {
+        if (! is_numeric($storeId) || (int) $storeId <= 0) {
+            return self::DEFAULT_MODE;
+        }
+
+        try {
+            $value = Setting::where('store_id', (int) $storeId)
+                ->where('name', self::SETTING)
+                ->value('value');
+        } catch (\Throwable) {
+            /*
+             * A settings read must never be the reason a basket cannot be priced. The shipped
+             * engine priced baskets before this class existed, so the failure arm is its answer.
+             */
+            return self::DEFAULT_MODE;
+        }
+
+        $value = is_string($value) ? trim($value) : $value;
+
+        return in_array($value, self::MODES, true) ? (string) $value : self::DEFAULT_MODE;
+    }
+
+    /** True when this store's discounts compound, i.e. the shipped behaviour. */
+    public static function stacks($storeId): bool
+    {
+        return self::modeFor($storeId) === self::STACK_ALL;
+    }
+
+    /** Lower is higher priority. An unknown layer sorts last rather than throwing. */
+    public static function rank(string $layer): int
+    {
+        return self::PRIORITY[$layer] ?? PHP_INT_MAX;
+    }
+
+    /**
+     * May `$layer` apply to a line that already carries `$applied`?
+     *
+     * Under {@see STACK_ALL} always. Otherwise only when nothing of HIGHER OR EQUAL priority has
+     * already applied — equal included, which is `J18`'s *"Prevent duplicate application of a
+     * discount"*: two flash sales naming one product cannot both come off it.
+     *
+     * @param  list<string>  $applied  the layers already applied to this line
+     */
+    public static function appliesWith(string $layer, array $applied, $storeId): bool
+    {
+        if (self::stacks($storeId)) {
+            return true;
+        }
+
+        $rank = self::rank($layer);
+
+        foreach ($applied as $already) {
+            if (self::rank($already) <= $rank) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The layer that suppresses `$layer` here, or null when it applies.
+     *
+     * This exists for `PRICE-006`: *"preview the final price and explain how it was calculated"*
+     * cannot be answered with a boolean, because the shopper-facing explanation has to name the
+     * promotion that won.
+     *
+     * @param  list<string>  $applied
+     */
+    public static function suppressedBy(string $layer, array $applied, $storeId): ?string
+    {
+        if (self::appliesWith($layer, $applied, $storeId)) {
+            return null;
+        }
+
+        $winner = null;
+        $best = PHP_INT_MAX;
+
+        foreach ($applied as $already) {
+            if (self::rank($already) <= $best) {
+                $best = self::rank($already);
+                $winner = $already;
+            }
+        }
+
+        return $winner;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE TWO SEAMS THE SHIPPED ENGINE CONSULTS
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * The base a FLASH SALE is taken off, for a non-variant product.
+     *
+     * Under {@see STACK_ALL} this is `SalePriceBase::baseFor()` — the sale price when present,
+     * otherwise the list price — which is byte for byte what `Product::ProductPrice()` used before
+     * this class existed, including `J17`'s rule that a stored `0` is no sale price.
+     *
+     * Under {@see HIGHEST_PRIORITY_ONLY} the flash sale outranks the sale price, so the sale price
+     * is SUPPRESSED and the campaign comes off the list price. The shopper gets one discount, the
+     * one the merchant's declared priority chose — not both, and not the larger.
+     *
+     * Variant products are not this method's business, for the reason
+     * {@see SalePriceBase::baseFor()} gives: every variant arm takes its base from
+     * `product_variants.price`, which `sale_price` never reaches, so there is nothing there to
+     * stack.
+     */
+    public static function flashSaleBaseFor(object $product, $storeId): float
+    {
+        if (self::stacks($storeId)) {
+            return SalePriceBase::baseFor($product);
+        }
+
+        return (float) ($product->price ?? 0);
+    }
+
+    /**
+     * Is the COUPON suppressed for this product by the store's stacking rule?
+     *
+     * Asked by `CouponBasketAllocator::discountForLine()`, whose store comes from the coupon's own
+     * already-scoped row. Under {@see STACK_ALL} this short-circuits before any query, so the
+     * default costs nothing and changes nothing.
+     *
+     * UNDER `HIGHEST_PRIORITY_ONLY` it answers from the same two primitives the engine reads — the
+     * product's `sale_price` and the store's active `FlashSale` rows — rather than from a figure
+     * threaded through two large cart handlers. That is deliberate: changing
+     * `discountForLine()`'s signature would mean editing both readers, and the two do not even
+     * iterate in the same order (the measurement in `CouponBasketAllocator`'s own docblock), so a
+     * value passed by one and not the other is how the shopper's preview and the charge come to
+     * disagree. Both models are `Cachable`, so the reads are served from cache within a request.
+     */
+    public static function couponIsSuppressedFor($storeId, $productId): bool
+    {
+        if (self::stacks($storeId)) {
+            return false;
+        }
+
+        return self::higherPriorityLayersFor($storeId, $productId) !== [];
+    }
+
+    /**
+     * The discount layers already applying to this product, highest priority first.
+     *
+     * Used by the coupon seam and by the price preview. It reports `flash_sale` only for a campaign
+     * that is ACTIVE NOW and names this product, which is the shipped `$latestSales` predicate; it
+     * does not re-derive the window arithmetic, it asks the rows the engine asks.
+     *
+     * @return list<string>
+     */
+    public static function higherPriorityLayersFor($storeId, $productId): array
+    {
+        if (! is_numeric($storeId) || ! is_numeric($productId)) {
+            return [];
+        }
+
+        $product = Product::find((int) $productId);
+
+        /*
+         * `Product` IS NOT TENANT-SCOPED — `config/tenancy.php`'s `scoped_models` does not carry
+         * it and `null_tenant` is `open`, so `find()` reaches every tenant's catalogue
+         * (`CLAUDE.md` §1). The store predicate is therefore written here, and a product of
+         * another store answers "no layers" rather than leaking that store's promotions into this
+         * one's pricing rule.
+         */
+        if ($product === null || (int) ($product->store_id ?? 0) !== (int) $storeId) {
+            return [];
+        }
+
+        $layers = [];
+
+        if (self::flashSaleAppliesTo((int) $storeId, (int) $productId)) {
+            $layers[] = self::LAYER_FLASH_SALE;
+        }
+
+        if (SalePriceBase::present($product->sale_price ?? 0)) {
+            $layers[] = self::LAYER_SALE_PRICE;
+        }
+
+        return $layers;
+    }
+
+    /**
+     * Is an active flash sale of this store naming this product right now?
+     *
+     * **IT ASKS THE ENGINE RATHER THAN RE-READING THE CAMPAIGN WINDOW**, and that is a correctness
+     * requirement rather than tidiness. A second copy of the window comparison is how this class
+     * and `Product::ProductPrice()` come to disagree about whether a sale is live, and the engine's
+     * own predicate has three parts a copy gets wrong: the `$endDate < $startDate` overnight
+     * correction, the fact that the LAST matching campaign wins (the loop overwrites its entry),
+     * and the `PreOrder` arm that suppresses the flash sale entirely for an out-of-stock pre-order
+     * line. A copy that missed the third would report a flash sale the engine did not apply, and
+     * under {@see HIGHEST_PRIORITY_ONLY} that would withhold the shopper's coupon for a discount
+     * they never got — the one direction of error that costs a real person money.
+     *
+     * `Product::activeFlashSaleFor()` is that predicate, lifted out of the two identical copies
+     * `ProductPrice()` already carried so that there is one.
+     */
+    private static function flashSaleAppliesTo(int $storeId, int $productId): bool
+    {
+        return Product::activeFlashSaleFor($storeId, $productId) !== null;
+    }
+}

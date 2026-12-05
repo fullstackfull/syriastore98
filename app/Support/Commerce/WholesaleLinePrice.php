@@ -60,7 +60,10 @@ use App\Models\Tax;
  *   - **The engine's error paths.** They return a `status`/`message` array or nothing at all, and
  *     the host readers turn that into `?? 0`. That is `GAP-346`'s separate finding, not `J17`'s,
  *     and inventing a price for a refusal would be worse than the zero.
- *   - **The flash sale this engine discards.** `GAP-346` / `J18`.
+ *   - ~~**The flash sale this engine discards.**~~ **NO LONGER LEFT ALONE — `J18` (owner ruling,
+ *     2026-12-03) ordered `GAP-346` completed consistently, and `line()` below now prices a line
+ *     with NO matching tier through the host engine's own campaign function. A line WITH a
+ *     matching tier is still the module's outright.**
  *
  * It also AUTHORISES NOTHING: like the engine it stands in front of, it prices whatever product id
  * it is handed. `Product` is not in `config/tenancy.php`'s `scoped_models` and carries no effective
@@ -102,11 +105,60 @@ final class WholesaleLinePrice
             return $answer;
         }
 
-        if (SalePriceBase::present($priced->sale_price) || self::tierMatches($priced, $data)) {
+        /*
+         * `GAP-346` / `PRICE-001` — THE PRICE LIST GOVERNS ONLY WHERE IT ACTUALLY APPLIES.
+         * ==============================================================================
+         *
+         * AUTHORITY: `docs/development/OWNER-RULINGS-2026-12-03.md` §2 (`J18`), APPROVED —
+         * *"**The same basket must produce the same financial result across every supported
+         * checkout and payment path.** … Complete `GAP-143` and **`GAP-346`** consistently."*
+         * This is `GAP-346`'s main finding, which its register row left owner-gated on `J18` and
+         * `J18` has since answered. Development and test implementation only.
+         *
+         * WHAT WAS MEASURED, and it is a merchant's configured promotion silently not applying:
+         * with `WholesaleProduct` active and **no tier rows at all**, the cart readers stop
+         * calling `Product::ProductPrice()` and ask the module instead, which knows nothing about
+         * flash sales. Driven through `POST /api/{slug}/cart-list` on one 100.00 product with an
+         * 80.00 sale price and a 10% campaign:
+         *
+         *     module OFF   72.00     100.00 -> 80.00 sale -> 72.00 campaign
+         *     module ON    80.00     the campaign is DISCARDED, and nothing reports that it was
+         *
+         * A HIGHER charge than the control, so this is not an auto-pick of the lowest price —
+         * `PRICE-005` forbids that and `DiscountStackPolicy` consults a declared priority instead.
+         * `LAYER_PRICE_LIST` outranks `LAYER_FLASH_SALE`, and that ordering is unchanged here: a
+         * line with a matching quantity tier is still the module's outright, tier price and all
+         * (`test_route_two_...` case (b), 5 x 60.00 = 300.00). What changes is the line where NO
+         * tier matches, where the price-list layer does not apply at all — so by the same declared
+         * priority the next layer down governs, and that layer is the host engine's campaign.
+         *
+         * THE BASE IS THE ENGINE'S OWN DISCOUNT FUNCTION, NOT AN EXPRESSION OF THIS SEAM'S.
+         * `FlashSale::saleDiscount()` is what `ProductController::product_price()` calls, it
+         * returns a PRE-TAX figure, and `relinedAt()` then applies `Tax::TaxCount()` exactly as
+         * the module's own non-variant arm does. Handing `Product::ProductPrice()`'s answer here
+         * instead would apply the band TWICE, which is `GAP-143`/`S21.4` — the defect the other
+         * half of this very ruling exists to close.
+         *
+         * AND IT RE-LINES ONLY WHERE THE FIGURE REALLY MOVES. For a genuine sale price with no
+         * campaign, `saleDiscount()` returns its argument unchanged, the two bases agree, and the
+         * engine's answer is returned untouched — so `J17`'s existing early return is preserved
+         * rather than replaced by an arithmetic that merely ought to agree with it.
+         */
+        if (self::tierMatches($priced, $data)) {
             return $answer;
         }
 
-        return self::relinedAt(SalePriceBase::baseFor($priced), $priced, $answer, $data, $store);
+        $ssEngineBase = SalePriceBase::baseFor($priced);
+        $ssGovernedBase = (float) \App\Models\FlashSale::saleDiscount(
+            $store, $priced, $priced->id, 0, $ssEngineBase
+        );
+
+        if (SalePriceBase::present($priced->sale_price)
+            && abs($ssGovernedBase - $ssEngineBase) < 0.000001) {
+            return $answer;
+        }
+
+        return self::relinedAt($ssGovernedBase, $priced, $answer, $data, $store);
     }
 
     /**

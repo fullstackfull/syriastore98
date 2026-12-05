@@ -152,6 +152,23 @@ final class PriceExplanation
         $components = [];
         $notes = [];
 
+        /*
+         * `PRICE-004` / `PRICE-005` (owner ruling `J18`, 2026-12-03) — THE STORE AND ITS CAMPAIGN
+         * ARE RESOLVED FIRST, because the store's stacking rule decides whether layer 1 applies
+         * at all. They used to be resolved between layer 1 and layer 2, which is no longer
+         * possible: under `HIGHEST_PRIORITY_ONLY` the flash sale SUPPRESSES the sale price, so
+         * layer 1 cannot be written before the campaign is known.
+         *
+         * If this reordering is ever undone, the symptom is not a wrong price but
+         * `reconciled => false`: the components would account for 72.00 while the engine charged
+         * 90.00. `PriceExplanationTest::test_the_configured_discount_rule_is_explained_and_reconciles`
+         * is the case that says so.
+         */
+        $slugStore = getStore($slug);
+        $ssStoreId = empty($slugStore) ? null : (int) $slugStore->id;
+        $flash = self::matchedFlashSale($product, $ssStoreId);
+        $ssStacks = \App\Support\Commerce\DiscountStackPolicy::stacks($ssStoreId);
+
         // ---- layer 1: the base. `sale_price` OVERRIDES `price` when non-empty; it is not a
         // comparison, so a sale_price ABOVE list is honoured (measured, GAP-311).
         $list = round((float) ($variantId > 0
@@ -176,7 +193,17 @@ final class PriceExplanation
          * anyway: two layers of one method disagreeing about one predicate is how the next reader
          * is misled.
          */
-        $usesSalePrice = $variantId === 0 && \App\Support\Commerce\SalePriceBase::present($product->sale_price);
+        $ssSalePricePresent = $variantId === 0 && \App\Support\Commerce\SalePriceBase::present($product->sale_price);
+
+        /*
+         * AND THE RULE MAY HOLD IT BACK. The flash sale outranks the sale price
+         * (`DiscountStackPolicy::PRIORITY`), so for a store configured for one discount only the
+         * campaign comes off the LIST price and the sale price does not apply. Suppressed, not
+         * ignored: the component below states it, with a zero amount, so the breakdown still adds
+         * up to the charge and a merchant can see which promotion won.
+         */
+        $ssSalePriceSuppressed = $ssSalePricePresent && ! $ssStacks && $flash !== null;
+        $usesSalePrice = $ssSalePricePresent && ! $ssSalePriceSuppressed;
 
         $components[] = self::component('base_list_price', __('List price'), $list,
             $variantId > 0 ? __('The variant\'s own price.') : __('The product\'s `price` column.'));
@@ -187,6 +214,15 @@ final class PriceExplanation
                 __('The `sale_price` column (%s) REPLACES the list price whenever it is non-empty. It is an override, not a comparison: a sale price above the list price is charged as-is.'),
                 number_format($salePrice, 2)
             ));
+        }
+
+        if ($ssSalePriceSuppressed) {
+            $components[] = self::component('sale_price_suppressed', __('Sale price held back'), 0.0, sprintf(
+                /* translators: %s is the sale price that was not applied */
+                __('This store applies only the highest-ranked discount, and the flash sale ranks above the sale price. The sale price (%s) is therefore not applied, and the flash sale is taken off the list price instead.'),
+                number_format($salePrice, 2)
+            ));
+            $notes[] = 'discount_priority_rule_applied';
         }
 
         $base = $usesSalePrice ? $salePrice : $list;
@@ -202,14 +238,20 @@ final class PriceExplanation
         // `SalePriceBase::baseFor()`, the same guard layer 1 uses — which, for a NON-VARIANT
         // product, makes the two identical. The "note the base" caveat below therefore now applies
         // only to a variant line, whose base is the variant's own price; the wording says so.
-        $slugStore = getStore($slug);
-        $flash = self::matchedFlashSale($product, empty($slugStore) ? null : (int) $slugStore->id);
         $preTax = $base;
 
         if ($flash !== null) {
+            /*
+             * THE SAME SEAM THE ENGINE USES, not a second copy of the base rule. `J18`:
+             * `DiscountStackPolicy::flashSaleBaseFor()` is `SalePriceBase::baseFor()` for a store
+             * that stacks -- which is every store until a merchant configures otherwise, so this
+             * figure does not move for anybody -- and the LIST price where the rule suppresses the
+             * sale price. `Product::ProductPrice()` consults the identical call, so the two cannot
+             * disagree about the base without this method reporting `reconciled => false`.
+             */
             $flashBase = $variantId > 0
                 ? (self::variantPrice($product, $variantId) ?? 0.0)
-                : \App\Support\Commerce\SalePriceBase::baseFor($product);
+                : \App\Support\Commerce\DiscountStackPolicy::flashSaleBaseFor($product, $ssStoreId);
 
             $discounted = $flash['discount_type'] === 'flat'
                 ? $flashBase - (float) $flash['discount_amount']
@@ -224,7 +266,24 @@ final class PriceExplanation
             ));
 
             $preTax = round($discounted, 2);
-            $notes[] = 'no_discount_priority_rule';
+
+            /*
+             * `PRICE-004`: THE RULE IS NAMED, WHERE THIS USED TO SAY THERE WAS NONE.
+             *
+             * The superseded code was `no_discount_priority_rule`, whose prose told the merchant
+             * *"There is no discount-priority rule in this system"*. Owner ruling `J18` decided
+             * one and `DiscountStackPolicy` implements it, so that sentence became a falsehood the
+             * product was telling its own user -- which is worse than silence, because the whole
+             * of `PRICE-006` is that the explanation can be relied on.
+             *
+             * Only emitted where TWO layers really are in play. The old code was pushed for any
+             * flash sale at all, including on a product with no sale price, where "more than one
+             * discount applies" was not true either. The suppressed arm emits its own note in
+             * layer 1, so a store under the rule is never told that its discounts compound.
+             */
+            if ($ssStacks && $ssSalePricePresent) {
+                $notes[] = 'discounts_compound_by_configuration';
+            }
         }
 
         // ---- the clamp. `ProductPrice()` ends the discount section with `max($price, 0)`.
@@ -311,11 +370,41 @@ final class PriceExplanation
                 $hasSalePrice ? __('Sale price') : __('List price'),
                 round($base * $qty, 2), sprintf(
                     /* translators: 1: the quantity, 2: the unit price it falls back to */
-                    __('No price-list tier matches quantity %1$d, so the price-list engine uses the product\'s own price of %2$s — its sale price when it has one, otherwise its list price. It does not apply a flash sale.'),
+                    __('No price-list tier matches quantity %1$d, so the price-list engine uses the product\'s own price of %2$s — its sale price when it has one, otherwise its list price.'),
                     $qty, number_format($base, 2)
                 ));
             $preTax = round($base * $qty, 2);
             $notes[] = 'price_list_fallback_uses_the_product_price';
+
+            /*
+             * `GAP-346` UNDER `J18` — AND THE EXPLANATION HAD TO MOVE WITH THE CHARGE.
+             *
+             * `WholesaleLinePrice::line()` now prices a no-tier line through the host engine's own
+             * campaign function, because the price-list layer does not apply to a line no tier
+             * matches. This arm used to account for `baseFor()` alone and its prose said *"It does
+             * not apply a flash sale"* -- both true before the ruling and both false after it.
+             *
+             * The failure if this were left behind is not a wrong price: it is `reconciled =>
+             * false` on every discounted wholesale line, the explanation accounting for 80.00
+             * while the shopper is charged 72.00. `PRICE-006` is that the preview can be relied
+             * on, so an explanation that silently stops reconciling is the defect.
+             *
+             * Asked of the SAME function the seam asks, so the two cannot disagree about the
+             * campaign window or its base.
+             */
+            $ssGovernedBase = (float) \App\Models\FlashSale::saleDiscount(
+                $store, $product, $product->id, 0, $base
+            );
+
+            if (abs($ssGovernedBase - $base) >= 0.005) {
+                $components[] = self::component('flash_sale', __('Flash sale'),
+                    round(($ssGovernedBase - $base) * $qty, 2), sprintf(
+                        /* translators: 1: the unit price after the campaign, 2: the base it came off */
+                        __('No price-list tier matches this line, so the price list does not govern it and the product\'s own flash sale applies: %1$s a unit, taken off %2$s.'),
+                        number_format($ssGovernedBase, 2), number_format($base, 2)
+                    ));
+                $preTax = round($ssGovernedBase * $qty, 2);
+            }
 
             if (! $hasSalePrice) {
                 $notes[] = 'blank_sale_price_is_absent';
@@ -429,41 +518,41 @@ final class PriceExplanation
             return null;
         }
 
-        $store = $storeId;
-        $matched = null;
-
+        /*
+         * `PRICE-001` — THE ENGINE'S OWN PREDICATE, NOT A FOURTH COPY OF IT.
+         *
+         * This method re-read the campaign window itself: `flash_sales` of the store, the
+         * `$end < $start` overnight correction, last-row-wins. It agreed with
+         * `Product::ProductPrice()` by inspection and NOT by construction, and it was missing one
+         * part of the engine's predicate — the `PreOrder` arm that suppresses the flash sale
+         * entirely for a signed-in customer on an out-of-stock or variant line. On that input this
+         * method reported a flash sale the engine did not apply, and the breakdown would not have
+         * reconciled.
+         *
+         * `Product::activeFlashSaleFor()` is the one predicate, lifted out of the two copies
+         * `ProductPrice()` carried. The timezone is still restored here, which the engine does not
+         * do: this method is called from a merchant-facing explanation rather than from the charge
+         * path, and leaving the process in `Asia/Kolkata` is a side effect of someone else's
+         * design that this one need not spread.
+         */
         $previous = date_default_timezone_get();
-        date_default_timezone_set('Asia/Kolkata');
 
         try {
-            $now = \Carbon\Carbon::now()->toDateTimeString();
-
-            foreach (\App\Models\FlashSale::where('store_id', $store)->where('is_active', 1)->get() as $sale) {
-                $products = json_decode((string) $sale->sale_product, true);
-
-                if (! is_array($products) || ! in_array($product->id, $products)) {
-                    continue;
-                }
-
-                $start = \Carbon\Carbon::parse($sale->start_date . ' ' . $sale->start_time);
-                $end = \Carbon\Carbon::parse($sale->end_date . ' ' . $sale->end_time);
-
-                if ($end < $start) {
-                    $end->addDay();
-                }
-
-                if ($now >= $start && $now <= $end) {
-                    $matched = [
-                        'discount_type' => (string) $sale->discount_type,
-                        'discount_amount' => (float) $sale->discount_amount,
-                    ];
-                }
-            }
+            $matched = Product::activeFlashSaleFor($storeId, $product->id, $product);
         } finally {
             date_default_timezone_set($previous);
         }
 
-        return $matched;
+        if ($matched === null) {
+            return null;
+        }
+
+        /* The engine hands back the raw column values; the callers below compare the type with
+           `===` and format the amount, so both are normalised once, here. */
+        return [
+            'discount_type' => (string) ($matched['discount_type'] ?? ''),
+            'discount_amount' => (float) ($matched['discount_amount'] ?? 0),
+        ];
     }
 
     /**
@@ -574,10 +663,11 @@ final class PriceExplanation
     public static function noteText(): array
     {
         return [
-            'no_discount_priority_rule' => __('More than one discount applies to this product. There is no discount-priority rule in this system, so the order below is the order the code happens to apply and the discounts compound.'),
+            'discounts_compound_by_configuration' => __('More than one discount applies to this product, and this store is set to combine every discount that applies. Each one comes off the price the one before it left. The ranking is: a price list or quantity tier, then a flash sale, then a sale price, then a pricing rule, and a coupon last. Change this under Settings, Discount Rules.'),
+            'discount_priority_rule_applied' => __('More than one discount applies to this product, and this store is set to apply only the highest-ranked one. The ranking is: a price list or quantity tier, then a flash sale, then a sale price, then a pricing rule, and a coupon last. The rank decides, never the largest or the smallest figure. Change this under Settings, Discount Rules.'),
             'coupon_not_included' => __('Coupons are not included. A coupon is applied to the whole basket at checkout, not to a single product, so the final amount a customer pays may be lower than this.'),
             'price_list_engine_replaces_product_price' => __('A price-list module is active for this store, and it replaces the ordinary pricing engine for this product. The sale price and any flash sale are NOT applied while it governs.'),
-            'price_list_fallback_uses_the_product_price' => __('No price-list tier matches this quantity. The price-list engine then uses the product\'s own price — its sale price when it has one, otherwise its list price — and does not apply a flash sale.'),
+            'price_list_fallback_uses_the_product_price' => __('No price-list tier matches this quantity, so the price list does not govern this line. The product\'s own price is used — its sale price when it has one, otherwise its list price — and a flash sale on the product then applies to it.'),
             'blank_sale_price_is_absent' => __('This product has no sale price, so it is charged at its list price. A sale price of 0.00 means "no sale price" and does not make the product free; to give a product away, set its price to 0.00 and leave the sale price blank.'),
             'breakdown_does_not_reconcile' => __('This breakdown does not add up to the price the system will actually charge, so it is incomplete. Do not rely on it.'),
             'product_not_found' => __('No such product.'),

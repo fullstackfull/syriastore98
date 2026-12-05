@@ -48,57 +48,27 @@ class FlashSale extends Model
 
     public static function saleDiscount($store, $product, $product_id, $variantId = 0, $price = 0)
     {
-        // flash sale
-        date_default_timezone_set('Asia/Kolkata');
-        $currentDateTime = \Carbon\Carbon::now()->toDateTimeString();
-        $sale_product = FlashSale::where('store_id', $store->id)
-            ->where('is_active', 1)
-            ->get();
-
+        /*
+         * `PRICE-001` / `PRICE-004` / owner ruling `J18` — ONE WINDOW PREDICATE, SHARED WITH THE
+         * CHARGE PATH.
+         *
+         * This block held the same flash-sale loop TWICE, in the two arms of a
+         * `module_is_active('PreOrder')` branch whose `else` was a byte-for-byte copy of its `if`
+         * -- and `Product::ProductPrice()` held two more of the same. Four copies of one window
+         * comparison, which `PRICE-001` ("one central pricing engine") names.
+         *
+         * WHY IT MATTERS HERE AND NOT ONLY AS TIDINESS: this method answers
+         * `ProductController::product_price()`, the storefront's product-detail price endpoint.
+         * The charge comes from `ProductPrice()`. If the two predicates ever disagree about
+         * whether a campaign is live, the shopper is shown one price and charged another.
+         */
         $latestSales = [];
-        if(module_is_active('PreOrder')){
-            $customer = auth('customers')->user() ?? null;
-            $pre_order_detail = \Workdo\PreOrder\app\Models\PreOrder::where('store_id', $store->id)->first();
-            if (isset($customer) && isset($product) && isset($pre_order_detail) && $pre_order_detail->enable_pre_order == 'on' && (($product->track_stock == 0 && $product->stock_status == 'out_of_stock') || ($product->variant_product == 0 && $product->product_stock <= 0) || ($product->variant_product == 1))) {
-            }else{
-                foreach ($sale_product as $flashsale) {
-                    $saleEnableArray = json_decode($flashsale->sale_product, true);
-                    $startDate = \Carbon\Carbon::parse($flashsale['start_date'] . ' ' . $flashsale['start_time']);
-                    $endDate = \Carbon\Carbon::parse($flashsale['end_date'] . ' ' . $flashsale['end_time']);
-        
-                    if ($endDate < $startDate) {
-                        $endDate->addDay();
-                    }
-                    if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                        if (is_array($saleEnableArray) && in_array($product_id, $saleEnableArray)) {
-                            $latestSales[$product_id] = [
-                                'discount_type' => $flashsale->discount_type,
-                                'discount_amount' => $flashsale->discount_amount,
-                            ];
-                        }
-                    }
-                }
+        $ssActiveFlashSale = \App\Models\Product::activeFlashSaleFor($store->id, $product_id, $product);
 
-            }
-        }else{
-            foreach ($sale_product as $flashsale) {
-                $saleEnableArray = json_decode($flashsale->sale_product, true);
-                $startDate = \Carbon\Carbon::parse($flashsale['start_date'] . ' ' . $flashsale['start_time']);
-                $endDate = \Carbon\Carbon::parse($flashsale['end_date'] . ' ' . $flashsale['end_time']);
-    
-                if ($endDate < $startDate) {
-                    $endDate->addDay();
-                }
-                if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                    if (is_array($saleEnableArray) && in_array($product_id, $saleEnableArray)) {
-                        $latestSales[$product_id] = [
-                            'discount_type' => $flashsale->discount_type,
-                            'discount_amount' => $flashsale->discount_amount,
-                        ];
-                    }
-                }
-            }
+        if ($ssActiveFlashSale !== null) {
+            $latestSales[$product_id] = $ssActiveFlashSale;
         }
+
         if ($latestSales == null) {
             $latestSales[$product_id] = [
                 'discount_type' => null,
@@ -124,7 +94,15 @@ class FlashSale extends Model
                 // `price` and not `final_price` is the faithful lift: `final_price` is an accessor
                 // that has ALREADY applied the flash sale off `price`, so using it would apply the
                 // same flash sale twice — a stacking position, which is `J18`.
-                $product_price = \App\Support\Commerce\SalePriceBase::baseFor($product);
+                //
+                // AND THE BASE IS THE STORE'S, under owner ruling `J18` (2026-12-03).
+                // `DiscountStackPolicy::flashSaleBaseFor()` returns exactly
+                // `SalePriceBase::baseFor()` for a store that stacks -- every store until a
+                // merchant configures otherwise, so this displayed figure does not move for
+                // anybody -- and the LIST price where the rule suppresses the sale price.
+                // `Product::ProductPrice()` consults the identical call, so the price shown on
+                // the product detail cannot drift from the price charged.
+                $product_price = \App\Support\Commerce\DiscountStackPolicy::flashSaleBaseFor($product, $store->id);
 
                 if ($saleData['discount_type'] == 'flat') {
                     $price = $product_price - $saleData['discount_amount'];

@@ -3,6 +3,7 @@
 namespace App\Services\Commerce;
 
 use App\Models\Cart;
+use App\Support\Commerce\DiscountStackPolicy;
 
 /**
  * ONE COUPON, ONE BASKET — the bound the two cart readers never had.  P4-F001 / P4-F063 / P4-F062.
@@ -196,6 +197,30 @@ final class CouponBasketAllocator
     public function discountForLine(float $lineTotal, $productId, $categoryId): float
     {
         if ($this->inert || $lineTotal <= 0.0) {
+            return 0.0;
+        }
+
+        /*
+         * `PRICE-005` / owner ruling `J18` — THE STORE'S STACKING RULE, asked once per line.
+         *
+         * Under the default (`DiscountStackPolicy::STACK_ALL`, every store until a merchant
+         * configures otherwise) this short-circuits inside `couponIsSuppressedFor()` before any
+         * query, so nothing about the figure below changes for anybody. Under
+         * `HIGHEST_PRIORITY_ONLY` a line already carrying a higher-priority discount — a live
+         * flash sale, or a `sale_price` — gets no share of the coupon, which is *"do not stack
+         * mutually exclusive promotions"* applied where the per-line decision is actually made.
+         *
+         * THE STORE COMES FROM THE COUPON'S OWN ROW, never from request input. `forBasket()`'s
+         * contract is that the coupon was already resolved AND store-scoped by the caller, so
+         * `store_id` here is server-derived; `CLAUDE.md` §1 records that a predicate built from
+         * caller-supplied input is not a tenant check.
+         *
+         * IT RETURNS BEFORE `$this->flatRemaining` IS TOUCHED, which matters: a suppressed line
+         * must not consume part of a flat coupon's budget, or the remaining lines would silently
+         * share less than the coupon is worth. The shares then still sum to at most the coupon's
+         * value — the one direction that cannot overpay a shopper.
+         */
+        if (DiscountStackPolicy::couponIsSuppressedFor($this->coupon->store_id ?? null, $productId)) {
             return 0.0;
         }
 
