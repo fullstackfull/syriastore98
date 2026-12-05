@@ -941,6 +941,52 @@ class ReportController extends Controller
 
     public function order_reports_chart(Request $request)
     {
+        /*
+         * `DATA-007` — EVERY `Order::` QUERY IN THIS METHOD IS NARROWED BY `newSales()`.
+         *
+         * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» This method builds a SALES report, so a
+         * row that is not a sale this store received must not be in any of its series. Two
+         * populations are excluded by `Order::onlyNewSales()`, which carries the measurement: a
+         * REISSUE (`OrderReplacement::cancelAndReplace()` copies every economic value onto a second row, so
+         * the pair is one sale twice — gross merchandise value reported 500.00 for a replaced
+         * 250.00 sale before this predicate existed) and an order whose `order_source` is an
+         * imported history.
+         *
+         * NARROWED UNIFORMLY, INCLUDING THE COUNTS, AND THAT IS NOT OVER-REACH. The averages here
+         * divide a money series by an order count, so narrowing the money and not the denominator
+         * would replace one wrong figure with a different wrong figure. `HistoricalOrderImportSalesExclusionTest`
+         * is the ratchet that required this: it holds this method in `AGGREGATION_SITES` and says
+         * in terms that if a historical-import source is ever added, every entry must exclude it.
+         *
+         * THE SENTENCE ABOVE WAS FALSE UNTIL 2026-12-05, IN BOTH CHART HANDLERS, AND THE RATCHET
+         * WAS GREEN THE WHOLE TIME. It was true of the `seven-day` branch alone. The other four
+         * branches built `$orders` -- the hydrated collection every money series in those branches
+         * is accumulated from -- and their own order-count figure from an un-narrowed
+         * `Order::query()`: fifteen sites across the two methods, of which three were dead code
+         * and one -- the seven-day count -- was already narrowed, so the figure is a census count
+         * and not a tally of live money sites. So a reissue was reported as a second sale on
+         * `this-month`, `last-month`, `year` and a custom range, which is the exact
+         * 500.00-for-250.00 figure the paragraph above describes as already prevented.
+         *
+         * AND IT CLOSED A SECOND DEFECT NOBODY WAS LOOKING FOR, worth stating because the half
+         * that was already right is the one that makes it visible. The custom-range X axis
+         * (`$monthLists` -> `$data`/`$monthList_data`) was ALREADY narrowed by `newSales()` while
+         * `$orders` was not. So a day whose only order was a reissue got no label, its money was
+         * accumulated into `$grossSaleTotalArray[$day]` and then never read by the label loop --
+         * while the "Total" tile beside the chart counted it. Money in the tile that no bar
+         * accounted for, in a screen a merchant reconciles against. The two sets now agree by
+         * construction rather than by one of them happening to be correct.
+         *
+         * WHY THE RATCHET COULD NOT SEE IT, which is the part worth carrying to the next census.
+         * It scans QUERY lines for a money column. In those four branches the money is not summed
+         * in SQL -- `$TotalgrossSale += (float) $order->final_price` runs in PHP over the hydrated
+         * rows -- so no `Order::` line names a money column and its money axis matched nothing.
+         * Its count axis, added the same day for `Customer::Ordercount()`, does not reach a
+         * `count()` on a builder it does not hold either. A census keyed on how a figure is
+         * SPELLED cannot see a figure computed somewhere else; the fix is to drive the handler.
+         * `tests/Feature/Reports/OrderReportChartsCoverOneOrderSetTest` does that, and asserts the
+         * absence of `Order::query(` in both methods so this docblock cannot go stale again.
+         */
         $store_id = getStoreById(OperatorStoreSelection::reportStoreId());
         $currency = Utility::GetValueByName('CURRENCY');
         if ($request->chart_data == 'last-month') {
@@ -952,7 +998,7 @@ class ReportController extends Controller
             $start = strtotime($period['from']);
             $end = strtotime($period['to']);
 
-            $customer = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
+            $customer = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
             $customer_total = Customer::where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '!=', NULL)->whereYear('regiester_date', date('Y'))->get()->count();
             $totaluser = 0;
             $guest = '';
@@ -962,7 +1008,7 @@ class ReportController extends Controller
             $lastDayofMonth = Carbon::parse($period['to']);
             $lastday = $period['days'];
 
-            $orders = Order::query();
+            $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -1028,7 +1074,7 @@ class ReportController extends Controller
             $end = strtotime(date('Y-m-t'));
             $day = (int) date('j', strtotime($end));
 
-            $orders = Order::query();
+            $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -1118,7 +1164,7 @@ class ReportController extends Controller
                 $previous_week = strtotime(date('Y-m-d', $previous_week) . " +1 day");
                 $monthList[] = __(date('d-M', strtotime($date)));
 
-                $ordersForDate = Order::whereDate('order_date', $date)
+                $ordersForDate = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get();
                 $TotalOrder += $ordersForDate->count();
@@ -1138,34 +1184,34 @@ class ReportController extends Controller
                 }
                 $PurchasedItemTotal[] = $totalPurchasedItemsForDate;
 
-                $totalOrdersForDate = Order::whereDate('order_date', $date)
+                $totalOrdersForDate = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->count();
 
-                $GrossSaleTotal[] = Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
+                $GrossSaleTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
 
-                $NetSaleTotal[] = Order::whereDate('order_date', $date)
+                $NetSaleTotal[] = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get()
                     ->sum(function ($order) {
                         return $order->final_price - $order->delivery_price - $order->tax_price;
                     });
-                $CouponTotal[] = Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
-                $ShippingTotal[] = Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
+                $CouponTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
+                $ShippingTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
                 $TotalOrderCount[] = $totalOrdersForDate;
 
                 $averageGrossSales[] = $totalOrdersForDate > 0 ? ($GrossSaleTotal[count($GrossSaleTotal) - 1] / $totalOrdersForDate) : 0;
                 $averageNetSales[] = $totalOrdersForDate > 0 ? ($NetSaleTotal[count($NetSaleTotal) - 1] / $totalOrdersForDate) : 0;
 
-                $TotalgrossSale += Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
-                $TotalNetSale += Order::whereDate('order_date', $date)
+                $TotalgrossSale += Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
+                $TotalNetSale += Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get()
                     ->sum(function ($order) {
                         return $order->final_price - $order->delivery_price - $order->tax_price;
                     });
-                $TotalCouponAmount += Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
-                $TotalShippingCharge += Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
+                $TotalCouponAmount += Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
+                $TotalShippingCharge += Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
                 /* The second `$TotalOrderCount[] = $totalOrdersForDate;` STOOD HERE and is removed.
                    It was appended once among the sibling series above and again here, in the same
                    iteration, so this seven-iteration loop produced FOURTEEN order counts against a
@@ -1178,14 +1224,14 @@ class ReportController extends Controller
             }
         } elseif ($request->chart_data == 'year') {
 
-            $TotalOrder = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
+            $TotalOrder = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
 
-            $orders = Order::query();
+            $orders = Order::newSales();
             $start = strtotime(date('Y-01'));
             $end = strtotime(date('Y-12'));
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
-            $order = Order::where('store_id', OperatorStoreSelection::reportStoreId())
+            $order = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())
                 ->whereYear('order_date', date('Y'))
                 ->get()->count();
 
@@ -1258,7 +1304,7 @@ class ReportController extends Controller
                 $form_date = date('Y-m-d', strtotime($request->Date));
                 $to_date = date('Y-m-d', strtotime($request->Date));
             }
-            $orders = Order::query();
+            $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -1279,8 +1325,7 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
 
-            $monthLists = Order::query();
-            $monthLists = Order::whereDate('order_date', '>=', $form_date)
+            $monthLists = Order::newSales()->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $monthLists = $monthLists->get();
 
@@ -1536,6 +1581,52 @@ class ReportController extends Controller
 
     public function order_reports_chart_data(Request $request)
     {
+        /*
+         * `DATA-007` — EVERY `Order::` QUERY IN THIS METHOD IS NARROWED BY `newSales()`.
+         *
+         * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» This method builds a SALES report, so a
+         * row that is not a sale this store received must not be in any of its series. Two
+         * populations are excluded by `Order::onlyNewSales()`, which carries the measurement: a
+         * REISSUE (`OrderReplacement::cancelAndReplace()` copies every economic value onto a second row, so
+         * the pair is one sale twice — gross merchandise value reported 500.00 for a replaced
+         * 250.00 sale before this predicate existed) and an order whose `order_source` is an
+         * imported history.
+         *
+         * NARROWED UNIFORMLY, INCLUDING THE COUNTS, AND THAT IS NOT OVER-REACH. The averages here
+         * divide a money series by an order count, so narrowing the money and not the denominator
+         * would replace one wrong figure with a different wrong figure. `HistoricalOrderImportSalesExclusionTest`
+         * is the ratchet that required this: it holds this method in `AGGREGATION_SITES` and says
+         * in terms that if a historical-import source is ever added, every entry must exclude it.
+         *
+         * THE SENTENCE ABOVE WAS FALSE UNTIL 2026-12-05, IN BOTH CHART HANDLERS, AND THE RATCHET
+         * WAS GREEN THE WHOLE TIME. It was true of the `seven-day` branch alone. The other four
+         * branches built `$orders` -- the hydrated collection every money series in those branches
+         * is accumulated from -- and their own order-count figure from an un-narrowed
+         * `Order::query()`: fifteen sites across the two methods, of which three were dead code
+         * and one -- the seven-day count -- was already narrowed, so the figure is a census count
+         * and not a tally of live money sites. So a reissue was reported as a second sale on
+         * `this-month`, `last-month`, `year` and a custom range, which is the exact
+         * 500.00-for-250.00 figure the paragraph above describes as already prevented.
+         *
+         * AND IT CLOSED A SECOND DEFECT NOBODY WAS LOOKING FOR, worth stating because the half
+         * that was already right is the one that makes it visible. The custom-range X axis
+         * (`$monthLists` -> `$data`/`$monthList_data`) was ALREADY narrowed by `newSales()` while
+         * `$orders` was not. So a day whose only order was a reissue got no label, its money was
+         * accumulated into `$grossSaleTotalArray[$day]` and then never read by the label loop --
+         * while the "Total" tile beside the chart counted it. Money in the tile that no bar
+         * accounted for, in a screen a merchant reconciles against. The two sets now agree by
+         * construction rather than by one of them happening to be correct.
+         *
+         * WHY THE RATCHET COULD NOT SEE IT, which is the part worth carrying to the next census.
+         * It scans QUERY lines for a money column. In those four branches the money is not summed
+         * in SQL -- `$TotalgrossSale += (float) $order->final_price` runs in PHP over the hydrated
+         * rows -- so no `Order::` line names a money column and its money axis matched nothing.
+         * Its count axis, added the same day for `Customer::Ordercount()`, does not reach a
+         * `count()` on a builder it does not hold either. A census keyed on how a figure is
+         * SPELLED cannot see a figure computed somewhere else; the fix is to drive the handler.
+         * `tests/Feature/Reports/OrderReportChartsCoverOneOrderSetTest` does that, and asserts the
+         * absence of `Order::query(` in both methods so this docblock cannot go stale again.
+         */
         $store_id = getStoreById(OperatorStoreSelection::reportStoreId());
         $currency = Utility::GetValueByName('CURRENCY');
         if ($request->chart_data == 'last-month') {
@@ -1551,30 +1642,35 @@ class ReportController extends Controller
              * answer a merchant cannot tell apart from a quiet month.
              */
             $period = CalendarPeriod::lastMonth();
-            $lastMonth = Carbon::parse($period['from']);
             $start = strtotime($period['from']);
             $end = strtotime($period['to']);
 
-            $TotalOrder = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
-            $customer = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
+            $TotalOrder = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
+            $customer = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
             $customer_total = Customer::where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '!=', NULL)->whereYear('regiester_date', date('Y'))->get()->count();
             $totaluser = 0;
             $guest = '';
 
-            // GAP-223(a): both ends and the count come from the one `$period`, so the reversed-range
-            // `whereBetween` below is impossible by construction. Measured equivalent to the old
-            // `subMonthNoOverflow()` expression on all 1,827 days of 2024-2028.
-            $lastDayofMonth = Carbon::parse($period['to']);
+            // GAP-223(a): the loop bound comes from the one `$period`, as the window does. The
+            // reversed-range `whereBetween` that comment described is now GONE rather than merely
+            // correct: the count below is the size of `$orders`, so there is no second window to
+            // reverse, and `$lastMonth`/`$lastDayofMonth` -- whose only reader it was -- are gone
+            // with it. Measured equivalent to the old `subMonthNoOverflow()` expression on all
+            // 1,827 days of 2024-2028.
             $lastday = $period['days'];
 
-            $orders = Order::query();
+            $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
-            $TotalOrderCount = Order::query()
-                ->whereBetween('order_date', [$lastMonth, $lastDayofMonth])
-                ->where('store_id', OperatorStoreSelection::reportStoreId())
-                ->count();
+            /*
+             * ONE SET, COUNTED ONCE. `TotalOrderCount` is the "Total Order" figure this screen shows
+             * beside `PurchasedItemTotal`, and every other figure this branch returns is accumulated
+             * from `$orders` above. It had its OWN query with its OWN window, and the two disagreed --
+             * so the screen reported money that no order on it accounted for. Deriving it from the same
+             * count makes them equal by construction rather than by a predicate kept in step by hand.
+             */
+            $TotalOrderCount = $TotalOrder;
 
             $totalDuePurchaseorder = 0;
             $grossSaleTotalArray = [];
@@ -1629,8 +1725,8 @@ class ReportController extends Controller
             $monthList = $month = $this->getLastMonthDatesFormatted();
         } elseif ($request->chart_data == 'this-month') {
 
-            $guest = Order::where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 1)->whereYear('order_date', date('Y'))->whereMonth('order_date', date('m'))->get()->count();
-            $customer = Order::where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 0)->whereYear('order_date', date('Y'))->whereMonth('order_date', date('m'))->get()->count();
+            $guest = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 1)->whereYear('order_date', date('Y'))->whereMonth('order_date', date('m'))->get()->count();
+            $customer = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 0)->whereYear('order_date', date('Y'))->whereMonth('order_date', date('m'))->get()->count();
             $customer_total = Customer::where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '!=', NULL)->whereYear('regiester_date', date('Y'))->get()->count();
             $totaluser = 0;
             $guest = '';
@@ -1638,15 +1734,25 @@ class ReportController extends Controller
             $end = strtotime(date('Y-m-t'));
             $day = (int) date('j', strtotime($end));
 
-            $orders = Order::query();
+            $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
 
-            $TotalOrderCount = Order::query()
-                ->whereMonth('order_date', date('m'))
-                ->where('store_id', OperatorStoreSelection::reportStoreId())
-                ->count();
+            /*
+             * ONE SET, COUNTED ONCE. `TotalOrderCount` is the "Total Order" figure this screen shows
+             * beside `PurchasedItemTotal`, and every other figure this branch returns is accumulated
+             * from `$orders` above. It had its OWN query with its OWN window, and the two disagreed --
+             * so the screen reported money that no order on it accounted for. Deriving it from the same
+             * count makes them equal by construction rather than by a predicate kept in step by hand.
+             */
+            /*
+             * AND THIS ONE HAD NO YEAR PREDICATE AT ALL -- `whereMonth('order_date', date('m'))`
+             * alone, so the figure counted the same calendar month of EVERY year the store has
+             * traded. A store in its second December reported twice the orders behind one
+             * December's money.
+             */
+            $TotalOrderCount = $TotalOrder;
 
             $totalDuePurchaseorder = 0;
             $grossSaleTotalArray = [];
@@ -1703,10 +1809,17 @@ class ReportController extends Controller
         } elseif ($request->chart_data == 'seven-day') {
             $startDate = now()->subDays(6);
 
-            $TotalOrderCount = Order::where('order_date', '>=', $startDate)
-                ->where('order_date', '<=', now())
-                ->where('store_id', OperatorStoreSelection::reportStoreId())
-                ->count();
+            /*
+             * THE DONUT'S COUNT IS THE SUM OF THE SEVEN BARS, assigned after the loop below.
+             *
+             * It was a ROLLING DATETIME window of its own -- `order_date >= now()->subDays(6)`
+             * and `<= now()` -- while the loop that builds all seven bars and every money
+             * series walks seven CALENDAR days. The two disagreed in both directions: an order
+             * placed on the earliest of those days before the current clock time was in the
+             * bars and not in the count, and anything stamped later today was in the bars and
+             * not in the count either. Measured: two 100.00 orders, one at the start of day
+             * one, reported 200.00 of gross sale against a count of ZERO.
+             */
             $TotalOrder = 0;
             $totalDuePurchaseorder = 0;
             $grossSaleTotalArray = [];
@@ -1733,7 +1846,7 @@ class ReportController extends Controller
                 $previous_week = strtotime(date('Y-m-d', $previous_week) . " +1 day");
                 $monthList[] = __(date('d-M', strtotime($date)));
 
-                $ordersForDate = Order::whereDate('order_date', $date)                    
+                $ordersForDate = Order::newSales()->whereDate('order_date', $date)                    
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get();
                 $TotalOrder += $ordersForDate->count();
@@ -1750,48 +1863,54 @@ class ReportController extends Controller
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
 
-                $totalOrdersForDate = Order::whereDate('order_date', $date)
+                $totalOrdersForDate = Order::newSales()->whereDate('order_date', $date)
                     
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->count();
 
-                $GrossSaleTotal[] = Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
-                $NetSaleTotal[] = Order::whereDate('order_date', $date)                    
+                $GrossSaleTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
+                $NetSaleTotal[] = Order::newSales()->whereDate('order_date', $date)                    
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get()
                     ->sum(function ($order) {
                         return $order->final_price - $order->delivery_price - $order->tax_price;
                     });
-                $CouponTotal[] = Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
-                $ShippingTotal[] = Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
+                $CouponTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
+                $ShippingTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
 
                 $averageGrossSales[] = $totalOrdersForDate > 0 ? ($GrossSaleTotal[count($GrossSaleTotal) - 1] / $totalOrdersForDate) : 0;
                 $averageNetSales[] = $totalOrdersForDate > 0 ? ($NetSaleTotal[count($NetSaleTotal) - 1] / $totalOrdersForDate) : 0;
 
-                $TotalgrossSale += Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
-                $TotalNetSale += Order::whereDate('order_date', $date)
+                $TotalgrossSale += Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('final_price');
+                $TotalNetSale += Order::newSales()->whereDate('order_date', $date)
                     
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get()
                     ->sum(function ($order) {
                         return $order->final_price - $order->delivery_price - $order->tax_price;
                     });
-                $TotalCouponAmount += Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
-                $TotalShippingCharge += Order::whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
+                $TotalCouponAmount += Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('coupon_price');
+                $TotalShippingCharge += Order::newSales()->whereDate('order_date', $date)->where('store_id', OperatorStoreSelection::reportStoreId())->get()->sum('delivery_price');
             }
-        } elseif ($request->chart_data == 'year') {
-            $TotalOrder = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
 
-            $orders = Order::query();
+            /* The seven bars, counted once -- see the note where this used to be queried. */
+            $TotalOrderCount = $TotalOrder;
+        } elseif ($request->chart_data == 'year') {
+            $TotalOrder = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
+
+            $orders = Order::newSales();
             $start = strtotime(date('Y-01'));
             $end = strtotime(date('Y-12'));
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
-            $TotalOrderCount = Order::query()
-                ->whereYear('order_date', date('Y')) // Filter by the current year
-                
-                ->where('store_id', OperatorStoreSelection::reportStoreId())
-                ->get()->count();
+            /*
+             * ONE SET, COUNTED ONCE. `TotalOrderCount` is the "Total Order" figure this screen shows
+             * beside `PurchasedItemTotal`, and every other figure this branch returns is accumulated
+             * from `$orders` above. It had its OWN query with its OWN window, and the two disagreed --
+             * so the screen reported money that no order on it accounted for. Deriving it from the same
+             * count makes them equal by construction rather than by a predicate kept in step by hand.
+             */
+            $TotalOrderCount = $orders->count();
 
             $totalgrossSale = 0;
             $totalDuePurchaseorder = 0;
@@ -1860,15 +1979,15 @@ class ReportController extends Controller
                 $to_date = date('Y-m-d', strtotime($request->Date));
             }
 
-            $orders = Order::query();
+            $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
 
-            $guests = Order::query();
-            $guests->whereDate('order_date', '>=', $form_date)
-                ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 1);
-            $guests = $guests->get();
+            /* `$guests` stood here: assigned, never read, and the fourth un-narrowed query in
+               this branch. Removed rather than narrowed -- a dead query cannot be kept in step
+               with anything, and leaving it would make this method's docblock false again the
+               next time somebody censuses it. */
 
             $register_customer = Customer::query();
             $register_customer->whereDate('regiester_date', '>=', $form_date)
@@ -1881,12 +2000,14 @@ class ReportController extends Controller
             $new_guest = $new_guest->get();
 
 
-            $TotalOrderCount = Order::query()
-                ->whereDate('order_date', '>=', $form_date)
-                ->whereDate('order_date', '<=', $to_date)
-                
-                ->where('store_id', OperatorStoreSelection::reportStoreId())
-                ->count();
+            /*
+             * ONE SET, COUNTED ONCE. `TotalOrderCount` is the "Total Order" figure this screen shows
+             * beside `PurchasedItemTotal`, and every other figure this branch returns is accumulated
+             * from `$orders` above. It had its OWN query with its OWN window, and the two disagreed --
+             * so the screen reported money that no order on it accounted for. Deriving it from the same
+             * count makes them equal by construction rather than by a predicate kept in step by hand.
+             */
+            $TotalOrderCount = $TotalOrder;
 
             $totalDuePurchaseorder = 0;
             $grossSaleTotalArray = [];
@@ -1905,8 +2026,7 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
 
-            $monthLists = Order::query();
-            $monthLists = Order::whereDate('order_date', '>=', $form_date)
+            $monthLists = Order::newSales()->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $monthLists = $monthLists->get();
 

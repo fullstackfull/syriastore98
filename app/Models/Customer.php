@@ -206,7 +206,29 @@ class Customer extends Authenticatable implements CanResetPasswordContract
 
         $direct = Order::where('store_id', $storeId)->where('customer_id', $this->id);
 
-        if ($direct->clone()->exists()) {
+        /*
+         * `DATA-007`. THE PROBE ASKS WHETHER ANY DIRECTLY-ATTRIBUTED ORDER WOULD ACTUALLY COUNT,
+         * and the narrowing is on the QUESTION, not on the answer: `$direct` is returned
+         * unnarrowed, so a future caller that wants every row still gets every row, and both of
+         * this method's current callers apply `withoutReissues()` themselves.
+         *
+         * THE CASE IT FIXES. A reissue copies an order into a SECOND row, so the money is counted
+         * on the ORIGINAL and the replacement is excluded. Usually both rows carry this customer's
+         * id and the original survives the exclusion. But where the original was a GUEST order
+         * (`customer_id = 0`, reachable only through the billing e-mail) and only the replacement
+         * carries the id, the direct set contains nothing but replacements -- so an unnarrowed
+         * probe would take the direct branch and then exclude every row in it, reporting 0.00 and
+         * 0 orders for a customer who really has spending. Asking the narrowed question instead
+         * lets the e-mail branch find the original, which is where that money actually is.
+         *
+         * DECIDED, not inherited: the alternative is to leave the probe wide and accept the
+         * under-report. That was rejected because this method's own GAP-156 note argues a guard is
+         * justified when "it can only ever REMOVE an over-attribution, never hide a real order" --
+         * and the unnarrowed probe does exactly the thing that argument rules out. The e-mail
+         * branch it falls through to is already guarded against the blank-address trap directly
+         * below, so falling through cannot absorb the store's guest book.
+         */
+        if (Order::withoutReissues($direct->clone())->exists()) {
             return $direct;
         }
 
@@ -253,9 +275,35 @@ class Customer extends Authenticatable implements CanResetPasswordContract
             ->whereIn('id', OrderBillingDetail::where('email', $email)->pluck('order_id'));
     }
 
+    /**
+     * `DATA-007`. THE DENOMINATOR OF THE SAME FIGURE `total_spend()` IS THE NUMERATOR OF, SO THE
+     * TWO CARRY THE SAME PREDICATE OR THE DIVISION IS WRONG.
+     *
+     * THIS METHOD WAS THE HALF THE FIRST DATA-007 PASS MISSED, and missing it was worse than
+     * leaving both alone -- it replaced one wrong figure with a different wrong one, which is the
+     * error that pass's own comment in `HomeController::best_selling_brand_chart()` forbids.
+     *
+     * MEASURED, for a customer with one 60.00 order that was later reissued:
+     *
+     *   before DATA-007   spend 120.00 / count 2 = AOV 60.00   (right answer, both halves wrong)
+     *   after the first pass   spend 60.00 / count 2 = AOV 30.00, and the row read "2 orders, 60.00"
+     *   now               spend  60.00 / count 1 = AOV 60.00
+     *
+     * The three places that divide them are `CustomerDataTable`'s `aov` column,
+     * `customer/filter.blade.php`, and `CustomerListFilter`, where it is a FILTER AXIS -- so a
+     * halved AOV did not merely display wrongly, it selected a different set of customers for
+     * "AOV between X and Y". `Api\DashboardController`'s two sites wrapped both halves from the
+     * start, so for one release the Flutter app and the web panel disagreed about the same
+     * customer; they agree again.
+     *
+     * `withoutReissues()` and NOT `onlyNewSales()`, for the reason `total_spend()` gives at
+     * length: an imported historical order is a real order this customer placed, and hiding it
+     * would make importing a backlog look like losing one. The two methods must make the same
+     * choice, and they do.
+     */
     public function Ordercount()
     {
-        return $this->ownStoreOrders()->count();
+        return Order::withoutReissues($this->ownStoreOrders())->count();
     }
 
     /**
@@ -331,7 +379,22 @@ class Customer extends Authenticatable implements CanResetPasswordContract
      * was computed from two wrong inputs.
      */
     public function total_spend(){
-        return $this->ownStoreOrders()->sum('final_price');
+        /*
+         * `DATA-007`. `withoutReissues()`, NOT `newSales()`, and the difference is the whole point.
+         *
+         * A REISSUE IS A DUPLICATE ROW AND IS NEVER SPENDING. `OrderReplacement::cancelAndReplace()`
+         * cancels the original and writes a second row carrying the SAME `final_price`, so a
+         * customer who once had an order replaced showed DOUBLE their lifetime spend here — and
+         * AOV, computed as `total_spend() / Ordercount()` at the three sites the docblock above
+         * names, was wrong on its numerator while the denominator counted both rows too.
+         *
+         * AN IMPORTED HISTORICAL ORDER IS STILL SPENDING, which is why the sales predicate would
+         * be wrong here. A merchant imports their history precisely so a customer's record is
+         * complete; `newSales()` would hide it and make the migration look like it lost money.
+         * The rule the owner approved is that history must not count as a NEW SALE — this figure
+         * is not one.
+         */
+        return \App\Models\Order::withoutReissues($this->ownStoreOrders())->sum('final_price');
     }
 
     public function getTotal()
