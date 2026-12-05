@@ -6407,5 +6407,8 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.",
     "No language versions are being published.": "No language versions are being published.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.",
-    "Articles": "Articles"
+    "Articles": "Articles",
+    "Redemptions": "Redemptions",
+    "Redemptions count every order this store has on record with the coupon applied.": "Redemptions count every order this store has on record with the coupon applied.",
+    "Redemptions are counted from :date onwards.": "Redemptions are counted from :date onwards."
 }

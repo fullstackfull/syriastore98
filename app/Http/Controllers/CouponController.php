@@ -57,7 +57,23 @@ class CouponController extends Controller
 
             \App\Services\TableFilterMemory::remember($request, 'coupon');
 
-        return $dataTable->render('coupon.index');
+        /*
+         * `MKT-001` (d). WHAT THE `Redemptions` COLUMN COVERS, resolved here and not in the view.
+         *
+         * THE STORE COMES FROM THE AUTHENTICATED PRINCIPAL, never from the request: `getCurrentStore()`
+         * is the same derivation `CouponDataTable::query()` uses for the list's own tenant predicate,
+         * so the sentence on the screen and the rows beneath it are about one store. CLAUDE.md records
+         * that a predicate built from caller-supplied input is not a tenant check, and this handler
+         * reads no identifier at all.
+         *
+         * THE DATATABLE RESOLVES ITS OWN, AND THAT IS NOT A DUPLICATE COST: yajra fetches the rows in
+         * a SECOND request, in which nothing this method computed exists. Each leg answers for itself.
+         */
+        return $dataTable->render('coupon.index', [
+            'redemptionCoverage' => \App\Support\Metrics\CouponRedemptionsByCoupon::forStore(
+                (int) getCurrentStore()
+            ),
+        ]);
     }
 
     /**

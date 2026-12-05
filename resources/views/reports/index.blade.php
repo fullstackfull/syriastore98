@@ -10,6 +10,10 @@
 
 @section('action-button')
     <div class="text-end">
+        {{-- `MKT-001` (b) -- THE REVERSE DIRECTION. The traceability row: *"No analytics,
+             report or finance screen links to any marketing screen."* This is the include; the
+             gate is the DESTINATION's own predicate and lives in the partial, never here. --}}
+        @include('marketing._marketing_link')
         <button type="button" class="btn btn-sm btn-primary btn-icon exportChartButton"
                 title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
             <i class="ti ti-file-export" aria-hidden="true"></i>

@@ -29,6 +29,12 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
+ * SUPERSEDED READING, kept per this file's convention and marked because two sentences that both
+ * look current is how a reader picks the wrong one: *"1,979 of the 2,356 raw-print sites are safe
+ * by shape. 377 are named here, out of 1,399 Blade files of which 500 hold a raw print at all."*
+ * Every figure in it has moved; the measured ones are in the sentence below, and the integer
+ * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
+ *
  * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,404 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
@@ -1129,6 +1135,30 @@ final class UnescapedOutputCensusTest extends TestCase
            Blade source, so a comment here is harmless -- but the view's own docblock is not, and its
            first draft would have counted as a site had it spelled the raw form out while forbidding
            it. The view names the construct in words instead. */
+/*
+           1,399 -> 1,400 on 2026-12-05, lane P-MKT2 / `MKT-001` (d): ONE first-party view,
+           `resources/views/coupon/_redemption_coverage.blade.php`, the sentence that states what
+           the coupon list's new `Redemptions` column counts. ZERO RAW PRINTS -- checked by reading
+           the whole file and by asking `scannableFiles()`, not inferred from the other figures:
+           every interpolation is `{{ }}`, over `MetricCaveat::message()` and `__()`, and the only
+           comment-delimiter matches are its own. ALL SIX figures were re-measured in ONE pass on
+           this tree by calling the helpers directly -- 1,400 / 503 / 2,379 / 377 / 2,002 -- rather
+           than read off successive failing runs, which is the mistake this cell records four
+           times. The five others did not move. */
+
+        /* A TWELFTH MOVE, AND THE FIRST ONE THIS FILE RECORDS WITHOUT MOVING THE FIGURE.
+           Lane P-MKT2's paragraph follows verbatim -- its READING of its own view is the
+           evidence and is not recoverable from a number -- but its figure of 1,400 is NOT
+           taken, and 1,405 is NOT raised to 1,406 either. Both would be arithmetic: the
+           lane measured 1,399 -> 1,400 on a base that carried neither q-comm's three views,
+           nor a-price's two, nor s-front's one, and the paragraph three entries above states
+           the rule this follows -- a lane CANNOT state this figure, because it is a property
+           of the integrated tree. SO THIS ASSERTION IS EXPECTED RED ON THIS BRANCH, by
+           instruction, and the delta is handed to the integrator to re-measure in ONE pass
+           on the merged checkout rather than guessed here. MEASURED ON THIS BRANCH for the
+           hand-off, by calling the helpers directly and not read off a failing run:
+           bladeFiles 1,406 / scannableFiles 503 / sites 2,379 / unsafe 377 / safe 2,002 /
+           `Form::`-`Html::` 1,906 -- i.e. the one new view and nothing else. */
         $this->assertSame(1405, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),

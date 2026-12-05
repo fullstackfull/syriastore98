@@ -176,6 +176,20 @@ class ArabicUiCoverageTest extends TestCase
         'resources/views/shippingzone/*.blade.php',
         'resources/views/roles/*.blade.php',
         'resources/views/coupon/*.blade.php',
+        /*
+         * ADDED WITH `MKT-001` (b) [2026-12-05, lane P-MKT2], AND IT CLOSES A LATENT GAP RATHER
+         * THAN A LIVE ONE: all three files in the directory were already fully translated, so this
+         * glob turns nothing red today. It is added anyway, in the change that made the directory
+         * load-bearing: `marketing/_marketing_link.blade.php` is now included by THIRTEEN report,
+         * analytics and finance screens, so a `Marketing` key lost from `ar.json` would put an
+         * English word on every one of them inside an RTL page -- the one failure mode a source
+         * census cannot see, because the key renders identically in both languages.
+         *
+         * The directory was created by an earlier slice and no glob here matched it, which is the
+         * comment three entries above arriving again: the glob list IS the scan, so a new directory
+         * is simply not looked at.
+         */
+        'resources/views/marketing/*.blade.php',
     ];
 
     /**

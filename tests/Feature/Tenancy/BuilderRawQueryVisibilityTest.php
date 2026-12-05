@@ -419,6 +419,25 @@ class BuilderRawQueryVisibilityTest extends TestCase
                below do NOT move and no `DYNAMIC_RAW_FRAGMENTS` declaration is needed. That is the
                half worth stating: a premise that moves while the subject figures do not is the
                evidence that the new statements added no raw SQL at all. */
+            /* AND LANE P-MKT2'S PARAGRAPH FOLLOWS VERBATIM WITH ITS FIGURE NOT TAKEN. Its
+               reading of its own new statement is the evidence and is not recoverable from the
+               number; the number is not, because the lane measured 351 -> 352 on a base that
+               carried neither `PRD-005`'s ten sites nor the merges above it. 361 is NOT raised
+               to 362 here either -- that is arithmetic, and this file's own history is a list of
+               lanes doing it wrong. THE PREMISE IS EXPECTED RED ON THIS BRANCH, by instruction,
+               with the delta handed to the integrator to re-measure in one pass. MEASURED ON
+               THIS BRANCH for the hand-off: app 362, packages 45 -- the one new site and
+               nothing else. */
+            /* 351 -> 352 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: ONE new `DB::table()`
+               statement, in `App\Support\Metrics\CouponRedemptionsByCoupon::forStore()` -- the
+               per-coupon redemption count. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS
+               KNOWN, which is what this premise's message asks for; it is recorded against
+               `RawQueryTenancyInventoryTest`'s own assertion too.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: the statement IS builder-raw -- one
+               `selectRaw()` holding a constant string -- so the `app builder-raw` and `projection`
+               figures below move by one each. No dynamic fragment is declared because the string
+               is constant: `$storeId` and the coverage boundary are bound parameters on the
+               builder, not interpolated into SQL. */
             ['app' => 361, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
@@ -594,7 +613,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                        a row to any result whatever it says. */
                 /* 80 -> 86 [2026-12-05, the `n-catalog` merge]: the six
                    `ProductCollectionResolver` sites itemised in the note above. */
-                'app builder-raw' => 86,
+                /* 86 -> 87 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one
+                   `selectRaw()` of `CouponRedemptionsByCoupon::forStore()`, a PROJECTION
+                   (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
+                   the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
+                   builder beside it, and the raw string names no value at all. */
+                'app builder-raw' => 87,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -645,8 +669,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
            number on the screen, as prose. */
         /* 124 -> 130 [2026-12-05, the `n-catalog` merge]: the six sites above. DERIVED from the
            map, so it is its sum and must never be reconciled on its own. */
+        /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
+           projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
-            130,
+            131,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1198,7 +1224,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    NOTHING, and neither `product_collections` nor `products` is filtered by any
                    global scope). `can widen` is UNCHANGED at 2, which is the only one of these
                    four whose movement would be a finding rather than bookkeeping. */
-                'projection' => 81,
+                /* 81 -> 82 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the same single site as
+                   the `app builder-raw` figure above, classified. `refusal`, `conjunctive filter`
+                   and `can widen` did not move -- `can widen` being the only one of the four whose
+                   movement would be a finding rather than bookkeeping. */
+                'projection' => 82,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */

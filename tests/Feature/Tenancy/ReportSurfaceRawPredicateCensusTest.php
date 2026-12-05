@@ -62,12 +62,17 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
     private const TOTALS = [
         'principal' => 11,
         'ownership_checked' => 6,
-        'parameter' => 9,
+        /* 9 -> 10 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count,
+           dispositioned below. `none` did NOT move, which is the figure whose movement would be a
+           finding: the new site carries an explicit `orders.store_id` predicate. */
+        'parameter' => 10,
         'stored_row' => 3,
         'none' => 10,
     ];
 
-    private const TOTAL_SITES = 39;
+    /* 39 -> 40 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count. This
+       figure is the sum of TOTALS above and only follows it. */
+    private const TOTAL_SITES = 40;
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -175,6 +180,21 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
             . 'a private constructor, no every-tenant factory and throws on an empty list; the '
             . 'whole layer is driven against a two-store fixture by '
             . '`MetricLayerTest::test_every_metric_refuses_to_read_another_tenant`.'],
+
+        'app/Support/Metrics/CouponRedemptionsByCoupon.php|order_coupon_details|parameter' => [1,
+            '`MKT-001` (d), the per-coupon redemption count, and the same metric-layer entry '
+            . 'parameter as `CouponRedemptionCoverage` above -- it reuses that class for its '
+            . 'coverage. THE ENTRY POINT IS `order_coupon_details` RATHER THAN `orders` ONLY '
+            . 'BECAUSE OF JOIN ORDER: that table has no `store_id` column of its own (measured), '
+            . 'so the predicate is `orders.store_id` on the joined side, which is the only one '
+            . 'available. `forStore()` returns an empty tally for a non-positive id rather than '
+            . 'running the query, and both callers derive the id from `getCurrentStore()`. Driven '
+            . 'in both directions by '
+            . '`CouponRedemptionsByCouponTest::test_it_counts_only_this_store` and '
+            . '`CouponListShowsRedemptionsTest::test_the_count_is_this_stores_own`, which seed a '
+            . 'neighbouring store\'s orders naming this store\'s coupon id; deleting the predicate '
+            . 'reddens both (measured by '
+            . '`tests/Support/bin/mutate-mkt001-bd-reverse-link-and-redemptions.py`).'],
 
         'app/Support/Metrics/LedgerCoverage.php|orders|parameter' => [1,
             'the same metric-layer entry parameter and the same MetricLayerTest coverage.'],
@@ -654,7 +674,11 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
          * this slice did not establish: the category-delete product count and the social-links
          * helper's parameter, both in `Api\DashboardController` and both named in the report.
          */
-        $this->assertSame(26, $vouched, 'the vouched-for count moved');
+        /* 26 -> 27 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the redemption count is VOUCHED FOR --
+           its disposition names two cases that drive it against a second store's rows, and a
+           mutation harness that reddens both when the predicate is deleted. The unvouched figure
+           stays at 2, which is the one that must not grow. */
+        $this->assertSame(27, $vouched, 'the vouched-for count moved');
         $this->assertSame(2, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

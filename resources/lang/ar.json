@@ -6372,5 +6372,8 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "تُعلم واجهة متجرك محركات البحث بنسخ اللغات هذه. والعنوان الذي لا يحمل لغة هو العنوان الذي يستخدمه متجرك أصلاً.",
     "No language versions are being published.": "لا يتم نشر أي نسخة لغوية.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "لغة متجرك محفوظة بالقيمة \":language\"، وهي قيمة لا تستطيع محركات البحث قراءتها كلغة. وإلى أن تصبح رمز لغة مثل \"ar\" أو \"en\"، لا يتم الإعلان عن أي من نسختي متجرك اللغويتين لها.",
-    "Articles": "المقالات"
+    "Articles": "المقالات",
+    "Redemptions": "مرات الاستخدام",
+    "Redemptions count every order this store has on record with the coupon applied.": "تحتسب مرات الاستخدام كل طلب مسجَّل في هذا المتجر طُبِّقت عليه القسيمة.",
+    "Redemptions are counted from :date onwards.": "تُحتسب مرات الاستخدام اعتباراً من :date فصاعداً."
 }
