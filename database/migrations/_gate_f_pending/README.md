@@ -359,7 +359,15 @@ would propagate rather than create:
    hold a per-currency balance — the mixing is a design consequence, not a data-entry error.
 2. **17 COD orders settled with no collection evidence**, totalling 8,866,859,166.16. They are
    historical rows from the Delivered-based trigger withdrawn on 2026-10-24, deliberately not
-   back-filled. No collection event can exist for them because `cod_collection_events` does not.
+   back-filled. The last sentence here read *"No collection event can exist for them because
+   `cod_collection_events` does not"*, and that is **no longer true of this repository**: the table
+   was migrated on 2026-12-04 under the owner's Decision 3 of 2026-12-05, which authorises it **in
+   development and testing only** -- and NOT from the superseded draft in this directory, which
+   stays here as a record. It remains true of the production host the figures above were measured
+   on, where the migration is unapplied. **The rows stay un-back-filled either way**, and not for
+   want of a table: owner Decision 10 forbids a retrospective change to existing rights, and
+   inventing a collection event for a historical settlement would be fabricating the evidence the
+   2026-10-24 decision exists to require.
 3. **`gross_profit` is not a usable profit figure.** 89 of 92 P&L rows carry `product_cost = 0`, so
    gross profit equals full revenue. Cause measured, and it is **not** the ordering defect:
    recomputing all 89 against today's costs changes nothing (0 would become non-zero). It is that

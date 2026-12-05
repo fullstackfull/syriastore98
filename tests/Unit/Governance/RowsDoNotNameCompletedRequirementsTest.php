@@ -399,17 +399,21 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P04-P5-02' => ['P04-P5-01' => 'cites the classification table that row\'s own Gap still records'],
 
         /*
-         * ARRIVED ON A MERGE, 2026-12-01, WHICH IS THIS CENSUS WORKING RATHER THAN A COST. The COD
-         * work merged while this file was being written and direction 2 fired at once. Read before
-         * declaring, and the citation is mutual and accurate: `P04-COD-02`'s own `Gap` says
+         * THE COD PAIR WAS DECLARED HERE ON 2026-12-01 AND IS GONE ON 2026-12-05 — DELETED, NOT
+         * RE-WORDED, WHICH IS WHAT THIS SET'S OWN RULE ASKS FOR.
+         *
+         * It declared `P04-COD-01` naming `P04-COD-02`, for a residual both rows stated in words:
          * *"Guards the CREATION door only; a merchant can still move a COD order to Paid later
-         * with no collection event, because no collection event can exist (P04-COD-01)"*, and
-         * `P04-COD-01` cites precisely that residual. Declaring it is the intended workflow --
-         * a pair appears, a human reads the sentence AND the named row's Gap, and records why.
-         * The two undeclared pairs above were read the same way and are NOT accurate, which is
-         * why they are still red.
+         * with no collection event, because no collection event can exist."* That residual is
+         * CLOSED — `cod_collection_events` is migrated in dev/test under the owner's Decision 3
+         * and `OrderController::order_payment_status()` now asks
+         * `CodSettlementRule::refusalForAssertedSettlement()` — so `P04-COD-01` no longer names
+         * `P04-COD-02` at all, and this census said so in the same run that removed the citation.
+         *
+         * THE ENTRY IS NOT KEPT AS HISTORY. A safe set that is never pruned becomes a place to
+         * park findings, which is this file's own message, and the history lives in the two rows'
+         * struck-through `Gap` bullets where a reader of the requirement will actually find it.
          */
-        'P04-COD-01' => ['P04-COD-02' => 'cites the creation-door-only residual that row\'s own Gap states in words'],
 
         /*
          * PHASES 01 AND 02 USE A DIFFERENT ID SHAPE (`P01-F4`, `P02-D12` -- no second hyphen), and
