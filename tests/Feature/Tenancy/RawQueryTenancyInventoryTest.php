@@ -1197,7 +1197,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            (`order_refund_settings` 1 -> 2, `orders` 16 -> 17) moved their TOTAL and left their
            no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
            ZERO new cross-tenant reach, which is the only thing this census is for. */
-        $this->assertSame(['app' => 397, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 404, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1417,7 +1417,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // written here with no attribution of its own: the attribution belongs to the figure it
         // is derived from, and restating it would be the duplicated-figure hazard this file is
         // largely a record of.
-        $this->assertSame(442, array_sum($perDir));
+        // 442 -> 443 [2026-12-05, OPS-001 lane G]: the per-reason count in
+        // `SaasOperationsProbe::integrationFailureReasons()` -- 398 + 45.
+        // 443 -> 449 [2026-12-05, `SUPPORT-001`, lane B, measured at the lane B/G integration]:
+        // the six `SupportTicketAssignments` statements; this figure only follows the
+        // per-directory map above and is its sum by this test's own construction.
+        $this->assertSame(449, array_sum($perDir));
     }
 
     /**
@@ -1770,7 +1775,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            tenant check and is not used as one -- the tenant boundary for a targeted announcement
            is enforced on the READ side by `AnnouncementAudience::reaches()`. */
         'plans' => [1, 1],
-        'platform_integration_failures' => [5, 5],
+        /* 5 -> 6 on 2026-12-05 [OPS-001, lane G]: the per-reason count in
+           `SaasOperationsProbe::integrationFailureReasons()`, which surfaces WHY the mail, SMS
+           and payment-verification rails failed. Store-less like the other five -- the table has
+           no `store_id` column. */
+        'platform_integration_failures' => [6, 6],
         'platform_pilot_group_members' => [1, 0],
         'product_variants' => [3, 0],   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
             'products' => [14, 3],    // 13 -> 14 [2026-12-04, `P04-CH-01` / `CHAN-001`..`CHAN-004`]: `MerchantChannelController::rules()`'s catalogue read for the per-channel rules screen, WITH a `store_id` predicate taken from `MerchantChannelAccess::storeIdFor()` and never from request input, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only; the screen writes through `ChannelCatalogue::setRule()`, which asks `productBelongsToStore()` before it writes. Raw rather than Eloquent for the reason this table makes unavoidable: `Product` is `Cachable` AND absent from `scoped_models`, so an Eloquent read would add no tenant predicate of its own and could still answer from a cache. // 12 -> 13 [2026-11-27, P04-P4-02 / INV-001]: the `products.product_stock` half of `WarehouseInventory::totalFor()`, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only. `products.product_stock` remains the single authoritative sellable total and the warehouse dimension derives its default warehouse's figure from it rather than storing a second one (ARCH-002). 11 -> 12 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::productCodes()` reads `products.product_code` (the ProductBarCode module's column, behind `Schema::hasColumn`) for the order's own line items, WITH a `store_id` predicate against the ORDER's store, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. 10 -> 11 [2026-11-25, GAP-221 / ANA-002]: `TopSellersByOrderCount:136`'s dimension-by-product lookup, WITH a `store_id` predicate at :137, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. Only ONE of that class's two statements lands here: the other names its table through a `$table` VARIABLE (`categories` or `product_brands`), so it is not a literal this per-table map can key on, and it is counted in the per-directory total above instead. It too carries a `store_id` predicate. 9 -> 10 [2026-11-23, ANA-TOP part 4]: `DimensionPeriodRevenue::forOrders()` resolves every product the orders name in ONE query WITH a store_id predicate, replacing a `Product::find()` per ORDER LINE in eight report branches. That `find()` is why a line naming another tenant's product was attributed by the FOREIGN catalogue's category_id/brand_id -- `Product` registers no StoreScope and is absent from scoped_models. THE UNSCOPED HALF STAYS AT 3. 10 -> 9 [2026-11-22, P1-SEC-69 c after review]: the guard's two ownership limbs became one `exists()` when the product rule became "one canonical id" -- see the per-directory note above. The unscoped half is unchanged at 3, as it was when they arrived. 8 -> 10 total [2026-11-22, P1-SEC-69 c] with CampaignIntentOwnershipGuard's two ownership limbs over the product ids a campaign names. BOTH carry a `store_id` comparison -- built from the store the caller was just authorised for, never from request input -- so THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters. 7 -> 8 total [2026-11-11, P1-SEC-61] with AuctionBidIdentityGuard::logSlugCollision()'s twin lookup, WITH a store_id predicate -- it asks whether the ROUTED store holds its own product under the colliding slug, so THE UNSCOPED HALF STAYS AT 3, which is again the assertion that matters. 1 -> 2 with P1-SEC-04 ModuleStorefrontInputGuard::productOfStoreOrAbsent, WITH a store_id predicate -- the product must be the slug store's own. 5 -> 6 total [2026-10-30, F207 / D-29.2] with ModuleResourceOwnershipGuard:523's existence check; THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters -- the new site names `store_id`. 6 -> 7 [2026-11-01, F242] with TopSellersByRevenue:106's dimension lookup, AGAIN WITH a store_id predicate, so the unscoped half still does not move
@@ -1894,6 +1903,25 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // [1, 0], DOWN FROM [2, 0]. The remaining raw statement is the READ at
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
             // theme_id AND name. The raw WRITE is gone -- see the note on the per-directory total.
+            /* NEW ON 2026-12-05 with `SUPPORT-001`'s SLA state (lane B), and it is UNSCOPED ON
+               PURPOSE -- the one entry in this list whose reason is partly about LEGACY DATA
+               rather than only about the caller. `SupportTicketAssignments::firstMerchantResponseAt()`
+               reads a ticket's replies to find when the merchant first answered. Two reasons it
+               names no `store_id`:
+
+                 1. THE CALLER HAS ALREADY CONFINED THE TICKET.
+                    `SupportTicketController` resolves it through
+                    `confineToTenant(SupportTicket::query(), $storeIds)->find($id)` and refuses on
+                    null, so the id reaching the service is the principal's own. Ratcheted by
+                    `ServiceLayerRawQueryInventoryTest::test_every_support_assignment_caller_confines_the_ticket_first`.
+                 2. `support_conversions.store_id` IS NOT RELIABLE ON OLD ROWS. Before
+                    `conversion_store()` was fixed it held the ACTOR's store -- null for an
+                    unresolved staff member, 1 for the operator -- so predicating on it would
+                    silently DROP legacy replies and report an SLA breach against a merchant who
+                    did answer. The service's own docblock carries that measurement.
+
+               It selects `sender` and `created_at` only: no message body, no customer, no money. */
+            'support_conversions' => [1, 1],
             'theme_customizes' => [1, 0],
             /* NEW ON 2026-12-02 with the referral remediation's payout sum, which is what makes
                the negative-balance clamp measure a balance payouts actually reduce. Scoped. */
@@ -2198,7 +2226,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // done to its author and to review. Measured against the pre-lane commit `81bbc7037`,
         // whose map sums to 264 against an asserted 264: green there, one behind after that lane,
         // three behind now. A derived figure needs deriving, not confirming.
-        $this->assertSame(267, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 267 -> 268 [2026-12-05, OPS-001 lane G]: the same one statement, whose table is a
+        // quoted literal, so it lands in the per-table roster as well as in the entry-point total.
+        // 268 -> 269 [2026-12-05, `SUPPORT-001`]: ONE of lane B's six names its table by a
+        // LITERAL (`support_conversions`) and so reaches this attributable subtotal; the five on
+        // `support_ticket_assignments` name theirs through `self::TABLE` and do not.
+        $this->assertSame(269, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2383,7 +2416,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`.
            So the honest reading of this +1 is "the instrument cannot see one more predicate",
            which is why it is annotated here rather than left to look like an exposure. */
-        $this->assertSame(120, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 120 -> 121 [2026-12-05, OPS-001 lane G]: the per-reason count in
+           `SaasOperationsProbe::integrationFailureReasons()`, counted here as store-less for the
+           same reason as the other five `platform_integration_failures` readers -- the table
+           declares no `store_id` column at all, so there is no predicate to leave off. The subject
+           of a row is a third-party integration, which has no tenant, and the only reader is
+           behind `PlatformOperatorOnly`. */
+        /* 121 -> 122 [2026-12-05, `SUPPORT-001`]: THE FIGURE TO READ, because this one counts
+           REACH rather than statements -- the SLA reply read is unscoped, so it moves this and not
+           only the total. Its two reasons (the caller has confined the ticket; `store_id` on old
+           `support_conversions` rows held the ACTOR's store) are in the per-table row above. */
+        $this->assertSame(122, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2521,6 +2564,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'settings' => 'integer',
             'store_devices' => 'integer',
             'store_order_financials' => 'integer',
+            /* NEW ON 2026-12-05 [`SUPPORT-001`, lane B]. `support_conversions.store_id` is an
+               integer, so it CAN hold `stores.id` and the table belongs in the discriminated list
+               below rather than with the three Zid varchars -- which is the split this premise
+               exists to pin. Its NULLABILITY and its HISTORY are what make the one unscoped read
+               deliberate, and that argument is in the list below, not here. */
+            'support_conversions' => 'integer',
             'zid_events' => 'varchar',
             'zid_orders' => 'varchar',
             'zid_stores' => 'varchar',
@@ -2739,6 +2788,39 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // the row whose id the caller supplied. A predicate here would not change which row a
             // correct call writes; it would refuse an incorrect one.
             'store_order_financials' => 5,
+            /* `support_conversions` => 1 — NEW ON 2026-12-05 WITH `SUPPORT-001`'s SLA STATE (lane
+               B), AND IT IS THE ONLY ENTRY IN THIS LIST WHOSE REASON IS PARTLY ABOUT DATA RATHER
+               THAN ONLY ABOUT THE CALLER. That is why it is spelled out rather than listed.
+
+               THE STATEMENT. `SupportTicketAssignments::firstMerchantResponseAt()` reads a
+               ticket's replies, ordered, selecting `sender` and `created_at` ONLY, to find when
+               the merchant first answered — which is what the SLA state is computed from. No
+               message body, no customer, no money, no email.
+
+               WHY IT MUST STAY UNSCOPED, both halves, and the second is the one a reader will not
+               guess:
+
+                 1. THE CALLER HAS ALREADY CONFINED THE TICKET.
+                    `SupportTicketController` resolves it through
+                    `confineToTenant(SupportTicket::query(), $storeIds)->find($id)` and REFUSES on
+                    null at all four reaching sites, so the id handed to the service is the
+                    principal's own. That is a caller-dependent invariant, so it is RATCHETED —
+                    `ServiceLayerRawQueryInventoryTest::test_every_support_assignment_caller_confines_the_ticket_first`
+                    pins both the caller list and the confinement shape, and fails if a second
+                    caller appears or a `SupportTicket::find($id)` replaces the predicate (which is
+                    NOT equivalent: `null_tenant => 'open'` makes the global scope add nothing for
+                    a principal that resolves no tenant).
+                 2. THE COLUMN IS NOT RELIABLE ON OLD ROWS. Before `conversion_store()` was fixed,
+                    `support_conversions.store_id` held the ACTOR's store — `null` for an
+                    unresolved staff member and `1` for the operator. So a `where('store_id', …)`
+                    here would silently DROP those legacy replies and compute the SLA from a
+                    shorter history: it would report a BREACH against a merchant who did answer.
+                    Adding the predicate would be a visible, wrong product change, and the service's
+                    own docblock carries that measurement.
+
+               WHAT WOULD MAKE THIS A FINDING: a caller that takes the ticket id from request input
+               without confining it. The ratchet above is the thing that would say so. */
+            'support_conversions' => 1,
         ], $discriminated, 'The set of tenant-discriminated tables reached by raw SQL without a '
             . '`store_id` predicate changed. Each statement here is an unconstrained cross-tenant '
             . 'query that NO global scope can reach; the remedy is an explicit predicate at the '

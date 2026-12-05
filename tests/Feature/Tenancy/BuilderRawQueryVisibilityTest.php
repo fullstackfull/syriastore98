@@ -438,7 +438,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                figures below move by one each. No dynamic fragment is declared because the string
                is constant: `$storeId` and the coverage boundary are bound parameters on the
                builder, not interpolated into SQL. */
-            ['app' => 397, 'packages' => 45],
+            /* 398 -> 404 [2026-12-05, `SUPPORT-001`, lane B]: this premise MIRRORS the live
+               census, and the point of mirroring it is that both had to move together -- the six
+               new statements are `SupportTicketAssignments`', and the live census's own note
+               attributes them. `packages` is unchanged. */
+            ['app' => 404, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

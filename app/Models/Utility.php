@@ -2719,6 +2719,21 @@ class Utility extends Model
                             )->send(new CommonEmailTemplate($content, $setting, $store));
                         }
                     } catch (\Exception $e) {
+                        /* OPS-001 (`GAP-368`'s mail rail, 2026-12-05). THIS CATCH IS WHY THE RAIL
+                           HAD NOTHING: it swallows the transport exception without even logging
+                           it, so a platform that had stopped sending mail looked identical to one
+                           that was sending it. The row is the first durable trace. It changes
+                           nothing about the answer below -- `record()` catches `\Throwable`
+                           around everything including its own table check -- and this one call
+                           covers all 49 call sites of this function in `app/`, because the
+                           function is the funnel. The transport MESSAGE is deliberately not
+                           stored: see `PlatformIntegrationFailureLog`. */
+                        \App\Services\PlatformIntegrationFailureLog::record(
+                            \App\Services\PlatformIntegrationFailureLog::mailerLabel(),
+                            $e,
+                            \App\Services\PlatformIntegrationFailureLog::KIND_MAIL
+                        );
+
                         $error = __('E-Mail has been not sent due to SMTP configuration');
                     }
                     if (isset($error)) {
@@ -2762,6 +2777,21 @@ class Utility extends Model
                             )->send(new CommonEmailTemplate($content, $setting, $store));
                         }
                     } catch (\Exception $e) {
+                        /* OPS-001 (`GAP-368`'s mail rail, 2026-12-05). THIS CATCH IS WHY THE RAIL
+                           HAD NOTHING: it swallows the transport exception without even logging
+                           it, so a platform that had stopped sending mail looked identical to one
+                           that was sending it. The row is the first durable trace. It changes
+                           nothing about the answer below -- `record()` catches `\Throwable`
+                           around everything including its own table check -- and this one call
+                           covers all 49 call sites of this function in `app/`, because the
+                           function is the funnel. The transport MESSAGE is deliberately not
+                           stored: see `PlatformIntegrationFailureLog`. */
+                        \App\Services\PlatformIntegrationFailureLog::record(
+                            \App\Services\PlatformIntegrationFailureLog::mailerLabel(),
+                            $e,
+                            \App\Services\PlatformIntegrationFailureLog::KIND_MAIL
+                        );
+
                         $error = __('E-Mail has been not sent due to SMTP configuration');
                     }
                     if (isset($error)) {
@@ -3660,6 +3690,17 @@ class Utility extends Model
                 'body' => $msg
             ]);
         } catch (\Exception $e) {
+            /* OPS-001 (`GAP-368`'s SMS rail, 2026-12-05). The single answer to a failed Twilio
+               send -- four call sites in `app/`, all of them this function -- and like the mail
+               catch above it logged nothing, so "is this platform sending SMS" was a
+               configuration reading only. The exception is still returned to the caller
+               unchanged, which is what its four call sites read. */
+            \App\Services\PlatformIntegrationFailureLog::record(
+                \App\Services\PlatformIntegrationFailureLog::TWILIO_LABEL,
+                $e,
+                \App\Services\PlatformIntegrationFailureLog::KIND_SMS
+            );
+
             return $e;
         }
     }

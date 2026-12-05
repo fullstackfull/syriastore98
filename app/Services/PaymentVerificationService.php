@@ -193,6 +193,34 @@ class PaymentVerificationService
 
     /**
      * Record that a payment has been positively verified, for one order write.
+     *
+     * OPS-001 (2026-12-05) — AND A PAYMENT THAT FAILED VERIFICATION NOW LEAVES A ROW.
+     * ============================================================================================
+     *
+     * This method is named in `OPS-001`'s gap twice over: *"(ii) `PaymentVerificationService::
+     * recordVerification()` still writes its record to the SESSION, which is gone at end of
+     * request, so a failed VERIFICATION leaves nothing; (iii) a provider that fails AFTER the
+     * payment started — a callback or a webhook — is not recorded."* Both describe the branch
+     * below: the early return was the whole answer to a failed verification, and it wrote nothing
+     * anywhere.
+     *
+     * THIS IS THE SINGLE ANSWER, counted rather than assumed: `recordVerification()` has FIVE call
+     * sites in `app/` (`PaymentController` twice, `NMIPayController`, `KhaltiPaymnetController`,
+     * `AuthorizeNetPaymnetController`), and all five hand it the result rather than branching on
+     * it themselves, so one record here covers every post-start verification in the product.
+     *
+     * NOTHING ELSE CHANGES. The early return still returns; the session record is still written
+     * only on success and still consumed exactly once. `PlatformIntegrationFailureLog::
+     * recordReason()` catches `\Throwable` around everything including its own table check, so it
+     * cannot turn a declined card into a 500 on an order path.
+     *
+     * THE RESULT'S `reason` IS NOT STORED, and this is the rail where that matters most.
+     * `PaymentVerificationResult::rejected()` is handed free text by its producers — the real
+     * shapes name charges, cards and amounts — and these rows render on a cross-tenant operator
+     * screen. What is stored is the OUTCOME, which is one of this class's own two declared
+     * reasons, and the distinction between them is the one `PaymentVerificationResult`'s docblock
+     * calls *"the whole point of the exercise"*: the gateway saying "not paid" and the platform
+     * being unable to tell are different operational facts.
      */
     public function recordVerification(
         string $paymentType,
@@ -201,6 +229,20 @@ class PaymentVerificationService
         ?string $checkoutNonce = null
     ): void {
         if (!$result->isVerified()) {
+            PlatformIntegrationFailureLog::recordReason(
+                /*
+                 * LOWER-CASED, as the session record below already is. All five call sites pass a
+                 * hardcoded literal, but they do not agree on case — `recordVerification('Tap',
+                 * ...)` is one of them — and `Tap` and `tap` would otherwise be two providers in
+                 * the screen's per-provider breakdown.
+                 */
+                strtolower(trim($paymentType)),
+                $result->outcome === PaymentVerificationResult::REJECTED
+                    ? PlatformIntegrationFailureLog::REASON_VERIFICATION_REJECTED
+                    : PlatformIntegrationFailureLog::REASON_VERIFICATION_UNVERIFIABLE,
+                PlatformIntegrationFailureLog::KIND_PAYMENT_VERIFICATION
+            );
+
             return;
         }
 

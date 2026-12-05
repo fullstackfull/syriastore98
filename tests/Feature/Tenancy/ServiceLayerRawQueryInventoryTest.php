@@ -171,7 +171,22 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            ratchets that, and `verify-plan-purchase-intent-on-mysql.php` drives it on a real engine
            together with the two-connection race. Scoping these statements by `store_id` would
            require inventing a column whose value no plan purchase has. */
-        "DB::table(self::TABLE)->insert" =>
+        /* NARROWED ON 2026-12-05, AND THE NARROWING IS A FINDING, NOT A TIDY-UP.
+
+           This fragment read `DB::table(self::TABLE)->insert` -- and `self::TABLE` IS A PER-CLASS
+           CONSTANT, while this map is keyed on statement TEXT with no file beside it. So the
+           fragment matched the `self::TABLE` insert of EVERY service, and it silently credited
+           `SupportTicketAssignments`' assignment insert (`SUPPORT-001`, lane B) with the reason
+           *"a plan sale belongs to a USER and the platform, not to a store"* -- prose about a
+           different table, approving a store-less write nobody had read.
+
+           MEASURED, not reasoned: the total moved +6 for that lane while only FIVE sites were
+           reported undeclared, and the missing one is how this was found. A declaration is only
+           worth the statement it describes; one that credits a second file is worse than none,
+           because the undeclared-sites assertion is the thing that makes somebody read the code.
+           `test_no_declared_fragment_credits_statements_in_two_different_services()` now fails on
+           the whole class rather than on this instance. */
+        "DB::table(self::TABLE)->insert([ 'reference' => \$reference," =>
             'Creating a plan purchase intent. A plan sale belongs to a USER and the platform, not '
             . 'to a store, so there is no store_id to predicate on. The purchaser is the isolation '
             . 'boundary and is written here from the authenticated principal.',
@@ -495,30 +510,46 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 're-introduced the stale figure in the one place no ratchet reads). No store_id column exists on the table; the row carries '
             . 'the provider label, the exception class, the rail and the time, and nothing else.',
 
-        "DB::table('platform_integration_failures')->count()" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->count()" =>
             'Every failure ever recorded, platform-wide. The screen shows it beside the windowed '
             . 'count for the reason the queue rows give: a figure with no window is the commonest '
             . 'way an operations page misleads, and the all-time total is the context that stops '
             . 'the windowed one being read as the whole history.',
 
-        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->count()" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('occurred_at', '>=', \$cutoff) ->count()" =>
             'The same count inside a stated window. The window is a parameter the controller '
             . 'supplies and is never read from the request — the same rule the failed-job window '
             . 'already follows on this screen.',
 
-        "DB::table('platform_integration_failures')->max('occurred_at')" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->max('occurred_at')" =>
             'When the newest recorded failure happened. One timestamp, no row data.',
 
-        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->distinct() ->pluck('integration')" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('occurred_at', '>=', \$cutoff) ->distinct() ->pluck('integration')" =>
             'The distinct PROVIDER LABELS inside the window — strings the failing code chose, such '
             . 'as `aamarpay` or `processAamarPay`, not data. Asked for so the per-provider counts '
             . 'below need no `GROUP BY`: an aggregate would have to be `selectRaw`, which '
             . 'BuilderRawQueryVisibilityTest records as invisible to this very census.',
 
-        "DB::table('platform_integration_failures') ->where('integration', \$integration) ->where('occurred_at', '>=', \$cutoff)" =>
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('integration', \$integration) ->where('occurred_at', '>=', \$cutoff)" =>
             'The failure count for one provider, keyed on a label that came from the distinct list '
             . 'immediately above and never from a caller. A handful of queries on any deployment, '
             . 'and each one a count.',
+
+        /* ---- OPS-001 (2026-12-05): THE SIXTH STATEMENT, and the five above gained `kind`.
+           Every reader is now scoped to ONE rail, because `GAP-368`'s single kind became four
+           (payment start, mail, SMS, payment verification) and an unscoped count would have
+           reported mail failures as failed payment starts on a shipped figure. Store-less for the
+           same reason as the other five: the table has no `store_id` column at all.
+           ------------------------------------------------------------------------------------- */
+
+        "DB::table('platform_integration_failures') ->where('kind', \$kind) ->where('failure_class', \$reason) ->where('occurred_at', '>=', \$cutoff)" =>
+            'The count for ONE declared reason inside the window, asked once per member of '
+            . '`PlatformIntegrationFailureLog::DECLARED_REASONS` — six counts, not a `GROUP BY`, '
+            . 'because an aggregate would be `selectRaw` and BuilderRawQueryVisibilityTest records '
+            . 'that shape as invisible to this census. `$reason` is never a caller\'s string: it '
+            . 'comes from the writer\'s own declared set, which is what keeps an exception class '
+            . '(possibly `class@anonymous/absolute/path/...`) and a provider\'s words off the '
+            . 'operator screen while still being stored.',
 
         /* `INV-008` (2026-12-05): the shipment-line BULK INSERT.
 
@@ -547,6 +578,67 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'caller; the predicate is in the payload rather than in a `where`, which is what '
             . 'makes it invisible here. An INSERT discloses nothing, and every READ in this '
             . 'service is scoped.',
+
+        /* `SUPPORT-001` (2026-12-05, declared at the integration of lane B): THE FIVE
+           ASSIGNMENT STATEMENTS, which are store-less BY CALLER OWNERSHIP -- the one reason this
+           test's own failure message says to pair with a ratchet, because an unratcheted caller
+           is the whole shape of the risk. The ratchet is
+           `test_every_support_assignment_caller_confines_the_ticket_first()` below.
+
+           EVERY ONE IS KEYED ON THE TICKET, and the ticket is resolved by the caller through
+           `confineToTenant(SupportTicket::query(), $storeIds)->find($id)` with a refusal when it
+           answers null. So the id reaching this service has already been confined to the
+           principal's own stores, and a `store_id` predicate here would add no authority -- it
+           would compare the service's two derived values with each other, which is the shape
+           CLAUDE.md records producing four separate defects.
+
+           WHY NOT ADD ONE ANYWAY, as defence in depth. `support_ticket_assignments.store_id`
+           MIRRORS the ticket's, and the ticket's is NULLABLE (`SupportTicketController::assign()`
+           passes `$ticket->store_id === null ? null : (int) $ticket->store_id`). A predicate on a
+           nullable column is two predicates -- `where('store_id', $x)` never matches a NULL row --
+           so adding one would make an operator-owned assignment unreadable and unforgettable by
+           its own door. The caller-side confinement is the check, and it is now ratcheted.
+
+           AND THE READ ON `support_conversions` IS STORE-LESS FOR A SECOND, DATA reason the
+           service states itself and this entry does not restate: that column held the ACTOR's
+           store before `conversion_store()` was fixed, so predicating on it would silently drop
+           legacy replies and report an SLA breach against a merchant who did answer.
+           {@see \App\Services\SupportTicketAssignments::firstMerchantResponseAt()} carries the
+           measurement. */
+        "DB::table(self::TABLE)->where('support_ticket_id', \$ticketId)->first()" =>
+            'This ticket\'s assignment row, read twice (the upsert\'s existence probe and '
+            . '`forTicket()`). Keyed on a ticket the CALLER has already confined to its own '
+            . 'stores; ratcheted by '
+            . '`test_every_support_assignment_caller_confines_the_ticket_first()`.',
+
+        /* The upsert's INSERT arm, and it is the SIXTH of lane B's six. It is SCOPED IN FACT and
+           store-less to this census: `$values` is built eight lines above with
+           `'store_id' => $storeId`, taken from the TICKET and never from the actor, so the
+           predicate sits in the PAYLOAD where the statement text cannot show it -- the same shape
+           as `OrderShipments`' line insert at the foot of this list. Until 2026-12-05 it was
+           credited by the plan-intent fragment above; see the narrowing note there. */
+        "DB::table(self::TABLE)->insert(\$values + [" =>
+            'The assignment upsert\'s insert arm. `$values` carries `store_id` explicitly, taken '
+            . 'from the TICKET\'s own row after the caller confined it; the predicate is in the '
+            . 'payload rather than in a `where`, which is what makes it invisible here. An INSERT '
+            . 'discloses nothing.',
+
+        "DB::table(self::TABLE)->where('id', \$existing->id)->update(\$values)" =>
+            'The upsert\'s update arm. `$existing->id` is the row the probe on the line above '
+            . 'returned for an already-confined ticket, so it is never caller input, and '
+            . '`$values` carries the TICKET\'s `store_id` rather than the actor\'s.',
+
+        "DB::table(self::TABLE)->where('support_ticket_id', \$ticketId)->delete()" =>
+            'The assignment goes with the ticket when the ticket is deleted. Reached only from '
+            . '`SupportTicketController::destroy()`, after the same confinement and refusal, and '
+            . 'beside the `SupportConversion::where(\'ticket_id\', ...)->delete()` that takes the '
+            . 'ticket\'s id the same way.',
+
+        "DB::table('support_conversions') ->where('ticket_id', \$ticketId)" =>
+            'When the merchant first answered, for the SLA state. Store-less for two reasons: the '
+            . 'caller has confined the ticket, and `support_conversions.store_id` held the ACTOR\'s '
+            . 'store on rows written before `conversion_store()` was fixed, so a predicate on it '
+            . 'would understate the response and report a breach against a merchant who answered.',
     ];
 
     /**
@@ -1034,7 +1126,14 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                `::test_a_product_with_no_store_cannot_be_suggested_or_offered` still drive both
                directions. The lesson to carry: when a census credits a statement, read the
                statement -- the figure cannot tell a predicate from a projection. */
-            /* 153 -> 188 ON 2026-12-05 AT INTEGRATION: the whole eleven-lane batch, re-measured
+            /* 188 -> 189 ON 2026-12-05 [OPS-001, lane G]: ONE new statement, the per-reason
+               count in `SaasOperationsProbe::integrationFailureReasons()`. The other five
+               `platform_integration_failures` readers did not grow in NUMBER but every one of
+               their declared fragments changed, because each gained `->where('kind', $kind)` --
+               a reminder that this census reddens on a statement's TEXT and not only on a count,
+               which is what caught it rather than a reviewer.
+
+               153 -> 188 ON 2026-12-05 AT INTEGRATION: the whole eleven-lane batch, re-measured
                in ONE pass on the integrated tree rather than summed from the lanes' own reports --
                which is the rule those reports were written under, and the reason it exists is in
                this file's own history: a lane measures on a base that does not carry the other
@@ -1057,8 +1156,25 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                classmap carries ABSOLUTE paths, so it loaded and scanned the integrated tree twice.
                Re-measured by applying the scanner's own rule to each tree's own files: the pre-lane
                commit `81bbc7037` holds exactly 153. This census was GREEN before the batch and all
-               35 statements are new work. */
-            188,
+               35 statements are new work.
+
+               189 -> 195 ON 2026-12-05, AT THE LANE B/G INTEGRATION, AND THE SIX AROSE IN A
+               COMMIT THAT MERGED TWO DAYS EARLIER THAN THE RUN THAT FOUND THEM. All six are
+               `SupportTicketAssignments`' (`SUPPORT-001`, lane B): five store-less and declared
+               in `STORE_LESS_BY_DESIGN` with the caller-ownership reason, and ONE scoped -- the
+               upsert's insert arm, which names the TICKET's `store_id` in its payload.
+
+               THE REASON THIS WAS LATE IS WORTH MORE THAN THE FIGURE. `tests/Feature/Tenancy` is
+               in no lane's per-slice set, so lane B ran a green slice, the integrator ran a green
+               post-merge set, and the red only surfaced when a LATER lane's merge happened to be
+               verified with this directory included. CLAUDE.md records the same shape costing a
+               day when `ReportController`'s raw projections left: "NEITHER guard moved with the
+               change -- the red landed on the integrator two merges later." The declaration this
+               figure moved with is paired with a CALLER RATCHET
+               (`test_every_support_assignment_caller_confines_the_ticket_first`), because this
+               test's own failure message says an unratcheted caller is the whole shape of the
+               risk and five of the six statements rest on exactly that reason. */
+            195,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1140,10 +1256,17 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            `ExchangeDifferenceCollection`'s and ONE of `OrderShipments`', every one
                            of them declared BY NAME in `STORE_LESS_BY_DESIGN` with its reason -- the
                            `$undeclared` assertion below is empty on this tree, which is what makes
-                           63 a roster rather than a tally. 125 + 63 = 188, so the split accounts
+                           64 a roster rather than a tally. 125 + 64 = 189, so the split accounts
                            for the whole total and no statement fell between the two buckets. */
                         $this->assertSame(125, $scoped, 'statements naming store_id');
-        $this->assertCount(63, $storeLess, 'statements naming store_id nowhere');
+        /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
+           ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
+           the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
+           looks store-less because its predicate is in an insert payload. Every one is declared
+           by name with its reason, and the five that rest on "the caller checks" are ratcheted by
+           `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so
+           the split still accounts for the whole total and no statement fell between the buckets. */
+        $this->assertCount(70, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void
@@ -1175,6 +1298,62 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . "be wider than one tenant — and if the reason is 'the caller checks', add a caller "
             . "ratchet like the one for the wallet-moving methods, because an unratcheted caller "
             . "is the whole shape of this risk.\n  " . implode("\n  ", $undeclared)
+        );
+    }
+
+    /**
+     * NO DECLARED FRAGMENT MAY CREDIT STATEMENTS IN TWO DIFFERENT SERVICES.
+     *
+     * `STORE_LESS_BY_DESIGN` is keyed on statement TEXT with no file beside it, and service classes
+     * share their vocabulary: `self::TABLE`, `self::LINES`, `$values`, `$rows`. So a fragment
+     * written about one service can match another's statement and approve it with prose about a
+     * different table — and the approval is SILENT, because the undeclared-sites assertion is the
+     * only thing that makes somebody read the code.
+     *
+     * THIS IS NOT HYPOTHETICAL. Measured 2026-12-05: `"DB::table(self::TABLE)->insert"`, written
+     * for `PlanPurchaseIntent` ("a plan sale belongs to a USER and the platform, not to a store"),
+     * was crediting `SupportTicketAssignments`' assignment insert. It was found only because the
+     * total moved +6 while five sites were reported undeclared, i.e. by arithmetic rather than by
+     * the instrument. This test is the instrument.
+     *
+     * A FRAGMENT MATCHING TWO STATEMENTS IN THE SAME FILE IS FINE and is used deliberately — one
+     * entry covers the assignment row read by both the upsert probe and `forTicket()`. The defect
+     * is crossing a FILE, because that is where the reason stops being about the statement.
+     */
+    public function test_no_declared_fragment_credits_statements_in_two_different_services(): void
+    {
+        [, , $storeLess] = $this->census();
+
+        $spread = [];
+
+        foreach (array_keys(self::STORE_LESS_BY_DESIGN) as $fragment) {
+            $files = [];
+
+            foreach ($storeLess as $site => $statement) {
+                if (str_contains($this->normalise($statement), $this->normalise($fragment))) {
+                    $files[strtok($site, ':')] = true;
+                }
+            }
+
+            if (count($files) > 1) {
+                $spread[$fragment] = array_keys($files);
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $spread,
+            "A declaration in STORE_LESS_BY_DESIGN credits store-less statements in MORE THAN ONE "
+            . "service, so at least one statement is approved by a reason written about a "
+            . "different table — and nothing else in this file can see that, because the "
+            . "undeclared-sites assertion is satisfied either way. Narrow the fragment until it "
+            . "identifies one service's statement (include the next distinguishing token), and "
+            . "give the other statement its own entry with its own reason.\n  "
+            . implode("\n  ", array_map(
+                fn ($f, $files) => $f . '  ->  ' . implode(', ', $files),
+                array_keys($spread),
+                $spread
+            ))
         );
     }
 
@@ -1314,6 +1493,96 @@ PHP);
             . 'everything: a real call is bare code and must still be seen.');
 
         @unlink($fixture);
+    }
+
+    /**
+     * `SUPPORT-001` — THE CALLER RATCHET THE ASSIGNMENT DECLARATIONS DEPEND ON.
+     *
+     * `SupportTicketAssignments`' five raw statements name `store_id` nowhere and are declared in
+     * `STORE_LESS_BY_DESIGN` with the reason *"the caller has already confined the ticket"*. This
+     * test's sibling says in terms what that reason costs: **"if the reason is 'the caller
+     * checks', add a caller ratchet, because an unratcheted caller is the whole shape of this
+     * risk."** This is that ratchet, and it asserts two separate things, because either alone
+     * passes while the risk is live:
+     *
+     *   1. **WHO the callers are.** A new one appearing is the event to catch — the service takes
+     *      a bare `int $ticketId` and will read, overwrite or DELETE whatever row it names.
+     *   2. **THAT each caller still confines.** Pinning the caller list alone would stay green if
+     *      somebody inside `SupportTicketController` replaced the confinement with
+     *      `SupportTicket::find($id)` — which looks equivalent and is not: `SupportTicket` is in
+     *      `scoped_models`, but `null_tenant => 'open'` means the global scope adds NO predicate
+     *      for a principal that resolves no tenant, so `find()` would reach every desk's tickets.
+     *
+     * Keyed on the METHOD and on a confinement SHAPE, never on a line number — CLAUDE.md records a
+     * `\Log::warning` that moved 82 lines and was reported as undocumented because the key rotted
+     * rather than the entry.
+     */
+    public function test_every_support_assignment_caller_confines_the_ticket_first(): void
+    {
+        $callers = [];
+
+        foreach ($this->firstPartyPhpFiles() as $file) {
+            if (str_ends_with($file, 'app/Services/SupportTicketAssignments.php')) {
+                continue; // its own declarations and internal calls
+            }
+
+            $source = $this->sourceWithoutComments($file);
+
+            foreach (['::forTicket(', '::forget(', '::assign(', '::slaStateFor('] as $entry) {
+                if (str_contains($source, 'SupportTicketAssignments' . $entry)) {
+                    $callers[] = str_replace(base_path() . '/', '', $file);
+                    break;
+                }
+            }
+        }
+
+        sort($callers);
+
+        $this->assertSame(
+            ['app/Http/Controllers/SupportTicketController.php'],
+            $callers,
+            'SupportTicketAssignments reads, overwrites and DELETES the assignment row of whatever '
+            . 'ticket id it is handed, with no store predicate of its own — which is declared in '
+            . 'STORE_LESS_BY_DESIGN on the ground that the CALLER has already confined the ticket. '
+            . 'A NEW CALLER HAS APPEARED. Before this test goes green again, prove that caller '
+            . 'resolves the ticket through `confineToTenant(SupportTicket::query(), $storeIds)` '
+            . '(or an equivalent explicit predicate) and REFUSES when it answers null. A bare '
+            . '`SupportTicket::find($id)` is NOT equivalent: `null_tenant => \'open\'` makes the '
+            . 'global scope add no predicate for a principal that resolves no tenant.'
+        );
+
+        $caller = $this->sourceWithoutComments(
+            base_path('app/Http/Controllers/SupportTicketController.php')
+        );
+
+        /*
+         * THE CONFINEMENT ITSELF, and the count matters: the four reaching call sites (`edit`,
+         * `destroy`, `assign` and the conversation store) each resolve their own ticket, so a
+         * single surviving confinement elsewhere in the file must not satisfy this.
+         */
+        $confinements = preg_match_all(
+            '/confineToTenant\(\s*SupportTicket::query\(\)\s*,\s*\$storeIds\s*\)\s*->find\(/',
+            $caller
+        );
+
+        $this->assertGreaterThanOrEqual(
+            4,
+            $confinements,
+            'SupportTicketController no longer resolves its tickets through '
+            . 'confineToTenant(SupportTicket::query(), $storeIds)->find(...) at every site that '
+            . 'reaches SupportTicketAssignments. THIS IS THE CHECK THE WHOLE SERVICE DEPENDS ON: '
+            . 'without it the ticket id handed to forget() is unverified, and a merchant can '
+            . 'delete another desk\'s assignment. Measured 4 on 2026-12-05.'
+        );
+
+        $this->assertSame(
+            $confinements,
+            preg_match_all('/if \(! ?\$ticket\) \{|if\(\$ticket\)|if \(! ?\$ticket\)/', $caller),
+            'every confined ticket lookup in SupportTicketController used to be followed by a '
+            . 'guard on the null it can return, and the counts no longer agree. A lookup whose '
+            . 'null is not guarded reaches the service with a 0 id at best and dereferences null '
+            . 'at worst; either way the confinement stopped being a refusal.'
+        );
     }
 
     public function test_each_wallet_moving_method_has_exactly_one_ownership_verified_caller(): void

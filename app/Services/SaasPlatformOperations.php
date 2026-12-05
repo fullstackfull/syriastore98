@@ -390,14 +390,29 @@ final class SaasPlatformOperations
      * now writes a `platform_integration_failures` row through `PlatformIntegrationFailureLog`, so
      * "which gateways have recently failed to start a payment" is answerable for the first time.
      *
-     * WHAT IS STILL NOT RECORDED, and the screen must keep saying it: mail and SMS record nothing;
-     * `PaymentVerificationService::recordVerification()` still writes its record into the SESSION,
-     * which is gone at the end of the request; a provider that fails AFTER the payment started
-     * (a callback, a verification, a webhook) leaves nothing here; and `CashfreeController` and
-     * `YookassaController` each hold one inner `catch` that answers a currency failure with its own
-     * sentence instead of through the funnel. So the figure is a floor, never a complete list, and
+     * **AND THE OTHER THREE RAILS FOLLOWED ON 2026-12-05.** This paragraph used to say *"mail and
+     * SMS record nothing; `PaymentVerificationService::recordVerification()` still writes its
+     * record into the SESSION … a provider that fails AFTER the payment started leaves nothing
+     * here"*. All three now record, each under its own `kind`, through the funnel each rail already
+     * had: `Utility::sendEmailTemplate()` (49 call sites), `Utility::send_twilio_msg()` (4),
+     * `OtpTransport::post()` (4) and `recordVerification()` (5) — 62 call sites behind four single
+     * points, which is why `OPS-001`'s handover was wrong to call this *"genuinely the
+     * five-return-point shape"*. The rule this file states at the top is the reason the sentence
+     * was rewritten rather than left: a stated gap that has been filled and still says it is a gap
+     * is worse than no sentence.
+     *
+     * WHAT IS STILL NOT RECORDED, and the screen must keep saying it, per rail rather than as one
+     * blanket sentence: `CashfreeController` and `YookassaController` each hold one inner `catch`
+     * that answers a currency failure with its own sentence instead of through the payment funnel;
+     * a provider that fails in a callback or webhook OTHER than a verification leaves nothing; ten
+     * files in the bundled modules send mail without going through the shared send, and they are
+     * vendored code this project does not edit; a PHP error rather than a thrown exception escapes
+     * the mail and SMS catches; and the writer refuses to write while a caller holds an open
+     * transaction, by design, so a failure answered inside somebody's transaction is not counted.
+     * So every figure is a floor, never a complete list, and
      * `IntegrationFailureRecordTest::test_the_payment_start_failure_funnel_is_complete_as_declared`
-     * pins the funnel's own coverage so it cannot shrink or grow unread.
+     * plus `IntegrationFailureRailsTest::test_each_rail_is_one_funnel_serving_its_declared_call_sites`
+     * pin all four funnels' coverage so none can shrink or grow unread.
      *
      * NULL IS NOT ZERO HERE EITHER. The migration is approved for development only, so a production
      * deployment has no record at all, and a zero there would assert that nothing has failed.
@@ -476,7 +491,7 @@ final class SaasPlatformOperations
             __('Payment starts that failed'),
             $integrationFailures === null ? null : number_format($integrationFailures['since']),
             __('the last :hours hours', ['hours' => $failureWindowHours]),
-            __('Payments that could not be STARTED at the provider, recorded by the shared failure answer every payment-start path uses. This is a floor and not a complete list of integration failures: mail and SMS record nothing, a provider that fails after the payment started leaves nothing here, and two gateways answer a currency failure with their own sentence instead. The provider\'s own message is deliberately not stored — only the exception class — because a provider message can carry a merchant\'s key and this screen spans every tenant.'),
+            __('Payments that could not be STARTED at the provider, recorded by the shared failure answer every payment-start path uses. This figure covers that one rail; the mail, SMS and verification rails are counted in their own rows below. It is still a floor and not a complete list of integration failures: two gateways answer a currency failure with their own sentence instead of through the shared answer, and a provider that fails in a callback or webhook other than a verification leaves nothing here. The provider\'s own message is deliberately not stored — only the exception class — because a provider message can carry a merchant\'s key and this screen spans every tenant.'),
             \App\Services\PlatformIntegrationFailureLog::TABLE . ' where occurred_at >= cutoff',
             $integrationFailures === null ? self::whyNoIntegrationFailureHistory() : null,
         );
@@ -495,7 +510,127 @@ final class SaasPlatformOperations
             $integrationFailures === null ? self::whyNoIntegrationFailureHistory() : null,
         );
 
+        /*
+         * =========================================================================================
+         * THE OTHER THREE RAILS — OPS-001's gap (i), (ii) and (iii), closed 2026-12-05
+         * =========================================================================================
+         *
+         * Each rail is read with its OWN `kind`, which is also why the payment row above did not
+         * change meaning when these arrived: `integrationFailures()` counted the whole table while
+         * there was one kind of row, and would have silently started reporting mail failures as
+         * failed payment starts. `IntegrationFailureRailsTest::test_the_payment_start_figure_
+         * counts_only_payment_gateway_rows` is the guard for exactly that, because it is the one
+         * regression this slice could have caused that an operator would never have questioned.
+         */
+        $kinds = \App\Services\PlatformIntegrationFailureLog::class;
+
+        $mailFailures = $probe->integrationFailures($failureWindowHours, $kinds::KIND_MAIL);
+
+        $rows[] = self::row(
+            'mail_failures',
+            __('Mail sends that failed'),
+            $mailFailures === null ? null : number_format($mailFailures['since']),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('Mail the platform tried to send and could not, recorded in the shared template send every mail path in this application uses. Until this record existed the send\'s exception was swallowed without even a log line, so a platform that had stopped sending mail looked exactly like one that was sending it. There is no per-provider breakdown because there is one mailer, named two rows above. Two limits are worth knowing: :vendored files in the bundled modules send mail without going through the shared send and so record nothing, and a failure that is not an exception — a PHP error rather than a thrown exception — escapes the catch that records this.', ['vendored' => number_format(10)]),
+            $kinds::TABLE . ' where kind = mail and occurred_at >= cutoff',
+            $mailFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
+        $smsFailures = $probe->integrationFailures($failureWindowHours, $kinds::KIND_SMS);
+        $perSms = $smsFailures === null ? [] : $smsFailures['per_integration'];
+
+        $rows[] = self::row(
+            'sms_failures',
+            __('SMS and WhatsApp sends that failed'),
+            $smsFailures === null ? null : number_format($smsFailures['since']),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('One-time codes and notifications the platform tried to send and could not. Two providers reach this row: the platform\'s own Twilio notifications, and a merchant\'s configured SMS or WhatsApp endpoint. A send the provider accepted and then failed to deliver is NOT here — delivery is reported by the provider afterwards and this product asks no provider for it, so this row is "the send failed", never "the message did not arrive".'),
+            $kinds::TABLE . ' where kind = sms and occurred_at >= cutoff',
+            $smsFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
+        $rows[] = self::row(
+            'sms_failures_by_provider',
+            __('…by provider'),
+            $smsFailures === null ? null : ($perSms === [] ? __('None') : implode(', ', array_map(
+                static fn (string $integration, int $count): string => $integration . ' (' . number_format($count) . ')',
+                array_keys($perSms),
+                array_values($perSms),
+            ))),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('A merchant\'s own provider is named by a fixed label and never by the address they configured: the address is one tenant\'s configuration and this screen spans every tenant. Which store it was is deliberately not recorded either, for the same reason the payment rails record no shopper.'),
+            $kinds::TABLE . ' where kind = sms group by integration',
+            $smsFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
+        $verificationFailures = $probe->integrationFailures($failureWindowHours, $kinds::KIND_PAYMENT_VERIFICATION);
+        $perVerification = $verificationFailures === null ? [] : $verificationFailures['per_integration'];
+        $verificationReasons = $probe->integrationFailureReasons($failureWindowHours, $kinds::KIND_PAYMENT_VERIFICATION);
+
+        $rows[] = self::row(
+            'verification_failures',
+            __('Payments that failed verification after they started'),
+            $verificationFailures === null ? null : number_format($verificationFailures['since']),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('A payment that reached the provider and then could not be confirmed when the shopper came back. This is the leg after the start, and it is the one that decides whether an order may be recorded as paid — so a figure rising here means orders are not being settled, not merely that a screen looked wrong. The record used to live in the request\'s session and was gone when the request ended, which is why this count begins when this record was built rather than when the platform did.'),
+            $kinds::TABLE . ' where kind = payment_verification and occurred_at >= cutoff',
+            $verificationFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
+        $rows[] = self::row(
+            'verification_failures_by_provider',
+            __('…by provider'),
+            $verificationFailures === null ? null : ($perVerification === [] ? __('None') : implode(', ', array_map(
+                static fn (string $integration, int $count): string => $integration . ' (' . number_format($count) . ')',
+                array_keys($perVerification),
+                array_values($perVerification),
+            ))),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('The payment type each failed verification was for, lower-cased so one gateway cannot appear twice under two spellings.'),
+            $kinds::TABLE . ' where kind = payment_verification group by integration',
+            $verificationFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
+        $rows[] = self::row(
+            'verification_failures_by_reason',
+            __('…by reason'),
+            $verificationReasons === null ? null : ($verificationReasons === [] ? __('None') : implode(', ', array_map(
+                static fn (string $reason, int $count): string => self::reasonLabel($reason) . ' (' . number_format($count) . ')',
+                array_keys($verificationReasons),
+                array_values($verificationReasons),
+            ))),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('WHY those verifications failed, which is the one question this record could answer and did not until now. "The provider said it was not paid" and "the platform could not establish whether it was paid" are different facts and are kept apart: the second one rising is a platform problem rather than a shopper\'s declined card. Only reasons this application defines itself are shown — a provider\'s own words are never stored, and anything the record does not recognise is counted as unrecognised rather than printed.'),
+            $kinds::TABLE . ' where kind = payment_verification group by reason',
+            $verificationReasons === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
         return $rows;
+    }
+
+    /**
+     * A DECLARED REASON, IN THE OPERATOR'S OWN LANGUAGE.
+     *
+     * The stored value is a stable identity (`verification_rejected`) so that a figure can be
+     * grouped and compared across time; what an operator reads is a sentence. The map is
+     * exhaustive over `PlatformIntegrationFailureLog::DECLARED_REASONS` plus the reader's `other`
+     * bucket, and anything outside it falls through to the identity rather than to a guess —
+     * `PlatformOperationsMessagesAreDeclaredTest` asserts every branch is declared in both
+     * languages, so a reason added without a sentence is caught rather than rendered as a key.
+     */
+    private static function reasonLabel(string $reason): string
+    {
+        $log = \App\Services\PlatformIntegrationFailureLog::class;
+
+        return match ($reason) {
+            $log::REASON_OTP_ADDRESS_REFUSED => __('the provider address was refused'),
+            $log::REASON_OTP_TRANSPORT_FAILED => __('the request to the provider failed'),
+            $log::REASON_OTP_PROVIDER_REJECTED => __('the provider rejected the send'),
+            $log::REASON_VERIFICATION_REJECTED => __('the provider said it was not paid'),
+            $log::REASON_VERIFICATION_UNVERIFIABLE => __('it could not be established whether it was paid'),
+            $log::REASON_UNDECLARED, 'other' => __('unrecognised'),
+            default => $reason,
+        };
     }
 
     /**
@@ -509,7 +644,7 @@ final class SaasPlatformOperations
      */
     private static function whyNoIntegrationFailureHistory(): string
     {
-        return __('This deployment has no integration-failure record: the :table table does not exist, so a gateway that fails to start a payment leaves nothing durable behind. The figure is withheld rather than shown as zero, which would mean the opposite.', [
+        return __('This deployment has no integration-failure record: the :table table does not exist, so no failed payment start, mail send, SMS send or payment verification is kept anywhere a screen can read. The figure is withheld rather than shown as zero, which would mean the opposite.', [
             'table' => \App\Services\PlatformIntegrationFailureLog::TABLE,
         ]);
     }

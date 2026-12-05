@@ -526,7 +526,7 @@ class SaasOperationsProbe
      *
      * @return array{total: int, since: int, newest_at: string|null, per_integration: array<string, int>}|null
      */
-    public function integrationFailures(int $sinceHours = 24): ?array
+    public function integrationFailures(int $sinceHours = 24, string $kind = PlatformIntegrationFailureLog::KIND_PAYMENT_GATEWAY): ?array
     {
         if ($this->integrationFailuresState() !== self::STORE_MEASURED) {
             return null;
@@ -545,17 +545,23 @@ class SaasOperationsProbe
          * to `PlatformIntegrationFailureLog::TABLE` so the two cannot drift apart.
          */
         try {
-            $total = (int) DB::table('platform_integration_failures')->count();
+            $total = (int) DB::table('platform_integration_failures')
+                ->where('kind', $kind)
+                ->count();
 
             $cutoff = now()->subHours($sinceHours);
 
             $since = (int) DB::table('platform_integration_failures')
+                ->where('kind', $kind)
                 ->where('occurred_at', '>=', $cutoff)
                 ->count();
 
-            $newest = DB::table('platform_integration_failures')->max('occurred_at');
+            $newest = DB::table('platform_integration_failures')
+                ->where('kind', $kind)
+                ->max('occurred_at');
 
             $integrations = DB::table('platform_integration_failures')
+                ->where('kind', $kind)
                 ->where('occurred_at', '>=', $cutoff)
                 ->distinct()
                 ->pluck('integration');
@@ -564,6 +570,7 @@ class SaasOperationsProbe
 
             foreach ($integrations as $integration) {
                 $breakdown[(string) $integration] = (int) DB::table('platform_integration_failures')
+                    ->where('kind', $kind)
                     ->where('integration', $integration)
                     ->where('occurred_at', '>=', $cutoff)
                     ->count();
@@ -580,6 +587,70 @@ class SaasOperationsProbe
             'newest_at' => $newest === null ? null : (string) $newest,
             'per_integration' => $breakdown,
         ];
+    }
+
+    /**
+     * WHY THE FAILURES OF ONE RAIL HAPPENED — the declared reasons only, and nothing else.
+     *
+     * `GAP-368`'s independent review left finding F open as a stated slice boundary: *"the REASON
+     * is stored but not surfaced … `failure_class`, `kind`, `rail` and `user_id` are read by
+     * nothing"*, so *"which integrations recently failed"* was answerable and *"why"* was not.
+     * This is the reader that answers the second question, for the rails whose reason is an
+     * application-owned identity.
+     *
+     * AND IT IS A WHITELIST, WHICH IS FINDING G's CASE ARRIVING. That finding recorded that
+     * `get_class()` on an ANONYMOUS class returns `class@anonymous/absolute/path/to/File.php:12$0`
+     * — a server filesystem path — and that it was harmless only *"because nothing renders the
+     * value today"*. Something renders it now. So this method never returns a value the writer
+     * does not declare: anything else is counted into `other`. A dangerous-spellings filter would
+     * have been short by the one nobody thought of; `CLAUDE.md` says to enumerate the safe set
+     * instead, and `DECLARED_REASONS` is it.
+     *
+     * `other` IS PRESENT ONLY WHEN IT IS NON-ZERO, because a row of zero stating that nothing
+     * undeclared happened is a figure nobody checks. It is computed as the window's total minus
+     * the declared counts rather than by reading the undeclared values, so no undeclared string is
+     * ever loaded, let alone returned.
+     *
+     * NO `GROUP BY`, for the reason `integrationFailures()` gives: an aggregate would be
+     * `selectRaw`, which `BuilderRawQueryVisibilityTest` records as invisible to this
+     * repository's raw-query census. The declared set has six members, so six counts answer it.
+     *
+     * @return array<string, int>|null  reason => count inside the window, plus `other` when non-zero
+     */
+    public function integrationFailureReasons(int $sinceHours = 24, string $kind = PlatformIntegrationFailureLog::KIND_PAYMENT_VERIFICATION): ?array
+    {
+        $windowed = $this->integrationFailures($sinceHours, $kind);
+
+        if ($windowed === null) {
+            return null;
+        }
+
+        $cutoff = now()->subHours($sinceHours);
+        $counts = [];
+
+        try {
+            foreach (PlatformIntegrationFailureLog::DECLARED_REASONS as $reason) {
+                $count = (int) DB::table('platform_integration_failures')
+                    ->where('kind', $kind)
+                    ->where('failure_class', $reason)
+                    ->where('occurred_at', '>=', $cutoff)
+                    ->count();
+
+                if ($count > 0) {
+                    $counts[$reason] = $count;
+                }
+            }
+        } catch (Throwable) {
+            return null;
+        }
+
+        $other = $windowed['since'] - array_sum($counts);
+
+        if ($other > 0) {
+            $counts['other'] = $other;
+        }
+
+        return $counts;
     }
 
     /*
