@@ -9215,6 +9215,32 @@ shopper of the *other* store, a merchant session and the platform operator. `Mod
 `BoostSales` and `FrequentlyProduct` so its premise loop — every name in `ROUTE_NAMES` is a registered route — still covers
 the guard's whole rule set rather than exempting the new names.
 
+**A CENSUS FIGURE MOVED, AND THIS LANE DELIBERATELY DID NOT EDIT IT.** The fix re-categorises two keys in
+`App\Support\ModuleRouteManifest::ANONYMOUS_BY_DESIGN` — `POST {storeSlug}/boost-sales-price` and
+`POST {storeSlug}/frequently_product_price` — from `storefront` to `guarded:ModuleStorefrontInputGuard`, which is the
+established vocabulary for a route this guard acts on (three keys already carried it, and `RouteCensusGateTest` verifies a
+`guarded:<Class>` category against the named guard's real rule set). **Measured on the booted constant: `storefront` 100 → 98,
+`guarded:ModuleStorefrontInputGuard` 3 → 5, total 243 unchanged.** Leaving the two keys as `storefront` would have kept the
+number still while understating the containment — the ratchet evasion CLAUDE.md §1 names — so the categorisation is right and
+the figure is what moved.
+
+**The one live assertion of the old figure is RED on the branch and is left red on purpose:**
+`tests/Unit/Modules/ModulePaymentFlowsTest::test_the_manifest_keys_the_payment_rule_reaches_are_exactly_these`, whose last
+statement is a premise `assertSame(100, …)` over the `storefront` category — *"premise: the storefront category is the 100 keys
+the boundary document says it is / Failed asserting that 98 is identical to 100"*. The same figure is restated in that method's
+own docblock (*"24 of its 100 keys are a payment"*). The method's SUBJECT assertion — which manifest keys the payment rule
+reaches, by category and by role — passes unchanged, so what moved is the premise count and nothing about payments. This
+lane's dispatch forbids editing a census figure and requires the delta and its causing file to be reported instead, so the
+integrator re-measures and owns the number; the causing file is `app/Support/ModuleRouteManifest.php` (two keys) in the commit
+that carries this entry.
+
+**Two further restatements of that figure were ALREADY stale before this change**, and are historical audit records rather than
+live ratchets — `docs/development/phase-1/P01-IN-REVIEW-AUDIT-FINDINGS.md` quotes the category census twice as *"storefront 100,
+payment-callback 93, oauth 16, guarded 16, inert 8, own-credential 6, webhook 2, owner-exemption 2"* against a live
+`payment-callback` of **87** and a guarded total of **22** before this change (**24** after it). Nothing asserts either copy. They are named here so the
+integrator's re-measurement is one pass over all of them rather than three discoveries, and as one more instance of the rule
+that a duplicated figure is only safe if something checks it.
+
 ---
 
 ## P1-SEC-100 — **WITHDRAWN on 2026-12-03, the same day it was raised, by the lane that raised it.** It claimed the two Marketing `note_store()` handlers were a cross-tenant write. **Both routes were already guarded, already fixed, and already covered by passing tests** — the claim was an artefact of three instrument errors, and it is kept because each is a trap this project keeps paying for
