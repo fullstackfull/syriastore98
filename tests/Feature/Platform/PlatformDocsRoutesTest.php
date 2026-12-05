@@ -57,11 +57,27 @@ class PlatformDocsRoutesTest extends TestCase
 
         $html = $response->getContent();
 
+        /*
+         * COMPARED AGAINST THE **ESCAPED** TITLE, and that is a correction rather than a relaxation.
+         *
+         * The page prints every title through Blade's `{{ }}`, so a title containing a character
+         * `htmlspecialchars()` touches is NOT in the markup as it is in the front matter. This
+         * compared the raw string and passed for two months only because no title had ever carried
+         * one — then `13-support/01-your-customers-tickets.md`'s *"Your customers' support
+         * tickets"* arrived and the apostrophe rendered as `&#039;`, so a REQUIRED Feature gate went
+         * red against a page that was rendering the title perfectly.
+         *
+         * `e()` is the renderer's own function, so the expectation now tracks the renderer instead
+         * of restating it; a title the page genuinely fails to print still fails here, which is
+         * what the case is for. (The sibling cases below pass `escape: false` to `assertSee()` for
+         * the same reason in reverse — `assertSee()` escapes by default — and they are unaffected
+         * because they drive `categories('en')[0]`.)
+         */
         foreach (DocumentationLibrary::categories('en') as $category) {
-            $this->assertStringContainsString($category['title'], $html);
+            $this->assertStringContainsString(e($category['title']), $html);
 
             foreach ($category['articles'] as $article) {
-                $this->assertStringContainsString($article['title'], $html);
+                $this->assertStringContainsString(e($article['title']), $html);
             }
         }
     }
