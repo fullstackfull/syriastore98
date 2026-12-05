@@ -96,6 +96,13 @@ final class SupportAccessQueue
      */
     public static function grants(int $limit = 200): Collection
     {
+        // NO TABLE, NO GRANTS. `SupportAccessConsent::grantsFor()` carries the reasoning; the same
+        // unguarded read made this operator screen answer a 500 with the migration unapplied,
+        // which `SUPPORT-004` (c) records as production's state.
+        if (! SupportAccessSchema::isApplied()) {
+            return new Collection;
+        }
+
         return SupportAccessGrant::query()
             ->with(['approvals'])
             ->orderByDesc('requested_at')
@@ -134,6 +141,16 @@ final class SupportAccessQueue
     public static function grantFor(int $id): ?SupportAccessGrant
     {
         if ($id < 1) {
+            return null;
+        }
+
+        // Same reasoning as `grants()`, and this one guards the WRITE handlers: approve, decline
+        // and revoke all resolve their row here, so without it each answered a 500 rather than
+        // their own "no such grant" refusal. A null is the honest answer and the refusal they
+        // already have is the right outcome -- asserted in
+        // SupportAccessScreensSurviveAnUnappliedMigrationTest, which also pins that no write path
+        // reports success in this state.
+        if (! SupportAccessSchema::isApplied()) {
             return null;
         }
 

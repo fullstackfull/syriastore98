@@ -91,6 +91,33 @@ final class SupportAccessGate
             return null;
         }
 
+        /*
+         * NO SCHEMA, NO GRANT — AND THIS LINE REMOVED A LIVE 500 FROM THE SUPPORT LOGIN DOOR.
+         *
+         * `SUPPORT-004` (c) records that the migration is NOT applied to production, and
+         * `StoreController::LoginWithAdmin()` calls `impersonationDecision()` UNCONDITIONALLY,
+         * above its `isEnforced()` test. So on that host the query below ran against a table that
+         * does not exist and the door answered **HTTP 500** — measured, in `enforce => false`
+         * mode, the mode whose whole contract is "the access proceeds exactly as it does today".
+         *
+         * FAILING CLOSED IS CORRECT HERE AND IS NOT THE WHOLE ANSWER. "Is there a live
+         * authorisation" is honestly `null` when there is nowhere for one to live; whether that
+         * absence should REFUSE the access is a different question, and
+         * `SupportAccessEnforcement::mode()` answers it with `NOT_READY` — admit, loudly — because
+         * a refusal no merchant could lift is an unrecoverable outage of the support function.
+         * This class stays a pure predicate about grants; that one owns the enforcement decision.
+         *
+         * SCHEMA PRESENCE, NOT FULL READINESS, AND THE DIFFERENCE IS DELIBERATE. `isReady()` is
+         * also false when `enforcement_starts_at` cannot be parsed, and a typo in a timestamp must
+         * not make a merchant's LIVE, CONSENTED grant invisible to the door — nothing would be
+         * refused either way (the mode is `NOT_READY`, which admits), but the per-use trail the
+         * merchant is promised would silently stop being written. A missing table is the only
+         * condition under which this question has no answer.
+         */
+        if (! SupportAccessSchema::isApplied()) {
+            return null;
+        }
+
         $candidates = SupportAccessGrant::query()
             ->where('grantee_id', $actor->id)
             ->where('store_id', $storeId)

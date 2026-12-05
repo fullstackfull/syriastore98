@@ -1208,7 +1208,25 @@ foreach ($defaultCurrencies as $currency) {
          * THE ENFORCED REFUSAL. `take()` never runs, so this row IS the fact: an access was asked
          * for and refused for want of consent.
          */
-        if (! $supportAccess['allowed'] && \App\Support\SupportAccess\SupportAccessGate::isEnforced()) {
+        /*
+         * THE ENFORCEMENT MODE, RESOLVED ONCE AND PASSED — `SupportAccessEnforcement`.
+         *
+         * `isEnforced()` alone was a boolean and the door branched on it directly. Two states are
+         * not enough, because `true` could not be switched on: with an empty grant table it refuses
+         * every support login, and the day it is switched on is always such a day. The four states
+         * that class defines make the flip survivable — see its docblock. `NOT_READY` also removes
+         * the **HTTP 500** this handler really answered on a host whose migration had not run,
+         * which is the state `SUPPORT-004` (c) records for production.
+         *
+         * RESOLVED ONCE, ABOVE BOTH BRANCHES. `mode()` is deliberately not memoised (an
+         * authorization answer that is cached is an authorization answer that is stale), so asking
+         * it twice could straddle a migration finishing and let the refusal and the audit row
+         * disagree about which mode was in force.
+         */
+        $enforcementMode = \App\Support\SupportAccess\SupportAccessEnforcement::mode();
+
+        if (! $supportAccess['allowed']
+            && \App\Support\SupportAccess\SupportAccessEnforcement::refuses($enforcementMode)) {
             \App\Support\SupportAccess\SupportAccessAudit::recordUngranted(
                 \App\Support\SupportAccess\SupportAccessAudit::REFUSED,
                 $user,
@@ -1259,12 +1277,56 @@ foreach ($defaultCurrencies as $currency) {
          * `take()` never runs, and the refusal is itself the fact being recorded.
          */
         if (! $supportAccess['allowed']) {
-            \App\Support\SupportAccess\SupportAccessAudit::recordUngranted(
-                \App\Support\SupportAccess\SupportAccessAudit::UNGRANTED,
-                $user,
-                $actingOperator,
-                ['stores' => $supportAccess['stores'], 'scope' => 'full', 'door' => 'impersonation']
+            /*
+             * THE ACTION NAME IS THE MODE'S, NOT A CONSTANT — and it is why the gap figure can be
+             * trusted. `SupportAccessEnforcement::ungrantedAction()`:
+             *
+             *   MEASURING   `support_access_ungranted` — unchanged, the row (d) makes countable.
+             *   NOT_READY   `support_access_enforcement_not_ready`. NOT an ungranted row: with no
+             *               schema no consent CAN exist, so counting it as a missing consent would
+             *               report a total gap as evidence about operator behaviour when it is
+             *               only evidence that a migration has not run — and that figure is the
+             *               input to the owner's enforcement decision.
+             *   GRACE       `support_access_enforcement_grace` — the count of accesses that WOULD
+             *               have been refused, which is what says whether the window may close.
+             *   ENFORCING   null, and nothing is written. That mode never reaches here: it returned
+             *               above. Writing an "admitted" row for a refusing mode is how a trail
+             *               comes to claim an access that never happened.
+             */
+            $ungrantedAction = \App\Support\SupportAccess\SupportAccessEnforcement::ungrantedAction(
+                $enforcementMode
             );
+
+            if ($ungrantedAction !== null) {
+                $details = [
+                    'stores' => $supportAccess['stores'],
+                    'scope' => 'full',
+                    'door' => 'impersonation',
+                    'enforcement_mode' => $enforcementMode,
+                ];
+
+                // WHY the mechanism could not be honoured, kept apart from the fact that it could
+                // not: "run the migration" and "fix the timestamp" are different remedies, and a
+                // row that says only "not ready" sends the reader to try both.
+                $notReadyReason = \App\Support\SupportAccess\SupportAccessEnforcement::notReadyReason();
+
+                if ($notReadyReason !== null) {
+                    $details['not_ready_reason'] = $notReadyReason;
+                }
+
+                $graceEndsAt = \App\Support\SupportAccess\SupportAccessEnforcement::graceEndsAt();
+
+                if ($graceEndsAt !== null) {
+                    $details['enforcement_starts_at'] = $graceEndsAt->toIso8601String();
+                }
+
+                \App\Support\SupportAccess\SupportAccessAudit::recordUngranted(
+                    $ungrantedAction,
+                    $user,
+                    $actingOperator,
+                    $details
+                );
+            }
         }
 
         /*
