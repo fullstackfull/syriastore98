@@ -773,6 +773,8 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                         here would also be the wrong gate: it answers nothing about WHICH store's
                         order this is, and `Order` is not in `config/tenancy.php`'s `scoped_models`.
                     --}}
+                    @include('order.partials.delivery-detail-edit')
+
                     @include('order.partials.fulfilment-stage')
 
                     @permission('Manage Order Note')

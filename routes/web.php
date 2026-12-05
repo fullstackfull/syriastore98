@@ -25,6 +25,7 @@ use App\Http\Controllers\SspayController;
 use App\Http\Controllers\ToyyibpayController;
 use App\Http\Controllers\PaytabsController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\OrderDeliveryDetailController;
 use App\Http\Controllers\IyziPayController;
 use App\Http\Controllers\BankTransferController;
 use App\Http\Controllers\PayFastController;
@@ -2784,6 +2785,27 @@ Route::get(
    * A new route for a money-adjacent write belongs inside it and nowhere else.
    */
   Route::post('cod-collection', [CodCollectionController::class, 'store'])->name('cod.collection.store')->middleware('themelanguage');
+  /*
+   * `ORD-005` -- CORRECTING AN ORDER'S DELIVERY DATA. HERE FOR THE SAME REASON AS ITS NEIGHBOURS.
+   *
+   * Inside this `auth` group, beside `order-status-change` and `order-replace`, because it is the
+   * same kind of operation on the same row and is authorised by the same `OrderPolicy` ability
+   * (`Manage Order`, through `editDeliveryData`). The brace comment above records what being
+   * OUTSIDE this group cost `order-payment-status`: an anonymous arbitrary write on any order in
+   * any store.
+   *
+   * `{id}` IS WHAT THE HANDLER READS, and it is a segment rather than a body field for the reason
+   * measured on `order-status-change`: `Request::__get` reads `all()` before the route parameters,
+   * so a posted `id` wins over the URL and a POST carrying a victim's id acted on the victim.
+   *
+   * NOT A METHOD ON THE `order` RESOURCE, and not `edit`/`update` on it either.
+   * `Ord004Ord005OrderEditContractTest` asserts that resource keeps excluding both verbs, because
+   * an order edit endpoint is what `ORD-004` and `EX-006` forbid. This door writes only
+   * `DeliveryDataEdit::EDITABLE`, which is why it can exist at all, and a separate controller
+   * named for that one job keeps the narrowness readable from the route list.
+   */
+  Route::post('order-delivery-detail/{id}', [OrderDeliveryDetailController::class, 'update'])
+      ->name('order.delivery.detail.update')->middleware('themelanguage');
   // GAP-268. MEASURED: OrderNoteController defines exactly `store` and `destroy`. index /
   // create / show / edit / update were each an HTTP 500.
   Route::resource('order-note', OrderNoteController::class)->only(['store', 'destroy']);

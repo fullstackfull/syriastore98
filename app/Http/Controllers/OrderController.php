@@ -1103,6 +1103,45 @@ public function store(Request $request)
                  * Computed here rather than in Blade because it is two queries, and a query in a
                  * view is how an N+1 reaches a list later.
                  */
+                /*
+                 * `ORD-005`. WHETHER TO OFFER THE DELIVERY-DETAIL CORRECTION FORM.
+                 *
+                 * Both halves of «ضمن الصلاحيات والحالة», asked here so the merchant is not shown
+                 * a form whose submission is certain to be refused -- the same affordance
+                 * discipline as `$ssCanReplaceOrder` and `$ssFulfilmentTargets` above and below.
+                 *
+                 * `OrderDeliveryDetailController::update()` RE-CHECKS BOTH. This is an affordance,
+                 * never the control; a view that decided authorisation would be the defect.
+                 *
+                 * The RAW `delivered_status` is handed to the predicate, not a cast: the column
+                 * holds nine values and `Api\ApiController` writes the literal `-` into it, so a
+                 * `(int)` here would answer for Pending on a row nothing can name.
+                 */
+                $ssDeliveryEditOffered = $ssOrderModel !== null
+                    && \Illuminate\Support\Facades\Gate::allows('editDeliveryData', $ssOrderModel)
+                    && \App\Support\Orders\DeliveryDataEdit::permits($ssOrderModel->delivered_status ?? null);
+
+                /*
+                 * The stored values the form must render, THROUGH THE RAW ATTRIBUTES.
+                 *
+                 * `$ssOrderModel->delivery_date` is NOT the stored column:
+                 * `Order::getDeliveryDateAttribute()` answers null unless `delivered_status == 1`.
+                 * That column is a record of delivery and is deliberately NOT in
+                 * `DeliveryDataEdit::EDITABLE` — see its docblock — but the same hazard applies to
+                 * any accessor this model may grow, so the form reads `getAttributes()` and a
+                 * future accessor cannot make the form render something other than what a
+                 * merchant would be editing.
+                 */
+                $ssDeliveryEditValues = [];
+
+                if ($ssOrderModel !== null) {
+                    $ssStored = $ssOrderModel->getAttributes();
+
+                    foreach (\App\Support\Orders\DeliveryDataEdit::EDITABLE as $ssField) {
+                        $ssDeliveryEditValues[$ssField] = (string) ($ssStored[$ssField] ?? '');
+                    }
+                }
+
                 $ssFulfilmentAvailable = \App\Services\OrderFulfilment::available();
                 $ssFulfilmentRow = null;
                 $ssFulfilmentStage = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
@@ -1138,7 +1177,8 @@ public function store(Request $request)
                 return view('order.view', compact(
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
-                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses'
+                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
+                    'ssDeliveryEditOffered', 'ssDeliveryEditValues'
                 ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));

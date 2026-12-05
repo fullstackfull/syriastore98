@@ -79,20 +79,69 @@ use PHPUnit\Framework\TestCase;
  * stock-arithmetic change CLAUDE.md §2 puts in the escalate set.
  *
  * -------------------------------------------------------------------------------------------------
- * `ORD-005`: ONE OF ITS THREE CLAUSES IS BUILT.
+ * `ORD-005`: WHAT IS BUILT, RE-MEASURED 2026-12-04 WHEN THE WEB DELIVERY-DETAIL DOOR LANDED.
  *
- *   "notes"           PARTIAL. The admin API's `POST /orders/update-status` accepts a `note` and
- *                     writes it to `orders.delivery_comment`. That is the ONLY post-creation note
- *                     write in the tree. On the merchant web the notes are rows in `order_notes`
- *                     and the resource is `only(['store', 'destroy'])`; the admin API likewise has
- *                     `notes/create` and `notes/delete`. So a note can be added and removed on
- *                     both surfaces and EDITED on neither.
- *   "delivery data"   MISSING. Nothing edits an order's recipient, address or phone after creation.
- *                     `OrderBillingDetail` is written once at creation and otherwise only deleted,
- *                     with the order.
- *   "within permissions"  HOLDS, and is asserted below.
- *   "within status"   NOT ENFORCED. The note write carries no `delivered_status` predicate, so a
- *                     note can be changed on a cancelled or returned order.
+ * `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()` below asks whoever builds one of these
+ * to update this paragraph rather than leave the register saying something that stopped being
+ * true. This is that update. The CASE is unchanged and still passes: it asserts the NOTE-EDIT
+ * halves only, and those are still unbuilt.
+ *
+ *   "notes"           PARTIAL, unchanged. The admin API's `POST /orders/update-status` accepts a
+ *                     `note` and writes it to `orders.delivery_comment`. On the merchant web the
+ *                     notes are rows in `order_notes` and the resource is still
+ *                     `only(['store', 'destroy'])`; the admin API likewise has `notes/create` and
+ *                     `notes/delete`. So an `order_notes` row can be added and removed on both
+ *                     surfaces and EDITED on neither.
+ *
+ *                     WHAT DID MOVE: `orders.additional_note` -- the merchant's own note on the
+ *                     order, which `order/view.blade.php` renders -- is now editable on the web
+ *                     through `OrderDeliveryDetailController::update()`. That is a different
+ *                     column from an `order_notes` row, so it closes part of the clause and not
+ *                     the part this case measures.
+ *
+ *   "delivery data"   PARTIAL, was MISSING. `orders.delivery_comment` (the delivery instructions)
+ *                     and `orders.additional_note` are now correctable after creation on the
+ *                     merchant web, through `order-delivery-detail/{id}` ->
+ *                     `OrderDeliveryDetailController::update()`, drawn on the order screen by
+ *                     `order/partials/delivery-detail-edit.blade.php`. Before it, EVERY
+ *                     `delivery_comment` write in `app/` was at order creation -- fifteen
+ *                     payment-gateway callbacks -- bar the admin API's `updateStatus` and the
+ *                     courier's `DeliverySyriaOrderController`, so the web panel could not correct
+ *                     a mistyped instruction at all.
+ *
+ *                     STILL MISSING, and each for a stated reason rather than by omission:
+ *                       - the RECIPIENT, ADDRESS and PHONE. `orders` has no such column; the
+ *                         address is `orders.delivery_id` -> a `delivery_addresses` row, and
+ *                         re-pointing that FK is not an address correction (it is also how a quote
+ *                         came to be priced from any customer's address, `GAP-243`/`GAP-235`).
+ *                         Correcting the address means writing the customer's own
+ *                         `DeliveryAddress` row, which is a different owner and a different
+ *                         surface. `OrderBillingDetail` is still written once at creation and
+ *                         otherwise only deleted with the order.
+ *                       - a REQUESTED DELIVERY DATE. `create_orders_table` declares
+ *                         `delivery_date`, `confirmed_date`, `picked_date`, `shipped_date`,
+ *                         `return_date` and `cancel_date` -- six records of things that happened
+ *                         and no plan. `delivery_date` is deliberately NOT editable: every writer
+ *                         stamps it with `now()` at a status transition and
+ *                         `Order::getDeliveryDateAttribute()` returns null unless
+ *                         `delivered_status == '1'`, so it records WHEN THE ORDER WAS DELIVERED.
+ *                         A requested date needs a NEW COLUMN, which is a persistent schema change
+ *                         and the owner's to authorise.
+ *
+ *   "within permissions"  HOLDS, and is asserted below. The new door adds
+ *                     `OrderPolicy::editDeliveryData` -- `allow()`'s established ordering, and the
+ *                     seeded `Manage Order` rather than a new permission name no role holds.
+ *
+ *   "within status"   PARTIAL, was NOT ENFORCED. The new web door enforces it through
+ *                     `App\Support\Orders\DeliveryDataEdit::refusalFor()`: a DELIVERED order is
+ *                     refused (its delivery data is a record of how it was delivered) and a
+ *                     CANCELLED or RETURNED one is refused (it is over), each with its own
+ *                     sentence, and the affordance on the screen asks the same predicate.
+ *                     The ADMIN API's note write still carries no `delivered_status` predicate, so
+ *                     through `POST /orders/update-status` a note can still be changed on a
+ *                     cancelled or returned order. Not fixed here: that is the Flutter contract
+ *                     surface and a new refusal on a path the shipped app calls is a user-visible
+ *                     change.
  */
 class Ord004Ord005OrderEditContractTest extends TestCase
 {
