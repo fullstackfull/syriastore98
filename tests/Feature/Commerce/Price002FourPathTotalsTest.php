@@ -194,7 +194,19 @@ final class Price002FourPathTotalsTest extends SecurityTestCase
         $this->assertSame(200, $response->status(),
             'premise: the API cart reader answered 200. Body: ' . $response->getContent());
 
-        $total = $response->json('data.total_final_price');
+        /*
+         * `total_sub_price` IS THE PAYABLE; `total_final_price` IS THE GROSS FIGURE THE STOREFRONT
+         * PRINTS. Both readers publish both, and reading the gross one compares a different
+         * quantity from the two order writers below, which store the PAYABLE in
+         * `orders.final_price`. With no coupon in this basket the two keys are equal, so the
+         * figures this file reported did not move when the key was corrected -- but the instrument
+         * has to be the payable or a coupon would make three paths disagree on paper while the
+         * product agreed. `ApiController::cart_list()` states the division where it sets them, and
+         * `OrderTotalCouponTest::test_the_cart_key_named_total_final_price_is_the_pre_coupon_subtotal`
+         * pins it. Measured on a tiered basket with a 10% coupon in
+         * `Price002TierPriceBasisTest`: gross "300.00", payable "270.00".
+         */
+        $total = $response->json('data.total_sub_price');
 
         return $total === null ? null : round((float) $total, 2);
     }
@@ -270,7 +282,7 @@ final class Price002FourPathTotalsTest extends SecurityTestCase
             'premise: the storefront reader answered successfully. Answer: ' . json_encode($answer)
         );
 
-        $total = $answer['data']['total_final_price'] ?? null;
+        $total = $answer['data']['total_sub_price'] ?? null;
 
         return $total === null ? null : round((float) $total, 2);
     }

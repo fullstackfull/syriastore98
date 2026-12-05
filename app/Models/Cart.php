@@ -951,7 +951,7 @@ class Cart extends Model
 
         foreach ($coupon_lines as $line) {
             $linePrice = (float) $line['final_price'];
-            $discount = $allocator->discountForLine($linePrice, $line['product_id'], $line['category_id']);
+            $discount = $allocator->discountForLine($linePrice, $line['product_id'], $line['category_id'], $line['qty'] ?? null);
             $coupon_price += $discount;
 
             if (!empty($line['tax_id'])) {

@@ -518,13 +518,13 @@ final class DiscountStackPolicy
      * value passed by one and not the other is how the shopper's preview and the charge come to
      * disagree. Both models are `Cachable`, so the reads are served from cache within a request.
      */
-    public static function couponIsSuppressedFor($storeId, $productId): bool
+    public static function couponIsSuppressedFor($storeId, $productId, $qty = null): bool
     {
         if (self::stacks($storeId)) {
             return false;
         }
 
-        return self::higherPriorityLayersFor($storeId, $productId) !== [];
+        return self::higherPriorityLayersFor($storeId, $productId, $qty) !== [];
     }
 
     /**
@@ -534,9 +534,16 @@ final class DiscountStackPolicy
      * that is ACTIVE NOW and names this product, which is the shipped `$latestSales` predicate; it
      * does not re-derive the window arithmetic, it asks the rows the engine asks.
      *
+     * THE QUANTITY IS OPTIONAL AND ITS ABSENCE IS THE SAFE ARM. A quantity tier
+     * ({@see LAYER_PRICE_LIST}, declared priority **1**) is selected BY QUANTITY, so without one
+     * this method cannot tell whether a line is tier-priced and does not guess: it reports no
+     * tier, which leaves the coupon in place — the arm that gives the shopper MORE. Every caller
+     * that has not been taught to pass a quantity therefore keeps the shipped answer.
+     *
+     * @param  int|string|null  $qty  the LINE quantity, which selects the tier
      * @return list<string>
      */
-    public static function higherPriorityLayersFor($storeId, $productId): array
+    public static function higherPriorityLayersFor($storeId, $productId, $qty = null): array
     {
         if (! is_numeric($storeId) || ! is_numeric($productId)) {
             return [];
@@ -553,6 +560,39 @@ final class DiscountStackPolicy
          */
         if ($product === null || (int) ($product->store_id ?? 0) !== (int) $storeId) {
             return [];
+        }
+
+        /*
+         * `PRICE-002` / owner Decision 4 — THE QUANTITY TIER, AND IT RETURNS ALONE.
+         * ========================================================================
+         *
+         * *"A quantity-tier price must use its declared eligible product and quantity price
+         * basis. … Do not implicitly compound mutually exclusive tier and campaign prices."*
+         *
+         * `LAYER_PRICE_LIST` was MISSING from this census until owner Decision 4, although it is
+         * declared priority 1 and the coupon is 5 — so under `HIGHEST_PRIORITY_ONLY` a store that
+         * had explicitly asked for one discount only still gave a coupon to a line already priced
+         * at its wholesale tier. Measured through `POST api/{slug}/cart-list` on 5 units with a
+         * 60.00 tier and a 10% coupon: **270.00 before, 300.00 after**.
+         *
+         * IT RETURNS IMMEDIATELY, AND THAT IS THE PRICE-BASIS RULE RATHER THAN AN OPTIMISATION.
+         * This class's `PRIORITY` docblock records why the tier is rank 1: *"it REPLACES the
+         * engine, it does not discount its output"* — `Price002WholesaleTierLayerMeasurementTest`
+         * measures 5 x 60.00 = 300.00 with a sale price AND a campaign both configured and
+         * neither applied. So a tier-priced line carries exactly ONE layer. Adding `sale_price`
+         * or `flash_sale` beside it would name discounts the line never received, which is the
+         * error direction {@see flashSaleAppliesTo()} below exists to avoid.
+         *
+         * THE MODULE GATE IS `PriceExplanation::engineFor()`, ASKED AND NOT COPIED. That method is
+         * already the one definition of *which engine will charge this line* (`module_is_active`
+         * plus `class_exists`, the way the two cart readers branch), and a tier row only prices
+         * anything when that engine governs. A second copy here is how this census comes to
+         * suppress a coupon for a tier the engine ignored.
+         */
+        if ($qty !== null && is_numeric($qty)
+            && \App\Services\Commerce\PriceExplanation::engineFor() === \App\Services\Commerce\PriceExplanation::ENGINE_WHOLESALE
+            && \App\Support\Commerce\WholesaleLinePrice::tierApplies($product, (int) $qty)) {
+            return [self::LAYER_PRICE_LIST];
         }
 
         $layers = [];
