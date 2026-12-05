@@ -290,6 +290,35 @@
                                                                 @break
                                                         @endswitch
                                                     </span>
+
+                                                    {{-- J330, owner ruling of 2026-12-05: «Until
+                                                         the difference is genuinely settled,
+                                                         display an honest pending-payment state.»
+                                                         The state is MIRRORED here and the control
+                                                         is not: asking for the difference has one
+                                                         entry point, the order view's exchange
+                                                         card, for the reason that card's own note
+                                                         gives -- a second entry point for one money
+                                                         operation is how two surfaces come to hold
+                                                         two ideas of the same rule. Read from the
+                                                         stored row supplied by this handler. --}}
+                                                    @if ((string) ($recordedExchanges[(int) $productRefundId]->direction ?? '') === 'collect_from_customer')
+                                                        <span class="d-block text-sm mt-1 exchange-collection-mirror">
+                                                            @switch((string) ($recordedExchangeRequests[(int) $productRefundId]->state ?? ''))
+                                                                @case('requested')
+                                                                    {{ __('The customer has been asked and has not answered yet.') }}
+                                                                    @break
+                                                                @case('accepted')
+                                                                    {{ __('The customer agreed to pay. The money has not arrived.') }}
+                                                                    @break
+                                                                @case('settled')
+                                                                    {{ __('Confirmed by the payment provider.') }}
+                                                                    @break
+                                                                @default
+                                                                    {{ __('No payment has been requested yet.') }}
+                                                            @endswitch
+                                                        </span>
+                                                    @endif
                                                 </div>
                                             @elseif (in_array(($data['exchange']['reason'] ?? null), [
                                                 \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED,

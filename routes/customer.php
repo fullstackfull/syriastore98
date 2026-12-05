@@ -482,6 +482,32 @@ Route::post(
         Route::post('{storeSlug?}/downloadable_prodcut', [AccountProfileController::class, 'downloadable_prodcut'])->name('user.downloadable_prodcut');
         Route::get('{storeSlug?}/order-refund/{id}', [AccountProfileController::class, 'order_refund'])->name('order.refund');
         Route::post('{storeSlug?}/order-refund-request/{id}', [AccountProfileController::class, 'order_refund_request'])->name('order.refund.request');
+
+        /*
+         * `J330` — THE SHOPPER ANSWERS A PAYMENT REQUEST FOR AN EXCHANGE DIFFERENCE. Owner ruling,
+         * 2026-12-05: *"Provide an explicit payment request and customer acceptance flow."*
+         *
+         * Declared beside `order.refund.request` on purpose: same group, same
+         * `EnsureCustomerAuthenticated` middleware, same handler shape, and the same ownership
+         * rule — the SIGNED-IN CUSTOMER is the predicate, and the handler passes the principal to
+         * `ExchangeDifferenceCollection`, which refuses a non-`Customer` by type and then requires
+         * it to be the customer who owes this. Nothing is taken from the body but the request id,
+         * which is validated against that customer's own row.
+         *
+         * **`{storeSlug}` IS REQUIRED, NOT OPTIONAL, and that is a fix rather than a preference** —
+         * the argument `marketing.preferences.update` records twenty lines above. With `{storeSlug?}`
+         * the bare path is a valid URL and the one `route()` generates with no arguments, and for
+         * that shape `EnsureCustomerAuthenticated` has no slug to build a customer-login URL from,
+         * so it sends a signed-out shopper to `route('customer.login')` with no slug, i.e. `/login`
+         * — which `routes/auth.php` claims first and is the MERCHANT login.
+         *
+         * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE. The slug decides nothing about
+         * authorisation here: a tenant predicate built from caller-supplied input only compares the
+         * caller's own two values, which CLAUDE.md records four separate defects for. The slug keeps
+         * the redirect inside the store the shopper was browsing and nothing else.
+         */
+        Route::post('{storeSlug}/exchange-payment-response', [AccountProfileController::class, 'exchange_payment_response'])
+            ->name('exchange.payment.response');
     });
   
     // senagepay

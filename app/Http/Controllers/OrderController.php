@@ -1141,6 +1141,7 @@ public function store(Request $request)
                  */
                 $ssExchanges = [];
                 $ssExchangeProductNames = [];
+                $ssExchangeRequests = [];
 
                 if ($ssOrderModel !== null) {
                     $ssExchanges = \App\Services\OrderExchange::forOrder(
@@ -1164,6 +1165,27 @@ public function store(Request $request)
                             ->pluck('name', 'id')
                             ->all();
                     }
+
+                    /*
+                     * `J330` — WHAT HAS BEEN ASKED OF THE CUSTOMER FOR EACH UNEVEN EXCHANGE, AND
+                     * WHETHER IT HAS ARRIVED.
+                     *
+                     * Owner ruling, 2026-12-05: *"Until the difference is genuinely settled,
+                     * display an honest pending-payment state."* Before this the card said "The
+                     * customer owes the difference" and "Awaiting collection from the customer"
+                     * and offered the merchant no next step of any kind — the obligation this
+                     * platform had, by its own record, no rail to collect.
+                     *
+                     * KEYED BY EXCHANGE ID BY THE SERVICE, not here, because which request GOVERNS
+                     * an exchange is the rail's question (a declined one does not) and a view
+                     * grouping these would be a second place that knows the answer.
+                     *
+                     * THE STORE COMES FROM THE ORDER ROW, never from request input, and the read
+                     * fails soft to an empty array — so an installation without the migration shows
+                     * exactly what it showed before, with no control offered.
+                     */
+                    $ssExchangeRequests = app(\App\Services\ExchangeDifferenceCollection::class)
+                        ->governingRequestsForOrder($ssOrderModel->store_id, $ssOrderModel->id);
                 }
 
                 /*
@@ -1344,7 +1366,7 @@ public function store(Request $request)
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
                     'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
-                    'ssExchanges', 'ssExchangeProductNames',
+                    'ssExchanges', 'ssExchangeProductNames', 'ssExchangeRequests',
                     'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds'
                 ));
             } catch (DecryptException $e) {
@@ -2278,6 +2300,161 @@ public function store(Request $request)
             'settlement_rail' => $exchange->settlement_rail ?? null,
             'message' => __('Exchange recorded against this order.'),
         ]);
+    }
+
+    /**
+     * `J330` — ASK THE CUSTOMER FOR THE EXCHANGE DIFFERENCE, OR WITHDRAW THE ASK.
+     *
+     * Owner ruling, 2026-12-05: *"Build the actual collection rail ... Provide an explicit payment
+     * request and customer acceptance flow."* This is the merchant half of that flow; the shopper's
+     * half is `AccountProfileController::exchange_payment_response()`.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * IT DECIDES NOTHING AND COMPUTES NO MONEY
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * The amount, the currency, the customer and the store are all read off the exchange row and
+     * the order by `App\Services\ExchangeDifferenceCollection`. This handler supplies two things:
+     * the ORDER (resolved and authorised) and the exchange id the merchant clicked. **It passes no
+     * figure and no identifier of its own** — a `$request->amount` here would be a merchant
+     * choosing what a customer owes, which is the opposite of `J41`'s *"use the actual original
+     * refundable amount"*.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE OWNERSHIP RULE IS THE POLICY, AND THE STORE IS NEVER READ FROM THE REQUEST
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `Order::find()` has no tenant predicate — `Order` is absent from `config/tenancy.php`'s
+     * `scoped_models` — so `authorize('updateStatus', $order)` IS the ownership question, exactly
+     * as it is for `order_exchange()` three methods above. The service then takes the store from
+     * `$order->store_id` and validates the exchange id against both that store and that order, so
+     * an exchange id belonging to another tenant is a named refusal rather than a predicate.
+     *
+     * `$this->authorize()` is called as well as the service's own gate, which is not redundancy for
+     * its own sake: it is what makes the HTTP answer a 403 rather than a 422 for an unauthorised
+     * caller, and the service's gate is what protects the operation from a future second caller.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * TWO BRANCHES, AND BOTH ARE DRIVEN BY A TEST
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * The merchant screen posts a plain HTML form, so the ordinary answer is a redirect carrying a
+     * flash; a JSON client gets JSON. `GatewayReference::available()`'s own docblock records what
+     * happens when only one branch is tested — eleven tests drove `getJson()` and the HTML branch
+     * was an unconditional HTTP 500 for every merchant who opened the page. So
+     * `J330ExchangeCollectionDoorTest` drives both.
+     */
+    public function order_exchange_collection(Request $request)
+    {
+        $order = Order::find($request->id);
+
+        if (empty($order)) {
+            return $this->exchangeCollectionAnswer($request, 'error', 'not_found', __('Something was wrong.'), 404);
+        }
+
+        $this->authorize('updateStatus', $order);
+
+        $rail = app(\App\Services\ExchangeDifferenceCollection::class);
+
+        /*
+         * TWO ACTIONS AND NO DEFAULT. An unrecognised action is a refusal rather than a guess:
+         * guessing between "ask the customer for money" and "withdraw the ask" is not a decision a
+         * handler may make from a typo, and the safe-set form means a spelling nobody thought of is
+         * refused rather than silently taking the first branch.
+         */
+        $action = strtolower(trim((string) $request->input('action')));
+
+        if ($action === 'request') {
+            [$state, , $reason] = $rail->request($order, $request->input('exchange_id'), auth()->user());
+        } elseif ($action === 'withdraw') {
+            [$state, , $reason] = $rail->cancel($request->input('request_id'), $order, auth()->user());
+        } else {
+            return $this->exchangeCollectionAnswer(
+                $request,
+                'error',
+                'unknown_action',
+                __('That action is not recognised.'),
+                422
+            );
+        }
+
+        $succeeded = in_array($state, [
+            \App\Services\ExchangeDifferenceCollection::REQUESTED,
+            \App\Services\ExchangeDifferenceCollection::CANCELLED,
+        ], true);
+
+        return $this->exchangeCollectionAnswer(
+            $request,
+            $succeeded ? 'success' : 'error',
+            $state,
+            $this->exchangeCollectionMessage($state),
+            $succeeded ? 200 : ($state === \App\Services\ExchangeDifferenceCollection::REFUSED_NOT_AUTHORISED ? 403 : 422),
+            $reason
+        );
+    }
+
+    /**
+     * One answer in two shapes, so the HTML form and a JSON client cannot drift apart.
+     *
+     * The REASON is carried for a human and the STATE for a client to branch on — the division
+     * `order_exchange()` already uses. Neither ever carries an engine message: an independent
+     * review found a duplicate-key `QueryException` reaching a client with the whole INSERT
+     * statement and every bound value in it, so the service returns its own wording for every arm.
+     */
+    private function exchangeCollectionAnswer(
+        Request $request,
+        string $status,
+        string $state,
+        string $message,
+        int $code,
+        string $reason = ''
+    ) {
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => $status,
+                'state' => $state,
+                'message' => $message,
+                'reason' => $reason,
+            ], $code);
+        }
+
+        return redirect()->back()->with($status === 'success' ? 'success' : 'error', $message);
+    }
+
+    /**
+     * A sentence per collection outcome.
+     *
+     * A `match` with no default, for the reason {@see exchangeRefusalMessage()} gives: a state added
+     * to the service cannot reach a merchant as its storage key, because PHP raises
+     * `UnhandledMatchError` and the next reader has to word it.
+     */
+    private function exchangeCollectionMessage(string $state): string
+    {
+        return match ($state) {
+            \App\Services\ExchangeDifferenceCollection::REQUESTED =>
+                __('The customer has been asked to pay the difference.'),
+            \App\Services\ExchangeDifferenceCollection::CANCELLED =>
+                __('The payment request has been withdrawn.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_NOT_AUTHORISED => __('Permission denied.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_MECHANISM_UNAVAILABLE =>
+                __('Collecting an exchange difference is not available on this installation.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_EXCHANGE_NOT_ON_ORDER =>
+                __('That exchange is not on this order.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_REQUEST_NOT_FOUND =>
+                __('That payment request could not be found.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_NOT_A_COLLECTION =>
+                __('The customer owes nothing on this exchange.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_NO_CUSTOMER_ON_ORDER =>
+                __('This order has no customer account to send a payment request to.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_ALREADY_REQUESTED =>
+                __('The customer has already been asked to pay this difference.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_ALREADY_SETTLED =>
+                __('This difference has already been paid.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_NOT_OPEN =>
+                __('That payment request is already closed.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_WRITE_FAILED =>
+                __('The payment request could not be recorded. Nothing was changed.'),
+        };
     }
 
     /**

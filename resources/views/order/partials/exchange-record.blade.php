@@ -57,6 +57,7 @@
                             <th scope="col" class="text-end">{{ __('Quoted replacement price') }}</th>
                             <th scope="col" class="text-end">{{ __('Difference') }}</th>
                             <th scope="col">{{ __('Settlement') }}</th>
+                            <th scope="col">{{ __('Collection') }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -131,6 +132,116 @@
                                         @default
                                             {{ __('Not recorded.') }}
                                     @endswitch
+                                </td>
+
+                                {{--
+                                    J330 -- THE COLLECTION, AND THE ONE CONTROL ON THIS CARD.
+
+                                    Owner ruling of 2026-12-05: «Build the actual collection rail
+                                    for legitimate exchanges where the customer owes a difference
+                                    ... Until the difference is genuinely settled, display an honest
+                                    pending-payment state.» Until that ruling this card said "The
+                                    customer owes the difference" and "Awaiting collection from the
+                                    customer" and offered the merchant nothing to do about it,
+                                    because `OrderExchange` recorded the amount as due with the
+                                    rail named absent and no code path could ever settle it.
+
+                                    THE NOTE AT THE TOP OF THIS FILE SAID THERE WAS NO FORM AND NO
+                                    BUTTON HERE, FOR A REASON THAT STILL HOLDS AND DOES NOT COVER
+                                    THIS. It said recording an EXCHANGE belongs on the
+                                    refund-details screen, "where the returned line and its
+                                    condition are", and that a second entry point for one money
+                                    operation is how two surfaces come to hold two ideas of one
+                                    rule. Asking for the difference is a different operation on a
+                                    row that already exists, it has exactly one entry point -- this
+                                    one -- and it has no inputs at all: the amount, the currency,
+                                    the customer and the store are read off the exchange row by
+                                    `ExchangeDifferenceCollection`, and the form below posts only
+                                    an id and an action. A merchant looking at a recorded exchange
+                                    is the person who needs it.
+
+                                    EVERY VALUE IS READ FROM THE STORED ROW. The request row comes
+                                    from `OrderController::order_view()` keyed by exchange id, and
+                                    which request GOVERNS an exchange is the service's answer, not
+                                    this file's -- a declined one does not.
+
+                                    NO RAW PHP AND NO DIRECTIVE NAME SPELLED WITH ITS SIGIL IN THIS
+                                    COMMENT. Blade's `storeUncompiledBlocks()` runs BEFORE
+                                    `compileComments()`, so a raw-PHP directive name inside a
+                                    comment opens a real block to the next closing directive; this
+                                    feature has already produced three HTTP 500s that way, none of
+                                    whose messages named a comment. The row is read inline instead.
+
+                                    NO PHYSICAL DIRECTION: only Bootstrap 5's logical utilities,
+                                    which flip with the layout's `dir`.
+                                --}}
+                                <td class="text-sm exchange-collection-cell">
+                                    @if ((string) ($ssExchange->direction ?? '') !== 'collect_from_customer')
+                                        <span class="text-muted">&mdash;</span>
+                                    @elseif (isset($ssExchangeRequests[(int) ($ssExchange->id ?? 0)]))
+                                        @switch((string) ($ssExchangeRequests[(int) $ssExchange->id]->state ?? ''))
+                                            @case('requested')
+                                                <span class="badge bg-warning exchange-collection-state">{{ __('Payment requested') }}</span>
+                                                <span class="d-block mt-1">{{ __('The customer has been asked and has not answered yet.') }}</span>
+                                                @break
+                                            @case('accepted')
+                                                <span class="badge bg-info exchange-collection-state">{{ __('Awaiting payment') }}</span>
+                                                <span class="d-block mt-1">{{ __('The customer agreed to pay. The money has not arrived.') }}</span>
+                                                @break
+                                            @case('settled')
+                                                <span class="badge bg-success exchange-collection-state">{{ __('Difference paid') }}</span>
+                                                <span class="d-block mt-1">
+                                                    {{ __('Confirmed by the payment provider.') }}
+                                                </span>
+                                                @break
+                                            @default
+                                                <span class="exchange-collection-state">{{ __('Not recorded.') }}</span>
+                                        @endswitch
+
+                                        {{-- WITHDRAWN ONLY WHILE UNPAID. A settled request cannot be
+                                             withdrawn -- reopening a paid obligation is how one
+                                             difference would be collected twice -- and the service
+                                             refuses it as well, so this is the screen agreeing with
+                                             the door rather than deciding anything. --}}
+                                        @if (in_array((string) ($ssExchangeRequests[(int) $ssExchange->id]->state ?? ''), ['requested', 'accepted'], true))
+                                            <form method="POST" action="{{ route('order.exchange.collection') }}" class="mt-2 exchange-collection-withdraw">
+                                                @csrf
+                                                <input type="hidden" name="id" value="{{ $ssExchange->original_order_id ?? '' }}">
+                                                <input type="hidden" name="request_id" value="{{ $ssExchangeRequests[(int) $ssExchange->id]->id ?? '' }}">
+                                                <input type="hidden" name="action" value="withdraw">
+                                                <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
+                                                    {{ __('Withdraw the request') }}
+                                                </button>
+                                            </form>
+                                        @endif
+                                    @else
+                                        <span class="d-block exchange-collection-state">{{ __('No payment has been requested yet.') }}</span>
+                                        <form method="POST" action="{{ route('order.exchange.collection') }}" class="mt-2 exchange-collection-request">
+                                            @csrf
+                                            <input type="hidden" name="id" value="{{ $ssExchange->original_order_id ?? '' }}">
+                                            <input type="hidden" name="exchange_id" value="{{ $ssExchange->id ?? '' }}">
+                                            <input type="hidden" name="action" value="request">
+                                            <button type="submit" class="ss-btn ss-btn--primary ss-btn--sm">
+                                                {{ __('Ask the customer to pay the difference') }}
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    {{-- J330: «Do not perform irreversible fulfilment or financial
+                                         effects that depend on unpaid settlement.» The platform
+                                         cannot stop a human handing goods over, so it withholds
+                                         permission and says why. The stock for the replacement was
+                                         already RESERVED when the exchange was recorded --
+                                         `OrderExchange::record()` decrements before it inserts, so
+                                         a row can never exist for goods that could not be shipped
+                                         -- and a reservation is reversible while a handover is
+                                         not. --}}
+                                    @if ((string) ($ssExchange->direction ?? '') === 'collect_from_customer'
+                                        && (string) ($ssExchange->settlement_state ?? '') !== 'settled')
+                                        <span class="d-block mt-2 text-danger exchange-collection-hold">
+                                            {{ __('Do not hand over the replacement until the difference is paid.') }}
+                                        </span>
+                                    @endif
                                 </td>
                             </tr>
                         @endforeach
