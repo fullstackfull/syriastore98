@@ -61,8 +61,45 @@ use Illuminate\Support\Facades\Validator;
  * as a bug fix. **It is also what keeps the migration applicable:** an out-of-range row is the one
  * thing that makes the promotion refuse, and this is what stops new ones being created.
  *
- * A REFUSAL AND NOT A REWRITE. `ValidationException` sends the merchant back with the field named,
- * which is the opposite of the clamp: the value they typed is not stored, and they are told.
+ * **AND THE RANGE IS NOT THE WHOLE NARROWING (`F-6`), which the sentence above left unsaid.** The
+ * rule is `numeric|min:0|max:<limit>`, so on BOTH fields it additionally refuses a **negative**
+ * value — `$table->integer('percentage')` is signed, so `-5` is storable today — and any
+ * **non-numeric** one, including the comma decimal `2,5` and the Arabic-Indic `٢٫٥` a bilingual
+ * product really receives, where MySQL's coercion would have taken a leading numeric prefix (`2`
+ * and `0`) and said nothing. Both are improvements and both are behaviour changes on a shipped
+ * surface, so they belong in the financial review's statement of this change. **Not** newly
+ * refused, measured rather than assumed: an empty string, because Laravel skips a non-implicit
+ * rule for `''`, leaving that decision to the vendored `'required'`; and `'0'`, a legitimate
+ * zero-commission configuration. All four are pinned in `AffiliateRateRangeGuardTest`.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * A REFUSAL AND NOT A REWRITE — AND THE FIRST FORM OF THAT CLAIM WAS FALSE ON THIS PRODUCT'S SURFACE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * This guard ended in `Validator::make(...)->validate()` and the sentence here said the merchant
+ * *"is told"*. An independent authorization review (`F-1`) measured the opposite, and the measurement
+ * is about the LAYOUT rather than about the exception: `resources/views/layouts/app.blade.php`
+ * renders exactly **two** flash sources, both toasts — `Session::get('success')` and
+ * `Session::get('error')`. A `ValidationException` populates **neither**; it populates `$errors`.
+ * The one partial that would render `session('errors')`,
+ * `resources/views/layouts/includes/alerts.blade.php`, is deliberately orphaned and **pinned
+ * orphaned** because it is an XSS sink (`ValidationFeedbackVisibilityTest`), and the destination
+ * view `packages/workdo/ProductAffiliate/src/resources/views/index.blade.php` renders no `$errors`,
+ * no `@error`, no `invalid-feedback` and no `old(`. So the merchant typed 5000, the page reloaded
+ * showing the value they already had, and nothing on it said why — a silent refusal, which is a
+ * better failure than a silent clamp and still not the one claimed.
+ *
+ * THE FIX IS THE SHAPE THE VENDORED HANDLER ONE FRAME LATER ALREADY USES.
+ * `ProductAffiliateController::store()` answers its own failed validation with
+ * `redirect()->back()->with('error', $messages->first())`, which lands in the `error` toast. Doing
+ * the same here means the guard and the handler it fronts refuse in one shape rather than two, the
+ * message is escaped through `Js::from()` on the way out, and `FlashedMessageSafety` passes it
+ * through untouched (that middleware is keyed on `Throwable`, not on the key name).
+ *
+ * A STATUS CODE IS NOT THE EVIDENCE, HERE OR IN THE TESTS. The route group is
+ * `['auth', 'web', 'PlanModuleCheck:ProductAffiliate']` and all three of those also answer 302, so
+ * what separates this refusal from theirs is the REASON — the message names the field and the
+ * bound, and the tests key on that.
  */
 class AffiliateRateRangeGuard
 {
@@ -112,7 +149,11 @@ class AffiliateRateRangeGuard
         }
 
         if ($rules !== []) {
-            Validator::make($request->all(), $rules, [], $names)->validate();
+            $validator = Validator::make($request->all(), $rules, [], $names);
+
+            if ($validator->fails()) {
+                return redirect()->back()->with('error', $validator->errors()->first());
+            }
         }
 
         return $next($request);
@@ -123,12 +164,21 @@ class AffiliateRateRangeGuard
      *
      * Returns null for a column the targets table does not name, so a rename upstream makes this
      * guard stand down rather than enforce a bound for a column that is no longer there.
+     *
+     * AS AN EXACT DECIMAL STRING, AND THE FIRST FORM OF THIS METHOD WAS NOT. It cast the float, and
+     * `(string) ReferralPrecisionSchema::limitFor(15, 2)` is `10000000000000` rather than
+     * `9999999999999.99`: the value needs 16 significant digits and PHP's default `precision` is
+     * 14. The payout-minimum rule therefore read `max:10000000000000`, one cent ABOVE
+     * `decimal(15,2)`, so a merchant posting exactly that was admitted here and clamped by the
+     * engine — the rewrite this guard exists to prevent, arriving through the guard (`F-3`).
+     * {@see ReferralPrecisionSchema::limitLiteralFor()} is the schema's own exact rendering, the
+     * one its raw predicate already uses.
      */
     private static function limitForColumn(string $column): ?string
     {
         foreach (ReferralPrecisionSchema::TARGETS as $target) {
             if ($target['table'] === 'affiliate_settings' && $target['column'] === $column) {
-                return (string) ReferralPrecisionSchema::limitFor($target['precision'], $target['scale']);
+                return ReferralPrecisionSchema::limitLiteralFor($target['precision'], $target['scale']);
             }
         }
 

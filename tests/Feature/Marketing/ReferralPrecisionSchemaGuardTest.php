@@ -279,4 +279,153 @@ final class ReferralPrecisionSchemaGuardTest extends TestCase
 
         $this->addToAssertionCount(1);
     }
+
+    // =============================================================================================
+    //  `F-4` — THE ORDER THE FOUR `ALTER TABLE`s ARE ISSUED IN, WHICH IS THE ONLY CONTROL LEFT
+    // =============================================================================================
+
+    /**
+     * WHY THERE IS AN ORDER AT ALL, AND WHY IT IS A CONTROL RATHER THAN A TIDINESS.
+     *
+     * The migration's two passes make it all-or-nothing **with respect to the guard's refusal**: no
+     * column is altered until every present target has been asked. An independent authorization
+     * review (`F-4`) pointed at what that leaves: pass 2 still issues four `ALTER TABLE`s across
+     * three tables with **no transaction** — MySQL's and SQLite's schema grammars inherit
+     * `protected $transactions = false`, as the migration's own docblock sets out — so a lock-wait
+     * timeout, a privilege error, a dropped connection or a `Ctrl-C` between statements still
+     * leaves a half-applied schema, and a thrown `up()` is never recorded, so the next `migrate`
+     * starts again from a state nothing rolls back.
+     *
+     * What CAN be controlled is which half-states are reachable. `TARGETS` orders
+     * `affiliate_settings.percentage` **first** and `affiliate_transactions.commission` **third**,
+     * so an interruption after the first statement produced exactly the one half-state the
+     * migration's own comment calls *"the one shape of this schema that loses a referrer money"*: a
+     * merchant can then configure 2.5%, {@see \App\Support\Referrals\ReferralRewards::grant()}
+     * credits 25.00 on a 1,000.00 basket while the `int` log column rounds the rate to 3, and
+     * `reverse()` recomputes 30.00 against a 25.00 grant.
+     *
+     * Applying the two `decimal(5,2)` rate columns LAST, and the configurable one last of all,
+     * makes every PREFIX of the sequence a safe state. That is the claim these cases measure, and
+     * they measure it over prefixes rather than over the final list, because the final list is the
+     * same set whatever order it is in.
+     */
+    public function test_no_prefix_of_the_apply_order_can_configure_a_rate_the_log_column_cannot_hold(): void
+    {
+        $applied = [];
+
+        foreach (ReferralPrecisionSchema::applyOrder(ReferralPrecisionSchema::TARGETS) as $target) {
+            $applied[] = $target['table'] . '.' . $target['column'];
+
+            $configurable = in_array('affiliate_settings.percentage', $applied, true);
+            $recordable = in_array('affiliate_transactions.commission', $applied, true);
+
+            $this->assertFalse($configurable && ! $recordable,
+                'after applying [' . implode(', ', $applied) . '] the merchant can configure a '
+                . 'fractional rate that affiliate_transactions.commission still rounds -- the '
+                . 'half state in which reverse() debits more than grant() credited');
+        }
+
+        $this->assertContains('affiliate_settings.percentage', $applied,
+            'the apply order dropped the rate column, which would leave it an integer for good');
+    }
+
+    /** AND THE TWO WIDENINGS GO FIRST: a column that cannot lose a value is the safest statement to spend first. */
+    public function test_the_two_money_widenings_are_applied_before_either_narrowing(): void
+    {
+        $ranks = [];
+
+        foreach (ReferralPrecisionSchema::applyOrder(ReferralPrecisionSchema::TARGETS) as $position => $target) {
+            $ranks[$target['table'] . '.' . $target['column']] = $position;
+        }
+
+        foreach (ReferralPrecisionSchema::TARGETS as $target) {
+            $key = $target['table'] . '.' . $target['column'];
+
+            if (ReferralPrecisionSchema::narrows($target)) {
+                continue;
+            }
+
+            $this->assertLessThan(
+                $ranks['affiliate_transactions.commission'],
+                $ranks[$key],
+                "[{$key}] widens and cannot fail the guard, so it must be altered before either rate column"
+            );
+        }
+
+        $this->assertLessThan(
+            $ranks['affiliate_settings.percentage'],
+            $ranks['affiliate_transactions.commission'],
+            'the column a merchant CONFIGURES must be the last one altered, after the column that '
+            . 'has to be able to record what they configure'
+        );
+    }
+
+    /**
+     * NOTHING IS DROPPED OR DUPLICATED, which a comparator can do silently.
+     *
+     * A sort that lost a target would leave that column an `integer` for ever and the migration
+     * would still report success -- the worst possible failure of a reordering, and invisible to
+     * every case above, all of which read the order rather than the set.
+     */
+    public function test_the_apply_order_is_a_permutation_of_what_it_was_given(): void
+    {
+        $given = ReferralPrecisionSchema::TARGETS;
+        $ordered = ReferralPrecisionSchema::applyOrder($given);
+
+        $this->assertCount(count($given), $ordered);
+
+        foreach ($given as $target) {
+            $this->assertContains($target, $ordered,
+                "[{$target['table']}].[{$target['column']}] was dropped by the apply order");
+        }
+    }
+
+    /**
+     * AND A PARTIAL SUBSTRATE KEEPS THE SAME RELATIVE ORDER.
+     *
+     * The migration applies only the targets that are PRESENT -- the referral substrate is vendored
+     * and a table may simply not be there -- so the ordering has to hold for a subset too, not only
+     * for the full four.
+     */
+    public function test_a_subset_is_ordered_by_the_same_rule(): void
+    {
+        $subset = [];
+
+        foreach (ReferralPrecisionSchema::TARGETS as $target) {
+            if ($target['column'] !== 'minimum_threshold_amount') {
+                $subset[] = $target;
+            }
+        }
+
+        $ordered = array_map(
+            static fn (array $t): string => $t['table'] . '.' . $t['column'],
+            ReferralPrecisionSchema::applyOrder($subset)
+        );
+
+        $this->assertSame([
+            'customers.commission_amount',
+            'affiliate_transactions.commission',
+            'affiliate_settings.percentage',
+        ], $ordered);
+    }
+
+    /**
+     * THE MIGRATION ACTUALLY USES IT. Without this, every case above measures a method nothing calls.
+     *
+     * Keyed on the statement rather than on a line number: this project records seven inventories
+     * broken by an insertion above a cited line, and a migration docblock is edited often.
+     */
+    public function test_the_migrations_second_pass_applies_in_that_order(): void
+    {
+        $migration = (string) file_get_contents(base_path(
+            'database/migrations/2026_12_04_000100_widen_referral_money_columns_to_decimal.php'
+        ));
+
+        $this->assertStringContainsString(
+            'foreach (ReferralPrecisionSchema::applyOrder($present) as $target) {',
+            $migration,
+            'the migration applies its targets in TARGETS order again, so an interruption after '
+            . 'the first ALTER leaves the half state that over-debits a referrer'
+        );
+    }
 }

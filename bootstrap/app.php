@@ -575,6 +575,24 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->appendToGroup('web', \App\Http\Middleware\RequiresTwoPersonApproval::class);
         /*
+         * `GAP-962` (`F-7`). THE ONLY WRITER OF THE REFERRAL COMMISSION RULE ASKED NO PERMISSION.
+         *
+         * `ProductAffiliateController::store()` is the sole write to `affiliate_settings` and
+         * checks nothing, while `index()` three methods above it requires
+         * `Manage Affiliate Product` -- so any authenticated `web` principal of an entitled store
+         * could set that store's commission rate, which `ReferralRewards` reads on every rewarded
+         * order. Registered on the GROUP for the reason given at length below: the addon declares
+         * its routes from `$this->app->booted()`, after routes/web.php, and packages/workdo/ must
+         * not be edited. Operator first, then the module's own permission; inert unless the
+         * MATCHED route is one of the three `productaffiliate` write routes.
+         *
+         * BEFORE THE RANGE GUARD, DELIBERATELY. A principal with no right to touch this setting at
+         * all should be refused for that reason, not told which bound their value missed. An
+         * appended group member runs in registration order on the way in, so this line's position
+         * above the next one is the ordering, and a test asserts it rather than trusting it.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\AffiliateSettingsPermissionGuard::class);
+        /*
          * `GAP-962` (F2). THE SILENT CLAMP THE PRECISION WIDENING MOVES TO WRITE TIME.
          *
          * `affiliate_settings.percentage` becomes `decimal(5,2)` (max 999.99) while its only writer

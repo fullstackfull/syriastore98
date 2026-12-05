@@ -105,6 +105,27 @@ use Illuminate\Support\Facades\Schema;
  * column list, which was never one.** The replacement claim is asserted in both directions: 51
  * checks / 1 failed against the single-pass version, 51 / 0 against this one.
  *
+ * **AND "ALL-OR-NOTHING" IS STILL TOO STRONG, WHICH THE SAME REVIEW SAID NEXT (`F-4`).** The two
+ * passes are all-or-nothing **with respect to the guard's refusal**, and nothing more: pass 2
+ * issues one `ALTER TABLE` per present target across three tables with no transaction, so a
+ * lock-wait timeout, a privilege error, a dropped connection or a `Ctrl-C` between two of them
+ * still leaves a half-applied schema — and by then the guard has already said yes. What IS
+ * delivered is this, stated exactly:
+ *
+ *   1. **No refusal can leave a column altered.** Every present target is asked before any is
+ *      written, so the guard doing its job changes nothing. That is the two passes.
+ *   2. **No interruption can leave the half state that loses money.** Pass 2 applies in
+ *      `ReferralPrecisionSchema::applyOrder()`: the two widenings first, then the rate column that
+ *      only RECORDS a rate, and the column a merchant CONFIGURES last of all — so every prefix of
+ *      the sequence is a safe state, and `percentage` decimal with `commission` still `int` is not
+ *      one of them.
+ *   3. **Two residuals remain and are not closable here.** A non-guard failure part-way through
+ *      pass 2 leaves some columns `integer` (safe by (2), but not finished), and the window
+ *      between pass 1's last assertion and pass 2's first `ALTER` is a TOCTOU: a 5,000% rate
+ *      written in those milliseconds is clamped by the engine. Both need transactional DDL, which
+ *      neither MySQL nor SQLite gives. Re-running a part-applied migration is safe — pass 1 asks
+ *      again and `->change()` to a type a column already has is a no-op.
+ *
  * Measured, not argued: `verify-referral-decimal-precision-on-mysql.php` §[1] writes `2.5` to the
  * unmigrated settings column on the real engine and asserts it does not survive, with a failure
  * message saying what would become true if that column were ever widened on its own. So there is no
@@ -132,6 +153,18 @@ use Illuminate\Support\Facades\Schema;
  * review this authorisation already requires. Every value a real programme uses is unaffected, and
  * an out-of-range row is the one thing that makes this migration refuse, so the guard is also what
  * stops new ones being created.
+ *
+ * **AND THE RANGE IS NOT ALL THE GUARD NARROWS (`F-6`).** The rule is `numeric|min:0|max:<limit>`,
+ * so on both fields it also newly refuses a **negative** rate — `$table->integer('percentage')` is
+ * signed, so `-5` is storable today — and any **non-numeric** value, including the comma decimal
+ * `2,5` and the Arabic-Indic `٢٫٥` that a bilingual product really receives, where MySQL's
+ * string-to-number coercion takes a leading numeric prefix instead (`2` and `0`) and says nothing.
+ * Both refusals are improvements and both are behaviour changes on a shipped surface, so they
+ * belong in what the financial review accepts rather than in a bug-fix note. What is **not**
+ * newly refused, measured rather than assumed: an empty string, because Laravel skips a
+ * non-implicit rule for `''` and the vendored `'required'` keeps that decision; and `'0'`, which
+ * is a legitimate zero-commission configuration. Both directions are pinned by
+ * `AffiliateRateRangeGuardTest`.
  *
  * -------------------------------------------------------------------------------------------------
  * `down()` IS A DOCUMENTED NO-OP, AND HERE THE REASON IS SHARPER THAN USUAL
@@ -199,7 +232,33 @@ return new class extends Migration
             $present[] = $target;
         }
 
-        foreach ($present as $target) {
+        /*
+         * AND THE SECOND PASS GOES IN THE SAFEST ORDER, WHICH IS THE OTHER HALF OF THE SAME ANSWER.
+         * =========================================================================================
+         *
+         * `F-4`. The two passes above are all-or-nothing **with respect to the guard's refusal**,
+         * and that is all they are: pass 2 still issues one untransacted `ALTER TABLE` per target
+         * across three tables, so a lock-wait timeout, a privilege error, a dropped connection or a
+         * `Ctrl-C` BETWEEN two of them leaves a half-applied schema that nothing rolls back -- and
+         * the guard cannot help, because by then it has already said yes.
+         *
+         * What is left to control is which half states are reachable at all.
+         * `ReferralPrecisionSchema::applyOrder()` puts the two widenings first and the column a
+         * merchant CONFIGURES last, so every prefix of the sequence is a safe state and the one
+         * the pass-1 comment above calls the shape that loses a referrer money -- `percentage`
+         * decimal while `commission` is still `int` -- cannot be reached by an interruption.
+         * `TARGETS` is left as it is: it is the declaration, and this is a statement about this
+         * loop.
+         *
+         * THE RESIDUAL, NAMED RATHER THAN REMOVED: a failure part-way through pass 2 still leaves
+         * SOME of the four columns `integer`, and the window between the last assertion of pass 1
+         * and the first `ALTER` of pass 2 is a real TOCTOU -- a merchant writing a 5,000% rate in
+         * those milliseconds has it clamped by the engine, which is what the guard refuses to do.
+         * Neither is closable without a transactional DDL engine, and both are smaller than the
+         * defect the ordering closes. A re-run of a part-applied migration is safe: pass 1 asks
+         * every present target again and `->change()` to the type a column already has is a no-op.
+         */
+        foreach (ReferralPrecisionSchema::applyOrder($present) as $target) {
             Schema::table($target['table'], function (Blueprint $table) use ($target) {
                 $column = $table->decimal($target['column'], $target['precision'], $target['scale']);
 

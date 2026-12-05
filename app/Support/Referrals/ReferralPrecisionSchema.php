@@ -156,6 +156,26 @@ final class ReferralPrecisionSchema
     }
 
     /**
+     * THE SAME LIMIT AS AN EXACT DECIMAL STRING, BECAUSE A FLOAT CAST CANNOT SAY `decimal(15,2)`.
+     *
+     * `(string) limitFor(15, 2)` is **not** `9999999999999.99`. That value needs 16 significant
+     * digits and PHP's default `precision` is 14, so the cast renders `10000000000000` — one cent
+     * ABOVE what the column holds. {@see \App\Http\Middleware\AffiliateRateRangeGuard} built its
+     * `max:` rule that way and therefore admitted a value the engine would then clamp under
+     * `'strict' => false`: the very rewrite the guard exists to prevent, arriving through the
+     * guard (`F-3`, found by an independent authorization review). `limitFor(5, 2)` -> `999.99` is
+     * five digits and was never affected, which is why every rate case passed over it.
+     *
+     * This reuses {@see self::numericLiteral()} rather than adding a third spelling of the same
+     * `number_format()` — the raw predicate already needed an exact rendering for exactly this
+     * reason, and two renderings of one number is the duplicated-figure hazard in miniature.
+     */
+    public static function limitLiteralFor(int $precision, int $scale): string
+    {
+        return self::numericLiteral(self::limitFor($precision, $scale), $scale);
+    }
+
+    /**
      * IS THIS TARGET'S COLUMN ACTUALLY THERE? Asked per column, never per table.
      *
      * The vendored `customers` migration guards on `hasColumn('affiliate_code')` and then adds all
@@ -296,6 +316,65 @@ final class ReferralPrecisionSchema
     public static function narrows(array $target): bool
     {
         return self::limitFor($target['precision'], $target['scale']) < 2147483647.0;
+    }
+
+    /**
+     * THE ORDER THE COLUMNS MAY SAFELY BE ALTERED IN, ONE UNTRANSACTED STATEMENT AT A TIME.
+     * =============================================================================================
+     *
+     * `F-4`, from the independent authorization review of this slice. The migration's two passes
+     * make it all-or-nothing **with respect to the guard's refusal** — nothing is altered until
+     * every present target has been asked — and that is all they make it. Pass 2 then issues one
+     * `ALTER TABLE` per target across three tables with **no transaction**, because MySQL's and
+     * SQLite's schema grammars inherit `protected $transactions = false`, so a lock-wait timeout, a
+     * privilege error, a dropped connection or a `Ctrl-C` between two statements still leaves a
+     * half-applied schema that nothing rolls back.
+     *
+     * The order is therefore the only control left, and it is a real one: it decides WHICH half
+     * states are reachable. {@see self::TARGETS} declares `affiliate_settings.percentage` first and
+     * `affiliate_transactions.commission` third, so an interruption after the first statement
+     * produced precisely the half state the migration calls the one that loses a referrer money —
+     * a merchant can configure 2.5%, {@see ReferralRewards::grant()} credits 25.00 on a 1,000.00
+     * basket while the `int` log column rounds the rate to 3, and `reverse()` recomputes 30.00
+     * against that 25.00 grant.
+     *
+     * Three ranks, so that EVERY PREFIX of the result is a safe state:
+     *
+     *   0. a target that does not narrow ({@see self::narrows()}) — `decimal(15,2)` holds every
+     *      value an `int` holds, so altering it alone cannot make any reader wrong.
+     *   1. a narrowing column that only RECORDS a rate somebody else configured.
+     *   2. the column a merchant CONFIGURES. Last, because until it is `decimal` no fractional rate
+     *      can exist for an un-widened log column to round.
+     *
+     * The sort is stable (PHP 8), so targets of equal rank keep their `TARGETS` order and the
+     * harness's *"target 1 / target 3"* prose keeps meaning what it says. `TARGETS` itself is NOT
+     * reordered: it is the declaration, read by the migration, by the real-engine harness and by
+     * the tests, and this is a statement about one loop in one of those readers.
+     *
+     * @param  list<array{table: string, column: string, precision: int, scale: int, default: float|null, kind: string}>  $targets
+     * @return list<array{table: string, column: string, precision: int, scale: int, default: float|null, kind: string}>
+     */
+    public static function applyOrder(array $targets): array
+    {
+        $ordered = array_values($targets);
+
+        usort($ordered, static fn (array $a, array $b): int => self::applyRank($a) <=> self::applyRank($b));
+
+        return $ordered;
+    }
+
+    /**
+     * 0 = a pure widening, 1 = a rate column that only records, 2 = the rate a merchant configures.
+     *
+     * @param  array{table: string, column: string, precision: int, scale: int, default: float|null, kind: string}  $target
+     */
+    private static function applyRank(array $target): int
+    {
+        if (! self::narrows($target)) {
+            return 0;
+        }
+
+        return $target['table'] === 'affiliate_settings' && $target['column'] === 'percentage' ? 2 : 1;
     }
 
     /**
