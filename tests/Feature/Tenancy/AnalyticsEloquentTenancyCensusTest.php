@@ -60,7 +60,17 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         /* 187 -> 189: two of the wrappers sit on statements whose store predicate the census
            already traces to the principal, so they land in the verdict that needs no
            disposition -- `ReportController`'s two chart handlers. */
-        'principal' => 189,
+        /* 189 -> 183 [2026-12-05, `DATA-007` continued]: SIX call sites DELETED, not re-keyed and
+           not newly unvouched. `order_reports_chart_data()` had its own `$TotalOrderCount` query in
+           each of its five branches -- a separate window from the one every other figure in the
+           branch uses -- and they are gone, the figure now being the count of the branch's own
+           `$orders`. Five of those six carried `where('store_id', reportStoreId())` on the
+           statement, which is why they were `principal`; the sixth is the `seven-day` one, which was
+           already `Order::newSales`. Measured with this census's own class over both trees:
+           `Order::query` 24 -> 9 (the fifteen un-narrowed sites), `Order::newSales` 31 -> 38
+           (+8 conversions, -1 deletion), ReportController total 128 -> 120 -- so the whole movement
+           is the eight deletions and NO SURVIVING READ BECAME INVISIBLE. */
+        'principal' => 183,
         'ownership_checked' => 50,
         'route_store' => 10,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
@@ -88,10 +98,17 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         /* 76 -> 77 [2026-12-04, `DATA-007`]: ONE net. Two wrappers land here and one existing
            site is re-keyed away -- `HomeController`'s `Order::selectRaw` becomes
            `Order::newSales`, the same dead builder under a new call name. */
-        'none' => 77,
+        /* 77 -> 75 [2026-12-05, `DATA-007` continued]: the two bare `$orders = Order::query();`
+           lines in the two chart handlers' `year` branches became `Order::newSales()`. They were
+           the only `Order::query|none` sites whose next statement is `$start = strtotime(...)`
+           rather than the predicate, which is why the look-ahead could not vouch for them; after
+           the conversion both land in `principal`. So this movement is two sites getting a BETTER
+           verdict, not two reads disappearing -- the count moves because the shape key changed. */
+        'none' => 75,
     ];
 
-    private const TOTAL_SITES = 360;   // 355 -> 360 [2026-12-04, `DATA-007`]: the five wrappers above   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
+    private const TOTAL_SITES = 352;   // 360 -> 352 [2026-12-05]: the eight deleted sites above
+                                       // 355 -> 360 [2026-12-04, `DATA-007`]: the five wrappers above   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
                                        // 354 -> 355 [2026-11-30, ORD-008]: the one new `none` site,
                                        // the fulfilment-stage endpoint's `Order::find()`
 
@@ -242,9 +259,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            `none` are unchanged because neither the number of sites nor their scoping moved; only
            the method name did. The old wording said "overwritten by the next line", which was
            always loose -- the builder is narrowed, not replaced -- and is corrected here. */
-        'app/Http/Controllers/ReportController.php|Order::query|none' => [3,
+        'app/Http/Controllers/ReportController.php|Order::query|none' => [1,
             'store-scoped by the NEXT statement, which narrows this builder in place with '
-            . 'reportStoreId(); verified at all three sites on 2026-12-01'],
+            . 'reportStoreId(); verified at all three sites on 2026-12-01. 3 -> 1 on 2026-12-05: '
+            . 'the other two were the two chart handlers\' `year` branches, where the next '
+            . 'statement is $start = strtotime(...) and the predicate is one further on -- which is '
+            . 'why the look-ahead would not vouch for them. Both are now Order::newSales() and land '
+            . 'in `principal`, so they left this bucket by being vouched for rather than by being '
+            . 'removed. The one that remains is the third site, unchanged'],
         'app/Http/Controllers/ReportController.php|ProductBrand::find|ownership_checked' => [10,
             'Category::find twin: ProductBrand carries NO scope at all, and the same reportSelectionWithinCurrentStore() gate narrows the id set; same operator limb; same per-method attribution limit, and this is the shape the declared mutation measures'],
         'app/Http/Controllers/ReportController.php|ProductVariant::where|none' => [3,
@@ -803,7 +825,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            `declared` stays at 60: this slice vouched for everything it added and reclassified
            nothing anybody else had declared unvouched. The assertion below reconciles both against
            TOTAL_SITES, which is why these figures cannot be moved independently. */
-        $this->assertSame(111, $vouched, 'the vouched-for count moved');
+        /* 111 -> 109 [2026-12-05]: the two `Order::query|none` sites in the chart handlers' `year`
+           branches. They were VOUCHED -- their disposition said the next statement narrows the
+           builder in place -- and they left this bucket by becoming `Order::newSales()`, which the
+           look-ahead reads as `principal`. `declared` stays at 60: nothing anybody had declared
+           unvouched was reclassified. The reconciliation below is what makes these three figures
+           un-moveable independently, and it is the reason this slice had to touch all of them:
+           352 - 183 = 109 + 60. */
+        $this->assertSame(109, $vouched, 'the vouched-for count moved');
         $this->assertSame(60, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],
