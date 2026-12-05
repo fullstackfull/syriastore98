@@ -5811,5 +5811,6 @@
     "Edit this note": "تعديل هذه الملاحظة",
     "Only the wording changes. To change who can see a note, delete it and write a new one.": "الصياغة فقط هي التي تتغيّر. لتغيير من يمكنه رؤية الملاحظة، احذفها واكتب ملاحظة جديدة.",
     "Save Note": "حفظ الملاحظة",
-    "Note updated successfully.": "تم تحديث الملاحظة بنجاح."
+    "Note updated successfully.": "تم تحديث الملاحظة بنجاح.",
+    "Sold beyond available stock, so it is not on the shelf.": "بيع فوق المتاح، لذلك ليس موجوداً على الرف."
 }

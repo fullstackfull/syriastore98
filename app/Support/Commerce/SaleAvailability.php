@@ -233,6 +233,64 @@ final class SaleAvailability
         };
     }
 
+    /**
+     * WAS THIS STORED ORDER LINE A PRE-ORDER? — `INV-006`, the third place «صريح» has to hold.
+     *
+     * `Api\ApiController::place_order()` writes `orders.product_json` from
+     * `$cartlist['product_list']` verbatim, so the `availability` key the basket slice added is
+     * already on every line of every order placed since. This is the reader, and it exists as ONE
+     * method because three surfaces ask the question — the order detail table, the picking and
+     * packing list, and `PackingSlip` which builds that list's rows — and a literal `'backorder'`
+     * written in a Blade would be a second vocabulary for the column that decides whether a shop
+     * may oversell. The class that owns the word answers the question.
+     *
+     * A MISSING KEY IS NOT A `false` THAT MEANS "IN STOCK" — IT MEANS THE RECORD DOES NOT SAY, AND
+     * BOTH ANSWER THE SAME WAY HERE ON PURPOSE. `orders.product_json` is historical data: every
+     * order placed before the basket slice has no `availability` key at all, and reading that as a
+     * claim about how the line was sold would put a statement on an old order that nobody
+     * recorded. The surfaces print nothing for both, which is never false; what they must never do
+     * is print "in stock" for a line whose availability was never written down.
+     *
+     * EXACTLY ONE WORD MARKS. An unrecognised value — a typo, a word from a future release — is
+     * not a pre-order, for the same reason `BackorderPolicy` exists: the opposite default is how
+     * `mustNotOversell()` came to permit everything that was not one exact literal.
+     *
+     * @param  mixed  $line  one entry of a decoded `orders.product_json`
+     */
+    public static function lineWasPreOrder(mixed $line): bool
+    {
+        if ($line instanceof \stdClass) {
+            $line = (array) $line;
+        }
+
+        if (! is_array($line)) {
+            return false;
+        }
+
+        $recorded = $line['availability'] ?? null;
+
+        return is_string($recorded) && $recorded === self::BACKORDER;
+    }
+
+    /**
+     * THE MERCHANT-FACING WORDING FOR SUCH A LINE, and it is not the shopper's.
+     *
+     * {@see self::label()} says *Available to order*, which is what a shopper is agreeing to. A
+     * merchant and their packer need the operational fact instead: this unit was sold beyond
+     * available stock, so it is not on the shelf and its absence is not a stock error. Two
+     * audiences, two sentences, one state.
+     */
+    public static function preOrderLineLabel(): string
+    {
+        return __('Pre-order');
+    }
+
+    /** The sentence beside that badge on the merchant's own screens. */
+    public static function preOrderLineNote(): string
+    {
+        return __('Sold beyond available stock, so it is not on the shelf.');
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     /**

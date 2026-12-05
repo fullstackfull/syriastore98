@@ -573,6 +573,19 @@
                                                          reliably link to. --}}
                                                     <span class="h6 text-sm ss-text-strong">{{ $item['name'] }}</span> <br>
                                                     <span class="text-sm"> {{ $item['variant_name'] }} </span>
+                                                    {{-- INV-006. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK?
+                                                         `place_order()` writes product_json from the cart list
+                                                         verbatim, so the basket slice's `availability` key is
+                                                         already on every line of every order placed since and
+                                                         nothing read it: a pre-ordered line printed here exactly
+                                                         like one on the shelf. The word, not the colour, carries
+                                                         the meaning, and a line from before that slice has no key
+                                                         at all and is left unmarked rather than called in stock. --}}
+                                                    @if (\App\Support\Commerce\SaleAvailability::lineWasPreOrder($item))
+                                                        <br><span class="ss-badge ss-badge--info"
+                                                                  data-ss-line-preorder="1">{{ \App\Support\Commerce\SaleAvailability::preOrderLineLabel() }}</span>
+                                                        <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::preOrderLineNote() }}</span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')

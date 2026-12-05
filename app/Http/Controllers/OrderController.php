@@ -1197,6 +1197,58 @@ public function store(Request $request)
                  * caches a user's permissions, and the other three conditions read columns that
                  * are already loaded on the row.
                  */
+                /*
+                 * `INV-006`. CARRY EACH LINE'S RECORDED AVAILABILITY BACK ONTO THE SCREEN'S COPY.
+                 *
+                 * `Api\ApiController::place_order()` writes `orders.product_json` from the cart
+                 * list VERBATIM, so the `availability` the basket slice records is already stored
+                 * on every line of every order placed since --
+                 * `Inv006OrderRecordNamesThePreOrderTest` drives a real checkout and asserts it.
+                 * `Order::order_detail()` then REBUILDS each line into a fixed eleven-key shape
+                 * and drops every other key, so the fact reached no reader at all: a line sold
+                 * beyond available stock printed exactly like one on the shelf, and the packer
+                 * searched the warehouse for a unit that does not exist.
+                 *
+                 * MERGED HERE RATHER THAN WIDENED IN `order_detail()`, which is the precedent this
+                 * file already sets twice (`order_source` above, the ORD-008 stage keys in
+                 * `Api\DashboardController`): that method builds the array for the merchant web
+                 * screen AND the two API payloads, so a key added there is a wire-format change on
+                 * three surfaces. This is the merchant's screen only, and costs no query --- the
+                 * JSON is already decoded.
+                 *
+                 * KEYED ON `product_id|variant_id` AND NOT ON POSITION. `order_detail()` wraps a
+                 * single-line order stored as a bare object into an array, so the indexes of the
+                 * stored lines and the rebuilt ones are not the same list for that shape. Where
+                 * one order carries the same product and variant twice, both entries hold the
+                 * same availability, so a collision answers the same either way.
+                 *
+                 * AN UNMATCHED OR ABSENT VALUE STAYS NULL, which is "the record does not say" and
+                 * not "it was in stock": `product_json` is historical data and every order placed
+                 * before the basket slice has no such key.
+                 */
+                $ssStoredLines = json_decode((string) ($ssOrderModel->product_json ?? ''), true);
+
+                if (is_array($ssStoredLines) && is_array($order['product'] ?? null)) {
+                    $ssAvailabilityByLine = [];
+
+                    foreach ($ssStoredLines as $ssStored) {
+                        if (!is_array($ssStored)) {
+                            continue;
+                        }
+
+                        $ssKey = ($ssStored['product_id'] ?? ($ssStored['id'] ?? ''))
+                            . '|' . ($ssStored['variant_id'] ?? '');
+
+                        $ssAvailabilityByLine[$ssKey] = $ssStored['availability'] ?? null;
+                    }
+
+                    foreach ($order['product'] as $ssIndex => $ssLine) {
+                        $ssKey = ($ssLine['product_id'] ?? '') . '|' . ($ssLine['variant_id'] ?? '');
+
+                        $order['product'][$ssIndex]['availability'] = $ssAvailabilityByLine[$ssKey] ?? null;
+                    }
+                }
+
                 $ssEditableNoteIds = [];
 
                 foreach ($order_notes as $ssNote) {
