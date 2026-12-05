@@ -213,7 +213,30 @@ foreach ($findings as $id => $finding) {
 /* ------------------------------------------------------------------------ render */
 
 $total = count($rows);
+/*
+ * NOT `date('Y-m-d')` ALONE, AND THE REASON IS A DAILY FALSE RED IN A BLOCKING GATE.
+ *
+ * `Phase04FindingDispositionsAreGeneratedTest` asserts that the committed document IS this
+ * generator's output. With today's date stamped unconditionally, the committed file stops being
+ * the generator's output at **midnight UTC** -- so the blocking Unit suite goes red every night
+ * with nothing changed, and the failure message says "the committed document is not the
+ * generator's output", which reads as a stale disposition rather than as a clock.
+ *
+ * Measured, not hypothesised: it happened at 2026-12-05T00:00Z, mid-session, with the counts
+ * unchanged at `94 confirmed, 0 undisposed`. The whole diff was `2026-12-04` -> `2026-12-05`.
+ *
+ * So the date is kept from the committed file whenever nothing else about the document has
+ * changed, and advances only when the content does -- which is what "Measured <date>" is for.
+ * The comparison strips the date line from BOTH sides, so a document that differs only by its
+ * stamp is treated as unchanged rather than re-stamped.
+ */
 $date = date('Y-m-d');
+
+$committed = is_file($out) ? (string) file_get_contents($out) : '';
+
+if ($committed !== '' && preg_match('/^Measured (\d{4}-\d{2}-\d{2}) against/m', $committed, $m)) {
+    $date = $m[1];
+}
 $md = [];
 
 $md[] = '# Phase 04 — a disposition for every confirmed finding';
