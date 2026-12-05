@@ -164,8 +164,29 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * unreserved them -- see the docblock.
      */
     private const REPAIRED = [
-        // the two channels that answer "was this paid?"
+        /*
+         * THE TWO CHANNELS THAT ANSWER "WAS THIS PAID?".
+         *
+         * CINETPAY'S MOVED ON 2026-12-05 AND THE MOVE WOULD HAVE TAKEN IT OUT OF THIS CENSUS'S
+         * VIEW, WHICH IS WORTH RECORDING BECAUSE NOTHING WOULD HAVE SAID SO. The transport left
+         * `CinetPayController::getPaymentStatus()` for `App\Services\CinetPayTransactionVerifier`
+         * (it had to become doubleable -- the method was making a live call to CinetPay on every
+         * run of the required Feature gate). `REPAIRED` kept passing, because its assertion is
+         * `assertArrayNotHasKey` and a method with no curl in it trivially satisfies that; and
+         * `REPAIRED_EVIDENCE` kept passing too, because it is keyed by FILE and the controller's
+         * two INITIATION arms still spell both options. So the verification channel's positive
+         * half was covered by nothing at all.
+         *
+         * MEASURED, not inferred: with `CURLOPT_SSL_VERIFYHOST => 2` deleted from the new file,
+         * this census was GREEN. Both entries below exist so that it is not.
+         *
+         * The controller entry is KEPT rather than replaced. The method is still the only route to
+         * that endpoint and a future hand could re-inline a handle there with verification off --
+         * `measuredSites()` would catch it as an undeclared ARRIVAL either way, but this row is
+         * what says the channel was once a finding and where it used to live.
+         */
         'app/Http/Controllers/CinetPayController.php::getPaymentStatus',
+        'app/Services/CinetPayTransactionVerifier.php::check',
         'app/Xendit/HttpClient/GuzzleClient.php::__construct',
 
         // initiation: the host's plan/checkout entry points
@@ -236,6 +257,16 @@ class OutboundTlsVerificationCensusTest extends TestCase
         ],
         'app/Http/Controllers/NepalstePaymnetController.php' => [
             'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
+        ],
+        /*
+         * THE CINETPAY *VERIFICATION* CHANNEL, WHICH LEFT THE CONTROLLER ON 2026-12-05. Its own
+         * row is required because this map is keyed by FILE: the controller's row above is
+         * satisfied by its two INITIATION arms, so after the move nothing asserted the positive
+         * half for the one call that decides whether a plan activates. Measured green with
+         * `VERIFYHOST` deleted before this row existed.
+         */
+        'app/Services/CinetPayTransactionVerifier.php' => [
+            'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
         ],
         'app/Http/Controllers/PaiementProPaymentController.php' => [
             'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
