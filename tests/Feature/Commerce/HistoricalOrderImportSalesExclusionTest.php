@@ -75,7 +75,14 @@ use Tests\Support\StripsSourceComments;
  *
  * IT IS NOT DONE IN THIS CHANGE, for a reason that is about ownership rather than engineering.
  * `Order::SOURCES` is asserted as an EXACT SET by `OrderSourceWriterCensusTest`
- * (`assertSame(['pos', 'manual', 'storefront'], Order::SOURCES)`), iterated by
+ * (`assertSame(['pos', 'manual', 'phone', 'chat', 'storefront'], Order::SOURCES)` — five values
+ * since `ORD-007` widened it on 2026-12-05 with the two merchant-stated conversation channels the
+ * plan's §04-C clause names; THE COST THIS SECTION PREDICTED WAS REAL AND IS NOW PAID, which is
+ * worth recording rather than deleting: widening took edits to three test files in three
+ * workstreams' trees, exactly as stated, and none of them was dead scaffolding because the plan
+ * asks for the channels by name. An IMPORT value would still be the separate decision below:
+ * `phone` and `chat` are things a merchant SAYS about an order they typed, and a historical import
+ * is a provenance nobody witnessed), iterated by
  * `OrderSourceAttributionTest`, `OrdersByChannelTest` and `OrderSourceBreakdownFoldsSpellingsTest`,
  * read by a MySQL verification script, and it drives the merchant order list's FILTER through
  * `OrderDataTable` and `TableFilterMemory` — so a fourth value is a user-visible filter option on a
@@ -321,7 +328,7 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
          * add one (and be seen) or stamp nothing (and fail the writer census). Both doors are shut,
          * which is the property DATA-007 needs and gets for free from P2-04-11.
          */
-        $this->assertSame(['pos', 'manual', 'storefront'], Order::SOURCES,
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront'], Order::SOURCES,
             'the order_source vocabulary has changed. If a historical-import value was added, '
             . 'DATA-007 is now live and every AGGREGATION_SITES entry must exclude it.');
 

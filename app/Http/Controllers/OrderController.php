@@ -135,6 +135,20 @@ public function store(Request $request)
                 }
             },
         ],
+        /*
+         * `ORD-007` — WHICH CONVERSATION THIS ORDER CAME OUT OF.
+         *
+         * `nullable`, because a merchant who does not answer records what they recorded before this
+         * field existed: a typed order, channel unstated. Making it required would force a guess
+         * into a provenance column, which is the fabrication `order_source`'s own docblock forbids.
+         *
+         * `Order::MANUAL_CHANNELS` AND NOT `Order::SOURCES`. The wider list holds `storefront` and
+         * `pos`, each written by a path that OBSERVED the thing it records — so accepting either
+         * here would let a typed order be labelled as a shopper's own checkout or a till sale.
+         * Read from the model rather than written out, so the constraint cannot drift from the
+         * vocabulary.
+         */
+        'order_source' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Models\Order::MANUAL_CHANNELS)],
         'delivery_price' => 'nullable|numeric|min:0',
         'tax_price' => 'nullable|numeric|min:0',
         'final_price' => 'required|numeric|min:0',
@@ -152,6 +166,27 @@ public function store(Request $request)
     if ($validator->fails()) {
         return redirect()->back()->withErrors($validator)->withInput();
     }
+
+    /*
+     * `ORD-007` -- WHICH CONVERSATION THIS ORDER CAME OUT OF.
+     *
+     * READ FROM THE VALIDATOR'S OUTPUT AND NOT FROM `$request`, which matters here for the reason
+     * CLAUDE.md records as `P1-ORD-04`: `Request::__get` reads `all()` BEFORE route parameters, so
+     * reading the request object is reading caller input with no constraint attached.
+     * `validated()` carries only keys the rules named, and this key's rule is
+     * `Rule::in(Order::MANUAL_CHANNELS)` -- so `storefront` and `pos`, each written by a path that
+     * OBSERVED what it records, cannot reach the column from this form at all.
+     *
+     * THE DEFAULT IS SPELLED AT THE WRITE SITE, not here, and that is not decoration.
+     * `OrderSourceWriterCensusTest::test_every_writer_stamps_the_constant_its_path_warrants` reads
+     * a forty-line window around each `Order::create` and requires `Order::SOURCE_MANUAL` inside
+     * it; a default resolved here would satisfy the RULE and not the CENSUS, and the census is
+     * right -- a reader of that array must be able to see what an unanswered select records
+     * without going looking. (Measured: an earlier draft put twenty lines of this prose beside the
+     * write instead, which pushed the constant one line past the window and turned the census red.
+     * The census strips comments but KEEPS their newlines, so prose counts against the window.)
+     */
+    $ssManualChannel = (string) ($validator->validated()['order_source'] ?? '');
 
     /*
      * THE CUSTOMER MUST BE THIS STORE'S.  P4-F025.
@@ -558,9 +593,11 @@ public function store(Request $request)
             'return_status' => 0,
             'additional_note' => $request->additional_note ?? '',
             'store_id' => $storeId,
-            // P2-04-11. The merchant typed this order into the web form; that is the one fact
-            // this column records, and it is recorded by the writer rather than inferred later.
-            'order_source' => \App\Models\Order::SOURCE_MANUAL,
+            // P2-04-11 / `ORD-007`. The merchant typed this order; WHICH conversation it came
+            // out of is theirs to say, and `manual` is what it means when they do not. See
+            // `$ssManualChannel` above for why the value is read from the validator and the
+            // default is spelled HERE rather than there.
+            'order_source' => $ssManualChannel ?: \App\Models\Order::SOURCE_MANUAL,
             'created_by' => auth()->id(),
             
             'currency_code' => $currentCurrencyCode,

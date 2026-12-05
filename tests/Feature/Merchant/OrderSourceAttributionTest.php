@@ -172,17 +172,22 @@ class OrderSourceAttributionTest extends SecurityTestCase
      * controller, MANUAL from the two merchant-manual writers and STOREFRONT from the rest.
      * Bitten by stamping the till STOREFRONT, which turns it red.
      *
-     * This test keeps a narrow and honest job: the three values are distinct and in the order the
+     * This test keeps a narrow and honest job: the values are distinct and in the order the
      * filter offers them.
+     *
+     * THREE UNTIL `ORD-007` (2026-12-05), which added `phone` and `chat`. DISTINCTNESS IS NOW
+     * COMPUTED RATHER THAN SPELLED OUT, and that is the point of the change: three constants took
+     * three pairwise comparisons, five would take ten, and a hand-written list of pairs is exactly
+     * the shape where the pair nobody wrote is the one that collides. `array_unique` over the
+     * vocabulary answers the same question for any size.
      */
-    public function test_the_three_sources_are_distinct_values_in_a_fixed_order(): void
+    public function test_the_sources_are_distinct_values_in_a_fixed_order(): void
     {
-        $this->assertNotSame(Order::SOURCE_POS, Order::SOURCE_MANUAL);
-        $this->assertNotSame(Order::SOURCE_POS, Order::SOURCE_STOREFRONT);
-        $this->assertNotSame(Order::SOURCE_MANUAL, Order::SOURCE_STOREFRONT);
+        $this->assertSame(Order::SOURCES, array_values(array_unique(Order::SOURCES)),
+            'two sources share a stored value, so one of them can never be filtered for');
 
         $this->assertSame(
-            ['pos', 'manual', 'storefront'],
+            ['pos', 'manual', 'phone', 'chat', 'storefront'],
             Order::SOURCES,
             'the vocabulary the filter, the bar and the labels all read from'
         );

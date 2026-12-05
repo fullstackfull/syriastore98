@@ -435,10 +435,23 @@ class OrderSourceWriterCensusTest extends TestCase
             )));
     }
 
-    /** The vocabulary itself: three values, and no name for the absence of one. */
+    /**
+     * The vocabulary itself: five values, and no name for the absence of one.
+     *
+     * WAS THREE UNTIL `ORD-007` (2026-12-05). The plan's §04-C clause is
+     * «الطلبات اليدوية من الهاتف والمحادثة ونقاط البيع» — manual orders from THE PHONE, THE
+     * CONVERSATION and POINTS OF SALE — three channels against a vocabulary that could tell apart
+     * only the till, because a phone order and a chat order both landed on `manual`.
+     *
+     * THE EXACT-SET ASSERTION IS KEPT, DELIBERATELY. Its value is not the number three; it is that
+     * no value reaches this column without somebody reading this test, which is how the column's
+     * no-default decision stays enforceable. `phone` and `chat` are merchant-stated conversations
+     * and neither is an import, so `HistoricalOrderImportSalesExclusionTest`'s property is
+     * untouched — that file's own copy of this set says the same thing from the other side.
+     */
     public function test_the_vocabulary_has_no_name_for_an_absent_source(): void
     {
-        $this->assertSame(['pos', 'manual', 'storefront'], Order::SOURCES);
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront'], Order::SOURCES);
 
         foreach (['', 'unknown', 'not_recorded', 'legacy', 'UNKNOWN', '0'] as $notASource) {
             $this->assertNull(Order::orderSourceLabel($notASource),

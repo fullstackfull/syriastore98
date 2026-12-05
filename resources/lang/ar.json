@@ -5793,5 +5793,8 @@
     "Units to move": "عدد الوحدات المنقولة",
     "Available to order": "متاح للطلب",
     "This item is not in stock right now. You can still order it and we will send it as soon as it arrives.": "هذا المنتج غير متوفر في المخزون حالياً. يمكنك طلبه الآن وسنرسله إليك حال وصوله.",
-    "This item is not available to order at the moment.": "هذا المنتج غير متاح للطلب في الوقت الحالي."
+    "This item is not available to order at the moment.": "هذا المنتج غير متاح للطلب في الوقت الحالي.",
+    "Taken by phone": "مأخوذ بالهاتف",
+    "Taken in chat": "مأخوذ بالمحادثة",
+    "How this order came in": "كيف وصل هذا الطلب"
 }
