@@ -57,9 +57,16 @@ use Tests\Feature\Security\SecurityTestCase;
  * and, worse, would say nothing about whether the key survives serialisation.
  *
  * **IT IS A CHECK, NOT A LICENCE.** If a key is genuinely absent on a surface, this test fails and
- * the failure says so; the answer is to report it, not to add the key to the response. Adding keys
- * to `vieworder` is already batched for the owner as an API-compatibility decision, and this file
- * must not pre-empt one surface of that decision while the other waits.
+ * the failure says so; the answer is to report it, not to add the key to the response.
+ *
+ * **AND THAT SENTENCE USED TO END *"Adding keys to `vieworder` is already batched for the owner as
+ * an API-compatibility decision, and this file must not pre-empt one surface of that decision while
+ * the other waits"* — WHICH WENT STALE ON 2026-12-05, WHEN THE OWNER TOOK THE DECISION.**
+ * `P04-FL-03` approved ten additive `cod_*` keys on that endpoint, so the batched question is
+ * answered and the waiting is over. The RULE is unchanged and still binds: a key absent on a
+ * surface is a thing to report, and a new key arrives through an owner decision and a declaration
+ * in the Flutter manifest — never through an edit here. {@see \Tests\Contract\CodCollectionStateContractTest}
+ * is where those ten are asserted.
  */
 class ShippedClientResponseKeysContractTest extends SecurityTestCase
 {

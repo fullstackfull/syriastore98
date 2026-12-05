@@ -6372,5 +6372,15 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "تُعلم واجهة متجرك محركات البحث بنسخ اللغات هذه. والعنوان الذي لا يحمل لغة هو العنوان الذي يستخدمه متجرك أصلاً.",
     "No language versions are being published.": "لا يتم نشر أي نسخة لغوية.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "لغة متجرك محفوظة بالقيمة \":language\"، وهي قيمة لا تستطيع محركات البحث قراءتها كلغة. وإلى أن تصبح رمز لغة مثل \"ar\" أو \"en\"، لا يتم الإعلان عن أي من نسختي متجرك اللغويتين لها.",
-    "Articles": "المقالات"
+    "Articles": "المقالات",
+    "This order was not paid in cash on delivery.": "لم يتم دفع هذا الطلب نقدًا عند التسليم.",
+    "Cash collection recording is not available yet.": "تسجيل التحصيل النقدي غير متاح بعد.",
+    "No cash collection has been recorded for this order yet.": "لم يُسجَّل أي تحصيل نقدي لهذا الطلب بعد.",
+    "A cash collection is recorded and is waiting to be confirmed.": "هناك تحصيل نقدي مسجَّل وفي انتظار التأكيد.",
+    "The cash collection is recorded and confirmed.": "التحصيل النقدي مسجَّل ومؤكَّد.",
+    "The cash collection is confirmed and this order is settled.": "التحصيل النقدي مؤكَّد وهذا الطلب مُسوَّى.",
+    "That cash collection state is not recognised.": "حالة التحصيل النقدي هذه غير معروفة.",
+    "The store": "المتجر",
+    "The delivery driver": "مندوب التوصيل",
+    "The delivery company": "شركة التوصيل"
 }

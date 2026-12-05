@@ -4054,6 +4054,52 @@ public function ViewOrder(Request $request)
         \App\Support\Api\OrderStatusContract::localeForRequest()
     );
 
+    /*
+     * `P04-FL-03` — THE AUTHORITATIVE COD COLLECTION STATE, ADDED HERE AND NOT IN
+     * `Order::order_detail()`, FOR THE REASON THE ORD-008 BLOCK ABOVE GIVES IN FULL.
+     *
+     * THE OWNER APPROVED THIS ADDITION ON 2026-12-05, and it is a PUBLIC API CONTRACT CHANGE rather
+     * than an internal one, which is why it needed approving at all: *"Approve the additive public
+     * API change. Expose the authoritative COD collection state through the existing authorized
+     * order-detail endpoint. ... A merchant must be able to reopen an order and see its actual
+     * recorded collection status. Distinguish pending evidence, verified collection and settlement
+     * where applicable."*
+     *
+     * WHAT IT FIXES, IN THE SHIPPED APP'S OWN WORDS. `OrderController.lastCodCollection` in
+     * `StoreSyria_app98` carried the gap as a disclosure: *"`api/admin/vieworder` carries no key
+     * about a cash collection ... so there is nothing to re-read and this is forgotten when the app
+     * restarts or the merchant opens another order."* So a merchant recorded a collection, reopened
+     * the order and saw a blank form, whose natural reading is that the first attempt did not take.
+     *
+     * TEN KEYS, AND NOT ONE EXISTING KEY MOVES. Recording a collection writes
+     * `cod_collection_events` and never `orders`, so every key an existing consumer reads is
+     * byte-identical for an order with and without a collection —
+     * `CodCollectionStateContractTest::test_not_one_existing_key_of_the_detail_payload_moves`
+     * asserts the whole payload minus these ten, in both directions, which is the method
+     * `Ord008StagedOrderIsUnchangedForOldClientsContractTest` established on this endpoint.
+     *
+     * NO NEW REFUSAL AND NO NEW STATUS CODE. This block only adds keys to a payload the handler was
+     * already returning; the authorization above it is unchanged, and nothing here can answer 401 —
+     * which matters because the shipped Flutter app force-clears its session on any 401.
+     *
+     * THE EVIDENCE TEXT, THE COLLECTOR ID AND THE RECORDER ID ARE NOT PUBLISHED. The owner's *"do
+     * not expose unnecessary sensitive evidence or collector data"*, and
+     * {@see \App\Support\Orders\CodCollectionState} states which column is withheld and why. The
+     * absence is asserted over the whole response body, not key by key, because a leak through an
+     * undeclared key is exactly what a key-by-key assertion cannot see.
+     *
+     * THE ORDER IS `$orderModel`, THE ROW THIS HANDLER FETCHED WITH ITS OWN
+     * `where('store_id', $store->id)` PREDICATE — never `$request->store_id`, which would only
+     * compare the caller's own two values. The projection reads `$order->store_id` from that row.
+     */
+    $order = array_merge(
+        $order,
+        \App\Support\Orders\CodCollectionState::fields(
+            $orderModel,
+            \App\Support\Api\OrderStatusContract::localeForRequest()
+        )
+    );
+
     $formatNumber = function ($value) {
         return number_format((float) ($value ?? 0), 2, '.', '');
     };

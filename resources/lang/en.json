@@ -6407,5 +6407,15 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.",
     "No language versions are being published.": "No language versions are being published.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.",
-    "Articles": "Articles"
+    "Articles": "Articles",
+    "This order was not paid in cash on delivery.": "This order was not paid in cash on delivery.",
+    "Cash collection recording is not available yet.": "Cash collection recording is not available yet.",
+    "No cash collection has been recorded for this order yet.": "No cash collection has been recorded for this order yet.",
+    "A cash collection is recorded and is waiting to be confirmed.": "A cash collection is recorded and is waiting to be confirmed.",
+    "The cash collection is recorded and confirmed.": "The cash collection is recorded and confirmed.",
+    "The cash collection is confirmed and this order is settled.": "The cash collection is confirmed and this order is settled.",
+    "That cash collection state is not recognised.": "That cash collection state is not recognised.",
+    "The store": "The store",
+    "The delivery driver": "The delivery driver",
+    "The delivery company": "The delivery company"
 }
