@@ -146,14 +146,57 @@ class LapsedSubscriptionSellingGuard
     /**
      * Is this one of the API doors, as the ROUTER sees it rather than as the caller claims?
      *
-     * `$request->is('api/*')` is matched against the decoded path of the request the router already
-     * dispatched, so it cannot be set by a header. It covers all three gated API doors
-     * (`api/{slug}/place-order`, `place-order-guest` and `order-save`) and no storefront one, which
-     * is why the prefix is the whole question and no list of route names is kept here -- a list of
-     * names is the "dangerous spellings" shape this repository records as always short by one.
+     * THE MATCHED ROUTE IS THE KEY, AND THE PATH IS ONLY THE FALLBACK. `routes/api.php` is mounted
+     * by `bootstrap/app.php`'s `withRouting(api: ...)`, which puts every route in it inside the
+     * `api` middleware group -- so `gatherMiddleware()` naming `api` is a fact about the route the
+     * router dispatched and about nothing a caller can send. When no route is bound at all, which
+     * is how this middleware is driven directly from a test, the decoded path is asked instead.
+     *
+     * THIS READ `$request->is('api/*')` ALONE UNTIL 2026-12-05, and its own docblock then claimed
+     * the prefix "covers all three gated API doors ... and no storefront one". An independent
+     * review challenged the second clause: `Store::RESERVED_SLUGS` is `['platform']`, so nothing
+     * stops a merchant naming their store "API", and that store's own checkout path would then
+     * begin `api/` and satisfy `api/*`.
+     *
+     * MEASURED BEFORE ACTING ON IT, AND THE PREDICTED DEFECT IS NOT REACHABLE -- for a reason
+     * neither the reviewer nor I had in view. A single-segment path under the `api` prefix is
+     * swallowed by `routes/api.php`'s own `api/{slug}` base-url endpoint before any storefront route
+     * is considered: `POST /api/whatsapp` answers HTTP 200 with
+     * `{"message":"Base url get successfully."}`. So a store named "API" never reaches this
+     * middleware from its storefront at all, and the medium was never wrong for it. The claim is
+     * recorded here as REFUTED rather than deleted, because the next reader will reason as the
+     * reviewer did.
+     *
+     * SO WHY KEY ON THE ROUTE AT ALL, HONESTLY: no reachable input distinguishes the two keys
+     * today, and nothing can assert the difference. What the route key buys is the removal of a
+     * divergence class rather than a fix. `Str::is()` always matches with the `u` modifier while
+     * Symfony's compiled route regex does not (`RouteCompiler::compilePattern()` adds `u` only for
+     * the `utf8` option, which Laravel never sets), so a path carrying invalid UTF-8 can match
+     * `api/{slug}/place-order` while `is('api/*')` answers false. That is unreachable too --
+     * `resolveStore()` resolves no store for such a slug, so `handle()` has already returned
+     * `$next($request)` -- and it is the same shape as `F1`, where a trimmed-versus-untrimmed slug
+     * diverging between `Request::is()` and the router WAS a live bypass. One line to stop asking a
+     * question whose two answers can come apart is worth paying; claiming it fixed something is
+     * not.
+     *
+     * WHAT THE SUITE DOES HOLD. `test_the_medium_is_decided_by_the_matched_route_with_no_accept_header`
+     * drives both branches through the real router with NO `Accept` header, so if this method's
+     * route arm ever stops recognising the group -- a framework upgrade changing
+     * `gatherMiddleware()`, say -- the no-header API caller falls back to a 302 with an unreadable
+     * flash and that case goes red. Confirmed by mutation: keying on a middleware name that is not
+     * there gives 2 failed / 22 passed.
+     *
+     * No list of route NAMES is kept here either way: a list of names is the "dangerous spellings"
+     * shape this repository records as always short by one.
      */
     private function isApiDoor(Request $request): bool
     {
+        $route = $request->route();
+
+        if ($route !== null) {
+            return in_array('api', (array) $route->gatherMiddleware(), true);
+        }
+
         return $request->is('api/*');
     }
 

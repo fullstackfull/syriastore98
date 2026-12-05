@@ -26,18 +26,34 @@ use Tests\Support\ScansPhpMethods;
  * even a store with `is_active = 0` still serves its storefront and still takes orders. The second
  * half of SAAS-004 was satisfied by accident and the first half did not exist.
  *
- * THE DOORS, ENUMERATED FROM THE ROUTE TABLE RATHER THAN GUESSED. There are exactly three places a
- * NEW order can be opened from outside the panel:
+ * THE DOORS. **THERE ARE SIX, AND THIS PARAGRAPH SAID THREE UNTIL 2026-12-05 — IN THE FILE WHOSE
+ * WHOLE PURPOSE IS TO BE THE TRUSTED ENUMERATION.** It read *"ENUMERATED FROM THE ROUTE TABLE
+ * RATHER THAN GUESSED. There are exactly three places a NEW order can be opened from outside the
+ * panel"* and listed `process-order`, `place-order` and `place-order-guest`.
+ * {@see LapsedSubscriptionSellingGuard} records on its own docblock that THAT SENTENCE WAS THE
+ * ERROR: a route table says which routes exist, not which handlers write an order, and three more
+ * doors were found by asking the second question. The corrected paragraph went onto the middleware
+ * and this one — the one a reviewer opens first — kept the superseded count, which is how a stale
+ * premise outlives its own correction. Nothing asserted either paragraph. {@see
+ * self::GATED_ENTRY_DOORS} is the machine-checked list, and
+ * `test_every_new_order_door_carries_the_guard` drives all six against the live router, so read the
+ * constant rather than any prose here, this paragraph included.
+ *
+ * The six, as the constant holds them:
  *
  *   POST {storeSlug?}/process-order    PaymentController::processOrder   name `payment.process`
+ *   POST {storeSlug?}/whatsapp         PaymentController::whatsapp       gated 2026-12-04
+ *   POST {storeSlug?}/telegram         PaymentController::whatsapp       gated 2026-12-04
  *   POST api/{slug}/place-order        Api\ApiController::place_order
  *   POST api/{slug}/place-order-guest  Api\ApiController::place_order
+ *   POST api/{slug}/order-save         Api\ApiController::ordersave      gated 2026-12-04
  *
  * The first is what the shipped checkout form posts to
  * (`front_end/common/checkout/checkout_form.blade.php` builds `['payment.process', $store->slug]`);
  * `GAP-267` records that the old `{storeSlug?}/place-order` web route pointed at a method that does
- * not exist and was withdrawn. The other two are the storefront API, which no client in either
- * repository calls — gated anyway, because they create orders.
+ * not exist and was withdrawn. The two relays reach the same writer as the checkout. The last
+ * three are the storefront API, which no client in either repository calls — gated anyway,
+ * because they create orders.
  *
  * THE ~20 GATEWAY CALLBACK CONTROLLERS ARE DELIBERATELY NOT GATED, and that is a measured decision
  * rather than an omission: `Order::create`/`new Order()` appears in twenty-odd payment controllers,
@@ -710,6 +726,21 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
             $result['response']->isRedirect(),
             'a browser door answered something other than a redirect, so the shopper gets no page'
         );
+
+        /*
+         * AND THE FLASH THIS CASE IS NAMED FOR. Added 2026-12-05 by the integrator, on an
+         * independent review of the `GAP-1403` (g) change: the name promised the flash and the body
+         * asserted only the 302, so a mutant deleting `->with('error', $message)` from `handle()`
+         * survived it and a shopper getting a bare redirect with no message read as a pass. That is
+         * the user-visible half the case exists for -- a redirect alone is indistinguishable from
+         * the storefront simply reloading.
+         */
+        $this->assertSame(
+            __('This store is not accepting new orders at the moment.'),
+            $result['response']->getSession()->get('error'),
+            'the browser door redirected without flashing the refusal, so the shopper is returned '
+            . 'to the checkout with no explanation'
+        );
     }
 
     // ------------------------------------------------- the route wiring, both directions
@@ -868,6 +899,79 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
         $this->assertNotSame($refusal, $allowed->json('message'),
             'a paid-up store was refused by the SAAS-004 guard on the relay door. SAAS-004 '
             . 'restricts selling after the grace period and must not touch a current subscription.');
+    }
+
+    /**
+     * THE MEDIUM IS DECIDED BY THE MATCHED ROUTE, AND BOTH BRANCHES ARE DRIVEN THROUGH THE ROUTER
+     * WITH NO `Accept` HEADER AT ALL.
+     * =============================================================================================
+     *
+     * `isApiDoor()` asked `$request->is('api/*')` until 2026-12-05 and now asks the matched route's
+     * middleware groups, falling back to the path only when no route is bound (which is how
+     * `drive()` reaches it). The sibling case above proves the fallback; nothing proved the route
+     * branch, because every HTTP case in this file sends `Accept: application/json` and so would
+     * pass on `expectsJson()` alone. These two drives send NO `Accept`, so the only thing that can
+     * choose the medium is the route.
+     *
+     * WHY THE KEY WAS CHANGED, AND THE PREDICTED DEFECT THAT TURNED OUT TO BE UNREACHABLE.
+     * An independent review of the `GAP-1403` (g) change observed that `Store::RESERVED_SLUGS` is
+     * `['platform']`, so a merchant may name their store "API", and reasoned that the store's own
+     * checkout path `api/process-order` would satisfy `api/*` and hand its shoppers JSON.
+     * MEASURED, and it does not happen for a reason neither of us had in view: a single-segment
+     * path under the `api` prefix is swallowed by `routes/api.php`'s own `api/{slug}` base-url
+     * endpoint before any storefront route is considered. `POST /api/whatsapp` answers HTTP 200
+     * with `{"message":"Base url get successfully."}` -- so for such a store the storefront
+     * checkout never reaches this guard at all, and the medium is moot. The finding is therefore
+     * REFUTED as a live defect and is recorded that way rather than deleted, because the next
+     * reader will reason exactly as the reviewer did.
+     *
+     * The key is still the route, for the half that was not refuted: `Str::is()` always matches
+     * with the `u` modifier while Symfony's compiled route regex does not, so a path carrying
+     * invalid UTF-8 can match `api/{slug}/place-order` while `is('api/*')` answers false. Asking
+     * the route removes that divergence class, and {@see LapsedSubscriptionSellingGuard::isApiDoor}
+     * carries the detail.
+     *
+     * BOTH ASSERTIONS ARE KEYED ON THE GUARD'S OWN SENTENCE. A 403 and a 302 on these paths each
+     * have several possible authors, and a 302 from `SetLocate` and a 302 from this guard are the
+     * same status and opposite facts.
+     */
+    #[Test]
+    public function test_the_medium_is_decided_by_the_matched_route_with_no_accept_header(): void
+    {
+        config(['saas.grace_period_days' => 0]);
+
+        $refusal = __('This store is not accepting new orders at the moment.');
+
+        // THE API BRANCH, route-bound, no `Accept` header: JSON at 403.
+        $lapsed = $this->storeWhoseOwnerLapsed(30);
+        $shopper = \App\Models\Customer::forceCreate([
+            'first_name' => 'Shopper',
+            'last_name' => $this->uniqueFixtureRef(),
+            'email' => 'shop' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('shopper-password-1'),
+            'store_id' => $lapsed->id,
+        ]);
+        $token = $shopper->createToken('auth_token')->plainTextToken;
+
+        $api = $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->post('/api/' . $lapsed->slug . '/place-order', []);
+
+        $this->assertSame(403, $api->getStatusCode(),
+            'an API door with no Accept header must still be refused in JSON at 403. Body: '
+            . substr((string) $api->getContent(), 0, 300));
+        $this->assertSame($refusal, $api->json('message'),
+            'the 403 must be THIS guard. Before 2026-12-05 this caller got a 302 to / with a flash '
+            . 'no `api`-group request can read, because that group has no StartSession.');
+
+        // THE BROWSER BRANCH, route-bound, no `Accept` header: a redirect carrying the reason.
+        $relay = $this->post('/' . $lapsed->slug . '/whatsapp', ['payment_type' => 'whatsapp']);
+
+        $this->assertTrue($relay->isRedirect(),
+            'a storefront relay door answered something other than a redirect, so the shopper gets '
+            . 'no page. Status: ' . $relay->getStatusCode());
+        $this->assertSame($refusal, session('error'),
+            'the storefront redirect carried no refusal, so this 302 is some other middleware\'s '
+            . 'and the guard was never reached -- the premise of this leg, not its claim.');
     }
 
     /**
