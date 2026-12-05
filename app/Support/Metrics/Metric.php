@@ -99,6 +99,30 @@ abstract class Metric
     }
 
     /**
+     * `DATA-007` — `orders`, NARROWED TO THE ROWS THAT ARE A NEW SALE.
+     *
+     * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» A metric that reports what a store SOLD asks
+     * for this; a metric that reports what a store HOLDS or what a customer DID asks for
+     * {@see self::orders()} and says which. The distinction is the whole reason there are two
+     * methods rather than a default: `UnpaidOrders` is a book of receivables and a reissue is a
+     * real receivable, so narrowing every order query would be wrong in the other direction.
+     *
+     * The predicate itself lives on `Order::onlyNewSales()` with the measurement that produced it,
+     * because the merchant dashboard's gross-sale chart and the operator's sales report build
+     * their own Eloquent queries and must apply exactly the same rule. One predicate, two kinds
+     * of builder, no second copy to drift.
+     *
+     * A FIGURE TAKEN FROM HERE MUST SAY SO. `GrossMerchandiseValue` carries
+     * `notes()['not_new_sales'] => 'excluded'`, the same discipline it already applies to the
+     * cancellations choice: a figure whose population was narrowed and does not declare it is how
+     * two surfaces come to disagree with neither able to say why.
+     */
+    final protected function newSales(MetricScope $scope): Builder
+    {
+        return \App\Models\Order::onlyNewSales($this->orders($scope));
+    }
+
+    /**
      * `store_order_financials` -- the ENTITLEMENT record: what the merchant is owed.
      *
      * DECIMAL(15,2) throughout and carries its own `currency_code`. This is the preferred source

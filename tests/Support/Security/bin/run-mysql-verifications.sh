@@ -59,7 +59,27 @@ set -uo pipefail
 
 cd "$(dirname "$0")/../../../.." || exit 2
 
-SOCK="${MYSQL_SOCK:-/var/run/mysqld/mysqld.sock}"
+# `${MYSQL_SOCK-default}`, NOT `${MYSQL_SOCK:-default}`, AND THE COLON WAS THE WHOLE BUG.
+#
+# This file already implements a complete TCP mode: `CLI_CONN` below branches on `-n "${SOCK}"` and
+# falls back to `--host`/`--port`, and every env-reading harness takes `*_MYSQL_HOST`/`*_MYSQL_PORT`
+# as an alternative to its socket. None of it was reachable. With `:-`, the default is substituted
+# for an UNSET *or EMPTY* value, so `MYSQL_SOCK= run-mysql-verifications.sh` -- the only way to ask
+# for TCP -- still produced `/var/run/mysqld/mysqld.sock`, every harness tried a socket that does
+# not exist on a runner, and the host branch could never be taken. With `-`, an explicitly empty
+# value is respected and an unset one still gets the default, so nothing that worked before changes.
+#
+# THIS IS WHAT KEPT THE ROSTER OUT OF CI. A GitHub Actions service container is reachable only over
+# TCP at 127.0.0.1:3306 with a password; there is no socket to share. Measured 2026-12-04 on
+# 10.11.14-MariaDB: a password-authenticated TCP connection runs the harnesses correctly
+# (verify-sec13-migration-on-mysql, 31 checks, 0 failures, over 127.0.0.1 with MYSQL_SOCK empty),
+# so the server was never the obstacle -- one character was. See the `mysql-verifications` job in
+# .github/workflows/ci.yml, which is the owner-authorised CI service (2026-12-04, P05-03/GAP-151).
+#
+# Locally, keep using the socket: MariaDB's root authenticates by unix socket here, so a TCP
+# connection as root answers "Access denied for user 'root'@'localhost'" and reads like a
+# permissions failure rather than an auth-method one. CLAUDE.md records that trap.
+SOCK="${MYSQL_SOCK-/var/run/mysqld/mysqld.sock}"
 HOST="${MYSQL_HOST:-127.0.0.1}"
 PORT="${MYSQL_PORT_NUM:-3306}"
 USER_NAME="${MYSQL_USER_NAME:-root}"
@@ -311,6 +331,19 @@ run_one verify-operator-edit-user-grant-on-mysql \
 run_one verify-sec13-migration-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=sec13_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
+# J74 / INV-004 -- SEC13's sibling, and the one place in this roster where a PREPARED migration is
+# actually EXECUTED. The suite cannot run it: TestDatabaseGuard aborts any PHPUnit run whose
+# connection is not sqlite, and SQLite is the engine that cannot answer the question, because its
+# string comparison is byte-exact while MySQL's is collation-dependent. The draft's whole safety
+# case is that the reader and the migration pick out the SAME set of rows; those two predicates are
+# written in different languages and disagree about leading whitespace and about case. This drives
+# every stored shape through both, before and after a real up(), and reports each disagreement.
+# It does NOT move the draft into database/migrations/ -- it requires it by path, and re-asserts
+# the undiscoverability afterwards, so a run cannot leave it one `artisan migrate` from a database.
+run_one verify-j74-legacy-backorder-backfill-on-mysql \
+  "J74_MYSQL_SOCKET=${SOCK}" "J74_MYSQL_HOST=${HOST}" "J74_MYSQL_PORT=${PORT}" \
+  "J74_MYSQL_DATABASE=j74_verify" "J74_MYSQL_USERNAME=${USER_NAME}" "J74_MYSQL_PASSWORD=${PASS}"
 
 # GAP-962 -- referral money in `integer` columns. A sibling of SEC13 in the exact sense that
 # matters: both are findings SQLite's type affinity makes structurally invisible, and SEC13 is the
@@ -776,7 +809,8 @@ run_one verify-consent-ledger-concurrency-on-mysql \
 # is invisible under SQLite), the zero-bucket flag both callers depend on, and MySQL coercing
 # `store_id = '7abc'` to 7 where SQLite matches nothing.
 run_one verify-gap222-wallet-currency-on-mysql \
-  "GAP222_MYSQL_SOCKET=${SOCK}" "GAP222_MYSQL_USERNAME=${USER_NAME}" "GAP222_MYSQL_PASSWORD=${PASS}"
+  "GAP222_MYSQL_SOCKET=${SOCK}" "GAP222_MYSQL_HOST=${HOST}" "GAP222_MYSQL_PORT=${PORT}" \
+  "GAP222_MYSQL_USERNAME=${USER_NAME}" "GAP222_MYSQL_PASSWORD=${PASS}"
 
 # GAP-257 -- the P4-F124 settled-order guard's TERMINAL STATE, on the engine that ships. The guard
 # that stops a late `Paid` crediting a reversed order is a STRICT string comparison against
@@ -794,7 +828,8 @@ run_one verify-gap222-wallet-currency-on-mysql \
 # and only `SHOW CREATE TABLE store_order_financials` there closes that. The script prints that
 # query for whoever can run it.
 run_one verify-settled-order-guard-enum-on-mysql \
-  "GAP257_MYSQL_SOCKET=${SOCK}" "GAP257_MYSQL_USERNAME=${USER_NAME}" "GAP257_MYSQL_PASSWORD=${PASS}"
+  "GAP257_MYSQL_SOCKET=${SOCK}" "GAP257_MYSQL_HOST=${HOST}" "GAP257_MYSQL_PORT=${PORT}" \
+  "GAP257_MYSQL_USERNAME=${USER_NAME}" "GAP257_MYSQL_PASSWORD=${PASS}"
 
 # GAP-223(a) -- the last-month window, selecting real rows on an overflow day. Two reasons it cannot
 # be a test: the bug needs a particular day (33 in every five years, and Carbon::setTestNow() does
@@ -806,14 +841,16 @@ run_one verify-settled-order-guard-enum-on-mysql \
 # inclusive, and are byte-identical to the old ones on every NON-overflow day -- which is what keeps
 # the change bounded. CalendarPeriodTest covers the derivation on all 1,827 days; this covers the rows.
 run_one verify-gap223-lastmonth-window-on-mysql \
-  "GAP223_MYSQL_SOCKET=${SOCK}" "GAP223_MYSQL_USERNAME=${USER_NAME}" "GAP223_MYSQL_PASSWORD=${PASS}"
+  "GAP223_MYSQL_SOCKET=${SOCK}" "GAP223_MYSQL_HOST=${HOST}" "GAP223_MYSQL_PORT=${PORT}" \
+  "GAP223_MYSQL_USERNAME=${USER_NAME}" "GAP223_MYSQL_PASSWORD=${PASS}"
 
 # ANA-009. The alert's dedup key against the column types it lands in: a string in an
 # `unsignedBigInteger` is stored verbatim by SQLite, coerced to 0 by a non-strict MySQL and refused
 # with 1366 by a strict one. The script proves the OLD shape fails both ways and the shipped one
 # round-trips, which is the only engine that can answer it.
 run_one verify-ana009-alert-key-on-mysql \
-  "ANA009_MYSQL_SOCKET=${SOCK}" "ANA009_MYSQL_USERNAME=${USER_NAME}" "ANA009_MYSQL_PASSWORD=${PASS}"
+  "ANA009_MYSQL_SOCKET=${SOCK}" "ANA009_MYSQL_HOST=${HOST}" "ANA009_MYSQL_PORT=${PORT}" \
+  "ANA009_MYSQL_USERNAME=${USER_NAME}" "ANA009_MYSQL_PASSWORD=${PASS}"
 
 # P5-2. THE WHOLE METRIC LAYER.
 #
@@ -1017,21 +1054,55 @@ fi
 # silently becoming a tautology. It was run by hand first (53 checks, 0 failed on 10.11.14-MariaDB)
 # and then wired here. PRODUCTION MIGRATION EXECUTION IS NOT AUTHORISED and the script performs
 # none; every database it touches it created, and its names must contain 'verify'.
+# FOUR LABELS LEFT THIS LIST ON 2026-12-04 BECAUSE THEY NEVER READ A CLI FLAG, AND THE SOCKET HID
+# IT FOR AS LONG AS THE ROSTER HAD ONE.
+#
+# `verify-theme-cache-flush-after-commit`, `verify-pos-sale-claim-concurrency`,
+# `verify-store-wallet-provisioning` and `verify-dashboard-top-sales-scope` read
+# `FRESH_MYSQL_*` / `OGR_MYSQL_*` ENVIRONMENT variables and parse no `--host`, `--user` or `--pass`
+# at all -- measured, 0 CLI-flag references each. Invoked here, every flag was discarded and each
+# fell back to its own defaults: `root` with an EMPTY password. On a developer machine that is
+# exactly what unix-socket authentication accepts, so all four PASSED and nothing said otherwise.
+# Over TCP the same fallback is refused -- `Access denied for user 'root'@'localhost'` -- which is
+# how it finally surfaced, on the first run against a server reached by host rather than by socket.
+#
+# This is GAP-1407's shape again: a harness whose caller passes arguments it does not read measures
+# whatever its defaults happen to reach, and a PASS is the dangerous outcome. They now get the
+# convention they actually read, below the loop.
 for label in \
   verify-gate-f-migrations-on-mysql \
   verify-ord008-migration-on-mysql \
   verify-interrupted-theme-migration-on-mysql \
-  verify-theme-cache-flush-after-commit-on-mysql \
   verify-theme-order-theme-id-migration-on-mysql \
   verify-theme-publish-concurrency-on-mysql \
   verify-theme-version-concurrency-on-mysql \
-  verify-theme-version-integrity-on-mysql \
-  verify-pos-sale-claim-concurrency-on-mysql \
-  verify-store-wallet-provisioning-on-mysql \
-  verify-dashboard-top-sales-scope-on-mysql
+  verify-theme-version-integrity-on-mysql
 do
   run_one "${label}" "SESSION_DRIVER=array" -- "${CLI_CONN[@]}"
 done
+
+# THE FOUR THAT TAKE ENVIRONMENT VARIABLES. `SESSION_DRIVER=array` is kept from their previous
+# invocation; the database names are each harness's own default, written out so the roster says
+# which database it creates rather than leaving it to a default a reader cannot see.
+run_one verify-theme-cache-flush-after-commit-on-mysql "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=themecache_verify" \
+  "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-pos-sale-claim-concurrency-on-mysql "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=pos_claim_verify" \
+  "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-store-wallet-provisioning-on-mysql "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=store_wallet_verify" \
+  "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-dashboard-top-sales-scope-on-mysql "SESSION_DRIVER=array" \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_verify" \
+  "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
 # Its own CEU_* convention, and it DOES speak unix socket.
 run_one verify-customer-email-uniqueness-on-mysql \
@@ -1192,6 +1263,43 @@ run_one verify-settled-order-credit-on-mysql \
 run_one verify-cod-collected-at-range-on-mysql \
   "CODAT_MYSQL_SOCKET=${SOCK}" "CODAT_MYSQL_HOST=${HOST}" "CODAT_MYSQL_PORT=${PORT}" \
   "CODAT_MYSQL_DATABASE=codat_verify" "CODAT_MYSQL_USERNAME=${USER_NAME}" "CODAT_MYSQL_PASSWORD=${PASS}"
+
+# P04-COD-01 -- THE COD COLLECTION-EVENT MIGRATION ITSELF, ADDED 2026-12-04 IN THE COMMIT THAT
+# PROMOTED IT. The owner authorised *"development and test preparation of the COD collection-evidence
+# table and surface ... No production execution is authorized"*, so this is the test preparation: it
+# runs the migration's own up() inside a throwaway database and measures five properties the suite
+# cannot see on SQLite.
+#
+# WHY EACH ONE NEEDS A REAL ENGINE, briefly, because a roster entry that does not say this invites
+# somebody to "simplify" it into a Feature test:
+#
+#   * the live `SHOW CREATE TABLE` must be BYTE-IDENTICAL to `CodCollectionEventSchema::MEASURED`.
+#     That constant is the authority the migration's own guard compares against, so if it were a
+#     transcription of the migration rather than a measurement of a server, every other check would
+#     be comparing the migration with itself.
+#   * `collected_at` must carry no `ON UPDATE`. It is the first `timestamp NOT NULL` column with no
+#     explicit default, and a server with `explicit_defaults_for_timestamp` OFF promotes exactly
+#     that column to `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` -- so any later UPDATE
+#     of the row would rewrite the time the cash changed hands, in the one field reconciliation keys
+#     on, with no error anywhere. The script then INTRODUCES that clause and requires the guard to
+#     catch it, so the agreement above cannot be vacuous.
+#   * the unique key on `order_id` must refuse a second event AT THE ENGINE, on the non-strict
+#     connection too -- *"prevent replay, duplicate collection"* -- and must be on `order_id` ALONE,
+#     because a key on `(store_id, order_id)` would admit a second store's event against the same
+#     order and both readers key on the pair.
+#   * `down()` must leave the table and its rows. Dropping it would destroy cash-collection evidence
+#     AND re-close the settlement gate in one statement.
+#   * section [8] IS THE ONE THAT CORRECTED ITS OWN AUTHOR. It was written expecting production's
+#     `strict => false` connection to coerce a NULL into the NOT NULL attribution columns; measured,
+#     a SINGLE-row insert naming NULL is REFUSED (1048) while OMITTING the columns, a MULTI-row
+#     insert and `INSERT ... SELECT` are all accepted and coerced. The three that get through are
+#     the bulk shapes -- what a COD-statement importer would write -- which is why the service-level
+#     recorder rule is the load-bearing control and not the column.
+#
+# RUN BY HAND FIRST, not wired blind: 41 checks, 0 failed on 10.11.14-MariaDB.
+run_one verify-cod-collection-events-migration-on-mysql \
+  "CODEV_MYSQL_SOCKET=${SOCK}" "CODEV_MYSQL_HOST=${HOST}" "CODEV_MYSQL_PORT=${PORT}" \
+  "CODEV_MYSQL_DATABASE=codev_verify" "CODEV_MYSQL_USERNAME=${USER_NAME}" "CODEV_MYSQL_PASSWORD=${PASS}"
 
 # J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
 # ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit

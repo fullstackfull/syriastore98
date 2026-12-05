@@ -57,7 +57,25 @@ $opt = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => '',
 
 foreach (array_slice($argv, 1) as $a) {
     if (preg_match('/^--([a-z]+)=(.*)$/', $a, $m) && array_key_exists($m[1], $opt)) {
-        $opt[$m[1]] = $m[2];
+        /*
+         * `--socket=` WITH NOTHING AFTER IT MEANS "NO SOCKET -- USE TCP", NOT "the socket whose
+         * path is the empty string". The sentinel for absent is `null`, and without this line an
+         * empty flag value sets `''`, which is not null, so `$dsnFor()` below builds
+         * `mysql:unix_socket=;charset=utf8mb4` and PDO answers
+         * `SQLSTATE[HY000] [2002] No handler for this scheme` -- a message that names neither the
+         * socket nor the flag.
+         *
+         * MEASURED, not hypothesised: this is how this harness FAILED in the first TCP-mode roster
+         * run (2026-12-04), which is the mode the `mysql-verifications` CI job uses. The runner
+         * passes `--socket="${SOCK}"` unconditionally and `SOCK` is empty in TCP mode.
+         *
+         * It is the same unset-vs-empty defect as the twelve harnesses repaired in 5a54f65a3 --
+         * `${VAR:-default}` vs `${VAR-default}`, `getenv() ?: $default` vs an explicit `=== false`
+         * -- arriving in a FOURTH syntax: a CLI flag. The census written alongside that repair
+         * enumerated the env-var spellings and therefore could not see this one, which is the
+         * dangerous-spellings trap CLAUDE.md records, committed by the change that was fixing it.
+         */
+        $opt[$m[1]] = ($m[1] === 'socket' && $m[2] === '') ? null : $m[2];
     } elseif ($a === '--help' || $a === '-h') {
         fwrite(STDERR, 'usage: php ' . basename(__FILE__) . " [--socket=|--host= --port=] [--user=] [--pass=]\n");
         exit(2);

@@ -126,7 +126,20 @@ class PaiementProPaymentController extends Controller
                 curl_setopt($ch, CURLOPT_HEADER, FALSE);
                 curl_setopt($ch, CURLOPT_POST, TRUE);
                 curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, FALSE);
+                /*
+                 * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+                 * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+                 * channels. Do not disable certificate validation as a compatibility workaround. Use
+                 * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER, FALSE`, so any interceptor
+                 * could present their own certificate and both read the merchant's credential and REWRITE
+                 * the answer. libcurl's defaults are already these two values, but a default is not
+                 * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+                 * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+                 * set, so the trust anchor is the operating system's own store -- the provider-supported
+                 * configuration, and the one thing a deployment can manage without a code change.
+                 */
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
                 $response = curl_exec($ch);
 
                 curl_close($ch);

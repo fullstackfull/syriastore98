@@ -1526,9 +1526,18 @@ Route::get(
      * verified user reaches, so the 360° lives beside the other `platform/*` operator screens
      * where the gate is, and `stores.show` is left exactly as it was — pinned by
      * `StoreThreeSixtyOperatorGateTest::test_premise_stores_show_is_still_an_ungated_empty_stub`,
-     * so the day somebody fills it, its gate is decided deliberately. (`Route::resource('stores',
-     * ...)` is also declared TWICE in this file — later declarations replace earlier ones for the
-     * same method+uri — which is a second reason not to attach a control to one of its members.)
+     * so the day somebody fills it, its gate is decided deliberately.
+     *
+     * THIS PARENTHESIS USED TO SAY `Route::resource('stores', ...)` IS DECLARED TWICE IN THIS FILE
+     * AND IT NO LONGER IS — corrected 2026-12-04, measured by `grep -c "Route::resource('stores'"`,
+     * which answers ONE. The duplicate was removed under `ADM-002`; the surviving declaration sits
+     * in the Store Setting group above, with the full account of what the duplicate cost in the
+     * comment beside it. The reason this correction is worth making rather than deleting is that
+     * the stale version read as a STANDING HAZARD, so the next reader either re-removes a duplicate
+     * that is not there or distrusts the rest of a docblock that is otherwise measured.
+     * The argument the parenthesis supported still holds on its own: a control attached to one
+     * member of a `Route::resource` is fragile precisely because a later declaration for the same
+     * method+uri would replace it and silently drop the middleware.
      *
      * SAME GATE AS ITS FOUR NEIGHBOURS AND FOR THE SAME REASON: `PlatformOperatorOnly`, NOT a
      * permission name. `isAbleTo()` refuses the platform operator outright here — there is no

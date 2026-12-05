@@ -29,12 +29,24 @@
  *      against a 65,535-BYTE `text` column, so ~32k characters of Arabic SILENTLY TRUNCATE under
  *      `strict => false`; and that 16,000 characters of Arabic now round-trip byte-for-byte.
  *
- * THE TABLE IS BUILT BY THE DRAFT MIGRATION'S OWN `up()`, not by hand-written DDL. A `Schema::
- * create()` written here would be a fabricated schema and a green run against one is worse than a
- * red one. Running the draft also proves the draft supports what the service writes.
+ * THE TABLE IS BUILT BY THE MIGRATION'S OWN `up()`, not by hand-written DDL. A `Schema::create()`
+ * written here would be a fabricated schema and a green run against one is worse than a red one.
+ * Running the migration also proves it supports what the service writes.
  *
- * NOTHING IS PROMOTED. The draft stays a draft; this creates its table inside a throwaway database
- * that it drops again.
+ * **RE-POINTED ON 2026-12-04 FROM THE GATE F DRAFT TO THE REAL MIGRATION (`P04-COD-01`).** Until
+ * then `cod_collection_events` was declared by no discoverable migration and this script ran
+ * `_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft` directly. The owner
+ * then authorised the table -- *"Development and test preparation of the COD collection-evidence
+ * table and surface is authorized. No production execution is authorized."* -- so the structure
+ * under measurement is now
+ * `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`, whose DDL is
+ * carried by {@see \App\Support\Database\CodCollectionEventSchema}. Measuring the superseded
+ * draft would have been measuring a structure nothing can produce: the real migration makes
+ * `recorded_by` and `recorded_by_type` NOT NULL, and the draft's nullable `recorded_by` is what
+ * let this script's own fixtures omit them.
+ *
+ * NOTHING IS PROMOTED AND NOTHING IS EXECUTED AGAINST ANY REAL DATABASE. This creates the table
+ * inside a throwaway database that it drops again.
  *
  * HOW TO RUN. Point it at any throwaway MySQL you control:
  *
@@ -163,7 +175,7 @@ check(! str_contains($sqlMode, 'STRICT_TRANS_TABLES'),
 // [1] BUILD THE TABLE FROM THE DRAFT MIGRATION ITSELF
 // ---------------------------------------------------------------------------------------
 
-echo "\n[1] Build `cod_collection_events` by running the GATE F draft's own up()\n";
+echo "\n[1] Build `cod_collection_events` by running the real migration's own up()\n";
 
 $previousDefault = config('database.default');
 config(['database.default' => 'codat']);
@@ -173,18 +185,38 @@ DB::clearResolvedInstances();
 app()->forgetInstance('db.schema');
 
 check(DB::connection()->getDriverName() === 'mysql',
-    'the default connection resolves to MySQL, so the draft under test runs against it',
+    'the default connection resolves to MySQL, so the migration under test runs against it',
     'driver is ' . DB::connection()->getDriverName());
 
-$draftPath = __DIR__ . '/../../../../database/migrations/_gate_f_pending/'
-    . '0009_draft_create_cod_collection_events_table.php.draft';
+$migrationPath = __DIR__ . '/../../../../database/migrations/'
+    . '2026_12_04_000100_create_cod_collection_events_table.php';
 
-check(is_file($draftPath), 'the GATE F draft is on disk', $draftPath);
+check(is_file($migrationPath), 'the collection-events migration is on disk', $migrationPath);
 
-(require $draftPath)->up();
+(require $migrationPath)->up();
 
 check(Schema::connection('codat')->hasTable(CodCollectionService::TABLE),
-    '`cod_collection_events` exists, built by the draft migration rather than by this script');
+    '`cod_collection_events` exists, built by the migration rather than by this script');
+
+/*
+ * AND THE TWO ATTRIBUTION COLUMNS ARE `NOT NULL`, which is the structural difference between this
+ * migration and the superseded draft this script used to run -- and the reason it had to be
+ * re-pointed rather than left alone. The draft's nullable `recorded_by` is what allowed the
+ * fixtures below to omit it, and an event attributable to NOBODY is not evidence that cash was
+ * collected.
+ */
+foreach (['recorded_by', 'recorded_by_type'] as $attribution) {
+    $meta = DB::connection('codat')->selectOne(
+        'SELECT IS_NULLABLE FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+        [$database, CodCollectionService::TABLE, $attribution]
+    );
+
+    check($meta !== null && strtoupper((string) $meta->IS_NULLABLE) === 'NO',
+        "`{$attribution}` is NOT NULL, so the schema cannot hold a collection attributable to "
+        . 'nobody',
+        $meta ? "IS_NULLABLE is {$meta->IS_NULLABLE}" : 'column missing');
+}
 
 $column = DB::connection('codat')->selectOne(
     "SELECT DATA_TYPE, COLUMN_TYPE FROM information_schema.COLUMNS
@@ -221,7 +253,14 @@ $insert = function (string $connection, int $orderId, string $collectedAt, strin
         'amount' => 250.00,
         'collected_at' => $collectedAt,
         'evidence' => $evidence,
-        'recorded_by' => null,
+        /*
+         * A REAL RECORDER, AND IT WAS `null` UNTIL 2026-12-04. The GATE F draft's `recorded_by` was
+         * nullable; `P04-COD-01`'s migration makes it NOT NULL, so a null here is coerced to 0 on
+         * this non-strict connection and refused outright on the strict one -- which would have
+         * made section [2]'s date measurements fail for a reason that has nothing to do with dates.
+         */
+        'recorded_by' => 7,
+        'recorded_by_type' => 'user',
         'created_at' => '2026-12-02 10:00:00',
         'updated_at' => '2026-12-02 10:00:00',
     ]);
@@ -312,8 +351,16 @@ $event = static function (array $overrides = []): array {
          * the five "refuses an out-of-range value" assertions BELOW were passing on the missing
          * field rather than on the date bound they name -- a whole section asserting nothing while
          * reading mostly green. That is why the premise check exists, and `GAP-1406` records it.
+         *
+         * **AND IT HAPPENED AGAIN, ON THE OTHER HALF OF THE SAME PAIR.** `recorded_by` was added
+         * on 2026-12-04 for exactly the same reason: `P04-COD-01` made `rejectionReason()` refuse
+         * an event that names no recorder -- *"a collection attributable to nobody is not evidence
+         * that cash was collected"* -- and this fixture carried the KIND without the ID. The
+         * premise check below caught it, which is the second time that one assertion has paid for
+         * itself in this file.
          */
         'recorded_by_type' => 'user',
+        'recorded_by' => 7,
     ], $overrides);
 };
 

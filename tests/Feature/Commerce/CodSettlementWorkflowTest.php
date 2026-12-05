@@ -63,7 +63,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *      wallet.
  *   3. **THE DOOR GATE.** Once the approved mechanism is AVAILABLE, the two payment-status doors
  *      require an event instead of taking a merchant's word. While it is unavailable the column
- *      write is preserved — see `test_while_the_mechanism_is_unavailable_the_column_write_is_preserved`
+ *      write is preserved — see `test_where_the_migration_has_not_run_the_column_write_is_preserved`
  *      for why that is `J20` and not an omission.
  *
  * -------------------------------------------------------------------------------------------------
@@ -91,6 +91,10 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
+    /* The live, discoverable migration, promoted 2026-12-04 under `P04-COD-01`. */
+    private const MIGRATION = 'database/migrations/2026_12_04_000100_create_cod_collection_events_table.php';
+
+    /* The superseded GATE F draft, still parked as the historical record of what was reconciled. */
     private const DRAFT = 'database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft';
 
     protected function setUp(): void
@@ -105,23 +109,38 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     }
 
     /**
-     * Create `cod_collection_events` by running the OWNER-RECONCILED DRAFT, not by typing columns.
+     * **THE TABLE IS NOW BUILT BY A REAL MIGRATION, SO THIS ASSERTS RATHER THAN CREATES.**
      *
-     * This is what makes the "after GATE F" cases a measurement of the real mechanism. It is also
-     * the only thing in this file that touches schema, and it touches it for the duration of one
-     * test's transaction only — `RefreshDatabase` rolls it back.
+     * Until 2026-12-04 this method was `promoteTheDraftForThisTestOnly()` and it ran the GATE F
+     * draft's own `up()` inside each test's transaction, because `cod_collection_events` was
+     * declared by no discoverable migration. `P04-COD-01` promoted it
+     * (`database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`), so
+     * `RefreshDatabase` now builds the table for every case in the suite and creating it again
+     * raises *"table cod_collection_events already exists"*.
+     *
+     * **THE METHOD IS KEPT, AND THE EIGHTEEN CALL SITES WITH IT, FOR A REASON THAT IS NOT INERTIA.**
+     * Each of those cases is only meaningful if the mechanism is really available -- that is their
+     * shared premise, and `CodSettlementRule::mechanismIsAvailable()` is keyed on exactly this
+     * table. Deleting the calls would make eighteen cases silently vacuous the day somebody
+     * reverted the migration: the door gate answers null while the mechanism is unavailable, so
+     * *"the door refuses an unevidenced settlement"* would pass by never refusing anything. So the
+     * promotion became an assertion in place, which is the one shape that cannot decay.
+     *
+     * IT ALSO STILL CHECKS THE MIGRATION FILE, not just the table, for the reason
+     * `SecurityTestCase::assertCurrencyRatesIsMigrated()` records: a table a test typed is a
+     * fabricated schema, and a suite green against one is worse than a red one.
      */
-    private function promoteTheDraftForThisTestOnly(): void
+    private function assertTheMechanismIsMigrated(): void
     {
-        $this->assertFileExists(base_path(self::DRAFT),
-            'the draft migration is gone, so the owner-approved mechanism has lost its '
-            . 'implementation path. That is a bigger finding than anything in this file.');
-
-        $migration = require base_path(self::DRAFT);
-        $migration->up();
+        $this->assertFileExists(base_path(self::MIGRATION),
+            'the collection-events migration is gone. `CodSettlementRule::mechanismIsAvailable()` '
+            . 'is keyed on this table, so without it every case that calls this method stops '
+            . 'measuring a refusal and starts measuring an absence -- while still passing.');
 
         $this->assertTrue(Schema::hasTable(CodCollectionService::TABLE),
-            'the draft ran and the table is still absent.');
+            'the migration exists and the table does not, so `RefreshDatabase` is not running it. '
+            . 'Check it is discoverable: Laravel globs `database/migrations/*_*.php` '
+            . 'NON-recursively, which is why the GATE F draft under `_gate_f_pending/` never ran.');
     }
 
     /**
@@ -352,21 +371,47 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     /**
      * AND THE REFUSAL IS RECONSTRUCTIBLE. A withheld credit that leaves no trace is indistinguishable
      * from a credit that never ran, which is what made `GAP-257` survive.
+     *
+     * **RE-POINTED ON 2026-12-04, AND THE REASON IS A REAL CHANGE IN THE PRODUCT RATHER THAN A
+     * TEST REPAIR.** This case used to drive `/order-payment-status` and read the log the CREDIT
+     * writes. That worked only because the door let the column reach `Paid`, which fired
+     * `OrderObserver::updated()` and took the credit as far as its own refusal. Now that
+     * `cod_collection_events` is migrated the DOOR refuses first, so the credit is never attempted
+     * from that route and the line this case asserts is never written -- the case failed with *"the
+     * credit was withheld with no log line"* against a product that had just got STRICTER.
+     *
+     * So the two layers are now asserted where each one is actually reached:
+     *
+     *   - **the door's log** -- `test_the_refused_settlement_is_logged_at_the_door_with_its_reason`,
+     *     below;
+     *   - **the credit's log** -- here, on the CREATION path, which is where a COD credit is still
+     *     genuinely attempted and withheld (`OrderObserver::created()` ->
+     *     `OrderFinancialService::createForOrder()`). That path has no door in front of it: a
+     *     module writer or a future COD-statement importer creating a `cod` + `Paid` row reaches
+     *     the credit directly, which is the whole reason the guard lives at the credit and not
+     *     only at the doors.
+     *
+     * **THE CREDIT GUARD IS NOW A SECOND LINE OF DEFENCE WITH NO MERCHANT DOOR REACHING IT, AND
+     * THAT IS WORTH STATING RATHER THAN QUIETLY LOSING.** `J20`'s lesson is that a rule written in
+     * one caller is bypassable through another; the door gate and the credit gate read the same
+     * `CodSettlementRule`, so they cannot drift, and the credit one keeps answering for every
+     * writer that is not one of the two doors.
      */
     #[Test]
     public function test_the_withheld_credit_is_logged_with_its_reason(): void
     {
-        [$merchant, $store, $order] = $this->codOrder();
-
         $lines = [];
         \Illuminate\Support\Facades\Log::listen(function ($message) use (&$lines) {
             $lines[] = [(string) $message->level, (string) $message->message, (array) $message->context];
         });
 
-        $this->actingAs($merchant)->post('/order-payment-status', [
-            'order_id' => $order->id,
-            'payment_status' => 'Paid',
-        ])->assertOk();
+        /* The listener is armed BEFORE the order exists, because the credit is attempted by
+           `OrderObserver::created()` -- i.e. during this call and not after it. */
+        [, $store, $order] = $this->codOrder(['payment_status' => 'Paid']);
+
+        $this->assertSame(0.00, $this->walletBalance($store),
+            'premise: the credit really was withheld, so the log assertion below is about a '
+            . 'refusal and not about a credit that quietly succeeded.');
 
         $matched = array_values(array_filter($lines, static fn ($l) => str_contains(
             $l[1], 'Refused to credit a cash-on-delivery order'
@@ -381,6 +426,63 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
         $this->assertArrayHasKey('reason', $matched[0][2],
             'the refusal names WHY, so a reader can tell "no event recorded" from "the recorded '
             . 'event does not settle this order".');
+    }
+
+    /**
+     * **AND THE DOOR'S OWN REFUSAL IS LOGGED TOO, WHICH IS THE LAYER A MERCHANT NOW MEETS.**
+     * `P04-COD-01`, 2026-12-04.
+     *
+     * The merchant sees a sentence that deliberately does NOT name the reason -- which courier is
+     * assigned, whether they have confirmed, is another principal's conduct and
+     * `refusalForAssertedSettlement()` says so in terms. The operator answering *"why can I not
+     * mark this paid"* therefore has nothing to go on unless the door records it, so this is the
+     * same argument as the case above, one layer out.
+     *
+     * THE REASON IS ASSERTED AS A FIELD AND NOT AS A SENTENCE: `CodSettlementRule`'s reason
+     * constants are an enumeration and the merchant-facing message is a two-way collapse of them
+     * (`RECORDED_BUT_NOT_AUTHORITATIVE` -> "pending", everything else -> "evidence required"), so
+     * the log is the only place the specific reason survives.
+     */
+    #[Test]
+    public function test_the_refused_settlement_is_logged_at_the_door_with_its_reason(): void
+    {
+        $this->assertTheMechanismIsMigrated();
+
+        [$merchant, , $order] = $this->codOrder();
+
+        $lines = [];
+        \Illuminate\Support\Facades\Log::listen(function ($message) use (&$lines) {
+            $lines[] = [(string) $message->level, (string) $message->message, (array) $message->context];
+        });
+
+        $this->actingAs($merchant)->post('/order-payment-status', [
+            'order_id' => $order->id,
+            'payment_status' => 'Paid',
+        ])->assertOk();
+
+        $this->assertSame('Unpaid', $this->storedPaymentStatus($order),
+            'premise: the door really refused, so the log assertion below is about a refusal.');
+
+        $matched = array_values(array_filter($lines, static fn ($l) => str_contains(
+            $l[1], 'COD settlement refused'
+        )));
+
+        $this->assertNotEmpty($matched,
+            'the door refused a merchant\'s settlement and recorded nothing. The merchant is shown '
+            . 'a sentence that withholds the reason on purpose, so with no log line an operator '
+            . 'cannot answer their question at all. Lines seen: '
+            . json_encode(array_column($lines, 1)));
+
+        $this->assertSame((int) $order->id, (int) ($matched[0][2]['order_id'] ?? 0),
+            'the refusal names the order it refused.');
+
+        $this->assertSame('cod', (string) ($matched[0][2]['payment_type'] ?? ''),
+            'the refusal names the payment type, which is what tells an operator reading the log '
+            . 'that this was the COD rule and not one of the three refusals above it in the same '
+            . 'handler.');
+
+        $this->assertSame('Paid', (string) ($matched[0][2]['new_payment_status'] ?? ''),
+            'the refusal names the transition that was asked for.');
     }
 
     // =============================================================================================
@@ -398,7 +500,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_recorded_verified_collection_settles_the_order_and_credits_the_wallet(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->codOrder();
 
@@ -441,7 +543,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_once_the_mechanism_is_available_the_door_refuses_an_unevidenced_settlement(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->codOrder();
 
@@ -499,7 +601,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_recorded_but_unconfirmed_collection_is_refused_as_pending_not_as_missing(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->codOrder();
 
@@ -540,25 +642,44 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     }
 
     /**
-     * **AND WHILE IT IS UNAVAILABLE THE COLUMN WRITE IS PRESERVED. THAT IS `J20`, NOT AN OMISSION.**
+     * **AND WHERE THE MIGRATION HAS NOT BEEN EXECUTED THE COLUMN WRITE IS STILL PRESERVED. THAT IS
+     * `J20`, NOT AN OMISSION — AND IT IS PRODUCTION'S STATE TODAY.**
      *
      * `J20` (2026-11-29) ruled on the adjacent question and its words are in
      * `markFinancialAsPaid()`: *"NOTHING IS REFUSED AT THE DOOR ... a genuine late payment on a
      * settled order HAS to stay recordable, because refusing it is the regression the settled-order
      * echo fix exists to close. What is withheld is the WALLET CREDIT."*
      *
-     * The same applies here with one extra reason: while `cod_collection_events` has no table, a
+     * The same applies with one extra reason: where `cod_collection_events` does not exist a
      * merchant has NO route to record a collection, so refusing the column write would remove a
      * legitimate action and leave nothing in its place. `OWNER-DECISION-PACKAGE.md`'s `J57` entry
      * measured that trade and called it "a worse product than the hole". The money harm is closed
      * by the credit gate above, which needs no table.
+     *
+     * **THE TABLE IS DROPPED HERE ON PURPOSE, AND THIS IS NOT A CONTRIVANCE.** `P04-COD-01`
+     * migrated the table on 2026-12-04 under an authorisation that says, verbatim, *"No production
+     * execution is authorized"* — so production, and every environment whose migrations have not
+     * been run, IS this environment. Without this case that behaviour would have no coverage at
+     * all the moment the suite started migrating the table, and the branch in
+     * `refusalForAssertedSettlement()` that answers null while the mechanism is unavailable would
+     * be deletable with every test still green. The drop is inside the per-test transaction and
+     * `RefreshDatabase` rolls it back.
+     *
+     * RENAMED from `test_while_the_mechanism_is_unavailable_...`, because "while" said the
+     * mechanism was unavailable everywhere and it is now unavailable only where the migration has
+     * not run.
      */
     #[Test]
-    public function test_while_the_mechanism_is_unavailable_the_column_write_is_preserved(): void
+    public function test_where_the_migration_has_not_run_the_column_write_is_preserved(): void
     {
-        $this->assertFalse(Schema::hasTable(CodCollectionService::TABLE),
-            'premise: the mechanism is unavailable in this test. If the migration has been '
-            . 'promoted, this case is obsolete and the one above it is the live contract.');
+        Schema::drop(CodCollectionService::TABLE);
+
+        $this->assertFalse(CodSettlementRule::mechanismIsAvailable(),
+            'premise: the rule still reports the mechanism as available after its table was '
+            . 'dropped, so this case would be measuring the migrated state twice. '
+            . '`mechanismIsAvailable()` reads `Schema::hasTable()` through '
+            . '`CodCollectionService::isAvailable()`; if it has started caching, this case needs '
+            . 'to clear that cache rather than be deleted.');
 
         [$merchant, , $order] = $this->codOrder();
 
@@ -568,9 +689,11 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
         ])->assertOk();
 
         $this->assertSame('Paid', $this->storedPaymentStatus($order),
-            'the door refused the column write while a merchant had no route to record a '
-            . 'collection. That removes a legitimate action and replaces it with nothing — which '
-            . 'is the closure-by-disablement the owner refused in J57.');
+            'the door refused the column write in an environment where a merchant has no route to '
+            . 'record a collection. That removes a legitimate action and replaces it with nothing '
+            . '— the closure-by-disablement the owner refused in `J57` — and it is what a '
+            . 'production database would do on the day the gate was deployed without the '
+            . 'migration.');
     }
 
     /**
@@ -584,7 +707,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_cod_order_can_still_be_moved_back_to_unpaid(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $order] = $this->codOrder(['payment_status' => 'Paid']);
 
@@ -611,11 +734,23 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
      *
      * The insert is raw and deliberately bypasses `CodCollectionService`'s write rules, because
      * reproducing a legacy row is the scenario and the service is what refuses it today.
+     *
+     * **THE RECORDER-LESS VARIANT OF THIS ROW IS NO LONGER WRITABLE AT ALL, AND THAT IS A SCHEMA
+     * FACT FOUND BY THIS CASE.** Until 2026-12-04 this fixture carried `'recorded_by' => null`,
+     * which the GATE F draft's nullable column accepted. `P04-COD-01`'s migration makes
+     * `recorded_by` and `recorded_by_type` `NOT NULL`, so the insert now raises an integrity
+     * violation -- i.e. a collection attributable to NOBODY cannot be stored, which is what
+     * `CodCollectionService::rejectionReason()` already refused at the door and what
+     * `CodSettlementRule::collectorAuthorityRefusal()` refuses at the credit. Three layers, and
+     * this case keeps the only one of them that a raw write can reach.
+     *
+     * So the row below names a real recorder. The scenario is unchanged: what makes it a legacy row
+     * is that the AMOUNT does not settle the order, not that nobody entered it.
      */
     #[Test]
     public function test_a_legacy_event_that_does_not_settle_the_order_refuses_the_credit(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->codOrder();
 
@@ -623,13 +758,16 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
             'order_id' => (int) $order->id,
             'store_id' => $store->id,
             'collector_type' => 'courier',
-            'collector_id' => 7,
+            'collector_id' => $this->aCourierOf($order)->id,
             /* 240.00 against a 250.00 order: a PARTIAL collection, which this product has no record
                shape for and must never read as settlement. */
             'amount' => 240.00,
             'collected_at' => '2026-12-01 09:00:00',
             'evidence' => 'signed delivery note 4471',
-            'recorded_by' => null,
+            /* A real recorder, because the column is NOT NULL since `P04-COD-01`. The docblock
+               above records what this used to be and why the change is the schema working. */
+            'recorded_by' => (int) $merchant->id,
+            'recorded_by_type' => 'user',
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -709,7 +847,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_the_recording_door_refuses_an_event_missing_any_approved_field(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         $cases = [
             'collector_type' => ['collector_type' => 'warehouse'],
@@ -765,7 +903,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_collection_that_does_not_settle_the_order_is_refused(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         foreach (['short' => 249.00, 'over' => 251.00] as $label => $amount) {
             [$merchant, , $order] = $this->codOrder();
@@ -794,7 +932,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_merchant_cannot_record_a_collection_against_another_stores_order(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$attacker, , ] = $this->codOrder();
         [, $victimStore, $victimOrder] = $this->codOrder();
@@ -810,7 +948,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
          * the assertion satisfiable by the absence of the thing under test: the skill's second way
          * a test passes for the wrong reason, met in this very file. The policy's refusal is 403
          * (`Illuminate\Auth\Access\AuthorizationException` from `$this->authorize()`), and
-         * `test_the_recording_door_refuses_legibly_while_the_table_is_absent` is the control that
+         * `test_the_recording_door_refuses_legibly_where_the_migration_has_not_run` is the control that
          * the route is reachable at all.
          */
         $this->assertSame(403, $response->status(),
@@ -826,7 +964,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_the_recording_door_refuses_a_non_cod_order(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $order] = $this->codOrder(['payment_type' => 'stripe']);
 
@@ -848,7 +986,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_the_recording_door_refuses_a_merchant_without_manage_order(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, $store, $order] = $this->codOrder();
 
@@ -870,14 +1008,29 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     }
 
     /**
-     * AND WHILE THE MECHANISM IS UNAVAILABLE THE DOOR SAYS SO rather than reporting success it did
+     * AND WHERE THE MIGRATION HAS NOT RUN THE DOOR SAYS SO rather than reporting success it did
      * not achieve. The route exists, is authorised, and refuses with the gate's name in it — which
-     * is what makes the remaining owner act legible instead of a silent no-op.
+     * is what makes the remaining act legible instead of a silent no-op.
+     *
+     * **THE TABLE IS DROPPED FOR THIS CASE, FOR THE REASON `test_where_the_migration_has_not_run_the_column_write_is_preserved`
+     * GIVES:** the 2026-12-04 authorisation says *"No production execution is authorized"*, so
+     * production is exactly this environment and this sentence is live product behaviour there.
+     * Deleting the case because the suite now migrates the table would have left
+     * `MESSAGE_MECHANISM_UNAVAILABLE` and the `isAvailable()` branch of
+     * `CodCollectionController::store()` with no coverage at all, in the window where they are the
+     * only thing a production merchant would see.
+     *
+     * THE 404 ASSERTION IS KEPT AND IS NOT REDUNDANT: it is this file's control that
+     * `/cod-collection` is a real route, and two other cases cite it as such.
      */
     #[Test]
-    public function test_the_recording_door_refuses_legibly_while_the_table_is_absent(): void
+    public function test_the_recording_door_refuses_legibly_where_the_migration_has_not_run(): void
     {
-        $this->assertFalse(Schema::hasTable(CodCollectionService::TABLE), 'premise: no table.');
+        Schema::drop(CodCollectionService::TABLE);
+
+        $this->assertFalse(CodSettlementRule::mechanismIsAvailable(),
+            'premise: the mechanism still reports as available after its table was dropped, so '
+            . 'this case would be measuring the migrated state instead of the unmigrated one.');
 
         [$merchant, , $order] = $this->codOrder();
 
@@ -895,7 +1048,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
 
         $this->assertStringContainsString('GATE F', (string) $response->json('message'),
             'the refusal does not name the gate, so a merchant and an operator both read it as a '
-            . 'bug rather than as the one remaining owner act.');
+            . 'bug rather than as the one remaining act.');
     }
 
     // =============================================================================================
@@ -1030,7 +1183,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_posted_collector_id_is_judged_and_not_coerced(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         /*
          * `(int)` OF A NON-EMPTY ARRAY IS `1`, WHATEVER IT CONTAINS, so the array shape can only
@@ -1345,7 +1498,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_the_withheld_creation_credit_completes_once_a_collection_is_recorded(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->codOrder(['payment_status' => 'Paid']);
 
@@ -1400,7 +1553,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_courier_collector_must_name_a_delivery_boy_of_the_orders_store(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $order] = $this->codOrder();
         [, , $otherStoresOrder] = $this->codOrder();
@@ -1460,7 +1613,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_merchant_collector_must_name_a_user_of_the_orders_store(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->codOrder();
         [$otherMerchant, , ] = $this->codOrder();
@@ -1549,7 +1702,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_a_delivery_company_collector_is_still_only_a_positive_integer(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         $this->assertFalse(Schema::hasTable('delivery_companies'),
             'a `delivery_companies` table now exists, so the one collector type this workflow '
@@ -1599,7 +1752,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_the_order_id_validator_distinguishes_a_missing_order_from_a_foreign_one(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $ownOrder] = $this->codOrder();
         [, , $foreignOrder] = $this->codOrder();
@@ -1653,7 +1806,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_evidence_longer_than_the_byte_safe_limit_is_refused_at_the_door(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $order] = $this->codOrder();
 
@@ -1714,7 +1867,7 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
     #[Test]
     public function test_the_platform_operator_records_against_the_orders_own_store(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
         $this->satisfyUpdaterGate();
 
         /*

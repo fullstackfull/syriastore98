@@ -76,7 +76,11 @@ use Illuminate\Support\Facades\Schema;
 class CodCollectionService
 {
     /**
-     * The table this writes. Declared by NO migration -- see the draft under _gate_f_pending/.
+     * The table this writes. **Declared by `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php` since `P04-COD-01`, 2026-12-04** --
+     * this line said "Declared by NO migration" until that promotion, and the superseded draft is
+     * parked under `_gate_f_pending/` for history only. `isAvailable()` still asks the SCHEMA and
+     * not the migration file, because an unmigrated environment is production's real state until
+     * the owner runs it: *"No production execution is authorized."*
      *
      * AND THE TWO `DB::table()` CALLS BELOW SPELL IT OUT AS A LITERAL RATHER THAN USING THIS
      * CONSTANT, WHICH IS DELIBERATE DUPLICATION. `RawQueryTenancyInventoryTest`'s per-table
@@ -93,6 +97,17 @@ class CodCollectionService
      * they cannot drift.
      */
     public const TABLE = 'cod_collection_events';
+
+    /** True only where a row really exists for THIS order in THIS store -- see writeFailureMessage(). */
+    public const MESSAGE_ALREADY_RECORDED = 'This order already has a recorded cash collection.';
+
+    /**
+     * THE HONEST ALTERNATIVE. It does not guess at the cause, because the door cannot know it --
+     * the insert threw and `record()` logged the identifiers. What it must not do is name a cause
+     * that is false, so it names the ACT that failed and leaves the merchant still chasing the
+     * cash rather than believing it is accounted for.
+     */
+    public const MESSAGE_WRITE_FAILED = 'The cash collection could not be recorded. Nothing has been saved for this order, so the collection is still outstanding.';
 
     /** Who may have taken the cash. The decision names exactly these three. */
     public const COLLECTOR_TYPES = ['merchant', 'courier', 'delivery_company'];
@@ -142,13 +157,74 @@ class CodCollectionService
      * WHY THIS IS NOT A DEFECT ON ITS OWN. A merchant recording that a COURIER took the cash is a
      * workflow the owner's ruling keeps open (*"An unconfirmed collection may remain pending"*),
      * so the door cannot force the type to `merchant`. What the type must not do is let the caller
-     * pick a WEAKER evidence rule, and that is what {@see
-     * \App\Services\CodSettlementRule::evidencePolicyAsymmetry()} prevents.
+     * pick a WEAKER evidence rule, and **as of 2026-12-04 it cannot**: this constant is the set
+     * {@see \App\Services\CodSettlementRule::evidencePolicySubjects()} judges any caller-chosen
+     * label against, so every label gets the same policy. **THIS PARAGRAPH NAMED
+     * `CodSettlementRule::evidencePolicyAsymmetry()` AS THE THING THAT PREVENTED IT, AND THAT WAS A
+     * DOCBLOCK ASSERTING A PROTECTION IT DID NOT HAVE** -- that method only REPORTS a lopsided
+     * configuration and fails the build on it, which says nothing about a row already written under
+     * a configuration that has since changed. It remains as the hygiene signal; the rule is in the
+     * money path.
      *
      * @see \App\Services\CodSettlementRule::collectorAuthorityRefusal() for the AUTHORITY half,
      *      which option D closed: naming a type cannot grant that type's authority.
      */
     public const SELF_SELECTABLE_COLLECTOR_TYPES = self::COLLECTOR_TYPES;
+
+    /**
+     * THE (recorder kind => collector type) PAIRS THIS PLATFORM *DERIVES*. `J410` limb 2, owner
+     * ruling 2026-12-04: *"Collector identity and type must be derived from authoritative
+     * authenticated identity, assignment and authorized collection context. Caller-selected
+     * strings must not determine which security or evidence policy applies."*
+     *
+     * WHY A PAIR AND NOT A RECORDER KIND. `recorded_by_type` identifies the DOOR -- neither writer
+     * takes it from its caller and `CodCollectorAuthorityTest` asserts that on the source -- and
+     * the door is what decides whether the collector type was asked for or written as a literal.
+     * `Api\CodCourierConfirmationController::confirm()` writes `('deliveryboy', 'courier')` and
+     * reads neither from its caller; `CodCollectionController::store()` writes `'user'` and takes
+     * the TYPE from the request. So the pair, and not either half alone, is the fact.
+     *
+     * ENUMERATED, NOT INFERRED, which is this file's own discipline three methods down
+     * ({@see self::collectorDoesNotBelongToThisStore()}, *"the safe set is the thing to
+     * enumerate"*) and CLAUDE.md's twice over. Anything outside this map is CLAIMED, so a door
+     * added later that reads a type from its caller is judged by the strictest rule until somebody
+     * adds its pair here deliberately -- the failure direction that costs a lopsided policy rather
+     * than a wallet.
+     *
+     * NOT A SECOND COPY OF THE AUTHORITY RULE. Whether a courier's confirmation is *authoritative*
+     * also needs the ORDER's assignment and the collector id, and that stays in
+     * {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()}. This map answers only
+     * the narrower question "did the caller choose this label", which no order can answer.
+     */
+    public const DERIVED_COLLECTOR_TYPE_BY_RECORDER = ['deliveryboy' => 'courier'];
+
+    /**
+     * Was this event's collector type written by the platform rather than chosen by the caller?
+     *
+     * Accepts the array shape the write doors build and the row shape the settlement read holds,
+     * because the same question is asked on both sides and a second overload would be a second
+     * definition. Unknown or absent values answer **false**, i.e. "claimed", which is the
+     * fail-closed direction: an event whose provenance cannot be established is judged by the
+     * strictest rule rather than by the cell its own label names.
+     *
+     * @param  object|array  $event
+     */
+    public static function collectorTypeWasDerived($event): bool
+    {
+        $recorder = strtolower(trim((string) (
+            is_array($event) ? ($event['recorded_by_type'] ?? '') : ($event->recorded_by_type ?? '')
+        )));
+
+        $type = strtolower(trim((string) (
+            is_array($event) ? ($event['collector_type'] ?? '') : ($event->collector_type ?? '')
+        )));
+
+        if ($recorder === '' || $type === '') {
+            return false;
+        }
+
+        return (self::DERIVED_COLLECTOR_TYPE_BY_RECORDER[$recorder] ?? null) === $type;
+    }
 
     /** Money comparison tolerance, matching PaymentVerificationService::codMayBeSettled(). */
     private const AMOUNT_TOLERANCE = 0.005;
@@ -303,7 +379,20 @@ class CodCollectionService
          * THE REFUSAL ECHOES AT MOST 60 CHARACTERS of what was typed. The field accepts 16,000, and
          * a sentence that quotes all of them back is not a message a merchant can read.
          */
-        $digits = (int) config('cod.evidence_reference_digits.' . $type, 1);
+        /*
+         * AND THE FLOOR IS THE ONE THE SETTLEMENT READ WILL APPLY, NOT THE ONE THIS EVENT'S OWN
+         * LABEL NAMES -- `J410` limb 2, owner ruling 2026-12-04. {@see
+         * \App\Services\CodSettlementRule::governingReferenceDigits()} is the single definition:
+         * for a claimed type it is the strictest floor among the types the caller could have
+         * claimed, and for a derived one it is that collector's own cell.
+         *
+         * BOTH DOORS MUST READ THE SAME NUMBER, and that is this call rather than a copy. If this
+         * door read the CLAIMED cell while the settlement read used the strictest, a merchant could
+         * write a row that passes here and can never settle -- and the unique index above means
+         * they could never replace it either. The refusal sentence quotes the number it actually
+         * applied for the same reason.
+         */
+        $digits = CodSettlementRule::governingReferenceDigits($event);
 
         if ($digits > 0 && preg_match('/[0-9]{' . $digits . ',}/', $evidence) !== 1) {
             return sprintf(
@@ -340,6 +429,38 @@ class CodCollectionService
         if (! in_array($recorderType, self::RECORDER_TYPES, true)) {
             return 'recorded_by_type must say what kind of principal entered this event, and be one '
                 . 'of: ' . implode(', ', self::RECORDER_TYPES);
+        }
+
+        /*
+         * AND THE RECORDER'S ID, WHICH THE KIND ALONE DOES NOT CARRY. `J270`; added 2026-12-04 when
+         * the table was promoted and the column became `NOT NULL`.
+         *
+         * THE GAP THIS CLOSES WAS IN THE *MERCHANT* ARM AND NOWHERE ELSE, which is why reading the
+         * rules together found it and reading either alone did not.
+         * `CodSettlementRule::collectorAuthorityRefusal()` requires `recorded_by > 0` on the COURIER
+         * arm -- it has to, because a courier confirmation is defined as the collector confirming
+         * their own collection, so the id is compared. The merchant arm asks only whether a PANEL
+         * principal entered the event, i.e. the KIND. So an event with `recorded_by_type = 'user'`
+         * and no recorder id satisfied every rule and settled with **nobody named** -- in the
+         * collector-liability trail the 2026-10-24 decision exists to preserve.
+         *
+         * NOT REACHABLE THROUGH EITHER SHIPPED DOOR, and that is stated rather than left for a
+         * reader to assume a hole was live: `CodCollectionController::store()` is behind `auth` and
+         * writes `auth()->id()`, and `Api\CodCourierConfirmationController::confirm()` writes the
+         * courier's own id. `record()`'s own fallback (`$event['recorded_by'] ?? auth('web')->id()
+         * ?: null`) is what could produce it, from a context with no web session. So this is a
+         * LATENT defect, closed at the rule and at the schema together.
+         *
+         * REQUIRED RATHER THAN DEFAULTED, for the reason the kind above gives: the unique index
+         * means an unattributable event occupies the order's one slot for ever, so a sentence
+         * naming the field is the only shape in which the caller can fix it. And a default would be
+         * worse here than for the kind -- there is no id that could stand in for "whoever did this".
+         */
+        $recordedBy = (int) ($event['recorded_by'] ?? 0);
+
+        if ($recordedBy <= 0) {
+            return 'recorded_by must name the principal who entered this event; a collection '
+                . 'attributable to nobody is not evidence that cash was collected';
         }
 
         return null;
@@ -612,14 +733,22 @@ class CodCollectionService
             Log::critical('COD collection cannot be recorded: cod_collection_events has no table', [
                 'order_id' => $order->id ?? null,
                 'store_id' => $order->store_id ?? null,
-                'gate' => 'GATE F -- promote the draft under database/migrations/_gate_f_pending/',
+                /*
+                 * THE SENTENCE AN OPERATOR READS DURING AN INCIDENT, so it names the act that is
+                 * actually outstanding. It said "promote the draft under _gate_f_pending/" until
+                 * 2026-12-04; the migration exists now, so the remaining act is RUNNING it, and
+                 * sending an operator to a parked draft would have them promote a superseded file
+                 * alongside the real one.
+                 */
+                'gate' => 'the cod_collection_events migration has not been run in this environment'
+                    . ' -- database/migrations/2026_12_04_000100_create_cod_collection_events_table.php',
             ]);
 
             return false;
         }
 
         /*
-         * THE INSERT IS GUARDED BECAUSE THE DRAFT SCHEMA HAS A UNIQUE INDEX ON `order_id`, AND THIS
+         * THE INSERT IS GUARDED BECAUSE THE SCHEMA HAS A UNIQUE INDEX ON `order_id`, AND THIS
          * METHOD'S OWN DOCBLOCK PROMISES IT NEVER THROWS. `J57`.
          *
          * One event per order is deliberate -- the draft says so in terms, because a second
@@ -698,6 +827,32 @@ class CodCollectionService
      *
      * @param \App\Models\Order $order
      */
+    /**
+     * THE SENTENCE A DOOR SAYS WHEN `record()` RETURNED FALSE -- chosen by asking, not assumed.
+     *
+     * All three COD doors used to map EVERY failed write to *"This order already has a recorded
+     * cash collection"*. That is the DESIGNED cause (the unique index on `order_id` is what makes
+     * a replay a refusal rather than a second collection) but it is not the only one, and the
+     * others are money paths: a merchant who reads it stops chasing cash that was never recorded.
+     *
+     * THE CASE THAT PROVES THE TWO ARE DIFFERENT, because it is not hypothetical: the unique index
+     * is on `order_id` ALONE, while `verifiedCollectionForOrder()` reads `order_id` AND `store_id`
+     * (see its docblock for why that predicate is not redundant). So an event row carrying this
+     * order's id under ANOTHER store fails the insert while this store genuinely has no
+     * collection -- and that is precisely the cross-store data fault the predicate exists to
+     * catch. `CodCollectionApiDoorTest` drives it in both directions.
+     *
+     * ONE METHOD RATHER THAN THREE `if`s, because the three doors are an admin API handler, a
+     * courier API handler and a web controller, and a message that must be true of a row in the
+     * database is the kind of claim that goes stale in two of three copies. `J270`.
+     */
+    public function writeFailureMessage($order): string
+    {
+        return $this->verifiedCollectionFor($order) !== null
+            ? self::MESSAGE_ALREADY_RECORDED
+            : self::MESSAGE_WRITE_FAILED;
+    }
+
     public function verifiedCollectionFor($order): ?object
     {
         if ($order === null) {

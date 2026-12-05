@@ -61,10 +61,18 @@ use App\Models\Order;
  * 4. **`payment_status` IS DELIBERATELY *NOT* IN THE PREDICATE, and the reason is measured in this
  *    repository.** Requiring `Paid` would mark every COD buyer unverified for good: the traceability
  *    matrix's `P04-COD-01` row records that `App\Services\CodCollectionService` writes to
- *    `cod_collection_events`, that table has **no migration** (it is still a `.draft` under
- *    `database/migrations/_gate_f_pending/`), so `isAvailable()` is false and **no COD order can
- *    ever be settled through the approved mechanism**; and `P04-COD-02` records that asserting
- *    `Paid` on a COD order at creation is refused outright by owner decision `D-06`. COD is a named
+ *    `cod_collection_events`. **THAT TABLE NOW HAS A MIGRATION** --
+ *    `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`, `P04-COD-01`,
+ *    2026-12-04 -- and this clause said it had **none** until then, concluding that "no COD order
+ *    can ever be settled through the approved mechanism". **THE CONCLUSION BELOW IS UNCHANGED AND
+ *    THE PREMISE IS NOW STRONGER, WHICH IS WHY THE CORRECTION IS WORTH MAKING RATHER THAN DELETING
+ *    THE CLAUSE:** a COD order can now settle, but ONLY against an authoritative collection event,
+ *    so a COD order is `Unpaid` for its whole delivery life and `Paid` only once cash is recorded
+ *    and evidenced. Requiring `Paid` here would therefore still mark every COD buyer unverified for
+ *    the entire period they are a real customer, and would mark them unverified for good in any
+ *    environment where the migration has not been run -- which is production until the owner runs
+ *    it. And `P04-COD-02` records that asserting `Paid` on a COD order at creation is refused
+ *    outright by owner decision `D-06`. COD is a named
  *    Phase 04 scope element and a first-class Syrian payment method. A clause that silently excluded
  *    it would be a product decision disguised as a technicality.
  *

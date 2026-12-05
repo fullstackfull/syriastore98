@@ -474,7 +474,25 @@ try {
      * inside this month, inside the last seven days and inside this year. `last-month` is the one
      * branch that must see NONE of it, which check 4 uses as its own control.
      */
-    $today = Carbon::now()->startOfDay()->addHours(9);
+    /*
+     * ALWAYS IN THE PAST, AND ALWAYS TODAY.
+     *
+     * This read `startOfDay()->addHours(9)` -- a FIXED WALL CLOCK -- and `orders.order_date` is a
+     * `dateTime`, so every run before 09:00 stamped all five orders in the FUTURE. A handler that
+     * clamped its window at `now()` then excluded them, and this script reported a money
+     * regression against correct code: 103 checks / 0 failed on 2026-12-04, 103 / 1 on 2026-12-05
+     * with `ReportController.php` byte-identical between the two runs. Same hazard class as
+     * `verify-ana005-sales-collection-on-mysql`, which CLAUDE.md records for the same reason.
+     *
+     * One second ago, floored at the start of today: inside every window the four branches use,
+     * never ahead of `now()`, and not midnight except in the first second of a day -- so a window
+     * whose upper bound is wrongly pinned at midnight is still caught rather than masked.
+     */
+    $today = Carbon::now()->subSecond();
+
+    if ($today->lt(Carbon::now()->startOfDay())) {
+        $today = Carbon::now()->startOfDay();
+    }
 
     /* paid:      500.00, of which 50 delivery and 25 tax, 10 coupon, 2 units */
     $order(2, $today, 500.00, 50.00, 25.00, 10.00, 'paid', 500.00, 2);

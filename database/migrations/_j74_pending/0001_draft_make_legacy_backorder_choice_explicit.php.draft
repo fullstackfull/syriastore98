@@ -1,6 +1,8 @@
 <?php
 
+use App\Support\Commerce\BackorderPolicy;
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -118,11 +120,49 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    /** The words a row may carry that mean the merchant decided. Mirrors `BackorderPolicy::CHOICES`. */
-    private const RECOGNISED = ['not_allow', 'notify_customer', 'allow'];
+    /* No local copy of the recognised words lives here any more. It used to -- as
+       `private const RECOGNISED`, "mirroring" `BackorderPolicy::CHOICES` -- and a mirror is a
+       copy that nothing keeps in step. `up()` now asks `BackorderPolicy` itself. */
 
     public function up(): void
     {
+        /*
+         * THE SELECTION IS MADE BY THE SHIPPED READER, NOT BY A SECOND COPY OF ITS RULE IN SQL.
+         *
+         * This was one statement per table until a dev/test execution on a real MariaDB measured
+         * what the statement actually did (`verify-j74-legacy-backorder-backfill-on-mysql.php`).
+         * The rule was transcribed into `orWhereNotIn('stock_order_status', [...])`, and a
+         * transcription of a predicate into another language is the same hazard this repository
+         * records for a duplicated figure and a second copy of a brace walk: the copy was wrong
+         * and nothing said so.
+         *
+         * `BackorderPolicy::recognised()` trims and then compares byte-exactly. The SQL `NOT IN`
+         * is resolved by the SERVER under the column's collation, which ignores TRAILING spaces
+         * on a PAD SPACE collation, never ignores LEADING ones, and is case-INSENSITIVE on a
+         * `_ci` column. Three stored shapes therefore moved, MEASURED, not reasoned:
+         *
+         *     ' allow'            reader: PERMIT  ->  rewritten to not_allow  ->  REFUSE
+         *     ' notify_customer'  reader: PERMIT  ->  rewritten to not_allow  ->  REFUSE
+         *     ' allow' (variant)  reader: PERMIT  ->  rewritten to not_allow  ->  REFUSE
+         *
+         * That is not a tidy-up. It is the platform SILENTLY REVERSING a merchant's explicit
+         * decision to accept backorders -- precisely what *"do not silently reinterpret existing
+         * production records"* forbids -- and it was invisible to every instrument: SQLite is
+         * byte-exact so the suite could not express it, and the draft's own docblock claimed the
+         * migration "changes no behaviour at all on the day it runs".
+         *
+         * The fix is not a better `whereRaw`. A cleverer SQL predicate is still a second copy:
+         * `TRIM()` strips spaces only, while PHP's `trim()` also strips tabs, newlines, carriage
+         * returns, NUL and vertical tabs, so `"allow\t"` would flip for the same reason one space
+         * did. So the rows are resolved by `BackorderPolicy::forUpdate(null, $current)` -- the
+         * SHIPPED public method the product itself calls when a merchant saves a product, which
+         * is `recognised($current) ?? NOT_ALLOW`. The migration and the reader cannot disagree,
+         * because they are now the same predicate rather than two spellings of one.
+         *
+         * A consequence worth stating: a recognised word that carries whitespace is NORMALISED to
+         * the word rather than overwritten with `not_allow`. `' allow'` becomes `'allow'`, and
+         * the merchant keeps the choice they made.
+         */
         if (Schema::hasTable('products') && Schema::hasColumn('products', 'stock_order_status')) {
             /*
              * `track_stock <> 0` AND NOT `= 1`: the column is `integer` and nothing constrains it to
@@ -130,13 +170,9 @@ return new class extends Migration
              * negative keeps an unexpected value on the TRACKED side, which is the side the reader
              * now refuses -- i.e. the two agree about an unexpected value instead of disagreeing.
              */
-            $products = DB::table('products')
-                ->where('track_stock', '<>', 0)
-                ->where(function ($q) {
-                    $q->whereNull('stock_order_status')
-                        ->orWhereNotIn('stock_order_status', self::RECOGNISED);
-                })
-                ->update(['stock_order_status' => 'not_allow']);
+            $products = $this->resolveWithTheReader(
+                DB::table('products')->where('track_stock', '<>', 0)
+            );
 
             /* The affected row count is printed rather than logged: this runs under an operator's
                own `migrate`, and the count is the figure they need in front of them at the time.
@@ -146,15 +182,54 @@ return new class extends Migration
         }
 
         if (Schema::hasTable('product_variants') && Schema::hasColumn('product_variants', 'stock_order_status')) {
-            $variants = DB::table('product_variants')
-                ->where(function ($q) {
-                    $q->whereNull('stock_order_status')
-                        ->orWhereNotIn('stock_order_status', self::RECOGNISED);
-                })
-                ->update(['stock_order_status' => 'not_allow']);
+            $variants = $this->resolveWithTheReader(DB::table('product_variants'));
 
             fwrite(STDOUT, 'J74 backfill: ' . $variants . ' product_variants rows made explicit' . PHP_EOL);
         }
+    }
+
+    /**
+     * Walk a table in chunks and write back whatever the SHIPPED reader resolves each stored value
+     * to, touching only the rows where that differs from what is stored.
+     *
+     * Chunked by primary key rather than done in one statement, which is the cost of using the
+     * real predicate instead of a transcription of it. `orderBy('id')` with `where('id', '>', ...)`
+     * rather than `offset`, so a concurrent insert cannot make the walk skip a row.
+     */
+    private function resolveWithTheReader(Builder $query): int
+    {
+        $changed = 0;
+        $lastId = 0;
+
+        while (true) {
+            $rows = (clone $query)
+                ->where('id', '>', $lastId)
+                ->orderBy('id')
+                ->limit(500)
+                ->get(['id', 'stock_order_status']);
+
+            if ($rows->isEmpty()) {
+                break;
+            }
+
+            foreach ($rows as $row) {
+                $lastId = (int) $row->id;
+
+                /* `forUpdate(null, $current)` is `recognised($current) ?? NOT_ALLOW` -- the exact
+                   resolution the product performs when a merchant saves. Nothing posted, so the
+                   stored value is the only input. */
+                $resolved = BackorderPolicy::forUpdate(null, $row->stock_order_status);
+
+                if ($resolved === $row->stock_order_status) {
+                    continue;
+                }
+
+                (clone $query)->where('id', $row->id)->update(['stock_order_status' => $resolved]);
+                $changed++;
+            }
+        }
+
+        return $changed;
     }
 
     /**

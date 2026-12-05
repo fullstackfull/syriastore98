@@ -110,7 +110,19 @@ class SSLCommerzPaymentController extends Controller
             'form_params' => $sslcommerz_data,
             'timeout' => 30,
             'connect_timeout' => 30,
-            'verify' => false,
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `'verify' => false`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            'verify' => true,
         ]);
 
         $body = $response->getBody();

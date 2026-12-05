@@ -89,6 +89,44 @@ use Tests\Feature\Security\SecurityTestCase;
  * `CodSettlementWorkflowTest::test_once_the_mechanism_is_available_the_door_refuses_an_unevidenced_settlement`
  * becomes the live contract for this door.**
  *
+ * =================================================================================================
+ *  **THE SECOND HALF CLOSED ON 2026-12-04. `P04-COD-01`. READ THIS BEFORE THE CASES BELOW.**
+ * =================================================================================================
+ *
+ * The paragraph above said what would happen, and it happened. The owner authorised, on 2026-12-04:
+ * *"Development and test preparation of the COD collection-evidence table and surface is
+ * authorized. No production execution is authorized."* So `cod_collection_events` now has a real,
+ * discoverable migration -- `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`,
+ * whose structure is measured rather than inferred ({@see \App\Support\Database\CodCollectionEventSchema})
+ * -- and the three conditions this file named as the reason the gate could not be built are met:
+ * the table exists, `CodCollectionController` can write it, and a merchant therefore HAS a route to
+ * record a collection.
+ *
+ * **NOT ONE LINE OF HANDLER CODE CHANGED TO CLOSE THIS.** `refusalForAssertedSettlement()` was
+ * already keyed on `CodSettlementRule::mechanismIsAvailable()`, which asks whether the table
+ * exists, so promoting the migration flipped the door from "nothing is refused" to "an event is
+ * required" by itself. That is what the docblock above predicted in the words *"the gate completes
+ * itself without a further code change"*, and it is the reason this file's two cases could be
+ * inverted rather than rewritten.
+ *
+ * **WHAT THAT MEANS FOR THE TWO HALVES.** Both are now closed:
+ *
+ *   - the WALLET credit was already refused (`J57`, live since 2026-12-02) and still is;
+ *   - the `payment_status` COLUMN no longer reaches `Paid` on a COD order with no authoritative
+ *     collection event. The argument that used to keep it open -- *"that would stop a merchant
+ *     recording a genuine collection at all, which is a worse product than the hole"* -- has
+ *     expired, because recording a genuine collection is now exactly what a merchant can do.
+ *
+ * **AND THE REFUSAL IS A 200, NOT A 401 OR A 409.** `OrderController::order_payment_status()`
+ * answers `{status: false, message: ...}` with HTTP 200, which is the envelope the order detail
+ * page's AJAX already reads; CLAUDE.md records that the shipped Flutter admin app force-clears its
+ * session on any 401, so a 401 here would log merchants out for a refusal.
+ *
+ * **IN PRODUCTION THE MIGRATION HAS NOT BEEN EXECUTED, SO PRODUCTION IS STILL IN THE EARLIER
+ * STATE** -- the column still moves there and the wallet still does not. That is the authorisation
+ * boundary and not an oversight; `CodSettlementWorkflowTest` and `CodCourierConfirmationTest` each
+ * keep a case that DROPS the table to measure that environment, rather than deleting the coverage.
+ *
  * @see \App\Services\CodSettlementRule
  * @see \Tests\Feature\Commerce\CodSettlementWorkflowTest  the workflow, driven end to end
  */
@@ -110,24 +148,50 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * THE COLLECTION TABLE REALLY IS ABSENT, which is what makes the remedy unbuildable rather than
-     * merely unbuilt. If somebody promotes the migration, this premise fails and the whole file
-     * should be re-read: the gate becomes buildable and this pin becomes the thing to invert.
+     * **INVERTED ON 2026-12-04: THE COLLECTION TABLE IS MIGRATED, which is what makes every case
+     * below a statement about a BUILT mechanism rather than about an unbuildable one.**
+     *
+     * The case this replaces asserted the opposite and said so in its own message: *"If somebody
+     * promotes the migration, this premise fails and the whole file should be re-read: the gate
+     * becomes buildable and this pin becomes the thing to invert."* That is what happened, so the
+     * premise is inverted rather than deleted -- a reader arriving from `GAP-1409` or from
+     * `OWNER-DECISION-PACKAGE.md` needs to find the sentence that changed.
+     *
+     * KEYED ON THE MIGRATION AND NOT ONLY ON THE TABLE. `Schema::hasTable()` alone would also be
+     * satisfied by a `Schema::create()` somebody typed in a test helper -- the fabricated-schema
+     * failure mode `SecurityTestCase::assertCurrencyRatesIsMigrated()` exists to catch. So the
+     * discoverable migration file is asserted too, by name.
      */
     #[Test]
-    public function test_premise_the_collection_event_table_has_no_migration(): void
+    public function test_premise_the_collection_event_table_is_migrated(): void
     {
-        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('cod_collection_events'),
-            'PREMISE: `cod_collection_events` now exists. The owner-approved mechanism is therefore '
-            . 'buildable, this pin should be INVERTED, and the gate on '
-            . '`OrderController::order_payment_status()` should require a verified collection event '
-            . 'rather than refusing the transition outright.');
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('cod_collection_events'),
+            'PREMISE: `cod_collection_events` is absent again. If the migration was reverted, the '
+            . 'gate on `OrderController::order_payment_status()` silently re-opens -- '
+            . '`refusalForAssertedSettlement()` answers null while the mechanism is unavailable -- '
+            . 'and the two cases below are then asserting the wrong half. That is a regression on a '
+            . 'money path, not a test fault.');
 
         $this->assertFileExists(
+            base_path('database/migrations/2026_12_04_000100_create_cod_collection_events_table.php'),
+            'PREMISE: the migration is gone. The table existing without it means somebody built the '
+            . 'table by hand, which is the fabricated-schema failure mode: a suite green against a '
+            . 'hand-typed table is worse than a red one, because the columns it proves the workflow '
+            . 'against are not the columns production would get.'
+        );
+
+        /*
+         * AND THE SUPERSEDED DRAFT IS STILL PARKED, because it is the historical record of what the
+         * owner reconciled in the GATE F round and the thing the new migration had to be checked
+         * against. It is in `_gate_f_pending/` with a `.draft` suffix, which Laravel's
+         * non-recursive `glob($path . '/*_*.php')` discovery cannot reach -- the mechanical trap
+         * that created `GAP-1409` in the first place, kept here as a fact rather than as a risk.
+         */
+        $this->assertFileExists(
             base_path('database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft'),
-            'PREMISE: the draft migration is gone. If it was promoted, see above; if it was deleted, '
-            . 'the owner decision of 2026-10-24 has lost its implementation path and that is a '
-            . 'bigger finding than this one.'
+            'the superseded draft is gone. Deleting it loses the record of what the GATE F round '
+            . 'reconciled, which is what the 2026-12-04 migration was derived from and reconciled '
+            . 'against.'
         );
     }
 
@@ -154,24 +218,38 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * **INVERTED ON `J57`: THE COLUMN STILL MOVES AND THE MONEY NO LONGER DOES.**
+     * **INVERTED AGAIN ON 2026-12-04 (`P04-COD-01`): BOTH HALVES ARE NOW CLOSED.**
      *
-     * This case used to assert the column write alone, and passing meant the defect was live. It
-     * now asserts BOTH halves, so neither can change without saying so:
+     * THE HISTORY MATTERS AND IS KEPT, because this one case has carried three different
+     * assertions and each change was a decision:
      *
-     *   - `payment_status` reaches `Paid`, which is deliberate while the approved mechanism has
-     *     nowhere to write (this file's docblock derives it, and `J20` ruled the same way on the
-     *     adjacent question);
-     *   - **the store wallet does NOT move**, which is the defect the register row and the owner
-     *     decision package both describe as the reason this was a money path and not a status
-     *     column.
+     *   - ORIGINALLY it asserted the column write LANDED and the wallet moved, and passing meant
+     *     the defect was live. It was named `test_a_cod_order_can_still_be_marked_paid_after_creation`.
+     *   - ON `J57` (2026-12-02) the money half closed. The case became
+     *     `..._but_credits_nothing`: `payment_status` still reached `Paid`, the wallet did not
+     *     move. The column half was left open on this file's own argument, quoted in the docblock:
+     *     refusing it *"would stop a merchant recording a genuine collection at all, which is a
+     *     worse product than the hole."*
+     *   - NOW the table and the recording surface exist, so that argument has expired and the
+     *     column half closes too. **The merchant's remedy is no longer nothing; it is
+     *     `CodCollectionController`.**
      *
-     * The method name says "but credits nothing" rather than being deleted, because a reader
-     * arriving from `GAP-400` or from `OWNER-DECISION-PACKAGE.md` needs to find this file and see
-     * which half closed.
+     * WHAT IS ASSERTED, AND WHY EACH ONE IS HERE:
+     *
+     *   1. the column stays `Unpaid` -- the half that just closed;
+     *   2. the wallet still does not move -- the `J57` half, re-asserted rather than assumed,
+     *      because a door refusal that ALSO silently re-opened the credit would look like progress;
+     *   3. the response is HTTP 200 with `status: false` -- the envelope, which is a contract fact:
+     *      the order detail page's AJAX reads `data.status`, and a 401 force-logs-out the shipped
+     *      Flutter admin app;
+     *   4. the SENTENCE is the evidence-required one and not the mechanism-unavailable one. That is
+     *      the difference between *"record the collection"* (actionable) and *"this is held behind
+     *      GATE F"* (not), and getting it wrong would tell a merchant to wait for the owner when
+     *      the thing they need to do is available to them. Keyed on the reason, not the status --
+     *      CLAUDE.md: a missing row and a gate both give the same status and opposite facts.
      */
     #[Test]
-    public function test_a_cod_order_can_still_be_marked_paid_after_creation_but_credits_nothing(): void
+    public function test_a_cod_order_can_no_longer_be_marked_paid_without_a_collection_event(): void
     {
         [$merchant, $store] = $this->makeTenant();
         $this->grantPermission($merchant, 'Manage Order');
@@ -186,31 +264,48 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
 
         $before = (float) DB::table('store_wallets')->where('store_id', $store->id)->value('available_balance');
 
-        $this->actingAs($merchant)->post('/order-payment-status', [
+        $response = $this->actingAs($merchant)->post('/order-payment-status', [
             'order_id' => $order->id,
             'payment_status' => 'Paid',
         ]);
 
-        $after = (string) DB::table('orders')->where('id', $order->id)->value('payment_status');
+        $response->assertOk();
 
-        $this->assertSame('Paid', $after,
-            'THE COLUMN WRITE IS NOW REFUSED TOO. That is only correct once a merchant has a route '
-            . 'to record a collection -- i.e. once `cod_collection_events` exists. If the migration '
-            . 'has been promoted, the premise case above should already have failed and this case '
-            . 'should be inverted to expect `Unpaid`; `CodSettlementWorkflowTest::'
-            . 'test_once_the_mechanism_is_available_the_door_refuses_an_unevidenced_settlement` '
-            . 'already drives that contract. If the migration has NOT been promoted, this is a '
-            . 'regression: refusing here removes a legitimate action and puts nothing in its place.');
+        $this->assertFalse((bool) $response->json('status'),
+            'the door reported SUCCESS for a settlement it refused. The order detail page reads '
+            . '`data.status` to decide between a green and a red toast, so a true here shows the '
+            . 'merchant a confirmation of something that did not happen -- which is worse than the '
+            . 'refusal being wrong.');
+
+        $this->assertSame(
+            (string) __(\App\Services\CodSettlementRule::MESSAGE_EVIDENCE_REQUIRED),
+            (string) $response->json('message'),
+            'the refusal named the wrong cause. `MESSAGE_EVIDENCE_REQUIRED` tells the merchant to '
+            . 'record the collection, which they CAN now do; `MESSAGE_MECHANISM_UNAVAILABLE` tells '
+            . 'them to wait for the owner, which was true until 2026-12-04 and is not any more. '
+            . 'Asserting the sentence and not the status is deliberate: this handler also answers '
+            . '200 with `status: false` for a not-found order, so a status assertion would pass on '
+            . 'a fixture fault.'
+        );
+
+        $this->assertSame('Unpaid',
+            (string) DB::table('orders')->where('id', $order->id)->value('payment_status'),
+            'A COD ORDER REACHED `Paid` WITH NO AUTHORITATIVE COLLECTION EVENT. The owner ruled '
+            . '(`J57`) that COD settlement must not be represented as completed without such '
+            . 'evidence, and since 2026-12-04 there is a recording surface, so the refusal has '
+            . 'somewhere to send the merchant. If `cod_collection_events` has been dropped, the '
+            . 'premise case above should already have failed -- `refusalForAssertedSettlement()` '
+            . 'answers null while the mechanism is unavailable, which is `J20` and not a weakened '
+            . 'rule.');
 
         $this->assertEquals(
             $before,
             (float) DB::table('store_wallets')->where('store_id', $store->id)->value('available_balance'),
             'J57 IS REVERTED: a COD order with no authoritative cash-collection evidence credited '
-            . 'the store wallet again. The owner ruled that COD settlement must not be represented '
-            . 'as completed without such evidence, and the 2026-10-24 decision says Delivered '
-            . '"must never, by itself, mark COD as Paid or credit a merchant wallet". The refusal '
-            . 'lives in `OrderFinancialService::markFinancialAsPaid()`, where both callers of the '
-            . 'credit inherit it; see `App\Services\CodSettlementRule`.'
+            . 'the store wallet again. The refusal lives in '
+            . '`OrderFinancialService::markFinancialAsPaid()`, where both callers of the credit '
+            . 'inherit it, and it is asserted here as well as at the column because the two are '
+            . 'separate guards -- the door refusing is not what keeps the money still.'
         );
     }
 

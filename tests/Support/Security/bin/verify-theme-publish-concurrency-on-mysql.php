@@ -167,7 +167,15 @@ $opt = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => '',
 
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--([a-z]+)=(.*)$/', $arg, $m) && array_key_exists($m[1], $opt)) {
-        $opt[$m[1]] = $m[2];
+        /* `--socket=` with nothing after it means "no socket -- use TCP", and the sentinel for
+           absent is `null`, so an empty value must normalise to it. Without this line PDO builds
+           `mysql:unix_socket=` and answers `[2002] No handler for this scheme`, and where this
+           file auto-detects a socket below, an empty string also SKIPS that detection. Latent
+           here -- the runner's `CLI_CONN` omits `--socket` entirely in TCP mode -- but it was
+           LIVE in `verify-ops-measurements-on-mysql`, whose registration passes the flag
+           unconditionally, and it failed the first TCP-mode roster run on 2026-12-04. The full
+           account is in that file's parser. */
+        $opt[$m[1]] = ($m[1] === 'socket' && $m[2] === '') ? null : $m[2];
         continue;
     }
     fwrite(STDERR, "usage: php " . basename(__FILE__) . " [--socket=|--host= --port=] [--user=] [--pass=]\n");

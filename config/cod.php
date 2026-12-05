@@ -155,18 +155,31 @@ return [
     |     `CodSettlementRule::collectorAuthorityRefusal()`) and by any kinds the
     |     owner declares above.
     |
-    | A PER-COLLECTOR FLOOR IS ONLY AS STRONG AS ITS LOWEST CELL WHILE THE MERCHANT DOOR ACCEPTS A
-    | CALLER-CHOSEN `collector_type` (F4 of the 2026-12-03 review) -- **SO RAISING ONE CELL ALONE IS
-    | NOW A BUILD FAILURE, NOT A SILENT WEAKNESS.** Raising `courier` to six while `merchant` stays
-    | at one does not make six digits necessary: a merchant may record the same collection as
-    | `merchant` and clear the lower cell. `CodSettlementRule::evidencePolicyAsymmetry()` reports
-    | exactly that pair and `CodEvidencePolicyAsymmetryTest` fails on it, naming the cell to raise.
-    | **Raise them together and any floor you like is accepted** -- the guard forbids no policy, only
-    | one a caller can step around. The money outcome is the same
-    | either way -- a merchant attesting their own store's collection is authorised -- so what the
-    | substitution costs is the accuracy of the collector-liability trail, not the wallet. It is
-    | `J410`'s second limb and `CodSettlementRule::collectorAuthorityRefusal()` carries the full
-    | statement. Read it before relying on a difference BETWEEN these cells.
+    | **A DIFFERENCE BETWEEN THESE CELLS DOES NOT DO WHAT IT LOOKS LIKE IT DOES, AND SINCE 2026-12-04
+    | IT IS THE STRICTEST OF THEM THAT APPLIES.** `J410` limb 2, owner ruling of that date:
+    | *"Caller-selected strings must not determine which security or evidence policy applies."*
+    | The merchant door takes `collector_type` from its caller, so raising `courier` to six while
+    | `merchant` stays at one used to require six digits of nobody -- the same collection could be
+    | labelled `merchant`. `CodSettlementRule::evidencePolicySubjects()` now judges any label the
+    | caller chose against EVERY label they could have chosen, so for a self-recorded collection the
+    | floor is `max(merchant, courier, delivery_company)`.
+    |
+    |   - A COURIER'S OWN CONFIRMATION keeps the `courier` cell and nothing else, because nothing
+    |     about that event came from its caller (`Api\CodCourierConfirmationController` writes both
+    |     the type and the recorder kind as literals). So per-collector keying still means something
+    |     exactly where the type is trustworthy -- this is not a global floor.
+    |   - **`0` STILL EXEMPTS A STORE, AND IT HAS TO BE SAID ACROSS ALL THREE CELLS** for a
+    |     self-recorded collection. Zeroing `merchant` alone exempts nobody, because the strictest
+    |     cell is what applies.
+    |   - `CodSettlementRule::evidencePolicyAsymmetry()` still reports a lopsided pair and
+    |     `CodEvidencePolicyAsymmetryTest` still fails the build on it -- now as configuration
+    |     hygiene ("these cells do not say what they look like they say") rather than as the rule.
+    |
+    | **Raise them together and any floor you like is accepted.** The money outcome of a mislabelled
+    | collection is the same either way -- a merchant attesting their own store's collection is
+    | authorised -- so what the mislabelling still costs is the accuracy of the collector-liability
+    | trail. `CodSettlementRule::evidencePolicySubjects()` carries the full statement; read it
+    | before relying on a difference BETWEEN these cells.
     |
     | AND THE HONEST LIMIT OF ANY TEXT RULE, stated so nobody mistakes this for
     | more than it is: **a digit run is not proof.** `x1` passes a floor of 1 and

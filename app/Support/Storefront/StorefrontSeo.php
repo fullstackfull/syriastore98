@@ -574,15 +574,41 @@ final class StorefrontSeo
     }
 
     /**
-     * The "البيانات المنظمة" half: who this shop is, in schema.org terms.
+     * The "البيانات المنظمة" half: who this shop is and what this site is, in schema.org terms.
      *
      * Only on an indexable page — a page withheld from the index has no reason to describe itself
      * to a crawler, and emitting it there would be the only place the block appeared on a page a
      * crawler is told to ignore.
      *
-     * `logo` is deliberately absent: the only per-store image the product stores for this purpose
-     * is the merchant's SEO `metaimage`, which is a social share card and not an organization
-     * logo, and misusing it would publish a wrong claim about the brand.
+     * TWO NODES IN ONE `@graph`, AND THAT IS A DIFFERENT DECISION FROM THE `Product` BLOCK'S.
+     * `productStructuredData()` is emitted as a SEPARATE `<script>` deliberately, so that one
+     * malformed product cannot take the store's own block down with it. These two cannot fail
+     * independently of each other — both are built from `$this->store` and from nothing else — and
+     * putting them in one graph buys the thing two floating nodes cannot express: `WebSite`
+     * `publisher` referencing the `Organization` by `@id`, which is the relationship a crawler
+     * actually reads. One block also keeps every existing `assertCount(1, …)` premise on the
+     * non-product surfaces measuring what it was written to measure.
+     *
+     * `logo` is deliberately absent from the `Organization`: the only per-store image the product
+     * stores for this purpose is the merchant's SEO `metaimage`, which is a social share card and
+     * not an organization logo, and misusing it would publish a wrong claim about the brand.
+     *
+     * NO `potentialAction` / `SearchAction` ON THE `WebSite`, AND IT WAS MEASURED RATHER THAN
+     * ASSUMED. A `SearchAction` names a URL template a crawler may send a searcher to, so it needs
+     * a landable results PAGE. This storefront has none: `search.product`
+     * (`HomeController::search_products`) reads `$request->product` and answers
+     * `response()->json($return)` — a typeahead endpoint, not a page — and `page.product-list`
+     * (`product_page`) reads no search term at all. Claiming the action would hand a crawler a URL
+     * that returns JSON to a human, which is the same class of wrong claim this file already
+     * refuses for `aggregateRating` and `sku`. If a results page is ever built, this is the one
+     * place to add it.
+     *
+     * `inLanguage` IS DERIVED FROM `alternateUrls()` AND NOT RESTATED. The languages this node
+     * claims and the `hreflang` set the same page advertises have to be the same answer, and
+     * CLAUDE.md records what a duplicated rule costs. That also inherits `alternates()`'s
+     * fail-closed behaviour for free: a store whose `default_language` is not a well-formed
+     * language tag advertises no alternates, so this node claims no languages rather than claiming
+     * a junk one.
      *
      * @return array<string,mixed>|null
      */
@@ -592,11 +618,33 @@ final class StorefrontSeo
             return null;
         }
 
+        $home = route('landing_page', $this->store->slug);
+        $name = (string) $this->store->name;
+
+        $organisation = [
+            '@type' => 'Organization',
+            '@id' => $home . '#organization',
+            'name' => $name,
+            'url' => $home,
+        ];
+
+        $site = [
+            '@type' => 'WebSite',
+            '@id' => $home . '#website',
+            'name' => $name,
+            'url' => $home,
+            'publisher' => ['@id' => $home . '#organization'],
+        ];
+
+        $languages = array_values(array_diff(array_keys($this->alternateUrls()), ['x-default']));
+
+        if ($languages !== []) {
+            $site['inLanguage'] = $languages;
+        }
+
         return [
             '@context' => 'https://schema.org',
-            '@type' => 'Organization',
-            'name' => (string) $this->store->name,
-            'url' => route('landing_page', $this->store->slug),
+            '@graph' => [$organisation, $site],
         ];
     }
 

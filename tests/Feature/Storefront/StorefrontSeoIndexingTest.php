@@ -170,6 +170,32 @@ class StorefrontSeoIndexingTest extends TestCase
         return $blocks;
     }
 
+    /**
+     * Resolve one node out of the site-level `@graph`.
+     *
+     * The store's own block carries an `Organization` and a `WebSite` in ONE graph, so that the
+     * site node can name its publisher by `@id` instead of two nodes floating unrelated. A test
+     * that wants one of them therefore has to say which — and this asserts the shape it depends
+     * on rather than trusting a position, so a reordering of the graph cannot silently point an
+     * assertion at the wrong node.
+     *
+     * @param array<string,mixed> $block
+     * @return array<string,mixed>
+     */
+    private function graphNode(array $block, string $type): array
+    {
+        $this->assertArrayHasKey('@graph', $block, 'the site-level block is expected to be a @graph');
+
+        $matches = array_values(array_filter(
+            $block['@graph'],
+            static fn ($node): bool => is_array($node) && ($node['@type'] ?? null) === $type
+        ));
+
+        $this->assertCount(1, $matches, 'exactly one ' . $type . ' node is expected in the graph');
+
+        return $matches[0];
+    }
+
     private function html(Store $store, string $page): string
     {
         $response = $this->get('/' . $store->slug . '/' . $page);
@@ -432,9 +458,119 @@ class StorefrontSeoIndexingTest extends TestCase
 
         $this->assertCount(1, $blocks, 'exactly one ld+json block is expected');
         $this->assertSame('https://schema.org', $blocks[0]['@context']);
-        $this->assertSame('Organization', $blocks[0]['@type']);
-        $this->assertSame($this->storeA->name, $blocks[0]['name']);
-        $this->assertSame(route('landing_page', $this->storeA->slug), $blocks[0]['url']);
+
+        // The graph holds the store's two site-level nodes and nothing else.
+        $this->assertSame(
+            ['Organization', 'WebSite'],
+            array_map(static fn (array $node): string => (string) $node['@type'], $blocks[0]['@graph']),
+            'the site-level graph is expected to hold exactly the Organization and the WebSite'
+        );
+
+        $organisation = $this->graphNode($blocks[0], 'Organization');
+        $this->assertSame($this->storeA->name, $organisation['name']);
+        $this->assertSame(route('landing_page', $this->storeA->slug), $organisation['url']);
+    }
+
+    /**
+     * The `WebSite` node, and the one relationship that makes a graph worth having.
+     *
+     * Two floating nodes say "there is an organization" and "there is a website". A graph whose
+     * site node carries `publisher: {'@id': …}` pointing at the organization's own `@id` says the
+     * shop PUBLISHES the site, which is the statement a crawler reads. So the reference is the
+     * assertion: it has to resolve to a node that is really in this graph, not to a plausible
+     * string.
+     */
+    #[Test]
+    public function test_the_website_node_names_the_organization_as_its_publisher(): void
+    {
+        $block = $this->jsonLdOf($this->html($this->storeA, 'home'))[0];
+
+        $site = $this->graphNode($block, 'WebSite');
+        $organisation = $this->graphNode($block, 'Organization');
+
+        $this->assertSame(route('landing_page', $this->storeA->slug), $site['url']);
+        $this->assertSame($this->storeA->name, $site['name']);
+
+        $this->assertIsArray($site['publisher'] ?? null, 'the site node is expected to name a publisher');
+        $this->assertSame(
+            $organisation['@id'],
+            $site['publisher']['@id'],
+            'the publisher reference must resolve to the Organization node in this same graph'
+        );
+
+        // And the two nodes are distinguishable, so the reference is not trivially satisfied.
+        $this->assertNotSame($organisation['@id'], $site['@id']);
+    }
+
+    /**
+     * THE LANGUAGES THE SITE NODE CLAIMS AND THE hreflang SET THE SAME PAGE ADVERTISES ARE ONE
+     * ANSWER, AND THIS MEASURES BOTH OFF THE RENDERED PAGE.
+     *
+     * `inLanguage` is derived from `alternateUrls()` in the source for exactly this reason — a
+     * second copy of the language rule would be free to drift from the first, which CLAUDE.md
+     * records the cost of. This case is the guard on that: it reads the `hreflang` annotations out
+     * of the DOM and the `inLanguage` out of the graph and requires them to agree.
+     *
+     * The premise is asserted first ON PURPOSE. A set comparison between two EMPTY arrays passes
+     * while proving nothing, which is the shape that has silently emptied assertions here before.
+     */
+    #[Test]
+    public function test_the_website_node_claims_exactly_the_languages_the_page_advertises(): void
+    {
+        $html = $this->html($this->storeA, 'home');
+
+        $advertised = array_values(array_diff(array_keys($this->alternatesOf($html)), ['x-default']));
+        $this->assertNotEmpty($advertised, 'premise: this page is expected to advertise hreflang alternates');
+
+        $site = $this->graphNode($this->jsonLdOf($html)[0], 'WebSite');
+
+        $this->assertSame($advertised, $site['inLanguage'] ?? null);
+    }
+
+    /**
+     * NO `SearchAction`, AND THAT IS A MEASURED REFUSAL RATHER THAN AN OVERSIGHT.
+     *
+     * A `potentialAction` hands a crawler a URL template it may send a human searcher to, so it
+     * needs a landable results page. This storefront has none: `HomeController::search_products`
+     * (route `search.product`) answers `response()->json(...)` — a typeahead endpoint — and
+     * `HomeController::product_page` reads no search term at all. Publishing the action would
+     * point a searcher at JSON, which is the same class of wrong claim this file already refuses
+     * for `aggregateRating` and `sku`.
+     *
+     * This case exists so that a later change adding the node has to add a real results page with
+     * it, instead of discovering the mismatch in a search console.
+     */
+    #[Test]
+    public function test_the_website_node_claims_no_search_action_the_storefront_cannot_honour(): void
+    {
+        $site = $this->graphNode($this->jsonLdOf($this->html($this->storeA, 'home'))[0], 'WebSite');
+
+        $this->assertArrayNotHasKey('potentialAction', $site);
+
+        // The premise: the route this would have to name is still a JSON endpoint, not a page.
+        $response = $this->get('/' . $this->storeA->slug . '/search-product?product=a');
+        $this->assertStringContainsString('application/json', (string) $response->headers->get('content-type'));
+    }
+
+    /**
+     * Tenancy, on the node a crawler treats as the identity of the whole site.
+     *
+     * Driven in BOTH directions over the same page name, because one direction passes on insertion
+     * order alone when a predicate is missing — measured in this lane on a different surface.
+     */
+    #[Test]
+    public function test_one_stores_website_node_never_names_another_stores_home(): void
+    {
+        $siteA = $this->graphNode($this->jsonLdOf($this->html($this->storeA, 'home'))[0], 'WebSite');
+        $siteB = $this->graphNode($this->jsonLdOf($this->html($this->storeB, 'home'))[0], 'WebSite');
+
+        $this->assertSame(route('landing_page', $this->storeA->slug), $siteA['url']);
+        $this->assertSame(route('landing_page', $this->storeB->slug), $siteB['url']);
+
+        $this->assertStringNotContainsString($this->storeB->slug, $siteA['@id']);
+        $this->assertStringNotContainsString($this->storeA->slug, $siteB['@id']);
+        $this->assertSame($this->storeA->name, $siteA['name']);
+        $this->assertSame($this->storeB->name, $siteB['name']);
     }
 
     /** A page withheld from the index does not need to describe itself to a crawler. */
@@ -467,7 +603,16 @@ class StorefrontSeoIndexingTest extends TestCase
         // The decode inside jsonLdOf() asserts the block is still valid JSON.
         $blocks = $this->jsonLdOf($html);
         $this->assertCount(1, $blocks);
-        $this->assertSame($name, $blocks[0]['name'], 'the value must survive intact, not be mangled');
+        $this->assertSame(
+            $name,
+            $this->graphNode($blocks[0], 'Organization')['name'],
+            'the value must survive intact, not be mangled'
+        );
+        $this->assertSame(
+            $name,
+            $this->graphNode($blocks[0], 'WebSite')['name'],
+            'the site node prints the same merchant-supplied string and is the same sink'
+        );
 
         // And no tag may have been opened or closed by the data.
         $block = $this->document($html)->query('//script[@type="application/ld+json"]')->item(0);
@@ -502,8 +647,8 @@ class StorefrontSeoIndexingTest extends TestCase
         $this->assertSame(route('landing_page', $this->storeA->slug), $this->canonicalOf($a));
         $this->assertSame(route('landing_page', $this->storeB->slug), $this->canonicalOf($b));
 
-        $this->assertSame($this->storeA->name, $this->jsonLdOf($a)[0]['name']);
-        $this->assertSame($this->storeB->name, $this->jsonLdOf($b)[0]['name']);
+        $this->assertSame($this->storeA->name, $this->graphNode($this->jsonLdOf($a)[0], 'Organization')['name']);
+        $this->assertSame($this->storeB->name, $this->graphNode($this->jsonLdOf($b)[0], 'Organization')['name']);
 
         $this->assertStringNotContainsString($this->storeB->name, $a);
         $this->assertStringNotContainsString($this->storeA->name, $b);
@@ -528,7 +673,10 @@ class StorefrontSeoIndexingTest extends TestCase
         $html = $this->html($this->storeB, 'home');
 
         $this->assertSame(route('landing_page', $this->storeB->slug), $this->canonicalOf($html));
-        $this->assertSame($this->storeB->name, $this->jsonLdOf($html)[0]['name']);
+        $this->assertSame(
+            $this->storeB->name,
+            $this->graphNode($this->jsonLdOf($html)[0], 'Organization')['name']
+        );
     }
 
     // ---------------------------------------------------------------------------------------------

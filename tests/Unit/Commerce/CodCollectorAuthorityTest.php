@@ -518,7 +518,17 @@ final class CodCollectorAuthorityTest extends TestCase
             'the floor is not read from configuration: raising it to 4 did not refuse a one-digit '
             . 'reference, so the key is decoration.');
 
-        config(['cod.evidence_reference_digits.merchant' => 0]);
+        /*
+         * AND `0` STILL EXEMPTS -- SAID ACROSS THE SELF-SELECTABLE SET. **CHANGED 2026-12-04**:
+         * this used to zero the `merchant` cell alone, which is exactly the asymmetry `J410` limb 2
+         * closed. A caller who may label their own event cannot be exempted by one cell while
+         * another still requires digits, because the label is their choice -- so the escape hatch
+         * is stated for the set the caller could name. The hatch itself is unchanged and still
+         * exists, which is what this half measures.
+         */
+        foreach (CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES as $selectable) {
+            config(['cod.evidence_reference_digits.' . $selectable => 0]);
+        }
 
         $this->assertTrue(
             CodSettlementRule::evidenceCarriesATraceableReference($this->event(['evidence' => 'paid in cash'])),
@@ -528,18 +538,39 @@ final class CodCollectorAuthorityTest extends TestCase
     }
 
     /**
-     * AND IT IS KEYED ON THE *COLLECTOR*, so raising the courier floor does not bind a merchant.
-     * Keying it globally would have been the easy mistake and would silently change the merchant
-     * path the owner authorised.
+     * RAISING ONE FLOOR BINDS EVERY LABEL A CALLER COULD CHOOSE. **INVERTED 2026-12-04, NAMING THE
+     * RULING; THE OLD CASE IS QUOTED SO THE CHANGE IS LEGIBLE.**
+     *
+     * IT USED TO ASSERT *"raising the courier floor does not bind a merchant ... keying it globally
+     * would have been the easy mistake"*. The global floor really would have been a mistake, and so
+     * was the other end: at the merchant door the collector type IS request input, so a six-digit
+     * courier floor beside a one-digit merchant one required six digits of nobody. That is `J410`
+     * limb 2, ruled on 2026-12-04 -- *"Caller-selected strings must not determine which security or
+     * evidence policy applies."*
+     *
+     * IT IS STILL NOT A GLOBAL FLOOR, and that is the distinction this case now draws: a courier's
+     * own confirmation, whose type came from no caller, is judged by the courier cell alone
+     * (`CodEvidencePolicySubjectTest::test_a_couriers_own_confirmation_is_judged_by_the_courier_floor_alone`).
+     * Per-collector keying survives exactly where the type is trustworthy.
      */
     #[Test]
-    public function test_raising_one_collectors_floor_does_not_bind_another(): void
+    public function test_raising_one_floor_binds_every_label_a_caller_could_choose(): void
     {
         config(['cod.evidence_reference_digits.courier' => 6]);
 
-        $this->assertTrue(
+        $this->assertFalse(
             CodSettlementRule::evidenceCarriesATraceableReference($this->event(['evidence' => 'receipt 7'])),
-            'a merchant event was bound by the COURIER floor.'
+            'a one-digit reference cleared the floor on an event the caller labelled `merchant` '
+            . 'while the courier floor is six. The courier floor then binds nobody, because the '
+            . 'same collection can be labelled either way.'
+        );
+
+        $this->assertTrue(
+            CodSettlementRule::evidenceCarriesATraceableReference(
+                $this->event(['evidence' => 'waybill 883201'])
+            ),
+            'a six-digit reference was refused on a merchant-labelled event, so the rule refuses '
+            . 'more than the strictest configured cell asks for.'
         );
 
         $this->assertFalse(

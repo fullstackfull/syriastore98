@@ -58,7 +58,7 @@ use Tests\Support\StripsSourceComments;
  *     **TWO-WAY, NOT THREE-WAY.** Driven in `CodCollectionAndRemittanceSeparationTest`.
  *  8. استيراد كشوف COD والمطابقة واكتشاف الفروقات — import COD statements, reconcile, detect
  *     discrepancies. **DESIGNED AND DELIBERATELY DISABLED** under owner decision **D-15**:
- *     `cod_collection_events` must stay absent (`CodCollectionEventsStillAbsentTest`). Not a gap
+ *     `cod_collection_events` is migrated as of 2026-12-04 (`CodCollectionEventsTablePromotedTest`); the IMPORTER is still absent. Not a gap
  *     to close — an owner decision to respect.
  *  9. تسويات جزئية ومبالغ معلقة وسجلات قابلة للتدقيق — partial settlements, pending amounts,
  *     auditable records. **Auditable records YES** (driven); **pending amounts NO** (driven);
@@ -77,7 +77,7 @@ use Tests\Support\StripsSourceComments;
  *
  * @see \Tests\Feature\Commerce\CodCollectionAndRemittanceSeparationTest  bullets 7 and 9, driven
  * @see \Tests\Feature\Commerce\CodStateMachineTest                       bullet 6's collection half
- * @see \Tests\Unit\Database\CodCollectionEventsStillAbsentTest            bullets 8-9, D-15
+ * @see \Tests\Unit\Database\CodCollectionEventsTablePromotedTest           bullets 8-9, D-15
  * @see \Tests\Feature\Commerce\DeliverySyriaReturnRestockTest             bullet 1's one carrier
  */
 final class ShipCod04DFamilyCensusTest extends TestCase
@@ -461,7 +461,7 @@ final class ShipCod04DFamilyCensusTest extends TestCase
      *
      * This test asserts the SERVICES still exist and still guard, which is the half a reader needs
      * in order to understand that bullet 8 is **blocked, not missing**. The absence of the table
-     * itself is `CodCollectionEventsStillAbsentTest`'s subject and is not duplicated here.
+     * itself is `CodCollectionEventsTablePromotedTest`'s subject and is not duplicated here.
      */
     public function test_bullet_8_the_settlement_machinery_exists_and_is_gated_rather_than_absent(): void
     {

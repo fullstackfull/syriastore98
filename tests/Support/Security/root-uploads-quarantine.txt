@@ -1,0 +1,70 @@
+# TRACKED, BUT NOT MERCHANT DATA: TEST RESIDUE AWAITING OWNER-AUTHORISED REMOVAL.  D11.
+#
+# Every path below is tracked under the repository-root `uploads/` and is therefore served by the
+# webserver DIRECTLY, with no authorisation (`.htaccess` rewrites `/uploads/...` into
+# `public/uploads/...` only when the file is absent).  None of them is a merchant upload.
+#
+# MEASURED, and this is the whole basis of the classification:
+#
+#   * all 36 paths point at ONE identical blob of 695 bytes -- one generated fixture image,
+#     committed 36 times under two different path shapes;
+#   * the historical baseline's files are 15,193 and 26,998 bytes and all differ;
+#   * they are named `cover.jpg` and `one.jpg` -- fixture names.  The baseline's are `Logo-01.png`,
+#     `566.jpg`, `IMG-20260718-WA0003.jpg` and Arabic screenshot names;
+#   * store id 2 is the dev fixture's store, and 18 of the 36 sit under a DOUBLED `uploads/uploads/2/`
+#     prefix, which is the `Utility::upload_file()` path-construction behaviour `.gitignore` records
+#     -- a shape no merchant upload reaches by itself;
+#   * they arrived in four engineering commits, 12 + 12 + 6 + 6, on 2026-11-27 and 2026-11-29;
+#   * nothing in the repository references any of them except these manifests.
+#
+# WHY THEY ARE STILL HERE.  The WRITE that produced them is already fixed -- `Tests\TestCase` fakes
+# the repository-rooted `theme` disk, ratcheted by `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest`
+# and `tests/Feature/Commerce/ProductUploadStaysOutOfTheWorkingTreeTest`.  Only the committed
+# residue remains, and REMOVING A TRACKED FILE IS NOT AUTHORISED: the owner's directive says
+# "preserve all 443 tracked uploads", which was written on the premise that all 443 are merchant
+# files.  That premise is refuted for these 36 and for no others.
+#
+# THE PREPARED RESOLUTION IS ONE COMMAND:
+#   tests/Support/Security/bin/resolve-d11-root-upload-conflict.sh --apply
+# It verifies every precondition above before it touches anything, and refuses if any has drifted.
+#
+# THIS IS NOT AN EXEMPTION.  Each path is enumerated individually, and the test asserts that every
+# file listed here points at that one known blob -- so no real merchant file, and no second kind of
+# artefact, can be parked in this list.  A new unauthorised root upload still fails, in both
+# instruments.
+uploads/2/23_1795992489_cover.jpg
+uploads/2/24_1795773358_cover.jpg
+uploads/2/24_1795992489_cover.jpg
+uploads/2/31_1795992489_cover.jpg
+uploads/2/41_1795773358_cover.jpg
+uploads/2/45_1795993613_cover.jpg
+uploads/2/48_1795993759_cover.jpg
+uploads/2/49_1795992490_cover.jpg
+uploads/2/49_1795993760_cover.jpg
+uploads/2/52_1795993760_cover.jpg
+uploads/2/73_1795993759_cover.jpg
+uploads/2/80_1795993612_cover.jpg
+uploads/2/81_1795993759_cover.jpg
+uploads/2/83_1795992489_cover.jpg
+uploads/2/89_1795992490_cover.jpg
+uploads/2/90_1795993760_cover.jpg
+uploads/2/98_1795773359_cover.jpg
+uploads/2/98_1795993613_cover.jpg
+uploads/uploads/2/13_1795992490_one.jpg
+uploads/uploads/2/16_1795773358_one.jpg
+uploads/uploads/2/18_1795992490_one.jpg
+uploads/uploads/2/20_1795993612_one.jpg
+uploads/uploads/2/26_1795993613_one.jpg
+uploads/uploads/2/28_1795773358_one.jpg
+uploads/uploads/2/34_1795993760_one.jpg
+uploads/uploads/2/49_1795993759_one.jpg
+uploads/uploads/2/60_1795993613_one.jpg
+uploads/uploads/2/68_1795993759_one.jpg
+uploads/uploads/2/69_1795992489_one.jpg
+uploads/uploads/2/70_1795993760_one.jpg
+uploads/uploads/2/77_1795993759_one.jpg
+uploads/uploads/2/80_1795993760_one.jpg
+uploads/uploads/2/87_1795992489_one.jpg
+uploads/uploads/2/89_1795992489_one.jpg
+uploads/uploads/2/96_1795992489_one.jpg
+uploads/uploads/2/97_1795773359_one.jpg

@@ -6632,9 +6632,14 @@ merchant posted**. Today every cell is empty and an empty cell means the approve
 nothing is reachable. But with `courier` filled and `merchant` empty, a merchant records
 `collector_type=merchant` and the courier rule never applies to their own event.
 
-**And the existing test asserts that non-binding as a FEATURE**, which it is for the keying:
-`CodEvidenceDecisionTest::test_a_filled_cell_does_not_bind_another_collector` pins that a filled
-cell does not leak across collectors — without noticing that the key is caller-supplied.
+**The existing test asserted that non-binding as a FEATURE**, which it is for the keying, *without
+noticing that the key is caller-supplied* — and **that case was inverted on 2026-12-04** under the
+owner's ruling that *"caller-selected strings must not determine which security or evidence policy
+applies"*. It is now
+`CodEvidenceDecisionTest::test_a_filled_cell_binds_every_collector_a_caller_could_name`, and
+`CodSettlementRule::evidencePolicySubjects()` is the rule: a label the caller chose is judged
+against every label they could have chosen, while a type the platform DERIVES (a courier's own
+confirmation) keeps its own cell.
 
 **One thing to settle before you word any kind at all**, measured by the lane: `XSS::handle()`
 deletes `javascript`, `alert`, `&lt;` and `&gt;` from every non-credential request value, `evidence`
@@ -6748,7 +6753,7 @@ column either, it would have been silently truncated.
 
 | claim | instrument |
 |---|---|
-| a filled cell binds only its own collector | `Tests\Unit\Commerce\CodEvidenceDecisionTest::test_a_filled_cell_does_not_bind_another_collector` — asserts the non-binding as a FEATURE of the keying, which it is; it does not assert that the key is trustworthy |
+| a filled cell binds every collector type a CALLER could name, and only its own when the type was DERIVED | `Tests\Unit\Commerce\CodEvidenceDecisionTest::test_a_filled_cell_binds_every_collector_a_caller_could_name` — **this row asserted the OPPOSITE until 2026-12-04**, when the owner ruled that *"caller-selected strings must not determine which security or evidence policy applies"*. The old case pinned the non-binding as a FEATURE of the keying, which it is for a type the platform derives and was the defect for one the caller names. The keying survives where it means something: `Tests\Unit\Commerce\CodEvidencePolicySubjectTest::test_a_couriers_own_confirmation_is_judged_by_the_courier_vocabulary_alone` |
 | all three cells ship empty | `CodEvidenceDecisionTest::test_the_authoritative_evidence_decision_ships_unset` — **`J270` was answered on 2026-12-03 and this case is deliberately NOT inverted**, because the ruling named no kinds and forbade inventing any without a provider contract. Invert it when a cell is filled WITH such a contract in hand, naming it |
 | the evidence is a traceable reference, not arbitrary text | `CodSettlementRule::evidenceCarriesATraceableReference()`, driven in both directions and per collector by `Tests\Unit\Commerce\CodCollectorAuthorityTest`; refused at the write door by `CodCollectionService::rejectionReason()` |
 | only a principal who could attest it settles a collection | `Tests\Unit\Commerce\CodCollectorAuthorityTest` (five refusals, each by name, with two passing controls) and `Tests\Feature\Commerce\CodCourierConfirmationTest` (real Sanctum tokens: a merchant's and a shopper's both pass `custom.auth` and must still write nothing) |

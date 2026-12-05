@@ -51,7 +51,26 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
      * not an upper bound on exposure: see LIMIT 1.
      */
     private const TOTALS = [
-        'principal' => 187,
+        /* 2026-12-04 [`DATA-007`, lane G-IAM]: +5 sites, and NOT five new reads of an unscoped
+           model. `DATA-007` wrapped ten order aggregations in `Order::onlyNewSales()` /
+           `Order::withoutReissues()` so a reissued or imported order stops counting as a new
+           sale, and each wrapper is a second `Order::` call on a statement that already had
+           one. The queries, their predicates and their store containment are unchanged; what
+           moved is how many `Order::` call sites the census sees. */
+        /* 187 -> 189: two of the wrappers sit on statements whose store predicate the census
+           already traces to the principal, so they land in the verdict that needs no
+           disposition -- `ReportController`'s two chart handlers. */
+        /* 189 -> 183 [2026-12-05, `DATA-007` continued]: SIX call sites DELETED, not re-keyed and
+           not newly unvouched. `order_reports_chart_data()` had its own `$TotalOrderCount` query in
+           each of its five branches -- a separate window from the one every other figure in the
+           branch uses -- and they are gone, the figure now being the count of the branch's own
+           `$orders`. Five of those six carried `where('store_id', reportStoreId())` on the
+           statement, which is why they were `principal`; the sixth is the `seven-day` one, which was
+           already `Order::newSales`. Measured with this census's own class over both trees:
+           `Order::query` 24 -> 9 (the fifteen un-narrowed sites), `Order::newSales` 31 -> 38
+           (+8 conversions, -1 deletion), ReportController total 128 -> 120 -- so the whole movement
+           is the eight deletions and NO SURVIVING READ BECAME INVISIBLE. */
+        'principal' => 183,
         'ownership_checked' => 50,
         'route_store' => 10,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
@@ -59,7 +78,11 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            parameter -- the same shape as the two `MerchantAnalyticsFigures` rows above it. */
         'parameter' => 15,
         'no_store_column' => 6,
-        'request' => 11,
+        /* 11 -> 13 [2026-12-04, `DATA-007`]: the two `Api/DashboardController` wrappers. Same
+           two statements, same request-sourced `$storeId`, and BOTH handlers call
+           `$this->resolveOwnedStore($storeId)` before the read -- measured at :9083 before
+           :9150, and :11711 before :11786. See that shape's disposition. */
+        'request' => 13,
         /* 75 -> 76 on 2026-11-30 [ORD-008]: one more bare `Order::find()`, in the fulfilment-stage
            write endpoint. See that shape's disposition for why it reads as unvouched here while
            being gated by `OrderPolicy::updateStatus`. */
@@ -72,10 +95,20 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
          *   76 -> 75 [2026-11-26]: GAP-286 removed the anonymous platform-wide wishlist read;
          *                          see the note above its deleted disposition.
          */
-        'none' => 76,
+        /* 76 -> 77 [2026-12-04, `DATA-007`]: ONE net. Two wrappers land here and one existing
+           site is re-keyed away -- `HomeController`'s `Order::selectRaw` becomes
+           `Order::newSales`, the same dead builder under a new call name. */
+        /* 77 -> 75 [2026-12-05, `DATA-007` continued]: the two bare `$orders = Order::query();`
+           lines in the two chart handlers' `year` branches became `Order::newSales()`. They were
+           the only `Order::query|none` sites whose next statement is `$start = strtotime(...)`
+           rather than the predicate, which is why the look-ahead could not vouch for them; after
+           the conversion both land in `principal`. So this movement is two sites getting a BETTER
+           verdict, not two reads disappearing -- the count moves because the shape key changed. */
+        'none' => 75,
     ];
 
-    private const TOTAL_SITES = 355;   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
+    private const TOTAL_SITES = 352;   // 360 -> 352 [2026-12-05]: the eight deleted sites above
+                                       // 355 -> 360 [2026-12-04, `DATA-007`]: the five wrappers above   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
                                        // 354 -> 355 [2026-11-30, ORD-008]: the one new `none` site,
                                        // the fulfilment-stage endpoint's `Order::find()`
 
@@ -125,6 +158,8 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Order::where|request' => [6,
             'NOT VOUCHED FOR: request-sourced at the predicate itself with no gate in the same expression; a gate ELSEWHERE in the handler is NOT established either way'],
+        'app/Http/Controllers/Api/DashboardController.php|Order::withoutReissues|request' => [2,
+            'DATA-007, 2026-12-04. The lifetime-spend count and sum in CustomerList() and getCustomerOrdersApi(), each wrapped so the order COUNT and the order SUM exclude the same rows -- an AOV whose numerator and denominator disagreed would be a money figure nobody could reconcile. The verdict is `request` because $storeId is request-sourced at the predicate, which is the census reading one step; OWNERSHIP IS ESTABLISHED, and was read rather than assumed before this row was written: CustomerList calls $this->resolveOwnedStore($storeId) at :9083 and the reads are at :9150 and :9154; getCustomerOrdersApi calls it at :11711 and the reads are at :11786 and :11790. getCustomerOrdersApi additionally validates exists:stores,id, which is EXISTENCE and not ownership -- resolveOwnedStore is what refuses another tenant store. The sibling Order::where|request row above says a gate elsewhere in the handler is NOT established either way; that is the census one-step convention and this row does not contradict it, it names the gate it found'],
         'app/Http/Controllers/Api/DashboardController.php|OrderBillingDetail::create|no_store_column' => [1,
             'a WRITE at :9037, not a read: the billing row of an order this handler has just created, keyed on that order own id'],
         'app/Http/Controllers/Api/DashboardController.php|OrderBillingDetail::where|no_store_column' => [2,
@@ -187,8 +222,8 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'NOT VOUCHED FOR: a shopper address read; the storefront census owns it'],
         'app/Http/Controllers/HomeController.php|Order::order_detail|route_store' => [1,
             'storefront: the route slug resolved the store'],
-        'app/Http/Controllers/HomeController.php|Order::selectRaw|none' => [1,
-            'dead builder: overwritten by the next line, which carries getCurrentStore()'],
+        'app/Http/Controllers/HomeController.php|Order::newSales|none' => [1,
+            'THE SAME SITE AS the former Order::selectRaw|none row, re-keyed on 2026-12-04 because DATA-007 prefixed the order-source scope: Order::selectRaw(...) became Order::newSales()->selectRaw(...). The disposition it inherits is unchanged and still measured -- dead builder: overwritten by the next line, which carries getCurrentStore(). Recorded as a re-key rather than silently swapped, because a disposition that appears while another disappears is indistinguishable from a census losing a site'],
         'app/Http/Controllers/HomeController.php|Order::where|none' => [1,
             'NOT VOUCHED FOR: storefront predicate on a $store this census could not trace in one step'],
         'app/Http/Controllers/HomeController.php|OrderBillingDetail::where|no_store_column' => [1,
@@ -224,9 +259,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            `none` are unchanged because neither the number of sites nor their scoping moved; only
            the method name did. The old wording said "overwritten by the next line", which was
            always loose -- the builder is narrowed, not replaced -- and is corrected here. */
-        'app/Http/Controllers/ReportController.php|Order::query|none' => [3,
+        'app/Http/Controllers/ReportController.php|Order::query|none' => [1,
             'store-scoped by the NEXT statement, which narrows this builder in place with '
-            . 'reportStoreId(); verified at all three sites on 2026-12-01'],
+            . 'reportStoreId(); verified at all three sites on 2026-12-01. 3 -> 1 on 2026-12-05: '
+            . 'the other two were the two chart handlers\' `year` branches, where the next '
+            . 'statement is $start = strtotime(...) and the predicate is one further on -- which is '
+            . 'why the look-ahead would not vouch for them. Both are now Order::newSales() and land '
+            . 'in `principal`, so they left this bucket by being vouched for rather than by being '
+            . 'removed. The one that remains is the third site, unchanged'],
         'app/Http/Controllers/ReportController.php|ProductBrand::find|ownership_checked' => [10,
             'Category::find twin: ProductBrand carries NO scope at all, and the same reportSelectionWithinCurrentStore() gate narrows the id set; same operator limb; same per-method attribution limit, and this is the shape the declared mutation measures'],
         'app/Http/Controllers/ReportController.php|ProductVariant::where|none' => [3,
@@ -241,6 +281,8 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'where(store_id, $storeId); $storeId is the entry parameter, fed only from getCurrentStore() or a schedule row'],
         'app/Support/Metrics/MerchantAnalyticsFigures.php|Visit::query|parameter' => [3,
             'where(store_id, $storeId); $storeId is the entry parameter, fed only from getCurrentStore() or a schedule row'],
+        'app/Support/Metrics/Metric.php|Order::onlyNewSales|none' => [1,
+            'DATA-007, 2026-12-04. Metric::newSales() is `Order::onlyNewSales($this->orders($scope))` -- the ONE place every GMV entry point inherits the new-sale exclusion from, which is why it is in the metric base class rather than copied into each figure. The verdict is `none` because the static call carries no store predicate IN ITS OWN EXPRESSION, and that is the honest reading: the containment is the ARGUMENT. Order::orders($scope) is the scope-derived builder this whole file is built on, already counted as a `parameter` site in both figures classes, and onlyNewSales() only adds `replaced_order_id IS NULL` and an order_source predicate -- it can narrow a row set and cannot widen one, so it cannot reach a tenant the passed builder did not already allow'],
         'app/Support/Metrics/PlatformAnalyticsFigures.php|Order::orderSourceLabel|none' => [1,
             'not a query: a static label helper on the model class'],
         'app/Support/Metrics/PlatformAnalyticsFigures.php|Order::query|parameter' => [1,
@@ -774,7 +816,23 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
          * `OrderPolicy::updateStatus` through `Gate::forUser()`. That is this census under-vouching
          * rather than over-vouching, which is the direction its own gate-vocabulary note asks for,
          * and the disposition says it in as many words. */
-        $this->assertSame(108, $vouched, 'the vouched-for count moved');
+        /* 108 -> 111 [2026-12-04, `DATA-007`]: the three new dispositions are all VOUCHED, and the
+           arithmetic is the check that they are not quietly something else. Two are
+           `Api/DashboardController`'s `Order::withoutReissues` wrappers, vouched on a gate READ at
+           :9083 and :11711 rather than assumed; one is `Metric::onlyNewSales`, vouched because the
+           containment is its argument. The fourth change is a RE-KEY of an already-vouched row
+           (`HomeController`'s `Order::selectRaw` -> `Order::newSales`), so it moves nothing here.
+           `declared` stays at 60: this slice vouched for everything it added and reclassified
+           nothing anybody else had declared unvouched. The assertion below reconciles both against
+           TOTAL_SITES, which is why these figures cannot be moved independently. */
+        /* 111 -> 109 [2026-12-05]: the two `Order::query|none` sites in the chart handlers' `year`
+           branches. They were VOUCHED -- their disposition said the next statement narrows the
+           builder in place -- and they left this bucket by becoming `Order::newSales()`, which the
+           look-ahead reads as `principal`. `declared` stays at 60: nothing anybody had declared
+           unvouched was reclassified. The reconciliation below is what makes these three figures
+           un-moveable independently, and it is the reason this slice had to touch all of them:
+           352 - 183 = 109 + 60. */
+        $this->assertSame(109, $vouched, 'the vouched-for count moved');
         $this->assertSame(60, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

@@ -166,7 +166,15 @@ class CodCourierConfirmationController extends Controller
                 'order_id' => (int) $order->id,
                 'store_id' => $order->store_id,
                 'courier_id' => (int) $courier->id,
-                'gate' => 'GATE F -- the collection-events migration is still a draft under _gate_f_pending/',
+                /*
+                 * NAMES THE ACT THAT IS ACTUALLY OUTSTANDING. It read "is still a draft under
+                 * _gate_f_pending/" until `P04-COD-01` promoted the migration on 2026-12-04, so
+                 * an operator hitting this during an incident was being sent to a now-superseded
+                 * draft file. What is outstanding here is RUNNING the migration, which the owner
+                 * has not authorised against production.
+                 */
+                'gate' => 'the cod_collection_events migration has not been run in this environment'
+                    . ' -- database/migrations/2026_12_04_000100_create_cod_collection_events_table.php',
             ]);
 
             /*
@@ -209,7 +217,13 @@ class CodCourierConfirmationController extends Controller
                 'courier_id' => (int) $courier->id,
             ]);
 
-            $message = __('This order already has a recorded cash collection.');
+            /*
+             * THE MESSAGE IS CHOSEN BY A READ, NOT ASSUMED. This said "already has a recorded cash
+             * collection" for EVERY failed write until 2026-12-05; see
+             * `CodCollectionService::writeFailureMessage()` for the cross-store case where that is
+             * false, and `CodCollectionApiDoorTest` for both directions.
+             */
+            $message = __($collections->writeFailureMessage($order));
 
             return $this->error(['message' => $message], $message);
         }

@@ -8,6 +8,7 @@ use App\Models\ThemePublishedVersion;
 use App\Models\ThemeVersion;
 use App\Support\Theme\ThemeEditorGate;
 use App\Support\Theme\ThemeFieldCatalog;
+use App\Support\Theme\ThemeSectionOrderSnapshot;
 use App\Support\Theme\ThemeSettingValidator;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\DeadlockException;
@@ -415,6 +416,29 @@ class ThemePublishingService
                     ]);
                 }
                 }
+
+                /*
+                 * `P03-B-06` — THE SECTION ORDERING THIS SNAPSHOT RECORDED, PUT BACK.
+                 *
+                 * Without this a published version described only `theme_customizes`, so:
+                 *
+                 *     publish version 3  ->  reorder the home page  ->  roll back to version 3
+                 *     the settings return; the ORDER DOES NOT.
+                 *
+                 * The shop then rendered a layout that no version described, and the rollback had
+                 * silently not restored what was published. `StorefrontSectionOrder` reads this
+                 * table on every home-page render of all three themes, so the omission was visible
+                 * to every shopper and invisible to the version history.
+                 *
+                 * INSIDE THE SAME TRANSACTION as the settings write, so publish stays atomic: a
+                 * failure here rolls the settings back with it rather than leaving a storefront
+                 * half-published, which is the property this whole method is built around.
+                 *
+                 * UPSERT, NEVER DELETE -- the rule stated twenty lines above for `theme_customizes`
+                 * ("what is live now but absent from this snapshot -- reported, not deleted")
+                 * applies here for the same reason.
+                 */
+                ThemeSectionOrderSnapshot::restore($storeKey, $theme, $version->sectionOrders());
 
                 /* The previously live version is ARCHIVED, never deleted: history is preserved. */
                 if ($liveNow !== 0 && $liveNow !== (int) $version->id) {

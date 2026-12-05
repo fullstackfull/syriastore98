@@ -179,12 +179,29 @@ final class CodEvidenceDecisionTest extends TestCase
     }
 
     /**
-     * AND A FILLED CELL BINDS ONLY ITS OWN COLLECTOR, which is why the config is keyed. The owner's
-     * decision keeps the three collectors apart ("the collector-liability trail"), so a rule for
-     * couriers must not silently govern a merchant's own collection.
+     * A FILLED CELL BINDS EVERY COLLECTOR TYPE A CALLER COULD HAVE NAMED. **INVERTED 2026-12-04,
+     * NAMING THE RULING, AND THE OLD CASE IS QUOTED BELOW SO THE CHANGE IS LEGIBLE.**
+     *
+     * THIS CASE USED TO ASSERT THE OPPOSITE: *"a filled cell binds only its own collector ... so a
+     * rule for couriers must not silently govern a merchant's own collection."* That reasoning is
+     * still right about a collector type the platform DERIVES, and it was the defect for one the
+     * CALLER NAMES -- the second limb of `J410`, reported by
+     * `CodSettlementRule::evidencePolicyAsymmetry()` and open until the owner ruled on 2026-12-04:
+     *
+     *     "Caller-selected strings must not determine which security or evidence policy applies."
+     *
+     * So a filled `courier` cell now also governs an event a merchant LABELLED `merchant`, because
+     * that label was their choice and the courier vocabulary would otherwise be escapable by
+     * relabelling. The keying survives where it means something:
+     * `CodEvidencePolicySubjectTest::test_a_couriers_own_confirmation_is_judged_by_the_courier_vocabulary_alone`
+     * asserts that a courier's own confirmation -- whose type no caller chose -- is still judged by
+     * the courier cell and nothing else, which is the half of the old reasoning that was true.
+     *
+     * @see \App\Services\CodSettlementRule::evidencePolicySubjects() for the single definition
+     * @see \Tests\Unit\Commerce\CodEvidencePolicySubjectTest for the whole limb, both directions
      */
     #[Test]
-    public function test_a_filled_cell_does_not_bind_another_collector(): void
+    public function test_a_filled_cell_binds_every_collector_a_caller_could_name(): void
     {
         config(['cod.authoritative_evidence.courier' => ['signed delivery note']]);
 
@@ -193,11 +210,22 @@ final class CodEvidenceDecisionTest extends TestCase
             'premise: the courier rule is in force.'
         );
 
-        $this->assertTrue(
+        $this->assertFalse(
             CodSettlementRule::evidenceIsAuthoritative($this->event('merchant', 'cash box count')),
-            'the courier\'s rule governed a MERCHANT collection. The cells are keyed by collector '
-            . 'type so the three can be decided separately; a leak between them collapses the '
-            . 'distinction the 2026-10-24 decision asks to keep.'
+            'the courier vocabulary was escaped by labelling the same collection `merchant`, so '
+            . 'the owner\'s only filled cell requires nothing of anybody. That is `J410` limb 2, '
+            . 'ruled on 2026-12-04: a caller-selected string must not determine which evidence '
+            . 'policy applies.'
+        );
+
+        $this->assertTrue(
+            CodSettlementRule::evidenceIsAuthoritative(
+                $this->event('merchant', 'Signed Delivery Note 4471')
+            ),
+            'evidence the owner declared authoritative for a collector they authorise was refused '
+            . 'on a merchant-labelled event. The union of the self-selectable vocabularies is what '
+            . 'keeps this workflow satisfiable; requiring every cell at once would close it, which '
+            . 'is the disablement J57 refused.'
         );
     }
 

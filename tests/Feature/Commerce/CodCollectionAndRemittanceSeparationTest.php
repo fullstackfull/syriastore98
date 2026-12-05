@@ -72,7 +72,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * @see \Tests\Feature\Commerce\CodStateMachineTest      bullet 6, duplicate collection — covered
  * @see \Tests\Unit\Commerce\ShipCod04DFamilyCensusTest  the other nine bullets' mechanisms
- * @see \Tests\Unit\Database\CodCollectionEventsStillAbsentTest  bullets 8-9, gated by D-15
+ * @see \Tests\Unit\Database\CodCollectionEventsTablePromotedTest  bullets 8-9; the table was promoted 2026-12-04, the IMPORTER is still gated by D-15
  */
 final class CodCollectionAndRemittanceSeparationTest extends SecurityTestCase
 {

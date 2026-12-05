@@ -74,11 +74,53 @@ class Order extends Model
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_STOREFRONT = 'storefront';
 
+    /**
+     * `DATA-007` — A HISTORICAL ORDER CARRIED IN FROM ANOTHER SYSTEM.
+     *
+     * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» *Historical orders must NOT count as new
+     * sales.* A row with this source is a RECORD of a sale that already happened somewhere else,
+     * so it belongs in the merchant's order history and must never enter a sales figure as demand
+     * the store just received.
+     *
+     * It is a member of the vocabulary like any other -- filterable, labelled, visible -- and it
+     * is in `NON_SALE_SOURCES`, which is where the money rule reads it from. The provenance exists
+     * BEFORE any importer does, deliberately: the `order_source` migration records why an
+     * unstamped writer silently claims a provenance nobody established, and the same argument says
+     * a figure that cannot exclude an import must not be handed one to count.
+     */
+    public const SOURCE_IMPORT = 'import';
+
     /** The whole vocabulary, in the order the filter offers it. */
     public const SOURCES = [
         self::SOURCE_POS,
         self::SOURCE_MANUAL,
         self::SOURCE_STOREFRONT,
+        self::SOURCE_IMPORT,
+    ];
+
+    /**
+     * THE PARTITION THAT CARRIES THE MONEY RULE: which sources are sales, and which are not.
+     *
+     * `DATA-007`. Every member of `SOURCES` is in exactly one of these two lists, and
+     * `SalesFiguresExcludeOrdersThatAreNotNewSalesTest` asserts that partition rather than either
+     * list's contents -- so a vocabulary widened without deciding whether the new value is a sale
+     * fails a test instead of silently moving a money figure. `Phase 04 has "channels" in scope`,
+     * which is the migration's own reason for expecting the vocabulary to grow.
+     *
+     * NULL IS IN NEITHER LIST AND IS A SALE. `order_source` is NULL on every row written before
+     * the column existed; the migration is explicit that NULL is the ABSENCE of a record rather
+     * than a fourth category. Excluding it would erase the platform's whole pre-column sales
+     * history, which is a far larger error than the one this partition prevents.
+     */
+    public const SALE_SOURCES = [
+        self::SOURCE_POS,
+        self::SOURCE_MANUAL,
+        self::SOURCE_STOREFRONT,
+    ];
+
+    /** @see self::SALE_SOURCES */
+    public const NON_SALE_SOURCES = [
+        self::SOURCE_IMPORT,
     ];
 
     /**
@@ -95,6 +137,10 @@ class Order extends Model
             self::SOURCE_POS => __('Point of sale'),
             self::SOURCE_MANUAL => __('Entered manually'),
             self::SOURCE_STOREFRONT => __('Storefront'),
+            /* `DATA-007`. Named as what it is, so a merchant reading the list or the channel
+               breakdown can see that these rows are history rather than this period's demand --
+               which is also why it is not called a channel. */
+            self::SOURCE_IMPORT => __('Imported history'),
             default => null,
         };
     }
@@ -2068,5 +2114,124 @@ public function ShippingMethod()
     public function replacementOrder()
     {
         return $this->hasOne(self::class, 'replaced_order_id');
+    }
+
+    /**
+     * `DATA-007` — NARROW A QUERY OVER `orders` TO THE ROWS THAT ARE A NEW SALE.
+     *
+     * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» ONE predicate, in ONE place, applied by every
+     * figure that reports what a store SOLD. Two populations are excluded and both are rows that
+     * exist today or will:
+     *
+     *   1. **A REISSUE** — `replaced_order_id IS NOT NULL`. `OrderReplacement::cancelAndReplace()` cancels
+     *      the original and writes a second `orders` row whose every economic value is COPIED from
+     *      it, so the pair is ONE sale in two rows. Measured before this predicate existed: a
+     *      250.00 sale that had been replaced reported 500.00 of gross merchandise value, and
+     *      `replaced_order_id` appeared in **zero** files under `app/Support/Metrics/` or
+     *      `app/Support/Analytics/` — no figure anywhere excluded it.
+     *      THE ORIGINAL IS KEPT. Excluding both rows would report ZERO for a sale the customer
+     *      really made, which is the error a "skip replaced orders" predicate makes.
+     *      It is NOT the cancellations flag in disguise: `GrossMerchandiseValue` defaults to
+     *      INCLUDING cancellations — the conventional GMV reading — and it is with that default
+     *      that a reissue inflates demand by its own value every time an address is corrected.
+     *   2. **AN IMPORTED HISTORICAL ORDER** — `order_source` in {@see self::NON_SALE_SOURCES}.
+     *
+     * THE SOURCE LIMB IS WRITTEN `IS NULL OR NOT IN (...)` AND THAT IS THE LOAD-BEARING PART.
+     * In SQL `NULL NOT IN ('import')` is NULL, which is not true, so a bare `whereNotIn` would
+     * DROP every order written before the column existed — the platform's whole pre-column sales
+     * history — and it would do it silently, as a figure that got smaller.
+     *
+     * TAKES EITHER BUILDER. `Metric::orders()` hands over a `Query\Builder` (`DB::table`) while
+     * the dashboard and report surfaces hand over an `Eloquent\Builder`; both support the two
+     * calls used here, so one function serves both and there is no second copy to drift. The
+     * columns are qualified with the table name so the predicate is safe inside a join.
+     *
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *  DEPLOYMENT DEPENDENCY: THIS PREDICATE NAMES TWO COLUMNS AND DOES NOT GUARD FOR THEM.
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * Found by this change's own authorization and tenancy review, which is where it belongs
+     * rather than in a report nobody reads beside the code.
+     *
+     * `orders.replaced_order_id` (`2026_10_31_000300`) and `orders.order_source`
+     * (`2026_10_28_000001`) are both additive, both guarded in their own migrations, and both in
+     * `database/migrations/` — but this predicate is applied by the merchant dashboard's gross-sale
+     * chart, the operator's order reports, the metric layer and two `api/admin` customer endpoints
+     * the shipped Flutter app calls. So on a database where either column is MISSING, every one of
+     * those surfaces answers **"Unknown column"** rather than a wrong figure.
+     *
+     * THAT MAKES THE ORDERING THE SAME ONE `order_source`'s MIGRATION ALREADY STATES IN CAPITALS:
+     * apply the migrations before, or atomically with, this code. A `Schema::hasColumn()` guard
+     * here was considered and REJECTED for that migration's own reason, which applies unchanged —
+     * it would make a money figure depend on the environment, so the same release would report a
+     * reissue once on one server and twice on another, with nothing to say why. A loud failure on
+     * a mis-sequenced deploy is the better of the two, and this paragraph is how the person
+     * sequencing it finds out.
+     *
+     * NOT A GLOBAL SCOPE, DELIBERATELY. `Order` is not in `config/tenancy.php`'s `scoped_models`
+     * and carries no global scope at all (CLAUDE.md), and the order LIST, the order DETAIL page,
+     * fulfilment, refunds and the Flutter order endpoints must all still see every row: a
+     * replacement and an imported order are real orders a merchant works with. The rule is about
+     * what counts as a SALE, so it is applied by the sales figures and by nothing else.
+     *
+     * @template TQuery of \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function onlyNewSales($query)
+    {
+        self::withoutReissues($query);
+
+        return $query->where(function ($source) {
+            $source->whereNull('orders.order_source')
+                ->orWhereNotIn('orders.order_source', self::NON_SALE_SOURCES);
+        });
+    }
+
+    /**
+     * `DATA-007` — THE REISSUE HALF ALONE: drop the duplicate row, keep imported history.
+     *
+     * The two halves of {@see self::onlyNewSales()} answer different questions and a figure needs
+     * one or the other, never "both or neither":
+     *
+     *   - A REISSUE IS A DUPLICATE ROW. It is never legitimate to count it twice, in ANY figure —
+     *     a sales chart, a customer's lifetime spend, an activity window, an average order value.
+     *     Measured: a customer whose single order had been replaced showed double their lifetime
+     *     spend, and the average order value computed from that sum over a count that included
+     *     both rows was wrong on both inputs.
+     *   - AN IMPORTED HISTORICAL ORDER IS REAL MONEY A CUSTOMER REALLY SPENT. Excluding it from a
+     *     HISTORY figure would make importing a backlog look like losing it, which is the opposite
+     *     of what `DATA-005` approves the import for. The owner's rule is that history must not
+     *     count as a NEW SALE; a lifetime-spend figure is not one.
+     *
+     * So: a SALES figure asks for `onlyNewSales()`; a HISTORY figure asks for this. Choosing is
+     * the caller's and each call site says which it chose and why.
+     *
+     * @template TQuery of \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Eloquent\Relations\Relation
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function withoutReissues($query)
+    {
+        return $query->whereNull('orders.replaced_order_id');
+    }
+
+    /** @param \Illuminate\Database\Eloquent\Builder $query */
+    public function scopeWithoutReissues($query)
+    {
+        return self::withoutReissues($query);
+    }
+
+    /**
+     * The same predicate as an Eloquent local scope, so `Order::newSales()->sum('final_price')`
+     * reads as what it is at the dashboard and report sites.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     */
+    public function scopeNewSales($query)
+    {
+        return self::onlyNewSales($query);
     }
 }

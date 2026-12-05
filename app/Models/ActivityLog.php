@@ -212,8 +212,13 @@ class ActivityLog extends Model
         $totalOrders = 0;
         if($userId && $storeId)
         {
-            $results = Order::where('store_id', $storeId)
-                    ->where('customer_id', $userId)
+            /* `DATA-007`. `withoutReissues()` — a replacement order carries the ORIGINAL's
+               `final_price`, so both the SUM and the COUNT counted one sale twice. Imported
+               history is deliberately kept: this is a customer's record, not a sales figure.
+               `Order::withoutReissues()` carries the reasoning and the measurement. */
+            $results = Order::withoutReissues(
+                        Order::where('store_id', $storeId)->where('customer_id', $userId)
+                    )
                     ->select(\DB::raw('SUM(final_price) as total_price ,COUNT(*) as order_count'))
                     ->first();
             if ($results) {
