@@ -2276,6 +2276,36 @@ elseif ($tabType == 'otp_setting') {
     );
 }
             
+            elseif ($tabType == 'seo_setting') {
+                /*
+                 * `P03-MP-01` / `GAP-117` — the engineering remainder that read "no merchant-facing
+                 * surface". The SEO tab offered a meta title, keywords, a description and an image;
+                 * the store's sitemap, its `robots` verdict and its published language versions
+                 * appeared nowhere in the product, and two of those fail silently (see
+                 * `App\Support\Storefront\StorefrontVisibility`).
+                 *
+                 * THE STORE COMES FROM THE AUTHENTICATED PRINCIPAL, NEVER FROM THE REQUEST.
+                 * `getCurrentStore()` reads `auth()->user()->current_store` on the default `web`
+                 * guard, which is the right source for a panel screen and is what the twelve
+                 * sibling branches above already use; this route accepts only `tab_type`, and a
+                 * store id taken from the body would be the shape CLAUDE.md records as having
+                 * produced four separate defects. The permission gate is
+                 * `StoreSettingsAccess::permits()` at the top of this method.
+                 *
+                 * `$storeExists` is reused rather than re-derived: `getCurrentStore()` returns the
+                 * hardcoded literal 1 for a `super admin` with no `current_store`, so the row may
+                 * not exist at all, and a summary built on a missing store would be a panel of
+                 * confident wrong facts. The view renders without it, exactly as the tab did
+                 * before this branch.
+                 */
+                $ssVisibility = $storeExists
+                    ? \App\Support\Storefront\StorefrontVisibility::for(
+                        \App\Models\Store::withoutGlobalScopes()->findOrFail($storeId)
+                    )
+                    : null;
+
+                $view = view($views[$tabType], compact('setting', 'timezones', 'plan', 'ssVisibility'));
+            }
             else {
                 $view = view($views[$tabType] ?? $views['email_setting'], compact('setting', 'timezones', 'plan'));
             }

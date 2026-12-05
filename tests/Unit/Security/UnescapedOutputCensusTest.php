@@ -1103,7 +1103,33 @@ final class UnescapedOutputCensusTest extends TestCase
            control is the shared `<x-ss.analytics-period-filter>` component, which already
            existed and is counted where it lives. */
 
-        $this->assertSame(1404, count(Census::bladeFiles($this->root())),
+
+        /* AN ELEVENTH MOVE, AND THE FOURTH CONSECUTIVE ONE SETTLED IN A MERGE RATHER THAN IN A
+           LANE -- which is now the rule rather than the exception, and the reason the paragraph
+           above says a lane CANNOT state this figure. The q-comm/integration side of this merge
+           stood at 1,404 and the s-front lane measured 1,402 from a base that did not carry
+           q-comm's three views; 1,404 + s-front's one view is the only arithmetic either side
+           could have done, and it is NOT what was relied on here. All six figures below were
+           re-measured in ONE pass by calling the census helpers on THIS merged checkout. Both
+           lanes' paragraphs are kept verbatim, above and below, because their READING of their
+           own files is the evidence and is not recoverable from the number. */
+        /* 1,401 -> 1,402 on 2026-12-05 (lane S-FRONT, the `P03-MP-01`/`GAP-117` merchant-facing
+           residual): ONE first-party view, `resources/views/setting/partials/storefront_visibility`
+           `.blade.php`, the SEO tab's read-only statement of what the store publishes. ZERO raw
+           prints, and established TWO ways rather than inferred from the other five standing still:
+           the whole file was read -- every interpolation is the escaped form, every URL sits in a
+           `dir="ltr"` element, and its only Blade-comment opener matches are its own delimiters --
+           and `Census::scannableFiles()` does not list it, which is this census's own answer to the
+           same question. ALL SIX figures were re-measured in ONE pass by calling the helper on this
+           tree, not read off successive failing runs: 1,402 / 503 / 2,379 / 377 / 2,002, with
+           `Form::`/`Html::` at 1,906 -- so the other five did NOT move.
+
+           AND THE COMMENT ABOVE IS WORDED THE WAY IT IS FOR THE REASON THE `CUST-005` ENTRY IN THE
+           J43 REPORT RECORDS. This census is a text scan over Blade sources and this file is not a
+           Blade source, so a comment here is harmless -- but the view's own docblock is not, and its
+           first draft would have counted as a site had it spelled the raw form out while forbidding
+           it. The view names the construct in words instead. */
+        $this->assertSame(1405, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

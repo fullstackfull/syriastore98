@@ -247,6 +247,24 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
                 ?? \Cookie::get('LANGUAGE')
                 ?? $store->default_language;
 
+            /*
+             * `GAP-117`. THE COOKIE AND THE COLUMN ARE BOTH UNVALIDATED, AND THIS LINE IS THE ONE
+             * THAT DECIDES A PAGE.
+             *
+             * `$currantLang` also becomes the view's own `dir` source below, so the guard has to be
+             * here and not only at `setLocale()`: a value the translator refuses used to throw out
+             * of this composer and answer HTTP 500 for the whole storefront -- measured for
+             * `stores.default_language` holding `'not a language!!'`, `'a!'` or `'ar/../en'`, which
+             * the merchant's own settings form stores without validation. An empty column, a real
+             * state in the fixture data, rendered `<html lang="">`.
+             *
+             * `SafeLocale::orFallback()` passes an acceptable value through untouched, so no store
+             * that renders today changes language; `PublicLocales::effectiveDefault()` is NOT used
+             * here because it answers the different question of which locale the BARE URL serves
+             * and would resolve the platform default even for a value this page can serve.
+             */
+            $currantLang = \App\Support\Localization\SafeLocale::orFallback($currantLang);
+
             App::setLocale($currantLang);
             $data = [
                 'languages' => $languages,

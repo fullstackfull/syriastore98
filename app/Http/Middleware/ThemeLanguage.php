@@ -97,7 +97,10 @@ class ThemeLanguage
         $addressed = \App\Support\Seo\PublicLocales::forRequest($request);
 
         if ($addressed !== null) {
-            App::setLocale($addressed);
+            /* `forRequest()` answers only from `PublicLocales::LOCALES`, so this value is already
+               an allowlisted one; it goes through the same guard as the ladder below so that all
+               three resolvers express one rule, which is this docblock's own lesson. */
+            App::setLocale(\App\Support\Localization\SafeLocale::orFallback($addressed));
 
             return $next($request);
         }
@@ -136,6 +139,17 @@ class ThemeLanguage
         if ($currantLang == null || $currantLang === '') {
             $currantLang = config('platform.default_language', 'en');
         }
+
+        /*
+         * `GAP-117`. Steps 1-4 read a cookie, `users.language`, `stores.default_language` and a
+         * config key, none of which is validated anywhere on its own path, and `App::setLocale()`
+         * throws on a value the translator will not take -- which answered HTTP 500 on the whole
+         * storefront. See `App\Support\Localization\SafeLocale` for the measurement, and
+         * `SetLocate` for why the same line is needed there: this middleware runs on the storefront
+         * group only, and a JSON route composes no view, so a change made in fewer than all three
+         * resolvers is invisible on the surface it misses.
+         */
+        $currantLang = \App\Support\Localization\SafeLocale::orFallback($currantLang);
 
         App::setLocale($currantLang);
 

@@ -383,6 +383,27 @@ scope here; recorded rather than silently diverged from.
 
 ## 7. What is NOT done, by name
 
+> **DATED LIST — READ THE NOTE BEFORE ACTING ON ANY ITEM (added 2026-12-05).** This section records
+> what was outstanding when THIS slice shipped (2026-11-26) and the original wording is kept
+> because the reasons are the record. Six of the ten have since been discharged and a lane
+> dispatched from the stale wording would rebuild something that exists — the `GAP-305`
+> mis-dispatch shape. Re-measured against the code on 2026-12-05:
+>
+> | # | then | now |
+> |---|---|---|
+> | 1 | hreflang refused on measured grounds | **BUILT** — the owner refused the close (`J112`), which selected the additive `?lang=` parameter; `PublicLocales` |
+> | 2 | `Product` structured data held back | **BUILT 2026-11-30** — `StorefrontSeo`'s `Product` node, over the hook's own price |
+> | 3 | `public/robots.txt` an owner decision | **BUILT** — `J113` answered; `GET /robots.txt` is a route with a `Sitemap:` line, and the static file was deleted because it shadowed the route |
+> | 5 | no sitemap index | **BUILT** — `GET /sitemap.xml` is a `<sitemapindex>`. A per-store document past the cap is still truncated rather than paged |
+> | 6 | custom pages and articles not in the sitemap, "module tables" | **BUILT, and the reason was FALSE when written** — `Page` and `Blog` are HOST models; `SitemapController`'s header retracted the claim itself |
+> | 8 | no merchant-facing surface | **BUILT 2026-12-05** — the `Search Engine Visibility` panel on the SEO settings tab, derived from the same classes the document is built from |
+>
+> Items 4 (no sitemap cache), 7 (module routes have no verdict), 9 (the official site — now its own
+> `P03-C-*`/`P03-D-*` rows and built) and 10 (performance and images — `P03-E-02`, `GAP-274`) are
+> the ones to read as current, and 7 is the only one of those that is still unbuilt engineering on
+> this requirement.
+
+
 1. **hreflang for ar/en — REFUSED ON MEASURED GROUNDS, not skipped.**
    `LanguageController::changeLanquageStore()` is the storefront's language switch and its entire
    body is `Cookie::queue('LANGUAGE', $lang, 1440)`, a session write and `redirect()->back()`. The

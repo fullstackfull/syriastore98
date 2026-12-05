@@ -232,7 +232,15 @@ final class StorefrontSeo
         'page.blog',
     ];
 
-    /** The sitemaps spec's per-document ceiling: 50,000 URLs. A sitemap INDEX is not built. */
+    /**
+     * The sitemaps spec's per-document ceiling: 50,000 URLs.
+     *
+     * "A sitemap INDEX is not built" stood here until 2026-12-05 and was stale: `GET /sitemap.xml`
+     * has been a `<sitemapindex>` over every active store since the `J113` ruling was built. What
+     * is still true is narrower and is what the sentence should have said — a per-store document
+     * past this cap is TRUNCATED rather than PAGED, so the overflow is simply not listed.
+     * `StorefrontVisibility::isTruncated()` now tells the merchant when that is happening to them.
+     */
     public const SITEMAP_MAX_URLS = 50000;
 
     private function __construct(
