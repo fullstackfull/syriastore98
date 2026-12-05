@@ -98,7 +98,59 @@ branch name does not narrow it.
 >
 > ---
 >
-> ### VERIFIED CANDIDATE (2026-12-05, LATE NIGHT) — THE CONSOLIDATED VERIFICATION THE BLOCK BELOW SAID WAS STILL OWED HAS BEEN RUN. READ THIS FIRST.
+> ### VERIFIED CANDIDATE (2026-12-06, 00:xx) — `d127682a9`. READ THIS FIRST; THE LATE-NIGHT BLOCK BELOW IS THE PREVIOUS CANDIDATE AND IS KEPT.
+>
+> **`syriastore98` at `d127682a9`, `StoreSyria_app98` unchanged at `142c526`.** The Flutter gates
+> from the previous candidate stand because that repository was not touched in this stretch.
+>
+> | gate | result | tree it was measured on |
+> |---|---|---|
+> | Unit | **9,491 passed, 1 skipped, 0 failed** (164,477 assertions) — exit 0 | **`d127682a9`** |
+> | Contract | **96 passed** (649 assertions) — exit 0 | **`d127682a9`** |
+> | Feature | **18,962 passed, 1 skipped, 0 failed** (202,538 assertions) — exit 0 | `01db7296d` |
+> | known-outcome gate | **exit 0** — 0 failures against 0 declared, 1 skip against 1 declared, nothing undeclared | `01db7296d` |
+>
+> **READ THE GATE'S OWN CAVEAT RATHER THAN THE WORD "PASS":** *"This is NOT a statement that the
+> suite is green. It is a statement that the suite is failing and skipping exactly the tests the
+> project has recorded, for the reasons it has recorded."* Nothing was added to the manifest.
+>
+> **THE SEAM IS NAMED IN THE TABLE AND IT IS THREE FILES WIDE, which is why the table has a third
+> column.** Feature was measured on `01db7296d`; `d127682a9` then changed
+> `app/Support/Help/ContextualHelp.php` and the English and Arabic copies of
+> `03-products/05-organise-your-catalogue.md`. **Every suite that reads those three files was run on
+> the final tree** — `tests/Unit/Support`, `tests/Feature/Support`,
+> `tests/Unit/Ui/DocumentationCorpusLinkTest` and `tests/Feature/Documentation`, 4,484 passed /
+> 21,713 assertions — so this is not "Feature was re-run", and saying which is the difference
+> between a candidate and a claim.
+>
+> **AND UNIT WAS RED ON THE PREVIOUS TIP, which is the reportable part.**
+> `ContextualHelpPanelCoverageTest` failed on `01db7296d` with one undecided screen,
+> `product-bundle.index [product/{product}/bundle]` — the new composer resolved no contextual-help
+> surface and was not declared as a screen that should not carry one, and `SUPPORT-002`'s gap (a)
+> IS the count of the undecided. **No per-directory blast radius could have caught it:** that
+> census enumerates `Route::getRoutes()`, so it is reddened by a route declared ANYWHERE, and the
+> set actually run (`Unit/Routing`, `Unit/Security`, `Unit/Ui`, `Unit/Localisation`,
+> `Unit/Tenancy`, `Unit/Governance`) looked thorough with `Unit/Support` missing. **Declaring a new
+> route means running the whole Unit suite.** The one-line fix would also have been the padding
+> that test's own message warns against, so the surface was read first: its guide's section *"Two
+> further settings you may not need"* named exactly the two sibling screens already mapped there
+> and nothing about bundles, and it is now *"Three further settings…"* in both languages, carrying
+> the sentence a merchant needs — **a bundle does not set a price**; it says what the bundle
+> contains and names which of the merchant's own pricing rules applies.
+>
+> #### WHAT LANDED SINCE `df03c8c88`
+>
+> `3117a349c` the `J62`/`PRD-005` merchant bundle composer (clause (i) of that row, closed) ·
+> `01db7296d` the Arabic and physical-direction cases for it · `d127682a9` its help surface and the
+> bilingual guide paragraph. 14 mutations on the roster, 13 caught + 1 declared survivor. The
+> independent authorization review of the slice found no cross-tenant access, one LIVE defect in
+> the layer below — `ProductBundleDefinitions::forget()` violated `settings.created_by`'s NOT NULL
+> on the first DELETE for a store with no row, confirmed by execution and fixed — and two controls
+> nothing measured. Full record on `PRD-005`'s row.
+>
+> ---
+>
+> ### VERIFIED CANDIDATE (2026-12-05, LATE NIGHT) — SUPERSEDED BY THE BLOCK ABOVE; KEPT BECAUSE IT IS THE PREVIOUS FROZEN CANDIDATE AND ITS FLUTTER GATES STILL STAND.
 >
 > **Both repositories are frozen and both candidates verified. `syriastore98` at `df03c8c88`,
 > `StoreSyria_app98` at `142c526` (clean and in sync with origin — nothing was owed there).**
@@ -159,10 +211,11 @@ branch name does not narrow it.
 > `tests/Unit/Localisation` **2,417 passed**, and `tests/Feature/Security` + `tests/Feature/Tenancy` +
 > `tests/Unit/Tenancy` + `tests/Unit/Governance` **9,350 passed / 1 skipped / 0 failed**.
 >
-> **SO THE CANDIDATE ABOVE NO LONGER NAMES THE TIP.** The consolidated gates were run on
+> ~~**SO THE CANDIDATE ABOVE NO LONGER NAMES THE TIP.** The consolidated gates were run on
 > `df03c8c88`; everything after it, this slice included, is covered by targeted suites and the blast
 > radius above and **not** by a full Feature run. Re-run the consolidated gates before freezing the
-> next candidate.
+> next candidate.~~ **DISCHARGED — they were re-run, and the result is the `d127682a9` block at the
+> top of this file. They also came back RED on Unit, which is why that block exists.**
 >
 > #### WHAT IS LEFT, AND NONE OF IT IS A GATE
 >
