@@ -43,14 +43,22 @@ use RuntimeException;
  * resolution event and drag `resolved_at` forward, making an incident look as though it had been
  * resolved later than it was.
  *
- * AND IT STILL JUDGES NOTHING. Nothing here reads a figure, compares it with a threshold, or opens
- * an incident by itself. An incident is opened by an operator, because what measured value
- * constitutes one is `PlatformIncidentPolicy::openDecisions()['thresholds']` — an owner decision
- * that has not been taken, and the easiest thing in the world to invent by accident.
+ * AND IT STILL JUDGES NOTHING. Nothing HERE reads a figure, compares it with a threshold or decides
+ * that one has been crossed. That is now possible, and it is possible somewhere else:
+ * `App\Services\OperationalThresholdWatch` opens an incident for a figure past its line, and it can
+ * only do so when the owner has recorded BOTH the line and the severity in
+ * `config/platform_operations.php` — neither of which is shipped, so by default nothing opens an
+ * incident but a person. What measured value constitutes one remains
+ * `PlatformIncidentPolicy::openDecisions()['thresholds']`, an owner decision that has not been
+ * taken and the easiest thing in the world to invent by accident.
  *
  * NOT AN AUTHORIZATION BOUNDARY. It records who acted from the id it is handed; deciding whether
- * they may is each caller's own gate. Its one caller is `SuperAdminIncidentsController`, behind
- * `PlatformOperatorOnly` on the route and the same test again inside every action.
+ * they may is each caller's own gate. It has TWO callers: `SuperAdminIncidentsController`, behind
+ * `PlatformOperatorOnly` on the route and the same test again inside every action; and the
+ * threshold watch, which has no principal at all and passes a null actor, because attributing a
+ * record the platform opened to whichever operator ran the command would be a false history.
+ * `WatchPlatformThresholdsCommandTest::test_the_watch_has_exactly_one_caller` holds the watch to a
+ * single entry point, so "two" stays countable.
  */
 final class PlatformIncidentLog
 {

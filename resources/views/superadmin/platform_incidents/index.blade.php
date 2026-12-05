@@ -63,7 +63,7 @@
             </p>
 
             <p class="ss-stat__hint">
-                {{ __('Nothing opens an incident by itself. There is no threshold anywhere in this product and nothing sends an alert, so every row here was written by a person who noticed something.') }}
+                {{ \App\Support\Operations\PlatformIncidentPolicy::howIncidentsAreOpenedNotice() }}
             </p>
 
             <p class="ss-stat__hint mb-0">

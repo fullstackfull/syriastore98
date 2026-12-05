@@ -28,11 +28,18 @@
 |
 | SO THE FILE IS ASSERTED TO CONTAIN NO NUMERIC LITERAL AT ALL, by
 | `PlatformOperationsControlsTest::test_the_shipped_configuration_declares_no_operational_value`,
-| over the file with its comments stripped. Every value here is a
-| threshold, a response target or a retention period and there is nothing
-| else in it, so "no digits" admits every question and refuses every answer
-| to it. That is the same property `IncidentStateMachineTest` asserts of
-| the policy class, moved to where the values would now live.
+| over the file with its comments stripped. Every NUMBER here would be a
+| threshold, a response target or a retention period, so "no digits" admits
+| every question and refuses every answer to it. That is the same property
+| `IncidentStateMachineTest` asserts of the policy class, moved to where the
+| values would now live.
+|
+| THE ONE NON-NUMERIC ANSWER IS A SEVERITY, and it is still an answer. A
+| threshold entry may be written `['value' => n, 'severity' => s]`, which
+| says what KIND of incident a breach is; the digit census cannot see a
+| missing severity because a severity is a word, so the refusal that matters
+| lives in the reader instead — a threshold with no severity beside it opens
+| nothing, deliberately. See the thresholds section below.
 |
 | AND NOTHING READS THESE TO SEND ANYTHING. `D2`: "Keep outbound delivery
 | disabled until approved configuration exists." `PlatformIncidentPolicy::isAlertingConfigured()`
@@ -42,7 +49,8 @@
 | key while three operator screens went on saying nothing alerts anybody.
 | `PlatformOperationsControls::deliveryIsWired()` is the same `false` for
 | the same reason, and the reader is held to importing nothing that could
-| deliver or delete.
+| deliver or delete. OPENING AN INCIDENT IS NOT DELIVERY: it is a record on
+| a screen an operator already reads, and nothing leaves the host.
 |
 */
 
@@ -67,10 +75,36 @@ return [
     | who mistypes a figure name sees the setting accepted and believes a figure
     | is watched that nothing reads.
     |
-    | SETTING ONE OF THESE OPENS NO INCIDENT AND SENDS NOTHING TODAY. It changes
-    | what the operator screens SAY about themselves — see the controls reader —
-    | and that is deliberate: `D2` asks for truthful indicators, and a surface
-    | that says what it does and does not know is the truthful one.
+    | AN ENTRY TAKES ONE OF TWO FORMS, AND THE BARE NUMBER IS THE CONSERVATIVE
+    | ONE:
+    |
+    |   'disk_used_percent' => <n>
+    |       Watch the figure and show it. NOTHING IS FILED AND NOTHING IS SENT.
+    |
+    |   'disk_used_percent' => ['value' => <n>, 'severity' => 'minor']
+    |       The same line, plus what KIND of incident a breach of it is. With
+    |       both halves present — and only then — the platform opens a
+    |       `platform_incidents` row by itself when the figure reaches the line.
+    |
+    | THE SECOND HALF IS A SECOND DECISION AND IT IS NOT GUESSED. A line with no
+    | severity beside it is a half-answered question, and the conservative
+    | reading of a half-answered question is silence: `IncidentSeverity` attaches
+    | no default to anything on purpose, so filing a record at a severity nobody
+    | chose would be inventing the operations policy `J42`'s second sentence
+    | declines to invent. `OperationalThresholdWatchTest::test_a_breach_with_no_configured_severity_opens_no_incident`
+    | is where that is written down.
+    |
+    | AND SETTING EITHER FORM STILL SENDS NOTHING. An opened incident appears on
+    | `/platform/incidents`, where an operator already looks; no recipient is
+    | read, no channel is resolved and nothing leaves the host (`D2`). Setting a
+    | line also changes what the operator screens SAY about themselves — see the
+    | controls reader — which is `D2`'s truthful indicators applied to the
+    | controls themselves.
+    |
+    | NOTHING RUNS ON A TIMER. `platform:watch-thresholds` is the only thing that
+    | compares these with the running system, and it is on no schedule: how often
+    | a platform checks itself is an operations decision, and a tick rate decides
+    | how many records a flapping figure produces.
     */
     'thresholds' => [],
 

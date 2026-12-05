@@ -228,7 +228,7 @@
                         <li class="mb-3">
                             <a class="ss-link" href="{{ route('platform.incidents.index') }}">{{ __('Platform incidents') }}</a>
                             <span class="ss-field__hint d-block">
-                                {{ __('What went wrong with the platform, what was done about it, and by whom. Written by hand: nothing opens an incident by itself.') }}
+                                {{ \App\Support\Operations\PlatformIncidentPolicy::howIncidentsAreOpenedSummary() }}
                             </span>
                         </li>
                         {{-- GAP-104. Linked here for the reason the note at the top of this file
