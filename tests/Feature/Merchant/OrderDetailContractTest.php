@@ -45,10 +45,21 @@ class OrderDetailContractTest extends SecurityTestCase
      * NOTE that `note` above belongs to the ORDER NOTES card and writes an `order_notes` ROW;
      * `additional_note` is a column on `orders`. Two different things with similar names, which is
      * worth knowing before anyone decides the set has a duplicate in it.
+     *
+     * `carrier`, `notes`, `reference`, `shipment_lines` and `tracking_number` JOINED IT ON
+     * 2026-12-05, with `INV-008`'s recorded-shipment form (`order/partials/shipments.blade.php`,
+     * posting to `order-shipment/{id}`). `shipment_lines` is posted as `shipment_lines[<lineKey>]`
+     * -- one unit count per order line -- and the four others are the parcel's own optional
+     * descriptive fields on `order_shipments`. This test is again what required them to be declared
+     * in the same commit rather than appearing unannounced.
+     *
+     * NOTE that `notes` here is the PARCEL's free-text field on an `order_shipments` row, which is
+     * a third thing with a similar name to `note` and `additional_note` above. Three names, three
+     * destinations, no duplicate.
      */
     private const FIELD_NAMES = [
-        'additional_note', 'delivery_boy', 'delivery_comment', 'note', 'note_type', 'order_id',
-        'payment_status',
+        'additional_note', 'carrier', 'delivery_boy', 'delivery_comment', 'note', 'note_type',
+        'notes', 'order_id', 'payment_status', 'reference', 'shipment_lines', 'tracking_number',
     ];
 
     /** Every route the page targets. */
@@ -64,7 +75,8 @@ class OrderDetailContractTest extends SecurityTestCase
      */
     private const ROUTES = [
         'order.assign', 'order.delivery.detail.update', 'order.index', 'order.payment.status',
-        'order.receipt', 'order.return', 'order.status.change', 'shippinglabel.pdf',
+        'order.receipt', 'order.return', 'order.shipment.state', 'order.shipment.store',
+        'order.status.change', 'shippinglabel.pdf',
     ];
 
     private User $merchant;
@@ -140,8 +152,21 @@ class OrderDetailContractTest extends SecurityTestCase
         $body = $this->html();
 
         foreach (self::FIELD_NAMES as $name) {
-            $this->assertStringContainsString('name="' . $name . '"', $body,
-                "The field `{$name}` is no longer posted by this page. A renamed field breaks the "
+            /*
+             * TWO SPELLINGS OF ONE NAME, AND THE TWO HALVES OF THIS CENSUS DISAGREED ON IT.
+             * The reverse half below reduces `shipment_lines[7]` to `shipment_lines` before
+             * comparing, so `INV-008`'s repeater was reported by its base name -- and declaring
+             * that base name then failed HERE, because a bare `name="shipment_lines"` is a string
+             * the page correctly does not contain. A repeater is posted as `name="base[key]"`.
+             * So both halves now key on the SAME rule: the declared name, either whole or as the
+             * base of a bracketed one. A RENAME STILL FAILS, which is what the set is for.
+             */
+            $whole = str_contains($body, 'name="' . $name . '"');
+            $repeater = str_contains($body, 'name="' . $name . '[');
+
+            $this->assertTrue($whole || $repeater,
+                "The field `{$name}` is no longer posted by this page (looked for both "
+                . "`name=\"{$name}\"` and `name=\"{$name}[`). A renamed field breaks the "
                 . 'save SILENTLY: the screen renders, the button submits, and the handler reads a '
                 . 'key that is not there.');
         }
@@ -222,10 +247,21 @@ class OrderDetailContractTest extends SecurityTestCase
              * So try the bare url first and only fall back to the placeholder for routes that
              * require a parameter.
              */
+            /*
+             * AND A ROUTE MAY REQUIRE MORE THAN ONE PARAMETER. `order.shipment.state` takes the
+             * order AND the shipment (`order-shipment/{id}/state/{shipment}`), so the
+             * single-placeholder fallback threw `UrlGenerationException` rather than producing a
+             * prefix. Fill EVERY parameter the route declares and cut at the first one.
+             */
             try {
                 $prefix = route($name);
             } catch (\Throwable) {
-                $prefix = explode('SSPLACEHOLDER', route($name, 'SSPLACEHOLDER'))[0];
+                $declared = \Illuminate\Support\Facades\Route::getRoutes()
+                    ->getByName($name)?->parameterNames() ?? [];
+
+                $filled = array_fill_keys($declared ?: ['id'], 'SSPLACEHOLDER');
+
+                $prefix = explode('SSPLACEHOLDER', route($name, $filled))[0];
             }
 
             $this->assertNotSame('', $prefix, "premise: `{$name}` generated a url");
