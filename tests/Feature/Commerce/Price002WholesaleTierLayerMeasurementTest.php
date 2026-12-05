@@ -515,7 +515,35 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
         $shopper = $this->shopper($store);
         $this->basket($store, $shopper, $product);
 
+        /*
+         * THE PREMISE, AND IT IS NOT DECORATION: 72.00 IS THE CONTROL'S OWN FIGURE.
+         *
+         * This case used to assert `80.00`, which only the price-list arm can produce, so the
+         * module being live was implicit in the number. Inverting it to the control's figure
+         * removed that: if `WholesaleProduct` failed to load, or the plan's `modules` column
+         * stopped being the switch this route reads, the case would pass AS THE CONTROL and
+         * `GAP-346` could reopen silently. Found by an independent review, 2026-12-05.
+         *
+         * The premise is taken on the SAME request, not on a direct call: `Wholesale_Product_price()`
+         * reads `wholesale_products` unconditionally (its first statement after resolving the row),
+         * and `Product::ProductPrice()` never touches that table. So a query against it during
+         * this request is the price-list engine answering, measured through the one switch the
+         * `{slug}` route actually consults (`plans.modules`, `module_is_active()`), rather than
+         * through `ActivatedModule()`, which is a different switch.
+         */
+        $ssPriceListEngineAnswered = false;
+        DB::listen(function ($query) use (&$ssPriceListEngineAnswered) {
+            if (str_contains($query->sql, 'wholesale_products')) {
+                $ssPriceListEngineAnswered = true;
+            }
+        });
+
         $data = $this->cartList($store, $shopper);
+
+        $this->assertTrue($ssPriceListEngineAnswered,
+            'premise: the price-list engine did not answer this request at all -- nothing read '
+            . '`wholesale_products`. The figure below is then the CONTROL\'s figure produced by '
+            . 'the control\'s engine, and this case measures nothing about GAP-346.');
 
         $this->assertSame('72.00', (string) ($data['total_sub_price'] ?? ''), sprintf(
             '80.00 means the price-list engine is discarding the merchant\'s flash sale again, on '

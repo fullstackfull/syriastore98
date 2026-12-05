@@ -24,6 +24,17 @@
     EVERY STRING GOES THROUGH `__()` AND HAS AN ARABIC ENTRY. A missing entry returns the English
     string, so the Arabic panel renders perfectly, in the right direction, with English words in
     it — HTTP 200 and no log line.
+
+    THE CURRENCY IS THE PRODUCT'S STORE'S. `currency_format_with_sym()` takes the store as its
+    SECOND argument and both money slots here omitted it until 2026-12-05, so for the platform
+    operator — the one principal the gate admits whose own store differs from the product's — the
+    symbol resolved from the CALLER's settings and was printed over another store's figures
+    (measured: `OPERATOR-SYM100.00` on a merchant's product). The sibling value the handler passes
+    into this panel, `outOfStockThreshold`, already reads `getAdminAllSetting(null,
+    $product->store_id)` for the same reason. It does not make the operator see the merchant's
+    symbol: `getAdminAllSetting()`'s signed-in branch filters by `created_by` too, so the operator
+    gets the platform default. What it stops is the caller's currency being asserted over somebody
+    else's prices.
 --}}
 @php
     $ssExplained = is_array($priceExplanation ?? null) && isset($priceExplanation['components'])
@@ -47,7 +58,7 @@
         <dl class="ss-order-preview__totalgrid">
             <div>
                 <dt>{{ __('A shopper pays now, per unit') }}</dt>
-                <dd><strong><bdi>{{ currency_format_with_sym($priceExplanation['unit_charged']) }}</bdi></strong></dd>
+                <dd><strong><bdi>{{ currency_format_with_sym($priceExplanation['unit_charged'], $product->store_id) }}</bdi></strong></dd>
             </div>
         </dl>
 
@@ -68,7 +79,7 @@
                 <div>
                     <dt>{{ $ssComponent['label'] ?? '' }}</dt>
                     <dd>
-                        <bdi>{{ $ssSign }}{{ currency_format_with_sym(abs($ssAmount)) }}</bdi>
+                        <bdi>{{ $ssSign }}{{ currency_format_with_sym(abs($ssAmount), $product->store_id) }}</bdi>
                         @if (! empty($ssComponent['detail']))
                             <x-ss.help>{{ $ssComponent['detail'] }}</x-ss.help>
                         @endif

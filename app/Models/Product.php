@@ -308,6 +308,33 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
      */
     public static function activeFlashSaleFor($storeId, $productId, $product = null): ?array
     {
+        /*
+         * THE TIMEZONE SET IS THE FIRST STATEMENT, ABOVE EVERY GUARD, AND THAT IS DELIBERATE.
+         *
+         * All FOUR shipped copies of this loop set it as their first statement, before the
+         * `PreOrder` branch and before anything that could return early (`git show
+         * df2a4fed5^:app/Models/FlashSale.php` for `saleDiscount()`, and `ProductPrice()`,
+         * `productSalesPage()` and `productSalesTag()` likewise).
+         * `date_default_timezone_set()` is PROCESS-GLOBAL, so the shipped code leaks
+         * `Asia/Kolkata` to everything that calls `now()` later in the same request -- an order's
+         * `created_at` included. Returning before it, as a tidier lift would, would silently
+         * change those timestamps by five and a half hours on whichever path returns early. That
+         * is a behaviour change on a shipped money path dressed as a refactor, so the leak is
+         * preserved exactly where it was and recorded here instead.
+         *
+         * **THIS PARAGRAPH SAID "ABOVE THE SUPPRESSION CHECK" AND THE CODE NO LONGER MATCHED IT**
+         * (independent review, 2026-12-05): the lift had added two guards ABOVE the call, so on
+         * those paths the zone was not set at all and the prose stated the opposite of the code.
+         * Hoisting it is the faithful half of that correction -- every shipped path set the zone,
+         * including the one that priced a foreign product -- and
+         * `FlashSaleBadgeMatchesTheChargeTest::test_the_predicate_sets_the_process_timezone_even_on_the_paths_that_refuse`
+         * now asserts the ordering, so the two cannot drift apart again in silence.
+         *
+         * `PriceExplanation::matchedFlashSale()` is the one caller that restores the previous zone
+         * around this call, because a PREVIEW must not mutate process state.
+         */
+        date_default_timezone_set('Asia/Kolkata');
+
         if (! is_numeric($storeId) || (int) $storeId <= 0) {
             return null;
         }
@@ -316,33 +343,36 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
 
         if ($product === null && is_numeric($productId)) {
             $product = Product::find((int) $productId);
-
-            /*
-             * `Product` IS NOT TENANT-SCOPED. `config/tenancy.php`'s `scoped_models` does not
-             * carry it and `null_tenant` is `open`, so `find()` reaches every tenant's catalogue
-             * (`CLAUDE.md` §1). A product of another store cannot be priced by this store's
-             * campaigns, so the predicate is written here rather than relied on from the scope.
-             */
-            if ($product !== null && (int) ($product->store_id ?? 0) !== $storeId) {
-                return null;
-            }
         }
 
         /*
-         * THE TIMEZONE SET STAYS ABOVE THE SUPPRESSION CHECK, AND THAT ORDERING IS DELIBERATE.
+         * `Product` IS NOT TENANT-SCOPED. `config/tenancy.php`'s `scoped_models` does not
+         * carry it and `null_tenant` is `open`, so `find()` reaches every tenant's catalogue
+         * (`CLAUDE.md` §1). A product of another store cannot be priced by this store's
+         * campaigns, so the predicate is written here rather than relied on from the scope.
          *
-         * Both shipped call sites set it as their FIRST statement, before the `PreOrder` branch
-         * (`git show HEAD~:app/Models/FlashSale.php` line 1 of `saleDiscount()`, and
-         * `Product::ProductPrice()` likewise). `date_default_timezone_set()` is PROCESS-GLOBAL, so
-         * the shipped code leaks `Asia/Kolkata` to everything that calls `now()` later in the same
-         * request -- an order's `created_at` included. Returning before it, as a tidier lift would,
-         * would silently change those timestamps by five and a half hours on the one path where a
-         * pre-order suppresses the campaign. That is a behaviour change on a shipped money path
-         * dressed as a refactor, so the leak is preserved exactly where it was and recorded here
-         * instead. `PriceExplanation::matchedFlashSale()` is the one caller that restores the
-         * previous zone around this call, because a PREVIEW must not mutate process state.
+         * **IT APPLIES TO A ROW THE CALLER SUPPLIED TOO, AND IT DID NOT UNTIL 2026-12-05.** The
+         * comparison sat INSIDE the `$product === null` arm, so it ran only for the callers that
+         * do not already hold the row -- the two badge methods. Every caller that decides money
+         * passes the row it has already loaded (`ProductPrice()`, `FlashSale::saleDiscount()`,
+         * `PriceExplanation::matchedFlashSale()`), so a store-A storefront showing a store-B
+         * product SUPPRESSED THE BADGE AND STILL APPLIED STORE A'S CAMPAIGN TO THE PRICE --
+         * measured, 72.00 charged against an 80.00 sale price with no badge beside it. That is
+         * the shown-versus-charged split `PRICE-001` exists to remove, arriving in the predicate
+         * written to remove it. Found by an independent tenancy review; pinned by
+         * `FlashSaleBadgeMatchesTheChargeTest::test_a_campaign_cannot_price_a_product_of_another_store`,
+         * which reads all three money callers.
+         *
+         * A SUPPLIED ROW IS NOT TRUSTED TO BE THE STORE'S, and there is deliberately no opt-out.
+         * `PriceExplanation` documented an exemption on the grounds that the explanation must
+         * agree with the CHARGE, and the charge resolved campaigns for the slug's store -- true
+         * when it was written. Now that the charge refuses, an opt-out would RE-CREATE the
+         * disagreement it was written to prevent, so the explanation follows the engine through
+         * this one predicate, which is what `PRICE-001` asks for.
          */
-        date_default_timezone_set('Asia/Kolkata');
+        if ($product !== null && (int) ($product->store_id ?? 0) !== $storeId) {
+            return null;
+        }
 
         if (self::flashSaleSuppressedByPreOrder($storeId, $product)) {
             return null;

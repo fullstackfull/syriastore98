@@ -118,6 +118,47 @@ final class DiscountStackRuleTest extends SecurityTestCase
         }
     }
 
+    /**
+     * WITH TWO ROWS FOR ONE NAME, THE RULE READS THE ONE A MERCHANT'S SAVE LANDS ON.
+     *
+     * `settings` carries no unique key on `(name, store_id)` and the shipped population already
+     * holds duplicates -- which is why `Setting::putForStore()` addresses the NEWEST row
+     * (`->orderByDesc('id')->first()`) and why `StoreSettingsAccess::deniesRestrictedWrite()`
+     * compares against the newest too. `modeFor()` read with no ordering at all, so a second row
+     * would decide the charge by storage order: a merchant who switched BACK to stacking would
+     * keep being charged under the rule they turned off. Defence rather than a live defect, and
+     * both directions are asserted so the fix cannot be "always answer the first row that
+     * happens to be right here".
+     */
+    public function test_with_two_rows_for_the_name_the_newest_is_the_rule(): void
+    {
+        foreach ([
+            'switched to the rule' => [DiscountStackPolicy::STACK_ALL, DiscountStackPolicy::HIGHEST_PRIORITY_ONLY],
+            'switched back to stacking' => [DiscountStackPolicy::HIGHEST_PRIORITY_ONLY, DiscountStackPolicy::STACK_ALL],
+        ] as $what => [$older, $newer]) {
+            [, $store] = $this->tenant();
+
+            foreach ([$older, $newer] as $value) {
+                DB::table('settings')->insert([
+                    'name' => DiscountStackPolicy::SETTING, 'value' => $value,
+                    'store_id' => $store->id, 'created_by' => $store->created_by,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+
+            (new Setting)->flushCache();
+
+            $this->assertSame(2, DB::table('settings')->where('store_id', $store->id)
+                ->where('name', DiscountStackPolicy::SETTING)->count(),
+                'premise: there really are two rows, so the answer below is an ordering and not a '
+                . 'single row.');
+
+            $this->assertSame($newer, DiscountStackPolicy::modeFor($store->id),
+                "the engine read the older row after a merchant {$what}, so the charge follows a "
+                . 'rule the panel no longer shows.');
+        }
+    }
+
     /** A store that cannot be resolved stacks too, rather than throwing inside the engine. */
     public function test_an_unresolvable_store_stacks(): void
     {
@@ -299,6 +340,83 @@ final class DiscountStackRuleTest extends SecurityTestCase
     }
 
     /**
+     * A VARIANT LINE KEEPS ITS COUPON, BECAUSE `sale_price` NEVER REACHED IT.
+     *
+     * `products.sale_price` is a NON-VARIANT base. Every variant arm in the codebase takes its
+     * figure from `product_variants.price` / `variation_price` and never reads `sale_price` --
+     * `Product::ProductPrice()`, `FlashSale::saleDiscount()`, `WholesaleProduct`'s engine, and
+     * `SalePriceBase::baseFor()`'s own docblock ("Variant products are not this method's
+     * business"). `DiscountStackPolicy::flashSaleBaseFor()` states the same rule in the same
+     * words.
+     *
+     * `higherPriorityLayersFor()` reported `sale_price` from the column with NO variant test, so
+     * under `HIGHEST_PRIORITY_ONLY` a shopper's coupon was withheld from a variant line on the
+     * strength of a discount they never received -- money out of a real person's pocket, which is
+     * the one direction of error this class's own docblock names as the one to avoid. Found by an
+     * independent review, 2026-12-05; latent while `STACK_ALL` is the default and live the moment
+     * a merchant opts in.
+     *
+     * The premise is measured rather than asserted from the docblocks: the engine is asked what it
+     * charges this line, and it charges the VARIANT's price with the 80.00 sale price nowhere in
+     * it.
+     */
+    public function test_a_variant_line_is_not_treated_as_carrying_the_products_sale_price(): void
+    {
+        [, $store, $product] = $this->catalogue();
+        $variantId = $this->variant($store, $product, 100.00);
+        $this->mode($store, DiscountStackPolicy::HIGHEST_PRIORITY_ONLY);
+
+        $this->assertSame(
+            100.00,
+            round((float) Product::ProductPrice($store->slug, $product->id, $variantId), 2),
+            'premise: the engine charges the VARIANT\'s own price. 80.00 would mean `sale_price` '
+            . 'does reach a variant line after all, and the layer below would then be right to '
+            . 'report it.'
+        );
+
+        $this->assertSame(
+            [],
+            DiscountStackPolicy::higherPriorityLayersFor($store->id, $product->id),
+            'the rule reports a `sale_price` layer on a VARIANT product, whose price the sale '
+            . 'price never reaches. Under HIGHEST_PRIORITY_ONLY that withholds the shopper\'s '
+            . 'coupon for a discount they did not get.'
+        );
+
+        $this->assertFalse(
+            DiscountStackPolicy::couponIsSuppressedFor($store->id, $product->id),
+            'the coupon seam suppresses a coupon on a variant line that carries no discount.'
+        );
+
+        $coupon = $this->coupon($store, 10.0);
+        $allocator = CouponBasketAllocator::forBasket($coupon, 100.00);
+
+        $this->assertSame(
+            10.0,
+            round($allocator->discountForLine(100.00, $product->id, null), 2),
+            'the shopper was charged 100.00 for this line and then refused their 10%% coupon on '
+            . 'the strength of an 80.00 sale price that was never applied to it.'
+        );
+    }
+
+    /**
+     * AND A NON-VARIANT PRODUCT STILL REPORTS ITS SALE PRICE -- the control for the case above.
+     *
+     * Without this, `[]` there is consistent with the layer having been removed altogether rather
+     * than narrowed to the products it describes.
+     */
+    public function test_control_a_non_variant_product_with_the_same_sale_price_still_reports_it(): void
+    {
+        [, $store, $product] = $this->catalogue();
+        $this->mode($store, DiscountStackPolicy::HIGHEST_PRIORITY_ONLY);
+
+        $this->assertSame(
+            [DiscountStackPolicy::LAYER_SALE_PRICE],
+            DiscountStackPolicy::higherPriorityLayersFor($store->id, $product->id),
+            'the sale-price layer stopped being reported for the ordinary product it is about.'
+        );
+    }
+
+    /**
      * A PRODUCT OF ANOTHER STORE CANNOT STEER THIS STORE'S RULE.
      *
      * `Product` is NOT in `config/tenancy.php`'s `scoped_models` and `null_tenant` is `open`, so
@@ -466,6 +584,29 @@ final class DiscountStackRuleTest extends SecurityTestCase
         ])->save();
 
         return [$merchant, $store, $product];
+    }
+
+    /**
+     * Turn the product into a VARIANT product and give it one variant row.
+     *
+     * `variant_product` is 0/1 with DEFAULT 1 in the shipped schema (0 = no variant), so the rule
+     * under test whitelists `=== 0` rather than refusing `!= 1`.
+     */
+    private function variant(Store $store, Product $product, float $price): int
+    {
+        $product->forceFill(['variant_product' => 1])->save();
+        (new Product)->flushCache();
+
+        return (int) DB::table('product_variants')->insertGetId([
+            'product_id' => $product->id,
+            'variant' => 'size-m',
+            'sku' => 'SKU-' . strtoupper(substr(uniqid(), -6)),
+            'price' => $price,
+            'variation_price' => $price,
+            'stock' => 50,
+            'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
     }
 
     /** The store's configured stacking mode, written the way the merchant panel writes it. */

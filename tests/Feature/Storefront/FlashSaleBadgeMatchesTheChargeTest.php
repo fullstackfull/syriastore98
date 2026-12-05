@@ -127,6 +127,112 @@ class FlashSaleBadgeMatchesTheChargeTest extends SecurityTestCase
             . 'this method answering empty for everything.');
     }
 
+    /**
+     * AND THE SAME CAMPAIGN DOES NOT REACH ITS **PRICE** EITHER, WHICH IS THE HALF THAT COSTS MONEY.
+     *
+     * The case above pins the badge. The store predicate that refuses it lived INSIDE the
+     * `$product === null` arm of `Product::activeFlashSaleFor()`, so it ran only for the callers
+     * that do not already hold the row — the two badge methods. Every caller that decides money
+     * passes the row it already loaded (`Product::ProductPrice()`, `FlashSale::saleDiscount()`,
+     * `PriceExplanation::matchedFlashSale()`), so the predicate was skipped and store A's campaign
+     * still came off store B's product. Badge suppressed, price discounted: the shown-versus-
+     * charged split this whole file exists to remove, with the two halves disagreeing in the one
+     * direction that moves a figure.
+     *
+     * The three money readers are asserted together because they are three separate copies of the
+     * same call and a fix to one proves nothing about the others.
+     */
+    public function test_a_campaign_cannot_price_a_product_of_another_store(): void
+    {
+        [, $storeA, $productA] = $this->catalogue();
+        [, $storeB, $productB] = $this->catalogue();
+
+        // Store A's campaigns. One names its OWN product (the premise), one names store B's
+        // product id (the attack). Store B has no campaign of its own at all.
+        $this->flashSale($storeA, $productA, 'percentage', 10.0);
+        $this->flashSale($storeA, $productB, 'percentage', 10.0);
+
+        $this->assertSame(
+            72.00,
+            round((float) Product::ProductPrice($storeA->slug, $productA->id), 2),
+            'premise: store A\'s campaign does reach store A\'s own product, so the figures below '
+            . 'are the predicate refusing and not a campaign that never resolved. 80.00 here would '
+            . 'mean this fixture measures nothing.'
+        );
+
+        $this->assertSame([], Product::productSalesTag($storeA->slug, $productB->id),
+            'premise: the badge is already suppressed for the foreign product, which is what makes '
+            . 'the charge below a DISAGREEMENT rather than a consistent mistake.');
+
+        $this->assertSame(
+            self::SALE_PRICE,
+            round((float) Product::ProductPrice($storeA->slug, $productB->id), 2),
+            'store A\'s flash sale was taken off store B\'s product in the CHARGE while the badge '
+            . 'for the same pair is suppressed. 72.00 is the discounted figure; 80.00 is the '
+            . 'product\'s own sale price, which is what a store with no campaign of its own charges.'
+        );
+
+        $this->assertSame(
+            self::SALE_PRICE,
+            round((float) \App\Models\FlashSale::saleDiscount(
+                $storeA, $productB, $productB->id, 0,
+                \App\Support\Commerce\SalePriceBase::baseFor($productB)
+            ), 2),
+            'the product-detail price endpoint (`ProductController::product_price()`) still shows '
+            . 'store A\'s campaign off store B\'s product.'
+        );
+
+        $explanation = \App\Services\Commerce\PriceExplanation::forProduct($storeA->slug, $productB->id);
+
+        $this->assertNotContains('flash_sale', array_column($explanation['components'], 'code'),
+            'the merchant-facing breakdown names a campaign the charge no longer applies, so the '
+            . 'explanation disagrees with the charge — which is the one thing PriceExplanation '
+            . 'must never do.');
+
+        $this->assertTrue($explanation['reconciled'], sprintf(
+            'the breakdown no longer accounts for the charge on a foreign product. Residual %s.',
+            (string) $explanation['residual']
+        ));
+    }
+
+    /**
+     * AND THE PROCESS TIMEZONE IS STILL SET ON EVERY PATH THROUGH THE PREDICATE.
+     *
+     * `date_default_timezone_set('Asia/Kolkata')` is PROCESS-GLOBAL and all four shipped copies of
+     * this loop set it as their first statement, so the leak reaches everything that calls `now()`
+     * later in the same request — an order's `created_at` included. The lift must not quietly stop
+     * that happening on a path that refuses, which would move a timestamp by five and a half hours
+     * on exactly the inputs nobody tests. The method's own docblock states the ordering; this
+     * asserts it.
+     */
+    public function test_the_predicate_sets_the_process_timezone_even_on_the_paths_that_refuse(): void
+    {
+        [, $storeA] = $this->catalogue();
+        [, , $productB] = $this->catalogue();
+
+        /* The process zone is global and outlives this method, so it is put back. */
+        $ssZoneBefore = date_default_timezone_get();
+
+        foreach ([
+            'a foreign product supplied by the caller' => fn () => Product::activeFlashSaleFor(
+                $storeA->id, $productB->id, $productB),
+            'a foreign product the predicate loads itself' => fn () => Product::activeFlashSaleFor(
+                $storeA->id, $productB->id),
+            'no resolvable store' => fn () => Product::activeFlashSaleFor(0, $productB->id),
+        ] as $what => $call) {
+            date_default_timezone_set('UTC');
+
+            $this->assertNull($call(), "premise: {$what} resolves no campaign.");
+
+            $this->assertSame('Asia/Kolkata', date_default_timezone_get(), sprintf(
+                'the predicate returned for %s without setting the process timezone the four '
+                . 'shipped copies set as their first statement.', $what
+            ));
+        }
+
+        date_default_timezone_set($ssZoneBefore);
+    }
+
     /** The rendered label still renders — `productSalesPage()` shares the predicate too. */
     public function test_the_rendered_label_still_shows_a_live_campaign(): void
     {

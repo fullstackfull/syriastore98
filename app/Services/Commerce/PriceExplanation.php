@@ -503,12 +503,21 @@ final class PriceExplanation
      * product therefore has a winner decided by row order, which is `PRICE-004`'s absence again
      * and is surfaced in `notes`.
      *
-     * THE STORE IS THE SLUG'S, NOT THE PRODUCT'S, and the difference is deliberate. `Product` is
-     * not in `config/tenancy.php`'s `scoped_models` and carries no effective global scope, so
-     * `ProductPrice($slug, $id)` can be reached with a product belonging to another store — and
-     * when it is, the engine resolves flash sales for the SLUG's store. Keying this on
-     * `$product->store_id` instead would make the explanation disagree with the charge in exactly
-     * that case, which is the one thing this class must never do.
+     * THE STORE IS THE SLUG'S, and the one question that matters is whether this agrees with the
+     * CHARGE. `Product` is not in `config/tenancy.php`'s `scoped_models` and carries no effective
+     * global scope, so `ProductPrice($slug, $id)` can be reached with a product belonging to
+     * another store.
+     *
+     * **WHAT HAPPENS THEN CHANGED ON 2026-12-05 AND THIS PARAGRAPH ARGUED THE OPPOSITE.** It said
+     * the engine resolves flash sales for the slug's store whatever the product is, so keying the
+     * match on `$product->store_id` would make the explanation disagree with the charge. That was
+     * TRUE and is no longer: `Product::activeFlashSaleFor()` applied its store predicate only to a
+     * row it loaded itself, so the badge was suppressed for a foreign product while the CHARGE
+     * still took store A's campaign off it. The predicate now judges a supplied row too, so the
+     * engine refuses — and this method, which asks that same predicate, refuses with it. The
+     * agreement this paragraph exists to protect is therefore preserved by NOT adding an
+     * exemption here: an opt-out would now be the thing that makes the explanation name a
+     * campaign the shopper is not charged.
      *
      * @return array{discount_type: string, discount_amount: float}|null
      */

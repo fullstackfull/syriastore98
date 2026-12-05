@@ -75,13 +75,25 @@ use App\Models\OrderCouponDetail;
  *                                  as `$cartlist_final_price - $couponedTotal` and which its own
  *                                  comment describes as *"positive only when the basket really lost
  *                                  that much"*.
- *   `ApiController::place_order()` **0.00**. That handler records `coupon_price` while `final_price`
- *                                  keeps the PRE-coupon total -- its own comment: *"a shopper who
- *                                  uses a coupon here is charged full price with a discount printed
- *                                  beside it"*, open as `S21`/`S24`. So the order lost nothing, and
- *                                  0.00 is the truthful record. `AppliedCouponDiscountCapTest`
- *                                  pins both halves, so when `S21`/`S24` makes that coupon really
- *                                  apply, the premise case goes red and names this line.
+ *   `ApiController::place_order()` `max(0.0, round($ssPreCouponPayable - (float) $order->final_price, 4))`
+ *                                  -- the drop in the order's OWN stored total, which is also
+ *                                  correct on a FLOORED order, where `$coupon_price` would
+ *                                  overstate what was taken off.
+ *
+ *                                  **THIS PARAGRAPH SAID `0.00` UNTIL 2026-12-05 AND THAT WAS
+ *                                  WRONG IN THE EXPENSIVE DIRECTION.** It described the
+ *                                  pre-`P1-ORD-01` handler, which recorded `coupon_price` while
+ *                                  `final_price` kept the pre-coupon total; `P1-ORD-01` has since
+ *                                  made all four `final_price` arms subtract `$coupon_price`, so a
+ *                                  10% coupon on a 100.00 basket really charges 90.00. A writer
+ *                                  following the old sentence would have passed `0.0` and removed
+ *                                  the refund deduction for a discount the shopper DID receive --
+ *                                  an over-refund of the whole coupon. The handler's own call-site
+ *                                  comment already recorded the correction; this paragraph did
+ *                                  not, which is why a duplicated claim is only safe when
+ *                                  something checks it. `AppliedCouponDiscountRecordedTest`
+ *                                  ::test_both_writers_record_the_real_drop_in_the_stored_total
+ *                                  is that check, and it drives BOTH writers.
  *   `PaymentService` / the gateway writers  pass NOTHING, so the column stays NULL and their
  *                                  orders keep today's arithmetic. Establishing the applied figure
  *                                  on those paths needs the `$total_sub_price` derivation each one

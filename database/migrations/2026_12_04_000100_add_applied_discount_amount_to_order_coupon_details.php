@@ -53,8 +53,8 @@ use Illuminate\Support\Facades\Schema;
  *
  * ADDITIVE AND NON-DESTRUCTIVE. No row is read or rewritten; no existing query result changes; no
  * API response gains a key (`OrderCouponDetail` is never serialised whole -- `Order::order_detail()`
- * and `Order::OrderList()` build `coupon_info` from named columns). `down()` drops only the column
- * this migration adds, and only if it is there.
+ * and `Order::OrderList()` build `coupon_info` from named columns). `down()` is a DOCUMENTED NO-OP
+ * and drops nothing: see its own docblock below.
  *
  * NOT RUN AGAINST PRODUCTION BY THIS WORK: prepared and tested only.
  */
@@ -74,16 +74,28 @@ return new class extends Migration
         }
     }
 
+    /**
+     * A DOCUMENTED NO-OP, WHICH IS THIS TABLE FAMILY'S CONVENTION AND NOT AN OVERSIGHT.
+     *
+     * The first draft dropped the column BECAUSE it existed. `CLAUDE.md` §1 records that exact
+     * shape: two GATE F drafts did it and a rollback against a restored copy of production
+     * destroyed all 45 `products.cost_price` values and both `delivery_boys` commission columns.
+     * Here the loss would be silent rather than visible -- the column holds a server-derived
+     * figure established once at checkout, which NOTHING reconstructs (that is the whole argument
+     * of "WHY A NEW COLUMN" above), and `AppliedCouponDiscount::capFor()` reads a missing figure
+     * as *"no cap"*, so every order written since this migration would quietly go back to having
+     * the coupon's CONFIGURED value deducted from its refund.
+     *
+     * `add_name_normalised_to_products_table`, `add_product_name_snapshot_to_carts_table` and
+     * `add_referral_columns_to_customers_table` are all no-ops for the same reason. `up()` is
+     * already idempotent, so a rollback-and-re-migrate is a no-op in both directions. Drop the
+     * column by hand, on purpose, with a backup, or not at all.
+     *
+     * Asserted rather than merely written down, by
+     * `AppliedCouponDiscountCapTest::test_the_migrations_rollback_keeps_the_column_and_its_values`.
+     */
     public function down(): void
     {
-        if (! Schema::hasTable('order_coupon_details')) {
-            return;
-        }
-
-        if (Schema::hasColumn('order_coupon_details', 'applied_discount_amount')) {
-            Schema::table('order_coupon_details', function (Blueprint $table) {
-                $table->dropColumn('applied_discount_amount');
-            });
-        }
+        // Intentionally empty. See the docblock above.
     }
 };

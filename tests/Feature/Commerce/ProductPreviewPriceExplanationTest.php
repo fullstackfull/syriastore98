@@ -84,8 +84,29 @@ class ProductPreviewPriceExplanationTest extends SecurityTestCase
         $html = (string) $response->getContent();
 
         $this->assertStringContainsString('How this price was reached', $html);
-        $this->assertStringContainsString('100.00', $html,
-            'a product with no discount is charged its list price and the breakdown must say so.');
+
+        /*
+         * AGAINST THE BREAKDOWN, NOT THE PAGE. `100.00` IS THIS FIXTURE'S OWN UNMODIFIED
+         * `price`, and `preview.blade.php` prints it in the Pricing section ABOVE this
+         * section -- so `assertStringContainsString('100.00', $html)` was satisfied with the
+         * breakdown rendering NOTHING AT ALL. Found by an independent review, 2026-12-05; the
+         * mutation that proves it is a panel printing 0.00 in both of its own money slots,
+         * which the old assertion passes and this one fails.
+         *
+         * The slice is taken from the RAW html, not from `excerpt()`: that helper calls
+         * `strip_tags()`, and `CLAUDE.md` records that `strip_tags()` silently eats everything
+         * between a bare `<` and the next `>` -- which is a hazard for an assertion that must
+         * be able to SEE the thing it looks for, not only for an absence assertion.
+         */
+        $breakdown = self::breakdown($html);
+
+        $this->assertStringContainsString('List price', $breakdown,
+            'the breakdown named no component at all, so the figure below could come from '
+            . 'anywhere on the page.');
+        $this->assertStringContainsString('100.00', $breakdown, sprintf(
+            'a product with no discount is charged its list price and the breakdown must say '
+            . 'so. Breakdown: %s', $breakdown
+        ));
         $this->assertStringNotContainsString('Flash sale', $html,
             'a campaign was named for a product that carries none.');
         $this->assertStringNotContainsString('This breakdown is incomplete', $html);
@@ -143,11 +164,76 @@ class ProductPreviewPriceExplanationTest extends SecurityTestCase
         ));
     }
 
+    /**
+     * THE CURRENCY SYMBOL IN THE BREAKDOWN IS THE PRODUCT'S STORE'S, NOT THE CALLER'S.
+     *
+     * `currency_format_with_sym($price, $store_id)` takes the store as its SECOND argument and the
+     * two money slots in `price_explanation.blade.php` omitted it, so for the platform operator --
+     * the one principal the gate admits whose own store differs from the product's -- the symbol
+     * resolved from the CALLER's settings and was printed beside another store's figures. The
+     * sibling value this very handler passes to the view (`outOfStockThreshold`) already reads
+     * `getAdminAllSetting(null, $product->store_id)` for exactly this reason. Found by an
+     * independent review, 2026-12-05.
+     *
+     * WHAT THE FIX ACHIEVES, STATED EXACTLY, because it is not "the operator now sees the
+     * merchant's symbol". `getAdminAllSetting()`'s signed-in branch filters by `created_by` as
+     * well as by store, so for the operator the merchant's rows do not match and the helper
+     * answers the platform default. The defect closed is the one that matters: the caller's own
+     * currency is no longer asserted over another store's prices. The merchant's own view --
+     * every real user of this panel -- is unchanged and is the control below.
+     */
+    public function test_the_breakdown_does_not_print_the_callers_currency_over_another_stores_prices(): void
+    {
+        [$merchant, $store, $product] = $this->catalogue(0.0);
+        $this->symbol($merchant, $store, 'MERCHANT-SYM');
+
+        $operator = $this->makePlatformAdmin();
+        $operatorStore = $this->makeStore($operator);
+        $operator->current_store = $operatorStore->id;
+        $operator->save();
+        $this->symbol($operator, $operatorStore, 'OPERATOR-SYM');
+
+        $merchantPanel = self::breakdown((string) $this->actingAs($merchant)
+            ->get('/product-preview/' . $product->id)->getContent());
+
+        $this->assertStringContainsString('MERCHANT-SYM', $merchantPanel,
+            'premise: the merchant\'s own panel prints their own store\'s symbol, so the '
+            . 'formatter is live and store-sensitive and the assertion below can see a symbol at '
+            . 'all.');
+
+        Cache::flush();
+
+        $operatorPanel = self::breakdown((string) $this->actingAs(User::find($operator->id))
+            ->get('/product-preview/' . $product->id)->getContent());
+
+        $this->assertStringContainsString('100.00', $operatorPanel,
+            'premise: the operator\'s panel renders the breakdown, so the absence below is a '
+            . 'symbol that is not there and not a panel that is not there.');
+
+        $this->assertStringNotContainsString('OPERATOR-SYM', $operatorPanel, sprintf(
+            'the operator\'s own currency symbol was printed over a merchant\'s prices. '
+            . 'Breakdown: %s', $operatorPanel
+        ));
+    }
+
     /*
     |--------------------------------------------------------------------------
     | fixture
     |--------------------------------------------------------------------------
     */
+
+    /** The store's own currency symbol, written the way `getAdminAllSetting()` reads it back. */
+    private function symbol(User $owner, Store $store, string $symbol): void
+    {
+        \Illuminate\Support\Facades\DB::table('settings')->insert([
+            'name' => 'defult_currancy_symbol', 'value' => $symbol,
+            'created_by' => $owner->id, 'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        (new \App\Models\Setting)->flushCache();
+        Cache::flush();
+    }
 
     /** @return array{0: User, 1: Store, 2: Product} */
     private function catalogue(float $salePrice): array
@@ -196,6 +282,27 @@ class ProductPreviewPriceExplanationTest extends SecurityTestCase
         ])->save();
 
         (new FlashSale)->flushCache();
+    }
+
+    /**
+     * The explanation SECTION alone, raw and with whitespace collapsed.
+     *
+     * Everything this file asserts about money has to be read here rather than on the page: the
+     * panel prints the product's `price` and `sale_price` above this section, so the fixture's
+     * own figures are already on the page before the breakdown renders a byte.
+     */
+    private static function breakdown(string $html): string
+    {
+        $at = strpos($html, 'How this price was reached');
+
+        if ($at === false) {
+            return '';
+        }
+
+        $end = strpos($html, '</section>', $at);
+        $slice = $end === false ? substr($html, $at) : substr($html, $at, $end - $at);
+
+        return trim(preg_replace('/\s+/', ' ', $slice));
     }
 
     /** Enough of the panel to diagnose a failure without printing a whole page into the output. */

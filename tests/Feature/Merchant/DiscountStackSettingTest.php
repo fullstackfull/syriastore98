@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\StoreSettingsAccess;
 use App\Support\Commerce\DiscountStackPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -196,7 +197,18 @@ final class DiscountStackSettingTest extends SecurityTestCase
                 'discount_stacking' => DiscountStackPolicy::HIGHEST_PRIORITY_ONLY,
             ]);
 
-        $response->assertSessionHas('error');
+        /*
+         * THE REASON, NOT THE FLASH. This asserted `assertSessionHas('error')` alone, which BOTH
+         * of the handler's refusal branches satisfy -- the gate, and the "no store resolved" arm
+         * below it -- so a mutant that removed the gate entirely would still be refused, for the
+         * wrong reason, by whichever branch happened to fire. Naming the message says which rule
+         * answered. (`__()` on the expected value and not a literal: `CLAUDE.md` records the
+         * NEIGHBOURING key `'Permission denied'`, without the stop, being remapped by
+         * `resources/lang/en.json` to a trailing-space variant. This key maps to itself today, so
+         * the two forms agree -- which is exactly why a literal would be a comparison against the
+         * source rather than against the screen, and would go on passing after the mapping moved.)
+         */
+        $response->assertSessionHas('error', __('Permission denied.'));
         $response->assertSessionMissing('success');
 
         $this->assertNull($this->storedMode(),
@@ -205,6 +217,101 @@ final class DiscountStackSettingTest extends SecurityTestCase
 
         /* AND THE REFUSAL IS NOT A 401: the shipped app force-logs-out on one. */
         $this->assertNotSame(401, $response->getStatusCode());
+    }
+
+    /**
+     * AND THE SETTING IS NOT WRITABLE THROUGH A DIFFERENT SETTINGS SCREEN. `P1-SEC-27`.
+     *
+     * The gate above is on `DiscountStackSettingController` alone. Three pre-existing handlers --
+     * `AppSettingController::seoSettings`, `::shippingLabelSettings` and `::ThemeSettings` -- end
+     * in `foreach ($post as $key => $data) { ...updateOrCreate(['name' => $key, 'store_id' =>
+     * getCurrentStore()], ...) }`, so they write EVERY posted name into this store's `settings`
+     * behind the WEAKER `Manage Store Setting` permission. The name of a money rule is therefore
+     * only as protected as the weakest handler that will write it by name, which is what
+     * `App\Services\StoreSettingsAccess`'s restricted list exists to settle -- and
+     * `discount_stacking` was missing from it.
+     *
+     * The door is driven for real, with the form's own fields beside the attack, because
+     * `seoSettings` builds a `$validator` and never calls `fails()`: the field list is not an
+     * obstacle, so a test that relied on one would prove nothing.
+     */
+    public function test_the_rule_cannot_be_written_through_the_store_setting_screen(): void
+    {
+        $staff = $this->makeStaff($this->merchant);
+        $this->grantPermission($staff, 'Manage Store Setting');
+
+        $response = $this->actingAs(User::find($staff->id))->post('/seo-setting', [
+            'google_analytic' => 'g', 'fbpixel_code' => 'f', 'metakeyword' => 'k', 'metadesc' => 'd',
+            DiscountStackPolicy::SETTING => DiscountStackPolicy::HIGHEST_PRIORITY_ONLY,
+        ]);
+
+        $response->assertSessionHas('error', __('Permission denied.'));
+
+        $this->assertNull($this->storedMode(),
+            'a staff member holding only `Manage Store Setting` wrote the discount rule by name '
+            . 'through /seo-setting, so every double-discounted line in this store is now charged '
+            . 'MORE and the gate on the rule\'s own screen decided nothing.');
+
+        Cache::flush();
+
+        $this->assertSame(DiscountStackPolicy::STACK_ALL, DiscountStackPolicy::modeFor($this->store->id),
+            'the engine reads the rule this post tried to write.');
+    }
+
+    /**
+     * AND THE REFUSAL DOES NOT MAKE THE SCREEN UNUSABLE. `StoreSettingsAccess::refusesRestrictedPost()`
+     * refuses a CHANGE and silently DROPS an unchanged resubmission, so a merchant who has set the
+     * rule and then edits an SEO field is not refused -- and the resubmitted value is not written
+     * a second time either (those handlers key their rows by the writing user, and a second row
+     * owned by the staff member is what every newest-row reader would then prefer).
+     */
+    public function test_resubmitting_the_stored_rule_unchanged_neither_refuses_the_screen_nor_duplicates_the_row(): void
+    {
+        $this->storeMode(DiscountStackPolicy::HIGHEST_PRIORITY_ONLY);
+
+        $staff = $this->makeStaff($this->merchant);
+        $this->grantPermission($staff, 'Manage Store Setting');
+
+        $response = $this->actingAs(User::find($staff->id))->post('/seo-setting', [
+            'google_analytic' => 'g', 'fbpixel_code' => 'f', 'metakeyword' => 'k', 'metadesc' => 'd',
+            DiscountStackPolicy::SETTING => DiscountStackPolicy::HIGHEST_PRIORITY_ONLY,
+        ]);
+
+        $response->assertSessionMissing('error');
+
+        $this->assertSame('g', (string) DB::table('settings')->where('store_id', $this->store->id)
+            ->where('name', 'google_analytic')->value('value'),
+            'the screen refused an honest edit because the form also resubmitted the stored rule.');
+
+        $this->assertSame(1, DB::table('settings')->where('store_id', $this->store->id)
+            ->where('name', DiscountStackPolicy::SETTING)->count(),
+            'the resubmitted rule was written again, inserting a second row for the same name in '
+            . 'the same store.');
+    }
+
+    /**
+     * AND THE SAME STAFF MEMBER WITH THE PERMISSION SUCCEEDS -- the positive control for the
+     * refusal above.
+     *
+     * `CLAUDE.md` records that a flash cannot name which middleware or branch refused; what can
+     * is the same principal, route and payload succeeding once the one thing under test changes.
+     * Without it, "refused" above is consistent with staff being unable to reach this route at
+     * all for some other reason.
+     */
+    public function test_a_staff_member_holding_manage_setting_can_set_the_rule(): void
+    {
+        $staff = $this->makeStaff($this->merchant);
+        $this->grantPermission($staff, StoreSettingsAccess::PERMISSION);
+
+        $this->actingAs(User::find($staff->id))
+            ->post(route('discount.settings'), [
+                'discount_stacking' => DiscountStackPolicy::HIGHEST_PRIORITY_ONLY,
+            ])
+            ->assertSessionHas('success');
+
+        $this->assertSame(DiscountStackPolicy::HIGHEST_PRIORITY_ONLY, $this->storedMode(),
+            'a staff member who holds `Manage Setting` could not save the rule, so the refusal '
+            . 'above is not the permission deciding anything.');
     }
 
     /** And a signed-out visitor does not reach it at all. */

@@ -196,8 +196,19 @@ final class DiscountStackPolicy
         }
 
         try {
+            /*
+             * `->orderByDesc('id')` -- THE NEWEST ROW, which is the one a merchant's save lands
+             * on. `settings` has no unique key on `(name, store_id)` and the shipped population
+             * already holds duplicates, so an unordered read lets storage order decide a charge:
+             * `Setting::putForStore()` writes `->orderByDesc('id')->first()` and
+             * `StoreSettingsAccess::deniesRestrictedWrite()` compares against the newest, so a
+             * merchant who switched BACK to stacking would have gone on being charged under the
+             * rule they turned off. Defence, not a live defect; both directions are pinned by
+             * `DiscountStackRuleTest::test_with_two_rows_for_the_name_the_newest_is_the_rule`.
+             */
             $value = Setting::where('store_id', (int) $storeId)
                 ->where('name', self::SETTING)
+                ->orderByDesc('id')
                 ->value('value');
         } catch (\Throwable) {
             /*
@@ -367,7 +378,27 @@ final class DiscountStackPolicy
             $layers[] = self::LAYER_FLASH_SALE;
         }
 
-        if (SalePriceBase::present($product->sale_price ?? 0)) {
+        /*
+         * `sale_price` IS A NON-VARIANT BASE, AND THIS ARM HAD NO VARIANT TEST UNTIL 2026-12-05.
+         *
+         * Every variant arm in the codebase takes its figure from `product_variants.price` /
+         * `variation_price` and never reads `sale_price` -- `Product::ProductPrice()`,
+         * `FlashSale::saleDiscount()`, the `WholesaleProduct` engine, and
+         * {@see SalePriceBase::baseFor()}, whose own docblock says so; {@see flashSaleBaseFor()}
+         * above states the same rule. Reporting the column here regardless meant that under
+         * {@see HIGHEST_PRIORITY_ONLY} a shopper's coupon was withheld from a VARIANT line on the
+         * strength of a discount the line never received -- the exact error direction
+         * {@see flashSaleAppliesTo()} below is written to avoid, arriving two statements away from
+         * it. Found by an independent review; `DiscountStackRuleTest` drives both directions.
+         *
+         * `=== 0` and not `!= 1`: `products.variant_product` is 0/1 with DEFAULT **1** in the
+         * shipped schema, so the safe set is enumerated rather than the dangerous one.
+         *
+         * The `flash_sale` arm above is deliberately NOT given the same test: the engine DOES
+         * apply a campaign to a variant line (`ProductPrice()`'s variant arm takes the discount
+         * off `product_variants.price`), so that layer really is carried there.
+         */
+        if ((int) ($product->variant_product ?? 0) === 0 && SalePriceBase::present($product->sale_price ?? 0)) {
             $layers[] = self::LAYER_SALE_PRICE;
         }
 

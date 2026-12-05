@@ -7,6 +7,7 @@ use App\Models\OrderCouponDetail;
 use App\Models\Product;
 use App\Support\Commerce\AppliedCouponDiscount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -87,6 +88,55 @@ final class AppliedCouponDiscountCapTest extends TestCase
             . 'caller who can write it can raise their own ceiling -- the hazard GAP-413 records '
             . 'for coupon_discount_amount one column along.'
         );
+    }
+
+    /**
+     * AND A ROLLBACK DESTROYS NOTHING. `down()` IS A DOCUMENTED NO-OP, ASSERTED RATHER THAN READ.
+     *
+     * The migration's `down()` dropped the column BECAUSE it existed. `CLAUDE.md` §1 records that
+     * exact shape: two GATE F drafts did it and a rollback against a copy of production destroyed
+     * all 45 `products.cost_price` values and both `delivery_boys` commission columns. The whole
+     * point of this column is that a server-derived figure, written once at checkout, caps a
+     * refund -- nothing reconstructs it from the other three columns, which is the argument the
+     * migration's own docblock makes for adding it. So a `migrate:rollback` must not be able to
+     * throw it away, and `add_name_normalised_to_products_table`,
+     * `add_product_name_snapshot_to_carts_table` and `add_referral_columns_to_customers_table`
+     * are all no-ops for the same reason. Found by an independent review, 2026-12-05.
+     *
+     * `down()` is called TWICE, as `AcknowledgementMigrationRollsBackTest` does: a no-op has to be
+     * idempotent, and `migrate:rollback` runs over whatever state it finds.
+     */
+    public function test_the_migrations_rollback_keeps_the_column_and_its_values(): void
+    {
+        $rowId = DB::table('order_coupon_details')->insertGetId([
+            'product_order_id' => 'KEEP-90001', 'coupon_id' => 1, 'coupon_code' => 'KEEP',
+            'coupon_discount_type' => 'flat', 'coupon_discount_number' => 7.00,
+            'coupon_discount_amount' => 7.00, 'coupon_final_amount' => 93.00,
+            'applied_discount_amount' => 3.25,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->assertSame(3.25, round((float) DB::table('order_coupon_details')
+            ->where('id', $rowId)->value('applied_discount_amount'), 2),
+            'premise: there is a recorded figure to lose.');
+
+        $migration = require base_path(
+            'database/migrations/2026_12_04_000100_add_applied_discount_amount_to_order_coupon_details.php'
+        );
+
+        $migration->down();
+        $migration->down();
+
+        $this->assertTrue(
+            Schema::hasColumn('order_coupon_details', 'applied_discount_amount'),
+            'a rollback DROPPED applied_discount_amount. On a live table that destroys every '
+            . 'recorded applied discount, and the refund ceiling silently reverts to deducting '
+            . 'the coupon\'s configured value for every order written since the column landed.'
+        );
+
+        $this->assertSame(3.25, round((float) DB::table('order_coupon_details')
+            ->where('id', $rowId)->value('applied_discount_amount'), 2),
+            'a rollback altered or lost a recorded applied discount.');
     }
 
     /*
