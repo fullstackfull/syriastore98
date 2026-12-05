@@ -4819,7 +4819,7 @@ public function handlePaymeraTrigger00($orderId)
             // without it every bound record would be refused, which is an outage, not a control.
             $this->checkoutNonceOf($requests_data)
         );
-        $order->delivery_id = $requests_data['method_id'] ?? 0;
+        $order->delivery_id = \App\Support\Shipping\OrderShippingMethod::idForStore($requests_data['method_id'] ?? 0, $store->id ?? 0, 'PaymentController'); // P04-RET-01: the posted method_id, judged against the store this order is written for. Twelve writers stored it unvalidated, so an order could record another tenant's shipping method -- CarrierPerformance's header measured it and F263 closed only the quote paths. OrderShippingMethodOwnershipTest.
         $order->delivery_comment = !empty($requests_data['delivery_comment']) ? $requests_data['delivery_comment'] : '';
         if (module_is_active('PreOrder') && \Auth::guard('customers')->user() && isset($requests_data['order_type']) && $requests_data['order_type'] == 'pre_order') {
             $order->delivered_status = 8;
@@ -6408,7 +6408,7 @@ $result = app(\App\Services\StoreNotificationService::class)
             // without it every bound record would be refused, which is an outage, not a control.
             $this->checkoutNonceOf($requests_data)
         );
-        $order->delivery_id = $requests_data['method_id'] ?? 0;
+        $order->delivery_id = \App\Support\Shipping\OrderShippingMethod::idForStore($requests_data['method_id'] ?? 0, $store->id ?? 0, 'PaymentController'); // P04-RET-01: the posted method_id, judged against the store this order is written for. Twelve writers stored it unvalidated, so an order could record another tenant's shipping method -- CarrierPerformance's header measured it and F263 closed only the quote paths. OrderShippingMethodOwnershipTest.
         $order->delivery_comment = !empty($requests_data['delivery_comment']) ? $requests_data['delivery_comment'] : '';
         if (module_is_active('PreOrder') && \Auth::guard('customers')->user() && isset($requests_data['order_type']) && $requests_data['order_type'] == 'pre_order') {
             $order->delivered_status = 8;

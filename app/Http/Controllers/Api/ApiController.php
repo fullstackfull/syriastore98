@@ -4556,7 +4556,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $order->payment_comment = $request->payment_comment;
         $order->payment_type = $request->payment_type;
         $order->payment_status = 'Unpaid';
-        $order->delivery_id =  $requests_data['method_id'] ?? 0;
+        $order->delivery_id =  \App\Support\Shipping\OrderShippingMethod::idForStore($requests_data['method_id'] ?? 0, $store->id ?? 0, 'ApiController::place_order'); // P04-RET-01: the posted method_id, judged against the store this order is written for. Twelve writers stored it unvalidated, so an order could record another tenant's shipping method -- CarrierPerformance's header measured it and F263 closed only the quote paths. OrderShippingMethodOwnershipTest.
         $order->delivery_comment = $request->delivery_comment;
         $order->delivered_status = 0;
         $order->reward_points = SetNumber($product_reward_point);
@@ -8951,7 +8951,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $payment_data = Utility::payment_data($request->payment_type);
         $order_array['paymnet'] = empty('storage/' . $payment_data['image']) ? 'storage/' . $payment_data['image'] : Storage::url('uploads/payment/cod.png');
 
-        $Shipping = Shipping::find($request->delivery_id);
+        $Shipping = \App\Support\Shipping\OrderShippingMethod::shippingClassForStore($request->delivery_id, $store->id ?? 0); // P04-RET-01: was an UNSCOPED read of `shippings` by a `shipping_methods` id (14f514dcf measured both halves). Shipping declares no image_path, so the found branch answers null and the not-found branch the default image -- a cross-tenant existence oracle on the shopper's own payload. OrderShippingMethodOwnershipTest.
         $delivery_image = '';
         if (!empty($Shipping)) {
             $delivery_image = $Shipping->image_path;
@@ -11349,7 +11349,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $payment_data = Utility::payment_data($request->payment_type);
         $order_array['paymnet'] = empty('storage/' . $payment_data['image']) ? 'storage/' . $payment_data['image'] : Storage::url('uploads/payment/cod.png');
 
-        $Shipping = Shipping::find($request->delivery_id);
+        $Shipping = \App\Support\Shipping\OrderShippingMethod::shippingClassForStore($request->delivery_id, $store->id ?? 0); // P04-RET-01: was an UNSCOPED read of `shippings` by a `shipping_methods` id (14f514dcf measured both halves). Shipping declares no image_path, so the found branch answers null and the not-found branch the default image -- a cross-tenant existence oracle on the shopper's own payload. OrderShippingMethodOwnershipTest.
         $delivery_image = '';
         if (!empty($Shipping)) {
             $delivery_image = $Shipping->image_path;
@@ -11560,7 +11560,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $order->final_price,
             __METHOD__
         );
-        $order->delivery_id = $request['method_id'] ?? 0;
+        $order->delivery_id = \App\Support\Shipping\OrderShippingMethod::idForStore($request['method_id'] ?? 0, $store->id ?? 0, 'ApiController::ordersave'); // P04-RET-01: the posted method_id, judged against the store this order is written for. Twelve writers stored it unvalidated, so an order could record another tenant's shipping method -- CarrierPerformance's header measured it and F263 closed only the quote paths. OrderShippingMethodOwnershipTest.
         $order->delivery_comment = !empty($request->shipping_comment) ? $request->shipping_comment : '-';
         $order->delivered_status = '-';   // GAP-258: NOT `$request->delivered_status`. This read the fulfilment state from unvalidated request input -- the rule array above has `payment_type` and `delivery_id` and neither is this -- so a store's own shopper POSTed `delivered_status=1` and their order was born DELIVERED, the state `Order::product_return()` requires before it REDUCES `final_price`; `3` landed `(delivered_status='3', return_status=0)`, which neither web control can act on (both gate on `return_status == 1`); and any string at all reached an integer column. No legitimate shopper flow names a fulfilment state: the field is in no client (the Flutter admin app sends `delivered_status` only to `/orders/update-status` and as an `&delivered_status=` filter, and does not call this route) and in no contract (`packages/workdo/Api/src/documentation/theme.json:8360-8384`), so the request is not read at all rather than validated -- which also refuses the vocabulary values a constants check would admit. THE DEFAULT IS UNCHANGED ON PURPOSE: `'-'` is what every request that posts nothing already got, so this is a no-op for legitimate traffic, and four citations elsewhere name this line as the one shipped writer of that literal (`Support\Orders\FulfilmentStateMachine:68`/`:273`, `Api\DeliverySyriaOrderController:276`, `DeliverySyriaOrderTransitionTest:603`) with GAP-254 settling that such a row keeps its own board bucket. Moving it to 0 is a product decision, reported and not taken here. Kept to ONE line so no line number in this file moves: the observability inventory keys two rows on `:10743` and `:10792`. Pinned by `StorefrontOrderFulfilmentStateNotCallerChosenTest`.
         $order->reward_points = (float)$product_reward_point;

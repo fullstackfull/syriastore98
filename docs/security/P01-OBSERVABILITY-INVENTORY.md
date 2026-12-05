@@ -613,6 +613,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
+| `app/Support/Shipping/OrderShippingMethod.php` | order refused a shipping method belonging to another store |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (2 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` | Verified-purchase withdrawal refused: the refund row names an order in another store. |
@@ -1974,6 +1975,32 @@ API path, `resolveStoreCustomer()`.
   The decision itself lives in **one** place for the web quote and is pinned equal to the API twin's
   private copy by `tests/Unit/Commerce/CartLineProductAgreesWithTheApiQuoteTest`, so the two cannot
   answer differently about one basket without a test saying so.
+
+**AND A FOURTH JOINED THE FAMILY 2026-12-05 (`P04-RET-01`), ON THE WRITE RATHER THAN THE QUOTE.**
+
+- **`App\Support\Shipping\OrderShippingMethod::idForStore()` — "order refused a shipping method
+  belonging to another store", `warning`.** The three above guard a shipping **figure**; this one
+  guards the **stored foreign key**. Twelve order writers assigned the posted `method_id` straight
+  into `orders.delivery_id` with no ownership predicate, so an order could record another tenant's
+  `shipping_methods` row — measured through `POST api/{slug}/order-save` with two tenants
+  (`OrderShippingMethodOwnershipTest`), and published as open by
+  `App\Support\Shipping\CarrierPerformance`'s own header before it was closed.
+
+  **Read it as the only signal that this happened at all**, because the three `F263` quote paths
+  refuse a foreign method silently: they answer a zero charge and log nothing. A single line is a
+  client sending a stale or guessed id. A burst on one store is somebody enumerating
+  `shipping_methods.id`, which is a global auto-increment and therefore enumerable.
+
+  **The order is still written**, for the amount the already-scoped quote produced, with
+  `delivery_id` = 0 (`CarrierPerformance::NO_CARRIER`, a row of the merchant's carrier report rather
+  than a dropped bucket) — refusing the checkout would mean an HTTP 422 on ten gateway returns that
+  run *after* money has moved. Three fields: the order's store, the refused id, and the writer that
+  refused it. **Deliberately not the foreign method's own store id or name** — that would put one
+  tenant's data in another tenant's log context in order to describe a refusal. No customer field,
+  no price, no credential.
+
+  Reachable by any authenticated shopper of the store (and, on the gateway writers, by a gateway
+  return carrying a stored checkout state), so volume rather than existence is the signal.
 
 ### The three rows added 2026-11-15 (Phase 03 M4), with their destination and reader
 
