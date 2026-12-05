@@ -326,6 +326,72 @@ final class MerchantJourneyTest extends SecurityTestCase
                 . 'which the 2026-10-24 decision withdrew')
         );
 
+        /*
+         * J270 — AN UNEVIDENCED SETTLEMENT IS REFUSED, AND THE REFUSAL IS PART OF THE JOURNEY.
+         *
+         * The owner's ruling is that an unconfirmed collection may remain pending but must never be
+         * represented as settled. On a cash-on-delivery order the merchant's bare assertion that
+         * the cash arrived is therefore no longer enough, and this journey settled in exactly that
+         * shape until 2026-12-05.
+         *
+         * This leg is here so the journey measures the rule in BOTH directions. If the refusal ever
+         * stops firing, the recording leg below would still go green on its own and the journey
+         * would happily report a settled order with no evidence behind it — a test passing for the
+         * wrong reason, which is the failure mode this repository keeps meeting. The premise is
+         * asserted rather than assumed because `refusalForAssertedSettlement()` answers null while
+         * `cod_collection_events` is absent, which would make the refusal below vacuous.
+         */
+        $this->assertTrue(
+            \App\Services\CodSettlementRule::mechanismIsAvailable(),
+            $this->why('premise: the COD evidence mechanism is unavailable here, so the refusal '
+                . 'below could not fire and the recording leg would prove nothing')
+        );
+
+        $unevidenced = $this->onTheAdminSurface()->actingAs($merchant)
+            ->postJson('/order-payment-status', [
+                'order_id' => $order->id,
+                'payment_status' => 'Paid',
+            ]);
+        $this->leg('finance: an unevidenced settlement is refused',
+            $unevidenced->getStatusCode(), 200);
+        $this->assertNotSame(
+            'Paid',
+            (string) DB::table('orders')->where('id', $order->id)->value('payment_status'),
+            $this->why('a cash-on-delivery order reached `Paid` with no collection recorded '
+                . 'against it, which is the representation J270 forbids')
+        );
+
+        /*
+         * THE MERCHANT RECORDS THE CASH, through the platform's own door rather than by writing the
+         * row. The amount must settle what is owed — a short collection is a PARTIAL collection,
+         * which is a different record this product does not have — and the evidence carries a digit
+         * run, which is the traceable-reference floor. `collector_id` is the store's owner, who is
+         * this journey's merchant.
+         */
+        $recorded = $this->onTheAdminSurface()->actingAs($merchant)
+            ->postJson('/cod-collection', [
+                'order_id' => $order->id,
+                'collector_type' => 'merchant',
+                'collector_id' => $merchant->id,
+                'amount' => (float) $order->final_price,
+                'collected_at' => '2026-12-01 09:00:00',
+                'evidence' => 'cash receipt 4471',
+            ]);
+        $this->leg('finance: merchant records the cash collection',
+            $recorded->getStatusCode(), 200);
+        $this->assertTrue(
+            (bool) $recorded->json('status'),
+            $this->why('the collection door refused the merchant\'s own authoritative record: '
+                . (string) $recorded->json('message'))
+        );
+        $this->assertSame(
+            1,
+            (int) DB::table('cod_collection_events')->where('order_id', $order->id)->count(),
+            $this->why('the collection door reported success and wrote no event, so the '
+                . 'settlement below would be resting on nothing')
+        );
+        $this->trail[] = 'finance: cash collection recorded';
+
         $settled = $this->onTheAdminSurface()->actingAs($merchant)
             ->postJson('/order-payment-status', [
                 'order_id' => $order->id,

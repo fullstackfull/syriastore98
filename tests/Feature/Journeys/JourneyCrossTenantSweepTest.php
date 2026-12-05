@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\CodSettlementRule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -116,6 +117,8 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
             'order: merchant order list' => 'order.list',
             'order: merchant order detail' => 'order.detail',
             'fulfil: ' => 'fulfil.statusChange',
+            'finance: an unevidenced settlement is refused' => 'finance.paymentStatus',
+            'finance: merchant records the cash collection' => 'finance.codCollection',
             'finance: merchant asserts the cash was collected' => 'finance.paymentStatus',
             'finance: GET /finance' => 'finance.dashboard',
             'return: shopper requests a return' => 'refund.request',
@@ -155,7 +158,8 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
      */
     private const PANEL_PROBES = [
         'panel.dashboard', 'product.create', 'product.catalogue', 'order.list', 'order.detail',
-        'fulfil.statusChange', 'finance.paymentStatus', 'finance.dashboard', 'refund.queue',
+        'fulfil.statusChange', 'finance.paymentStatus', 'finance.codCollection',
+        'finance.dashboard', 'refund.queue',
         'refund.accept', 'refund.restock', 'register',
     ];
 
@@ -528,6 +532,28 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
                 'order_id' => $A['orderPending']->id, 'payment_status' => 'Paid',
             ]),
 
+            /*
+             * A FOREIGN PRINCIPAL RECORDING CASH AGAINST STORE A'S ORDER. The body is the shape
+             * that WORKS for the rightful merchant — store A's own owner as the collector, the
+             * order's exact total, evidence carrying a digit run — so a refusal here can only be
+             * about who asked. A malformed body would be refused by the validator and the probe
+             * would prove nothing.
+             *
+             * `orderCollectable` and not `orderPending`: the fixture records a collection against
+             * `orderPending` so that the settlement probe above is attributable, and a second
+             * record against the same order would be refused as a duplicate — a refusal that is
+             * again not about the principal.
+             */
+            'finance.codCollection' => $this->as($who)->postJson('/cod-collection', [
+                'order_id' => (int) $A['orderCollectable']->id,
+                'collector_type' => 'merchant',
+                'collector_id' => (int) DB::table('stores')
+                    ->where('id', $A['store']->id)->value('created_by'),
+                'amount' => (float) $A['orderCollectable']->final_price,
+                'collected_at' => '2026-12-01 09:00:00',
+                'evidence' => 'cash receipt 4471',
+            ]),
+
             'finance.dashboard' => $this->as($who)->get('/finance'),
 
             'refund.request' => $this->as($who)
@@ -662,6 +688,10 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
                 $this->assertSame(4, (int) DB::table('orders')
                     ->where('id', $A['orderPending']->id)->value('delivered_status'),
                     $why('the move reported success and the order did not move'));
+                break;
+
+            case 'finance.codCollection':
+                $this->recordCashCollection($A, $A['orderCollectable']);
                 break;
 
             case 'finance.paymentStatus':
@@ -1055,6 +1085,14 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
             'order_refunds' => $this->rows('order_refunds', $id, ['id', 'refund_status']),
             'products' => $this->rows('products', $id, ['id', 'name', 'product_stock']),
             'carts' => $this->rows('carts', $id, ['id', 'customer_id', 'product_id', 'qty']),
+            /* `cod_collection_events` — ADDED 2026-12-05, and it was a real blind spot and not
+               only an omission. The COD collection door writes cash records keyed to a store, and
+               until this line the sweep could not see one appear: the door's own probe passed with
+               `CodCollectionController`'s `authorize()` call DELETED, because the success body
+               names no data of store A's and nothing counted the row it had just written. A
+               mutation run is what found it. */
+            'cod_collection_events' => $this->rows('cod_collection_events', $id,
+                ['id', 'order_id', 'amount', 'recorded_by', 'recorded_by_type']),
             'order_notes' => DB::table('order_notes')->where('store_id', $id)->count(),
             'staff' => DB::table('users')->where('current_store', $id)->count(),
             'refund_settings' => DB::table('order_refund_settings')->where('store_id', $id)->count(),
@@ -1091,14 +1129,40 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
      *                      moved to that status", which is a refusal the positive control would
      *                      have read as a failure.
      *   `orderDelivered` — delivered with NO refund, so the return-request step is eligible.
+     *   `orderCollectable` — delivered with NO cash collection recorded, so the COD collection
+     *                      door has an order it can still be driven against.
      *   `orderRefunded`  — delivered WITH a Pending refund, for the accept and restock steps.
      */
     private function giveStoreAItsJourneyState(): void
     {
         $this->a['orderPending'] = $this->placeOrder($this->a);
 
+        /*
+         * J270 — `orderPending` CARRIES AN AUTHORITATIVE CASH COLLECTION, AND THAT IS WHAT MAKES
+         * THE `finance.paymentStatus` PROBE MEAN ANYTHING.
+         *
+         * The fixture checks out cash on delivery, and since 2026-12-05 a COD order cannot be
+         * marked `Paid` without a recorded collection behind it. Without this record BOTH the
+         * foreign principal and the rightful merchant are refused — the foreign one for two
+         * reasons at once — so the sweep's refusal would no longer be attributable to WHO asked,
+         * which is the single thing this class exists to establish. The positive control caught
+         * exactly that and failed, correctly, rather than letting the sweep drift into proving
+         * nothing.
+         *
+         * Recording it here rather than inside the control is deliberate: the probe and the
+         * control must face the same order, or the control stops being a control.
+         */
+        $this->recordCashCollection($this->a, $this->a['orderPending']);
+
         $this->a['orderDelivered'] = $this->placeOrder($this->a);
         $this->deliver($this->a, (int) $this->a['orderDelivered']->id);
+
+        /* `orderCollectable` — delivered, cash on delivery, and with NO collection recorded, which
+           is the only state in which the collection door can be driven. It is its own order
+           because recording twice against one order is a duplicate, and a duplicate refusal would
+           not be about the principal that the probe is asking about. */
+        $this->a['orderCollectable'] = $this->placeOrder($this->a);
+        $this->deliver($this->a, (int) $this->a['orderCollectable']->id);
 
         $this->a['orderRefunded'] = $this->placeOrder($this->a);
         $this->deliver($this->a, (int) $this->a['orderRefunded']->id);
@@ -1184,6 +1248,46 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
     }
 
     /** One real COD order, written by the storefront checkout rather than inserted. */
+    /**
+     * THE MERCHANT'S OWN RECORD OF THE CASH, through the platform's door and not by insert.
+     *
+     * The amount must settle what is owed — a short collection is a PARTIAL collection, a record
+     * this product does not have — and the evidence carries a digit run, which is the
+     * traceable-reference floor `CodSettlementRule::evidenceCarriesATraceableReference()` applies.
+     * `collector_id` is the store's owner, resolved from the stores row rather than assumed, so a
+     * fixture change cannot silently turn this into an unresolved collector.
+     */
+    private function recordCashCollection(array $t, $order): void
+    {
+        $this->assertTrue(CodSettlementRule::mechanismIsAvailable(),
+            'premise: the COD evidence mechanism is unavailable, so this record would be '
+            . 'unnecessary and the settlement probe would be measuring something else.');
+
+        $ownerId = (int) DB::table('stores')->where('id', $t['store']->id)->value('created_by');
+
+        $this->assertGreaterThan(0, $ownerId,
+            'premise: store A has no owner, so the merchant-side collection rule has nobody to '
+            . 'resolve the collector against.');
+
+        $recorded = $this->as('owner merchant')->postJson('/cod-collection', [
+            'order_id' => (int) $order->id,
+            'collector_type' => 'merchant',
+            'collector_id' => $ownerId,
+            'amount' => (float) $order->final_price,
+            'collected_at' => '2026-12-01 09:00:00',
+            'evidence' => 'cash receipt 4471',
+        ]);
+
+        $this->assertTrue((bool) $recorded->json('status'),
+            'premise: the owning merchant could not record a collection against their own order, '
+            . 'so every settlement reading below would be a fixture fault: '
+            . (string) $recorded->json('message'));
+
+        $this->assertSame(1, (int) DB::table('cod_collection_events')
+            ->where('order_id', $order->id)->count(),
+            'premise: the collection door reported success and wrote no event.');
+    }
+
     private function placeOrder(array $t)
     {
         $this->fillBasket($t);
