@@ -1583,6 +1583,312 @@ $storeId = getCurrentStore();
         ]);
     }
 
+    /**
+     * `INV-008` — RECORD A PARCEL AGAINST AN ORDER: WHICH LINES, AND HOW MANY UNITS OF EACH.
+     * =============================================================================================
+     *
+     * The owner's ruling of 2026-12-05 authorises recorded shipments with *"order-line quantities and
+     * partial fulfilment"* and asks that nothing *"exceed legitimate remaining quantities"*. This is
+     * the app's half of the door `OrderShipmentController::store()` gives the web panel — the same
+     * service, the same bound, the same ability, and the same refusal vocabulary
+     * (`App\Support\Orders\ShipmentSentences`), because a second copy of any of the four is how the
+     * two surfaces start disagreeing about one order.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * WHAT THIS HANDLER DOES NOT DO, AND THAT IS THE DESIGN
+     * ---------------------------------------------------------------------------------------------
+     *
+     * It writes no `orders` column, moves no stock and re-expresses no bound.
+     *
+     *   * **`orders` IS NEVER TOUCHED.** `delivered_status` means what it meant; the order-level
+     *     shipping position is DERIVED on every read from the rows themselves, so the two cannot
+     *     silently disagree — and where `delivered_status` and the parcels DO disagree (nine other
+     *     doors write that column, and what it should mean once parcels exist is open question `H4`)
+     *     the response carries `shipment_reconciliation` and repairs nothing.
+     *   * **NO STOCK MOVES.** Units leave at sale commitment (`StockMovement::REASON_ORDER_PLACE`),
+     *     so crediting or debiting here would be a second movement for one physical event —
+     *     `OrderExchange`'s §6 — and a cancelled parcel crediting stock would also bypass `J40`'s
+     *     inspection gate on returned goods.
+     *   * **THE BOUND IS THE SERVICE'S.** `OrderShipments::record()` recomputes what the order has
+     *     left to ship INSIDE a transaction holding `lockForUpdate()` on the order row, accounting
+     *     for cancelled, returned and exchanged units. An inline copy of those conditions would go
+     *     stale the first time the service grew one — `E13`/`D-15` measured exactly that.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * THE REQUEST SHAPE, AND WHY `lines` IS THE ONLY VALIDATED KEY BESIDES `order_id`
+     * ---------------------------------------------------------------------------------------------
+     *
+     *     order_id         required, the order the parcel is for
+     *     lines            required, `{"<line_key>": <units>}` — the key is `shipment_lines`'
+     *                      `line_key` from this API's own read, never an array index the client
+     *                      invented, because `json_decode($json, true)` gives string keys
+     *     reference        optional, the merchant's waybill number; generated when absent
+     *     carrier          optional
+     *     tracking_number  optional
+     *     warehouse_id     optional, kept only if this store owns it
+     *     notes            optional
+     *
+     * The QUANTITIES are deliberately not validated here: `OrderShipments::record()` parses each with
+     * `filter_var(..., FILTER_VALIDATE_INT)` and refuses a zero, a negative and a `'1.5'` with
+     * reasons of its own, and an `integer|min:1` rule here would be a second copy of that vocabulary
+     * answering with a validator sentence where the service has sentences that say WHICH rule
+     * refused. `is_numeric` is the wrong instrument for the same reason it is in the service:
+     * CLAUDE.md records that it accepts `'5.9'` and rejects `'5abc'` while MySQL coerces `'5abc'`
+     * to 5.
+     *
+     * **AND A BLANK OR ZERO LINE IS NOT DROPPED HERE, UNLIKE THE WEB DOOR.** That is a deliberate
+     * difference and the web controller's own comment states it: the FORM posts every line of the
+     * order, so a merchant shipping one of five would have to clear four fields; a JSON client sends
+     * only what it means, so every key IS a selection and a zero is a mistake worth reporting.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * EVERY REFUSAL CARRIES ITS OWN REASON
+     * ---------------------------------------------------------------------------------------------
+     *
+     *     HTTP 403                only `OrderPolicy` (permission, tenant, or a non-`User` principal)
+     *     `status: 0` + sentence  the validator, the missing row, no migration, or one of the
+     *                             service's thirteen outcomes through `ShipmentSentences`
+     *
+     * `ApiResponser::error()` is HTTP **200** with `{status: 0}` rather than a 422, and that is
+     * deliberate rather than lax: the client turns a 422 into `FailureReason.validation`, and
+     * `failureMessage()` (`lib/network/result.dart`) returns the SCREEN's fallback for every reason
+     * but `unauthorized` — so a 422 would throw the sentence away and show "could not update", while
+     * `status: 0` lands in `onSuccess` where `apiRefused()` catches it and `apiMessage()` prints
+     * `data.message`. **AND NEVER A 401 ON ANY PATH**: the shipped app force-clears its session on
+     * any 401, so one here would sign a merchant out for pressing a button they were not allowed to
+     * press.
+     */
+    public function recordOrderShipment(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'order_id' => 'required|integer|min:1',
+            'lines' => 'required|array|min:1',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error([
+                'message' => $validator->errors()->first(),
+            ]);
+        }
+
+        $gate = $this->shipmentGate($request);
+
+        if (! $gate instanceof Order) {
+            return $gate;
+        }
+
+        $order = $gate;
+        $shipments = app(\App\Services\OrderShipments::class);
+
+        $outcome = $shipments->record(
+            /*
+             * THE STORE COMES FROM THE ORDER ROW and never from `resolveOwnedStore()` or a request
+             * key: the platform operator legitimately acts on another store's order, so the caller's
+             * own store would be the wrong tenant for exactly the principal the policy admits — and
+             * a predicate built from request input only compares the caller's own two values, which
+             * CLAUDE.md records as having produced four separate defects.
+             */
+            $order->store_id,
+            $order->id,
+            [
+                'lines' => (array) $request->input('lines'),
+                'reference' => $request->input('reference'),
+                'carrier' => $request->input('carrier'),
+                'tracking_number' => $request->input('tracking_number'),
+                'warehouse_id' => $request->input('warehouse_id'),
+                'notes' => $request->input('notes'),
+            ],
+            \Auth::id()
+        );
+
+        if ($outcome['outcome'] !== \App\Services\OrderShipments::RECORDED) {
+            return $this->error([
+                'message' => \App\Support\Orders\ShipmentSentences::for($outcome),
+            ] + $this->shipmentPosition($order, $shipments));
+        }
+
+        /*
+         * THE OUTCOME IS VERIFIED BY RE-READING THE STORE OF RECORD, not by trusting the writer's
+         * return — `ORD-008`'s position, for its reason: telling a merchant a parcel is recorded when
+         * the record says otherwise is how an unshipped parcel is reported as gone. The read goes
+         * through the service's raw queries, so no `Cachable` model can serve a pre-write row.
+         */
+        $parcel = $shipments->shipmentFor($order->store_id, $outcome['shipment_id']);
+
+        if ($parcel === null) {
+            return $this->error([
+                'message' => __('The shipment could not be recorded. Nothing was changed.'),
+            ] + $this->shipmentPosition($order, $shipments), 'fail', 500);
+        }
+
+        return $this->success([
+            'message' => __('Shipment :reference recorded.', ['reference' => $outcome['reference']]),
+            'shipment' => \App\Support\Api\ShipmentPayload::parcel($parcel),
+        ] + $this->shipmentPosition($order, $shipments));
+    }
+
+    /**
+     * `INV-008` — MOVE A PARCEL'S STATE ONE LEGAL STEP: DISPATCH IT, DELIVER IT, OR CANCEL IT.
+     * =============================================================================================
+     *
+     * The transitions are `ShipmentState`'s and the write is `OrderShipments::transition()`, which is
+     * a CONDITIONAL UPDATE (`where('state', $from)`) and answers `REFUSED_CONCURRENT_MOVE` when it
+     * affected no row — so two couriers' phones cannot both move one parcel out of `draft`.
+     *
+     * **THE PARCEL MUST BELONG TO *THIS* ORDER, not merely to this store**, which is the check the
+     * web door carries and the one it found by reading the handler rather than from a failing test:
+     * `shipmentFor()` is scoped to the store, which is the TENANCY control and not the whole
+     * question — within one store a merchant could otherwise send order A's id with order B's
+     * parcel id, pass the policy on A, and move B's parcel. Both are theirs, so nothing leaks; what
+     * breaks is the audit trail, which would name the wrong order.
+     *
+     * The STATE is not validated against a list here: `ShipmentState::refusalFor()` owns the
+     * vocabulary and words all four refusals, naming both states ("A shipment cannot go from Draft to
+     * Delivered."). An `in:draft,dispatched,...` rule would be a second copy of that vocabulary that
+     * could drift, answering with a validator sentence where the machine has sentences that say which
+     * rule refused — `ORD-008`'s argument for leaving `stage` unvalidated, verbatim.
+     */
+    public function updateOrderShipmentState(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'order_id' => 'required|integer|min:1',
+            'shipment_id' => 'required|integer|min:1',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error([
+                'message' => $validator->errors()->first(),
+            ]);
+        }
+
+        $gate = $this->shipmentGate($request);
+
+        if (! $gate instanceof Order) {
+            return $gate;
+        }
+
+        $order = $gate;
+        $shipments = app(\App\Services\OrderShipments::class);
+        $parcel = $shipments->shipmentFor($order->store_id, $request->input('shipment_id'));
+
+        if ($parcel === null || (int) $parcel->order_id !== (int) $order->id) {
+            return $this->error([
+                'message' => __('That shipment was not found on this order.'),
+            ] + $this->shipmentPosition($order, $shipments));
+        }
+
+        $outcome = $shipments->transition(
+            $order->store_id,
+            $parcel->id,
+            $request->input('state'),
+            \Auth::id()
+        );
+
+        if ($outcome['outcome'] !== \App\Services\OrderShipments::MOVED) {
+            return $this->error([
+                'message' => \App\Support\Orders\ShipmentSentences::for($outcome),
+            ] + $this->shipmentPosition($order, $shipments));
+        }
+
+        $moved = $shipments->shipmentFor($order->store_id, $parcel->id);
+
+        if ($moved === null || $moved->state !== $outcome['state']) {
+            return $this->error([
+                'message' => __('The shipment could not be recorded. Nothing was changed.'),
+            ] + $this->shipmentPosition($order, $shipments), 'fail', 500);
+        }
+
+        return $this->success([
+            'message' => __('Shipment :reference is now :state.', [
+                'reference' => $moved->reference,
+                'state' => __(\App\Support\Orders\ShipmentState::phraseOf($moved->state)),
+            ]),
+            'shipment' => \App\Support\Api\ShipmentPayload::parcel($moved),
+        ] + $this->shipmentPosition($order, $shipments));
+    }
+
+    /**
+     * THE FOUR CHECKS BOTH SHIPMENT WRITES MAKE, IN ORDER — the order of the first two is the whole
+     * of `GAP-393`.
+     *
+     *  1. **THE PRINCIPAL IS ESTABLISHED BEFORE THE ROW IS LOOKED UP.** `custom.auth` admits a
+     *     `Customer` or `DeliveryBoy` token while `Auth::user()` (the `web` guard) stays null, and
+     *     `POST api/{slug}/register` mints a token with no auth at all — so with the lookup first,
+     *     walking `order_id` from 1 would enumerate existing platform orders for free. A driver is
+     *     exactly the principal somebody would expect to be allowed to mark a parcel dispatched,
+     *     which is why this limb is load-bearing here rather than decorative.
+     *  2. **`Order::find()` WITH NO STORE PREDICATE, AND THE POLICY DECIDES TENANCY.** `Order` is in
+     *     neither `config/tenancy.php`'s `scoped_models` nor under any global scope, so there is no
+     *     implicit predicate either way and `OrderPolicy::updateStatus` is the only control on the
+     *     row. Its own ordering is operator-first.
+     *  3. **A FOREIGN ORDER ANSWERS 403 AND A NONEXISTENT ONE ANSWERS "Order not found!"**, which is
+     *     the same deliberate trade `updateFulfilmentStage` records at length: what leaks is a count
+     *     of opaque platform-wide integers, and folding the two together would tell a staff member
+     *     of the order's OWN store that their employer's order does not exist.
+     *  4. **THE TABLES MAY NOT BE INSTALLED.** The migrations are development and test only until an
+     *     owner authorises them, so that is the branch every production call takes today and it
+     *     carries a readable sentence rather than a 500 from a missing table.
+     *
+     * @return Order|JsonResponse the order, or the refusal to return as-is
+     */
+    private function shipmentGate(Request $request)
+    {
+        $actor = \Auth::user();
+
+        if (! $actor instanceof \App\Models\User) {
+            return $this->orderPermissionDenied();
+        }
+
+        $order = Order::find($request->input('order_id'));
+
+        if (! $order) {
+            return $this->error([
+                'message' => __('Order not found!'),
+            ]);
+        }
+
+        if (! \Illuminate\Support\Facades\Gate::forUser($actor)->allows('updateStatus', $order)) {
+            return $this->orderPermissionDenied();
+        }
+
+        if (! \App\Services\OrderShipments::available()) {
+            return $this->error([
+                'message' => __('Shipments are not available on this installation yet.'),
+            ]);
+        }
+
+        return $order;
+    }
+
+    /**
+     * THE ORDER'S SHIPPING POSITION, re-read after the write and reported in the SAME SHAPE the read
+     * endpoint uses — `App\Support\Api\ShipmentPayload`, so a client parses one shape for the read
+     * and both writes. `ORD-008`'s success envelope takes the same position for its four keys.
+     *
+     * The order status is carried too, and said out loud: a client that recorded a parcel and was
+     * told nothing about `delivered_status` is how the two representations get confused for each
+     * other — and that column is what the shipped app renders its badge from.
+     *
+     * @return array<string, mixed>
+     */
+    private function shipmentPosition(Order $order, \App\Services\OrderShipments $shipments): array
+    {
+        $answer = $shipments->remainingFor($order->store_id, $order->id);
+
+        return \App\Support\Api\ShipmentPayload::forOrder(
+            $answer,
+            $shipments->forOrder($order->store_id, $order->id),
+            \App\Support\Api\OrderStatusContract::localeForRequest()
+        ) + [
+            'order_id' => (int) $order->id,
+            'product_order_id' => $order->product_order_id,
+            'order_status' => $order->delivered_status,
+            'order_status_key' => \App\Support\Api\OrderStatusContract::key(
+                $order->delivered_status === null ? null : (int) $order->delivered_status
+            ),
+        ];
+    }
+
 
 
 
@@ -4053,6 +4359,39 @@ public function ViewOrder(Request $request)
         $order['fulfilment_stage'],
         \App\Support\Api\OrderStatusContract::localeForRequest()
     );
+
+    /*
+     * `INV-008` -- THE ORDER'S RECORDED SHIPMENTS AND WHAT IS LEFT TO SHIP, SIX ADDITIVE KEYS.
+     *
+     * The shipped app cannot offer a merchant a parcel to record without knowing what the order has
+     * left -- which is also why the write endpoints return the SAME six keys through the same
+     * shaper: a client parses one shape for the read and both writes
+     * (`App\Support\Api\ShipmentPayload`).
+     *
+     * PRESENT AND HONEST WHEN NOTHING IS RECORDED AND WHEN THE MIGRATIONS ARE NOT INSTALLED, so a
+     * client needs no branch: `remainingFor()` fails soft and answers `available: false` with the
+     * order's own lines still counted, and `forOrder()` answers `[]`.
+     *
+     * `shipment_fulfilment` is the STABLE key and is never translated; `shipment_fulfilment_label` is
+     * the display string in the MERCHANT'S own language -- the split `OrderStatusContract`
+     * established, for its reason: this API never runs `SetLocate`, so a `__()` here would answer in
+     * the application default language rather than theirs.
+     *
+     * **IT IS DERIVED ON EVERY READ AND STORED NOWHERE**, which is what makes the order-level status
+     * and the shipment rows unable to disagree. And where the rows and `orders.delivered_status`
+     * disagree -- nine other doors write that column and what it should mean once parcels exist is
+     * open question `H4` -- `shipment_reconciliation` says so and nothing is repaired.
+     *
+     * THE STORE COMES FROM `$store`, which `resolveOwnedStore()` has already proved the caller owns
+     * and which the order lookup above is scoped by -- never from request input.
+     */
+    $shipments = app(\App\Services\OrderShipments::class);
+
+    $order = array_merge((array) $order, \App\Support\Api\ShipmentPayload::forOrder(
+        $shipments->remainingFor($store->id, $orderModel->id),
+        $shipments->forOrder($store->id, $orderModel->id),
+        \App\Support\Api\OrderStatusContract::localeForRequest()
+    ));
 
     $formatNumber = function ($value) {
         return number_format((float) ($value ?? 0), 2, '.', '');

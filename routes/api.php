@@ -282,6 +282,48 @@ Route::post(
 )->middleware(['custom.auth', 'AdminApiLog']);
 
 /*
+ * `INV-008` -- RECORDED SHIPMENTS FOR THE SHIPPED APP: ONE ROUTE THAT CREATES A PARCEL, ONE THAT
+ * MOVES ITS STATE.
+ *
+ * OWNER RULING, 2026-12-05: *"Approve implementing proper recorded shipments with an independent
+ * shipment data model ... Complete the intended merchant-facing workflow and Flutter parity where
+ * required by the original plan."* The plan requires it here: `MASTER-PRODUCT-PLAN-v1.0-BASE.md`
+ * §04-D lists «شحنات جزئية ومستودعات متعددة» and «بيانات تتبع وتكلفة وناقل لكل شحنة عند الحاجة»,
+ * and its phase table gives Flutter as «تكامل تدريجي مع قدرات 03-05 عند الحاجة» -- progressive
+ * integration AS NEEDED. It is needed for the reason owner ruling `J57` states and `P04-COD-01`
+ * cites: the recording surface was a `routes/web.php` door inside the `auth` group, i.e. session
+ * only, so a merchant standing in their warehouse with a phone would have been told to record the
+ * parcel in an app with nowhere to record it.
+ *
+ * ADDITIVE, AND BESIDE `update-status` RATHER THAN INSIDE IT -- `ORD-008`'s argument above, in the
+ * same words: that handler writes `orders.delivered_status` and its switch stamps dates, restocks a
+ * cancellation and reverses a wallet entitlement, while these two write `order_shipments` /
+ * `order_shipment_lines` and **never touch `orders` at all**, which is the whole compatibility
+ * argument. No existing route, key or value changes; `Inv008ShipmentApiDoorTest` and
+ * `Inv008ShipmentsAreAdditiveForOldClientsContractTest` assert both halves.
+ *
+ * TWO ROUTES AND NOT ONE WITH A MODE FLAG, because recording a parcel and moving a parcel are
+ * different writes with different refusal sets: the first is bounded by what the order has left to
+ * ship, the second by what state the parcel is in. One endpoint would put both behind a single
+ * request shape and a single validator.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling here. The authorization is
+ * `OrderPolicy::updateStatus` INSIDE each handler -- the same ability as the status door and
+ * `ORD-008`'s stage door, and NOT a new permission name: `Utility::addNewData()` is the seeder, so
+ * a permission absent from it is one nobody has and the feature would ship refused for every
+ * merchant.
+ */
+Route::post(
+    '/orders/shipment',
+    [DashboardController::class, 'recordOrderShipment']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+Route::post(
+    '/orders/shipment-state',
+    [DashboardController::class, 'updateOrderShipmentState']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+/*
  * `P04-COD-01` -- THE MERCHANT'S CASH-COLLECTION RECORDING, FOR THE SHIPPED APP.
  *
  * OWNER AUTHORISATION, 2026-12-04: *"Development and test preparation of the COD collection-evidence
