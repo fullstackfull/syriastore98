@@ -211,6 +211,26 @@ final class MarketingSection
      * THE OPERATOR IS ADMITTED, through the shared predicate's own operator-first limb. An overview
      * that routes and measures nothing cannot show them anything the sidebar does not, and a
      * lockout is the error this project treats as the serious one.
+     *
+     * -------------------------------------------------------------------------------------------
+     * `$user` IS NOT THE WHOLE ANSWER: THE STORE LIMB ASKS THE SESSION, NOT THE ARGUMENT
+     * -------------------------------------------------------------------------------------------
+     *
+     * Raised by the independent authorization review of this slice, as hardening and **not** a live
+     * defect. {@see \App\Services\MarketingScreenAccess::refusal()} answers its first two limbs
+     * about the `$user` it is given, and its last limb is `getStoreById(getCurrentStore())` —
+     * and `getCurrentStore()` reads `auth()->user()`, i.e. the DEFAULT `web` guard, not the
+     * argument. CLAUDE.md §1 records that exact asymmetry as a defect source.
+     *
+     * Both callers today pass `auth('web')->user()`
+     * ({@see \App\Http\Controllers\MarketingOverviewController::index()} and
+     * `resources/views/marketing/_marketing_link.blade.php`), so argument and session are the same
+     * principal and the answer is right. What the public static signature invites is a THIRD caller
+     * asking *"what can user X see"* — an impersonation preview, an operator-facing audit screen,
+     * or the rate figures clause (d) will put on this surface — which would get the SESSION
+     * principal's store answer for user X's permissions. **Do not add such a caller without first
+     * making the store limb take its store from the argument**; a predicate that silently mixes two
+     * principals is the shape that produced `P1-SEC-71`.
      */
     public static function permitsOverview(?User $user): ?string
     {

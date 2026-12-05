@@ -92,14 +92,46 @@ use Illuminate\Support\Facades\Schema;
  * On an unmigrated engine there is no fractional rate for `grant()` to write. Both consistent
  * states are internally consistent — integer+integer grants and reverses at the rounded rate, which
  * is `GAP-962`'s recorded loss and not a new one; decimal+decimal grants and reverses at the
- * configured rate — and this migration moves all four columns in one pass, so a half-state is not
- * something an operator can be in.
+ * configured rate.
+ *
+ * **THE SENTENCE THAT USED TO CLOSE THIS PARAGRAPH WAS FALSE, AND IT WAS THE ONE THE CONCLUSION
+ * RESTED ON.** It read: *"this migration moves all four columns in one pass, so a half-state is not
+ * something an operator can be in."* An independent authorization review refuted it and the
+ * measurement is in §[9] of the harness: `up()` was one loop that asserted and applied per target,
+ * so a refusal on target 3 left targets 1 and 2 ALREADY ALTERED with no transaction and no rollback
+ * — i.e. the guard DOING ITS JOB produced exactly the `percentage` decimal + `commission` int half
+ * state described above, in which a referrer is over-debited. **What makes the half state
+ * unreachable is now the TWO-PASS `up()` below, which is a control, rather than a property of the
+ * column list, which was never one.** The replacement claim is asserted in both directions: 51
+ * checks / 1 failed against the single-pass version, 51 / 0 against this one.
  *
  * Measured, not argued: `verify-referral-decimal-precision-on-mysql.php` §[1] writes `2.5` to the
  * unmigrated settings column on the real engine and asserts it does not survive, with a failure
  * message saying what would become true if that column were ever widened on its own. So there is no
  * deployment-ordering constraint to enforce — which is the useful form of the answer, since nobody
  * could have enforced one.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT THIS NARROWS, AND IT IS FOR THE FINANCIAL REVIEW TO ACCEPT RATHER THAN FOR ENGINEERING
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `affiliate_settings.percentage` becomes `decimal(5,2)`, so **999.99 is the new maximum** where an
+ * `int` reached 2,147,483,647. The guard above refuses to apply the change if any STORED row would
+ * lose its value, so no historical configuration is rewritten — but from then on the ceiling is
+ * real, and on production's `'strict' => false` connection a merchant posting 5000 would have been
+ * **clamped to 999.99 with a warning**: the same silent rewrite this migration refuses to perform,
+ * arriving at write time instead. The only writer is the vendored
+ * `ProductAffiliateController::store()`, whose rule for that field is `'required'` and nothing else
+ * (`packages/workdo/ProductAffiliate/src/app/Http/Controllers/ProductAffiliateController.php:112-118`,
+ * assigned raw at `:137`).
+ *
+ * {@see \App\Http\Middleware\AffiliateRateRangeGuard} closes that, host-side, with no vendored
+ * edit: it turns the clamp into a named validation error. **It therefore narrows what a merchant
+ * may configure on a shipped surface** — 5000% is accepted today and refused after it — which is a
+ * change to a money rule and is named here, and in the lane's report, for the independent financial
+ * review this authorisation already requires. Every value a real programme uses is unaffected, and
+ * an out-of-range row is the one thing that makes this migration refuse, so the guard is also what
+ * stops new ones being created.
  *
  * -------------------------------------------------------------------------------------------------
  * `down()` IS A DOCUMENTED NO-OP, AND HERE THE REASON IS SHARPER THAN USUAL
@@ -114,6 +146,41 @@ return new class extends Migration
 {
     public function up(): void
     {
+        /*
+         * TWO PASSES, AND THE SEPARATION IS THE CONTROL RATHER THAN A TIDINESS.
+         * =========================================================================================
+         *
+         * This was ONE loop that per target asserted and then applied, and an independent
+         * authorization review measured what that produces. `ReferralPrecisionSchema::TARGETS` puts
+         * `affiliate_settings.percentage` FIRST and `affiliate_transactions.commission` THIRD, so a
+         * refusal on target 3 fired only after targets 1 and 2 had already been altered -- and
+         * NOTHING ROLLS THEM BACK. MySQL's and SQLite's schema grammars inherit
+         * `protected $transactions = false` (only `PostgresGrammar` and `SqlServerGrammar` set it
+         * true), so `Migrator` does not wrap `up()` in a transaction on either engine; a thrown
+         * `up()` is never recorded in the `migrations` table, so the next `migrate` re-runs it,
+         * refuses again, and the half state persists until somebody resolves the row by hand.
+         *
+         * **AND THE HALF STATE IS THE ONE SHAPE OF THIS SCHEMA THAT LOSES A REFERRER MONEY.** With
+         * `percentage` decimal and `commission` still `int`, a merchant can store 2.5% while the log
+         * column cannot: {@see \App\Support\Referrals\ReferralRewards::grant()} credits 25.00 on a
+         * 1,000.00 basket and the row rounds to 3, and
+         * {@see \App\Support\Referrals\ReferralRewards::reverse()} recomputes 1,000 * 3 / 100 and
+         * debits 30.00 for a 25.00 grant -- or, where the entitlement caps at the grant, writes a
+         * FALSE 5.00 shortfall into the one ledger `J310` is to be decided on, which is `GAP-1142`'s
+         * error arriving by the route this migration exists to close. It is the direction the
+         * deploy-order section of this docblock calls the worse one, and it was reachable from a
+         * REFUSAL -- i.e. from the guard doing its job.
+         *
+         * So every present target is asked FIRST and nothing is applied until all of them pass.
+         * `assertNoRowWouldLoseItsValue()` is a read, so asking it four times before writing costs
+         * four `SELECT MAX(ABS(...))`s and buys all-or-nothing without a transaction the engine
+         * will not give. Measured in both directions by
+         * `verify-referral-decimal-precision-on-mysql.php` §[9], which poisons target **3** -- §[7]
+         * poisons target 1, whose "nothing was changed" check passes for a structural reason that
+         * does not generalise, which is why the defect survived a harness written to look for it.
+         */
+        $present = [];
+
         foreach (ReferralPrecisionSchema::TARGETS as $target) {
             if (! ReferralPrecisionSchema::isPresent($target)) {
                 /*
@@ -129,6 +196,10 @@ return new class extends Migration
             // THROWS, naming the rows, rather than letting the engine clamp them. See the guard.
             ReferralPrecisionSchema::assertNoRowWouldLoseItsValue($target);
 
+            $present[] = $target;
+        }
+
+        foreach ($present as $target) {
             Schema::table($target['table'], function (Blueprint $table) use ($target) {
                 $column = $table->decimal($target['column'], $target['precision'], $target['scale']);
 

@@ -398,6 +398,19 @@ final class ReferralRewards
      *                          always `auth('customers')->user()`. The store is still compared
      *                          against the order's rather than trusted, because "nobody passes it
      *                          today" is a premise and not a control.
+     *
+     *                          **AND THE BUYER IS NOT RE-READ, WHICH THE ORDER NOW IS — NAMED SO
+     *                          THAT THE "DERIVE FROM THE RECORD" SWEEP IS NOT BELIEVED COMPLETE.**
+     *                          An independent authorization review of this slice asked for this
+     *                          explicitly, as a record and not a change. Four values come off this
+     *                          object with no row behind them: `store_id` (compared against the
+     *                          order's, so a mismatch rewards nobody), `used_affiliate_code` and
+     *                          `affiliate_code` (which decide WHETHER and to WHOM) and `id`
+     *                          (written to `company_id` and `referred_customer_id`). Not reachable
+     *                          from any request — both real callers pass the session customer —
+     *                          so it is a premise that currently holds, not a hole. If a vendored
+     *                          update ever calls this with a constructed buyer, re-read the
+     *                          customer by id under the order's store first.
      */
     public static function grantFor($order, $buyer): float
     {

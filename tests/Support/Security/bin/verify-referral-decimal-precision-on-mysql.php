@@ -336,8 +336,14 @@ try {
      * whole number out of it. On an unmigrated engine there is no fractional rate for `grant()` to
      * write. Both consistent states are therefore internally consistent: integer+integer grants and
      * reverses at the rounded rate (which is `GAP-962`'s recorded loss, not a new one), and
-     * decimal+decimal grants and reverses at the configured one. The migration moves all four
-     * columns in one statement list, so a half-state is not a thing an operator can be in.
+     * decimal+decimal grants and reverses at the configured one.
+     *
+     * THIS PARAGRAPH USED TO END *"the migration moves all four columns in one statement list, so a
+     * half-state is not a thing an operator can be in"* -- FALSE, and refuted by an independent
+     * review rather than by this harness, which is the finding §[9] below exists to carry. A
+     * refusal on a non-first target used to leave the earlier ones altered. The half state is
+     * unreachable because `up()` now asks every target BEFORE it applies any, which is a control;
+     * the column list never was one.
      *
      * MEASURED RATHER THAN ARGUED, because the whole point of this directory is that a claim about
      * an engine is worth nothing until an engine answers it -- and because the refutation is what a
@@ -704,6 +710,103 @@ try {
         'and the module\'s own transaction-list cell -- `($t->final_price * $t->commission) / 100` '
         . '-- now prints 3.09 for the 2.5% order, where the integer rate made it print 2.47',
         $logRow === null ? 'no log row' : 'answered ' . round(($logRow->final_price * $logRow->commission) / 100, 2));
+
+    // ---- [9] THE SAME GUARD, POISONED ON A NON-FIRST TARGET -- A DIFFERENT QUESTION -------------
+    echo "\n[9] THE REFUSAL IS ALL-OR-NOTHING, measured on target 3 and not on target 1\n";
+
+    /*
+     * WHY THIS SECTION EXISTS, AND IT IS THE FINDING AN INDEPENDENT REVIEW MADE AGAINST SECTION [7].
+     *
+     * IT RUNS LAST, AND THAT IS NOT COSMETIC: it rewrites all four column types back to `int` to
+     * reach the state the guard is written for, which rounds the 2.5% log row section [8] reads. The
+     * first draft sat between [7] and [8] and turned [8]'s vendored-arithmetic cell from 3.09 into
+     * 3.71 -- a harness breaking a LATER section's fixture, measured rather than reasoned about.
+     *
+     * Section [7] plants its out-of-range value in `affiliate_settings.percentage`, which is the
+     * FIRST entry of `ReferralPrecisionSchema::TARGETS`. Its *"nothing was changed"* check therefore
+     * passed for a STRUCTURAL REASON THAT DOES NOT GENERALISE: when the first target refuses,
+     * nothing has been applied yet whatever `up()` looks like. The check read clean because of which
+     * target the harness chose to poison -- a harness measuring its own fixture's position rather
+     * than the migration's behaviour, which is the "test that cannot fail" shape CLAUDE.md records.
+     *
+     * `affiliate_transactions.commission` is target **3**. Before the two-pass fix this section was
+     * RED on the all-or-nothing check below: `up()` was ONE loop that per target asserted-then-
+     * applied, so a refusal on target 3 left targets 1 and 2 ALREADY ALTERED, and nothing rolls them
+     * back -- MySQL's and SQLite's schema grammars inherit `protected $transactions = false` (only
+     * Postgres and SQL Server set it true), so `Migrator` does not wrap `up()` in a transaction, and
+     * a thrown `up()` is never recorded in `migrations`, so the next `migrate` refuses again and the
+     * half state persists until somebody resolves the row by hand.
+     *
+     * AND THE HALF STATE IS NOT BENIGN, which is why this is a money check and not a tidiness one.
+     * With `percentage` decimal and `commission` still `int`, a merchant can store 2.5% and
+     * `ReferralRewards::grant()` credits 25.00 on a 1,000.00 basket while the log row rounds to 3;
+     * `ReferralRewards::reverse()` recomputes 1,000 * 3 / 100 = 30.00 and debits a referrer 30.00
+     * for a 25.00 grant -- or, where the entitlement caps at 25.00, writes a FALSE 5.00 shortfall
+     * into the one ledger `J310` is to be decided on. That is `GAP-1142`'s error arriving by the
+     * route this migration was supposed to close, in the direction the migration's own docblock
+     * calls the worse one.
+     */
+    foreach ([['affiliate_settings', 'percentage'], ['affiliate_settings', 'minimum_threshold_amount'],
+              ['affiliate_transactions', 'commission'], ['customers', 'commission_amount']] as [$t, $c]) {
+        DB::connection('refprec')->statement("ALTER TABLE {$t} MODIFY {$c} INT NOT NULL DEFAULT 0");
+    }
+
+    DB::connection('refprec')->table('affiliate_transactions')->insert([
+        'company_id' => 1, 'order_id' => 99310, 'product_order_id' => 0, 'final_price' => 1000.00,
+        'commission' => 5000, 'affiliate_code' => 0, 'store_id' => 9931,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    check((string) DB::connection('refprec')->table('affiliate_transactions')->where('order_id', 99310)->value('commission') === '5000',
+        'PREMISE: a 5000 historical rate really is stored on target 3\'s integer column');
+    check($typeOf('affiliate_settings', 'percentage') === 'int(11)',
+        'PREMISE: target 1 is back to `int(11)`, so an alteration of it would be visible',
+        'COLUMN_TYPE=' . $typeOf('affiliate_settings', 'percentage'));
+
+    $thirdRefusal = null;
+
+    try {
+        (require $migrations . '2026_12_04_000100_widen_referral_money_columns_to_decimal.php')->up();
+    } catch (\Throwable $e) {
+        $thirdRefusal = $e->getMessage();
+    }
+
+    check($thirdRefusal !== null && stripos($thirdRefusal, 'commission') !== false,
+        'the migration refuses, naming the TARGET-3 column',
+        'message: ' . substr((string) $thirdRefusal, 0, 160));
+
+    $untouched = [];
+
+    foreach ([['affiliate_settings', 'percentage'], ['affiliate_settings', 'minimum_threshold_amount'],
+              ['customers', 'commission_amount']] as [$t, $c]) {
+        $untouched[] = "{$t}.{$c}=" . $typeOf($t, $c);
+    }
+
+    check(str_contains($typeOf('affiliate_settings', 'percentage'), 'int')
+        && str_contains($typeOf('affiliate_settings', 'minimum_threshold_amount'), 'int')
+        && str_contains($typeOf('customers', 'commission_amount'), 'int'),
+        'ALL-OR-NOTHING: a refusal on target 3 left NO OTHER TARGET ALTERED, so the refusal cannot '
+        . 'produce the `percentage` decimal + `commission` int half state in which a referrer is '
+        . 'over-debited for a grant they never received',
+        implode('  ', $untouched));
+
+    DB::connection('refprec')->table('affiliate_transactions')->where('order_id', 99310)->delete();
+
+    $afterRepair = null;
+
+    try {
+        (require $migrations . '2026_12_04_000100_widen_referral_money_columns_to_decimal.php')->up();
+    } catch (\Throwable $e) {
+        $afterRepair = $e->getMessage();
+    }
+
+    check($afterRepair === null,
+        'and with that row gone the same migration proceeds, so target 3\'s refusal was about a ROW '
+        . 'too', 'threw: ' . substr((string) $afterRepair, 0, 160));
+
+    check($typeOf('affiliate_settings', 'percentage') === 'decimal(5,2)'
+        && $typeOf('affiliate_transactions', 'commission') === 'decimal(5,2)',
+        'and both rate columns are decimal(5,2) once nothing is in the way');
 } finally {
     config(['database.default' => $previousDefault]);
     DB::setDefaultConnection($previousDefault);
