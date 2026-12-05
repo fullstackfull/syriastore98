@@ -92,6 +92,27 @@ $document = [
 
 $json = json_encode($document, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
 
+/*
+ * THE FILE IS WRITTEN BEFORE ANYTHING IS PRINTED, AND THAT ORDER IS LOAD-BEARING.
+ *
+ * Measured 2026-12-05, and it cost a batch: this script was run as
+ * `... --write | head -3`, head exited after three lines, and PHP CLI took SIGPIPE on the next
+ * printf -- which is the per-key diff, 96 lines for a 48-string batch. The process died BEFORE
+ * file_put_contents, so the script reported the new figures and saved nothing. Three earlier
+ * batches survived the same pipe only because their diff fitted in the pipe buffer, which is
+ * the worst kind of luck: the bug was silent and intermittent.
+ *
+ * `CLAUDE.md` records the sibling rule for long suites ("do not pipe through tail"); this is the
+ * same hazard on a short script, where a truncating pipe looks completely harmless. Writing
+ * first makes the pipe unable to lose work, whatever anyone pipes it into.
+ */
+if (in_array('--write', $argv, true)) {
+    file_put_contents($baselinePath, $json);
+    echo "written: tests/Support/Localisation/untranslated-app-literals.json\n";
+} else {
+    echo "(dry run — pass --write to save)\n";
+}
+
 printf(
     "scanned %d distinct static keys in app/\n  missing from ar.json: %d (was %d)\n  missing from en.json: %d (was %d)\n",
     count($keys),
@@ -126,9 +147,3 @@ foreach (['ar', 'en'] as $locale) {
     }
 }
 
-if (in_array('--write', $argv, true)) {
-    file_put_contents($baselinePath, $json);
-    echo "written: tests/Support/Localisation/untranslated-app-literals.json\n";
-} else {
-    echo "(dry run — pass --write to save)\n";
-}
