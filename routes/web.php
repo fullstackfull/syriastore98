@@ -3161,6 +3161,30 @@ Route::get(
   Route::post('order-exchange', [OrderController::class, 'order_exchange'])->name('order.exchange')->middleware('themelanguage');
 
   /*
+   * `J330` — ASK THE CUSTOMER FOR AN EXCHANGE DIFFERENCE, OR WITHDRAW THE ASK. Owner ruling,
+   * 2026-12-05: *"Build the actual collection rail for legitimate exchanges where the customer owes
+   * a difference ... Provide an explicit payment request and customer acceptance flow."*
+   *
+   * Declared beside `order.exchange` on purpose: same group, same `themelanguage` middleware, same
+   * handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked inside the handler
+   * and again inside `App\Services\ExchangeDifferenceCollection`, operator-first. It invents no
+   * permission, because asking a customer for money owed on an order is a change to that order's
+   * commercial state and a new permission name would be a row no role holds.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the notes above
+   * exist to preserve. `Order::find()` has no tenant predicate — `Order` is absent from
+   * `config/tenancy.php`'s `scoped_models` — so the policy IS the ownership question, and the
+   * service then takes the store and the customer from the ORDER row and validates the
+   * caller-supplied exchange id against BOTH that store and that order. A `store_id` from the
+   * request would only compare the caller's own two values.
+   *
+   * IT WRITES NO COLUMN OF `orders` AND NO MONEY FIGURE ANYWHERE: the amount and the currency are
+   * read off the exchange row, and `order_exchanges` is touched only by a provider's own confirmed
+   * settlement, through `OrderExchange::settleCollectionFrom()`.
+   */
+  Route::post('order-exchange-collection', [OrderController::class, 'order_exchange_collection'])->name('order.exchange.collection')->middleware('themelanguage');
+
+  /*
    * ORD-008 (GAP-185) — THE DOOR THAT MOVES AN ORDER THROUGH THE PICKED AND PACKED STAGES.
    *
    * The plan's 04-C clause is «Picking وPacking والباركود والملصقات والفواتير», and four of its five

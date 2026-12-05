@@ -1008,12 +1008,33 @@ public function city_list(Request $request, $slug)
                     ->all();
             }
 
+            // `J330` -- WHAT THE SHOPPER IS BEING ASKED TO PAY, AND WHETHER IT HAS ARRIVED.
+            //
+            // Owner ruling, 2026-12-05: *"Provide an explicit payment request and customer
+            // acceptance flow ... Until the difference is genuinely settled, display an honest
+            // pending-payment state."* This screen used to assert "You owe the difference." with a
+            // figure and NO NEXT STEP -- the finding the ruling answers.
+            //
+            // THE CUSTOMER PREDICATE IS NOT OPTIONAL. `P1-ORD-07` is the recorded defect where this
+            // very handler carried the store predicate and no customer predicate, so one shopper
+            // read every other shopper's refunds. The read below is bounded by the signed-in
+            // shopper's own id AND by `$ownOrderIds`, which is already bounded by that id and by
+            // this store -- so it widens nothing this handler may already read, and no identifier
+            // comes from request input.
+            $exchangeRequests = [];
+
+            if ($customer && $ownOrderIds !== []) {
+                $exchangeRequests = app(\App\Services\ExchangeDifferenceCollection::class)
+                    ->governingRequestsForCustomer($store->id, $customer->id, $ownOrderIds);
+            }
+
             $return['html'] = view('front_end.sections.order_return_list', compact(
                 'orders',
                 'order_refunds',
                 'store',
                 'exchangesByOrder',
-                'exchangeProductNames'
+                'exchangeProductNames',
+                'exchangeRequests'
             ))->render();
             return response()->json($return);
         // } else {
@@ -1969,6 +1990,101 @@ public function city_list(Request $request, $slug)
         return response()->json($return);
     }
 
+
+    /**
+     * `J330` — THE SHOPPER ANSWERS A PAYMENT REQUEST FOR AN EXCHANGE DIFFERENCE.
+     *
+     * Owner ruling, 2026-12-05: *"Provide an explicit payment request and customer acceptance
+     * flow."* Before this the shopper's own returns screen told them **"You owe the difference."**
+     * with a figure and no next step of any kind — an obligation this platform had, by its own
+     * record, no rail to collect, stated to a customer with no acceptance step. This is the
+     * acceptance step.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE PRINCIPAL IS THE PREDICATE, AND THE SERVICE REFUSES A NON-CUSTOMER BY TYPE
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `auth('customers')->user()` is passed straight through and **no identifier is taken from the
+     * body except the request id**, which the service validates against that customer's own row.
+     * `CLAUDE.md` records the shape this avoids: `app/Http/Middleware/CustomAuth.php` logs a
+     * Sanctum token's owner into whichever guard matches the TOKENABLE CLASS, so a merchant's or a
+     * driver's token reaches storefront handlers while `auth('customers')` stays null — and a
+     * handler shaped `if (! auth('customers')->user()) { $id = $request->some_id; }` takes the
+     * attacker-controlled branch. There is no such fallback here: a null principal is refused,
+     * and `ExchangeDifferenceCollection::accept()`/`decline()` require
+     * `$principal instanceof Customer` before anything is read.
+     *
+     * **`getStore($slug)` AND NOT `getCurrentStore()`**, for the reason the exchange read in
+     * `order_return_list()` records: `getCurrentStore()` and `auth()->user()` read the DEFAULT
+     * `web` guard, which is null for a shopper and answers for the MERCHANT of a shopper who also
+     * holds a panel login. The slug decides nothing about authorisation here — the service's
+     * predicate is the signed-in customer's own id — it only keeps the redirect inside the store
+     * the shopper was browsing.
+     *
+     * **IT MOVES NO MONEY.** Accepting records that the shopper agreed to pay; paying is the
+     * gateway's, and only a provider's own confirmation through
+     * `ExchangeDifferenceCollection::confirm()` can mark it settled.
+     */
+    public function exchange_payment_response(Request $request, $slug)
+    {
+        $store = getStore($slug);
+
+        if (! $store) {
+            abort(404);
+        }
+
+        $customer = auth('customers')->user();
+
+        if (! $customer) {
+            /* NO FALLBACK BRANCH, deliberately -- see the docblock. 404 uniformly, as the refund
+               doors on this controller answer, so this door discloses nothing about which request
+               ids exist. */
+            abort(404);
+        }
+
+        $rail = app(\App\Services\ExchangeDifferenceCollection::class);
+        $action = strtolower(trim((string) $request->input('action')));
+
+        /* TWO ACTIONS AND NO DEFAULT: a spelling nobody thought of is refused rather than silently
+           taking the first branch, which on this door would be agreeing to pay. */
+        if ($action === 'accept') {
+            [$state] = $rail->accept($request->input('request_id'), $customer);
+        } elseif ($action === 'decline') {
+            [$state] = $rail->decline($request->input('request_id'), $customer);
+        } else {
+            return redirect()->back()->with('error', __('That action is not recognised.'));
+        }
+
+        $message = match ($state) {
+            \App\Services\ExchangeDifferenceCollection::ACCEPTED =>
+                __('Thank you. We have recorded that you will pay the difference; the store will send you payment instructions.'),
+            \App\Services\ExchangeDifferenceCollection::DECLINED =>
+                __('You have declined to pay the difference. The store has been told.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_ALREADY_SETTLED =>
+                __('This difference has already been paid.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_NOT_OPEN =>
+                __('This payment request is no longer open.'),
+            \App\Services\ExchangeDifferenceCollection::REFUSED_MECHANISM_UNAVAILABLE =>
+                __('Paying an exchange difference is not available on this store.'),
+            /*
+             * A DEFAULT, AND HERE THAT IS THE POINT RATHER THAN AN OVERSIGHT. The merchant's own
+             * door uses a `match` with NO default, so a new state has to be given a sentence; this
+             * one answers a SHOPPER, and every remaining arm -- the request does not exist, the
+             * request is somebody else's -- must read the same, or the difference between them
+             * tells a stranger which request ids are real. The sibling refund doors on this
+             * controller answer 404 uniformly for the same reason.
+             */
+            default => __('That payment request is not yours.'),
+        };
+
+        return redirect()->back()->with(
+            in_array($state, [
+                \App\Services\ExchangeDifferenceCollection::ACCEPTED,
+                \App\Services\ExchangeDifferenceCollection::DECLINED,
+            ], true) ? 'success' : 'error',
+            $message
+        );
+    }
 
     public function order_refund_request(Request $request, $slug, $id)
     {

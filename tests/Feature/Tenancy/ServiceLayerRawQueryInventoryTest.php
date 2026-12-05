@@ -49,6 +49,83 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
      * store-less statement cannot hide behind one.
      */
     private const STORE_LESS_BY_DESIGN = [
+        /* ---- J330 (2026-12-05): the EXCHANGE-DIFFERENCE COLLECTION RAIL. Five statements, and
+           they fall into THREE arguments rather than one, so each is declared on its own terms.
+           Every other statement in `ExchangeDifferenceCollection` -- the request insert, the
+           settlement UPDATE, the order and shopper listings, the release gate -- writes or reads
+           `store_id` explicitly and is in `$scoped`; these five are the exceptions and this is why.
+
+           (a) THE TWO CAPTURE-REFERENCE CHECKS ARE DELIBERATELY TABLE-WIDE, for the same reason
+           `UserDeletionSafety` is: a `store_id` predicate would make each guard MISS exactly the
+           thing it exists to refuse. The question is *"has this provider capture already been
+           applied to somebody's exchange difference"*, and the attack is store B presenting store
+           A's capture as payment for B's own exchange -- which is the sentence the owner's ruling
+           names, *"prevent duplicate collection and cross-tenant payment attribution"*. Scoped to
+           B's own store, both checks would answer "no, that capture is free" and settle a
+           difference with another merchant's money. The table's UNIQUE key on `provider_reference`
+           is platform-wide for the same reason, and is the authority when these reads race
+           (`verify-exchange-payment-requests-migration-on-mysql` drives both halves on MariaDB).
+           Neither discloses anything: both are `->exists()` keyed on a reference the caller already
+           holds, and the only thing either can produce is a refusal.
+
+           (b) THE TWO READS KEYED ON THE REQUEST'S PRIMARY KEY resolve the SUBJECT before anything
+           compares a tenant, which is the shape `OrderExchange` and `GatewayReference` already use.
+           A `store_id` predicate taken from the caller would not be a tenant check at all -- it
+           would compare the caller's own two values, which `CLAUDE.md` records as having produced
+           four separate defects. The store is read FROM THE ROW and compared against the
+           principal's own immediately afterwards, and the authority is the conditional UPDATE that
+           follows, never the read: `confirm()` refuses a reference the table attributes to another
+           store, and `customerTransition()` already carries `customer_id` from the authenticated
+           `Customer` (globally unique, so it bounds the row on its own) and then compares
+           `store_id` before it writes. Driven, not argued: `J330ExchangeDifferenceCollectionTest`
+           refuses a foreign shopper, a foreign merchant, a MERCHANT principal in the `web` guard
+           and a capture recorded against another store, each with a positive control.
+
+           (c) THE BLOCKING READ IS KEYED ON THE EXCHANGE, and the exchange has exactly one store.
+           `liveRequestFor()` answers *"is there already a live or paid request against this
+           exchange"*, and its caller has already resolved that exchange through
+           `collectableExchangeFor()`, which validates it against BOTH the store taken from the
+           order row AND the order id -- so by the time this runs, the exchange id can only name a
+           row of that store. A `store_id` predicate here would be narrower than the UNIQUE key on
+           `blocking_exchange_id` that actually enforces the rule, and the mismatch is the hazard:
+           the read would say "free" where the engine says "taken", and the service would report an
+           HTTP 500 instead of a refusal. */
+        "DB::table(self::TABLE)->where('provider_reference', \$reference)->exists()" =>
+            'Both capture-reference checks on the exchange payment-request table. TABLE-WIDE ON '
+            . 'PURPOSE: the question is whether this provider capture has already paid somebody '
+            . "else's exchange difference, so a tenant predicate would make the guard miss the "
+            . 'cross-tenant payment attribution the ruling names. ->exists() keyed on a '
+            . 'reference the caller already holds; the only thing it can produce is a refusal, and '
+            . 'the platform-wide UNIQUE key is the authority when two confirmations race.',
+
+        "DB::table(self::TABLE)->where('id', \$id)->first()" =>
+            'The subject read of confirm(): it resolves the payment request BEFORE anything '
+            . 'compares a tenant, because the store is then taken FROM THE ROW and never from the '
+            . "caller -- a predicate built from caller input compares the caller's own two values "
+            . 'and is not a tenant check. The conditional UPDATE that follows carries store_id, '
+            . "and the row's own store is what the foreign-capture refusal is measured against.",
+
+        /* The two below are fragments rather than whole statements BECAUSE THE STATEMENT IS
+           MULTI-LINE: normalise() collapses runs of whitespace to one space but does not delete it,
+           so a chained builder written over four lines reads as `DB::table(self::TABLE) ->where(`
+           -- with a space before each arrow -- and a fragment written the way the code looks
+           matches nothing. Both fragments name the predicate that makes the statement what it is,
+           which is the part a future edit would have to remove to change its disposition. */
+        "->where('customer_id', (int) \$principal->id)" =>
+            "The shopper's own read in customerTransition(). The predicate is the AUTHENTICATED "
+            . "Customer's id, which is globally unique and so bounds the row on its own; "
+            . "store_id is compared against the principal's immediately afterwards as defence in "
+            . 'depth, and the conditional UPDATE that writes the answer carries both. A merchant '
+            . 'or driver principal is refused before this statement is reached, which is the '
+            . 'custom.auth trap CLAUDE.md records thirty-one handlers for.',
+
+        "->where('blocking_exchange_id', \$exchangeId)" =>
+            'The duplicate-request check. Keyed on the EXCHANGE, which has exactly one store, and '
+            . "the caller has already validated that exchange against both the order row's "
+            . 'store_id and the order id. It must match the platform-wide UNIQUE key on '
+            . 'blocking_exchange_id exactly: a narrower read would answer "free" where the engine '
+            . 'answers "taken", turning a refusal into an HTTP 500.',
+
         /* ---- P0 (2026-11-10): the USER-DELETION SAFETY GUARD. These two statements are
            store-less for the opposite of the usual reason, and that is why they are declared
            together with the argument rather than waved through.

@@ -534,6 +534,58 @@ as a question with options rather than settled by the code that happens to be wr
 > merchant-side record and the figures would be unaffected. That is an option for the owner, not a
 > decision taken here.
 
+#### `J330` IS ANSWERED. THE OWNER RULED **OPTION C** ON 2026-12-05, AND IT IS BUILT.
+
+The ruling, verbatim:
+
+> "Approve option C as the product completion target. Build the actual collection rail for
+> legitimate exchanges where the customer owes a difference. Do not indefinitely defer this original
+> functionality. Use the existing approved payment architecture. Provide an explicit payment request
+> and customer acceptance flow. Bind the amount, currency, exchange, original order, merchant and
+> customer. Verify authoritative payment confirmation. Prevent duplicate collection and cross-tenant
+> payment attribution. Until the difference is genuinely settled, display an honest pending-payment
+> state. Do not treat an obligation as collected merely because it was recorded. Do not perform
+> irreversible fulfilment or financial effects that depend on unpaid settlement. Preserve valid
+> refund-difference workflows when the merchant owes the customer. Mandatory independent financial
+> and security review."
+
+**This SUPERSEDES the option-A ruling of 2026-12-03 (`OWNER-RULINGS-2026-12-03.md` §10) and relaxes
+none of its clauses** — every one survives inside option C: nothing is fabricated, the record still
+says plainly what the platform has and has not collected, and the absent-rail state is still what an
+un-migrated environment reports.
+
+**Everything above this subsection is kept as the measurement that produced the question**, including
+*"Engineering recommends A"* and *"Carried to the owner as live"*. Both were true when written; the
+second is now discharged. The recommendation is not deleted, because an answered question whose
+reasoning has been erased cannot be audited — the hazard `CLAUDE.md` records is a document that
+contradicts the code, not one that says when it was overtaken.
+
+**What exists now.** The option-A row above reads *"what ships today"*; what ships now is:
+
+| | |
+|---|---|
+| the record | `exchange_payment_requests`, created by `2026_12_05_000400_create_exchange_payment_requests_table`. It binds `store_id`, `order_exchange_id`, `original_order_id`, `customer_id`, `amount`, `currency_code`, the requesting user, the state, each timestamp, and the provider's own reference once confirmed. **Production execution of the migration is NOT authorised**, and the whole rail is gated on the table's existence (`ExchangeDifferenceCollection::mechanismIsAvailable()`), exactly as `CodCollectionService::isAvailable()` gates its own. |
+| the rail | `App\Services\ExchangeDifferenceCollection` — request, accept or decline, confirm, withdraw. No Eloquent model, for the three reasons `OrderExchange`'s own "NO ELOQUENT MODEL" section gives. |
+| what `settled` requires | a provider reference, BY CONSTRUCTION. `App\Services\Payments\Collections\ExchangeCollectionOutcome::settled()` throws without one, the way `RefundOutcome` does, and `OrderExchange::settleCollectionFrom()` is the only path to `settlement_state = settled` in the collect direction. Confirmation comes from `PaymentVerificationService` / `PaymentVerificationResult`; the capture is checked against `order_gateway_references`. |
+| duplicate collection | a UNIQUE key on `blocking_exchange_id`, which holds the exchange id while a request is live or paid and is NULL once it is refused. One live-or-paid request per exchange at the ENGINE, with re-quoting after a refusal still possible. |
+| cross-tenant attribution | a UNIQUE key on `provider_reference` **platform-wide**, not per store — a `(store_id, provider_reference)` key would admit store B settling with store A's capture — plus a table-wide read of `order_gateway_references` that catches the FIRST use of a foreign capture, which the index cannot. |
+| the honest pending state | the shopper's returns screen (`front_end/sections/order_return_list`) now offers the payment and then says *"Awaiting your payment"* until a provider confirms; the merchant's exchange record and refund detail mirror it. The **"You owe the difference."** sentence is KEPT — it is true — and the actionable next step is beside it rather than instead of it. |
+| no irreversible effect while unpaid | the only pre-existing effect is a reversible stock RESERVATION by `ProductStockService` before the insert; **nothing in `app/` fulfils an exchange replacement at all**, so the deliverable is a read-only gate, `replacementMayBeReleased()`, plus a merchant-facing hold warning. With no table it answers YES — an un-migrated environment is inert, not locked. |
+| the refund direction | `settleRefundDifference()` is **unchanged**, and `tests/Feature/Commerce/Refund*` (349 tests, 8,617 assertions) plus the six existing exchange files (129 tests, 886 assertions) are green on the branch. |
+
+**The one sub-choice that was commercially undefined, and the conservative half taken:** there is
+**no merchant cash self-attestation door**. A merchant who takes the difference in cash cannot mark
+it settled, because `D-29.4` says a merchant's statement alone is not payment proof and the ruling
+says *"verify authoritative payment confirmation"*. Opening that door is an owner decision.
+
+**Evidence:** `tests/Feature/Commerce/J330ExchangeDifferenceCollectionTest` (28 tests),
+`tests/Feature/Commerce/J330ExchangeCollectionDoorTest` (12),
+`tests/Unit/Database/ExchangePaymentRequestSchemaTest` (5), and
+`tests/Support/Security/bin/verify-exchange-payment-requests-migration-on-mysql.php` — **42 checks,
+0 failed on 10.11.14-MariaDB**, registered on the roster in `run-mysql-verifications.sh`. The
+ruling's *"mandatory independent financial and security review"* is OWNER-ARRANGED and is **not
+discharged by any of that**.
+
 ---
 
 ## 5. Evidence

@@ -148,19 +148,41 @@ use Illuminate\Support\Facades\Log;
  * own cause for that gateway and no reference. *"Missing credentials or provider capabilities are
  * genuine dependencies, not authorization to fabricate functionality."*
  *
- * **THE COLLECTION DIRECTION HAS NO PLATFORM RAIL AT ALL, AND THIS FILE SAYS SO INSTEAD OF
- * PRETENDING.** Measured over `app/`: nothing first-party can charge a customer for an amount owed on
- * an already-delivered order. The nearest two are not it — the `PartialPayments` module's
- * `pending_payment` is a VENDORED table driven by the shopper at a checkout, and
- * `CodCollectionService::record()` records cash a courier **already took** rather than requesting
- * any. So the amount is recorded as `COLLECTION_DUE` with {@see RAIL_NO_PLATFORM_COLLECTION}, and
- * **nothing in this class can ever mark a collection settled**: there is no code path that writes
- * `SETTLEMENT_SETTLED` for the collect direction.
+ * **THE COLLECTION DIRECTION NOW HAS A RAIL. `J330` WAS ANSWERED ON 2026-12-05 AND THE TWO
+ * PARAGRAPHS THAT USED TO BE HERE SAID THE OPPOSITE** — *"THE COLLECTION DIRECTION HAS NO PLATFORM
+ * RAIL AT ALL"* and *"nothing in this class can ever mark a collection settled"*. Both were true
+ * when written, both are now false, and leaving them would have been the document-contradicts-the-
+ * code hazard rather than a stale aside: a reader would have concluded that
+ * {@see settleCollectionFrom()} was dead code.
  *
- * **WHETHER AN EXCHANGE SHOULD INSTEAD BE REFUSED while no rail can settle its difference is an
- * OWNER question, raised as `J330`** in `docs/development/phase-4/PHASE-04-J40-J41-J74-EXCHANGE-AND-RESTOCK.md`.
- * Recording it is the option that removes no functionality and fabricates nothing; refusing it would
- * make exchanges unusable on this platform today. Engineering does not get to pick which.
+ * **WHAT WAS MEASURED, AND IT STILL HOLDS AS THE REASON THE QUESTION WAS RAISED.** Over `app/`:
+ * nothing first-party could charge a customer for an amount owed on an already-delivered order. The
+ * nearest two were not it — the `PartialPayments` module's `pending_payment` is a VENDORED table
+ * driven by the shopper at a checkout, and `CodCollectionService::record()` records cash a courier
+ * **already took** rather than requesting any. The owner's answer was to BUILD the rail
+ * (option C) rather than refuse the exchange (option B) or leave it uncollectable (option A).
+ *
+ * So:
+ *
+ *   * **{@see ExchangeDifferenceCollection} is the rail** — request, customer acceptance, provider
+ *     confirmation — and {@see settleCollectionFrom()} is the ONE door from `COLLECTION_DUE` to
+ *     `SETTLEMENT_SETTLED` in the collect direction. It is unreachable without a provider reference
+ *     by TYPE, not by discipline: `ExchangeCollectionOutcome::settled()` throws without one.
+ *   * **NAMING A RAIL IS NOT COLLECTING.** Birth still writes `COLLECTION_DUE`; what changed is
+ *     which rail is named — {@see RAIL_PLATFORM_COLLECTION_REQUEST} where the mechanism's table
+ *     exists, {@see RAIL_NO_PLATFORM_COLLECTION} where it does not. **Production execution of that
+ *     migration is NOT authorised**, so every live environment still reports the absent rail, and
+ *     `J41OrderExchangeTest` drives BOTH worlds rather than whichever one the test tree happens to
+ *     be in.
+ *   * **NO SHIPPED GATEWAY RETURN CALLS `confirm()` YET**, which is a genuine dependency and is
+ *     stated as one here as well as in the service: this platform has no first-party endpoint that
+ *     charges a card for an amount owed on an already-delivered order, and inventing one is a
+ *     gateway integration with credentials. Until one exists the rail reaches `accepted` and stops,
+ *     which is an honest pending state and not a settlement.
+ *
+ * The full resolution, including what each of the ruling's six obligations is satisfied by, is the
+ * dated `J330` subsection of
+ * `docs/development/phase-4/PHASE-04-J40-J41-J74-EXCHANGE-AND-RESTOCK.md`.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  * 6. "NO DOUBLE INVENTORY MOVEMENT" — TWO MOVEMENTS FOR THE PAIR, AND THE OTHER ONE IS NOT OURS
@@ -336,8 +358,34 @@ class OrderExchange
      */
     public const SETTLEMENT_REFUND_PENDING_RAIL = 'refund_rail_not_yet_asked';
 
-    /** The named reason there is no collection rail. See clause 5. */
+    /**
+     * The named reason there is no collection rail. See clause 5.
+     *
+     * **STILL WRITTEN, AND NOW ONLY WHERE IT IS TRUE.** Since the owner's `J330` of 2026-12-05
+     * there IS a platform rail — `App\Services\ExchangeDifferenceCollection` — but it is gated on
+     * its own table, and that migration is development-and-test only. So this string is written on
+     * an installation that has not run it, where the sentence remains exactly as true as it was,
+     * and {@see RAIL_PLATFORM_COLLECTION_REQUEST} is written where it does not.
+     */
     public const RAIL_NO_PLATFORM_COLLECTION = 'no_platform_rail_can_request_a_further_payment';
+
+    /**
+     * The rail a collection-due exchange will be settled through, where one is installed.
+     *
+     * `J330`, owner ruling of 2026-12-05: *"Build the actual collection rail for legitimate
+     * exchanges where the customer owes a difference."* `settlement_rail` is documented as *"the
+     * rail that settled it or the reason there is none"*, and once
+     * `App\Services\ExchangeDifferenceCollection::mechanismIsAvailable()` answers true the second
+     * half of that sentence is **false** — so continuing to write
+     * {@see RAIL_NO_PLATFORM_COLLECTION} would put a statement in a money row that the platform's
+     * own code contradicts, on an operation whose ruling's first word is *"auditable"*.
+     *
+     * **IT DOES NOT MEAN ANYTHING IS COLLECTED.** `settlement_state` stays
+     * {@see SETTLEMENT_COLLECTION_DUE} at birth and moves only through
+     * {@see settleCollectionFrom()}, which requires a provider's own reference. This column names
+     * the rail; the state says whether the money arrived.
+     */
+    public const RAIL_PLATFORM_COLLECTION_REQUEST = 'platform_exchange_payment_request';
 
     /** The stored credit is the per-line entitlement, unclamped. */
     public const CLAMP_NONE = 'not_clamped';
@@ -931,8 +979,24 @@ class OrderExchange
                         self::DIRECTION_COLLECT => self::SETTLEMENT_COLLECTION_DUE,
                         default => self::SETTLEMENT_REFUND_PENDING_RAIL,
                     },
+                    /*
+                     * **WHICH RAIL, OR THE NAMED REASON THERE IS NONE — AND SINCE `J330` THAT
+                     * DEPENDS ON WHETHER THE COLLECTION RAIL IS INSTALLED.** This wrote
+                     * `RAIL_NO_PLATFORM_COLLECTION` unconditionally, which was a measured fact
+                     * until 2026-12-05 and is now false wherever
+                     * `exchange_payment_requests` exists: a merchant can ask, a shopper can accept
+                     * and a provider can confirm. Leaving the old string would have made every
+                     * collect-direction row assert, in a money column, that the platform cannot do
+                     * something it can — and `settlement_rail`'s documented meaning is *"the rail
+                     * that settled it or the reason there is none"*.
+                     *
+                     * `settlement_state` is untouched by this: it stays `COLLECTION_DUE`, because
+                     * naming a rail is not collecting anything.
+                     */
                     'settlement_rail' => $direction === self::DIRECTION_COLLECT
-                        ? self::RAIL_NO_PLATFORM_COLLECTION
+                        ? (app(ExchangeDifferenceCollection::class)->mechanismIsAvailable()
+                            ? self::RAIL_PLATFORM_COLLECTION_REQUEST
+                            : self::RAIL_NO_PLATFORM_COLLECTION)
                         : null,
                     'settlement_reference' => null,
                     'entitlement_basis' => (string) ($entitlement['basis'] ?? ''),
@@ -1136,6 +1200,118 @@ class OrderExchange
             $paymentType,
             null
         );
+    }
+
+    /**
+     * `J330` — RECORD THAT A PROVIDER COLLECTED THE DIFFERENCE THE CUSTOMER OWED.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE ONLY DOOR TO `SETTLEMENT_SETTLED` IN THE COLLECT DIRECTION, AND IT CANNOT BE WALKED
+     * THROUGH WITHOUT A PROVIDER'S OWN REFERENCE
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * This class's own docblock said, truthfully, that *"nothing in this class can ever mark a
+     * collection settled: there is no code path that writes `SETTLEMENT_SETTLED` for the collect
+     * direction"*. The owner's ruling of 2026-12-05 approved building the collection rail, so there
+     * is now exactly one such path and it is this method — and the property the old sentence was
+     * protecting is preserved by **construction rather than by absence**:
+     *
+     *   * the amount, the currency, the provider and the provider's own reference arrive as an
+     *     {@see ExchangeCollectionOutcome}, whose constructor is private and whose `settled()`
+     *     factory THROWS on an empty reference, an unnamed provider, a non-positive amount or an
+     *     unnamed currency. There is no way to build a settled outcome without the evidence, so
+     *     there is no sequence of calls that reaches the write below without it — the same
+     *     guarantee `RefundOutcome` gives the refund direction, which this file already relies on;
+     *   * `isGenuineSettlement()` is re-asked here anyway, because a door on a money column should
+     *     not depend on a caller having asked the right question;
+     *   * the write is **conditional on the row still being a collection that is still due**, so it
+     *     cannot overwrite a settled row (that would be a second collection), cannot touch a
+     *     refund-direction row (that would be the merchant's obligation closed by the customer's
+     *     payment), and cannot touch an even swap.
+     *
+     * **IT WRITES NO MONEY FIGURE.** `original_refundable`, `replacement_price` and `difference`
+     * are untouched: what changed is that the difference was paid, not what it was. The caller's
+     * own `exchange_payment_requests` row holds what the provider settled and in which currency,
+     * and `ExchangeDifferenceCollection::confirm()` has already refused a disagreement with these
+     * figures before calling here.
+     *
+     * **`settlement_rail` BECOMES THE PROVIDER'S NAME**, which is what the refund arm already does
+     * (`storeSettlement($storeId, $id, SETTLEMENT_SETTLED, $paymentType, $reference)`) and what the
+     * column's own note asks for: *"the rail that settled it, or the reason there is none"*.
+     *
+     * @param  mixed  $storeId  the EXCHANGE row's store, taken from the request row by the caller
+     *         and never from caller input — the reason {@see settleRefundDifference()} was made
+     *         private after an independent review found its `$storeId` unvalidated.
+     * @return string the settlement state now stored
+     */
+    public static function settleCollectionFrom(
+        $storeId,
+        $exchangeId,
+        \App\Services\Payments\Collections\ExchangeCollectionOutcome $outcome
+    ): string {
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+        $exchange = filter_var($exchangeId, FILTER_VALIDATE_INT);
+
+        if ($store === false || $store <= 0 || $exchange === false || $exchange <= 0) {
+            /* `FILTER_VALIDATE_INT` and not `is_numeric`, for the reason `record()` states: MySQL
+               coerces `'1 OR 1=1'` to 1 in a `WHERE id = ?` comparison. */
+            return self::SETTLEMENT_COLLECTION_DUE;
+        }
+
+        if (! $outcome->isGenuineSettlement()) {
+            /*
+             * NOT A SETTLEMENT, SO NOTHING IS WRITTEN AT ALL -- not even a weaker state. The
+             * exchange row's posture is the obligation's, and the moment-by-moment progress of a
+             * payment request belongs to `exchange_payment_requests`; writing an intermediate
+             * state here would put two vocabularies on one question, which is how
+             * `payment_status` ended up with two in this schema.
+             */
+            Log::warning('An exchange collection was reported without authoritative confirmation; nothing was settled', [
+                'store_id' => $store,
+                'exchange_id' => $exchange,
+                'outcome' => $outcome->context(),
+            ]);
+
+            return self::SETTLEMENT_COLLECTION_DUE;
+        }
+
+        try {
+            $settled = DB::table(self::TABLE)
+                ->where('store_id', $store)
+                ->where('id', $exchange)
+                ->where('direction', self::DIRECTION_COLLECT)
+                ->where('settlement_state', self::SETTLEMENT_COLLECTION_DUE)
+                ->update([
+                    'settlement_state' => self::SETTLEMENT_SETTLED,
+                    'settlement_rail' => $outcome->provider,
+                    'settlement_reference' => $outcome->providerReference,
+                    'updated_at' => now(),
+                ]);
+        } catch (\Throwable $theWriteFailed) {
+            Log::critical('A collected exchange difference could not be recorded on the exchange', [
+                'store_id' => $store,
+                'exchange_id' => $exchange,
+                'provider' => $outcome->provider,
+                'error' => $theWriteFailed->getMessage(),
+                'remedy' => 'the payment request carries the provider reference; the exchange row '
+                    . 'still reads as due, so the replacement must be withheld until this is '
+                    . 'reconciled',
+            ]);
+
+            return self::SETTLEMENT_COLLECTION_DUE;
+        }
+
+        if ($settled === 0) {
+            Log::warning('A collected exchange difference matched no collection that was still due', [
+                'store_id' => $store,
+                'exchange_id' => $exchange,
+                'provider' => $outcome->provider,
+            ]);
+
+            return self::SETTLEMENT_COLLECTION_DUE;
+        }
+
+        return self::SETTLEMENT_SETTLED;
     }
 
     /**

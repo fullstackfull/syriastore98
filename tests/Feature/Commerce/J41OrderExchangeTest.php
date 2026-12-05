@@ -720,21 +720,39 @@ class J41OrderExchangeTest extends SecurityTestCase
     }
 
     /**
-     * MONEY OWED **TO** THE MERCHANT HAS NO PLATFORM RAIL, AND THE ROW SAYS SO RATHER THAN
-     * PRETENDING.
+     * MONEY OWED **TO** THE MERCHANT IS RECORDED AS DUE AND NOTHING IS CLAIMED COLLECTED, AND THE
+     * ROW NAMES WHICHEVER RAIL REALLY EXISTS.
      *
-     * Measured: nothing first-party in this application can charge a customer for an amount owed on
-     * an already-delivered order. The `PartialPayments` module's `pending_payment` checkout is the
-     * only shape that comes close and it is a VENDORED table driven by the shopper at checkout, and
-     * `cod_collection_events` records cash a courier already took rather than requesting it. So the
-     * amount is recorded as due with the reason named, and nothing claims it collected.
+     * **THIS CASE USED TO ASSERT THAT THERE WAS NO RAIL AT ALL, AND THAT WAS A MEASUREMENT RATHER
+     * THAN A DESIGN.** Nothing first-party in this application could charge a customer for an amount
+     * owed on an already-delivered order: the `PartialPayments` module's `pending_payment` checkout
+     * is a VENDORED table driven by the shopper at checkout, and `cod_collection_events` records
+     * cash a courier already took rather than requesting any. Whether an exchange should therefore
+     * be REFUSED was raised with the owner as `J330`, and **the owner ruled on 2026-12-05 to build
+     * the rail** (*"Approve option C as the product completion target"*). So
+     * `App\Services\ExchangeDifferenceCollection` exists, and `settlement_rail` — whose documented
+     * meaning is *"the rail that settled it, or the reason there is none"* — now names it.
      *
-     * Whether an exchange should instead be REFUSED while no rail can settle it is an owner
-     * question, raised as `J330` — it decides whether merchants may run exchanges at all today.
+     * **BOTH WORLDS ARE DRIVEN, which is what makes this stronger than the single assertion it
+     * replaces.** The rail is gated on its own table, and that migration is development-and-test
+     * only, so an installation without it must behave exactly as this case originally measured. A
+     * case asserting one of the two would leave the other free to drift — and the half that would
+     * drift silently is the one where a money row tells a merchant the platform cannot do something
+     * it can.
+     *
+     * **WHAT DID NOT CHANGE IS THE ONLY THING THAT MATTERS COMMERCIALLY:** `settlement_state` is
+     * `collection_due` in both worlds and `settlement_reference` is null in both. Naming a rail is
+     * not collecting anything, and the ruling says so in terms — *"Do not treat an obligation as
+     * collected merely because it was recorded."*
      */
-    public function test_a_collection_due_names_the_absent_rail_and_claims_nothing(): void
+    public function test_a_collection_due_names_the_rail_that_exists_and_claims_nothing(): void
     {
         $f = $this->delivered();
+
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Schema::hasTable(\App\Services\ExchangeDifferenceCollection::TABLE),
+            'premise: this half of the case is about an installation that HAS the collection rail'
+        );
 
         OrderExchange::record($f['order'], [
             'product_id' => $f['returned']->id,
@@ -749,9 +767,38 @@ class J41OrderExchangeTest extends SecurityTestCase
 
         $this->assertSame(OrderExchange::DIRECTION_COLLECT, $row->direction);
         $this->assertSame(OrderExchange::SETTLEMENT_COLLECTION_DUE, $row->settlement_state);
-        $this->assertSame(OrderExchange::RAIL_NO_PLATFORM_COLLECTION, $row->settlement_rail);
+        $this->assertSame(OrderExchange::RAIL_PLATFORM_COLLECTION_REQUEST, $row->settlement_rail);
         $this->assertNull($row->settlement_reference);
         $this->assertSame(60.0, round((float) $row->difference, 2));
+
+        /* ─────────── AND THE INSTALLATION THAT HAS NOT RUN THE MIGRATION, which must be exactly
+             what this case measured before the ruling. A second exchange is needed because one
+             line can only be exchanged once -- the unique index -- so this drives the other
+             returned line of the same order. */
+        \Illuminate\Support\Facades\Schema::drop(\App\Services\ExchangeDifferenceCollection::TABLE);
+
+        $second = $this->delivered();
+
+        OrderExchange::record($second['order'], [
+            'product_id' => $second['returned']->id,
+            'variant_id' => 0,
+            'replacement_product_id' => $second['replacement']->id,
+            'replacement_variant_id' => 0,
+            'replacement_price' => '260.00',
+            'units' => 2,
+        ], $second['merchant']);
+
+        $withoutTheRail = $this->exchangeRow($second['order']->id);
+
+        $this->assertSame(OrderExchange::DIRECTION_COLLECT, $withoutTheRail->direction);
+        $this->assertSame(OrderExchange::SETTLEMENT_COLLECTION_DUE, $withoutTheRail->settlement_state);
+        $this->assertSame(
+            OrderExchange::RAIL_NO_PLATFORM_COLLECTION,
+            $withoutTheRail->settlement_rail,
+            'with no collection rail installed the row must still say so, which is what it said '
+                . 'before J330 and is still true of such an installation'
+        );
+        $this->assertNull($withoutTheRail->settlement_reference);
     }
 
     /**

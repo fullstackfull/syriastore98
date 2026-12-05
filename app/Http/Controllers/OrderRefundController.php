@@ -779,6 +779,7 @@ class OrderRefundController extends Controller
             $exchangeActor = Auth::user();
             $exchangeReplacements = [];
             $recordedExchanges = [];
+            $recordedExchangeRequests = [];
 
             if ($orderModel !== null) {
                 foreach ($productRefundData as $pid => $row) {
@@ -794,6 +795,32 @@ class OrderRefundController extends Controller
                    to. `forOrder()` is store-scoped and fails soft to an empty list. */
                 foreach (\App\Services\OrderExchange::forOrder($orderModel->store_id, $orderModel->id) as $recorded) {
                     $recordedExchanges[(int) ($recorded->product_id ?? 0)] = $recorded;
+                }
+
+                /*
+                 * `J330` -- WHAT HAS BEEN ASKED OF THE CUSTOMER FOR AN UNEVEN EXCHANGE, AND WHETHER
+                 * IT ARRIVED. Owner ruling, 2026-12-05: *"Until the difference is genuinely
+                 * settled, display an honest pending-payment state."*
+                 *
+                 * This screen is where the exchange is RECORDED, so it is where a merchant first
+                 * sees "The customer owes the difference" -- and before this ruling that sentence
+                 * had no next step on any surface. The state is mirrored here rather than
+                 * duplicated: the control lives on the order view's exchange card, which is the
+                 * one entry point for the operation, and a second form here would be the
+                 * two-surfaces-two-rules hazard that card's own note records.
+                 *
+                 * KEYED BY EXCHANGE ID BY THE SERVICE and re-keyed by PRODUCT id here, so the view
+                 * can read it beside the line it belongs to exactly as it reads `$recordedExchanges`.
+                 * The store comes from the ORDER row, never from request input, and the read fails
+                 * soft to an empty array.
+                 */
+                $byExchangeId = app(\App\Services\ExchangeDifferenceCollection::class)
+                    ->governingRequestsForOrder($orderModel->store_id, $orderModel->id);
+
+                foreach ($recordedExchanges as $productId => $recorded) {
+                    if (isset($byExchangeId[(int) ($recorded->id ?? 0)])) {
+                        $recordedExchangeRequests[$productId] = $byExchangeId[(int) $recorded->id];
+                    }
                 }
 
                 /* Only fetched when some line can actually be exchanged: a catalogue read for a
@@ -1027,7 +1054,8 @@ class OrderRefundController extends Controller
                 'returnVerdicts',
                 'refundEntitlement',
                 'exchangeReplacements',
-                'recordedExchanges'
+                'recordedExchanges',
+                'recordedExchangeRequests'
             ));
         } catch (\Throwable $th) {
             return redirect()->back()->with('error', __('Something Went wrong.'));

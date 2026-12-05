@@ -157,6 +157,112 @@
                                             {{ __('Not settled yet.') }}
                                     @endswitch
                                 </div>
+
+                                {{--
+                                    J330 -- THE NEXT STEP, WHICH THIS SCREEN DID NOT HAVE.
+
+                                    Owner ruling of 2026-12-05: «Build the actual collection rail
+                                    for legitimate exchanges where the customer owes a difference
+                                    ... Provide an explicit payment request and customer acceptance
+                                    flow ... Until the difference is genuinely settled, display an
+                                    honest pending-payment state.»
+
+                                    The direction sentence above -- "You owe the difference." -- is
+                                    TRUE and is kept. What was missing was anything the shopper
+                                    could do about it: the obligation was displayed with a figure
+                                    and no payment request, no acceptance step and nothing that
+                                    could mark it settled, which is the finding the ruling answers.
+                                    So the figure now sits beside the state of a real request.
+
+                                    EVERY VALUE IS READ FROM THE STORED ROW, supplied by
+                                    `AccountProfileController::order_return_list()` under that
+                                    handler's existing store AND customer predicates -- the
+                                    customer one being the fix `P1-ORD-07` made to this very
+                                    handler. This file decides nothing.
+
+                                    NO RAW PHP AND NO DIRECTIVE NAME SPELLED WITH ITS SIGIL IN THIS
+                                    COMMENT, for the two measured reasons the comment above gives:
+                                    `storeUncompiledBlocks()` runs before `compileComments()`, and
+                                    `storePhpBlocks()` ignores which form opened a block. Both
+                                    traps were met on this feature, both as HTTP 500s naming
+                                    neither a comment nor a directive.
+
+                                    NO PHYSICAL-DIRECTION UTILITIES: this renders under an LTR and
+                                    an RTL layout.
+                                --}}
+                                @if ((string) ($exchange->direction ?? '') === 'collect_from_customer'
+                                    && isset($exchangeRequests[(int) ($exchange->id ?? 0)]))
+                                    <div class="shopper-exchange-payment">
+                                        @switch((string) ($exchangeRequests[(int) $exchange->id]->state ?? ''))
+                                            @case('requested')
+                                                <div class="shopper-exchange-payment-state">
+                                                    {{ __('The store has asked you to pay this difference.') }}
+                                                </div>
+                                                <form method="POST"
+                                                      action="{{ route('exchange.payment.response', [$store->slug]) }}"
+                                                      class="shopper-exchange-accept">
+                                                    @csrf
+                                                    <input type="hidden" name="request_id"
+                                                           value="{{ $exchangeRequests[(int) $exchange->id]->id ?? '' }}">
+                                                    <input type="hidden" name="action" value="accept">
+                                                    <button type="submit" class="btn btn-sm btn-primary">
+                                                        {{ __('I will pay the difference') }}
+                                                    </button>
+                                                </form>
+                                                <form method="POST"
+                                                      action="{{ route('exchange.payment.response', [$store->slug]) }}"
+                                                      class="shopper-exchange-decline">
+                                                    @csrf
+                                                    <input type="hidden" name="request_id"
+                                                           value="{{ $exchangeRequests[(int) $exchange->id]->id ?? '' }}">
+                                                    <input type="hidden" name="action" value="decline">
+                                                    <button type="submit" class="btn btn-sm btn-secondary">
+                                                        {{ __('I do not want to pay it') }}
+                                                    </button>
+                                                </form>
+                                                @break
+                                            @case('accepted')
+                                                {{-- AGREED TO PAY IS NOT PAID, AND THIS SENTENCE IS
+                                                     THE RULING'S "honest pending-payment state".
+                                                     It deliberately does not contain the word the
+                                                     settled arm above prints. --}}
+                                                <div class="shopper-exchange-payment-state">
+                                                    {{ __('Awaiting your payment. The store will send you payment instructions.') }}
+                                                </div>
+                                                <form method="POST"
+                                                      action="{{ route('exchange.payment.response', [$store->slug]) }}"
+                                                      class="shopper-exchange-decline">
+                                                    @csrf
+                                                    <input type="hidden" name="request_id"
+                                                           value="{{ $exchangeRequests[(int) $exchange->id]->id ?? '' }}">
+                                                    <input type="hidden" name="action" value="decline">
+                                                    <button type="submit" class="btn btn-sm btn-secondary">
+                                                        {{ __('I do not want to pay it') }}
+                                                    </button>
+                                                </form>
+                                                @break
+                                            @case('settled')
+                                                <div class="shopper-exchange-payment-state">
+                                                    {{ __('You have paid the difference. Thank you.') }}
+                                                </div>
+                                                @break
+                                            @default
+                                                <div class="shopper-exchange-payment-state">
+                                                    {{ __('Nothing is outstanding on this exchange.') }}
+                                                </div>
+                                        @endswitch
+                                    </div>
+                                @elseif ((string) ($exchange->direction ?? '') === 'collect_from_customer')
+                                    {{-- THE DIFFERENCE IS OWED AND THE STORE HAS NOT ASKED FOR IT.
+                                         Said plainly rather than left blank, because "You owe the
+                                         difference." with nothing after it is the sentence the
+                                         ruling was about. --}}
+                                    <div class="shopper-exchange-payment">
+                                        <div class="shopper-exchange-payment-state">
+                                            {{ __('The store has not asked you to pay it yet.') }}
+                                        </div>
+                                    </div>
+                                @endif
                             </div>
                         @empty
                             <span class="shopper-exchange-none">&mdash;</span>

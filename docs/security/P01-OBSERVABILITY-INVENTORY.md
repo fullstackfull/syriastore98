@@ -63,7 +63,7 @@ entirely pre-existing third-party-integration failure reporting, `info` (22) and
 diagnostics; none of them is a security signal and enumerating them would bury the ones that are.
 
 
-### `critical` — 38 lines
+### `critical` — 40 lines
 > **[2026-11-01] THIS COUNT WAS STALE, AND NOT BY THIS CHANGE'S DOING.** It read **21** against a
 > table of **28** rows before F241 and F263 added two more; the `warning` heading read **166**
 > against **174**. The rows themselves were right — `SecurityLogInventoryTest` asserts the table
@@ -99,8 +99,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Providers/PackageServiceProvider.php` | addon loader: the dynamic add-on pass failed, so some modules are not loaded |
 | `app/Providers/PackageServiceProvider.php` | addon loader: a module failed to load and its features are absent |
 | `app/Services/CodCollectionService.php` | COD collection cannot be recorded: cod_collection_events has no table |
+| `app/Services/ExchangeDifferenceCollection.php` | An exchange difference was paid and could not be recorded as settled |
 | `app/Services/OrderEntitlementReversal.php` | Entitlement reversal failed; the order was still cancelled or refunded. |
 | `app/Services/OrderEntitlementReversal.php` | Entitlement reversal could not find the wallet named by the financial record. |
+| `app/Services/OrderExchange.php` | A collected exchange difference could not be recorded on the exchange |
 | `app/Services/Payments/Refunds/RefundDriverRegistry.php` | A registered refund driver could not be constructed; the payment type is treated as having none |
 | `app/Services/RefundIntegrityService.php` | Refund NOT recorded as settled: the provider settled something other than this refund |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what was paid; the order total stood in |
@@ -113,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 390 lines
+### `warning` — 399 lines
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -482,6 +484,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Observers/OrderObserver.php` | Gateway capture was not bound to the order it produced. |
 | `app/Services/CodCollectionService.php` | COD collection refused: the event is not verifiable |
 | `app/Services/CodCollectionService.php` | COD collection refused: the event could not be written |
+| `app/Services/ExchangeDifferenceCollection.php` | An exchange payment request could not be recorded; nothing was asked of the customer |
+| `app/Services/ExchangeDifferenceCollection.php` | A payment was confirmed against a closed exchange payment request; nothing was settled |
+| `app/Services/ExchangeDifferenceCollection.php` | A capture recorded against another store was presented to pay an exchange difference |
+| `app/Services/ExchangeDifferenceCollection.php` | Whether an exchange replacement may be released could not be read; it was withheld |
+| `app/Services/ExchangeDifferenceCollection.php` | The payment request governing an exchange could not be read |
+| `app/Services/ExchangeDifferenceCollection.php` | The payment requests against an order could not be listed |
+| `app/Services/ExchangeDifferenceCollection.php` | The outstanding exchange payment requests of a shopper could not be read |
 | `app/Services/DeliveryBoyNotificationService.php` | No active Delivery Firebase devices found for delivery boy. |
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the table is absent |
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
@@ -510,6 +519,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderExchange.php` | An exchange check was asked about an identifier it could not read; the refund was refused |
 | `app/Services/OrderExchange.php` | The exchanges recorded against an order could not be listed |
 | `app/Services/OrderExchange.php` | The gateway capture reference for an exchange refund could not be read |
+| `app/Services/OrderExchange.php` | An exchange collection was reported without authoritative confirmation; nothing was settled |
+| `app/Services/OrderExchange.php` | A collected exchange difference matched no collection that was still due |
 | `app/Services/OrderFinancialService.php` | OrderFinancialService: an order line names a product that is not |
 | `app/Services/OrderFinancialService.php` | Refused to credit a financial record whose entitlement was reversed. |
 | `app/Services/OrderFinancialService.php` | Crediting a financial record whose order row could not be read; the historical total was used. |
@@ -1300,6 +1311,42 @@ mechanism is unavailable* and *COD collection could not be written although the 
 verifiable*.
 
 `app/Services/CodCollectionService.php` — *COD collection refused: the event could not be written*.
+
+### The eleven rows added 2026-12-05 (owner Decision 1 / `J330`, the exchange-difference collection rail), with their destination and reader
+
+**Nine `warning` and two `critical`.** `J330` built the collection direction of an exchange — the
+case where the replacement costs MORE than the credit and the customer owes the difference. Before
+this ruling that direction had no rail at all: the exchange was recorded `collection_due` and
+nothing on the platform could ask for the money, accept it, or confirm it. The ruling requires that
+*"until the difference is genuinely settled"* the state shown is honest, and that an obligation is
+**never** treated as collected merely because it was recorded. Both of those are claims about state
+transitions that a log line is the only trace of when the transition fails.
+
+| | |
+|---|---|
+| **the two `critical` lines** | `app/Services/ExchangeDifferenceCollection.php` :: *An exchange difference was paid and could not be recorded as settled* · `app/Services/OrderExchange.php` :: *A collected exchange difference could not be recorded on the exchange* |
+| **level** | `critical`, both |
+| **destination** | the application log, the same channel and retention as every other row in this table. No new sink. |
+| **reader** | a human, the same day. These two are the ONLY rows of this group that mean the platform holds the customer's money and cannot say so. |
+| **why `critical` and not `warning`** | Everything else on this rail fails CLOSED and costs nobody anything: a request that cannot be written is a request nobody made, and a replacement that cannot be cleared stays withheld. These two fail **after** a provider has confirmed a capture, so the money has moved and the obligation still reads as outstanding — the shopper is shown *"awaiting payment"* for something they have paid, and the merchant may withhold a replacement they should hand over. Neither can be corrected by retrying the payment, which is exactly the case this document reserves `critical` for. Both carry the request id, the exchange id, the store, the provider and the provider's reference, which is everything a person needs to settle the row by hand. |
+| **they cannot become noise** | Both sit in a `catch` over a single conditional `UPDATE` keyed on a primary key, or on a zero-rows-matched result from one. In a healthy installation neither fires, and `J330ExchangeDifferenceCollectionTest` drives the success path of both. |
+
+| | |
+|---|---|
+| **the nine `warning` lines** | `app/Services/ExchangeDifferenceCollection.php` :: *An exchange payment request could not be recorded; nothing was asked of the customer* · *A payment was confirmed against a closed exchange payment request; nothing was settled* · *A capture recorded against another store was presented to pay an exchange difference* · *Whether an exchange replacement may be released could not be read; it was withheld* · *The payment request governing an exchange could not be read* · *The payment requests against an order could not be listed* · *The outstanding exchange payment requests of a shopper could not be read* — and `app/Services/OrderExchange.php` :: *An exchange collection was reported without authoritative confirmation; nothing was settled* · *A collected exchange difference matched no collection that was still due* |
+| **level** | `warning`, all nine |
+| **destination** | the application log, the same channel and retention as every other row in this table. No new sink. |
+| **reader** | whoever reads the merchant's log on their behalf, and a reviewer reconstructing one exchange. Every line carries `store_id` and the exchange or request id; none carries a payment credential, a card detail or any customer field beyond the id already on the order. |
+| **the two that are SECURITY signals rather than fault reports** | *A capture recorded against another store was presented to pay an exchange difference* fires when a provider reference that `order_gateway_references` attributes to a DIFFERENT store is offered to settle this store's obligation. That is the cross-tenant payment attribution the ruling names, and the refusal is silent to the caller by design, so this line is its only trace. *An exchange collection was reported without authoritative confirmation; nothing was settled* fires when something hands `OrderExchange::settleCollectionFrom()` an outcome that is not a genuine settlement — the only way that call can be reached without a provider reference, since the outcome type refuses to be constructed without one. Both are *a control fired*, which is the level's stated purpose. |
+| **the three read failures** | *The payment request governing an exchange could not be read*, *The payment requests against an order could not be listed* and *The outstanding exchange payment requests of a shopper could not be read* each back a SCREEN and fail to an empty answer, so without the line a shopper or merchant sees an exchange with no payment state and no indication that the question could not be answered — the same argument as the sibling *"The exchanges recorded against an order could not be listed"* row above. |
+| **the fail-closed pair** | *An exchange payment request could not be recorded; nothing was asked of the customer* and *Whether an exchange replacement may be released could not be read; it was withheld* are both refusals that came from a failed read rather than from a rule. The second is the one worth reading twice: it withholds a replacement, which is a merchant-visible consequence of a database error, and a merchant who cannot explain why a release is blocked would otherwise have nothing to look at. |
+| **the reconciliation line** | *A payment was confirmed against a closed exchange payment request; nothing was settled* and *A collected exchange difference matched no collection that was still due* both mean a confirmation arrived for something that is no longer outstanding — a declined request paid anyway, or a second confirmation of a settled one. Neither is an error on the platform's part and neither changes a row, but both describe money whose obligation does not exist, so a person has to decide whether to refund it. |
+| **they cannot become noise** | Seven of the nine are in `catch` blocks over a single indexed read or write. The remaining two fire only on a state that the ordinary flow cannot produce. |
+
+**The rail's ordinary refusals are NOT logged**, on the same reasoning as `J41`'s section above:
+a merchant who asks for a difference on an even exchange, or a shopper who answers a request that
+is no longer theirs, gets a named state and a worded sentence
+(`OrderController::exchangeCollectionMessage()`), not a log line.
 
 ### The four rows added 2026-12-05 (`J270`'s merchant door, and the financial-claim ledger), with their destination and reader
 
