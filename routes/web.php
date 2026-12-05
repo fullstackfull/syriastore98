@@ -26,6 +26,7 @@ use App\Http\Controllers\ToyyibpayController;
 use App\Http\Controllers\PaytabsController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\OrderDeliveryDetailController;
+use App\Http\Controllers\OrderFollowUpController;
 use App\Http\Controllers\IyziPayController;
 use App\Http\Controllers\BankTransferController;
 use App\Http\Controllers\PayFastController;
@@ -2318,6 +2319,18 @@ Route::get(
     // P2-04-7. A READ-ONLY view of the same orders. GET, because it reads; every status control
     // on it posts to `order.status.change`, which is the only order-status writer.
     Route::get('order-kanban', [OrderController::class, 'order_kanban_view'])->name('order.kanban');
+    /*
+     * `ORD-009` -- THE "NEEDS FOLLOW-UP" CENTRE. A GET, beside the order list's other views.
+     *
+     * Declared ONCE: a later declaration REPLACES an earlier one for the same method and URI,
+     * silently dropping the earlier middleware, and `OrderFollowUpCentreTest` asserts the count.
+     *
+     * NO `store_id` PARAMETER, deliberately and permanently. The store comes from
+     * `OperatorStoreSelection::reportStoreId()` inside the handler; a tenant predicate built from
+     * caller-supplied input is CLAUDE.md's most productive defect class here -- four separate
+     * defects -- and `Order` is in no `scoped_models` list, so there is no scope to fall back on.
+     */
+    Route::get('order-follow-up', [OrderFollowUpController::class, 'index'])->name('order.followup');
 
     /*
      * P2-04-9 -- saved filter views. Inside this group, so `auth` applies; every handler then

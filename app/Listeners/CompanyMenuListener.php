@@ -432,12 +432,38 @@ if (
             'permission' => 'Manage Order'
         ]);
 
+        /*
+         * `ORD-009` -- THE "NEEDS FOLLOW-UP" CENTRE, NAMED IN THE MENU.
+         *
+         * Without an entry here the screen is built, guarded, tested and reachable by nobody: the
+         * project's own standard is that *"Backend code, an unreachable screen, or a passing
+         * isolated test is not complete product delivery"*, and `E13`/`D-32` records
+         * `OrderReplacement` shipping fully tested with NO VIEW RENDERING A TRIGGER for any of it.
+         *
+         * `order => 2` puts it directly under Orders, because an order waiting on a decision is
+         * more urgent than the refund queue below it. `Manage Order` is the permission the list
+         * itself carries and the one the handler re-checks, so the menu cannot offer a screen the
+         * controller will refuse.
+         */
+        $menu->add([
+            'title' => __('Needs follow-up'),
+            'icon' => 'briefcase',
+            'name' => 'order-follow-up',
+            'parent' => 'orders',
+            'order' => 2,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'order.followup',
+            'module' => $module,
+            'permission' => 'Manage Order'
+        ]);
+
         $menu->add([
             'title' => __('Order Refund Request'),
             'icon' => 'user',
             'name' => 'order-refund-request',
             'parent' => 'orders',
-            'order' => 2,
+            'order' => 3,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'refund-request.index',
