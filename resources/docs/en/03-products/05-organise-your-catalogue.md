@@ -32,12 +32,19 @@ few. Use two or three. A shop where everything is badged has badged nothing.
 Ramadan, back to school, a window display. Unlike a category, it is a presentation and it is
 expected to change.
 
-## Two further settings you may not need
+## Three further settings you may not need
 
 A product can be marked as **complementary** to another, so the shop can suggest it alongside — the
-honest version of "goes well with". And where you sell something made to order, a
-**customisation** lets a shopper supply a name, a size or a note with the product. Both are for
-specific kinds of shop; ignore them until you need them.
+honest version of "goes well with". Where you sell something made to order, a **customisation**
+lets a shopper supply a name, a size or a note with the product. And a product can carry a
+**bundle**: either a fixed one, where buying it means getting every member in the quantities you
+set — two of this and one of that — or a flexible one, where the shopper chooses from a set you
+mark eligible, within limits you state. All three are for specific kinds of shop; ignore them until
+you need them.
+
+A bundle does not set a price. It says what the bundle contains, and you name which of your own
+pricing rules applies to it; the shop works the price out from that rule. If you name no rule, each
+member is priced as it always was.
 
 ## The practical advice
 

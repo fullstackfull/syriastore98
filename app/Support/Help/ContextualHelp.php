@@ -454,6 +454,16 @@ final class ContextualHelp
             'product-attribute-option' => 'products',
             'product-complement' => 'products',
             'product-customisation' => 'products',
+            /* `product-bundle` (`J62`) SITS WITH ITS TWO SIBLINGS FOR A CHECKED REASON, not because
+               it starts with the same word. `organise-your-catalogue`'s own section *"Two further
+               settings you may not need"* names the complementary setting and the customisation
+               setting -- the two screens on the lines above -- and a bundle is the same kind of
+               thing: a relationship between products that most shops never need. It was read
+               before this line was written, and the section gained a paragraph on bundles in BOTH
+               languages with it. `ContextualHelpPanelCoverageTest`'s own message is the reason that
+               mattered: padding this map with a surface that does not answer the screen is worse
+               than declaring the screen unhelped. */
+            'product-bundle' => 'products',
             'product-question' => 'products',
 
             'order' => 'orders',
