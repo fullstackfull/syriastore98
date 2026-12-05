@@ -91,7 +91,7 @@ most remaining requirements are owner-dependent.* Measured over all **387** requ
 
 | status | rows |
 |---|---|
-| VERIFIED COMPLETE | **206** |
+| VERIFIED COMPLETE | **207** |
 | PARTIALLY IMPLEMENTED | 111 |
 | IMPLEMENTED — VERIFICATION INCOMPLETE | 22 |
 | OWNER-APPROVED DEFERRED *(closed, with a decision behind it)* | 18 |
@@ -101,14 +101,14 @@ most remaining requirements are owner-dependent.* Measured over all **387** requ
 | ACCEPTED OUT OF SCOPE *(closed)* | 2 |
 | MEASURED, NONE VERIFIED COMPLETE | 1 |
 
-Setting aside the 20 that are closed, **161** are open. Classifying those by what blocks them, with
+Setting aside the 20 that are closed, **160** are open. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
 **ENGINEERING as the default bucket** — the safe-set inversion, so a row whose blocker is spelled in
 a way nobody anticipated lands in the bucket that gets *worked* rather than the one that gets
 *excused*:
 
 | blocker | rows |
 |---|---|
-| owner decision | 59 |
+| owner decision | 58 |
 | owner decision **+** external dependency | 25 |
 | owner decision **+** human acceptance | 23 |
 | external dependency | 13 |

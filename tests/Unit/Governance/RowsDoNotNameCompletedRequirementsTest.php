@@ -212,6 +212,19 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
            notification clause is still absent by `D2`'s ruling and no human acceptance exists. */
         'OPS-003' => ['P06-08' => 'cites it as the rule barring promotion while the notification clause and acceptance are both still owed — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone"'],
 
+        /* ADDED 2026-12-05 BY THE INTEGRATOR WITH THE PROMOTION OF `P04-P1-05`, AND IT IS CASE 2
+           AGAIN: the promotion moved one row and this mention lives in another, so no lane could
+           have seen the pair. The sentence was read before this entry was written, as this file
+           requires, and it is the plainest shape there is -- a RUN RECORD. `P04-P6-04` says its
+           four refund suites *"ran inside a **173 passed / 2,703 assertion** batch with the
+           `P04-P8-02`, `P04-P1-05` and `P04-FIN-04` suites, 0 failed"*: it names which suites were
+           green together, which is evidence ABOUT `P04-P6-04` and asks nothing of `P04-P1-05`.
+           Nothing is owed from the named row and no residual is routed to it. The alternative
+           reading -- that `P04-P6-04` is waiting on guest-checkout work -- was checked against the
+           document and is false. If `P04-P1-05` were ever re-traced downward this entry would
+           still be true, because a batch that ran, ran. */
+        'P04-P6-04' => ['P04-P1-05' => 'names it in a RUN RECORD of which suites were green in one batch — "ran inside a 173 passed / 2,703 assertion batch with the `P04-P8-02`, `P04-P1-05` and `P04-FIN-04` suites, 0 failed"; nothing is owed from the named row'],
+
         /* ADDED 2026-12-01 WITH THE PROMOTION OF `SAAS-003` AND `SAAS-006`. Promoting two rows in a
            family that cross-reference each other makes every neighbour's mention of them a new
            entry here, which is this census working rather than noise: ONE of the seven really had
