@@ -32,6 +32,13 @@
         $order_refunds = App\Models\OrderRefundSetting::where('store_id', getCurrentStore())
             ->orderBy('id')
             ->pluck('is_active', 'name')->toArray();
+
+        /* `J371` / `J332`: has this merchant CONFIRMED their shipping-refund preference? Read from
+           the service rather than from the array above, so the screen, the refund entitlement and
+           an exchange row all take one answer -- the same reason GAP-1102 moved the shipping box's
+           condition onto the entitlement's own key. */
+        $ssShippingPolicyConfirmed = App\Services\RefundPolicy::shippingRefundDisclosure(getCurrentStore())
+            === App\Services\RefundPolicy::DISCLOSURE_CONFIRMED;
     @endphp
 
     <div class="ss-card__body">
@@ -76,6 +83,58 @@
                 <x-ss.field-help for="shiping_deduct">{{ __('When this is on, a full return can refund the delivery charge as well as the goods. When it is off, the shipping is deducted and is not refunded.') }}</x-ss.field-help>
             </div>
         </div>
+
+        {{--
+            `J371` — CONFIRM THE SHIPPING-REFUND POLICY ONCE.
+            =========================================================================================
+
+            The owner's ruling of 2026-12-03: «Require merchants to confirm their actual
+            shipping-refund policy once. Correct the misleading labels in Arabic and English. Do not
+            assume old stored settings necessarily represent the merchant's intention. Preserve
+            historical refunds; do not retroactively alter completed settlements.»
+
+            WHY THE QUESTION IS ASKED AT ALL. The switch above read "Shipment amount deduct during"
+            in English and Arabic both -- BACKWARDS, on the setting the code reads as "shipping MAY
+            be refunded" (`GAP-1114`, corrected in the same change that recorded it). So a merchant
+            who switched it ON believing it DEDUCTED shipping was switching shipping refunds on, and
+            since `J1` that choice decides a payout. And nothing seeds the table, so a store that has
+            never opened this tab has disclosed nothing at all. Both populations are AMBIGUOUS, and
+            `J332` says an ambiguous preference must not be guessed at.
+
+            IT BLOCKS NOTHING AND CHANGES NO FIGURE. `RefundPolicy::allows()` is untouched, so the
+            ceiling is exactly what shipped: an explicit ON grants the recorded shipping and
+            everything else withholds it. A merchant who ignores this keeps the behaviour they have
+            -- the same non-breaking posture `J40`'s optional inspection policy takes -- and is
+            asked again next time. Narrowing a ceiling because a confirmation is outstanding would be
+            the retrospective change the ruling forbids in terms.
+
+            ONCE MEANS ONCE: the block disappears when the confirmation is on record, and
+            `OrderRefundController::updateStatus()` writes only the names a save posts and deletes
+            none, so a later save of this tab cannot un-confirm it.
+
+            No physical direction anywhere here -- `ms-*`/`me-*` and the design system's own tones,
+            which flip with the layout's `dir`.
+        --}}
+        @if (! $ssShippingPolicyConfirmed)
+            <div class="row mt-3">
+                <div class="col-lg-8 col-md-12">
+                    <div class="ss-card p-3" role="note">
+                        <p class="text-sm mb-2">
+                            <b>{{ __('Please confirm your shipping-refund policy') }}</b>
+                        </p>
+                        <p class="text-sm mb-3">
+                            {{ __('This switch used to be labelled the wrong way round, so the value stored for your store may not be what you meant. Check the switch above, then confirm it here. Refunds already settled are not affected.') }}
+                        </p>
+                        <input type="hidden" name="shipping_policy_confirmed" value="0">
+                        <x-ss.switch name="shipping_policy_confirmed" id="shipping_policy_confirmed" value="1"
+                                     :label="__('I confirm the shipping-refund setting above is my store\'s policy')"
+                                     :checked="false"
+                                     aria-describedby="shipping_policy_confirmed-help" />
+                        <x-ss.field-help for="shipping_policy_confirmed">{{ __('We ask once. Until you confirm, your refund and exchange screens will keep showing this reminder, and nothing about your current refunds changes.') }}</x-ss.field-help>
+                    </div>
+                </div>
+            </div>
+        @endif
 
         {{--
             `J40` / `RET-002` — THE OPTIONAL INSPECTION POLICY, on its own row because it is the one

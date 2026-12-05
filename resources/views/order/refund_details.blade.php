@@ -391,6 +391,32 @@
                                                     </div>
                                                 @endif
                                             @endif
+
+                                            {{-- `J371` / `J332` — THE SHIPPING-REFUND POLICY THIS
+                                                 SCREEN'S FIGURES REST ON IS NOT CONFIRMED.
+
+                                                 The owner ruled on 2026-12-03 that merchants must
+                                                 confirm their actual shipping-refund policy once,
+                                                 because the switch that sets it was labelled
+                                                 BACKWARDS in English and Arabic until GAP-1114 --
+                                                 so the stored value may be the opposite of what the
+                                                 merchant meant, and since J1 it decides a payout. A
+                                                 store that has never opened the Refund tab has
+                                                 disclosed nothing at all.
+
+                                                 IT CHANGES NOTHING ON THIS SCREEN. The box above
+                                                 renders on the entitlement's own `shipping_offered`
+                                                 exactly as before and the payout is unmoved; this
+                                                 is the ask, not a gate. `shipping_policy_disclosure`
+                                                 is the entitlement's own key, so this prompt and the
+                                                 ceiling cannot come to disagree -- the same reason
+                                                 GAP-1102 moved the box's condition here. --}}
+                                            @if (($refundEntitlement['shipping_policy_disclosure'] ?? '')
+                                                === \App\Services\RefundPolicy::DISCLOSURE_AWAITING_CONFIRMATION)
+                                                <p class="text-sm mt-2 mb-0" role="note">
+                                                    {{ __('Your shipping-refund policy has not been confirmed yet. Confirm it on the Refund tab of your settings; nothing about this refund changes until you do.') }}
+                                                </p>
+                                            @endif
                                         </td>
                                         <input type="hidden" value="{{ $refund_requests->product_refund_price }}" name="refunded_amount" class="refunded_amount">
                                         <td class="refunded_amount"><b>{{ $refund_requests->product_refund_price }}</b></td>

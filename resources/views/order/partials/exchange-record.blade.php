@@ -53,8 +53,17 @@
                             <th scope="col">{{ __('Returned item') }}</th>
                             <th scope="col">{{ __('Replacement item') }}</th>
                             <th scope="col">{{ __('Units') }}</th>
+                            {{-- `J332`, 2026-12-03: «Keep these components separate: Original
+                                 merchandise credit. Original shipping refund entitlement.
+                                 Replacement merchandise price. Replacement shipping charge.» Four
+                                 columns, because the ruling forbids merging them and because a
+                                 merchant reading one netted figure cannot tell a delivery charge
+                                 that was refunded from one that was not. The difference is their
+                                 netting and stays beside them rather than replacing them. --}}
                             <th scope="col" class="text-end">{{ __('Credit for the returned item') }}</th>
+                            <th scope="col" class="text-end">{{ __('Original delivery charge refunded') }}</th>
                             <th scope="col" class="text-end">{{ __('Quoted replacement price') }}</th>
+                            <th scope="col" class="text-end">{{ __('Replacement delivery charge') }}</th>
                             <th scope="col" class="text-end">{{ __('Difference') }}</th>
                             <th scope="col">{{ __('Settlement') }}</th>
                         </tr>
@@ -80,8 +89,43 @@
                                 <td class="text-sm text-end">
                                     {{ number_format((float) ($ssExchange->original_refundable ?? 0), 2, '.', '') }}
                                 </td>
+                                {{-- `J332` COMPONENT 2. The figure is the entitlement engine's own
+                                     `shipping` for the whole original order, and AT MOST ONE
+                                     exchange on an order carries it -- «do not count the original
+                                     delivery charge twice». So a 0.00 here needs its reason beside
+                                     it, or a merchant reads "this order refunds no carriage" where
+                                     the truth is "another exchange already carries it". --}}
+                                <td class="text-sm text-end">
+                                    {{ number_format((float) ($ssExchange->original_shipping_refundable ?? 0), 2, '.', '') }}
+                                    @if (round((float) ($ssExchange->original_shipping_refundable ?? 0), 2) <= 0)
+                                        <span class="d-block">
+                                            @switch((string) ($ssExchange->original_shipping_source ?? ''))
+                                                @case('original_shipping_already_granted_on_this_order')
+                                                    {{ __('Already refunded on another exchange for this order.') }}
+                                                    @break
+                                                @case('store_does_not_offer_a_shipping_refund')
+                                                    {{ __('Your refund settings do not refund the delivery charge.') }}
+                                                    @break
+                                                @case('partial_return')
+                                                    {{ __('Only part of this order came back, so the delivery charge is not refundable.') }}
+                                                    @break
+                                                @case('order_entitlement_remainder_cannot_carry_it')
+                                                    {{ __('This order has no entitlement left to cover the delivery charge.') }}
+                                                    @break
+                                            @endswitch
+                                        </span>
+                                    @endif
+                                </td>
                                 <td class="text-sm text-end">
                                     {{ number_format((float) ($ssExchange->replacement_price ?? 0), 2, '.', '') }}
+                                </td>
+                                {{-- `J332` COMPONENT 4: the merchant's EXPLICITLY QUOTED carriage
+                                     charge for sending the replacement. Never inferred from a
+                                     shipping table or from the original order's own delivery
+                                     charge -- clause 4's posture, applied to the component beside
+                                     the price. --}}
+                                <td class="text-sm text-end">
+                                    {{ number_format((float) ($ssExchange->replacement_shipping_charge ?? 0), 2, '.', '') }}
                                 </td>
                                 <td class="text-sm text-end">
                                     {{ number_format((float) ($ssExchange->difference ?? 0), 2, '.', '') }}
@@ -137,6 +181,18 @@
                     </tbody>
                 </table>
             </div>
+
+            {{-- `J371`: one of these figures rests on a shipping-refund preference the merchant has
+                 never confirmed, and the switch that sets it was labelled backwards in both
+                 languages until GAP-1114. Read from the STORED ROW rather than re-asked of the
+                 policy, because the question is about the figure as it was recorded -- and because
+                 re-asking would put a second opinion about one merchant's disclosed terms on this
+                 screen, which is the defect GAP-1102 closed. --}}
+            @if (collect($ssExchanges)->contains(fn ($row) => ! (bool) ($row->shipping_policy_confirmed ?? false)))
+                <p class="text-sm mt-3 mb-0" role="note">
+                    {{ __('Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.') }}
+                </p>
+            @endif
         </div>
     </div>
 @endif

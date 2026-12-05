@@ -199,6 +199,46 @@ class RefundPolicy
     public const SHIPPING_DEDUCT = 'shiping_deduct';
 
     /**
+     * HAS THE MERCHANT CONFIRMED THAT THEIR STORED SHIPPING-REFUND PREFERENCE IS WHAT THEY MEANT?
+     *
+     * **THE OWNER'S `J371` OF 2026-12-03**, verbatim: *"Require merchants to confirm their actual
+     * shipping-refund policy once. Correct the misleading labels in Arabic and English. Do not
+     * assume old stored settings necessarily represent the merchant's intention. Preserve
+     * historical refunds; do not retroactively alter completed settlements."*
+     *
+     * **WHY A SECOND NAME AND NOT A READING OF THE FIRST.** The `shiping_deduct` switch's label was
+     * **backwards** — *"Shipment amount deduct during"* in English and Arabic both — on a setting
+     * this class reads as *"shipping MAY be refunded"* (`GAP-1114`, corrected to *"Refund the
+     * shipping amount"*). So a row written before that correction may mean the OPPOSITE of what the
+     * merchant intended, in either direction, and since `J1` that choice decides a payout. *"A row
+     * exists"* therefore cannot stand in for *"the merchant has disclosed this deliberately"*,
+     * which is the whole content of `J371`'s third sentence.
+     *
+     * **IT MOVES NO MONEY, AND THAT IS DELIBERATE.** {@see allows()} is unchanged and the ceiling is
+     * exactly what shipped: an explicit 1 grants the recorded shipping, an absent row, an explicit 0
+     * and an unreadable table all withhold it. Narrowing a ceiling a merchant already had, because a
+     * confirmation is outstanding, would be the retrospective financial change `J371` and `J332`
+     * both forbid in terms. What this marker decides is whether the merchant is **asked** — on the
+     * Refund tab, on the refund-details screen and on an exchange — and it is recorded on an
+     * exchange row so a reader can tell a figure resting on a confirmed preference from one resting
+     * on an unconfirmed one.
+     *
+     * Written by `OrderRefundController::updateStatus()` with no change: that writer stores one row
+     * per posted name, so the Refund tab's own hidden field records the confirmation when the
+     * merchant saves it. Read by {@see shippingRefundDisclosure()}.
+     */
+    public const SHIPPING_POLICY_CONFIRMED = 'shipping_policy_confirmed';
+
+    /** The merchant has confirmed their shipping-refund preference. `J371` is satisfied. */
+    public const DISCLOSURE_CONFIRMED = 'confirmed_by_the_merchant';
+
+    /**
+     * No confirmation is on record, so the stored preference — or its absence — is AMBIGUOUS and
+     * `J371`'s confirmation is required before anything treats it as a deliberate disclosure.
+     */
+    public const DISCLOSURE_AWAITING_CONFIRMATION = 'awaiting_merchant_confirmation';
+
+    /**
      * Does this store require a returned item to be INSPECTED before its units go back on sale?
      *
      * **THE OWNER'S `J40` OF 2026-12-02**, verbatim: *"Implement return inspection and explicit
@@ -307,5 +347,66 @@ class RefundPolicy
         }
 
         return is_numeric($value) && (int) $value === 1;
+    }
+
+    /**
+     * Is this store's shipping-refund preference a CONFIRMED disclosure, or is it ambiguous?
+     *
+     * `J371` / `J332`. Two values and no third, because the question the owner asked has two
+     * answers: the merchant has confirmed their shipping-refund policy once, or they have not and
+     * must be asked. Returns {@see DISCLOSURE_CONFIRMED} or
+     * {@see DISCLOSURE_AWAITING_CONFIRMATION}.
+     *
+     * **AMBIGUOUS COVERS BOTH POPULATIONS, and that is `J371`'s own framing rather than a widening
+     * of it.** A store that has never opened the Refund tab has disclosed nothing — *"never
+     * configured"* and *"configured off"* are the same claim to the merchant, as this class's
+     * docblock records. And a store that HAS saved the tab may have saved it while the switch's
+     * label said the opposite of what the code reads (`GAP-1114`). `J371`: *"Do not assume old
+     * stored settings necessarily represent the merchant's intention."* Both are settled by the one
+     * confirmation the ruling authorises.
+     *
+     * **IT IS NOT A SECOND READ OF `SHIPPING_DEDUCT`.** This asks about a different stored name, so
+     * the platform still has exactly one door that consults the shipping toggle itself —
+     * `RefundIntegrityService::refundEntitlementLimit()`, pinned by
+     * `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`.
+     * A second opinion about one merchant's disclosed terms is the defect that test exists to
+     * prevent; asking whether the terms were confirmed is a different question with its own answer.
+     *
+     * Fails to AMBIGUOUS on an unreadable table, for the direction {@see allows()} argues at
+     * length: the consequence of being wrong here is a merchant being asked to confirm something
+     * they have already confirmed, which costs a prompt. The consequence of the other direction is
+     * treating a value nobody confirmed as a deliberate disclosure of a money policy.
+     */
+    public static function shippingRefundDisclosure(mixed $storeId): string
+    {
+        if (empty($storeId)) {
+            return self::DISCLOSURE_AWAITING_CONFIRMATION;
+        }
+
+        try {
+            /*
+             * `orderBy('id')` and `last()`, exactly as `allows()` reads: `updateStatus()` writes one
+             * row per (store_id, user_id, name), so two users of one store produce two rows per
+             * name and an engine's own row order must not decide the answer. The LAST confirmation
+             * wins, which is the same rule the toggle itself follows.
+             */
+            $value = DB::table('order_refund_settings')
+                ->where('store_id', $storeId)
+                ->where('name', self::SHIPPING_POLICY_CONFIRMED)
+                ->orderBy('id')
+                ->pluck('is_active')
+                ->last();
+        } catch (\Throwable $e) {
+            \Log::warning('A store shipping-refund policy confirmation could not be read; the policy is treated as unconfirmed', [
+                'store_id' => $storeId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return self::DISCLOSURE_AWAITING_CONFIRMATION;
+        }
+
+        return is_numeric($value) && (int) $value === 1
+            ? self::DISCLOSURE_CONFIRMED
+            : self::DISCLOSURE_AWAITING_CONFIRMATION;
     }
 }

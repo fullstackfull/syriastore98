@@ -6372,5 +6372,19 @@
     "Your storefront tells search engines about these language versions. The address without a language is the one your shop already uses.": "تُعلم واجهة متجرك محركات البحث بنسخ اللغات هذه. والعنوان الذي لا يحمل لغة هو العنوان الذي يستخدمه متجرك أصلاً.",
     "No language versions are being published.": "لا يتم نشر أي نسخة لغوية.",
     "Your store language is saved as \":language\", which search engines cannot read as a language. Until it is a language code such as \"ar\" or \"en\", neither language version of your shop is announced to them.": "لغة متجرك محفوظة بالقيمة \":language\"، وهي قيمة لا تستطيع محركات البحث قراءتها كلغة. وإلى أن تصبح رمز لغة مثل \"ar\" أو \"en\"، لا يتم الإعلان عن أي من نسختي متجرك اللغويتين لها.",
-    "Articles": "المقالات"
+    "Articles": "المقالات",
+    "Enter the delivery charge for the replacement as an amount, or leave it empty if there is none.": "أدخل رسوم توصيل البديل كمبلغ، أو اتركها فارغة إن لم تكن هناك رسوم.",
+    "Please confirm your shipping-refund policy": "يُرجى تأكيد سياسة استرداد الشحن الخاصة بك",
+    "This switch used to be labelled the wrong way round, so the value stored for your store may not be what you meant. Check the switch above, then confirm it here. Refunds already settled are not affected.": "كان عنوان هذا المفتاح معكوسًا في السابق، لذلك قد لا تكون القيمة المحفوظة لمتجرك هي ما قصدته. تحقّق من المفتاح أعلاه ثم أكّده هنا. لا تتأثر عمليات الاسترداد التي سُوّيت بالفعل.",
+    "I confirm the shipping-refund setting above is my store's policy": "أؤكد أن إعداد استرداد الشحن أعلاه هو سياسة متجري",
+    "We ask once. Until you confirm, your refund and exchange screens will keep showing this reminder, and nothing about your current refunds changes.": "نسألك مرة واحدة فقط. وإلى أن تؤكّد، ستظل شاشات الاسترداد والاستبدال تعرض هذا التذكير، ولا يتغير أي شيء في عمليات الاسترداد الحالية.",
+    "Your shipping-refund policy has not been confirmed yet. Confirm it on the Refund tab of your settings; nothing about this refund changes until you do.": "لم تُؤكَّد سياسة استرداد الشحن الخاصة بك بعد. أكّدها من تبويب الاسترداد في الإعدادات؛ ولا يتغير أي شيء في هذا الاسترداد إلى أن تفعل ذلك.",
+    "Original delivery charge refunded": "رسوم التوصيل الأصلية المستردة",
+    "Replacement delivery charge": "رسوم توصيل البديل",
+    "Replacement price": "سعر البديل",
+    "Already refunded on another exchange for this order.": "تم استردادها بالفعل في استبدال آخر لهذا الطلب.",
+    "Your refund settings do not refund the delivery charge.": "إعدادات الاسترداد في متجرك لا تسترد رسوم التوصيل.",
+    "Only part of this order came back, so the delivery charge is not refundable.": "لم يُرجَع سوى جزء من هذا الطلب، لذلك رسوم التوصيل غير قابلة للاسترداد.",
+    "This order has no entitlement left to cover the delivery charge.": "لم يتبقَّ لهذا الطلب استحقاق يغطي رسوم التوصيل.",
+    "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.": "سُجّلت بعض هذه المبالغ قبل تأكيد سياسة استرداد الشحن الخاصة بك. أكّدها من تبويب الاسترداد في الإعدادات. والمبالغ المسجّلة بالفعل لا تتغير."
 }

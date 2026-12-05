@@ -579,6 +579,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records more tax than the basis it could have been charged on |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement found settled refunds on an order that records no payment |
 | `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
+| `app/Services/RefundPolicy.php` | A store shipping-refund policy confirmation could not be read; the policy is treated as unconfirmed |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report failed |
 | `app/Services/ReturnInspection.php` | A return inspection was refused: the condition verdict is not one this platform knows |
@@ -2344,3 +2345,25 @@ so an unreadable table answers *nothing*. Those are opposite requirements, which
 documentation classes are two classes — one `tableExists()` cannot serve both — and why this row's
 absence from the log would be the most misleading of the six: a delegated reviewer refused by a
 database fault looks exactly like a delegation that was never granted.
+
+### The lines added 2026-12-05 by `J332` — exchange and refund entitlement consistency
+
+The owner's `J332` of 2026-12-03 (**option B approved**) made the exchange door take its original
+shipping refund entitlement from the one entitlement calculation the refund door uses, kept the four
+components of an exchange separate, and required that the original delivery charge is never counted
+twice. Three lines came with it: **one `warning`, which is in the census above, and two `info`,
+which are deliberately not** — this document enumerates `critical` and `warning` only, for the
+reason its own opening states, and `SecurityLogInventoryTest` asserts that set in both directions.
+The two `info` lines are recorded here all the same, because a money decision a reader cannot see is
+the trap this document exists for and the level does not change that.
+
+| | |
+|---|---|
+| **the one `warning` line** | `app/Services/RefundPolicy.php` :: *A store shipping-refund policy confirmation could not be read; the policy is treated as unconfirmed* |
+| **the two `info` lines** | `app/Services/OrderExchange.php` :: *An exchange credit was narrowed to the merchandise component of the entitlement* · *An exchange withheld the original shipping entitlement: the order's remaining entitlement cannot carry it* |
+| **destination** | the application log, the same channel and retention as every other row here. No new sink. |
+| **reader** | a reviewer reconciling one exchange against one order, and the independent financial review `J332` requires. Every one carries `store_id` and `order_id`; the two that record a decision also carry both figures it chose between, which is the whole content of the decision. |
+| **why the `warning` exists** | `RefundPolicy::shippingRefundDisclosure()` answers whether the merchant has made the `J371` confirmation, and it fails to *unconfirmed* on an unreadable table. The consequence of being wrong is a merchant being asked again to confirm something they have already confirmed, which costs a prompt and no money — but a prompt that reappears for no visible reason is a support ticket, and the line is what answers it. |
+| **why the two `info` lines are not `warning`** | Neither marks a failure or a control refusing anything. The first records that the engine's per-line entitlement contained more than merchandise — the recorded carriage and tax of a view that read as a whole-order return — and was narrowed to the component the ruling names; on a well-formed order with a readable line value the line ceiling has already done that, so this is the arm that holds where the ceiling cannot answer. The second records that an order's remaining entitlement could not carry the whole recorded delivery charge, so the component was withheld rather than apportioned. Both are the ordinary operation of a bound rather than a fault, which is the distinction this document's level split rests on. |
+| **a line this change deliberately does NOT add** | A first form of the fix gave the *"has another exchange already taken the delivery charge"* read its own query and its own fail-closed `warning`. It is gone, and not by relaxing anything: that answer now comes from `creditAlreadyCommitted()`'s existing read of the same rows, which already fails closed by answering `null` and making `record()` refuse the whole exchange. One snapshot of one set under one lock, one `catch`, one row in this document — a second query would have been a second snapshot to keep consistent and a second line to read. |
+| **none can become noise** | The `warning` line fires only from a `catch` over a single indexed read. The first `info` fires only when the engine's goods figure for a narrowed view exceeds the line's own recorded value, and the second only on an order whose exchanges and settled refunds have already consumed all but part of its entitlement. |
