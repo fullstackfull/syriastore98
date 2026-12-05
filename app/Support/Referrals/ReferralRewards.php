@@ -197,6 +197,58 @@ final class ReferralRewards
     private const NO_CODE = 0;
 
     /**
+     * THE DECIMAL PLACES A CONFIGURED REWARD RATE IS CARRIED TO, AND WHY THERE IS ONE NUMBER.
+     *
+     * `GAP-962`, owner-authorised 2026-12-04: *"Preserve legitimate fractional rewards. Do not round
+     * a 2.5% configured rate into 3%. **Do not lose fractional recoveries.**"* The last clause is the
+     * one this constant exists for, and it names a defect that the column types were hiding.
+     *
+     * THE EARN PATH AND THE REVERSAL ARE TWO DIFFERENT READINGS OF ONE RATE. {@see self::grant()}
+     * computes the commission from the rate it read, and writes the rate into
+     * `affiliate_transactions.commission` so that {@see self::reverse()} can recompute the same
+     * amount from the log row rather than inventing a policy. **So the two agree only if the value
+     * the arithmetic used is the value the log stores.** It did not: the insert was
+     * `'commission' => (int) $rule['percentage']`, which for a rate of 2.5% on a 1,000.00 basket
+     * granted 25.00, recorded `2`, and recovered 20.00 — leaving a fifth of a reversed commission on
+     * the referrer's balance with **no {@see self::SHORTFALL} row**, because the reversal believed it
+     * had recovered everything it granted. That is the opposite reading error from `GAP-1142`'s false
+     * shortfall and it is worse: a false row over-states a known gap, this is money gone with no row
+     * of any kind. Measured on the test engine, where the defect was always visible —
+     * `ReferralFractionalRatePrecisionTest`.
+     *
+     * **LATENT ON AN UNMIGRATED MySQL AND LIVE EVERYWHERE ELSE, WHICH IS A DISTINCTION THIS
+     * DOCBLOCK OWES ITS READER** — the slice's own authorization review made the correction, and
+     * the project's reviewer checklist requires it in these words: *"a hole in an endpoint that
+     * currently fails for everyone is real but not exploitable today, and saying so is the
+     * difference between a correct report and an overclaim."* `affiliate_settings.percentage` is an
+     * `integer` until `2026_12_04_000100_widen_referral_money_columns_to_decimal.php` runs, so on a
+     * production engine today a merchant's 2.5% is already **3** before {@see self::rewardRule()}
+     * ever reads it, and the cast below had nothing fractional to destroy. The cast was therefore a
+     * defect the WIDENING WOULD HAVE ACTIVATED — which is the argument for fixing both halves in
+     * one change, not evidence of money moving in production now. On the test engine, whose type
+     * affinity keeps the fraction, it has been live all along. The same reasoning is why there is NO
+     * deploy-ordering constraint between the two halves: measured in
+     * `verify-referral-decimal-precision-on-mysql.php` §[1] and recorded in the migration.
+     *
+     * NORMALISING IN {@see self::rewardRule()} IS WHAT MAKES THEM AGREE BY CONSTRUCTION, and it is
+     * deliberately a PHP guarantee rather than a schema one. The prepared migration gives
+     * `affiliate_settings.percentage` and `affiliate_transactions.commission` the same
+     * `decimal(5,2)`, so the engine would also keep them equal — but that is two vendored-owned
+     * columns agreeing, which is a premise this class does not control: an upstream module update
+     * could widen one and not the other, and the disagreement would be silent money again. Rounding
+     * the rate once, here, means the value written to the log is the value the arithmetic used
+     * whatever either column's scale is.
+     *
+     * TWO, AND NOT A LARGER NUMBER, BECAUSE IT IS THE REPOSITORY'S OWN MEASURED SCALE FOR A
+     * COMMISSION RATE. `delivery_boys.commission_percentage` and
+     * `delivery_earnings.commission_percentage` are `decimal(5,2)` in
+     * {@see \App\Support\Database\GateFProductionSchema}, which is `docs/GATE-F-VERIFIED-SCHEMA.md`
+     * read off a restored production dump. So the scale is derived from a structure that exists
+     * rather than chosen, which is the rule `J37` imposes on every value in this class.
+     */
+    private const RATE_SCALE = 2;
+
+    /**
      * `transaction_orders.status` for a payout the merchant has ACCEPTED, i.e. money that has left.
      *
      * The column is an untyped integer whose vocabulary lives only in the vendored controller;
@@ -300,6 +352,9 @@ final class ReferralRewards
      * can carry two rows; `first()` without an order is whatever the engine returns, which can
      * differ between MySQL and SQLite for the same data. The oldest row wins, deterministically.
      *
+     * THE RATE IS NORMALISED TO {@see self::RATE_SCALE} HERE AND NOWHERE ELSE, which is what makes
+     * {@see self::grant()} and {@see self::reverse()} provably agree — see that constant.
+     *
      * @return array{percentage: float, minimum_payout: float}|null
      */
     public static function rewardRule(int $storeId): ?array
@@ -318,7 +373,7 @@ final class ReferralRewards
             return null;
         }
 
-        $percentage = (float) ($row->percentage ?? 0);
+        $percentage = round((float) ($row->percentage ?? 0), self::RATE_SCALE);
 
         if ($percentage <= 0) {
             return null;
@@ -343,6 +398,19 @@ final class ReferralRewards
      *                          always `auth('customers')->user()`. The store is still compared
      *                          against the order's rather than trusted, because "nobody passes it
      *                          today" is a premise and not a control.
+     *
+     *                          **AND THE BUYER IS NOT RE-READ, WHICH THE ORDER NOW IS — NAMED SO
+     *                          THAT THE "DERIVE FROM THE RECORD" SWEEP IS NOT BELIEVED COMPLETE.**
+     *                          An independent authorization review of this slice asked for this
+     *                          explicitly, as a record and not a change. Four values come off this
+     *                          object with no row behind them: `store_id` (compared against the
+     *                          order's, so a mismatch rewards nobody), `used_affiliate_code` and
+     *                          `affiliate_code` (which decide WHETHER and to WHOM) and `id`
+     *                          (written to `company_id` and `referred_customer_id`). Not reachable
+     *                          from any request — both real callers pass the session customer —
+     *                          so it is a premise that currently holds, not a hole. If a vendored
+     *                          update ever calls this with a constructed buyer, re-read the
+     *                          customer by id under the order's store first.
      */
     public static function grantFor($order, $buyer): float
     {
@@ -566,7 +634,13 @@ final class ReferralRewards
                 'order_id' => $orderId,
                 'product_order_id' => (int) ($row->product_order_id ?? 0),
                 'final_price' => $finalPrice,
-                'commission' => (int) $rule['percentage'],
+                /*
+                 * THE RATE THE ARITHMETIC USED, NOT A CAST OF IT. This was
+                 * `(int) $rule['percentage']` and that cast was a silent money leak on every
+                 * fractional rate -- {@see self::RATE_SCALE} carries the measurement. `$amount`
+                 * above and `reverse()`'s recomputation now read the same number.
+                 */
+                'commission' => $rule['percentage'],
                 'affiliate_code' => $usedCode,
                 'store_id' => $storeId,
                 'created_at' => now(),

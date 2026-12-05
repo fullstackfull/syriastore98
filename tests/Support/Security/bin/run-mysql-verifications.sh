@@ -354,6 +354,22 @@ run_one verify-referral-money-integer-columns-on-mysql \
   "REFMONEY_MYSQL_SOCKET=${SOCK}" "REFMONEY_MYSQL_HOST=${HOST}" "REFMONEY_MYSQL_PORT=${PORT}" \
   "REFMONEY_MYSQL_DATABASE=referral_money_verify" "REFMONEY_MYSQL_USERNAME=${USER_NAME}" "REFMONEY_MYSQL_PASSWORD=${PASS}"
 
+# GAP-962 -- THE REMEDIATION THE TWO SCRIPTS ABOVE MEASURED THE NEED FOR. Owner-authorised
+# 2026-12-04. This one RUNS the prepared migration
+# (`2026_12_04_000100_widen_referral_money_columns_to_decimal.php`) on a throwaway database and then
+# drives the real `ReferralRewards` grant and reversal across it, so the verdict is about the money
+# and not only about a column type: a fractional commission is recovered in full, the referrer keeps
+# nothing, and no false `referral.commission.shortfall` row is written (which closes GAP-1142).
+# It also drives the historical-evidence GUARD in BOTH directions -- a planted out-of-range rate
+# makes the migration throw and change nothing, and the same migration then proceeds once the row is
+# gone -- because a guard that only ever refuses is indistinguishable from a broken migration.
+# §8 runs the VENDORED module's own arithmetic on what PDO really hands it (a MySQL decimal arrives
+# as a STRING), which is the compatibility half of the authorisation. No production change.
+run_one verify-referral-decimal-precision-on-mysql \
+  "REFPREC_MYSQL_SOCKET=${SOCK}" "REFPREC_MYSQL_HOST=${HOST}" "REFPREC_MYSQL_PORT=${PORT}" \
+  "REFPREC_MYSQL_DATABASE=referral_precision_verify" \
+  "REFPREC_MYSQL_USERNAME=${USER_NAME}" "REFPREC_MYSQL_PASSWORD=${PASS}"
+
 # J8 / GAP-288 -- carts.product_name_snapshot's emitted structure, and the first execution of its
 # GATE F guard against an engine that can hold an incompatible column. SQLite reports any string
 # column as varchar with no enforced length or nullability, so `varchar(191) NULL` and

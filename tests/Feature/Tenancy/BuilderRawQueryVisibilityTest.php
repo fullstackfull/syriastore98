@@ -375,7 +375,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                per-slice set, so CLAUDE.md records the red landing on the integrator two merges
                later. It was run here deliberately because this diff adds raw statements to
                `app/`. */
-            ['app' => 335, 'packages' => 45],
+            ['app' => 336, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -508,8 +508,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    decision affecting every lane's branch, not a side effect of a `DATA-007` slice.
                    It is reported with its measurement so the decision is cheap. The safe-set lesson
                    CLAUDE.md records applies to this pattern exactly: a list of dangerous spellings
-                   is always short by the one nobody thought of, and here that spelling was `::`. */
-                'app builder-raw' => 77,
+                   is always short by the one nobody thought of, and here that spelling was `::`.
+
+                   77 -> 79 [2026-12-05, the `f-mkt` integration merge, `MKT-002` / `GAP-962`]: TWO
+                   builder-raw lines, both in `App\Support\Referrals\ReferralPrecisionSchema`, and
+                   both classified below rather than counted here -- one `selectRaw` taking
+                   `MAX(ABS(column))` and one `whereRaw` comparing that column to a literal bound.
+                   THE FILE HOLDS A THIRD `whereRaw` AND IT IS CORRECTLY UNCOUNTED: it sits inside a
+                   docblock recording the form this code used to take, so the comment-stripped
+                   census does not see it. That is the hazard CLAUDE.md names -- a census that reads
+                   comments can be satisfied by prose about the thing it measures -- arriving as a
+                   clean negative for once, and it is the reason the delta is 2 and not 3. A reader
+                   who greps the file raw will find three and should trust this figure. */
+                'app builder-raw' => 79,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -544,8 +555,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
            calls when an order-source scope was prefixed, and `BUILDER_RAW_PATTERN` only matches the
            arrow form. The full reasoning, and the measured 62-site static population this census
            still cannot see, is in the note on the figure above. */
+        /* 121 -> 123 on 2026-12-05 [the `f-mkt` integration merge, `MKT-002` / `GAP-962`]: the
+           two `ReferralPrecisionSchema` builder-raw lines named on the figure above, and this
+           total only follows that map. The DERIVED half of the sentence moved with it and was
+           not edited -- 381 visible, still about 76% -- which is exactly why it was derived.
+           MEASURED ON THE MERGED TREE: both of this file's figures and both of the inventory's
+           came from one run on the merged checkout, because the two lanes in this merge each
+           moved these censuses and no sum of their readings is a number any run produced. */
         $this->assertSame(
-            121,
+            123,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -718,6 +736,49 @@ class BuilderRawQueryVisibilityTest extends TestCase
         'app/Support/Metrics/UnpaidOrders.php' => [
             'count' => 1,
             'mechanism' => 'column/expression parameter; every caller passes a literal; NO guard',
+        ],
+        /* VALIDATED AT THE CONCATENATION, WHICH IS THE REMEDY THE METRIC-LAYER ENTRIES ABOVE SAY
+           ALREADY EXISTS ONE FILE AWAY, APPLIED. [`GAP-962`, 2026-12-04.]
+
+           Two fragments in `assertNoRowWouldLoseItsValue()`, the migration guard that refuses to
+           narrow a referral money column while a row still holds a value the narrower type cannot
+           carry:
+
+               ->selectRaw('MAX(ABS(' . $column . ')) AS referral_precision_magnitude')
+               ->whereRaw('ABS(' . $column . ') > ' . self::numericLiteral($limit, $target['scale']))
+
+           WHERE EACH PIECE COMES FROM, read rather than assumed:
+
+             - `$column` is `$query->getGrammar()->wrap(self::plainColumnName($target['column']))`.
+               `$target` is an element of `ReferralPrecisionSchema::TARGETS`, a class constant;
+               `plainColumnName()` THROWS unless the name matches `/^[A-Za-z_][A-Za-z0-9_]*$/`; and
+               the grammar then quotes it for the connection in hand. The validator is belt and
+               braces over a constant, and it is there because the first draft of this guard quoted
+               the column BY HAND as `'"' . $column . '"'`, which MySQL reads as a string literal
+               unless `ANSI_QUOTES` is set -- `ABS('commission')` is 0, a predicate matching nothing
+               inside a guard whose whole job is to refuse. Fixed before it ever ran.
+
+             - the bound is `self::numericLiteral()`, which formats the float with
+               `number_format(..., $scale, '.', '')` and THROWS unless the result matches
+               `/^-?[0-9]+(\.[0-9]+)?$/`. A bare numeral, or an exception; there is no third
+               outcome, so no caller can put text here.
+
+           WHY A LITERAL RATHER THAN A BINDING, which is the one place this file's usual advice is
+           deliberately not followed: Laravel binds a PHP float as `PDO::PARAM_STR`, and SQLite
+           orders every number before every text value, so `5000 > '999.99'` is FALSE. The bound
+           form therefore refused correctly on MySQL and admitted EVERY row on the engine the whole
+           suite runs on -- measured in one run, bound 0 rows against literal 2 -- which is
+           CLAUDE.md's SQLite-affinity hazard running the other way: SQLite hid a defect in the
+           GUARD, not in the product. `ReferralPrecisionSchemaGuardTest` holds both directions.
+
+           NEITHER FRAGMENT CAN WIDEN. `selectRaw` is a projection over the already-filtered query
+           and cannot add a row; `whereRaw` is conjunctive (`->whereNotNull()` precedes it) and only
+           narrows. And no request reaches either: the caller is a migration, which takes no
+           `Request`, and both are counted in the classification below. */
+        'app/Support/Referrals/ReferralPrecisionSchema.php' => [
+            'count' => 2,
+            'mechanism' => 'class-constant column through a throwing validator and the grammar\'s '
+                . 'own quoting; the bound is a validated bare numeral',
         ],
     ];
 
@@ -994,7 +1055,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
            sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
-                'projection' => 78,
+                /* projection 78 -> 79 and conjunctive filter 82 -> 83 [2026-12-05, the `f-mkt`
+                   integration merge]: the two `ReferralPrecisionSchema` lines above, one each. The
+                   `selectRaw` cannot add a row to any result, so it is a projection; the `whereRaw`
+                   narrows with AND against a column of the same table, so it can only shrink the
+                   set. NEITHER CAN WIDEN, which is the figure that would have needed an argument
+                   and did not move. */
+                'projection' => 79,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
@@ -1012,7 +1079,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 82,
+                'conjunctive filter' => 83,
                 'can widen' => 2,
             ],
             $counts,

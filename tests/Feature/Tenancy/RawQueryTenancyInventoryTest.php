@@ -1050,8 +1050,21 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            has no such column because the row IS the store, and `users` has none at all; both
            tables are already in this file's not-discriminated set, which therefore does not move.
            Per-site classification below: `products` 13 -> 14 with its unscoped half unmoved at 3,
-           `stores` 31 -> 33 with its unscoped half 30 -> 32, `users` 8 -> 9 unscoped. */
-        $this->assertSame(['app' => 335, 'packages' => 45], $perDir,
+           `stores` 31 -> 33 with its unscoped half 30 -> 32, `users` 8 -> 9 unscoped.
+
+           335 -> 336 [2026-12-05, the `f-mkt` integration merge, `MKT-002` / `GAP-962`]: ONE new
+           `DB::table()` statement, in `App\Support\Referrals\ReferralPrecisionSchema`, which asks
+           the engine for the largest magnitude a referral column actually holds before a decimal
+           migration narrows it -- a schema question about the table itself, so it is asked of the
+           table and no `store_id` predicate belongs on it; the table is already in this file's
+           not-discriminated set, which therefore does not move.
+           MEASURED ON THE MERGED TREE, NOT SUMMED FROM THE TWO LANES, and that is the whole
+           discipline here: both branches touch these censuses, and adding one lane's delta to the
+           other's reading is how a figure arrives that no run ever produced. The attribution was
+           then measured the same way, against the MERGE BASE rather than against ours -- a
+           `git diff HEAD MERGE_HEAD` reports every file the other lane simply does not have as a
+           deletion, which would have credited this merge with removing four views it keeps. */
+        $this->assertSame(['app' => 336, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1246,7 +1259,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `ModuleAdministrativeRouteGuard`, the same two sites as the per-directory delta above
            and for the reason recorded there. */
         // 376 -> 380 with the four `P04-CH-01` sites above; this figure only follows that map.
-        $this->assertSame(380, array_sum($perDir));
+        /* 380 -> 381 with the one `ReferralPrecisionSchema` site above; this figure only
+           follows that map. */
+        $this->assertSame(381, array_sum($perDir));
     }
 
     /**

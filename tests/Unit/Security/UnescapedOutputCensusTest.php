@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,385 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,387 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -931,8 +931,44 @@ final class UnescapedOutputCensusTest extends TestCase
            scannableFiles 500, sites 2356, unsafe 377, safe-by-shape 1979, Form::/Html:: 1883,
            inventory 377 -- all unchanged, so the three views are clean rather than merely
            undisposed. The screen prints every merchant-supplied value through `{{ }}` and takes
-           its store from `MerchantChannelAccess::storeIdFor()` rather than from request input. */
-        $this->assertSame(1385, count(Census::bladeFiles($this->root())),
+           its store from `MerchantChannelAccess::storeIdFor()` rather than from request input.
+
+           AN EIGHTH MOVE, IN THE SAME MERGE, WHICH IS WHY THIS FIGURE IS MEASURED AND NOT
+           SUMMED. Lane f-mkt added two more views to the same base and recorded 1,383 for
+           them; the three readings 1,382, 1,384 and 1,383 were each true of their own tree
+           and none is true of this one. The lane's own paragraph follows verbatim, because
+           its verification of those two files is the evidence and is not reproducible from
+           the number.
+
+           A SEVENTH, AND THE FIRST THAT IS A PAIR: 1381 -> 1383.
+           `resources/views/marketing/overview.blade.php` and
+           `resources/views/marketing/_marketing_link.blade.php`, the two first-party views of
+           `MKT-001`'s marketing overview screen, written on the f-mkt lane.
+           `git log --diff-filter=A` CANNOT ATTRIBUTE THESE, and saying so is the point: both files
+           are still uncommitted in the lane's own tree at the moment of this edit, a case the
+           attribution rule above does not cover because every earlier entry was reconstructing a
+           file somebody else had already landed. The attribution is therefore the slice that wrote
+           them, named here, rather than a sha that does not exist yet -- and a reader who finds no
+           `9ce4779d8`-shaped answer for these two has read this correctly rather than found a gap.
+           Both hold ZERO raw prints, verified by reading each file whole rather than inferring it
+           from the other figures: thirteen prints between them, every one `{{ }}`, eleven through
+           `__()` and the other two a `route()` and `{{ $capability['icon'] }}`, which prints the
+           `icon` entry of a row of `App\Support\Marketing\MarketingSection::CAPABILITIES` -- a
+           first-party class constant, so it is escaped belt-and-braces rather than dispositioned.
+           The five figures below were re-measured to completion after this one-figure edit, for the
+           reason both paragraphs above give: this method fails on its FIRST assertion, so nobody can
+           read them off the failing run. scannableFiles 500, sites 2356, unsafe 377, safe-by-shape
+           1979, Form::/Html:: 1883, inventory 377 -- all unchanged, which is what makes the two
+           files CLEAN rather than merely undisposed. Neither holds a raw print to dispose of.
+           1385 -> 1387 MEASURED ON THE MERGED TREE by the integrator, which is the half the
+           paragraph above could not supply: the lane correctly left the figure alone and wrote
+           the attribution, because a lane that sets a shared census figure from its own tree
+           sets it to a number the merged tree never had. The two views it names are the whole
+           delta -- confirmed against the MERGE BASE, not against ours, since a two-headed diff
+           reports four views this merge keeps as deletions and would have made the arithmetic
+           read -2. The five figures below are unchanged on the merged tree too, re-measured
+           here rather than carried over. */
+        $this->assertSame(1387, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

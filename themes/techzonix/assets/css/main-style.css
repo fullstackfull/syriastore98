@@ -60,6 +60,19 @@
 
     /* --- brand: unchanged in both appearances --- */
     --primary-color: #9952e0;
+    /* USED TWICE AND NEVER DECLARED -- by
+       `.select2-search__field:focus` and `.select2-container--focus
+       .select2-selection--single`, CITED BY SELECTOR BECAUSE THE LINE NUMBERS WENT STALE
+       THE MOMENT THIS COMMENT WAS WRITTEN: it sits above them, so the eight lines of it
+       pushed both down. stylique's own note still reads `:696 AND :702` for the same
+       reason. CLAUDE.md: cite the symbol, never the line, so both `rgba(var(--primary-color-rgb), 0.1)`
+       box-shadows were invalid at computed-value time and silently did not render -- `!important`
+       included. Both are a `:focus` ring beside `outline: none !important`, so a focused control was
+       left indicated by its border colour alone. `MKT-010`(b), and the same two lines stylique
+       records at `--primary-color-rgb` above its own declaration.
+       THE VALUE IS `--primary-color` IN THE NOTATION `rgba()` NEEDS -- #9952e0 -- AND NOT
+       `--primary-light`, which is the same colour already written longhand as `rgba(153, 82, 224, 0.1)`. */
+    --primary-color-rgb: 153, 82, 224;
     --primary-light: rgba(153, 82, 224, 0.1);
 
     /* --- ink on the violet: white, because it measures 4.53:1 and dark ink measures 3.73:1 --- */

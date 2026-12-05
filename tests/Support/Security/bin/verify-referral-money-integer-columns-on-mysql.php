@@ -1,15 +1,24 @@
 <?php
 
 /**
- * `GAP-962` -- REFERRAL MONEY LIVES IN `integer` COLUMNS, MEASURED ON A REAL ENGINE.
+ * `GAP-962` -- REFERRAL MONEY LIVED IN `integer` COLUMNS. MEASURED, THEN REMEDIATED, ON A REAL ENGINE.
  * =================================================================================================
  *
- * WHY THIS SCRIPT HAD TO EXIST. `GAP-962` records that `customers.commission_amount`,
- * `affiliate_settings.percentage` and `affiliate_settings.minimum_threshold_amount` are declared
+ * WHY THIS SCRIPT HAD TO EXIST. `GAP-962` recorded that `customers.commission_amount`,
+ * `affiliate_settings.percentage` and `affiliate_settings.minimum_threshold_amount` were declared
  * `$table->integer(...)` -- the vendored type, copied verbatim by the host migrations -- so a
- * referrer's earned balance has no cents, a merchant cannot set 2.5%, and a payout minimum cannot
- * carry a fraction. The row then said the consequence could not be CONFIRMED, for a reason that
- * was true of the suite and false of the project:
+ * referrer's earned balance had no cents, a merchant could not set 2.5%, and a payout minimum could
+ * not carry a fraction.
+ *
+ * **THE OWNER AUTHORISED THE REMEDIATION ON 2026-12-04 AND §F MEASURES IT. A FOURTH COLUMN,
+ * `affiliate_transactions.commission`, BELONGS TO THE SAME FINDING AND WAS MISSING FROM THIS LIST**
+ * -- it records the RATE a rewarded order was granted at and the reversal recomputes the commission
+ * from it, so an integer there under-recovered every fractional commission with no shortfall row to
+ * show it. That half was visible in the SUITE all along, for the same affinity reason §D gives, and
+ * is now driven by `tests/Feature/Marketing/ReferralFractionalRatePrecisionTest`.
+ *
+ * The row then said the consequence could not be CONFIRMED, for a reason that was true of the suite
+ * and false of the project:
  *
  *     "No MySQL is reachable in this container (re-measured the same day: no `mysqld`, no
  *      `mariadbd`, `service mariadb start` -> 'mariadb: unrecognized service', `apt-get insta...'"
@@ -263,9 +272,83 @@ try {
     echo "        A RATE IS WORSE THAN A BALANCE, because it multiplies: a merchant asking for 2.5%\n";
     echo "        is silently given " . $row->percentage . "%, applied to every future order.\n";
 
-    echo "\nNOTHING WAS CHANGED. `GAP-962`'s remediation is a column-type change on money columns the\n";
-    echo "vendored module also writes, which GATE F governs and the owner reserves. This script\n";
-    echo "exists so the figures stop being invisible, not to widen a column.\n";
+    // ───────────────────── [F] THE REMEDIATION, on the same server and the same writes
+    echo "\n[F] THE REMEDIATION -- the owner-authorised target types, measured on the same server\n";
+
+    /*
+     * WHY THIS SECTION HAD TO BE ADDED. Sections [A]-[E] build their columns from a VERBATIM COPY of
+     * the `$table->integer(...)` declarations, so they measure what that Blueprint call emits -- a
+     * fact about Laravel and MySQL that is still true. **But the repository no longer declares those
+     * types**: the owner authorised the remediation on 2026-12-04 and
+     * `2026_12_04_000100_widen_referral_money_columns_to_decimal.php` now changes all four columns.
+     * Without this section the script kept exiting 0 while its closing prose told a reader the fix
+     * was still reserved -- a staleness no registration census can see, because the script RUNS.
+     *
+     * So [A]-[E] are now explicitly the BEFORE, kept because they are the measurement behind the
+     * finding, and this is the AFTER. The target precisions are read from
+     * `ReferralPrecisionSchema::TARGETS`, the one table the migration itself reads, rather than
+     * restated here: a duplicated figure is only safe when something checks it (CLAUDE.md §4).
+     */
+    $after = 'refmoney_after';
+
+    Schema::connection('refmoney')->create($after, function (Blueprint $table) {
+        $table->bigIncrements('id');
+
+        foreach (\App\Support\Referrals\ReferralPrecisionSchema::TARGETS as $target) {
+            $table->decimal($target['column'], $target['precision'], $target['scale'])->default(0);
+        }
+    });
+
+    $emitted = fn (string $column): string => strtolower((string) DB::connection('refmoney')->selectOne(
+        'SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+        [$database, $after, $column]
+    )->t);
+
+    foreach (\App\Support\Referrals\ReferralPrecisionSchema::TARGETS as $target) {
+        check("{$target['column']} is decimal({$target['precision']},{$target['scale']}) -- {$target['kind']}",
+            $emitted($target['column']) === "decimal({$target['precision']},{$target['scale']})",
+            'COLUMN_TYPE=' . $emitted($target['column']));
+    }
+
+    /* THE SAME THREE WRITES §B AND §E MEASURED LOSING, on the new types. */
+    DB::connection('refmoney')->table($after)->insert([
+        'commission_amount' => 2.49,
+        'percentage' => 2.5,
+        'minimum_threshold_amount' => 10.50,
+        'commission' => 2.5,
+    ]);
+
+    $row = DB::connection('refmoney')->table($after)->first();
+
+    echo "        after: 2.49 -> {$row->commission_amount}   2.5% -> {$row->percentage}%   "
+        . "10.50 -> {$row->minimum_threshold_amount}   log rate 2.5 -> {$row->commission}\n";
+
+    check('the 2.49 balance §B measured becoming 2 now round-trips exactly',
+        (float) $row->commission_amount === 2.49, 'stored=' . $row->commission_amount);
+    check('A 2.5% RATE IS NO LONGER 3% -- the owner\'s clause, verbatim',
+        (float) $row->percentage === 2.5, 'stored=' . $row->percentage);
+    check('the 10.50 payout minimum §E measured becoming 11 now survives',
+        (float) $row->minimum_threshold_amount === 10.50, 'stored=' . $row->minimum_threshold_amount);
+    check('and the RATE RECORDED ON A REWARDED ORDER keeps its fraction, which is what makes the '
+        . 'reversal recompute the amount that was actually granted',
+        (float) $row->commission === 2.5, 'stored=' . $row->commission);
+
+    /* THE ONE-CENT CASE, because §B called it the one that vanishes entirely. */
+    DB::connection('refmoney')->table($after)->truncate();
+    DB::connection('refmoney')->table($after)->insert(['commission_amount' => 0.01]);
+
+    check('A ONE-CENT COMMISSION SURVIVES -- §B measured it stored as zero, so the smallest real '
+        . 'payout the product can owe anybody existed nowhere',
+        (float) DB::connection('refmoney')->table($after)->value('commission_amount') === 0.01,
+        'stored=' . DB::connection('refmoney')->table($after)->value('commission_amount'));
+
+    echo "\nNOTHING WAS CHANGED OUTSIDE THIS THROWAWAY DATABASE. The migration is PREPARED and is\n";
+    echo "verified end to end -- including the first-party grant and reversal, and the guard that\n";
+    echo "refuses to narrow a stored rate -- by its sibling\n";
+    echo "`verify-referral-decimal-precision-on-mysql.php`. No production migration has been run and\n";
+    echo "no historical balance has been recomputed; independent financial review is required before\n";
+    echo "any production change, which the owner reserves.\n";
 } finally {
     try {
         DB::connection('refmoney_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");

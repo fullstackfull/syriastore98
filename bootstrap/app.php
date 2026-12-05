@@ -579,6 +579,40 @@ return Application::configure(basePath: dirname(__DIR__))
          * which needs the session, so it must not be moved ahead of it.
          */
         $middleware->appendToGroup('web', \App\Http\Middleware\RequiresTwoPersonApproval::class);
+        /*
+         * `GAP-962` (`F-7`). THE ONLY WRITER OF THE REFERRAL COMMISSION RULE ASKED NO PERMISSION.
+         *
+         * `ProductAffiliateController::store()` is the sole write to `affiliate_settings` and
+         * checks nothing, while `index()` three methods above it requires
+         * `Manage Affiliate Product` -- so any authenticated `web` principal of an entitled store
+         * could set that store's commission rate, which `ReferralRewards` reads on every rewarded
+         * order. Registered on the GROUP for the reason given at length below: the addon declares
+         * its routes from `$this->app->booted()`, after routes/web.php, and packages/workdo/ must
+         * not be edited. Operator first, then the module's own permission; inert unless the
+         * MATCHED route is one of the three `productaffiliate` write routes.
+         *
+         * BEFORE THE RANGE GUARD, DELIBERATELY. A principal with no right to touch this setting at
+         * all should be refused for that reason, not told which bound their value missed. An
+         * appended group member runs in registration order on the way in, so this line's position
+         * above the next one is the ordering, and a test asserts it rather than trusting it.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\AffiliateSettingsPermissionGuard::class);
+        /*
+         * `GAP-962` (F2). THE SILENT CLAMP THE PRECISION WIDENING MOVES TO WRITE TIME.
+         *
+         * `affiliate_settings.percentage` becomes `decimal(5,2)` (max 999.99) while its only writer
+         * is the vendored `ProductAffiliateController::store()`, whose rule for that field is
+         * `'required'` and nothing else -- so on production's `'strict' => false` connection a
+         * merchant posting 5000 is CLAMPED to 999.99 with a warning, silently rewriting their own
+         * stored configuration. Registered on the GROUP for the reason `BulkDeleteTenantGuard`
+         * above gives at length: the addon registers its routes from `$this->app->booted()`, after
+         * routes/web.php is read, so a host re-declaration loses route matching and the guard would
+         * silently not apply -- and packages/workdo/ must not be edited. Inert unless the MATCHED
+         * route is `productaffiliate.store`/`.update`; the bounds are read from
+         * `ReferralPrecisionSchema::TARGETS` rather than restated. It NARROWS a money rule's
+         * configurable range, which is named in the migration and reserved to the financial review.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\AffiliateRateRangeGuard::class);
         // SEC-R1-02 / R2-07 / NEW-throttle-bypass: the RateLimiter named 'api'
         // is defined at app/Providers/RouteServiceProvider.php:27-29 but was
         // never applied to the 'api' middleware group, so it was dead code and

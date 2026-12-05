@@ -32,6 +32,17 @@
     </li>
 @endsection
 
+@section('action-button')
+    {{-- `MKT-001` (b) — THE REVERSE DIRECTION. The traceability row said of this clause: *"No
+         analytics, report or finance screen links to any marketing screen. Buildable with no owner
+         decision: it is the mirror of (a), one shared partial plus an include."* This is the
+         include; the gate is the DESTINATION's predicate and lives in the partial, never here. --}}
+    <div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
+        @include('marketing._marketing_link')
+    </div>
+@endsection
+
+
 @section('content')
 <div class="row mb-4">
     <div class="col-12">
