@@ -160,6 +160,117 @@ class SupportAccessEnforcementModeTest extends TestCase
         );
     }
 
+    /**
+     * A RELATIVE WINDOW MEANT ENFORCEMENT NEVER STARTED, AND IT READ AS ARMED THE WHOLE TIME.
+     *
+     * `Carbon::parse('+14 days')` succeeds and resolves against the moment of the call, so the
+     * configured "start" moved forward on every request: `graceEndsAt()` was perpetually in the
+     * future, `mode()` answered GRACE for ever, `support:access-arm` printed a plausible ISO
+     * instant, and every admitted access was counted by the gap report as a legitimate grace
+     * admission. An operator who wrote `+14 days` intending a fortnight's grace would have got a
+     * security control that never engaged and nothing anywhere saying so.
+     *
+     * MEASURED FOR ALL FOUR SPELLINGS, which is why the fix is not a list of words: the
+     * discriminator resolves the value from two bases twelve years apart and calls it relative if
+     * the answers differ. `now` is in the list deliberately -- it resolved to the present instant,
+     * so it gave immediate enforcement, which is a different wrong answer from the same cause.
+     *
+     * THE CLAIM THAT CANNOT BE FAKED is the last one: no window is EVER open from such a value.
+     * Asserting only the mode would pass against a parser that resolved `+14 days` once and froze
+     * it, which is a different thing from refusing it.
+     *
+     * FOR THESE FOUR THE CHANGE IS ADMISSION-NEUTRAL -- GRACE admitted and NOT_READY admits, so
+     * only the trail gets honest. THAT IS NOT TRUE OF EVERY VALUE THE DISCRIMINATOR NOW CATCHES,
+     * and the claim must not be read that far: an ambiguous ABSOLUTE spelling such as `'09:00:00'`
+     * used to have today's date filled in, which after 09:00 is a past instant -- so the mode was
+     * ENFORCING and an ungranted access was REFUSED, where it is now NOT_READY and ADMITTED. The
+     * reasoning for accepting that one is in `SupportAccessEnforcement::parseConfiguredStart()`'s
+     * docblock, and the posture itself is owner question 1d, not a decision taken here.
+     */
+    public function test_a_relative_window_opens_no_grace_and_is_named_as_such(): void
+    {
+        foreach (['+14 days', 'tomorrow', 'next monday', 'now'] as $relative) {
+            config()->set('support_access.enforce', true);
+            config()->set('support_access.enforcement_starts_at', $relative);
+
+            $this->assertNull(SupportAccessEnforcement::graceEndsAt(), sprintf(
+                '`%s` opened a grace window. Resolved against the time of the call it moves on '
+                . 'every request, so the window never closes and enforcement never begins while '
+                . 'the mode reads GRACE and the arm command prints an instant.',
+                $relative
+            ));
+
+            $this->assertSame(SupportAccessEnforcement::NOT_READY, SupportAccessEnforcement::mode(),
+                sprintf('`%s` resolved to a mode other than NOT_READY. A value that means a '
+                    . 'different instant on every request cannot be honoured; it must not be read '
+                    . 'as "no window" either, because that enforces immediately from a value '
+                    . 'written to ask for a delay.', $relative));
+
+            $this->assertFalse(SupportAccessEnforcement::refuses(),
+                sprintf('`%s` refused every support login on the platform.', $relative));
+
+            $this->assertTrue(SupportAccessEnforcement::configuredStartIsRelative(),
+                sprintf('`%s` was not recognised as relative.', $relative));
+
+            $this->assertSame('relative_enforcement_starts_at', SupportAccessEnforcement::notReadyReason(),
+                sprintf('the trail would send whoever reads it looking for a typo in `%s`, which '
+                    . 'has none -- the remedy is to write the date it falls on.', $relative));
+        }
+    }
+
+    /**
+     * AND AN ABSOLUTE INSTANT IS UNTOUCHED, WHICH IS THE HALF THAT MAKES THE ONE ABOVE A FIX
+     * RATHER THAN A BLANKET REFUSAL.
+     *
+     * A bare `09:00:00` is in the relative set for the same measured reason: it resolves against
+     * whatever base it is given, so it names a different instant depending on when it is read.
+     *
+     * `12-20` IS NOT, AND THE REASON IS WORTH THE LINE because it was in this list as a relative
+     * value until it was measured: `strtotime('12-20', $base)` answers **false from both bases**,
+     * so it is not relative -- it is simply unreadable, and the limb that already existed catches
+     * it. The discriminator's job is to separate the values that DO resolve; something it cannot
+     * read at all is not its question, and the two reasons the trail gives for them differ
+     * accordingly.
+     */
+    public function test_the_discriminator_separates_an_instant_from_an_expression(): void
+    {
+        $cases = [
+            '2026-12-20 09:00:00' => false,
+            '2026-12-20T09:00:00+03:00' => false,
+            '2026-01-01' => false,
+            '09:00:00' => true,
+            '+1 hour' => true,
+        ];
+
+        foreach ($cases as $value => $isRelative) {
+            config()->set('support_access.enforcement_starts_at', $value);
+
+            $this->assertSame($isRelative, SupportAccessEnforcement::configuredStartIsRelative(),
+                sprintf('`%s` was classified as %s.', $value, $isRelative ? 'absolute' : 'relative'));
+
+            $this->assertSame($isRelative, SupportAccessEnforcement::parseConfiguredStart() === null,
+                sprintf('`%s`: the parse result disagrees with the classification, so one of the '
+                    . 'two reads a different value than the other.', $value));
+        }
+
+        /*
+         * AND THE THIRD CLASS, which is neither: a value `strtotime()` cannot read from either
+         * base. It is unreadable rather than relative, and the trail says so -- the remedy really
+         * is to look for a typo.
+         */
+        config()->set('support_access.enforcement_starts_at', '12-20');
+
+        $this->assertFalse(SupportAccessEnforcement::configuredStartIsRelative(),
+            '`12-20` was called relative. It resolves from neither base, so it is unreadable, and '
+            . 'naming it relative would send whoever reads the trail to write out a date that was '
+            . 'never understood in the first place.');
+
+        $this->assertTrue(SupportAccessEnforcement::configuredStartIsUnreadable(),
+            '`12-20` was accepted as a configured start.');
+
+        $this->assertSame('unreadable_enforcement_starts_at', SupportAccessEnforcement::notReadyReason());
+    }
+
     /** An EMPTY string is "unset", not "garbage" — a env line with nothing after the `=`. */
     public function test_an_empty_window_value_is_unset_rather_than_unreadable(): void
     {

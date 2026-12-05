@@ -896,7 +896,19 @@ foreach ($defaultCurrencies as $currency) {
         // caller, so this lookup MUST be constrained to stores the caller owns.
         // Without the predicate, pointing current_store at any store id nullified
         // every `where('store_id', getCurrentStore())` filter in the application.
-        // creatorId() resolves staff members to their owning admin (User.php:95).
+        // UserPolicy::merchantTenantRoot() resolves staff members to their owning
+        // admin (and refuses a demoted row, which is why it is not creatorId()).
+        //
+        // AND THE PREDICATE IS SKIPPED FOR THE PLATFORM OPERATOR BY DESIGN, so the
+        // sentence above is the MERCHANT's case only: a `super admin` switches to
+        // any store on the platform, and this route needs no impersonation to
+        // reach. That is recorded (`operator_store_switched`, below) and it is NOT
+        // gated by `config('support_access.enforce')`, which governs
+        // `LoginWithAdmin()` alone. Whether it should be is owner question 1c in
+        // docs/development/phase-6/PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md --
+        // written here because a reader who stops at the first sentence concludes
+        // the door is narrower than it is, which is exactly what happened on
+        // 2026-12-05 to the support-access config heading and twice to its report.
         $query = Store::where('id', $id);
 
         if ($user->type !== 'super admin') {

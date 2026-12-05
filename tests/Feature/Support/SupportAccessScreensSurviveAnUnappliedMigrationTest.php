@@ -4,8 +4,10 @@ namespace Tests\Feature\Support;
 
 use App\Models\Store;
 use App\Models\User;
+use App\Support\SupportAccess\AccessKind;
 use App\Support\SupportAccess\SupportAccessConsent;
 use App\Support\SupportAccess\SupportAccessQueue;
+use App\Support\SupportAccess\SupportAccessScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Security\SecurityTestCase;
@@ -133,5 +135,94 @@ class SupportAccessScreensSurviveAnUnappliedMigrationTest extends SecurityTestCa
         // And neither crashed: a 500 here would be the same defect this file is about.
         $this->assertNotSame(500, $consent->getStatusCode());
         $this->assertNotSame(500, $approve->getStatusCode());
+    }
+
+    /**
+     * THE CREATION DOOR, WHICH IS THE ONE THAT WAS STILL 500ING.
+     *
+     * `POST platform/support-access` passes its validator -- `store_id` exists, the kind, scope and
+     * duration are all well formed -- and then called `SupportAccessGrant::create()` with no
+     * schema guard, so with the migration unapplied the operator got an **HTTP 500** from a
+     * `QueryException` where every READ path on this rail answered an empty state. The handler
+     * catches `InvalidArgumentException` only, so the guard had to be in
+     * `SupportAccessGrants::request()` and had to throw that.
+     *
+     * FOUND BY AN INDEPENDENT REVIEW OF THE SLICE, not by this file -- which had asserted the
+     * consent and approve POSTs and simply did not drive this one. That is the shape worth
+     * remembering: the case list was "the write paths", and it was short by the write path that
+     * creates the row.
+     *
+     * FIVE CLAIMS, AND THE FIRST THREE WERE NOT ENOUGH -- an independent review of this slice said
+     * so and was right. "Not a 500, no success flash, the table still absent" is satisfied by ANY
+     * 302 that never reaches the handler at all: the `['auth','xss','setlocate','verified']` stack
+     * answers one, and so does a validator rejection. The case would then be green against a
+     * guard that had been deleted, which is this repository's own rule about keying a refusal
+     * assertion on the REASON rather than the status.
+     *
+     * So it now pins the signature only this handler emits: the `error` flash, and the words of
+     * the message `store()` flashes when it catches the `InvalidArgumentException` the guard
+     * throws. That string is reachable from nowhere else on this route, and a redirect from the
+     * middleware stack carries no flash at all.
+     *
+     * The request is a VALID one, deliberately: a malformed one would have been refused by the
+     * validator above the guard and would prove nothing about it.
+     */
+    public function test_the_creation_door_refuses_rather_than_raising_while_the_schema_is_absent(): void
+    {
+        $this->unapplyTheMigration();
+
+        $response = $this->actingAs($this->operator)->post(route('platform.support_access.store'), [
+            'store_id' => $this->store->id,
+            'kind' => AccessKind::SUPPORT,
+            'scope' => SupportAccessScope::FULL,
+            'reason' => 'A valid request, so the refusal under test is the schema guard and not the validator.',
+            'duration_minutes' => 30,
+        ]);
+
+        $this->assertNotSame(500, $response->getStatusCode(),
+            'the operator creation POST answered a 500 with the migration unapplied. Every read '
+            . 'path on this rail answers an empty state on the same condition; this one reached '
+            . '`SupportAccessGrant::create()`. The guard belongs in `SupportAccessGrants::request()` '
+            . 'and must throw `InvalidArgumentException`, which is the only refusal '
+            . '`SupportAccessOperatorController::store()` catches.');
+
+        $this->assertNull(session('success'),
+            'the creation POST reported SUCCESS while the grant table did not exist, so an '
+            . 'operator was told a request had been recorded that cannot exist.');
+
+        $response->assertSessionHas('error');
+
+        $this->assertStringContainsString(
+            'could not be recorded',
+            (string) session('error'),
+            'the refusal carries no `error` flash naming the failure, so this case cannot tell '
+            . '`SupportAccessOperatorController::store()` catching the schema guard apart from a '
+            . 'redirect that never reached the handler -- the middleware stack and a validator '
+            . 'rejection both answer a flashless 302 and would satisfy every other assertion here.'
+        );
+
+        $this->assertFalse(Schema::hasTable('support_access_grants'),
+            'the table came back during the request, so the two assertions above measured a '
+            . 'different world than the one this case is about.');
+    }
+
+    /**
+     * THE PREMISE OF EVERY CASE ABOVE: `RefreshDatabase` PUTS THE TABLES BACK.
+     *
+     * `unapplyTheMigration()` drops two real tables inside a transaction-wrapped test. If that
+     * rollback ever stopped restoring them -- a change of driver, a `DDL` that commits -- every
+     * later test in the process would run against a schema missing them and fail in places that
+     * have nothing to do with support access. Asserting it here says so once, in the file that
+     * does the dropping.
+     */
+    public function test_the_dropped_tables_are_restored_for_the_next_test(): void
+    {
+        $this->assertTrue(Schema::hasTable('support_access_grants'),
+            'the grants table is absent at the START of a case that never dropped it, so a '
+            . 'previous case\'s drop outlived its test and the rest of this process is measuring '
+            . 'an unapplied migration it did not ask for.');
+
+        $this->assertTrue(Schema::hasTable('support_access_approvals'),
+            'the approvals table is absent at the START of a case that never dropped it.');
     }
 }

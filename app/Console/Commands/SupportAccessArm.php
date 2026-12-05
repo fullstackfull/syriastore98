@@ -78,10 +78,26 @@ class SupportAccessArm extends Command
 
         $this->line('  PRECONDITIONS');
         $this->checkLine('grant schema applied', $this->schemaApplied(), SupportAccessSchema::fault());
-        $this->checkLine('enforcement_starts_at readable', ! SupportAccessEnforcement::configuredStartIsUnreadable(),
-            SupportAccessEnforcement::configuredStartIsUnreadable()
-                ? 'cannot be parsed: ' . var_export(config('support_access.enforcement_starts_at'), true)
-                : null);
+        // ASK "RELATIVE" FIRST, because `configuredStartIsUnreadable()` is TRUE for a relative
+        // value too -- it is defined as "present and `parseConfiguredStart()` answers null", and a
+        // relative expression now answers null by design. Until 2026-12-05 this line therefore
+        // printed `cannot be parsed: '+14 days'` for a value that parses perfectly well, sending
+        // the operator to hunt a typo there is none of. That is the exact wrong remedy
+        // `notReadyReason()`'s own ordering exists to avoid, and an independent review found the
+        // command still carrying it after the predicate had been fixed.
+        $startIsRelative = SupportAccessEnforcement::configuredStartIsRelative();
+        $startIsUnreadable = SupportAccessEnforcement::configuredStartIsUnreadable();
+
+        // The label must fit `checkLine()`'s 34-column pad or the detail is printed flush against
+        // it with no space -- measured: `enforcement_starts_at is a fixed instantcannot be parsed`.
+        $this->checkLine('enforcement_starts_at usable', ! $startIsUnreadable && ! $startIsRelative,
+            $startIsRelative
+                ? 'is RELATIVE, so it names a different instant on every request: '
+                    . var_export(config('support_access.enforcement_starts_at'), true)
+                    . ' — write the date it falls on'
+                : ($startIsUnreadable
+                    ? 'cannot be parsed: ' . var_export(config('support_access.enforcement_starts_at'), true)
+                    : null));
         $this->checkLine('merchant consent surface routed', $this->routeExists('support-access.index'), null);
         $this->checkLine('operator request/approval surface routed', $this->operatorSurfaceRouted(), null);
 
@@ -101,6 +117,17 @@ class SupportAccessArm extends Command
             $this->line('    state                            ' . ($graceOpen !== null
                 ? 'OPEN — ungranted access is admitted and recorded as support_access_enforcement_grace'
                 : 'CLOSED — ungranted access is refused once enforce is true'));
+        } elseif ($startIsRelative) {
+            // THE SECOND LINE THE REVIEW CAUGHT. `parseConfiguredStart()` answers null here, so
+            // without this branch the report fell through to "none" below and told the operator
+            // enforcement would be IMMEDIATE -- the opposite of the truth, since a relative value
+            // makes the mechanism NOT READY and nothing is refused at all.
+            $this->line('  CONFIGURED WINDOW                  unusable');
+            $this->line('    enforcement_starts_at is relative (' . var_export(config('support_access.enforcement_starts_at'), true) . '),');
+            $this->line('    so it moves forward on every request and no window can be honoured. This is');
+            $this->line('    NOT immediate enforcement and NOT an open grace window: the mechanism is NOT');
+            $this->line('    READY, ungranted access is admitted and recorded, and the remedy is to write');
+            $this->line('    the fixed instant the expression was meant to fall on.');
         } else {
             $this->line('  CONFIGURED WINDOW                  none');
             $this->line('    With enforce=true and no window, enforcement is IMMEDIATE. That is not a');
@@ -150,6 +177,29 @@ class SupportAccessArm extends Command
         $this->line('  support_access_enforcement_grace; from it, refused. Read the grace count with');
         $this->line('  `php artisan support:access-gap`: it is the number of accesses that would');
         $this->line('  have been refused, so a window whose last days are empty may close.');
+        $this->newLine();
+        /*
+         * WHAT THE FLIP DOES *NOT* COVER, SAID BEFORE IT IS MADE RATHER THAN AFTER.
+         *
+         * `StoreController::changeStore()` consults no grant, and for the OPERATOR it is not
+         * constrained by ownership either — the `created_by` limb is inside
+         * `if ($user->type !== 'super admin')`, so it is skipped for them and any store resolves.
+         * The first version of this block said it was *"constrained to stores the caller owns"*,
+         * which is the merchant's case and not the reader's; an independent review caught it the
+         * same day. An operator reading a READY report would otherwise reasonably believe the flip
+         * closes every route into a merchant's data, and the line that says it does not belongs
+         * HERE, where the decision is about to be taken.
+         */
+        $this->line('  WHAT THIS FLIP DOES NOT COVER');
+        $this->line('    The impersonation door (StoreController::LoginWithAdmin) is the one the gate');
+        $this->line('    guards. The store-switch door (POST change-store/{id}) consults no grant at');
+        $this->line('    all, and for YOU it is not constrained either: the created_by predicate is');
+        $this->line('    skipped for type "super admin" by design, so an operator can switch to any');
+        $this->line('    store on the platform without impersonating anyone, and that writes');
+        $this->line('    users.current_store — the tenant discriminator. It is recorded as');
+        $this->line('    operator_store_switched. Whether it should also require a grant is open:');
+        $this->line('    owner question 1c in');
+        $this->line('    docs/development/phase-6/PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md.');
         $this->newLine();
         $this->line('  THE FLIP ITSELF IS THE OWNER\'S DECISION — question 1 of');
         $this->line('  docs/development/phase-6/PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md, answered');

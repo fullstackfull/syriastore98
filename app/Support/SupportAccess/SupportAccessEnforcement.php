@@ -192,12 +192,18 @@ final class SupportAccessEnforcement
     /**
      * Why the mechanism is not ready, for the audit row's details and for `support:access-arm`.
      *
-     * THE TWO CAUSES ARE KEPT APART ON THE RECORD. "Run the migration" and "fix the timestamp" are
-     * different remedies, and a row saying only "not ready" sends whoever reads the trail to try
-     * both — one of which has already been done.
+     * THE THREE CAUSES ARE KEPT APART ON THE RECORD. "Run the migration", "fix the typo" and
+     * "write the date `+14 days` falls on" are different remedies, and a row saying only "not
+     * ready" sends whoever reads the trail to try all three — one of which has already been done.
+     * The relative case is asked FIRST because such a value is also unreadable by the limb below,
+     * and "unreadable" would send them looking for a typo there is none of.
      */
     public static function notReadyReason(): ?string
     {
+        if (self::configuredStartIsRelative()) {
+            return 'relative_enforcement_starts_at';
+        }
+
         return self::configuredStartIsUnreadable()
             ? 'unreadable_enforcement_starts_at'
             : self::schemaFault();
@@ -230,7 +236,48 @@ final class SupportAccessEnforcement
         return $configured->isFuture() ? $configured : null;
     }
 
-    /** The configured start instant, parsed, whether or not it has passed. Null if unset. */
+    /**
+     * The configured start instant, parsed, whether or not it has passed. Null if unset.
+     *
+     * A RELATIVE EXPRESSION IS NOT AN INSTANT, AND ACCEPTING ONE MADE ENFORCEMENT NEVER START.
+     * `Carbon::parse()` takes `+14 days`, `tomorrow` and `next monday` happily, and resolves each
+     * against the moment of the call -- so the "start" moved forward on every request and
+     * `graceEndsAt()` was perpetually in the future: mode GRACE for ever, `support:access-arm`
+     * printing a plausible ISO instant, and the gap report counting each admitted access as a
+     * legitimate grace admission. Measured 2026-12-05 for all three spellings, and `now` is the
+     * same class of value. Found by an independent review of this slice.
+     *
+     * So a relative value is treated as UNREADABLE -- the mechanism cannot be honoured, which is
+     * the state that admits loudly and names its remedy in the trail, exactly as a mistyped
+     * timestamp already did. It is NOT treated as "no window", because that would mean immediate
+     * enforcement from a value the operator wrote intending a delay.
+     *
+     * -----------------------------------------------------------------------------------------
+     *  AND IT IS NOT ADMISSION-NEUTRAL FOR EVERY VALUE IT RECLASSIFIES. ONE CLASS LOSES A REFUSAL.
+     * -----------------------------------------------------------------------------------------
+     *
+     * For the three spellings above the posture does not move: `+14 days` resolved perpetually into
+     * the future, so the mode was GRACE and the access was ADMITTED, and NOT_READY admits it too --
+     * the change makes the trail honest, not stricter. An independent review of this slice refused
+     * the first version of this docblock for arguing that of every value, which is false for the
+     * AMBIGUOUS-ABSOLUTE class that `isRelativeExpression()` also catches, deliberately, because
+     * the discriminator cannot tell the two apart and should not try:
+     *
+     *   `'09:00:00'`  -- BEFORE: `Carbon::parse()` filled today's date in, which on any run after
+     *                   09:00 is a PAST instant, so `graceEndsAt()` answered null, the mode was
+     *                   ENFORCING, and an ungranted access was REFUSED.
+     *                   AFTER: the two bases disagree, so it reads relative, which is NOT_READY,
+     *                   and the same access is ADMITTED and recorded.
+     *
+     * That is a refusal turned into an admission, and the reason it is still the right trade is
+     * that the refusal was an ACCIDENT of the clock: the same config refused after 09:00 and
+     * admitted before it, on the same day, with nothing in the trail saying which had happened.
+     * NOT_READY is the state that says so. It is also latent -- `enforce` ships false, so no
+     * deployment refuses anything today -- and loud, because `support:access-arm` reports NOT
+     * READY and names the value. The alternative, refusing on an unreadable window, is owner
+     * question 1d in `docs/development/phase-6/PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md` and is
+     * not decided here.
+     */
     public static function parseConfiguredStart(): ?Carbon
     {
         $raw = config('support_access.enforcement_starts_at');
@@ -243,11 +290,53 @@ final class SupportAccessEnforcement
             return null;
         }
 
+        $value = trim($raw);
+
+        if (self::isRelativeExpression($value)) {
+            return null;
+        }
+
         try {
-            return Carbon::parse(trim($raw));
+            return Carbon::parse($value);
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Is the configured value a relative expression rather than an instant?
+     *
+     * TWO BASES TWELVE YEARS APART, which is the whole trick and it has no side effects: an
+     * ABSOLUTE instant resolves to the same timestamp from both, a RELATIVE one moves with its
+     * base. A value `strtotime()` cannot read at all answers `false` from both, which compares
+     * EQUAL and so reads as "not relative" -- correct, because it is already caught as unreadable
+     * by {@see configuredStartIsUnreadable()}; this method's job is only to separate the readable
+     * ones.
+     *
+     * It also catches the ambiguous spellings nobody thinks of -- a bare `09:00:00`, a `12-20`
+     * with no year -- for the same reason and without a list of them, which is this repository's
+     * rule about censuses applied to a parser: enumerate the safe shape, not the dangerous ones.
+     */
+    private static function isRelativeExpression(string $value): bool
+    {
+        $fromEarly = strtotime($value, 1000000000);
+        $fromLate = strtotime($value, 2000000000);
+
+        return $fromEarly !== false && $fromLate !== false && $fromEarly !== $fromLate;
+    }
+
+    /**
+     * Is a value present that reads as a time but means a different instant on every request?
+     *
+     * Kept apart from "garbage" because the remedies differ: `+14 days` is a value somebody wrote
+     * deliberately, meaning a delay, and the fix is to write the date it falls on. A row or an arm
+     * line saying only "unreadable" sends them to look for a typo there is none of.
+     */
+    public static function configuredStartIsRelative(): bool
+    {
+        $raw = config('support_access.enforcement_starts_at');
+
+        return is_string($raw) && trim($raw) !== '' && self::isRelativeExpression(trim($raw));
     }
 
     /**

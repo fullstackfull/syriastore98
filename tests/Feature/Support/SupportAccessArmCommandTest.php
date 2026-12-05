@@ -190,8 +190,113 @@ class SupportAccessArmCommandTest extends SecurityTestCase
         [$exit, $output] = $this->arm();
 
         $this->assertSame(1, $exit);
-        $this->assertStringContainsString('enforcement_starts_at readable', $output);
+        // KEYED ON THE FIELD NAME, NOT THE VERDICT WORD. This read `'... readable'` until
+        // 2026-12-05, when the label became `usable` because "readable" was the wrong question --
+        // a relative expression reads perfectly and is still unusable. The config key is the
+        // stable part of the line; the adjective is not.
+        $this->assertStringContainsString('enforcement_starts_at usable', $output);
+        $this->assertStringContainsString('[FAIL] enforcement_starts_at', $output);
+        $this->assertStringContainsString('cannot be parsed', $output,
+            'the line reports the fault without saying the value could not be parsed, so a reader '
+            . 'cannot tell an unreadable value from the relative one next door -- which is the '
+            . 'distinction `notReadyReason()` exists to make.');
         $this->assertStringContainsString('unreadable_enforcement_starts_at', $output);
+    }
+
+    /**
+     * A RELATIVE WINDOW IS REFUSED AND NAMED FOR WHAT IT IS, NOT FOR A TYPO.
+     *
+     * `+14 days` reads perfectly and is the natural thing to write for "a fortnight's grace". It
+     * used to be accepted: `Carbon::parse()` resolved it against the moment of each call, so the
+     * window never closed, the mode read GRACE for ever and this command printed a plausible ISO
+     * instant for a start that would never arrive. It is now NOT READY with its own reason, so the
+     * operator is told to write the date it falls on rather than sent hunting for a typo.
+     *
+     * The fixture above (`two weeks from Tuesday`) is the OTHER case, measured: `strtotime()`
+     * reads it from neither base, so it is unreadable rather than relative, and the two reasons
+     * stay apart.
+     */
+    public function test_it_names_a_relative_window_as_relative_rather_than_unreadable(): void
+    {
+        config()->set('support_access.enforce', true);
+        config()->set('support_access.enforcement_starts_at', '+14 days');
+
+        [$exit, $output] = $this->arm();
+
+        $this->assertSame(1, $exit,
+            'the command recommended the flip with a start instant that moves forward on every '
+            . 'request, so enforcement would never have begun.');
+
+        $this->assertStringContainsString('relative_enforcement_starts_at', $output,
+            'the reason did not name the value as relative, so whoever reads it looks for a typo '
+            . 'in a value that has none.');
+
+        // THE PRECONDITION LINE AND THE WINDOW BLOCK ARE TWO PLACES AND BOTH WERE WRONG.
+        // `configuredStartIsUnreadable()` is TRUE for a relative value as well, so the precondition
+        // printed `cannot be parsed: '+14 days'`; and `parseConfiguredStart()` answers null, so the
+        // window block fell through to "none" and said enforcement would be IMMEDIATE -- the
+        // opposite of the truth, since a relative value leaves the mechanism NOT READY and nothing
+        // refused. Found by an independent review AFTER the predicate had been fixed, which is the
+        // lesson: fixing the reason code does not fix the report that asks a different question.
+        $this->assertStringContainsString('is RELATIVE', $output,
+            'the precondition line does not say the value is relative, so it sends the operator '
+            . 'to hunt a typo in a value that parses perfectly well.');
+
+        $this->assertStringNotContainsString('cannot be parsed', $output,
+            'the precondition line still reports a relative value as unparseable.');
+
+        $this->assertStringContainsString('CONFIGURED WINDOW                  unusable', $output);
+
+        $this->assertStringNotContainsString('enforcement is IMMEDIATE', $output,
+            'the window block told the operator enforcement would be immediate from a value that '
+            . 'makes the mechanism NOT READY, so nothing would have been refused at all.');
+
+        $this->assertStringNotContainsString('READY.', $output);
+    }
+
+    /**
+     * THE REPORT SAYS WHICH DOOR THE FLIP DOES NOT COVER, AND HOW FAR THAT DOOR REACHES.
+     *
+     * `StoreController::changeStore()` consults no grant, so the flip governs the impersonation
+     * door alone. The config file's own heading claimed both until 2026-12-05, and an operator
+     * reading a READY report would otherwise reasonably believe the flip closes every route into a
+     * merchant's data.
+     *
+     * AND THE FIRST VERSION OF THIS DOCBLOCK AND OF THE REPORT BOTH SAID THE DOOR IS *"constrained
+     * to stores the caller owns"*, WHICH IS FALSE FOR THE READER. An independent review of this
+     * slice caught it the same day: the `where('created_by', $root)` limb in `changeStore()` sits
+     * inside `if ($user->type !== 'super admin')`, so for the platform operator — the only
+     * principal a support-access report is written for — it is skipped by design and any store on
+     * the platform resolves. `POST change-store/{id}` is an ordinary authenticated panel route, so
+     * it needs no impersonation to reach, and it writes `users.current_store`: the discriminator
+     * every `where('store_id', getCurrentStore())` read uses. Understating it is how a reader comes
+     * to believe the ungated door does not matter, which is the same failure as overstating the
+     * flip's reach, in the opposite direction.
+     *
+     * The assertions therefore pin BOTH halves — that the door is named, and that the report says
+     * the operator is not constrained there — and they are keyed on the ROUTE rather than on the
+     * method name, because the wording of the paragraph changed once already and the path did not.
+     */
+    public function test_the_ready_report_names_the_door_the_flip_does_not_cover(): void
+    {
+        $output = $this->armOutput();
+
+        $this->assertStringContainsString('WHAT THIS FLIP DOES NOT COVER', $output);
+
+        $this->assertStringContainsString('change-store', $output,
+            'the report does not name the ungated door. Whoever takes this decision needs to know '
+            . 'that store-switching is not governed by it, in the place the decision is taken.');
+
+        $this->assertStringContainsString('any', $output);
+        $this->assertStringContainsString('super admin', $output,
+            'the report names the ungated door but not the fact that the created_by predicate is '
+            . 'skipped for the operator reading it, so it reads as a door they could only open '
+            . 'onto their own stores. That is the understatement the review refused.');
+
+        $this->assertStringContainsString('users.current_store', $output,
+            'the report does not say what the switch WRITES, which is the tenant discriminator — '
+            . 'without it "switch stores" sounds like a view filter rather than a way into '
+            . 'another merchant\'s data.');
     }
 
     /**
