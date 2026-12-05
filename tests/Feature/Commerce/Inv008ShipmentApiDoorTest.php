@@ -328,6 +328,32 @@ class Inv008ShipmentApiDoorTest extends SecurityTestCase
 
         $this->assertSame(403, $response->getStatusCode());
         $this->assertSame(0, DB::table(OrderShipments::TABLE)->count());
+
+        /*
+         * THE SAME VERDICT AT THE STATE DOOR, and the reason this case can be declared for BOTH
+         * `orders/shipment` and `orders/shipment-state` in `AdminApiCensusVerdictCoverageGateTest`.
+         * Without this half that declaration would redirect a reader to a case that never sends a
+         * request to the door it is vouching for, which is the exemption-in-disguise that gate's
+         * own failure message forbids -- and the gate CANNOT catch it, because it checks only that
+         * the FILE names the path, not that the named method drives it.
+         *
+         * THE PARCEL ID IS DELIBERATELY ONE THAT DOES NOT EXIST, and that is what makes the
+         * assertion say something: `shipmentGate()` refuses on the policy BEFORE
+         * `updateOrderShipmentState` looks a parcel up, and the two refusals have different
+         * signatures -- 403 with `status: 'error'` from `orderPermissionDenied()`, against HTTP 200
+         * with `status: 0` and "That shipment was not found on this order." from the lookup. So a
+         * 403 here proves the permission check ran FIRST. A status code shared by both branches
+         * could not have told them apart.
+         */
+        $move = $this->asUser(User::find($staff->id))->postJson(self::MOVE, [
+            'order_id' => $order->id,
+            'shipment_id' => 1,
+            'state' => ShipmentState::DISPATCHED,
+        ]);
+
+        $this->assertSame(403, $move->getStatusCode(),
+            'an unpermissioned staff member reached the shipment state machine');
+        $this->assertSame(0, DB::table(OrderShipments::TABLE)->count());
     }
 
     public function test_a_shopper_token_passes_the_middleware_and_is_still_refused(): void
@@ -354,6 +380,24 @@ class Inv008ShipmentApiDoorTest extends SecurityTestCase
 
         $this->assertNotSame(1, (int) $response->json('status'), 'a shopper recorded a shipment');
         $this->assertNotSame(401, $response->getStatusCode(), 'a 401 force-logs-out the shipped app');
+        $this->assertSame(0, DB::table(OrderShipments::TABLE)->count());
+
+        /*
+         * AND THE SAME TRAP AT THE STATE DOOR. 403 rather than merely "not success": that status
+         * belongs to `orderPermissionDenied()` alone, so it names the principal check in
+         * `shipmentGate()` as the thing that refused, not the parcel lookup beneath it.
+         */
+        $move = $this->withHeader(
+            'Authorization',
+            'Bearer ' . $customer->createToken('auth_token')->plainTextToken
+        )->postJson(self::MOVE, [
+            'order_id' => $order->id,
+            'shipment_id' => 1,
+            'state' => ShipmentState::DISPATCHED,
+        ]);
+
+        $this->assertSame(403, $move->getStatusCode(), 'a shopper reached the state machine');
+        $this->assertNotSame(401, $move->getStatusCode(), 'a 401 force-logs-out the shipped app');
         $this->assertSame(0, DB::table(OrderShipments::TABLE)->count());
     }
 
@@ -385,6 +429,30 @@ class Inv008ShipmentApiDoorTest extends SecurityTestCase
 
         $this->assertNotSame(1, (int) $response->json('status'), 'a driver recorded a shipment');
         $this->assertNotSame(401, $response->getStatusCode());
+        $this->assertSame(0, DB::table(OrderShipments::TABLE)->count());
+
+        /*
+         * AND AT THE STATE DOOR, which is the one a courier would actually be reaching for: this
+         * driver is ASSIGNED to this very order, so nothing about the fixture makes the refusal
+         * easy. `custom.auth` logs a `DeliveryBoy` into the `deliveryboy` guard, while
+         * `shipmentGate()` reads `\Auth::user()` -- the DEFAULT guard -- so the principal is null
+         * and the `instanceof User` check refuses before `Order::find()` runs.
+         *
+         * `J21CourierReturnDoorCensusTest` counts both of these routes in its driver-reachable safe
+         * set and cites THIS case for the reading behind the count, so the citation has to be true
+         * of both doors rather than of one.
+         */
+        $move = $this->withHeader(
+            'Authorization',
+            'Bearer ' . $driver->createToken('auth_token')->plainTextToken
+        )->postJson(self::MOVE, [
+            'order_id' => $order->id,
+            'shipment_id' => 1,
+            'state' => ShipmentState::DISPATCHED,
+        ]);
+
+        $this->assertSame(403, $move->getStatusCode(), 'a driver reached the state machine');
+        $this->assertNotSame(401, $move->getStatusCode(), 'a 401 force-logs-out the shipped app');
         $this->assertSame(0, DB::table(OrderShipments::TABLE)->count());
     }
 

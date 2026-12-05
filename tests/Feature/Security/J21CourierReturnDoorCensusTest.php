@@ -137,7 +137,27 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * is why this red landed on the integrator rather than in the lane: `tests/Feature/Security`
      * is in no lane's per-slice set.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 201;
+    /*
+     * 201 -> 203 on 2026-12-05 [`INV-008`, owner Decision 8]: `POST api/admin/orders/shipment`
+     * and `POST api/admin/orders/shipment-state`, both inside `routes/api.php`'s single admin
+     * group and both carrying `custom.auth`.
+     *
+     * READ FOR THIS CENSUS'S OWN QUESTION BEFORE BEING COUNTED, which is what the failure message
+     * asks for. A `DeliveryBoy` token DOES pass `custom.auth` at both -- that is why they belong in
+     * the safe set at all -- and both then refuse it, because `shipmentGate()` reads `Auth::user()`
+     * (the DEFAULT guard, where a driver never lands) and establishes `$actor instanceof User`
+     * BEFORE `Order::find()` runs. So neither door lets a courier declare, imply or compose a
+     * RETURN, which is `J21`'s subject: a shipment row carries units, a carrier and a waybill, it
+     * writes no column of `orders`, and `cancelled` on a parcel is the parcel's own state and
+     * restocks nothing.
+     *
+     * `Inv008ShipmentApiDoorTest::test_a_delivery_driver_token_passes_the_middleware_and_is_still_refused`
+     * drives that principal at BOTH of these doors -- it was extended to cover the second one in
+     * the same change as this count, because it drove only the recording door when written and a
+     * citation true of one door is not a reading of two. The driver there is ASSIGNED to the order
+     * it attacks, so nothing about the fixture makes the refusal easy.
+     */
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 203;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

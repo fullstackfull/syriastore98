@@ -135,6 +135,60 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
      * @var array<string,array{file:string,class:class-string,verdict:string,owner:string,tenancy:string,reason:string}>
      */
     private const VERDICT_OUTSIDE_THE_CENSUSES = [
+        'orders/shipment' => [
+            'file' => 'tests/Feature/Commerce/Inv008ShipmentApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv008ShipmentApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_records_two_parcels_and_walks_one_to_delivered',
+            'tenancy' => 'test_another_stores_merchant_is_refused_with_403_and_not_a_401',
+            'reason' => '2026-12-05. `INV-008` (owner Decision 8) -- the parcel-recording write, '
+                . 'added long after the four censuses were written, which is why it lands here '
+                . 'rather than in one of them. The three legs are the census shape and none is an '
+                . 'inspection: the verdict leg is an unpermissioned staff member OF THE OWNING '
+                . 'STORE, so `Manage Order` is a question that can be asked of the principal; the '
+                . 'owner leg goes all the way through, recording two parcels and walking one to '
+                . '`delivered`, so it proves the door is not merely unrefused; the tenancy leg is '
+                . 'a 403 AND NOT A 401, asserted as such because the shipped Flutter admin app '
+                . 'force-clears its session on any 401. FOUR FURTHER PRINCIPALS ARE DRIVEN BEYOND '
+                . 'THE CENSUS\'S THREE, because `custom.auth` admits them all and `shipmentGate()` '
+                . 'establishes the principal BEFORE the row lookup: a shopper token and a driver '
+                . 'token each pass the middleware and are still refused by name, an anonymous call '
+                . 'is refused by the middleware and writes nothing, and a `store_id` in the request '
+                . 'body is proved inert. The order comes from `Order::find()` with the POLICY as '
+                . 'the tenancy control -- `Order` is in neither `scoped_models` nor under any '
+                . 'global scope -- which is registered in `AnalyticsEloquentTenancyCensusTest`\'s '
+                . 'dispositions with the reading that preceded it.',
+        ],
+        'orders/shipment-state' => [
+            'file' => 'tests/Feature/Commerce/Inv008ShipmentApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv008ShipmentApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_records_two_parcels_and_walks_one_to_delivered',
+            'tenancy' => 'test_a_parcel_of_another_order_is_not_found_on_this_one',
+            'reason' => '2026-12-05. The state-move half of the same `INV-008` pair, sharing '
+                . '`shipmentGate()` with its sibling above. ALL THREE NAMED CASES SEND A REQUEST TO '
+                . 'THIS PATH AND NOT ONLY TO ITS SIBLING, which had to be made true rather than '
+                . 'argued: the verdict and shopper/driver legs originally drove the record door '
+                . 'only, so declaring them here would have redirected a reader to a case that never '
+                . 'reaches the door being vouched for -- and THIS GATE CANNOT DETECT THAT, because '
+                . '`test_every_declaration_really_carries_its_three_principals` checks that the '
+                . 'FILE names the path, not that the named METHOD drives it. Each was extended in '
+                . 'the same change. The added leg passes a parcel id that does not exist ON '
+                . 'PURPOSE: the policy refuses before the parcel is looked up, and the two '
+                . 'refusals have DIFFERENT SIGNATURES -- 403 with `status: \'error\'` from '
+                . '`orderPermissionDenied()`, against HTTP 200 with `status: 0` from the lookup -- '
+                . 'so a 403 proves which check ran first, where a shared status code would have '
+                . 'proved nothing. ITS TENANCY LEG IS DELIBERATELY THE NARROWER ONE and is the '
+                . 'finding the lane made in its own fix: `OrderShipments::shipmentFor()` is '
+                . 'store-scoped, and store-scoping is the tenancy control but not the whole '
+                . 'question -- WITHIN one store, order A\'s id with order B\'s parcel id passed '
+                . 'the policy on A and moved B\'s parcel. Nothing leaked (both are the same '
+                . 'merchant\'s) but the audit trail would have named the wrong order, so both '
+                . 'doors now check the parcel belongs to the order as well as to the store. The '
+                . 'cross-STORE refusal is carried by the shared tenancy case named on the sibling '
+                . 'entry, which drives this path too; this leg covers the one a store scope cannot '
+                . 'see.',
+        ],
         'orders/cod-collection' => [
             'file' => 'tests/Feature/Commerce/CodCollectionApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\CodCollectionApiDoorTest::class,
