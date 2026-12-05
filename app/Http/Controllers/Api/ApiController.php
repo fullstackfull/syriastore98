@@ -531,6 +531,11 @@ public function saveStoreFcmToken(Request $request)
          * move the total of a basket that prices today, which GAP-241 does not authorise.
          */
         $unavailable_lines = [];
+        /* `INV-006`: READ ONCE, OUTSIDE THE LOOP -- the same argument the guest arm's own comment
+           makes. A store that does not manage stock refuses nothing at checkout, so "In Stock" is
+           the only truthful answer for all of its lines, and a per-line settings lookup would be a
+           query per basket row. */
+        $ssStoreCountsStock = \App\Support\Commerce\SaleAvailability::storeCountsStock($store);
 
         foreach ( $Carts as $key => $value ) {
             $ssLineProduct = Product::find($value->product_id);
@@ -1077,6 +1082,28 @@ public function saveStoreFcmToken(Request $request)
             $cart_array[ 'product_list' ][ $key ][ 'variant_name' ] = !empty( $value->variant_data->variant ) ? $value->variant_data->variant : '';
             $cart_array[ 'product_list' ][ $key ][ 'return' ] = 0;
             $cart_array[ 'product_list' ][ $key ][ 'shipping_price' ] = SetNumber( $shipping_price );
+
+            /*
+             * `INV-006` / `INV-004` — THE SIGNED-IN TWIN OF THE SAME TWO KEYS.
+             *
+             * `CartController::cart_list_sidebar()` reads `Cart::cart_list_cookie()` for a guest and
+             * THIS method for a signed-in shopper, then renders the same three views from either —
+             * so a note added on one arm only would be shown to half the shoppers. Both arms write
+             * the identical pair, from the one predicate, and
+             * `CartTellsTheShopperAboutStockTest` drives both.
+             *
+             * ADDITIVE, so no client's reading of an existing key moves. This is the storefront API
+             * (`api/{slug}/...`), not the admin app's `api/admin/...`, and the Flutter contract
+             * suite is run against the change regardless.
+             */
+            $ssLineAvailability = \App\Support\Commerce\SaleAvailability::forCartLine(
+                $ssLineProduct,
+                $ssLineVariant,
+                $ssStoreCountsStock
+            );
+            $cart_array[ 'product_list' ][ $key ][ 'availability' ] = $ssLineAvailability[ 'state' ];
+            $cart_array[ 'product_list' ][ $key ][ 'availability_note' ] =
+                \App\Support\Commerce\SaleAvailability::note( $ssLineAvailability[ 'state' ] );
 
             if (module_is_active('ProductPricing')) {
                 $admin  = User::find($store->created_by ?? null) ?? null;

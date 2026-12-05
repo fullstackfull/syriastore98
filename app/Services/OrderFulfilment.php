@@ -118,6 +118,72 @@ class OrderFulfilment
     }
 
     /**
+     * EVERY ORDER'S STAGE IN ONE QUERY, so a list screen is not an N+1.
+     *
+     * {@see self::stageFor()} is the right call for one order and the wrong call for a page of
+     * them: the follow-up centre pages 25 rows and the order list more, and a per-row read would
+     * put a query behind each. This returns `[order_id => raw stored stage]` for the ids it was
+     * given, and OMITS the ones with no row — an absence is {@see FulfilmentStage::NOT_STARTED}
+     * and the caller says so once, rather than this method inventing 25 identical values.
+     *
+     * The store id is the caller's resolved tenant and is compared in SQL, never trusted from
+     * request input; ids that are not positive integers are dropped rather than passed to the
+     * driver. An unreadable table answers `[]`, which degrades every caller to "no stage known"
+     * rather than to a 500.
+     *
+     * @param  mixed  $storeId  the ORDERS' store, derived from the authenticated principal
+     * @param  array<int, mixed>  $orderIds
+     * @return array<int, string>
+     */
+    public function stagesFor($storeId, array $orderIds): array
+    {
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+
+        if ($store === false || $store <= 0 || $orderIds === [] || ! self::available()) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($orderIds as $candidate) {
+            $id = filter_var($candidate, FILTER_VALIDATE_INT);
+
+            if ($id !== false && $id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        try {
+            $rows = DB::table(self::TABLE)
+                ->where('store_id', $store)
+                ->whereIn('order_id', array_values($ids))
+                ->get(['order_id', 'stage']);
+        } catch (\Throwable $theReadFailed) {
+            Log::warning('Order fulfilment stages could not be read; they read as not started', [
+                'store_id' => $store,
+                'orders' => count($ids),
+                'error' => $theReadFailed->getMessage(),
+            ]);
+
+            return [];
+        }
+
+        $stages = [];
+
+        foreach ($rows as $row) {
+            if (is_string($row->stage)) {
+                $stages[(int) $row->order_id] = $row->stage;
+            }
+        }
+
+        return $stages;
+    }
+
+    /**
      * The whole stage row for this order, or `null` when none is recorded.
      *
      * @param  mixed  $storeId

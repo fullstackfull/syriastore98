@@ -9439,6 +9439,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         'country_id' => 'nullable|integer|exists:countries,id',
         'postcode' => 'nullable|string|max:20',
         'additional_note' => 'nullable|string',
+        /*
+         * `ORD-007`. ADDITIVE AND OPTIONAL: this is `POST api/admin/createOrderViaApi`, the shipped
+         * Flutter admin app's own order writer, and the app does not send this key — so every
+         * existing call behaves byte for byte as before and still records `manual`. A merchant who
+         * takes an order by phone while standing in the shop should be able to say so from the app
+         * as well as from the web form, which is the parity rule Phase 02 states.
+         *
+         * `Order::MANUAL_CHANNELS` for the same reason the web form uses it: `storefront` and `pos`
+         * are written by paths that observed what they record, and accepting them here would let a
+         * typed order claim a provenance nobody witnessed.
+         */
+        'order_source' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Models\Order::MANUAL_CHANNELS)],
     ]);
 
     /*
@@ -9813,7 +9825,10 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             // as the web form, because the provenance recorded is the path that created the
             // order, not the device that reached it. A column that separated web from app would
             // answer a question nobody on this screen asks and would double the vocabulary.
-            'order_source' => \App\Models\Order::SOURCE_MANUAL,
+            //
+            // `ORD-007`: WHICH conversation is a different question from WHICH device, and it is
+            // the one the plan names. Unsent means `manual`, exactly as before.
+            'order_source' => $validated['order_source'] ?? \App\Models\Order::SOURCE_MANUAL,
             'created_by' => $userId,
         ]);
 

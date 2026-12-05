@@ -79,6 +79,55 @@ class OrderNoteController extends Controller
     }
 
     /**
+     * `ORD-005` — CORRECT THE WORDING OF A NOTE SOMEBODY TYPED.
+     *
+     * The plan permits editing «بيانات التوصيل والملاحظات»; the delivery-data half is
+     * `OrderDeliveryDetailController` and this is the notes half. Until now a note could be added
+     * and removed and never corrected, so a typo in a note shown to the CUSTOMER
+     * (`note_type = 'to_customer'` is rendered on the shopper's own order page) could only be
+     * fixed by deleting the note and writing a new one — which moves it to the bottom of the
+     * timeline and changes its timestamp, so the record stops matching when the thing was said.
+     *
+     * ONLY THE TEXT MOVES. `note_type` IS NOT ACCEPTED, and that is a rule rather than an
+     * omission: the two values differ in WHO CAN SEE the note — a `to_customer` note is read back
+     * by `AccountProfileController::customerorder()` and the storefront order-detail handler and
+     * shown to the shopper, a `private_note` by neither — so flipping it is not a correction of
+     * wording, it is a disclosure (or a retraction) of something the shopper may already have
+     * read. `order_id`, `store_id` and `created_by` are not accepted either: this door rewrites
+     * one column.
+     *
+     * THE NOTE COMES FROM THE ROUTE'S BOUND MODEL AND NOT FROM THE BODY. `Request::__get` reads
+     * `all()` BEFORE route parameters (`P1-ORD-04`), so a posted `order_note` or `id` would beat
+     * the URL segment on any handler that read the request for it. Nothing here does: the bound
+     * `OrderNote` is the only subject, and the policy decides on THAT row.
+     *
+     * `max:5000` MATCHES `store()` DELIBERATELY, so the two writers cannot disagree about what a
+     * note is. (Measured and REPORTED, not changed here: the column is
+     * `$table->string('notes')` — VARCHAR(255) — so both rules admit text the column is narrower
+     * than. That mismatch predates this door and is the same on the create path; widening the
+     * column is a persistent schema change and the owner's.)
+     */
+    public function update(Request $request, OrderNote $OrderNote)
+    {
+        if (!Auth::user() || !Auth::user()->can('update', $OrderNote)) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
+        $validator = \Validator::make($request->all(), [
+            'note' => 'required|string|max:5000',
+        ]);
+
+        if ($validator->fails()) {
+            return redirect()->back()->with('error', $validator->getMessageBag()->first());
+        }
+
+        $OrderNote->notes = $request->note;
+        $OrderNote->save();
+
+        return redirect()->back()->with('success', __('Note updated successfully.'));
+    }
+
+    /**
      * Remove the specified resource from storage.
      *
      * R4-04 shape: the implicitly bound OrderNote was the ONLY authorization

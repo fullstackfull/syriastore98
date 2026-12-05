@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,387 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,393 Blade
  * files of which 500 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -968,7 +968,18 @@ final class UnescapedOutputCensusTest extends TestCase
            reports four views this merge keeps as deletions and would have made the arithmetic
            read -2. The five figures below are unchanged on the merged tree too, re-measured
            here rather than carried over. */
-        $this->assertSame(1387, count(Census::bladeFiles($this->root())),
+        /* 1,387 AND 1,387 WERE THE SAME NUMBER FROM DIFFERENT TREES, WHICH IS THE TRAP A SUM
+           WALKS INTO [2026-12-05, the `c-inv` merge]. Both lanes added SIX views to a base of
+           1,381, so both asserted 1,387 -- agreeing figures that agreed about nothing, since the
+           two sets of six are disjoint. The merged tree holds 1,393, measured. AN INTEGRATOR WHO
+           SAW THE TWO SIDES MATCH AND CONCLUDED THERE WAS NOTHING TO RESOLVE WOULD HAVE SHIPPED A
+           FIGURE SIX SHORT, and git would not have called it a conflict at all had the two lanes
+           touched different lines. Lane C-INV's six: the stock-levels screen, the warehouse
+           transfer form, the follow-up centre, the two order-edit partials and the cart
+           line-availability partial. The f-mkt lane's two and the channel lane's four are named
+           in the paragraphs above. The five figures below were re-measured on the merged tree in
+           the same run and none moved. */
+        $this->assertSame(1393, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(500, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

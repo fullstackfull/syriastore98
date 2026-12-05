@@ -214,6 +214,70 @@ class Ord008FulfilmentStageRecordTest extends TestCase
         );
     }
 
+    /**
+     * THE BATCH READER IS SCOPED THE SAME WAY THE SINGLE READ IS, and this case exists because the
+     * screen that uses it cannot prove that.
+     *
+     * {@see OrderFulfilment::stagesFor()} was added on 2026-12-05 so the follow-up centre can read
+     * a page of stages in one query instead of twenty-five. Its only caller hands it ids that its
+     * own `where('store_id')` already filtered, so dropping the predicate here would not change
+     * that screen's output and the screen's own cross-tenant case stays green either way --
+     * measured, as a declared survivor in `mutate-ord003-fulfilment-dimension.py`.
+     *
+     * `order_fulfilment_stages` is not in `config/tenancy.php`'s `scoped_models`, so no global
+     * scope would supply the predicate for the next caller that is less careful. This asserts it
+     * at the service, where it is actually written.
+     */
+    public function test_the_batch_reader_refuses_another_stores_rows(): void
+    {
+        $orderA = $this->makeOrder(self::STORE_A, FulfilmentStateMachine::PENDING);
+        $orderB = $this->makeOrder(self::STORE_B, FulfilmentStateMachine::PENDING);
+
+        $this->service()->record(self::STORE_A, $orderA->id, FulfilmentStage::PICKED, self::ACTOR);
+        $this->service()->record(self::STORE_B, $orderB->id, FulfilmentStage::PACKED, self::ACTOR);
+
+        $ids = [$orderA->id, $orderB->id];
+
+        $this->assertSame(
+            [$orderA->id => FulfilmentStage::PICKED],
+            $this->service()->stagesFor(self::STORE_A, $ids),
+            'store A asked about both ids and may be told about one. Without the store predicate '
+            . "this answers with store B's stage as well."
+        );
+
+        $this->assertSame(
+            [$orderB->id => FulfilmentStage::PACKED],
+            $this->service()->stagesFor(self::STORE_B, $ids)
+        );
+    }
+
+    /**
+     * An order with no row is OMITTED rather than reported as `not_started`, so the caller decides
+     * what an absence means. A reader that invented twenty-five identical values would be making
+     * that decision for every caller at once.
+     */
+    public function test_the_batch_reader_omits_an_order_with_no_row(): void
+    {
+        $recorded = $this->makeOrder(self::STORE_A, FulfilmentStateMachine::PENDING);
+        $untouched = $this->makeOrder(self::STORE_A, FulfilmentStateMachine::PENDING);
+
+        $this->service()->record(self::STORE_A, $recorded->id, FulfilmentStage::PICKED, self::ACTOR);
+
+        $stages = $this->service()->stagesFor(self::STORE_A, [$recorded->id, $untouched->id]);
+
+        $this->assertSame([$recorded->id => FulfilmentStage::PICKED], $stages);
+        $this->assertArrayNotHasKey($untouched->id, $stages);
+
+        /* Rubbish in the id list is dropped, not handed to the driver. */
+        $this->assertSame(
+            [$recorded->id => FulfilmentStage::PICKED],
+            $this->service()->stagesFor(self::STORE_A, [$recorded->id, 0, -1, 'abc', null])
+        );
+
+        $this->assertSame([], $this->service()->stagesFor(self::STORE_A, []));
+        $this->assertSame([], $this->service()->stagesFor(0, [$recorded->id]));
+    }
+
     public function test_recording_a_stage_writes_nothing_to_delivered_status(): void
     {
         /*

@@ -1575,6 +1575,25 @@ run_one verify-support001-ticket-reference-index-on-mysql \
   "SUPPORT001_MYSQL_DATABASE=support001_verify" "SUPPORT001_MYSQL_USERNAME=${USER_NAME}" \
   "SUPPORT001_MYSQL_PASSWORD=${PASS}"
 
+# `INV-003` -- THE WAREHOUSE TRANSFER, WHICH SQLITE CANNOT MEASURE AT ALL.
+#
+# Laravel's SQLite grammar compiles `lockForUpdate()` to NOTHING and SQLite serialises writers, so
+# the suite can prove the arithmetic and not one of this script's claims. What it measures on a
+# real engine: two transfers out of the same explicit warehouse (the second blocks, then affects
+# ZERO rows once the first commits), two out of the DEFAULT (the second blocks on the product row
+# and then refuses, because the default's holding is derived), two onto the same EMPTY destination
+# (both moves survive -- without the lock the second `upsert`'s ON DUPLICATE KEY UPDATE would
+# discard the first), the unsigned column under `strict => false`, and the unique index.
+#
+# Section E is REPORTED AND CANNOT FAIL THE RUN, deliberately: it measures the stated BOUND of the
+# transfer's lock -- `allocate()`'s read-then-write is NOT serialised against a transfer, and the
+# explicit sum reached 150 against a total of 100 on a real engine. That is a pre-existing
+# `allocate()` defect, named rather than silently absorbed.
+run_one verify-warehouse-transfer-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=warehouse_transfer_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
+  "FRESH_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

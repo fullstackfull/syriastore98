@@ -175,19 +175,29 @@ class OrderSourceAttributionTest extends SecurityTestCase
      * This test keeps a narrow and honest job: the values are distinct and in the order the
      * filter offers them.
      *
-     * A FOURTH SOURCE ARRIVED ON 2026-12-05 and this is where it was noticed. `DATA-007` added
-     * `import` for rows brought in from an external channel as history, and the ratchet went red
-     * naming four values where it expected three -- which is the ratchet doing its job, because
-     * nothing else in the suite would have said that the vocabulary had grown. Checked before
-     * widening it rather than after: `OrderDataTable` matches the filter against `Order::SOURCES`
-     * and `TableFilterMemory` reads the same constant, so `import` really is filterable, and
-     * `Order::orderSourceLabel()` names it. The distinctness assertions are now a loop, so a fifth
-     * value cannot be added as a duplicate of an existing one and go unnoticed.
+     * THREE UNTIL 2026-12-05, WHEN TWO LANES WIDENED THIS VOCABULARY ON THE SAME DAY AND THIS
+     * RATCHET IS WHERE BOTH WERE NOTICED. `DATA-007` added `import` for rows carried in from
+     * another system as history; `ORD-007` added `phone` and `chat`, because the plan names three
+     * manual channels and the column held one. Neither lane could see the other's value, so the
+     * ordered list below is true only of the merged tree -- which is the same lesson the raw-SQL
+     * censuses in this merge record, arriving in a vocabulary instead of a count.
+     *
+     * DISTINCTNESS IS COMPUTED RATHER THAN SPELLED OUT, which is the half of lane C's change that
+     * survives unchanged: three constants took three pairwise comparisons, six would take fifteen,
+     * and a hand-written list of pairs is exactly the shape where the pair nobody wrote is the one
+     * that collides. The computed assertion already sits in the tail of this method, so lane C's
+     * second copy of it was dropped here rather than merged -- two identical assertions are not
+     * twice the evidence.
+     *
+     * Checked before widening rather than after, for all three new values: `OrderDataTable`
+     * matches the filter against `Order::SOURCES` and `TableFilterMemory` reads the same constant,
+     * so each is really filterable, and the loop at the end of this method asserts that every one
+     * of the six has a label.
      */
     public function test_the_sources_are_distinct_values_in_a_fixed_order(): void
     {
         $this->assertSame(
-            ['pos', 'manual', 'storefront', 'import'],
+            ['pos', 'manual', 'phone', 'chat', 'storefront', 'import'],
             Order::SOURCES,
             'the vocabulary the filter, the bar and the labels all read from'
         );

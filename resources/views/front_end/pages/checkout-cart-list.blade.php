@@ -27,6 +27,9 @@
                             @endif
                         </p>
                         <p class="text-sm text-gray-500">{{ $product->qty . ' x ' . currency_format_with_sym($product->final_price / $product->qty, $store->id) }}</p>
+                        {{-- `INV-006`: the LAST screen before payment. If the note is anywhere, it
+                             has to be here. --}}
+                        @include('front_end.partials.cart-line-availability')
                     </div>
                     <div class="price">
                         {!! \App\Models\Product::ManageCheckoutPrice($product, $store) !!}

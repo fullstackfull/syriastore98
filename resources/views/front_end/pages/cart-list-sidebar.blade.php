@@ -32,6 +32,7 @@
                 <p class="text-sm text-gray-600">@if ($product->variant_id != 0)
                         {!! \App\Models\ProductVariant::variantlist($product->variant_id) !!}
                     @endif</p>
+                @include('front_end.partials.cart-line-availability')
                 <div class="flex justify-between items-center mt-2 gap-2 flex-wrap">
                     <div class="qty-spinner flex items-center border rounded-md max-w-[90px] w-full">
                         <button

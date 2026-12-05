@@ -573,6 +573,19 @@
                                                          reliably link to. --}}
                                                     <span class="h6 text-sm ss-text-strong">{{ $item['name'] }}</span> <br>
                                                     <span class="text-sm"> {{ $item['variant_name'] }} </span>
+                                                    {{-- INV-006. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK?
+                                                         `place_order()` writes product_json from the cart list
+                                                         verbatim, so the basket slice's `availability` key is
+                                                         already on every line of every order placed since and
+                                                         nothing read it: a pre-ordered line printed here exactly
+                                                         like one on the shelf. The word, not the colour, carries
+                                                         the meaning, and a line from before that slice has no key
+                                                         at all and is left unmarked rather than called in stock. --}}
+                                                    @if (\App\Support\Commerce\SaleAvailability::lineWasBackorder($item))
+                                                        <br><span class="ss-badge ss-badge--info"
+                                                                  data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
+                                                        <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')
@@ -773,6 +786,8 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                         here would also be the wrong gate: it answers nothing about WHICH store's
                         order this is, and `Order` is not in `config/tenancy.php`'s `scoped_models`.
                     --}}
+                    @include('order.partials.delivery-detail-edit')
+
                     @include('order.partials.fulfilment-stage')
 
                     {{-- RET-003 / RET-004 / RET-007. Draws nothing when this order records no
@@ -845,6 +860,14 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                                 {!! Form::close() !!}
                                                 @endpermission
                                             </div>
+                                            {{-- ORD-005. The "edited" marker for every reader, and
+                                                 the correction form for the note's own author.
+                                                 OUTSIDE `cart-time-wrapper` on purpose: that
+                                                 wrapper is a one-line flex row justified to the
+                                                 end, and a disclosure panel inside it would open
+                                                 into a narrow column. The partial's own docblock
+                                                 carries why its marker uses no `.time` class. --}}
+                                            @include('order.partials.note-edit', ['note' => $note])
                                         </div>
                                     </div>
                             @endforeach

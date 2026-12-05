@@ -79,6 +79,17 @@
                                         @if ($ssLine['returned'])
                                             <br><span class="ss-badge ss-badge--warning">{{ __('Returned') }}</span>
                                         @endif
+                                        {{-- INV-006. THE ONE THING A PACKER CANNOT WORK OUT FROM THE SHELF.
+                                             This unit was sold beyond available stock, so it is not there to
+                                             pick; without the line the packer searches, finds nothing, and
+                                             cannot tell a deliberate pre-order from a stock error. The note
+                                             is printed as WORDS and not as a colour, because this document
+                                             is printed and is routinely printed in black and white. --}}
+                                        @if ($ssLine['backorder'])
+                                            <br><span class="ss-badge ss-badge--info"
+                                                      data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
+                                            <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
+                                        @endif
                                     </th>
                                     <td class="ss-packing-slip__code">
                                         {{ $ssLine['code'] ?: '—' }}

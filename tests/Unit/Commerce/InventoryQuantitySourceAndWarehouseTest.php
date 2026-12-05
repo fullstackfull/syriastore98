@@ -37,6 +37,7 @@ use PHPUnit\Framework\TestCase;
  *              `warehouses` + `product_warehouse_stock`, `App\Services\WarehouseInventory`.
  *   `INV-002`  **STILL ONE THIRD BUILT, and the fraction did not move.** The warehouse dimension
  *              adds no reserved quantity and no stored available quantity — see below.
+ *              **SUPERSEDED AGAIN, 2026-12-04 — see the `INV-002` section, which is rewritten.**
  *   `INV-003`  **UNCHANGED.** Still one of four nouns, still order-events-only, still absent in
  *              production. A transfer between two warehouses is now *expressible* in the schema
  *              and is still not *implemented*: there is no transfer surface, no movement reason for
@@ -53,26 +54,46 @@ use PHPUnit\Framework\TestCase;
  *              lifecycle, and must not be read as `INV-008` delivered.
  *
  * -------------------------------------------------------------------------------------------------
- * `INV-002`: ONE OF THE THREE QUANTITIES EXISTS.
+ * `INV-002`: ALL THREE QUANTITIES NOW HAVE A SINGLE SOURCE, AND IT STORES NOTHING (2026-12-04).
  *
- * `INV-002` asks for a single source for THREE quantities -- actual (الفعلية), reserved (المحجوزة)
- * and available (المتاحة). Measured:
+ * **THE PARAGRAPH THAT STOOD HERE IS SUPERSEDED AND IS QUOTED SO THE DATE IS RECOVERABLE:**
  *
- *   ACTUAL     EXISTS and genuinely is single-source. `products.product_stock` and
- *              `product_variants.stock` are authoritative, and `ProductStockService` is the only
- *              thing that moves them on an order path (asserted separately by
- *              {@see Inv005ReservationPointTest}).
- *   RESERVED   NO REPRESENTATION. No table, no column, no code concept, under any spelling.
- *   AVAILABLE  NO REPRESENTATION, and it is not derivable either: available = actual - reserved,
- *              and reserved does not exist.
+ *     ACTUAL     EXISTS and genuinely is single-source. [...]
+ *     RESERVED   NO REPRESENTATION. No table, no column, no code concept, under any spelling.
+ *     AVAILABLE  NO REPRESENTATION, and it is not derivable either: available = actual - reserved,
+ *                and reserved does not exist.
+ *     So `INV-002` is **one third built**.
  *
- * The four schema hits for a broad reserved/available pattern across 277 migrations are all
+ * **THE SECOND HALF OF THE `AVAILABLE` LINE WAS THE ERROR, and it is the one that kept the
+ * requirement shut.** *"It is not derivable either"* assumed reserved had to be STORED before
+ * available could be computed. It does not: stock on this platform is decremented at ORDER
+ * CONFIRMATION (`INV-005`, asserted by {@see Inv005ReservationPointTest}), so the committed units
+ * are **already out of** `products.product_stock` and all three quantities are arithmetic over rows
+ * that exist today. {@see \App\Support\Commerce\InventoryQuantities} is that arithmetic:
+ *
+ *   recorded   `products.product_stock` / `product_variants.stock` exactly as stored, negatives
+ *              included. Still the only figure the sale gate names — unchanged.
+ *   available  `max(0, recorded)` — `INV-009` at product level, where the warehouse dimension's own
+ *              clamp never reached (it is gated on a table no live store has).
+ *   reserved   units on orders whose goods PROVABLY have not left, read through
+ *              `OrderStateDimensions`' `NOT_REACHED`; an order the column cannot speak for is
+ *              counted as undetermined and excluded, never guessed.
+ *   on hand    `recorded + reserved` — the units physically still in the shop (الفعلية).
+ *
+ * **IT IS STILL NOT A RESERVATION LEDGER, AND THAT DISTINCTION IS WHY IT NEEDED NO DECISION.** The
+ * reserved/available split the traceability row reserves to the owner is reserved *because* *"a
+ * reservation changes **when** stock becomes unbuyable, i.e. oversell behaviour"*. Nothing here
+ * changes when anything becomes unbuyable: no column is added, no figure is stored, the conditional
+ * `UPDATE ... WHERE product_stock >= ?` is untouched, and no figure can disagree with it because
+ * every figure is derived from it. {@see test_the_derived_quantity_source_stores_nothing} asserts
+ * that rather than leaving it as prose. A second column the sale gate had to consult remains unbuilt
+ * and remains the owner's.
+ *
+ * The four schema hits for a broad reserved/available pattern across the migrations are all
  * something else, and each is declared below: `jobs.reserved_at` and `jobs.available_at` are
  * Laravel's queue, `store_wallets.available_balance` is money, and `pre_order_settings.
- * available_date` is a date belonging to `INV-006`'s pre-order feature.
- *
- * So `INV-002` is **one third built**. Saying "single source: satisfied" because the actual
- * quantity has one owner would answer a different question from the one the decision asks.
+ * available_date` is a date belonging to `INV-006`'s pre-order feature. **That absence is unchanged
+ * and is the point** — the three quantities arrived with no schema at all.
  *
  * -------------------------------------------------------------------------------------------------
  * `INV-003`: ONE OF ITS FOUR NOUNS EXISTS, AND IT IS NARROWER THAN THE WORD SUGGESTS.
@@ -390,6 +411,46 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
      * The schema census above could be satisfied by a reservation held somewhere other than a
      * column -- in a cache, say. This asserts the absence in `app/` too.
      */
+    /**
+     * `INV-002`'s DERIVED SOURCE EXISTS AND STORES NOTHING — both halves, 2026-12-04.
+     *
+     * The whole argument that the three quantities could be built without an owner decision is that
+     * they are a PROJECTION: no column, no stored figure, no second thing the sale gate consults. So
+     * it is asserted here, in the census that previously recorded the absence, rather than left as
+     * prose in the class that benefits from it.
+     *
+     * Read off the source with comments stripped, because this file's own paragraphs above now
+     * discuss every spelling being searched for — which is CLAUDE.md §3's census-reads-comments trap
+     * arriving in the census that records it.
+     */
+    public function test_the_derived_quantity_source_stores_nothing(): void
+    {
+        $path = dirname(__DIR__, 3) . '/app/Support/Commerce/InventoryQuantities.php';
+
+        $this->assertFileExists($path,
+            'INV-002 asks for a single source for actual, reserved and available quantities. '
+            . 'InventoryQuantities is that source; if it has been removed, the three quantities '
+            . 'have no owner again and the superseded paragraph above becomes true once more.');
+
+        $code = php_strip_whitespace($path);
+
+        foreach (['update(', 'insert(', 'delete(', 'increment(', 'decrement(', '->save('] as $write) {
+            $this->assertStringNotContainsString(
+                $write,
+                $code,
+                'INV-002\'s source performed a WRITE (`' . $write . '`). The reserved/available '
+                . 'split is reserved to the owner precisely because a stored reservation changes '
+                . 'WHEN stock becomes unbuyable; a projection does not, and that is the only '
+                . 'reason this could be built. A write here makes it the thing the owner reserved.'
+            );
+        }
+
+        $this->assertStringContainsString('max(0,', $code,
+            'INV-009\'s clamp — «عدم اعتبار المخزون السالب متاحاً للبيع الفوري» — is what makes '
+            . 'the available quantity different from the recorded one. Without it the three '
+            . 'figures are two.');
+    }
+
     public function test_no_code_concept_of_reserved_or_available_stock_exists(): void
     {
         $root = dirname(__DIR__, 3) . '/app';

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Commerce;
 
+use App\Support\Orders\FulfilmentStage;
 use App\Support\Orders\OrderStateDimensions;
 use App\Support\Orders\FulfilmentStateMachine;
 use PHPUnit\Framework\TestCase;
@@ -174,25 +175,177 @@ class Ord003StateDimensionsTest extends TestCase
     }
 
     /**
-     * The fulfilment dimension answers with a named absence for EVERY input, including the inputs
-     * that look like fulfilment.
+     * THIS CASE WAS INVERTED ON 2026-12-05, AND THE OLD ASSERTION IS THE REASON IT EXISTS.
+     *
+     * It used to assert that the fulfilment dimension answers
+     * `REASON_NO_FULFILMENT_STATE_EXISTS` for EVERY input -- a true statement when it was written
+     * on 2026-11-26, and false three days later: `ORD-008` landed `order_fulfilment_stages`
+     * (migration `2026_11_29_000100`) on 2026-11-29, so the dimension this class reported as
+     * having "no representation anywhere in the schema -- not a value, not a column" acquired a
+     * column, a table and a workflow.
+     *
+     * `FulfilmentStage`'s own docblock recorded the disagreement rather than hiding it: *"AND THAT
+     * CLASS STILL ANSWERS `UNKNOWN` FOR THE FULFILMENT DIMENSION, WHICH IS NOT AN OVERSIGHT ...
+     * Connecting the two is a design question rather than a line of wiring."* That design question
+     * is settled here, by the cheaper of the two options it named: **a new parameter, not a query**
+     * -- so the projection's standing promise to read its inputs and touch no database survives.
+     *
+     * What is pinned now is that the dimension is reported when the caller supplies it, and that a
+     * caller who supplies nothing gets a reason naming THAT, rather than a false claim about the
+     * schema.
      */
-    public function test_the_fulfilment_dimension_is_an_absence_and_says_why(): void
+    public function test_the_fulfilment_dimension_is_reported_when_the_caller_supplies_it(): void
     {
-        foreach ([null, '', '-', 0, 1, 2, 3, 4, 5, 6, 7, 8, 99] as $raw) {
-            $projection = OrderStateDimensions::forStatus($raw);
+        foreach (FulfilmentStage::SEQUENCE as $stage) {
+            foreach ([null, '', '-', 0, 1, 2, 3, 4, 5, 6, 7, 8, 99] as $raw) {
+                $projection = OrderStateDimensions::forStatus($raw, null, $stage);
+
+                $this->assertSame(
+                    $stage,
+                    $projection['fulfilment'],
+                    'stage=' . $stage . ' raw=' . var_export($raw, true)
+                );
+                $this->assertNull(
+                    $projection['fulfilment_reason'],
+                    'A reported dimension carries no reason. stage=' . $stage
+                );
+            }
+        }
+    }
+
+    /**
+     * The fulfilment stage is INDEPENDENT of `delivered_status`, which is the whole point of
+     * `ORD-003`: four dimensions, read separately.
+     *
+     * A `packed` order still reports whatever its lifecycle column holds, and a cancelled order
+     * that was packed before it was cancelled reports both facts without either erasing the other.
+     */
+    public function test_the_fulfilment_stage_does_not_displace_the_other_dimensions(): void
+    {
+        $packedAndConfirmed = OrderStateDimensions::forStatus(
+            FulfilmentStateMachine::STATE_CONFIRMED,
+            null,
+            FulfilmentStage::PACKED
+        );
+
+        $this->assertSame(FulfilmentStage::PACKED, $packedAndConfirmed['fulfilment']);
+        $this->assertSame('confirmed', $packedAndConfirmed[OrderStateDimensions::ORDER]);
+        $this->assertSame(OrderStateDimensions::NOT_REACHED, $packedAndConfirmed[OrderStateDimensions::SHIPPING]);
+
+        $packedThenCancelled = OrderStateDimensions::forStatus(
+            FulfilmentStateMachine::STATE_CANCELLED,
+            null,
+            FulfilmentStage::PACKED
+        );
+
+        $this->assertSame(FulfilmentStage::PACKED, $packedThenCancelled['fulfilment']);
+        $this->assertSame('cancelled', $packedThenCancelled[OrderStateDimensions::ORDER]);
+    }
+
+    /**
+     * A caller who supplies no stage gets a reason about the CALL, not a claim about the schema.
+     *
+     * This is the fail-closed half, and it is what lets every existing two-argument caller keep
+     * working unchanged: they report no fulfilment state, which is true of their input, and they
+     * are not told the dimension does not exist, which is no longer true of the schema.
+     */
+    public function test_a_caller_who_supplies_no_stage_is_told_that_and_not_something_false(): void
+    {
+        foreach ([null, ''] as $supplied) {
+            foreach ([null, '-', 0, 4, 8, 99] as $raw) {
+                $projection = OrderStateDimensions::forStatus($raw, null, $supplied);
+
+                $this->assertSame(
+                    OrderStateDimensions::UNKNOWN,
+                    $projection['fulfilment'],
+                    'raw=' . var_export($raw, true)
+                );
+                $this->assertSame(
+                    OrderStateDimensions::REASON_FULFILMENT_NOT_SUPPLIED,
+                    $projection['fulfilment_reason'],
+                    'raw=' . var_export($raw, true)
+                );
+            }
+        }
+    }
+
+    /**
+     * A stage outside the vocabulary is refused the same way a status outside 0..8 is.
+     *
+     * `order_fulfilment_stages.stage` is a `string(32)` with no database-level enumeration, so a
+     * value the machine does not know is reachable, and projecting it verbatim would put an
+     * unvalidated string where callers expect one of three keys.
+     */
+    public function test_a_stage_outside_the_vocabulary_is_not_projected(): void
+    {
+        foreach (['shipped', 'PICKED ', 'picked_up', 'rubbish', 0, 1] as $bad) {
+            $projection = OrderStateDimensions::forStatus(4, null, $bad);
 
             $this->assertSame(
                 OrderStateDimensions::UNKNOWN,
                 $projection['fulfilment'],
-                'raw=' . var_export($raw, true)
+                'bad=' . var_export($bad, true)
             );
             $this->assertSame(
-                OrderStateDimensions::REASON_NO_FULFILMENT_STATE_EXISTS,
+                OrderStateDimensions::REASON_VALUE_OUTSIDE_VOCABULARY,
                 $projection['fulfilment_reason'],
-                'raw=' . var_export($raw, true)
+                'bad=' . var_export($bad, true)
             );
         }
+    }
+
+    /**
+     * THE RETIRED REASON IS NEVER RETURNED AGAIN, and the constant stays declared.
+     *
+     * Deleting it would erase the record of a claim this codebase made and acted on for three
+     * days. Returning it would be the stale claim itself. So: declared, documented, and asserted
+     * absent from every projection this class can produce.
+     */
+    public function test_the_retired_no_fulfilment_state_reason_is_never_returned(): void
+    {
+        $stages = array_merge([null, '', 'rubbish'], FulfilmentStage::SEQUENCE);
+
+        foreach ($stages as $stage) {
+            foreach ([null, '', '-', 0, 1, 2, 3, 4, 5, 6, 7, 8, 99] as $raw) {
+                $projection = OrderStateDimensions::forStatus($raw, null, $stage);
+
+                $this->assertNotSame(
+                    OrderStateDimensions::REASON_NO_FULFILMENT_STATE_EXISTS,
+                    $projection['fulfilment_reason'],
+                    'stage=' . var_export($stage, true) . ' raw=' . var_export($raw, true)
+                );
+            }
+        }
+
+        $this->assertTrue(
+            defined(OrderStateDimensions::class . '::REASON_NO_FULFILMENT_STATE_EXISTS'),
+            'The constant stays declared so the history it records is not erased.'
+        );
+    }
+
+    /**
+     * `forOrder()` reads a stage the caller has already attached, and performs no query to find
+     * one that is missing.
+     *
+     * The no-query promise is the reason the third parameter exists at all, so it is asserted
+     * against a plain object that no database could answer for.
+     */
+    public function test_for_order_reads_an_attached_stage_and_invents_nothing(): void
+    {
+        $withStage = (object) [
+            'delivered_status' => 4,
+            'payment_status' => null,
+            'fulfilment_stage' => FulfilmentStage::PICKED,
+        ];
+
+        $this->assertSame(FulfilmentStage::PICKED, OrderStateDimensions::forOrder($withStage)['fulfilment']);
+
+        $withoutStage = (object) ['delivered_status' => 4, 'payment_status' => null];
+
+        $this->assertSame(
+            OrderStateDimensions::REASON_FULFILMENT_NOT_SUPPLIED,
+            OrderStateDimensions::forOrder($withoutStage)['fulfilment_reason']
+        );
     }
 
     /**

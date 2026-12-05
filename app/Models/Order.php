@@ -90,10 +90,37 @@ class Order extends Model
      */
     public const SOURCE_IMPORT = 'import';
 
+    /**
+     * `ORD-007` — THE TWO CHANNELS THE PLAN NAMES AND THE COLUMN COULD NOT TELL APART.
+     *
+     * Plan text, verbatim from `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` §04-C:
+     *
+     *     ORD-007  الطلبات اليدوية من الهاتف والدردشة ونقطة البيع.
+     *              MANUAL ORDERS from THE PHONE, CHAT and POINT OF SALE
+     *
+     * Three channels are named and the vocabulary held two. Point of sale was always separate
+     * (`PosController` writes `SOURCE_POS`), but a phone order and a chat order both landed on
+     * `manual` — so a merchant could see that an order was typed and never which conversation it
+     * came out of. In this market that is not a cosmetic distinction: chat commerce is a primary
+     * channel, and "how many of these came from WhatsApp rather than a phone call" is a question
+     * about where to put staff.
+     *
+     * ADDITIVE AND SAFE BY CONSTRUCTION. Every reader of this column already reads it THROUGH
+     * `SOURCES` or `orderSourceLabel()` — the DataTable's filter ("a value added to `Order::SOURCES`
+     * cannot become filterable in one place and not the other"), `TableFilterMemory`'s receipt, and
+     * both analytics `groupBy('order_source')` figures, which name an unrecognised key as an
+     * absence WITH ITS REASON. So two new values propagate to all of them, and the one place that
+     * needed a decision rather than a constant is the badge variant.
+     */
+    public const SOURCE_PHONE = 'phone';
+    public const SOURCE_CHAT = 'chat';
+
     /** The whole vocabulary, in the order the filter offers it. */
     public const SOURCES = [
         self::SOURCE_POS,
         self::SOURCE_MANUAL,
+        self::SOURCE_PHONE,
+        self::SOURCE_CHAT,
         self::SOURCE_STOREFRONT,
         self::SOURCE_IMPORT,
     ];
@@ -115,12 +142,49 @@ class Order extends Model
     public const SALE_SOURCES = [
         self::SOURCE_POS,
         self::SOURCE_MANUAL,
+        /* `ORD-007` x `DATA-007`, classified in the merge that brought the two rules together
+           (2026-12-05) and classified DELIBERATELY, because the partition ratchet in
+           `HistoricalOrderImportSalesExclusionTest` refuses a source that is in neither set.
+           A phone order and a chat order ARE new sales: a merchant took an order from a customer
+           who had not bought yet, which is demand this store just received. They are new SPELLINGS
+           of what this column previously recorded as `manual`, not a new kind of row, and that is
+           the whole argument -- an order that used to count must not stop counting because the
+           merchant can now say which conversation it came out of.
+           NO SALES FIGURE MOVES EITHER WAY, AND THAT WAS MEASURED, NOT ASSUMED. `onlyNewSales()`
+           is written as `orWhereNotIn(NON_SALE_SOURCES)` rather than as `whereIn(SALE_SOURCES)`,
+           so an unclassified source is COUNTED, and nothing queries this constant at all -- its
+           two readers are `@see` references. The fail-safe runs the right way round: a source
+           somebody forgets to classify keeps appearing in revenue instead of silently vanishing
+           from it, and the ratchet is what makes the omission visible rather than the money. */
+        self::SOURCE_PHONE,
+        self::SOURCE_CHAT,
         self::SOURCE_STOREFRONT,
     ];
 
     /** @see self::SALE_SOURCES */
     public const NON_SALE_SOURCES = [
         self::SOURCE_IMPORT,
+    ];
+
+    /**
+     * `ORD-007` — WHAT A MERCHANT TYPING AN ORDER MAY CLAIM IT CAME FROM.
+     *
+     * **A STRICT SUBSET OF `SOURCES`, AND THAT IS THE WHOLE POINT.** `storefront` and `pos` are
+     * written by their own paths — `PaymentService`, the gateway return handlers, `PosController` —
+     * and each of those writes is a record of something the platform OBSERVED. Letting the manual
+     * form post either would let a merchant label a typed order as a shopper's own checkout or as
+     * a till sale, which is a fabrication of provenance in the one column built to answer
+     * "which path created this order". `order_source`'s own docblock makes the same argument about
+     * NULL: an absence must not become a category somebody can store.
+     *
+     * `manual` stays FIRST and stays the default, so a merchant who does not answer records what
+     * they recorded before this existed: a typed order, channel unstated. That is honest, and it
+     * is why this is not a required field.
+     */
+    public const MANUAL_CHANNELS = [
+        self::SOURCE_MANUAL,
+        self::SOURCE_PHONE,
+        self::SOURCE_CHAT,
     ];
 
     /**
@@ -136,6 +200,11 @@ class Order extends Model
         return match ((string) $source) {
             self::SOURCE_POS => __('Point of sale'),
             self::SOURCE_MANUAL => __('Entered manually'),
+            /* `ORD-007`: the merchant's own words for the two conversations. "Taken by phone" and
+               "Taken in chat" rather than "Phone" and "Chat", because the cell sits beside
+               "Entered manually" and the parallel reading is what makes the three a set. */
+            self::SOURCE_PHONE => __('Taken by phone'),
+            self::SOURCE_CHAT => __('Taken in chat'),
             self::SOURCE_STOREFRONT => __('Storefront'),
             /* `DATA-007`. Named as what it is, so a merchant reading the list or the channel
                breakdown can see that these rows are history rather than this period's demand --

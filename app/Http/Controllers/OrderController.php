@@ -135,6 +135,20 @@ public function store(Request $request)
                 }
             },
         ],
+        /*
+         * `ORD-007` — WHICH CONVERSATION THIS ORDER CAME OUT OF.
+         *
+         * `nullable`, because a merchant who does not answer records what they recorded before this
+         * field existed: a typed order, channel unstated. Making it required would force a guess
+         * into a provenance column, which is the fabrication `order_source`'s own docblock forbids.
+         *
+         * `Order::MANUAL_CHANNELS` AND NOT `Order::SOURCES`. The wider list holds `storefront` and
+         * `pos`, each written by a path that OBSERVED the thing it records — so accepting either
+         * here would let a typed order be labelled as a shopper's own checkout or a till sale.
+         * Read from the model rather than written out, so the constraint cannot drift from the
+         * vocabulary.
+         */
+        'order_source' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Models\Order::MANUAL_CHANNELS)],
         'delivery_price' => 'nullable|numeric|min:0',
         'tax_price' => 'nullable|numeric|min:0',
         'final_price' => 'required|numeric|min:0',
@@ -152,6 +166,27 @@ public function store(Request $request)
     if ($validator->fails()) {
         return redirect()->back()->withErrors($validator)->withInput();
     }
+
+    /*
+     * `ORD-007` -- WHICH CONVERSATION THIS ORDER CAME OUT OF.
+     *
+     * READ FROM THE VALIDATOR'S OUTPUT AND NOT FROM `$request`, which matters here for the reason
+     * CLAUDE.md records as `P1-ORD-04`: `Request::__get` reads `all()` BEFORE route parameters, so
+     * reading the request object is reading caller input with no constraint attached.
+     * `validated()` carries only keys the rules named, and this key's rule is
+     * `Rule::in(Order::MANUAL_CHANNELS)` -- so `storefront` and `pos`, each written by a path that
+     * OBSERVED what it records, cannot reach the column from this form at all.
+     *
+     * THE DEFAULT IS SPELLED AT THE WRITE SITE, not here, and that is not decoration.
+     * `OrderSourceWriterCensusTest::test_every_writer_stamps_the_constant_its_path_warrants` reads
+     * a forty-line window around each `Order::create` and requires `Order::SOURCE_MANUAL` inside
+     * it; a default resolved here would satisfy the RULE and not the CENSUS, and the census is
+     * right -- a reader of that array must be able to see what an unanswered select records
+     * without going looking. (Measured: an earlier draft put twenty lines of this prose beside the
+     * write instead, which pushed the constant one line past the window and turned the census red.
+     * The census strips comments but KEEPS their newlines, so prose counts against the window.)
+     */
+    $ssManualChannel = (string) ($validator->validated()['order_source'] ?? '');
 
     /*
      * THE CUSTOMER MUST BE THIS STORE'S.  P4-F025.
@@ -558,9 +593,11 @@ public function store(Request $request)
             'return_status' => 0,
             'additional_note' => $request->additional_note ?? '',
             'store_id' => $storeId,
-            // P2-04-11. The merchant typed this order into the web form; that is the one fact
-            // this column records, and it is recorded by the writer rather than inferred later.
-            'order_source' => \App\Models\Order::SOURCE_MANUAL,
+            // P2-04-11 / `ORD-007`. The merchant typed this order; WHICH conversation it came
+            // out of is theirs to say, and `manual` is what it means when they do not. See
+            // `$ssManualChannel` above for why the value is read from the validator and the
+            // default is spelled HERE rather than there.
+            'order_source' => $ssManualChannel ?: \App\Models\Order::SOURCE_MANUAL,
             'created_by' => auth()->id(),
             
             'currency_code' => $currentCurrencyCode,
@@ -1154,6 +1191,123 @@ public function store(Request $request)
                  * Computed here rather than in Blade because it is two queries, and a query in a
                  * view is how an N+1 reaches a list later.
                  */
+                /*
+                 * `ORD-005`. WHETHER TO OFFER THE DELIVERY-DETAIL CORRECTION FORM.
+                 *
+                 * Both halves of «ضمن الصلاحيات والحالة», asked here so the merchant is not shown
+                 * a form whose submission is certain to be refused -- the same affordance
+                 * discipline as `$ssCanReplaceOrder` and `$ssFulfilmentTargets` above and below.
+                 *
+                 * `OrderDeliveryDetailController::update()` RE-CHECKS BOTH. This is an affordance,
+                 * never the control; a view that decided authorisation would be the defect.
+                 *
+                 * The RAW `delivered_status` is handed to the predicate, not a cast: the column
+                 * holds nine values and `Api\ApiController` writes the literal `-` into it, so a
+                 * `(int)` here would answer for Pending on a row nothing can name.
+                 */
+                $ssDeliveryEditOffered = $ssOrderModel !== null
+                    && \Illuminate\Support\Facades\Gate::allows('editDeliveryData', $ssOrderModel)
+                    && \App\Support\Orders\DeliveryDataEdit::permits($ssOrderModel->delivered_status ?? null);
+
+                /*
+                 * The stored values the form must render, THROUGH THE RAW ATTRIBUTES.
+                 *
+                 * `$ssOrderModel->delivery_date` is NOT the stored column:
+                 * `Order::getDeliveryDateAttribute()` answers null unless `delivered_status == 1`.
+                 * That column is a record of delivery and is deliberately NOT in
+                 * `DeliveryDataEdit::EDITABLE` — see its docblock — but the same hazard applies to
+                 * any accessor this model may grow, so the form reads `getAttributes()` and a
+                 * future accessor cannot make the form render something other than what a
+                 * merchant would be editing.
+                 */
+                $ssDeliveryEditValues = [];
+
+                if ($ssOrderModel !== null) {
+                    $ssStored = $ssOrderModel->getAttributes();
+
+                    foreach (\App\Support\Orders\DeliveryDataEdit::EDITABLE as $ssField) {
+                        $ssDeliveryEditValues[$ssField] = (string) ($ssStored[$ssField] ?? '');
+                    }
+                }
+
+                /*
+                 * `ORD-005`, THE NOTES HALF. WHICH OF THIS ORDER'S NOTES MAY THE VIEWER CORRECT?
+                 *
+                 * The ids, not a boolean, because the answer differs PER NOTE: only the author of
+                 * a note may rewrite it (`OrderNotePolicy::update()` argues why -- `order_notes`
+                 * records no editor, so anyone else's edit would attribute their words to the
+                 * person the author line names).
+                 *
+                 * ASKED THROUGH THE POLICY AND NOT RE-DERIVED HERE. Re-stating "author, both
+                 * permissions, same store" in a view or a controller is how a second idea of the
+                 * rule starts; the gate is the only place that decides, and
+                 * `OrderNoteController::update()` asks it again on the POST. This is an
+                 * affordance, never the control.
+                 *
+                 * THE LOOP IS BOUNDED BY ONE ORDER'S NOTES and costs no query per note: Laratrust
+                 * caches a user's permissions, and the other three conditions read columns that
+                 * are already loaded on the row.
+                 */
+                /*
+                 * `INV-006`. CARRY EACH LINE'S RECORDED AVAILABILITY BACK ONTO THE SCREEN'S COPY.
+                 *
+                 * `Api\ApiController::place_order()` writes `orders.product_json` from the cart
+                 * list VERBATIM, so the `availability` the basket slice records is already stored
+                 * on every line of every order placed since --
+                 * `Inv006OrderRecordNamesThePreOrderTest` drives a real checkout and asserts it.
+                 * `Order::order_detail()` then REBUILDS each line into a fixed eleven-key shape
+                 * and drops every other key, so the fact reached no reader at all: a line sold
+                 * beyond available stock printed exactly like one on the shelf, and the packer
+                 * searched the warehouse for a unit that does not exist.
+                 *
+                 * MERGED HERE RATHER THAN WIDENED IN `order_detail()`, which is the precedent this
+                 * file already sets twice (`order_source` above, the ORD-008 stage keys in
+                 * `Api\DashboardController`): that method builds the array for the merchant web
+                 * screen AND the two API payloads, so a key added there is a wire-format change on
+                 * three surfaces. This is the merchant's screen only, and costs no query --- the
+                 * JSON is already decoded.
+                 *
+                 * KEYED ON `product_id|variant_id` AND NOT ON POSITION. `order_detail()` wraps a
+                 * single-line order stored as a bare object into an array, so the indexes of the
+                 * stored lines and the rebuilt ones are not the same list for that shape. Where
+                 * one order carries the same product and variant twice, both entries hold the
+                 * same availability, so a collision answers the same either way.
+                 *
+                 * AN UNMATCHED OR ABSENT VALUE STAYS NULL, which is "the record does not say" and
+                 * not "it was in stock": `product_json` is historical data and every order placed
+                 * before the basket slice has no such key.
+                 */
+                $ssStoredLines = json_decode((string) ($ssOrderModel->product_json ?? ''), true);
+
+                if (is_array($ssStoredLines) && is_array($order['product'] ?? null)) {
+                    $ssAvailabilityByLine = [];
+
+                    foreach ($ssStoredLines as $ssStored) {
+                        if (!is_array($ssStored)) {
+                            continue;
+                        }
+
+                        $ssKey = ($ssStored['product_id'] ?? ($ssStored['id'] ?? ''))
+                            . '|' . ($ssStored['variant_id'] ?? '');
+
+                        $ssAvailabilityByLine[$ssKey] = $ssStored['availability'] ?? null;
+                    }
+
+                    foreach ($order['product'] as $ssIndex => $ssLine) {
+                        $ssKey = ($ssLine['product_id'] ?? '') . '|' . ($ssLine['variant_id'] ?? '');
+
+                        $order['product'][$ssIndex]['availability'] = $ssAvailabilityByLine[$ssKey] ?? null;
+                    }
+                }
+
+                $ssEditableNoteIds = [];
+
+                foreach ($order_notes as $ssNote) {
+                    if (\Illuminate\Support\Facades\Gate::allows('update', $ssNote)) {
+                        $ssEditableNoteIds[] = (int) $ssNote->id;
+                    }
+                }
+
                 $ssFulfilmentAvailable = \App\Services\OrderFulfilment::available();
                 $ssFulfilmentRow = null;
                 $ssFulfilmentStage = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
@@ -1190,7 +1344,8 @@ public function store(Request $request)
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
                     'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
-                    'ssExchanges', 'ssExchangeProductNames'
+                    'ssExchanges', 'ssExchangeProductNames',
+                    'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds'
                 ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));

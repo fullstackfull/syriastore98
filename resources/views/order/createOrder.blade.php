@@ -97,6 +97,36 @@
                         </div>
                     </div>
 
+                    {{-- `ORD-007`: «الطلبات اليدوية من الهاتف والدردشة ونقطة البيع» — the plan names
+                         three channels and the column could tell apart only the till. This is where
+                         the other two become sayable.
+
+                         `Order::MANUAL_CHANNELS` AND NOT `Order::SOURCES`, read from the model so
+                         the options cannot drift from the validator's `Rule::in`. The wider list
+                         holds `storefront` and `pos`, each written by a path that OBSERVED what it
+                         records; offering either here would let a typed order claim a provenance
+                         nobody witnessed.
+
+                         NO EMPTY OPTION. The default is the first value, `manual`, which is
+                         "Entered manually" — exactly what every order from this form recorded
+                         before this field existed. A blank option would offer the absence as a
+                         choice, and `order_source`'s own docblock refuses that for NULL. --}}
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            {{ Form::label('order_source', __('How this order came in'), ['class' => 'form-label']) }}
+                            <select class="form-select{{ $errors->has('order_source') ? ' is-invalid' : '' }}"
+                                    id="order_source" name="order_source">
+                                @foreach (\App\Models\Order::MANUAL_CHANNELS as $ssChannel)
+                                    <option value="{{ $ssChannel }}"
+                                        @selected(old('order_source', \App\Models\Order::SOURCE_MANUAL) === $ssChannel)>{{ \App\Models\Order::orderSourceLabel($ssChannel) }}</option>
+                                @endforeach
+                            </select>
+                            @error('order_source')
+                                <span class="invalid-feedback" role="alert"><strong>{{ $message }}</strong></span>
+                            @enderror
+                        </div>
+                    </div>
+
                     <div class="col-md-12">
                         <div class="form-group">
                             {{ Form::label('additional_note', __('Additional Note'), ['class' => 'form-label']) }}

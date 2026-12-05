@@ -24,6 +24,9 @@ use App\Http\Controllers\CoingateController;
 use App\Http\Controllers\SspayController;
 use App\Http\Controllers\ToyyibpayController;
 use App\Http\Controllers\PaytabsController;
+use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\OrderDeliveryDetailController;
+use App\Http\Controllers\OrderFollowUpController;
 use App\Http\Controllers\IyziPayController;
 use App\Http\Controllers\BankTransferController;
 use App\Http\Controllers\PayFastController;
@@ -2222,9 +2225,34 @@ Route::get(
     Route::get('warehouses/stock', [WarehouseController::class, 'stock'])->name('warehouses.stock');
     Route::post('warehouses/stock/{product}', [WarehouseController::class, 'allocate'])
         ->name('warehouses.allocate');
+    /*
+     * `INV-003` — the MOVE, beside the SET it complements. A POST under `warehouses/` and not a
+     * segment of `warehouses/stock/{product}`, because the two doors take different bodies and a
+     * single handler branching on which keys arrived is how a posted key ends up deciding which
+     * rule applies. There is no `POST warehouses/{id}`, so `transfer` cannot be read as an id.
+     */
+    Route::post('warehouses/transfer/{product}', [WarehouseController::class, 'transfer'])
+        ->name('warehouses.transfer');
     Route::get('warehouses/{id}/edit', [WarehouseController::class, 'edit'])->name('warehouses.edit');
     Route::put('warehouses/{id}', [WarehouseController::class, 'update'])->name('warehouses.update');
     Route::delete('warehouses/{id}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy');
+
+    /*
+     * `INV-002` / `INV-009` — THE STOCK-LEVELS SCREEN: recorded, available, promised and on hand.
+     *
+     * ONE DECLARATION, ONE VERB, AND NO `store_id` PARAMETER. The handler is a GET that writes
+     * nothing; the store comes from `OperatorStoreSelection::reportStoreId()` and from no request
+     * key, because a tenant predicate built from caller-supplied input is this repository's most
+     * productive defect class. A later declaration for the same method+URI would REPLACE this one
+     * and silently drop this group's middleware, which is why there is no second spelling of the
+     * path — `InventoryDoorTest::test_the_premise_that_the_route_is_declared_once_and_guarded`
+     * asserts it against the resolved route table.
+     *
+     * Deliberately a SIBLING of `warehouses/stock` and not a section of it: that screen answers
+     * *where* the units are and is a no-op for a store with no warehouses, while this one answers
+     * *how many there really are* and is answered for every store.
+     */
+    Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.
@@ -2335,6 +2363,18 @@ Route::get(
     // P2-04-7. A READ-ONLY view of the same orders. GET, because it reads; every status control
     // on it posts to `order.status.change`, which is the only order-status writer.
     Route::get('order-kanban', [OrderController::class, 'order_kanban_view'])->name('order.kanban');
+    /*
+     * `ORD-009` -- THE "NEEDS FOLLOW-UP" CENTRE. A GET, beside the order list's other views.
+     *
+     * Declared ONCE: a later declaration REPLACES an earlier one for the same method and URI,
+     * silently dropping the earlier middleware, and `OrderFollowUpCentreTest` asserts the count.
+     *
+     * NO `store_id` PARAMETER, deliberately and permanently. The store comes from
+     * `OperatorStoreSelection::reportStoreId()` inside the handler; a tenant predicate built from
+     * caller-supplied input is CLAUDE.md's most productive defect class here -- four separate
+     * defects -- and `Order` is in no `scoped_models` list, so there is no scope to fall back on.
+     */
+    Route::get('order-follow-up', [OrderFollowUpController::class, 'index'])->name('order.followup');
 
     /*
      * P2-04-9 -- saved filter views. Inside this group, so `auth` applies; every handler then
@@ -2851,9 +2891,36 @@ Route::get(
    * A new route for a money-adjacent write belongs inside it and nowhere else.
    */
   Route::post('cod-collection', [CodCollectionController::class, 'store'])->name('cod.collection.store')->middleware('themelanguage');
-  // GAP-268. MEASURED: OrderNoteController defines exactly `store` and `destroy`. index /
-  // create / show / edit / update were each an HTTP 500.
-  Route::resource('order-note', OrderNoteController::class)->only(['store', 'destroy']);
+  /*
+   * `ORD-005` -- CORRECTING AN ORDER'S DELIVERY DATA. HERE FOR THE SAME REASON AS ITS NEIGHBOURS.
+   *
+   * Inside this `auth` group, beside `order-status-change` and `order-replace`, because it is the
+   * same kind of operation on the same row and is authorised by the same `OrderPolicy` ability
+   * (`Manage Order`, through `editDeliveryData`). The brace comment above records what being
+   * OUTSIDE this group cost `order-payment-status`: an anonymous arbitrary write on any order in
+   * any store.
+   *
+   * `{id}` IS WHAT THE HANDLER READS, and it is a segment rather than a body field for the reason
+   * measured on `order-status-change`: `Request::__get` reads `all()` before the route parameters,
+   * so a posted `id` wins over the URL and a POST carrying a victim's id acted on the victim.
+   *
+   * NOT A METHOD ON THE `order` RESOURCE, and not `edit`/`update` on it either.
+   * `Ord004Ord005OrderEditContractTest` asserts that resource keeps excluding both verbs, because
+   * an order edit endpoint is what `ORD-004` and `EX-006` forbid. This door writes only
+   * `DeliveryDataEdit::EDITABLE`, which is why it can exist at all, and a separate controller
+   * named for that one job keeps the narrowness readable from the route list.
+   */
+  Route::post('order-delivery-detail/{id}', [OrderDeliveryDetailController::class, 'update'])
+      ->name('order.delivery.detail.update')->middleware('themelanguage');
+  // GAP-268. MEASURED: OrderNoteController defined exactly `store` and `destroy`, and index /
+  // create / show / edit / update were each an HTTP 500 -- which is why this list is explicit.
+  //
+  // `ORD-005` ADDED `update` ON 2026-12-05, and it is listed here because the HANDLER now exists:
+  // `OrderNoteController::update()` lets the AUTHOR of a typed note correct its wording, behind
+  // `OrderNotePolicy::update()`. The other four verbs stay off the list for GAP-268's original
+  // reason. `edit` is NOT added: there is no separate edit SCREEN -- the control is on the order
+  // detail page beside the note it edits, so a route that renders a form has nothing to render.
+  Route::resource('order-note', OrderNoteController::class)->only(['store', 'update', 'destroy']);
 
   Route::post('update-order-status/{id}', [OrderController::class, 'updateStatus'])->name('order.order_status_update')->middleware('themelanguage');
 

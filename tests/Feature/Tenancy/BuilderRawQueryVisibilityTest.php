@@ -375,7 +375,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                per-slice set, so CLAUDE.md records the red landing on the integrator two merges
                later. It was run here deliberately because this diff adds raw statements to
                `app/`. */
-            ['app' => 336, 'packages' => 45],
+            /* 331 -> 343 on 2026-12-05 [lane C-INV]: this is the PREMISE case, which exists to
+               prove this instrument still reproduces the live census's totals -- so it moves with
+               `RawQueryTenancyInventoryTest`, where the twelve are attributed file by file and
+               where the measurement that ELEVEN of them had already landed is recorded.
+               343 AND 336 WERE EACH TRUE OF ONE LANE AND 348 IS TRUE OF THE MERGED TREE, which
+               is what this premise case is for: it compares this instrument with the live
+               census, and a merge in which each lane reads its own tree is exactly when the
+               two could silently disagree. MEASURED IN ONE RUN rather than added -- 336 + 12
+               happens to give 348, and an arithmetic that agrees by luck teaches the wrong
+               habit: the builder-raw figure below could not be reached by any sum of the two
+               lanes' readings, because they BRACKET it rather than add to it. */
+            ['app' => 348, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -521,6 +532,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    clean negative for once, and it is the reason the delta is 2 and not 3. A reader
                    who greps the file raw will find three and should trust this figure. */
                 'app builder-raw' => 79,
+                /* 72 -> 73 on 2026-12-05 [lane C-INV]: ONE, and measured rather than inferred
+                   from the +12 next door -- stashing this lane's newest statement leaves this
+                   figure at 73, so the one that lands here came with an earlier slice of the same
+                   lane and the `ORD-003` batch reader adds nothing to this bucket. A bucket that
+                   moves by less than the total is the normal case, not a miscount. */
+                /* 73 AND 79 WERE EACH ONE LANE'S READING; 80 IS THE MERGED TREE'S
+                   [2026-12-05, the `c-inv` merge]. Lane C-INV read 73 because this branch's f-mkt
+                   and channel work had added sites its tree never held, and ours read 79 for the
+                   mirror reason -- so here the two readings BRACKET the truth instead of summing
+                   to it, which is the clearest case this file has for measuring rather than
+                   reconciling. The one new site is lane C-INV's, classified as a projection. */
+                'app builder-raw' => 80,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -562,8 +585,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
            MEASURED ON THE MERGED TREE: both of this file's figures and both of the inventory's
            came from one run on the merged checkout, because the two lanes in this merge each
            moved these censuses and no sum of their readings is a number any run produced. */
+        /* 116 -> 117 [lane C-INV's own reading] and 121 -> 123 [ours]; the merged tree measures
+           124. AND THE WAY THIS ONE BROKE IS WORTH THE LINE: a union of the two sides left BOTH
+           expected literals in place, so `$blind` slid into the MESSAGE argument and the
+           assertion compared 123 with 117 -- two stale constants, neither of them a measurement,
+           in a test that still ran and still failed. It failed for the wrong reason, which is the
+           shape this project treats as worse than a red: the message printed `124`, the only true
+           number on the screen, as prose. */
         $this->assertSame(
-            123,
+            124,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1061,7 +1091,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    narrows with AND against a column of the same table, so it can only shrink the
                    set. NEITHER CAN WIDEN, which is the figure that would have needed an argument
                    and did not move. */
-                'projection' => 79,
+                /* 78 -> 79 on 2026-12-05 [lane C-INV]: the same single site as the
+                   `app builder-raw` figure above, classified. Measured the same way. */
+                /* 79 -> 80 [2026-12-05, the `c-inv` merge]: lane C-INV's one new builder-raw
+                   line, a projection like the f-mkt one above it. `conjunctive filter`,
+                   `refusal` and `can widen` did not move, and `can widen` is the figure that
+                   would have needed an argument. */
+                'projection' => 80,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */

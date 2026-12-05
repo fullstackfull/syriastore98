@@ -2,6 +2,7 @@
 
 namespace App\Support\Orders;
 
+use App\Support\Commerce\SaleAvailability;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -117,6 +118,21 @@ final class PackingSlip
                     ?? ($productId !== null ? ($codes[$productId] ?? null) : null),
                 'quantity' => $quantity,
                 'returned' => $isReturned,
+                /*
+                 * `INV-006`. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK? (A BACKORDER, NOT A PRE-ORDER:
+                 * `orders.order_status = 8` is this panel's "Pre Order" and is a different fact.)
+                 *
+                 * NOT MONEY, so the no-money argument in this class's docblock is untouched: it is
+                 * a fact about the UNITS, which is exactly what a picking list is for. Without it
+                 * the packer walks the warehouse looking for a unit that does not exist, finds
+                 * nothing, and cannot tell a deliberate pre-order from a stock error — the one
+                 * failure this document exists to prevent.
+                 *
+                 * READ THROUGH `SaleAvailability`, which owns the word. A literal here would be a
+                 * second vocabulary for the column that decides whether a shop may oversell, and a
+                 * missing key stays "the record does not say" rather than becoming a claim.
+                 */
+                'backorder' => SaleAvailability::lineWasBackorder($line),
             ];
 
             $units += $quantity;

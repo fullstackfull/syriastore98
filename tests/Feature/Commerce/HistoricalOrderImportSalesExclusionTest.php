@@ -75,7 +75,14 @@ use Tests\Support\StripsSourceComments;
  *
  * IT IS NOT DONE IN THIS CHANGE, for a reason that is about ownership rather than engineering.
  * `Order::SOURCES` is asserted as an EXACT SET by `OrderSourceWriterCensusTest`
- * (`assertSame(['pos', 'manual', 'storefront'], Order::SOURCES)`), iterated by
+ * (`assertSame(['pos', 'manual', 'phone', 'chat', 'storefront'], Order::SOURCES)` — five values
+ * since `ORD-007` widened it on 2026-12-05 with the two merchant-stated conversation channels the
+ * plan's §04-C clause names; THE COST THIS SECTION PREDICTED WAS REAL AND IS NOW PAID, which is
+ * worth recording rather than deleting: widening took edits to three test files in three
+ * workstreams' trees, exactly as stated, and none of them was dead scaffolding because the plan
+ * asks for the channels by name. An IMPORT value would still be the separate decision below:
+ * `phone` and `chat` are things a merchant SAYS about an order they typed, and a historical import
+ * is a provenance nobody witnessed), iterated by
  * `OrderSourceAttributionTest`, `OrdersByChannelTest` and `OrderSourceBreakdownFoldsSpellingsTest`,
  * read by a MySQL verification script, and it drives the merchant order list's FILTER through
  * `OrderDataTable` and `TableFilterMemory` — so a fourth value is a user-visible filter option on a
@@ -366,6 +373,15 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
          * sale or not a sale. An unclassified member counts as a sale by default, which is how a
          * figure moves without anyone deciding that it should.
          */
+        /* THE VOCABULARY IS THE MERGED SIX, and lane C's assertion of five is kept in spirit
+           rather than in text: it said "if a historical-import value was added, DATA-007 is now
+           live", which was a true statement about a tree in which `import` did not yet exist.
+           Both halves are now live at once and the list says so. */
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'import'], Order::SOURCES,
+            'the order_source vocabulary has changed. A new member must be classified into exactly '
+            . 'one of SALE_SOURCES and NON_SALE_SOURCES by the assertion below -- which is the '
+            . 'point of this pair, since the money rule reads only the second set.');
+
         $this->assertSame(
             [],
             array_merge(
@@ -374,8 +390,10 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
             ),
             'the order_source vocabulary and its sale/not-a-sale partition disagree. Every member '
             . 'of Order::SOURCES must be in exactly one of SALE_SOURCES and NON_SALE_SOURCES, and '
-            . 'a new member must be classified deliberately -- an unclassified source is counted '
-            . 'as a new sale, which is what DATA-007 forbids.');
+            . 'a new member must be classified deliberately. THIS ASSERTION EARNED ITS KEEP IN THE '
+            . 'MERGE THAT ADDED `phone` and `chat`: both arrived on a branch that had never seen '
+            . 'this partition, so both were unclassified on the merged tree and nothing else in '
+            . 'the suite would have said so.');
 
         $this->assertSame(['import'], Order::NON_SALE_SOURCES,
             'the set of sources that are NOT new sales has changed. Every AGGREGATION_SITES entry '

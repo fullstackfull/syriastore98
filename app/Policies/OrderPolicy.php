@@ -130,6 +130,30 @@ class OrderPolicy
         return $this->allow($actor, $order, 'Manage Order');
     }
 
+    /**
+     * `ORD-005` — CORRECTING AN ORDER'S DELIVERY DATA AND NOTES.
+     *
+     * «السماح بتعديل بيانات التوصيل والملاحظات ضمن الصلاحيات والحالة» — *within permissions and
+     * status*. This method is the PERMISSIONS half; the STATUS half is
+     * {@see \App\Support\Orders\DeliveryDataEdit::refusalFor()}, and the handler asks both.
+     * They are different questions and a door that asked only one would be wrong in both
+     * directions: a merchant with no `Manage Order` editing a pending order, or the owner unable
+     * to correct one.
+     *
+     * `Manage Order` AND NOT A NEW PERMISSION NAME, for the reason
+     * {@see recordCashCollection()} sets out at length: a permission no row exists for can be held
+     * by no role, so a new name is a permanent 403 until somebody seeds it. Correcting a delivery
+     * instruction is strictly narrower than the status and payment-status writes this permission
+     * already unlocks on the same order.
+     *
+     * NOT A NEW TENANCY RULE EITHER. `allow()` is the established ordering — operator first (because
+     * `isAbleTo()` alone refuses the platform operator), then the permission, then same-store.
+     */
+    public function editDeliveryData(User $actor, Order $order): bool
+    {
+        return $this->allow($actor, $order, 'Manage Order');
+    }
+
     public function assign(User $actor, Order $order): bool
     {
         return $this->allow($actor, $order, 'Manage Order');

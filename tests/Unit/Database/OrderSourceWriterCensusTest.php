@@ -436,23 +436,34 @@ class OrderSourceWriterCensusTest extends TestCase
     }
 
     /**
-     * The vocabulary itself: four values, and no name for the ABSENCE of one.
+     * The vocabulary itself: six values, and no name for the ABSENCE of one.
      *
-     * `import` WAS ADDED BY `DATA-007` AND IT IS NOT THE THING THIS TEST FORBIDS. The subject here
-     * is `SOURCE_UNKNOWN` and its spellings — a NAME FOR "nobody established this", which can be
-     * stored, compared and filtered on, and is how an absence becomes a provenance. `import` is the
-     * opposite: a provenance somebody DID establish, stamped by a historical importer, and the
-     * reason it exists is that a sales figure must be able to exclude it
-     * («عدم احتساب الطلبات التاريخية كمبيعات جديدة»). The six spellings below are untouched and
-     * are what this test is really pinning.
+     * WAS THREE UNTIL 2026-12-05, when two lanes widened it on the same day. `ORD-007` added
+     * `phone` and `chat`: the plan's §04-C clause is «الطلبات اليدوية من الهاتف والمحادثة ونقاط
+     * البيع» -- manual orders from THE PHONE, THE CONVERSATION and POINTS OF SALE -- three channels
+     * against a vocabulary that could tell apart only the till, because a phone order and a chat
+     * order both landed on `manual`. `DATA-007` added `import`.
      *
-     * AND THE LIST IS NOW ASSERTED AS A PARTITION AS WELL, which is a strictly stronger statement
-     * than the literal it replaced: every member must be classified as a sale or not a sale, so the
-     * NEXT value added cannot slip into a money figure uncounted.
+     * NONE OF THE THREE IS THE THING THIS TEST FORBIDS. The subject here is `SOURCE_UNKNOWN` and
+     * its spellings -- a NAME FOR "nobody established this", which can be stored, compared and
+     * filtered on, and is how an absence becomes a provenance. All three new values are the
+     * opposite: a provenance somebody DID establish, two of them stated by the merchant who took
+     * the order and one stamped by a historical importer. The six spellings below are untouched
+     * and are what this test is really pinning.
+     *
+     * THE EXACT-SET ASSERTION IS KEPT, DELIBERATELY, and lane C's reason for keeping it is the
+     * right one: its value is not the number, it is that no value reaches this column without
+     * somebody reading this test, which is how the column's no-default decision stays enforceable.
+     *
+     * AND THE LIST IS NOW ASSERTED AS A PARTITION AS WELL, which is strictly stronger than the
+     * literal alone: every member must be classified as a sale or not a sale, so the NEXT value
+     * cannot slip into a money figure uncounted. IT CAUGHT THIS VERY MERGE -- `phone` and `chat`
+     * arrived on a branch that had never seen the partition, so both were unclassified on the
+     * merged tree, and this assertion is what said so.
      */
     public function test_the_vocabulary_has_no_name_for_an_absent_source(): void
     {
-        $this->assertSame(['pos', 'manual', 'storefront', 'import'], Order::SOURCES);
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'import'], Order::SOURCES);
 
         $this->assertSame(
             [],

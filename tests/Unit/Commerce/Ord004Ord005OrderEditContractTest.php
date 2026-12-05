@@ -79,20 +79,82 @@ use PHPUnit\Framework\TestCase;
  * stock-arithmetic change CLAUDE.md §2 puts in the escalate set.
  *
  * -------------------------------------------------------------------------------------------------
- * `ORD-005`: ONE OF ITS THREE CLAUSES IS BUILT.
+ * `ORD-005`: WHAT IS BUILT, RE-MEASURED 2026-12-05 WHEN THE WEB NOTE-EDIT DOOR LANDED.
  *
- *   "notes"           PARTIAL. The admin API's `POST /orders/update-status` accepts a `note` and
- *                     writes it to `orders.delivery_comment`. That is the ONLY post-creation note
- *                     write in the tree. On the merchant web the notes are rows in `order_notes`
- *                     and the resource is `only(['store', 'destroy'])`; the admin API likewise has
- *                     `notes/create` and `notes/delete`. So a note can be added and removed on
- *                     both surfaces and EDITED on neither.
- *   "delivery data"   MISSING. Nothing edits an order's recipient, address or phone after creation.
- *                     `OrderBillingDetail` is written once at creation and otherwise only deleted,
- *                     with the order.
- *   "within permissions"  HOLDS, and is asserted below.
- *   "within status"   NOT ENFORCED. The note write carries no `delivered_status` predicate, so a
- *                     note can be changed on a cancelled or returned order.
+ * The case below asks whoever builds one of these to update this paragraph rather than leave the
+ * register saying something that stopped being true. This is the SECOND such update, and this
+ * time the case itself changed: it was `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()`
+ * and the web half is no longer unbuilt, so a test of that name would have been a false statement
+ * in its own title. It is now
+ * {@see self::test_the_web_note_edit_is_built_and_the_admin_api_half_is_not()}, which asserts the
+ * new state in both directions.
+ *
+ *   "notes"           PARTIAL, MOVED 2026-12-05. On the merchant web an `order_notes` row can now
+ *                     be CORRECTED: `Route::resource('order-note', ...)` carries `update`,
+ *                     `OrderNoteController::update()` writes the `notes` column and nothing else,
+ *                     and `OrderNotePolicy::update()` admits only the note's own AUTHOR, holding
+ *                     both `Create Order Note` and `Delete Order Note`, inside the note's own
+ *                     store. The platform operator is refused here and admitted everywhere else
+ *                     in that policy, because `order_notes` records no editor and an edit by
+ *                     anyone but the author would attribute their words to the person the author
+ *                     line names. `order/partials/note-edit.blade.php` draws the form and shows
+ *                     every reader an "edited" marker when `updated_at` has moved past
+ *                     `created_at`.
+ *
+ *                     STILL UNBUILT, AND STILL RATCHETED BELOW: the ADMIN API half. The Flutter
+ *                     app has `notes/create` and `notes/delete` and no update, and the admin
+ *                     API's `POST /orders/update-status` edits `orders.delivery_comment`, which
+ *                     is a different column from an `order_notes` row.
+ *
+ *                     WHAT MOVED EARLIER: `orders.additional_note` -- the merchant's own note on
+ *                     the order, which `order/view.blade.php` renders -- became editable on the
+ *                     web through `OrderDeliveryDetailController::update()`. A different column
+ *                     again, so it closed part of the clause and not the part this case
+ *                     measures.
+ *
+ *   "delivery data"   PARTIAL, was MISSING. `orders.delivery_comment` (the delivery instructions)
+ *                     and `orders.additional_note` are now correctable after creation on the
+ *                     merchant web, through `order-delivery-detail/{id}` ->
+ *                     `OrderDeliveryDetailController::update()`, drawn on the order screen by
+ *                     `order/partials/delivery-detail-edit.blade.php`. Before it, EVERY
+ *                     `delivery_comment` write in `app/` was at order creation -- fifteen
+ *                     payment-gateway callbacks -- bar the admin API's `updateStatus` and the
+ *                     courier's `DeliverySyriaOrderController`, so the web panel could not correct
+ *                     a mistyped instruction at all.
+ *
+ *                     STILL MISSING, and each for a stated reason rather than by omission:
+ *                       - the RECIPIENT, ADDRESS and PHONE. `orders` has no such column; the
+ *                         address is `orders.delivery_id` -> a `delivery_addresses` row, and
+ *                         re-pointing that FK is not an address correction (it is also how a quote
+ *                         came to be priced from any customer's address, `GAP-243`/`GAP-235`).
+ *                         Correcting the address means writing the customer's own
+ *                         `DeliveryAddress` row, which is a different owner and a different
+ *                         surface. `OrderBillingDetail` is still written once at creation and
+ *                         otherwise only deleted with the order.
+ *                       - a REQUESTED DELIVERY DATE. `create_orders_table` declares
+ *                         `delivery_date`, `confirmed_date`, `picked_date`, `shipped_date`,
+ *                         `return_date` and `cancel_date` -- six records of things that happened
+ *                         and no plan. `delivery_date` is deliberately NOT editable: every writer
+ *                         stamps it with `now()` at a status transition and
+ *                         `Order::getDeliveryDateAttribute()` returns null unless
+ *                         `delivered_status == '1'`, so it records WHEN THE ORDER WAS DELIVERED.
+ *                         A requested date needs a NEW COLUMN, which is a persistent schema change
+ *                         and the owner's to authorise.
+ *
+ *   "within permissions"  HOLDS, and is asserted below. The new door adds
+ *                     `OrderPolicy::editDeliveryData` -- `allow()`'s established ordering, and the
+ *                     seeded `Manage Order` rather than a new permission name no role holds.
+ *
+ *   "within status"   PARTIAL, was NOT ENFORCED. The new web door enforces it through
+ *                     `App\Support\Orders\DeliveryDataEdit::refusalFor()`: a DELIVERED order is
+ *                     refused (its delivery data is a record of how it was delivered) and a
+ *                     CANCELLED or RETURNED one is refused (it is over), each with its own
+ *                     sentence, and the affordance on the screen asks the same predicate.
+ *                     The ADMIN API's note write still carries no `delivered_status` predicate, so
+ *                     through `POST /orders/update-status` a note can still be changed on a
+ *                     cancelled or returned order. Not fixed here: that is the Flutter contract
+ *                     surface and a new refusal on a path the shipped app calls is a user-visible
+ *                     change.
  */
 class Ord004Ord005OrderEditContractTest extends TestCase
 {
@@ -679,46 +741,76 @@ class Ord004Ord005OrderEditContractTest extends TestCase
     }
 
     /**
-     * `ORD-005`, WHAT IS NOT BUILT: a note can be added and removed, never edited, and nothing
-     * edits an order's delivery DATA at all.
+     * `ORD-005`, THE NOTE-EDIT CLAUSE: BUILT ON THE MERCHANT WEB, NOT ON THE ADMIN API.
      *
-     * Asserted as a ratchet on a known gap. If one of these becomes available, this test fails and
-     * whoever built it has to update `ORD-005`'s disposition instead of leaving the register saying
-     * the clause is unimplemented.
+     * THE PREDECESSOR OF THIS CASE WAS `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()`,
+     * and it asked whoever built one of the halves to update `ORD-005`'s disposition rather than
+     * leave the register saying the clause was unimplemented. The web half was built on
+     * 2026-12-05, so this is that update: the same two surfaces, measured in the two directions
+     * they are now in. Renaming the case was part of the update rather than cosmetic -- a test
+     * whose NAME asserts something false is the one shape a reader will not re-check.
+     *
+     * The web assertions are POSITIVE, which makes this a ratchet in the opposite direction from
+     * its predecessor: delete `update` from the resource or the controller and this goes red,
+     * which is the protection a built clause needs. The API assertion stays NEGATIVE, because
+     * that half really is still unbuilt and the next person to build it must come back here.
      */
-    public function test_the_unbuilt_halves_of_ord005_are_still_unbuilt(): void
+    public function test_the_web_note_edit_is_built_and_the_admin_api_half_is_not(): void
     {
         $web = $this->codeOf('routes/web.php', '');
 
         $this->assertSame(
             1,
             preg_match(
-                "/Route::resource\(\s*'order-note'\s*,\s*OrderNoteController::class\s*\)\s*->only\(\s*\[\s*'store'\s*,\s*'destroy'\s*\]\s*\)/",
+                "/Route::resource\(\s*'order-note'\s*,\s*OrderNoteController::class\s*\)\s*->only\(\s*\[\s*'store'\s*,\s*'update'\s*,\s*'destroy'\s*\]\s*\)/",
                 $web
             ),
-            'ORD-005 permits EDITING notes. The web resource is store+destroy only, so a note can '
-            . 'be added and removed but not edited. If an `update` has been added, ORD-005 moved '
-            . 'forward and its disposition needs updating.'
+            'ORD-005 permits EDITING notes, and the merchant web now does. The resource must stay '
+            . 'store+update+destroy: exactly the three verbs OrderNoteController implements.'
         );
 
         $noteController = $this->codeOf('Http/Controllers/OrderNoteController.php');
 
-        foreach (['edit', 'update'] as $method) {
-            $this->assertSame(
-                0,
-                preg_match('/function\s+' . $method . '\s*\(/', $noteController),
-                "OrderNoteController::$method() now exists -- ORD-005's note-editing clause has "
-                . 'been implemented and its disposition must be updated.'
-            );
-        }
+        $this->assertSame(
+            1,
+            preg_match('/function\s+update\s*\(/', $noteController),
+            "OrderNoteController::update() is ORD-005's note-edit door. If it was removed, the "
+            . "clause regressed and ORD-005's disposition must be updated."
+        );
+
+        // `edit` STAYS ABSENT, and that is a decision rather than an omission: there is no
+        // separate edit SCREEN -- the form is drawn on the order detail page beside the note it
+        // edits -- so a route rendering one would have nothing to render. GAP-268 measured every
+        // unimplemented verb on this controller as an HTTP 500.
+        $this->assertSame(
+            0,
+            preg_match('/function\s+edit\s*\(/', $noteController),
+            // DELIBERATELY NOT IN CITATION SHAPE. `OrderNoteController` has no `edit` method and
+            // this sentence is ABOUT that absence, so writing it as a citation would make
+            // `CitedMethodsExistTest` report it as a name that points at nothing -- which it did,
+            // in the required Unit gate, on the first run after this case was written.
+            'an `edit` method now exists on OrderNoteController. The note edit is an in-place form '
+            . 'on the order detail page; a separate edit screen is a different design and needs '
+            . 'saying.'
+        );
+
+        // AND THE POLICY DECIDES, not the handler. The controller asking `can('update', ...)` is
+        // what keeps the rule in one place; a handler that re-derived "author, both permissions,
+        // same store" would be a second copy of it.
+        $this->assertSame(
+            1,
+            preg_match("/->\s*can\(\s*'update'\s*,\s*\\\$OrderNote\s*\)/", $noteController),
+            'ORD-005 permits the edit WITHIN PERMISSIONS. OrderNoteController::update() must ask '
+            . 'OrderNotePolicy::update() rather than decide for itself.'
+        );
 
         $api = $this->codeOf('routes/api.php', '');
 
         $this->assertSame(
             0,
             preg_match("/orders\/notes\/update/", $api),
-            "An `orders/notes/update` route now exists -- ORD-005's note-editing clause moved and "
-            . 'its disposition must be updated.'
+            "An `orders/notes/update` route now exists -- ORD-005's note-editing clause moved on "
+            . 'the admin API too, and its disposition must be updated.'
         );
     }
 }

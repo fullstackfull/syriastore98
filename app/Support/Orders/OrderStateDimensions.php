@@ -47,11 +47,39 @@ namespace App\Support\Orders;
  *     7 partially_paid  PAYMENT -- `orders.payment_status` is ALSO a column
  *     8 pre_order       an order TYPE, which is not a state in any of the four dimensions
  *
- * **NOT ONE OF THE NINE IS A FULFILMENT STATE.** `ORD-003`'s fourth dimension, التجهيز, has no
- * representation anywhere in the schema -- not a value, not a column. So {@see self::FULFILMENT}
- * answers {@see self::UNKNOWN} for every input with the reason
- * {@see self::REASON_NO_FULFILMENT_STATE_EXISTS}, which is the true answer. Returning "pending"
- * there would be the projection inventing the dimension the decision asked somebody to build.
+ * **NOT ONE OF THE NINE IS A FULFILMENT STATE**, which is still true of this column and was once
+ * true of the whole schema.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE FOURTH DIMENSION NOW EXISTS, AND THIS CLASS SAID OTHERWISE FOR THREE DAYS (corrected
+ * 2026-12-05).
+ *
+ * Until 2026-11-29 the paragraph above continued: *"`ORD-003`'s fourth dimension, التجهيز, has no
+ * representation anywhere in the schema -- not a value, not a column."* That was measured and
+ * true when it was written on 2026-11-26. On 2026-11-29 `ORD-008` created
+ * `order_fulfilment_stages` (migration `2026_11_29_000100`, {@see \App\Services\OrderFulfilment})
+ * with the `not_started -> picked -> packed` workflow in {@see FulfilmentStage}, deliberately as a
+ * SEPARATE dimension rather than two more integers in `delivered_status` -- for the reason this
+ * class documents, that a tenth value would displace whatever the column held.
+ *
+ * So the sentence stopped being true, and a projection that keeps asserting it is worse than one
+ * that never claimed anything: it answers a question it can now answer, with a confident denial.
+ * `FulfilmentStage`'s docblock recorded the disagreement at the time -- *"Connecting the two is a
+ * design question rather than a line of wiring"* -- and named the two options: a new parameter, or
+ * a query this class was built to avoid.
+ *
+ * **THE PARAMETER IS THE ANSWER, AND THE NO-QUERY PROMISE IS WHY.** `Order` is `Cachable`, so a
+ * projection that reached for the database would serve stale rows, and one called in a list view
+ * would do it once per row. The caller already knows its store and its order ids and can read
+ * every stage in ONE query ({@see \App\Services\OrderFulfilment::stagesFor()}); this class
+ * reports what it is handed. {@see self::forStatus()} therefore takes an OPTIONAL third argument,
+ * and {@see self::forOrder()} reads a stage the caller has already attached to the row.
+ *
+ * A caller who supplies nothing gets {@see self::REASON_FULFILMENT_NOT_SUPPLIED} -- a statement
+ * about the CALL, which is true -- and never again a statement about the schema, which is not.
+ * {@see self::REASON_NO_FULFILMENT_STATE_EXISTS} stays declared and is never returned; deleting it
+ * would erase the record of what this codebase believed and acted on, and
+ * `Ord003StateDimensionsTest` asserts both halves.
  *
  * -------------------------------------------------------------------------------------------------
  * WHY AT MOST ONE DIMENSION ANSWERS AT A TIME, which is the whole point.
@@ -127,8 +155,22 @@ final class OrderStateDimensions
     /** Value 8 is an order TYPE, so no dimension may claim the row. */
     public const REASON_COLUMN_HOLDS_ORDER_TYPE = 'column_holds_order_type';
 
-    /** No value and no column records a fulfilment state. `ORD-003`'s fourth dimension is absent. */
+    /**
+     * RETIRED 2026-12-05 AND NEVER RETURNED. Kept because it records a real claim.
+     *
+     * It meant "the schema has no fulfilment dimension at all", which was true until `ORD-008`
+     * created `order_fulfilment_stages` on 2026-11-29. See the class docblock. A caller that
+     * supplies no stage now gets {@see self::REASON_FULFILMENT_NOT_SUPPLIED} instead.
+     */
     public const REASON_NO_FULFILMENT_STATE_EXISTS = 'no_fulfilment_state_exists';
+
+    /**
+     * The CALLER handed over no fulfilment stage, so this projection has none to report.
+     *
+     * This is a fact about the call and not about the schema, and it is the reason every existing
+     * two-argument caller keeps working unchanged.
+     */
+    public const REASON_FULFILMENT_NOT_SUPPLIED = 'fulfilment_stage_not_supplied';
 
     /** The column holds something outside 0..8, so it names no state at all. */
     public const REASON_VALUE_OUTSIDE_VOCABULARY = 'value_outside_vocabulary';
@@ -242,13 +284,14 @@ final class OrderStateDimensions
      * @param  mixed  $rawPaymentStatus  `orders.payment_status`, exactly as stored
      * @return array<string, mixed>
      */
-    public static function forStatus($rawStatus, $rawPaymentStatus = null): array
+    public static function forStatus($rawStatus, $rawPaymentStatus = null, $rawFulfilmentStage = null): array
     {
         $state = FulfilmentStateMachine::stateOf($rawStatus);
         $dimension = $state === null ? null : (self::DIMENSION_OF_STATUS[$state] ?? null);
 
         [$order, $orderReason] = self::dimension(self::ORDER, $state, $dimension);
         [$shipping, $shippingReason] = self::dimension(self::SHIPPING, $state, $dimension);
+        [$fulfilment, $fulfilmentReason] = self::fulfilment($rawFulfilmentStage);
 
         $paymentEmpty = $rawPaymentStatus === null || trim((string) $rawPaymentStatus) === '';
 
@@ -261,9 +304,11 @@ final class OrderStateDimensions
             self::PAYMENT => $rawPaymentStatus,
             'payment_reason' => $paymentEmpty ? self::REASON_PAYMENT_COLUMN_EMPTY : null,
 
-            // ALWAYS an absence. `ORD-003`'s fourth dimension does not exist in the schema.
-            self::FULFILMENT => self::UNKNOWN,
-            'fulfilment_reason' => self::REASON_NO_FULFILMENT_STATE_EXISTS,
+            // Reported when the caller supplies it; a named absence about the CALL when not.
+            // See `fulfilment()` and the class docblock -- this was a hard-coded absence until
+            // 2026-12-05, three days after the schema acquired the dimension.
+            self::FULFILMENT => $fulfilment,
+            'fulfilment_reason' => $fulfilmentReason,
 
             self::SHIPPING => $shipping,
             'shipping_reason' => $shippingReason,
@@ -288,8 +333,41 @@ final class OrderStateDimensions
     {
         return self::forStatus(
             $order->delivered_status ?? null,
-            $order->payment_status ?? null
+            $order->payment_status ?? null,
+            $order->fulfilment_stage ?? null
         );
+    }
+
+    /**
+     * The fulfilment dimension, from a stage the caller supplies.
+     *
+     * Three answers, and no fourth:
+     *
+     *   - a recognised stage -> that stage, no reason. `not_started` IS a reported stage and not
+     *     an absence: {@see \App\Services\OrderFulfilment::stageFor()} returns it for an order
+     *     with no row, which is a true statement about an order nobody has begun preparing.
+     *   - nothing supplied -> {@see self::REASON_FULFILMENT_NOT_SUPPLIED}, a fact about the call.
+     *   - something unrecognised -> {@see self::REASON_VALUE_OUTSIDE_VOCABULARY}, the same answer
+     *     this class already gives a `delivered_status` outside 0..8. `order_fulfilment_stages`
+     *     `.stage` is a `string(32)` with no database-level enumeration, so a value the machine
+     *     does not know is reachable, and passing it through would put an unvalidated string where
+     *     callers expect one of three keys.
+     *
+     * @return array{0: string, 1: string|null}
+     */
+    private static function fulfilment($rawFulfilmentStage): array
+    {
+        if ($rawFulfilmentStage === null || (is_string($rawFulfilmentStage) && trim($rawFulfilmentStage) === '')) {
+            return [self::UNKNOWN, self::REASON_FULFILMENT_NOT_SUPPLIED];
+        }
+
+        $stage = FulfilmentStage::stageOf($rawFulfilmentStage);
+
+        if ($stage === null) {
+            return [self::UNKNOWN, self::REASON_VALUE_OUTSIDE_VOCABULARY];
+        }
+
+        return [$stage, null];
     }
 
     /**
