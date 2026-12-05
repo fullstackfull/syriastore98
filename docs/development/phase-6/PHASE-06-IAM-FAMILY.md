@@ -395,23 +395,37 @@ operator's interactive session is a separable half and is what was addressed.
 
 ## 6. What `IAM-004` still does not cover
 
-`App\Services\OperatorCatalogueWrite`'s docblock records the measurement, and it still holds:
-**no catalogue write is audit-logged anywhere in this application.** `AuditLog::record` is called
-for plan orders, users, password resets, refunds, store finance, theme versions, impersonation,
-Lynomia account links — and now operator sessions and every approval transition. It is **not**
-called for a product, a price, a stock level or a variant.
+**THE CATALOGUE GAP THIS SECTION DESCRIBED IS CLOSED — 2026-12-05. The paragraphs below are kept
+because the sequence is the point: this section was written twice, each time correcting one half of
+one sentence, and a reader who stops at the first paragraph gets the state of 2026-12-03.**
 
-**THAT SENTENCE USED TO CONTINUE *"So a price edited while impersonating is still indistinguishable
-in the record from one the merchant made themselves"*, AND HALF OF IT IS NO LONGER TRUE — corrected
-2026-12-04.** The indistinguishability was *two* problems wearing one sentence, and §9 closes one of
-them. A price edit is still invisible, but the reason is now only that **nothing logs it**: it is not
-also that an impersonated write cannot be attributed. For the call sites that DO log, an
-operator's impersonated action now names the operator.
+`App\Support\Audit\CatalogueAudit` is the seam and it is called from six doors: the web editor's
+create, update and delete (`ProductController::store()`, `::update()`, `::destroy()`) and the admin
+API's `AddProduct`, `UpdateProduct` and `DeleteProduct` — the doors the shipped Flutter app calls.
+`tests/Feature/Audit/CatalogueWriteIsAuditedTest` drives all six and asserts the audited door set in
+**both directions** over comment-stripped source, so a new catalogue writer that records nothing is a
+red test rather than a reading exercise; 12 mutants caught, 0 survived. A price edited while
+impersonating now names the operator in `new_values._impersonated_by`, which is §9's marker finally
+reaching a call site on this door.
 
-So the remaining work is to add the audit call on the catalogue write — a different family's door
-(the catalogue write paths), reported rather than closed here. It is the remaining `IAM-004` gap, and
-the *"explicit and specific delegation"* the owner's F206 decision asks for is now blocked on that
-one step rather than on two.
+**WHAT THIS SECTION SAID BEFORE, AND WHY BOTH HALVES MATTERED.** It read: *"no catalogue write is
+audit-logged anywhere in this application … It is **not** called for a product, a price, a stock
+level or a variant"*, and before 2026-12-04 it continued *"So a price edited while impersonating is
+still indistinguishable in the record from one the merchant made themselves"*. The
+indistinguishability was *two* problems wearing one sentence. §9 closed the attribution half on
+2026-12-04 — an impersonated write at the call sites that DO log names the operator — and this
+section then recorded, correctly, that a price edit was still invisible *because nothing logged it*.
+That second half is what is now closed. The marker without a call site had recorded the absence
+perfectly, which is the reason the two halves had to be separated before either could be fixed.
+
+The owner's `F206` *"explicit and specific delegation"* is therefore no longer blocked on the audit
+step. What `IAM-004` does **not** cover is unchanged and stated rather than implied: only the fields
+`F206` names are recorded (`CatalogueAudit::RECORDED_FIELDS` — not the description, not the images,
+not the custom fields); `ProductStockService`'s builder writes on the stock columns fire no model
+event and are **not** audited, because they are the order paths rather than a person editing a
+catalogue; and nothing refuses a write because it could not be recorded — the trail is a record and
+not a control, argued in that class's docblock against `ProductController::store()`'s own
+`catch (\Exception)`.
 
 ---
 
