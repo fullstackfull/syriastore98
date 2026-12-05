@@ -821,8 +821,17 @@ public function getFormattedSubTotalAttribute()
                  * this call site passes the two figures it holds. The output is unchanged.
                  *
                  * THE `price` KEY IS DELIBERATELY UNCHANGED: `coupon_final_amount`, the total the
-                 * coupon left to pay. It is 0.00 on a web row and that is a WRITER defect, not a
-                 * reading one; filling it here would be the same derivation this change removes.
+                 * coupon left to pay. It WAS 0.00 on a web row -- a WRITER defect, not a reading
+                 * one; filling it here would have been the same derivation this change removes.
+                 * **The writers were corrected instead, so that sentence is now true only of rows
+                 * written before 2026-12-05**: every gateway return records it from
+                 * `apply_coupon()`'s `final_price`, and the cash-on-delivery / bank-transfer and NMI
+                 * writers derive the same quantity from the server's cart payload
+                 * ({@see \App\Support\Commerce\AppliedCouponDiscount::fromServerCart}). So the
+                 * value a client reads here moves from "0.00" to the real figure on those orders --
+                 * the shape is untouched and no key is added. Found stale by an independent review
+                 * of the change that made it stale, which is why it is corrected in place rather
+                 * than left for the next reader to disbelieve.
                  *
                  * `Tests\Feature\Commerce\PercentageCouponPrintedFigureTest` asserts this payload
                  * end to end from a real checkout, and it is the SAME method the shipped Flutter

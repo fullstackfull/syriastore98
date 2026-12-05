@@ -2863,6 +2863,28 @@ private function processPaymera00000($request, $slug)
         if (!empty($requests_data['coupon_code'])) {
             if (isset($requests_data['coupon_info']) && $requests_data['coupon_info']) {
                 $coupon_price = $requests_data['coupon_info']['coupon_discount_amount'] ?? 0;
+                /* `GAP-1401` / `P01-C2`: AND THE FIGURE THE SERVER'S OWN CART APPLIED, which is NOT the
+                   line above. `$coupon_price` here is `coupon_info.coupon_discount_amount` -- request-
+                   writable (`GAP-413`) and, on a percentage coupon, the configured RATE: 10.00 beside
+                   22.00 really taken off. This column lowers a refund-withholding cap, so it reads
+                   `total_coupon_price` off the payload THIS handler was handed, which the server built
+                   and which is the figure the charge reflects -- AppliedCouponDiscount::fromServerCart().
+                   This branch is the live web route: processOrder() merges a `coupon_info` in before we
+                   are called, so the `else` below -- which has its own apply_coupon() answer -- is not
+                   reached there, and these two columns were NULL and 0.00 on every cod order. */
+                $ssAppliedCouponDiscount = \App\Support\Commerce\AppliedCouponDiscount::fromServerCart($response);
+                /* And the total the coupon LEFT TO PAY, by the SAME definition the `else` branch gets from
+                   `apply_coupon()`: that method's `final_price` is
+                   `SetNumber($cart->final_price - $cart->total_coupon_price)`, written identically in both of
+                   its arms (Api\ApiController::apply_coupon()), over the same cart payload this handler holds.
+                   Derived here rather than copied as a figure: the first draft of this line recorded the
+                   cart's raw `final_price` on the belief the two were "measured identical", and
+                   CodAppliedCouponDiscountCoverageTest refused it -- 220.00 against a real 198.00, i.e. the
+                   coupon's own 22.00, which is the one quantity the column is about. */
+                $ssCouponFinalAmount = $ssAppliedCouponDiscount !== null
+                    && isset($response['final_price']) && is_numeric($response['final_price'])
+                        ? max(0.0, (float) $response['final_price'] - $ssAppliedCouponDiscount)
+                        : null;
             } else {
                 $coupon_data = $requests_data['coupon_code'];
                 $apply_coupon = [

@@ -170,30 +170,111 @@ use App\Models\OrderCouponDetail;
  *                                  needs — `$requests_data['coupon_info']` — and
  *                                  `PaymentController::processOrder()` fills `coupon_info` by
  *                                  merging `processCoupon()`'s return BEFORE either handler runs.
- *                                  So those four always leave the column NULL, and cash on delivery
+ *                                  So those four always left the column NULL, and cash on delivery
  *                                  is the most ordinary web order there is. MEASURED on it: the
  *                                  CHARGE is right (245.00 -> 223.00, i.e. 22.00 really taken off,
  *                                  through the cart allocator) while `coupon_price`,
- *                                  `coupon_discount_amount` and `user_coupons.amount` all record
- *                                  **10.00**, the rate, and this column is NULL
- *                                  (`CodAppliedCouponDiscountCoverageTest`). Establishing it there
- *                                  needs a server-priced figure derived inside that handler; it
- *                                  cannot be carried out of `processCoupon()`, because the merged
- *                                  array becomes `$request->all()` and that is request-reachable on
- *                                  `whatsapp()`'s fallback branch.
+ *                                  `coupon_discount_amount` and `user_coupons.amount` all recorded
+ *                                  **10.00**, the rate, and this column was NULL
+ *                                  (`CodAppliedCouponDiscountCoverageTest`).
  *
- *                                  ONE CLAUSE OF THE AUTHORISATION IS STILL NOT COVERED BY THESE
- *                                  WRITERS: *"a fixed-amount coupon larger than the subtotal is
- *                                  capped"*. `apply_coupon()`'s FLAT arm is uncapped — `$amount` is
- *                                  `$coupon->discount_amount` with no floor at the basket, so the
- *                                  recorded figure equals `coupon_discount_number` and `min()`
- *                                  changes nothing. It is `CouponBasketAllocator` that floors a
- *                                  50.00 coupon on a 40.00 basket, and these seventeen writers do
- *                                  not read it. The PERCENTAGE clause of the same sentence IS
- *                                  covered.
+ *                                  **CLOSED, 2026-12-05, and NOT by carrying a figure out of
+ *                                  `processCoupon()`** -- which is what that paragraph said it
+ *                                  would need and is the one thing it must not be: the merged array
+ *                                  becomes `$request->all()`, request-reachable on `whatsapp()`'s
+ *                                  fallback branch. `fromServerCart()` below reads the figure off
+ *                                  the cart payload the SERVER built and handed to those two
+ *                                  handlers (`$response`; `$storedCartList` on NMI, out of the
+ *                                  session rather than the hidden field), where it is the allocator
+ *                                  output the CHARGE itself reflects. Three records moved with it on
+ *                                  that path -- this column, `coupon_final_amount` (0.00 before, so
+ *                                  the order screen's coupon price row read zero) and
+ *                                  `user_coupons.amount`, which every spend cap counts -- and the
+ *                                  two that still state the rate are pinned by that test with the
+ *                                  reader each one has. The remaining NULL branch is the
+ *                                  `cartlist`-nested `coupon_info` arm, where the top-level
+ *                                  `coupon_code` the cart builders price is empty by construction,
+ *                                  so `total_coupon_price` would not correspond to the claimed
+ *                                  coupon; no test drives it, and it is left as UNKNOWN for that
+ *                                  reason rather than filled with a figure that might not be about
+ *                                  the same coupon.
+ *
+ *                                  ONE CLAUSE OF THE AUTHORISATION IS COVERED ON TWO WRITERS AND
+ *                                  NOT ON THE OTHER FIFTEEN: *"a fixed-amount coupon larger than
+ *                                  the subtotal is capped"*. `apply_coupon()`'s FLAT arm is
+ *                                  uncapped — `$amount` is `$coupon->discount_amount` with no floor
+ *                                  at the basket, so the recorded figure equals
+ *                                  `coupon_discount_number` and `min()` changes nothing. It is
+ *                                  `CouponBasketAllocator` that floors a 50.00 coupon on a 40.00
+ *                                  basket (*"a 50.00 coupon on a 40.00 basket is worth 40.00"*, its
+ *                                  own words). **This paragraph said "these seventeen writers do not
+ *                                  read it", and that went stale in the same change that corrected
+ *                                  the paragraph above it — found by an independent review, not by a
+ *                                  test.** `fromServerCart()` reads `total_coupon_price`, which is
+ *                                  the SUM of `CouponBasketAllocator::discountForLine()`, so the
+ *                                  flat clause IS met on `PaymentService::getProductStatus()` and
+ *                                  `NMIPayController` — the two writers this paragraph is otherwise
+ *                                  entirely about, which is the direction that misleads. The
+ *                                  PERCENTAGE clause is covered everywhere.
  */
 final class AppliedCouponDiscount
 {
+    /**
+     * THE APPLIED FIGURE FOR A WRITER THAT HAS THE SERVER'S OWN CART PAYLOAD AND NO
+     * `apply_coupon()` ANSWER -- the cash-on-delivery / bank-transfer rail.
+     *
+     * `PaymentService::getProductStatus()` and `NMIPayController`'s order writer take their
+     * `$coupon_price` from `$requests_data['coupon_info']['coupon_discount_amount']` whenever a
+     * `coupon_info` is already present, and on the live web route it always is:
+     * `PaymentController::processOrder()` calls `processCoupon()` and merges the result into the
+     * request before `PaymentService::process()` runs, so the sibling `else` that holds those
+     * handlers' own `apply_coupon()` call is **unreachable** there. That is why those writers left
+     * this column NULL on the most ordinary web order there is -- measured in
+     * `tests/Feature/Commerce/CodAppliedCouponDiscountCoverageTest`.
+     *
+     * THE FIGURE CANNOT BE THE POSTED ONE. `coupon_info.coupon_discount_amount` is request-writable
+     * on that branch (`GAP-413`), and a figure in this column LOWERS a cap, which withholds less
+     * from a refund. So it is taken from `total_coupon_price` on the cart payload the SERVER built:
+     *
+     *   - signed in: `Api\ApiController::cart_list()` -- looks the code up against `coupons` with a
+     *     `store_id` predicate (`P01-SEC-14 D2`) and prices it with `CouponBasketAllocator` over
+     *     the basket it priced itself;
+     *   - guest: `Cart::cart_list_cookie()` -- the same lookup and the same allocator, published
+     *     through `SetNumber()`, whose output casts exactly;
+     *   - NMI: the SAME array, stored in the session at initiation rather than re-read from the
+     *     browser's hidden field (see that writer's `$storedCartList` note).
+     *
+     * The only caller-controlled input is the coupon CODE, which is the shopper's to choose, and
+     * the resulting figure is the one the CHARGE reflects -- measured 245.00 against 223.00 on that
+     * file's fixture, i.e. the 22.00 this returns. So the cap can never exceed what the order
+     * really lost, which is the direction `GAP-1401`'s authorisation is about.
+     *
+     * 0.0 IS A REAL ANSWER HERE, not a missing one: a basket the allocator took nothing off lost
+     * nothing, and that is exactly the `GAP-1401` shape (a 7.00 flat coupon recorded beside a
+     * basket that dropped by zero, which refunded 93.00 for a 100.00 line). NULL is reserved for a
+     * payload that carries no such key or an unreadable one -- `is_numeric` for the reason
+     * `capFor()` gives.
+     *
+     * @param  mixed $cart The server-built cart payload: the array `cart_list()` returns, or the
+     *                     object form a `json_decode` of it produces. Never request bytes.
+     */
+    public static function fromServerCart($cart): ?float
+    {
+        $value = null;
+
+        if (is_array($cart)) {
+            $value = $cart['total_coupon_price'] ?? null;
+        } elseif (is_object($cart)) {
+            $value = $cart->total_coupon_price ?? null;
+        }
+
+        if ($value === null || ! is_numeric($value)) {
+            return null;
+        }
+
+        return max(0.0, (float) $value);
+    }
+
     /**
      * The monetary discount the order's stored total actually lost, or null when no writer
      * established it.

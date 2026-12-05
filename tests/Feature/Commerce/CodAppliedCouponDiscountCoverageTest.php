@@ -134,10 +134,17 @@ class CodAppliedCouponDiscountCoverageTest extends SecurityTestCase
     }
 
     /**
-     * THE CHARGE IS RIGHT AND EVERY RECORD OF IT IS THE RATE. Both halves in one case, because
-     * either on its own is misleading.
+     * THE CHARGE IS RIGHT, AND TWO COLUMNS STILL RECORD THE RATE BESIDE IT.
+     *
+     * This case read *"every record of it states the rate"* when the cod path established nothing.
+     * Three of those records now hold the money -- `applied_discount_amount`,
+     * `coupon_final_amount` and `user_coupons.amount`, each in its own case or asserted below --
+     * and the two that remain are pinned here rather than corrected, because other readers depend
+     * on them: `orders.coupon_price` keeps the configured number by `P4-F135`, and
+     * `order_coupon_details.coupon_discount_amount` is request-written on this branch (`GAP-413`),
+     * which is why `AppliedCouponDiscount` exists instead of a correction to it.
      */
-    public function test_the_cod_charge_is_correct_while_every_record_of_it_states_the_rate(): void
+    public function test_the_cod_charge_is_correct_while_two_columns_still_state_the_rate(): void
     {
         $f = $this->codCheckoutWithACoupon();
 
@@ -159,48 +166,119 @@ class CodAppliedCouponDiscountCoverageTest extends SecurityTestCase
             'and so does `order_coupon_details.coupon_discount_amount`, which `Metric::MONEY_COLUMNS` '
             . 'sums as money');
 
-        $this->assertSame(0.0, (float) $f->printed->coupon_final_amount,
-            'and the total the coupon left to pay is not recorded at all on this path');
-
         $redeemed = DB::table('user_coupons')->where('order_id', $f->order->id)->first();
 
         $this->assertNotNull($redeemed, 'premise: the redemption row exists');
 
-        $this->assertSame(self::RATE, (float) $redeemed->amount,
-            'and the redemption records the rate too, which under-counts every spend cap built on '
-            . 'that table by the difference between a rate and the money it came to');
+        $this->assertSame(self::MONEY, (float) $redeemed->amount,
+            'AND THE REDEMPTION RECORDS THE MONEY, which it did not when this file was written: '
+            . 'the rate was recorded there, under-counting every spend cap built on that table by '
+            . 'the difference between a rate and the money it came to. `fb6177996` keyed that '
+            . 'writer on the applied figure, so establishing the figure on this path carried the '
+            . 'correction here with it -- which is the reason to key a writer on a derived value '
+            . 'rather than to sweep seventeen call sites a second time.');
     }
 
-    public function test_the_cod_checkout_records_no_applied_discount_and_that_is_the_open_defect(): void
+    /**
+     * AND NOW IT IS ESTABLISHED, FROM THE SERVER'S OWN CART PAYLOAD.
+     *
+     * This case replaces the tripwire that stood here and asserted NULL. Its instruction was to
+     * check the PROVENANCE before believing a figure in this column, because a caller-supplied one
+     * lowers a cap and a lower cap withholds less from a refund. The provenance is the whole point
+     * of the assertions below, so they are written as three separate claims:
+     *
+     *   1. the column holds the MONEY (22.00), not the configured rate;
+     *   2. it DIFFERS from every figure a caller posted -- `coupon_info.coupon_discount_amount`
+     *      arrives as 10.00 and is what `orders.coupon_price` records, so a writer that echoed
+     *      the request would read 10.00 here and this assertion would fail;
+     *   3. `capFor()` agrees, which is the reader the refund arithmetic actually goes through.
+     *
+     * Where the figure comes from, measured: `cart_list()` (and `Cart::cart_list_cookie()` for a
+     * guest) looks the coupon code up against `coupons` with a `store_id` predicate and prices it
+     * with `CouponBasketAllocator` over the basket IT priced, publishing the result as
+     * `total_coupon_price`. That is the same figure the charge reflects -- 245.00 - 223.00 -- so
+     * the cap can never exceed what the order really lost, which is the one direction
+     * `GAP-1401`'s authorisation cares about. The only caller-controlled input is the coupon CODE,
+     * which is the shopper's to choose.
+     */
+    public function test_the_cod_checkout_records_the_money_the_cart_really_took_off(): void
     {
         $f = $this->codCheckoutWithACoupon();
 
-        $this->assertNull($f->printed->applied_discount_amount,
-            'THIS CASE GOING RED IS GOOD NEWS: the cash-on-delivery writer now establishes the '
-            . 'applied discount, so delete this case and move the assertion into the positive '
-            . 'file. Check first that the figure is SERVER-derived -- `PaymentService` assigns its '
-            . '`$coupon_price` from `$requests_data[\'coupon_info\']` on the live branch, and a '
-            . 'caller-supplied figure in this column lowers a cap, which RAISES a refund '
-            . 'entitlement ceiling.');
+        $this->assertSame(self::MONEY, (float) $f->printed->applied_discount_amount,
+            'the cash-on-delivery writer must establish what the cart really took off ('
+            . self::MONEY . '), which is the difference between the two charges this file pins');
 
-        $this->assertNull(
+        $this->assertNotSame(self::RATE, (float) $f->printed->applied_discount_amount,
+            'AND IT MUST NOT BE THE POSTED FIGURE. `coupon_info.coupon_discount_amount` arrives '
+            . 'from the request as ' . self::RATE . ' on this branch (`GAP-413`), and that is what '
+            . '`orders.coupon_price` records. A writer that echoed it would satisfy the assertion '
+            . 'above only by coincidence on a fixture where the two agree -- here they differ by '
+            . '12.00, which is why this fixture is the one to measure on.');
+
+        $this->assertSame(self::MONEY,
             \App\Support\Commerce\AppliedCouponDiscount::capFor(
                 \App\Models\OrderCouponDetail::find($f->printed->id)
             ),
-            'and the reader must agree that nothing is established, which is what leaves this '
-            . 'order\'s refund arithmetic exactly as it was'
+            'and the reader the refund arithmetic goes through must agree, since a cap this method '
+            . 'returns as null leaves the configured value in place'
+        );
+    }
+
+    /**
+     * AND THE TOTAL THE COUPON LEFT TO PAY, from the same payload and for the same reason.
+     *
+     * `coupon_final_amount` was 0.00 on every cash-on-delivery order, so the order screen's own
+     * "price" row read zero -- the web twin of what `4a83725fb` closed for the seventeen gateway
+     * writers, which take it from `apply_coupon()`'s `final_price`. The cart payload's
+     * `final_price` is the same quantity (measured: both 220.00 on this fixture), so this path
+     * records the same thing the gateway paths do rather than a second definition of it.
+     *
+     * ONE BRITTLENESS TO KNOW BEFORE RE-FIXTURING THIS FILE, from an independent review of the
+     * change: the two cart builders publish that figure differently —
+     * `Api\ApiController::cart_list()` sets `total_coupon_price` RAW while
+     * `Cart::cart_list_cookie()` publishes `SetNumber($coupon_price)`. So on the signed-in arm the
+     * figure can carry float residue, and the identity below subtracts a raw value from a rounded
+     * one under `assertSame`. It is exact on this fixture (two equal lines, a round rate), and
+     * immaterial to the cap either way — but a fixture whose per-line coupon shares do not
+     * terminate in binary could fail this case for a reason that has nothing to do with the
+     * requirement. Round both sides if that happens; do not loosen the identity into an
+     * `assertGreaterThan`, which is what would hide a real regression here.
+     */
+    public function test_the_cod_checkout_records_the_total_the_coupon_left_to_pay(): void
+    {
+        $f = $this->codCheckoutWithACoupon();
+
+        $left = (float) $f->printed->coupon_final_amount;
+
+        $this->assertGreaterThan(0.0, $left,
+            'a recorded coupon must say what it left to pay, or the order screen prints 0.00 as '
+            . 'the coupon row\'s price');
+
+        $this->assertSame(
+            (float) $f->order->final_price - (float) $f->order->delivery_price,
+            $left,
+            'AND IT IS THE GATEWAY WRITERS\' OWN DEFINITION, not a second one: `apply_coupon()` '
+            . 'publishes `final_price` as the cart\'s `final_price` LESS `total_coupon_price`, and '
+            . 'the cart\'s figure carries the tax band -- so what is left to pay is the order\'s '
+            . 'own total less carriage, 223.00 - 25.00 = 198.00 here. Asserted as an identity '
+            . 'rather than against a constant, because a fixture change would otherwise turn this '
+            . 'into a stale arithmetic claim; the first draft of the implementation recorded the '
+            . 'cart\'s raw 220.00 instead and this assertion is what refused it.'
         );
     }
 
     /**
      * AND THE CONSEQUENCE A PERSON SEES: the money printed on a cod order is still the RATE.
      *
-     * This is the same defect `PercentageCouponPrintedFigureTest` closed for the gateway returns,
-     * still live on this path because the fallback in `Order::order_detail()` is
-     * `coupon_discount_amount` — which on the web writers holds `apply_coupon()`'s configured
-     * number. 10.00 is printed as the money for a coupon that took 22.00 off.
+     * It was the RATE until the applied figure was established here: `Order::order_detail()` reads
+     * `AppliedCouponDiscount::capFor()` and falls back to `coupon_discount_amount`, which on the
+     * web writers holds `apply_coupon()`'s configured number -- so 10.00 was printed as the money
+     * for a coupon that took 22.00 off, on the most ordinary web order there is. The fallback is
+     * still in place for the historical rows the authorisation preserves; this case measures that
+     * a NEW cod order no longer needs it.
      */
-    public function test_the_printed_money_on_a_cod_order_is_still_the_rate(): void
+    public function test_the_printed_money_on_a_cod_order_is_the_money(): void
     {
         $f = $this->codCheckoutWithACoupon();
 
@@ -208,10 +286,10 @@ class CodAppliedCouponDiscountCoverageTest extends SecurityTestCase
 
         $this->assertNotNull($info, 'premise: the order detail payload carries the coupon');
 
-        $this->assertSame(SetNumber(self::RATE), $info['discount_amount'],
-            'if this is no longer the rate, the cod path has been fixed and this file is stale: '
-            . 'the two cases above it say where the fix has to be, and the positive assertion '
-            . 'belongs beside the gateway ones'
+        $this->assertSame(SetNumber(self::MONEY), $info['discount_amount'],
+            'the person reading their order must see the ' . self::MONEY . ' the coupon took off, '
+            . 'not the ' . self::RATE . ' it was configured as. This is the one assertion in this '
+            . 'file a shopper would notice.'
         );
 
         $this->assertStringContainsString('-' . $f->printed->coupon_discount_number . '%',
