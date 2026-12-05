@@ -6402,5 +6402,15 @@
     "Your refund settings do not refund the delivery charge.": "إعدادات الاسترداد في متجرك لا تسترد رسوم التوصيل.",
     "Only part of this order came back, so the delivery charge is not refundable.": "لم يُرجَع سوى جزء من هذا الطلب، لذلك رسوم التوصيل غير قابلة للاسترداد.",
     "This order has no entitlement left to cover the delivery charge.": "لم يتبقَّ لهذا الطلب استحقاق يغطي رسوم التوصيل.",
-    "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.": "سُجّلت بعض هذه المبالغ قبل تأكيد سياسة استرداد الشحن الخاصة بك. أكّدها من تبويب الاسترداد في الإعدادات. والمبالغ المسجّلة بالفعل لا تتغير."
+    "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.": "سُجّلت بعض هذه المبالغ قبل تأكيد سياسة استرداد الشحن الخاصة بك. أكّدها من تبويب الاسترداد في الإعدادات. والمبالغ المسجّلة بالفعل لا تتغير.",
+    "This order was not paid in cash on delivery.": "لم يتم دفع هذا الطلب نقدًا عند التسليم.",
+    "Cash collection recording is not available yet.": "تسجيل التحصيل النقدي غير متاح بعد.",
+    "No cash collection has been recorded for this order yet.": "لم يُسجَّل أي تحصيل نقدي لهذا الطلب بعد.",
+    "A cash collection is recorded and is waiting to be confirmed.": "هناك تحصيل نقدي مسجَّل وفي انتظار التأكيد.",
+    "The cash collection is recorded and confirmed.": "التحصيل النقدي مسجَّل ومؤكَّد.",
+    "The cash collection is confirmed and this order is settled.": "التحصيل النقدي مؤكَّد وهذا الطلب مُسوَّى.",
+    "That cash collection state is not recognised.": "حالة التحصيل النقدي هذه غير معروفة.",
+    "The store": "المتجر",
+    "The delivery driver": "مندوب التوصيل",
+    "The delivery company": "شركة التوصيل"
 }

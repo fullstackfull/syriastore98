@@ -6437,5 +6437,15 @@
     "Your refund settings do not refund the delivery charge.": "Your refund settings do not refund the delivery charge.",
     "Only part of this order came back, so the delivery charge is not refundable.": "Only part of this order came back, so the delivery charge is not refundable.",
     "This order has no entitlement left to cover the delivery charge.": "This order has no entitlement left to cover the delivery charge.",
-    "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.": "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed."
+    "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.": "Some of these figures were recorded before your shipping-refund policy was confirmed. Confirm it on the Refund tab of your settings. Figures already recorded are not changed.",
+    "This order was not paid in cash on delivery.": "This order was not paid in cash on delivery.",
+    "Cash collection recording is not available yet.": "Cash collection recording is not available yet.",
+    "No cash collection has been recorded for this order yet.": "No cash collection has been recorded for this order yet.",
+    "A cash collection is recorded and is waiting to be confirmed.": "A cash collection is recorded and is waiting to be confirmed.",
+    "The cash collection is recorded and confirmed.": "The cash collection is recorded and confirmed.",
+    "The cash collection is confirmed and this order is settled.": "The cash collection is confirmed and this order is settled.",
+    "That cash collection state is not recognised.": "That cash collection state is not recognised.",
+    "The store": "The store",
+    "The delivery driver": "The delivery driver",
+    "The delivery company": "The delivery company"
 }
