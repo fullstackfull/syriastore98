@@ -5841,5 +5841,10 @@
     "Delivery Details": "Delivery Details",
     "You can correct the delivery instructions and your own note. The products and quantities of an order cannot be changed — cancel it and create a replacement instead.": "You can correct the delivery instructions and your own note. The products and quantities of an order cannot be changed — cancel it and create a replacement instead.",
     "Leave a field empty to clear it.": "Leave a field empty to clear it.",
-    "Save Delivery Details": "Save Delivery Details"
+    "Save Delivery Details": "Save Delivery Details",
+    "Edited": "Edited",
+    "Edit this note": "Edit this note",
+    "Only the wording changes. To change who can see a note, delete it and write a new one.": "Only the wording changes. To change who can see a note, delete it and write a new one.",
+    "Save Note": "Save Note",
+    "Note updated successfully.": "Note updated successfully."
 }

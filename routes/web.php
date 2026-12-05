@@ -2827,9 +2827,15 @@ Route::get(
    */
   Route::post('order-delivery-detail/{id}', [OrderDeliveryDetailController::class, 'update'])
       ->name('order.delivery.detail.update')->middleware('themelanguage');
-  // GAP-268. MEASURED: OrderNoteController defines exactly `store` and `destroy`. index /
-  // create / show / edit / update were each an HTTP 500.
-  Route::resource('order-note', OrderNoteController::class)->only(['store', 'destroy']);
+  // GAP-268. MEASURED: OrderNoteController defined exactly `store` and `destroy`, and index /
+  // create / show / edit / update were each an HTTP 500 -- which is why this list is explicit.
+  //
+  // `ORD-005` ADDED `update` ON 2026-12-05, and it is listed here because the HANDLER now exists:
+  // `OrderNoteController::update()` lets the AUTHOR of a typed note correct its wording, behind
+  // `OrderNotePolicy::update()`. The other four verbs stay off the list for GAP-268's original
+  // reason. `edit` is NOT added: there is no separate edit SCREEN -- the control is on the order
+  // detail page beside the note it edits, so a route that renders a form has nothing to render.
+  Route::resource('order-note', OrderNoteController::class)->only(['store', 'update', 'destroy']);
 
   Route::post('update-order-status/{id}', [OrderController::class, 'updateStatus'])->name('order.order_status_update')->middleware('themelanguage');
 

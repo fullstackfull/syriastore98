@@ -1179,6 +1179,32 @@ public function store(Request $request)
                     }
                 }
 
+                /*
+                 * `ORD-005`, THE NOTES HALF. WHICH OF THIS ORDER'S NOTES MAY THE VIEWER CORRECT?
+                 *
+                 * The ids, not a boolean, because the answer differs PER NOTE: only the author of
+                 * a note may rewrite it (`OrderNotePolicy::update()` argues why -- `order_notes`
+                 * records no editor, so anyone else's edit would attribute their words to the
+                 * person the author line names).
+                 *
+                 * ASKED THROUGH THE POLICY AND NOT RE-DERIVED HERE. Re-stating "author, both
+                 * permissions, same store" in a view or a controller is how a second idea of the
+                 * rule starts; the gate is the only place that decides, and
+                 * `OrderNoteController::update()` asks it again on the POST. This is an
+                 * affordance, never the control.
+                 *
+                 * THE LOOP IS BOUNDED BY ONE ORDER'S NOTES and costs no query per note: Laratrust
+                 * caches a user's permissions, and the other three conditions read columns that
+                 * are already loaded on the row.
+                 */
+                $ssEditableNoteIds = [];
+
+                foreach ($order_notes as $ssNote) {
+                    if (\Illuminate\Support\Facades\Gate::allows('update', $ssNote)) {
+                        $ssEditableNoteIds[] = (int) $ssNote->id;
+                    }
+                }
+
                 $ssFulfilmentAvailable = \App\Services\OrderFulfilment::available();
                 $ssFulfilmentRow = null;
                 $ssFulfilmentStage = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
@@ -1215,7 +1241,7 @@ public function store(Request $request)
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
                     'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
-                    'ssDeliveryEditOffered', 'ssDeliveryEditValues'
+                    'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds'
                 ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));

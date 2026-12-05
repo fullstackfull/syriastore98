@@ -841,6 +841,14 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                                 {!! Form::close() !!}
                                                 @endpermission
                                             </div>
+                                            {{-- ORD-005. The "edited" marker for every reader, and
+                                                 the correction form for the note's own author.
+                                                 OUTSIDE `cart-time-wrapper` on purpose: that
+                                                 wrapper is a one-line flex row justified to the
+                                                 end, and a disclosure panel inside it would open
+                                                 into a narrow column. The partial's own docblock
+                                                 carries why its marker uses no `.time` class. --}}
+                                            @include('order.partials.note-edit', ['note' => $note])
                                         </div>
                                     </div>
                             @endforeach
