@@ -1086,6 +1086,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # PerformanceBaselineComparisonTest reads a baseline commit from history; at depth 1 it fails with git exit 128, not a code defect
 
       - name: Refuse to run as root
         run: |
@@ -1462,6 +1464,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # PerformanceBaselineComparisonTest reads a baseline commit from history; at depth 1 it fails with git exit 128, not a code defect
 
       - name: Refuse to run as root
         run: |

@@ -6326,5 +6326,11 @@
     "A new order #:order_id has been assigned to you": "A new order #:order_id has been assigned to you",
     "PAYMERA_TERMINAL_ID": "Paymera terminal ID",
     "PAYMERA_USERNAME": "Paymera username",
-    "status_unrecognised": "Unrecognised status"
+    "status_unrecognised": "Unrecognised status",
+    "Additional note": "Additional note",
+    "Delivery details corrected: :fields": "Delivery details corrected: :fields",
+    "Delivery details updated.": "Delivery details updated.",
+    "Delivery instructions": "Delivery instructions",
+    "Nothing was changed.": "Nothing was changed.",
+    "Stock levels": "Stock levels"
 }

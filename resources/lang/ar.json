@@ -6291,5 +6291,11 @@
     "A new order #:order_id has been assigned to you": "تم تعيين طلبية جديدة لك برقم #:order_id",
     "PAYMERA_TERMINAL_ID": "معرّف طرفية Paymera",
     "PAYMERA_USERNAME": "اسم مستخدم Paymera",
-    "status_unrecognised": "حالة غير معروفة"
+    "status_unrecognised": "حالة غير معروفة",
+    "Additional note": "ملاحظة إضافية",
+    "Delivery details corrected: :fields": "تم تصحيح تفاصيل التوصيل: :fields",
+    "Delivery details updated.": "تم تحديث تفاصيل التوصيل.",
+    "Delivery instructions": "تعليمات التوصيل",
+    "Nothing was changed.": "لم يتم تغيير أي شيء.",
+    "Stock levels": "مستويات المخزون"
 }
