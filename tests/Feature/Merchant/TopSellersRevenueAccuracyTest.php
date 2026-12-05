@@ -999,8 +999,11 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 171, `price` = 74, `final_price` = 60,
-     * `variant_id` = 73, `quantity` = 57, `qty` = 45. A reader that knows one spelling silently
+     * comments do not count): `product_id` = 173, `price` = 74, `final_price` = 60,
+     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (Three moved on 2026-12-05 with `INV-003`'s
+     * warehouse transfer, which writes a per-depot HOLDING and no order line; the reasoning and the
+     * one-pass re-measurement of all six are in `TopSellersByRevenue`'s own docblock, which this
+     * one deliberately does not duplicate.) A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.
      *
      * Four moved on 2026-12-03 with the `GAP-143` single-tax correction -- `product_id`

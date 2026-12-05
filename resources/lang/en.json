@@ -5831,5 +5831,15 @@
     "This item is not available to order at the moment.": "This item is not available to order at the moment.",
     "Taken by phone": "Taken by phone",
     "Taken in chat": "Taken in chat",
-    "How this order came in": "How this order came in"
+    "How this order came in": "How this order came in",
+    "Orders that are waiting on you, and what each one is waiting for. Oldest first.": "Orders that are waiting on you, and what each one is waiting for. Oldest first.",
+    "Nothing here is hidden because of how old it is — every order that is waiting is listed, with its age, so you can decide what counts as late for your shop.": "Nothing here is hidden because of how old it is — every order that is waiting is listed, with its age, so you can decide what counts as late for your shop.",
+    "Nothing needs following up": "Nothing needs following up",
+    "No order in this store is waiting for a decision, a confirmation or the rest of a payment.": "No order in this store is waiting for a decision, a confirmation or the rest of a payment.",
+    "Waiting": "Waiting",
+    "Also waiting for": "Also waiting for",
+    "Delivery Details": "Delivery Details",
+    "You can correct the delivery instructions and your own note. The products and quantities of an order cannot be changed — cancel it and create a replacement instead.": "You can correct the delivery instructions and your own note. The products and quantities of an order cannot be changed — cancel it and create a replacement instead.",
+    "Leave a field empty to clear it.": "Leave a field empty to clear it.",
+    "Save Delivery Details": "Save Delivery Details"
 }

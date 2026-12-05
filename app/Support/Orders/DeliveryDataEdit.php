@@ -69,9 +69,17 @@ use App\Models\Order;
  * construction rather than by a blacklist, which is the safe-set rule this project learned the
  * hard way: a list of forbidden keys is always short by the one nobody thought of.
  *
- * `Ord005DeliveryDataEditTest::test_no_editable_field_can_reach_a_line_a_quantity_a_price_or_a_status`
- * asserts the set against the order table's own columns, so a future addition to `EDITABLE` that
- * named a money, line, stock, status or identity column fails rather than shipping.
+ * `Ord005DeliveryDataEditTest::test_the_editable_set_is_exactly_the_delivery_note_fields_and_its_rules_agree()`
+ * pins the set as an EXACT two-element list and excludes `delivery_date` by name with its reason,
+ * so ANY later addition to `EDITABLE` fails rather than shipping -- a money, line, stock, status
+ * or identity column included. `Ord005DeliveryDataEditTest::test_a_post_naming_a_forbidden_column_changes_nothing_but_the_whitelist()`
+ * drives the other direction through the real door.
+ *
+ * (CITATION CORRECTED 2026-12-05. This named a test that does not exist, and the sentence beside
+ * it described a census against the order table's columns rather than the exact-set assertion that
+ * was actually written -- which is why `CitedTestMethodsExistTest` makes re-reading the SENTENCE
+ * part of the fix: a citation that names nothing sends a reader away believing the claim is
+ * unproven, and the claim here was not merely unproven but mis-described.)
  */
 final class DeliveryDataEdit
 {

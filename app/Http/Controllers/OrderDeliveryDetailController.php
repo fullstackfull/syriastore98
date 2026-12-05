@@ -26,7 +26,11 @@ use Illuminate\Support\Facades\Auth;
  * -------------------------------------------------------------------------------------------------
  *
  * `Ord004Ord005OrderEditContractTest::test_there_is_no_order_edit_or_update_handler_or_route()`
- * asserts that `OrderController::edit()` and `::update()` do not exist and that
+ * asserts that `OrderController` declares NO method named `edit` and none named `update` — both
+ * are absent, deliberately, and this sentence is about that absence, so neither is written in the
+ * `Class::method()` citation shape (`CitedMethodsExistTest` is right to refuse a citation that
+ * names nothing: a reader greps it, finds nothing, and cannot tell "removed" from "mis-remembered").
+ * It further asserts that
  * `Route::resource('order', OrderController::class)->except(['edit', 'update'])` keeps excluding
  * both verbs — because an order edit endpoint *"is exactly what `ORD-004` and `EX-006` forbid"*.
  * That ratchet is right, and this door does not weaken it: a separate controller named for its one

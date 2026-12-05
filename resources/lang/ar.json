@@ -5796,5 +5796,15 @@
     "This item is not available to order at the moment.": "هذا المنتج غير متاح للطلب في الوقت الحالي.",
     "Taken by phone": "مأخوذ بالهاتف",
     "Taken in chat": "مأخوذ بالمحادثة",
-    "How this order came in": "كيف وصل هذا الطلب"
+    "How this order came in": "كيف وصل هذا الطلب",
+    "Orders that are waiting on you, and what each one is waiting for. Oldest first.": "الطلبات التي تنتظر قراراً منك، وما ينتظره كل طلب. الأقدم أولاً.",
+    "Nothing here is hidden because of how old it is — every order that is waiting is listed, with its age, so you can decide what counts as late for your shop.": "لا شيء هنا مخفي بسبب قِدَمه — كل طلب ينتظر مدرج هنا مع عمره، لتقرر أنت ما الذي يُعدّ متأخراً في متجرك.",
+    "Nothing needs following up": "لا شيء يحتاج متابعة",
+    "No order in this store is waiting for a decision, a confirmation or the rest of a payment.": "لا يوجد في هذا المتجر طلب ينتظر قراراً أو تأكيداً أو بقية دفعة.",
+    "Waiting": "ينتظر",
+    "Also waiting for": "ينتظر أيضاً",
+    "Delivery Details": "بيانات التوصيل",
+    "You can correct the delivery instructions and your own note. The products and quantities of an order cannot be changed — cancel it and create a replacement instead.": "يمكنك تصحيح تعليمات التوصيل وملاحظتك. لا يمكن تغيير منتجات الطلب وكمياته — ألغِ الطلب وأنشئ طلباً بديلاً بدلاً من ذلك.",
+    "Leave a field empty to clear it.": "اترك الحقل فارغاً لمسحه.",
+    "Save Delivery Details": "حفظ بيانات التوصيل"
 }
