@@ -5915,5 +5915,19 @@
     "A channel price must be greater than zero. Leave it empty to charge your catalogue price.": "A channel price must be greater than zero. Leave it empty to charge your catalogue price.",
     "That publication state is not one this platform recognises.": "That publication state is not one this platform recognises.",
     "That data-ownership setting is not one this platform recognises.": "That data-ownership setting is not one this platform recognises.",
-    "The sales channel tables are not installed in this environment.": "The sales channel tables are not installed in this environment."
+    "The sales channel tables are not installed in this environment.": "The sales channel tables are not installed in this environment.",
+    "Open the finance screen": "Open the finance screen",
+    "The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.": "The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.",
+    "Pause": "Pause",
+    "Resume": "Resume",
+    "Paused — not being sent": "Paused — not being sent",
+    "Scheduled report paused.": "Scheduled report paused.",
+    "Scheduled report resumed.": "Scheduled report resumed.",
+    "Pausing keeps the name, the period and the cadence; stopping deletes them.": "Pausing keeps the name, the period and the cadence; stopping deletes them.",
+    "Devices by referring page": "Devices by referring page",
+    "There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.": "There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.",
+    "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.": "No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.",
+    "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.": "Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.",
+    "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.": "Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.",
+    "This store's page-view record begins on :date; visits before that were not attributed to any store.": "This store's page-view record begins on :date; visits before that were not attributed to any store."
 }

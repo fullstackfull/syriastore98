@@ -1345,6 +1345,24 @@ Route::get(
         ->name('analytics.schedules.destroy');
 
     /**
+     * ANA-003(d). Pause or resume a schedule without destroying its configuration.
+     *
+     * SAME MIDDLEWARE AS THE SCHEDULE'S OWN CREATE AND DELETE, because it is the same authority:
+     * it decides whether this store's figures are e-mailed on a timer. `ReportPermission::ACTIONS`
+     * names `setScheduleActive` explicitly rather than leaning on the fail-closed fallback.
+     *
+     * POST AND NOT PATCH, matching the five sibling writes on this screen: the panel's forms are
+     * plain Blade forms and the only method-spoofed one here is the DELETE above, which needs the
+     * verb to distinguish it from the create on the same path.
+     *
+     * The desired state travels in the body as `active` rather than being inferred, so a double
+     * submit is idempotent -- see the handler for why a toggle is not.
+     */
+    Route::post('analytics/schedules/{id}/active', [\App\Http\Controllers\MerchantAnalyticsController::class, 'setScheduleActive'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.schedules.active');
+
+    /**
      * ANA-009. The merchant's own floors on their own metrics.
      *
      * SAME MIDDLEWARE AS THE SCREEN, and for a sharper reason than the schedule route above: this

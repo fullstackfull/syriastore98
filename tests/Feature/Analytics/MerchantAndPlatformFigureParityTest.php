@@ -78,6 +78,21 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
     private const BLOCKED = [
         'conversion' => 'D-N32',
         'channels' => 'D-N41',
+        /*
+         * `ANA-004`(f)'s cross-tab, added 2026-12-05 and therefore not in the 4 / 3 / 1 split
+         * above -- the same position `loyalty` was in, and the reason this list is asserted
+         * against the live figure array rather than against that measurement.
+         *
+         * IT IS BLOCKED BY THE SAME DECISION AS `channels` AND FOR THE SAME REASON, not by
+         * analogy: one of its two axes IS `channels`' axis. The pair is folded on the referring
+         * host, which is visitor-authored and unbounded, so the per-store row cap `channels`
+         * carries is carried here too (`MerchantAnalyticsFigures::MAX_DEVICE_CHANNEL_ROWS`) and
+         * what that cap MEANS when every tenant's tail arrives on one screen is exactly the
+         * question `D-N41` holds unanswered. Pairing it with the device axis makes the bucket
+         * count larger, never smaller, so the cross-tab cannot be buildable while `channels`
+         * is not.
+         */
+        'deviceChannels' => 'D-N41',
         'campaigns' => 'D-N42',
         'redemptions' => 'data gate',
     ];
@@ -86,10 +101,17 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
      * KEYS OF `forStore()` THAT ARE NOT FIGURE GROUPS.
      *
      * `coverage` is the ledger's own statement about what it can vouch for (the operator array
-     * carries its own), and `period` and `comparisons` are the control's state rather than figures.
+     * carries its own), `visitCoverage` is the page-view log's own statement of the same kind
+     * (`ANA-004`(f)), and `period` and `comparisons` are the control's state rather than figures.
      * Declared rather than filtered by shape, so a real figure group cannot hide among them.
+     *
+     * AND "CANNOT HIDE" IS NOW MEASURED RATHER THAN PROMISED. This list is the one way out of the
+     * assertion above, so a figure group added to it would be undeclared parity wearing an
+     * exemption. `test_nothing_on_this_list_has_the_shape_of_a_figure` reads each one's SHAPE: a
+     * tile is an array carrying `value` and a breakdown is an array carrying `rows`, which is how
+     * `FigureCsv` tells them apart, and nothing on this list may be either.
      */
-    private const NOT_A_FIGURE_GROUP = ['coverage', 'period', 'comparisons'];
+    private const NOT_A_FIGURE_GROUP = ['coverage', 'visitCoverage', 'period', 'comparisons'];
 
     /** OPERATOR FIGURES WITH NO MERCHANT TWIN, by design: a merchant is one store. */
     private const PLATFORM_ONLY = ['stores', 'coverage'];
@@ -155,6 +177,44 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
             $this->assertArrayHasKey(self::COUNTERPART[$key], $platform,
                 "`{$key}` is declared to have the operator counterpart `"
                 .self::COUNTERPART[$key].'`, and the operator screen does not produce it.');
+        }
+    }
+
+    /**
+     * THE EXEMPTION LIST IS NOT A HIDING PLACE, asserted on the SHAPE of what it names.
+     *
+     * Every key the parity assertion skips is skipped because this list names it, so the cheapest
+     * way to ship an undeclared figure group is to add its key here. `FigureCsv` already knows
+     * what a figure looks like -- `rows()` reads `value`, `breakdownRows()` reads `rows` -- and
+     * that is the test applied: an exempt key may be an object (`coverage`, `visitCoverage`) or a
+     * plain array of control state (`period`, `comparisons`), and may not be either figure shape.
+     *
+     * BOTH DIRECTIONS, because a list naming keys the array does not have would also pass. Each
+     * one must really be in `forStore()`'s output, so a renamed figure cannot leave a stale
+     * exemption behind that silently covers the next key of the same name.
+     */
+    public function test_nothing_on_this_list_has_the_shape_of_a_figure(): void
+    {
+        $merchant = $this->merchantFigures();
+
+        foreach (self::NOT_A_FIGURE_GROUP as $key) {
+            $this->assertArrayHasKey($key, $merchant,
+                "`{$key}` is declared not to be a figure group and the merchant screen does not "
+                .'produce it at all. A stale exemption covers the next key that takes the name.');
+
+            if (! is_array($merchant[$key])) {
+                continue;
+            }
+
+            $this->assertArrayNotHasKey('value', $merchant[$key],
+                "`{$key}` is declared not to be a figure group and carries a `value`, which is "
+                .'what `FigureCsv::rows()` reads a tile from. Declare its operator counterpart or '
+                .'what blocks it; the exemption list is for coverage objects and control state.');
+
+            $this->assertArrayNotHasKey('rows', $merchant[$key],
+                "`{$key}` is declared not to be a figure group and carries `rows`, which is what "
+                .'`FigureCsv::breakdownRows()` reads a breakdown from. Declare its operator '
+                .'counterpart or what blocks it.');
         }
     }
 

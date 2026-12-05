@@ -200,6 +200,18 @@
                                         : ($periodOptions[$schedule->period_key] ?? $schedule->period_key) }}</td>
                                     <td>{{ $scheduleFrequencies[$schedule->frequency] ?? $schedule->frequency }}</td>
                                     <td>
+                                        {{-- ANA-003(d) — A PAUSED SCHEDULE MUST NOT READ AS A LIVE ONE.
+                                             Both of the states below print nothing about sending, so without
+                                             this sentence a report somebody paused last month and a report
+                                             whose scheduler has never run look identical in this column --
+                                             and the hint under the table then tells the merchant to go and
+                                             ask their administrator about a schedule they switched off
+                                             themselves. It sits FIRST because it governs what follows: a
+                                             date here is the last send, not evidence that sending continues. --}}
+                                        @if (! $schedule->is_active)
+                                            <span class="ss-stat__hint d-block">{{ __('Paused — not being sent') }}</span>
+                                        @endif
+
                                         @if ($schedule->hasEverRun())
                                             <span class="ss-num">{{ $schedule->last_run_at->locale(app()->getLocale())->isoFormat('D MMMM YYYY') }}</span>
                                             {{-- J183. Was `->format('H:i')`, a hardcoded 24-hour clock on the one panel site that prints a
@@ -214,7 +226,33 @@
                                         @endif
                                     </td>
                                     <td>
-                                        <form method="POST" action="{{ route('analytics.schedules.destroy', $schedule->id) }}">
+                                        {{-- ANA-003(d) — PAUSE BESIDE STOP, because the screen had only STOP and
+                                             stop DELETES. A merchant silencing a daily report for a week lost the
+                                             name, the period and the cadence and rebuilt them from memory. The
+                                             engine could always do this: `ScheduledReportRunner::runDue()` has
+                                             filtered on `is_active` since ANA-003 and nothing ever wrote it after
+                                             creation.
+
+                                             THE DESIRED STATE IS POSTED, NOT TOGGLED. A toggle applied twice -- a
+                                             double submit, a back button, two tabs -- lands on the opposite of
+                                             what was pressed. The hidden `active` makes the request say what it
+                                             means, so pressing Pause twice leaves it paused.
+
+                                             TWO FORMS AND NOT ONE, and `d-inline` on both so they sit on one row
+                                             in either direction without a directional margin. --}}
+                                        <form method="POST"
+                                              action="{{ route('analytics.schedules.active', $schedule->id) }}"
+                                              class="d-inline">
+                                            @csrf
+                                            <input type="hidden" name="active" value="{{ $schedule->is_active ? 0 : 1 }}">
+                                            <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
+                                                {{ $schedule->is_active ? __('Pause') : __('Resume') }}
+                                            </button>
+                                        </form>
+
+                                        <form method="POST"
+                                              action="{{ route('analytics.schedules.destroy', $schedule->id) }}"
+                                              class="d-inline">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Stop') }}</button>
@@ -228,6 +266,13 @@
 
                 <p class="ss-stat__hint">
                     {{ __('A scheduled export is sent by the server, not by your browser. If a report says it has never been sent, the server\'s scheduler may not be running — ask whoever administers it.') }}
+                </p>
+
+                {{-- ANA-003(d). The two controls look alike and do very different things, so the
+                     difference is stated rather than left to be discovered by a merchant who meant
+                     to pause and finds their configuration gone. --}}
+                <p class="ss-stat__hint">
+                    {{ __('Pausing keeps the name, the period and the cadence; stopping deletes them.') }}
                 </p>
             @else
                 <p>{{ __('You have no scheduled exports.') }}</p>
@@ -480,6 +525,24 @@
                  financial record can vouch for (owner decision D1). --}}
             <x-ss.figure :label="__('Repeat purchase')" :figure="$figures['retention']" />
         </x-ss.stats>
+
+        {{-- ANA-004(f) / GAP-227(a)(3) — FROM WHEN THE PAGE-VIEW RECORD RUNS.
+
+             The money tiles below state the period their records can vouch for, because
+             `LedgerCoverage` hands them one. The visit-derived tiles above had the same knowledge
+             as a sentence inside a hint, reachable by nothing but this file — so a merchant
+             reading a page-view count could not tell what period it really covers unless the
+             chosen window happened to reach back past it. `VisitCoverage` is that knowledge as an
+             object, and this is the object being read.
+
+             A FACT, SAID ONCE, AND NOT A WARNING ON EVERY TILE. `VisitCoverage::
+             partialPeriodNote()`'s own argument against a permanent "data may be incomplete"
+             note — "not a disclosure, it is wallpaper" — is about a caution repeated beside every
+             figure. This is the start date itself, stated once, exactly as the money tiles state
+             theirs. A store with no page views has no date and prints nothing. --}}
+        @if ($figures['visitCoverage']->recordedFromStatement() !== '')
+            <p class="ss-stat__hint mt-2">{{ $figures['visitCoverage']->recordedFromStatement() }}</p>
+        @endif
     </div>
 </div>
 
@@ -572,6 +635,71 @@
     @endforeach
 </div>
 
+{{-- ANA-004(f) — THE CROSS-TAB, AND WHY IT IS NOT IN THE LOOP ABOVE.
+
+     ANA-004 is "conversion, device and channel analysis" and its traceability row's (f) says what
+     keeps it partial: the three named analyses each exist as a store-wide figure and NONE as a
+     cross-tab. The loop above renders a breakdown as one dimension and a count, which is the
+     shape of every panel in it; a cross-tab has two dimensions, and folding them into one column
+     ("iPhone — google.com") would defeat the point of it, which is reading one against the other.
+     So it is its own card with three columns rather than a sixth entry in that list.
+
+     WHAT IT IS NOT. It is not conversion by device and not conversion by channel. Nothing in this
+     product links a page view to an order — measured, and asserted as a schema premise in
+     `DeviceByChannelCrossTabTest` — so no row here can be divided into a rate. The hint says so,
+     because three tables of counts on one screen invite exactly that division, and the "Orders by
+     channel" panel above already makes the same statement about itself.
+
+     THE FIGURES CLASS DID ALL OF IT, including the folding of an absent device and an unreadable
+     referer, the ordering and the cap's disclosure. Nothing here computes. --}}
+<div class="row">
+    <div class="col-12">
+        <div class="ss-card mt-3">
+            <h2 class="h5 mb-1">{{ __('Devices by referring page') }}</h2>
+
+            <p class="ss-muted mb-3">
+                {{ __('Period') }}: {{ $figures['deviceChannels']['period'] }}
+            </p>
+
+            @if ($figures['deviceChannels']['rows'] === [])
+                <p>{{ __('Not available') }}</p>
+            @else
+                <div class="table-responsive">
+                    <table class="table">
+                        <caption class="ss-visually-hidden">
+                            {{ __('Devices by referring page') }} — {{ $figures['deviceChannels']['period'] }}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Device') }}</th>
+                                <th scope="col">{{ __('Referring page') }}</th>
+                                <th scope="col">{{ __('Visits') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($figures['deviceChannels']['rows'] as $row)
+                                <tr>
+                                    {{-- The DEVICE is the row's header, as it is in every other
+                                         breakdown here: with three plain cells a screen reader
+                                         announces the count with no indication of which pair it
+                                         belongs to. The referring page is an ordinary cell, so the
+                                         pairing announced is device → count and the second column
+                                         is read as data about it. --}}
+                                    <th scope="row">{{ $row['device'] }}</th>
+                                    <td>{{ $row['channel'] }}</td>
+                                    <td>{{ $row['count'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            <p class="ss-stat__hint">{{ $figures['deviceChannels']['hint'] }}</p>
+        </div>
+    </div>
+</div>
+
 {{-- MONEY. The same two tiles as `/finance`, from the same FinanceLedgerFigures, so the two screens
      cannot disagree about one number — which is the defect this reuse exists to prevent. Their
      period is the ledger's own coverage (store_order_financials has no backfill), not the 30-day
@@ -591,6 +719,47 @@
                  number with "this cannot be trusted" under it gets read as a number. --}}
             <x-ss.figure :label="__('Coupon discounts given')" :figure="$figures['redemptions']" />
         </x-ss.stats>
+
+        {{-- ANA-001 — THE WAY TO THE SCREEN THESE TILES COME FROM.
+
+             `ANA-001` asks for a centre covering sales, FINANCE, products, customers and
+             marketing. The finance FIGURES have been in the centre since P5-4 (the three tiles
+             above are `FinanceLedgerFigures`, the same class `/finance` reads, so the two screens
+             cannot disagree about a number) and there was no way to GET there: this file rendered
+             anchors to `analytics.index` and `analytics.export` and to nothing else.
+
+             THE GATE IS `/finance`'s OWN PREDICATE, AND THE THREE ALTERNATIVES ARE EACH WRONG.
+             The route carries `finance.permission:View Finance Dashboard`, which is the `finance`
+             gate in `AuthServiceProvider`: the platform OPERATOR first (Laratrust has no
+             super-admin bypass, so `isAbleTo()` alone refuses the one principal who reads every
+             store), then the named permission. `@permission(...)` is `isAbleTo()` alone and would
+             hide this from the operator. `ReportAccess::permits()` — which
+             `marketing/_analytics_link.blade.php` uses for the opposite direction — admits the
+             TENANT OWNER before consulting Laratrust, and `/finance` does not, so it would offer a
+             merchant owner a link to a 403. No gate at all would do that for every staff member.
+             So the question asked here is the question the DOOR will answer.
+
+             NO NEW PERMISSION NAME. `View Finance Dashboard` is seeded by `Utility::addNewData()`;
+             a name absent from there cannot exist as a row and evaluates false for everybody.
+
+             `auth('web')` EXPLICITLY rather than the default guard, for the reason CLAUDE.md gives:
+             `auth()->user()` reads whichever guard is default, and a storefront session can make
+             that somebody else.
+
+             IT IS `--secondary`, NEVER `--primary`: the design system allows one primary action per
+             screen and two brand-filled buttons side by side mean no primary action at all. No
+             directional margin, so the row mirrors with the page in Arabic. --}}
+        @if (\Illuminate\Support\Facades\Gate::forUser(auth('web')->user())->allows('finance', 'View Finance Dashboard'))
+            <a href="{{ route('finance.index') }}"
+               class="ss-btn ss-btn--secondary ss-btn--sm ss-analytics-finance-link mt-3">
+                <i class="ti ti-wallet" aria-hidden="true"></i>
+                <span>{{ __('Open the finance screen') }}</span>
+            </a>
+
+            <p class="ss-stat__hint mt-2">
+                {{ __('The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.') }}
+            </p>
+        @endif
     </div>
 </div>
 

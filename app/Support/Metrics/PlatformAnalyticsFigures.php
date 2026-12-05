@@ -960,8 +960,8 @@ final class PlatformAnalyticsFigures
      *      DISCLOSED rather than folded into the figure -- the same choice `payments()` makes for
      *      a store whose ledger can vouch for nothing.
      *
-     * THE SENTENCES ARE CONDITIONAL, and that is deliberate. `visitCoverageNote()` on the merchant
-     * side records the reasoning: a permanent "data may be incomplete" note on every render is not
+     * THE SENTENCES ARE CONDITIONAL, and that is deliberate. `VisitCoverage::partialPeriodNote()`
+     * on the merchant side records the reasoning: a permanent "data may be incomplete" note on every render is not
      * a disclosure, it is wallpaper -- merchants stop reading it and the real warning loses its
      * meaning. So the attribution sentence appears only when the window actually reaches back past
      * the start, and the never-logged sentence only when such a store exists.
