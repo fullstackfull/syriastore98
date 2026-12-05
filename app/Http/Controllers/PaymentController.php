@@ -2883,9 +2883,43 @@ public function handlePaymeraTrigger00($orderId)
     {
         $coupon_price = 0;
         if (empty($request['coupon_code'])) {
+            /*
+             * `P01-C2` -- `coupon_info` IS RETURNED EMPTY HERE FOR THE SAME REASON THE DECLINED
+             * BRANCH BELOW RETURNS IT EMPTY, AND IT WAS MISSING.
+             *
+             * This return omitted the key entirely, so `$request->merge((array) $couponData)` in
+             * `processOrder()` left the CALLER'S posted `coupon_info` in the request,
+             * `$request->except('attachment','payment_receipt')` carried it into the stored
+             * checkout state, and every gateway return writes
+             * `$coupon_data['coupon_discount_amount'] ?? 0` straight out of that state into
+             * `order_coupon_details` and `user_coupons`.
+             *
+             * It is the `P1-ORD-02` defect reached through the branch that fix did not touch: the
+             * short-circuit it removed was INSIDE the coupon arm, and this return happens above it,
+             * on the no-coupon case -- i.e. on the overwhelming majority of checkouts. The
+             * refusal branch's own comment already states the rule this line now keeps: *"the
+             * caller's own `coupon_info` is still sitting in the request, and returning nothing
+             * here would let the merge in processOrder leave it in place."*
+             *
+             * MEASURED through `POST {slug}/process-order` -> `POST {slug}/order-khalti` with a
+             * posted `coupon_info` naming a real coupon id and `coupon_discount_amount` of 99999,
+             * and NO `coupon_code`: `orders.coupon_price` 0 beside
+             * `order_coupon_details.coupon_discount_amount` 99999, and `user_coupons.amount` the
+             * same. The CHARGE was never affected -- `prepareFinalRequestData()` prices the payable
+             * server-side -- so what this closes is a falsified financial record and a falsified
+             * redemption, not a theft.
+             *
+             * AN EMPTY ARRAY, NOT A REMOVAL, and the difference is load-bearing: a coupon the CART
+             * resolved lives at `cartlist.coupon_info`, and both this handler
+             * (`getProductStatus()`) and every gateway return read that as an `elseif` when the
+             * top-level key is empty. So a cart-sourced coupon is still printed; only the
+             * caller's own array is dropped. `Tests\Feature\Commerce\PrintedCouponIsTheChargedCouponTest`
+             * asserts both directions.
+             */
             return [
                 'cartlist_final_price' => $cartlist_final_price,
-                'coupon_price' => 0
+                'coupon_price' => 0,
+                'coupon_info' => [],
             ];
         }
         
