@@ -103,6 +103,46 @@ decision. Nobody has that number today.
 > the consent screen, then switch to `true`. The enforcing path is exercised in CI in both modes
 > today, so turning it on is a config change and not a code change.
 
+### 1b. When enforcement is switched on, how long should merchants have before refusals begin?
+
+`support_access.enforcement_starts_at` — **ships `null`** (no window).
+
+**THIS KEY EXISTS BECAUSE QUESTION 1'S OBJECTION COULD NEVER BE SPENT.** The reason `enforce` ships
+`false` is true — `true` with an empty grant table refuses every support login — and it is true on
+*every* day, because the day enforcement is switched on is always a day the table is empty and no
+merchant has yet been asked. So "not yet" was the only safe answer available, permanently, and a
+built and measured mechanism could never begin. Question 1's answer should be a **policy** choice,
+not a bet on whether the platform survives the flip.
+
+**The window makes the flip survivable.** Set this to an instant in the future and switch `enforce`
+on together:
+
+| | |
+|---|---|
+| until that instant | an access with no grant is **admitted** and recorded as `support_access_enforcement_grace` |
+| from that instant | an access with no grant is **refused** |
+
+Support keeps working throughout. The window closes **by itself**, with no second deploy and no
+second decision. And the grace rows are the figure that says whether it is safe to let it close:
+each one is an access that *would* have been refused, so a window whose last days are empty is a
+window that can end.
+
+**`null` means no window, not "enforcement off".** With `enforce => true` and this unset,
+enforcement is immediate. A config key whose absence quietly disables a security control is the
+failure mode this mechanism is written against — the same one question 4 refuses by treating a zero
+approver requirement as a refusal rather than as self-approval.
+
+**A value that cannot be parsed is neither case.** It makes the mechanism *not ready*: enforcement
+whose start cannot be determined cannot be honoured, so a typo keeps support working and writes
+`support_access_enforcement_not_ready` rather than either locking every agent out or silently
+standing enforcement down. `php artisan support:access-arm` resolves this key, prints the mode and
+the instant it produces, and refuses to recommend the flip while the mechanism is not ready — so a
+typo is caught before the flip rather than after it.
+
+> **Engineering has no view on the number.** A window is the mechanism; its length is operating
+> policy, like every other value in this document. 7 or 14 days spans the merchants who log in
+> weekly; a shorter one asks support to carry more refusals sooner.
+
 ### 2. How long may a grant last?
 
 `support_access.max_duration_minutes` — **ships `1440`** (24 hours).
@@ -243,10 +283,16 @@ Named so no one reads the list above as complete.
    page rather than a second one. The screen lists live AND historical grants with their use counts
    and `last used` stamps, marking the ended, run-out and emergency ones instead of dropping them:
    a list of only the pending requests would hide the half of the trail a merchant most needs.
-3. **An operator-facing request and approval screen.** `request()` and `decide()` are callable;
-   there is no UI. **Unchanged** — and it is why the merchant screen deliberately has no "request
-   access" control of its own: `request()` admits the store's own merchant, so a merchant-initiated
-   request is a real flow, but with no operator screen to answer it, it would be a door to nowhere.
+3. ~~**An operator-facing request and approval screen.**~~ **BUILT** —
+   `App\Http\Controllers\SupportAccessOperatorController`,
+   `resources/views/superadmin/support_access_queue.blade.php` and the shared predicate
+   `App\Support\SupportAccess\SupportAccessQueue`, driven by
+   `tests/Feature/Saas/SupportAccessOperatorQueueTest.php`. `request()` and `decide()` are now
+   called from a surface, so the N-approver rule of `SUPPORT-005` is exercised by a screen and not
+   only by tests. **This entry read "unchanged / there is no UI" until 2026-12-05, after the screen
+   had shipped** — and the same stale sentence is still quoted by `SUPPORT-004` (b) and
+   `SUPPORT-005` in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` as the one thing keeping those rows
+   partial. Corrected in all three places in the same change.
 4. **Read surfaces that honour a narrow scope.** See question 3: the narrow scopes are expressible,
    consentable and refused at the impersonation door, but no surface yet *serves* a scoped grant.
 5. **An expiry sweep.** Grants expire by `expires_at` being in the past, which the gate checks on

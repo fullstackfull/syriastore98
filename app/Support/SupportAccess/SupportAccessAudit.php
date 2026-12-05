@@ -68,6 +68,32 @@ final class SupportAccessAudit
     /** Enforcement refused the access. The counterpart to UNGRANTED, for the enforced mode. */
     public const REFUSED = 'support_access_refused';
 
+    /**
+     * ENFORCEMENT WAS CONFIGURED ON AND COULD NOT BE HONOURED, SO THE ACCESS PROCEEDED.
+     *
+     * `App\Support\SupportAccess\SupportAccessEnforcement::NOT_READY` — the schema is absent (the
+     * state `SUPPORT-004` (c) records for production) or `enforcement_starts_at` cannot be read.
+     *
+     * TWO REASONS THIS IS ITS OWN ACTION NAME RATHER THAN AN `UNGRANTED` ROW:
+     *
+     *  1. "we switched enforcement on" and "enforcement is doing nothing" must be distinguishable
+     *     to whoever reads the trail. Without this row they are not.
+     *  2. IT KEEPS THE GAP FIGURE HONEST. With no schema no consent CAN exist, so counting these
+     *     as missing consents would report a total gap as evidence about operator behaviour when it
+     *     is only evidence that a migration has not run — and that figure is the input to the
+     *     owner's enforcement decision. `support:access-gap` excludes and reports them separately.
+     */
+    public const NOT_READY = 'support_access_enforcement_not_ready';
+
+    /**
+     * An access admitted inside the first-deploy grace window, with enforcement on.
+     *
+     * `SupportAccessEnforcement::GRACE`. This row is what makes the window measurable: it is the
+     * count of accesses that WOULD have been refused had the window already closed, which is
+     * exactly the number the owner needs in order to let it close.
+     */
+    public const GRACE = 'support_access_enforcement_grace';
+
     /** @return array<int, string> */
     public static function actions(): array
     {
@@ -80,6 +106,8 @@ final class SupportAccessAudit
             self::EMERGENCY_APPROVED,
             self::EMERGENCY_DECLINED,
             self::REFUSED,
+            self::NOT_READY,
+            self::GRACE,
         ];
     }
 

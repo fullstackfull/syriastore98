@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\SupportAccess\SupportAccessAudit;
+use App\Support\SupportAccess\SupportAccessEnforcement;
 use App\Support\SupportAccess\SupportAccessGate;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -117,6 +118,7 @@ class SupportAccessGapReport extends Command
                 'days' => $since->diffInDays($until) + 1,
             ],
             'enforced' => SupportAccessGate::isEnforced(),
+            'enforcement' => $this->enforcement(),
             'ungranted' => $ungranted,
             'comparison' => $comparison,
         ];
@@ -255,6 +257,13 @@ class SupportAccessGapReport extends Command
             SupportAccessAudit::EMERGENCY_APPROVED,
             SupportAccessAudit::EMERGENCY_DECLINED,
             SupportAccessAudit::REFUSED,
+            // The two states that say the figure above may be measuring nothing. NOT_READY is the
+            // decisive one: a non-zero count means support reached merchant data while the
+            // mechanism could not express a consent at all, so those accesses are not evidence
+            // about consent. GRACE counts accesses that WOULD have been refused had the
+            // first-deploy window already closed -- the figure that says whether it may close.
+            SupportAccessAudit::NOT_READY,
+            SupportAccessAudit::GRACE,
         ] as $action) {
             $counts[$action] = DB::table('audit_logs')
                 ->where('action', $action)
@@ -263,6 +272,38 @@ class SupportAccessGapReport extends Command
         }
 
         return $counts;
+    }
+
+    /**
+     * THE STATE OF THE MECHANISM ITSELF, BECAUSE THE GAP FIGURE IS NOT INTERPRETABLE WITHOUT IT.
+     *
+     * `support_access.enforce` was a boolean and this report printed it as ON or OFF. Two states
+     * were not enough, and the missing one is the one that invalidates the whole measurement:
+     * **if the mechanism is not deployed, every access is ungranted BY CONSTRUCTION**, because no
+     * consent can be expressed at all. `SUPPORT-004` (c) records that the migration is NOT applied
+     * to production — which is the database this command's next action points it at. So a reader
+     * could have taken a 100% gap as evidence about how support behaves when it was only evidence
+     * that a migration had not run, and then answered the enforcement question from it.
+     *
+     * The door no longer writes `support_access_ungranted` in that state (it writes
+     * `support_access_enforcement_not_ready`), so the figure is clean going forward; this block and
+     * the warning in `printTable()` are what say so for a window that straddles the change.
+     *
+     * @return array<string, mixed>
+     */
+    private function enforcement(): array
+    {
+        $mode = SupportAccessEnforcement::mode();
+        $graceEndsAt = SupportAccessEnforcement::graceEndsAt();
+
+        return [
+            'mode' => $mode,
+            'refuses_ungranted_access' => SupportAccessEnforcement::refuses($mode),
+            'ready' => SupportAccessEnforcement::isReady(),
+            'not_ready_reason' => SupportAccessEnforcement::notReadyReason(),
+            'enforcement_starts_at' => SupportAccessEnforcement::parseConfiguredStart()?->toIso8601String(),
+            'grace_window_open_until' => $graceEndsAt?->toIso8601String(),
+        ];
     }
 
     /** @param array<string, mixed> $figures */
@@ -278,6 +319,19 @@ class SupportAccessGapReport extends Command
             $figures['period']['days']
         ));
         $this->line('  enforcement   ' . ($figures['enforced'] ? 'ON' : 'OFF') . '   (config support_access.enforce)');
+        $this->line('  mode          ' . strtoupper((string) $figures['enforcement']['mode'])
+            . '   (refuses an ungranted access: '
+            . ($figures['enforcement']['refuses_ungranted_access'] ? 'YES' : 'no') . ')');
+
+        if ($figures['enforcement']['not_ready_reason'] !== null) {
+            $this->line('  NOT READY     ' . (string) $figures['enforcement']['not_ready_reason']);
+        }
+
+        if ($figures['enforcement']['grace_window_open_until'] !== null) {
+            $this->line('  grace until   ' . (string) $figures['enforcement']['grace_window_open_until']
+                . '   (ungranted access is admitted and recorded until then)');
+        }
+
         $this->newLine();
 
         $this->line('  ' . str_pad(SupportAccessAudit::UNGRANTED, 38) . (string) $figures['ungranted']['rows']);
@@ -294,6 +348,24 @@ class SupportAccessGapReport extends Command
 
         foreach ((array) $figures['comparison'] as $action => $count) {
             $this->line('    ' . str_pad($action, 36) . (string) $count);
+        }
+
+        /*
+         * THE WARNING THAT PROTECTS THE DECISION. Printed from the ROW COUNT over the window, not
+         * from today's config: the question is whether the mechanism was deployable while these
+         * rows were written, and a config read today cannot answer that for a past window.
+         */
+        $notReady = (int) ($figures['comparison'][SupportAccessAudit::NOT_READY] ?? 0);
+
+        if ($notReady > 0 || $figures['enforcement']['ready'] === false) {
+            $this->newLine();
+            $this->error('  THE FIGURE ABOVE MAY BE MEASURING AN UNDEPLOYED MECHANISM.');
+            $this->line('    ' . $notReady . ' access(es) in this window were taken while support access');
+            $this->line('    could not be authorised at all -- no schema, or an unreadable');
+            $this->line('    enforcement_starts_at. No consent CAN exist in that state, so those');
+            $this->line('    accesses are not evidence about consent and must not be read as a gap.');
+            $this->line('    Apply the migration (SUPPORT-004 (c) needs separate authorisation),');
+            $this->line('    then re-measure. `php artisan support:access-arm` reports readiness.');
         }
 
         $this->newLine();

@@ -142,6 +142,25 @@ final class SupportAccessConsent
      */
     public static function grantsFor(mixed $user, int $limit = 200): Collection
     {
+        /*
+         * NO TABLE, NO GRANTS — AND THAT IS THE TRUTH RATHER THAN A SWALLOWED ERROR.
+         *
+         * `SUPPORT-004` (c): the migration is NOT applied to production. Every query below then
+         * raises, and this screen — a MERCHANT-facing one — answered a **500**. Measured on the
+         * impersonation door first (`SupportAccessEnforcementReadinessTest`); the same unguarded
+         * read is here.
+         *
+         * An empty collection is correct, not a paper-over: with no table no grant can exist, so
+         * "nobody has support access to your stores" is exactly the state, and this screen already
+         * has a measured empty state for it. The authorization answers are untouched —
+         * `SupportAccessGate` fails CLOSED on the same condition — and the fault is reported by
+         * `php artisan support:access-arm` rather than left for a merchant to discover as an error
+         * page. Note the branch below ALSO queried: `whereRaw('1 = 0')` still needs the table.
+         */
+        if (! SupportAccessSchema::isApplied()) {
+            return new Collection;
+        }
+
         $storeIds = self::storeIdsFor($user);
 
         if ($storeIds === []) {
@@ -174,6 +193,15 @@ final class SupportAccessConsent
     public static function grantFor(mixed $user, int $grantId): ?SupportAccessGrant
     {
         if ($grantId <= 0 || ! self::permits($user)) {
+            return null;
+        }
+
+        // NO TABLE, NO GRANT -- see `grantsFor()`. This is the WRITE path's resolution (consent and
+        // revoke both come through here), so without it each answered a 500 instead of its own
+        // refusal. Null is the honest answer and the controller already treats it as one; nothing
+        // here reads a null as permission, which is asserted rather than assumed in
+        // SupportAccessScreensSurviveAnUnappliedMigrationTest.
+        if (! SupportAccessSchema::isApplied()) {
             return null;
         }
 

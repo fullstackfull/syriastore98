@@ -51,6 +51,42 @@ return [
 
     /*
      |----------------------------------------------------------------------------------------------
+     | 1b. The first-deploy grace window — WHAT MAKES ANSWERING QUESTION 1 WITH `true` SURVIVABLE
+     |----------------------------------------------------------------------------------------------
+     |
+     | OWNER QUESTION 1b: when enforcement is switched on, how long should merchants have to consent
+     | and operators to request, before refusals begin?
+     |
+     | Question 1 above ships `false` for a reason that is true and that, left alone, can never be
+     | spent: `true` with an empty grant table refuses every support login, and the day enforcement
+     | is switched on is always a day the table is empty. So the safe default would be the
+     | permanently-off one, and a built, measured, audited mechanism would never begin.
+     |
+     | THIS KEY IS THE ANSWER TO THAT. Set it to an instant in the future and switch `enforce` on:
+     | the enforcing path goes live immediately, and until that instant an access with no grant is
+     | ADMITTED and recorded as `support_access_enforcement_grace` instead of refused. Support keeps
+     | working. The grace rows are the count of accesses that would have been refused, which is
+     | exactly the figure that says whether it is safe to let the window close — and the window
+     | closes by itself, with no second deploy.
+     |
+     | NULL — the shipped value — MEANS NO WINDOW, so `enforce => true` alone enforces at once. It
+     | does NOT mean "enforcement off". A config key whose absence quietly disables a security
+     | control is the failure mode this file is written against, and the one `required_approvals`
+     | already refuses by treating a zero requirement as a refusal rather than as self-approval.
+     |
+     | Any instant `Carbon::parse()` accepts; an ISO-8601 string is the intended form. A value that
+     | CANNOT be parsed is neither of the above: it makes the mechanism `NOT_READY`, because
+     | enforcement whose start cannot be determined cannot be honoured, so a typo keeps support
+     | working and says so in the audit trail rather than locking every agent out.
+     |
+     | `php artisan support:access-arm` resolves this key, prints the mode it produces and the
+     | instant it computes, and refuses to recommend the flip while the mechanism is not ready — so
+     | a typo is caught before the flip and not after it.
+     */
+    'enforcement_starts_at' => env('SUPPORT_ACCESS_ENFORCEMENT_STARTS_AT'),
+
+    /*
+     |----------------------------------------------------------------------------------------------
      | 2. How long may a grant last?
      |----------------------------------------------------------------------------------------------
      |
