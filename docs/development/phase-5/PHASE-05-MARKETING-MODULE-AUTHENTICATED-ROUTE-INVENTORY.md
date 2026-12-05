@@ -383,6 +383,32 @@ dispositions, `guarded` is **asserted** (the rule must be on every route of that
 they are the dispositions a reader must distrust, and `storefront` is the one whose name reads like a
 clean bill. Three of them were re-driven in this re-read; this is the one that moved.
 
+**THREE ROUTES OF THESE MODULES ARE OUTSIDE §3's TABLE ALTOGETHER, and that is a property of the
+RECOGNITION axis.** `route-census.php` derives a route's module from `^Workdo\<Module>\` in its
+**action name**, so a route whose action is a **closure** reads as a host route. Each of the three
+modules declares exactly one, in its `src/routes/api.php`, and 67 vendored modules do the same:
+
+| route | middleware | answers |
+|---|---|---|
+| `GET api/v1/marketing` | `auth:sanctum` | the caller's own `users` / `customers` / `delivery_boys` row as JSON |
+| `GET api/v1/boostsales` | `auth:sanctum` | the same |
+| `GET api/campaigns` | `auth:api` | **HTTP 500** for every caller, anonymous included: there is **no `api` guard** in this application |
+
+Measured with a merchant, a customer and a driver token, each in its own request with the guards
+flushed between: every one answers with **its own** record and no other, and the models' `$hidden`
+already covers `password`, `remember_token`, `password_otp` and the 2FA secrets (P1-SEC-16,
+P1-PLT-08). So this is **self-disclosure, not a tenancy defect**, and it is recorded rather than
+guarded. Two consequences are worth carrying: a `sanctum` token of ANY of the three tokenable classes
+is accepted (`CustomAuth`'s class-to-guard mapping does not apply here), and
+`DisabledModuleRouteGuard::moduleOf()` derives the module the same way, so these 67 routes stay
+reachable for an application the operator has switched off — a gap in that control's coverage, not in
+this one, and named here because this is where it was measured.
+
+A fourth measurement, made the same way and negative: loading these three modules **replaces no host
+route**. Snapshotting the table before and after `loadAddons(['BoostSales','Campaigns','Marketing'])`,
+1,933 keys become 2,104 — the 168 of §3 plus those 3 closures — with **zero** keys whose action
+changed and zero lost, so none of CLAUDE.md's silent-middleware-drop cases is present here.
+
 ## 7. Reproducing it
 
 ```bash

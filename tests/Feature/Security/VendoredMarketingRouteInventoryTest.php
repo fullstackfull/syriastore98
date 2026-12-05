@@ -68,6 +68,53 @@ final class VendoredMarketingRouteInventoryTest extends TestCase
     }
 
     /**
+     * THE RECOGNITION AXIS, CLOSED ON ITS BLIND SPOT: A ROUTE WHOSE HANDLER IS A **CLOSURE**.
+     *
+     * `classify()` takes a route for one of these modules when `route-census.php` says so, and the
+     * census derives that from `^Workdo\<Module>\` in the **action name**. A closure's action name is
+     * the string `Closure`, so a route the module declares with one reads as a HOST route and is in
+     * neither this inventory nor `RouteCensusGateTest`'s module set -- the census-failure class
+     * `CLAUDE.md` §3 names, arriving on the one spelling nobody thought of, which is "no spelling".
+     *
+     * Each of the three modules declares exactly one, in `src/routes/api.php`, and all three are
+     * AUTHENTICATED -- so `unclassified()` skipped them too. Recognised here by the file the closure
+     * is DEFINED IN, which is exact and cannot be renamed into or out of coverage silently, and
+     * keyed on `METHOD uri` because a closure has no method name to key on.
+     *
+     * BOTH DIRECTIONS, same as the controller half: a new closure route of these modules fails the
+     * build until somebody reads it, and a declared one that no longer exists must be removed.
+     */
+    public function test_every_closure_route_these_modules_declare_carries_a_declared_disposition(): void
+    {
+        $routed = Inventory::closureRoutes($this->census()['routes']);
+
+        $this->assertNotSame([], $routed,
+            'No closure route of these three modules was found. Either the modules stopped declaring them -- in which '
+            . 'case CLOSURE_HANDLERS must be emptied in the same change -- or `route-census.php` stopped reporting '
+            . '`action_file`, which would make this case pass vacuously for ever.');
+
+        $declared = Inventory::CLOSURE_HANDLERS;
+        ksort($routed);
+        ksort($declared);
+
+        $this->assertSame(array_keys($declared), array_keys($routed),
+            "The closure routes these three modules declare are no longer the declared set. READ each new one and add it "
+            . "to App\\Support\\Modules\\VendoredMarketingRouteInventory::CLOSURE_HANDLERS; remove any that is gone:\n  routed: "
+            . implode(', ', array_keys($routed)) . "\n  declared: " . implode(', ', array_keys($declared)));
+
+        foreach ($routed as $key => $row) {
+            $this->assertSame($declared[$key][0], $row['module'],
+                "{$key}: the declaring module changed, so the disposition was written about a different module's route.");
+
+            $this->assertContains($declared[$key][1], Inventory::DISPOSITIONS, "{$key} has an unknown disposition.");
+            $this->assertGreaterThan(20, strlen((string) ($declared[$key][2] ?? '')), "{$key}'s note says too little to be a reading of the handler.");
+
+            // Every one of them is authenticated, which is WHY the anonymous-route census never read them.
+            $this->assertTrue($row['authenticated'], "{$key} is no longer authenticated; it is now an anonymous module route and belongs in ModuleRouteManifest.");
+        }
+    }
+
+    /**
      * BOTH DIRECTIONS. A module update that adds or removes a route of these three is a red build
      * naming the delta, not a silent change in what the inventory claims to cover.
      */

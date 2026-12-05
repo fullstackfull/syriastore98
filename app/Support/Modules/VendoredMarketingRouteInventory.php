@@ -234,6 +234,97 @@ final class VendoredMarketingRouteInventory
     ];
 
     /**
+     * THE ROUTES `HANDLERS` CANNOT HOLD: THE ONES WHOSE HANDLER IS A **CLOSURE**.  Added 2026-12-05.
+     *
+     * `classify()` takes a route for one of these modules when the census says `module`, and the
+     * census derives that from `^Workdo\<Module>\` in the ACTION NAME. A closure's action name is the
+     * bare string `Closure`, so a route a module declares with one reads as a HOST route: it is in
+     * neither this inventory nor `RouteCensusGateTest`'s module set, and all three are authenticated,
+     * so `unclassified()` skipped them as well. **This is the census-failure class CLAUDE.md §3
+     * names, arriving on the spelling nobody thought of, which is "no spelling"** -- and it is why
+     * the `0 unaccounted for` row was true of 168 routes while these three modules route 171.
+     *
+     * RECOGNISED BY THE FILE THE CLOSURE IS DEFINED IN (`action_file`, new in `route-census.php`),
+     * which is exact: a module cannot be renamed into or out of coverage without the path moving.
+     * KEYED ON `METHOD uri`, because a closure has no method name to key on -- and the uri IS a
+     * closure's identity, since there is nothing else about it to cite. NOT on a line number: an
+     * absolute line citation goes stale on any insertion above it, which this repository has paid
+     * for repeatedly.
+     *
+     * SEPARATE FROM `HANDLERS` AND FROM `ROUTED` ON PURPOSE. Folding these three into the published
+     * per-module counts would move figures two documents quote, for a change that ADDS coverage
+     * rather than correcting any of them; CLAUDE.md's rule is that a census wanting a new named row
+     * gets a new row. `ROUTED` therefore remains "routes reaching a controller action", which is
+     * what it has always measured, and this is the second table.
+     *
+     * WHAT THEY ARE, MEASURED (one request each, with the guards flushed between, because Laravel's
+     * `RequestGuard` memoises its user for the lifetime of the test application and a second request
+     * in the same test answers for the FIRST caller -- which is how a first reading of these three
+     * appeared to serve one merchant's row to a customer, a driver AND an anonymous caller):
+     *
+     *   `GET api/v1/marketing`, `GET api/v1/boostsales`  `auth:sanctum`. Each answers with the
+     *       CALLER'S OWN row -- a `users`, `customers` or `delivery_boys` record as JSON, whichever
+     *       class the token belongs to -- and no other. `$hidden` already covers `password`,
+     *       `remember_token`, `password_otp` and the 2FA secrets (P1-SEC-16, P1-PLT-08), so this is
+     *       self-disclosure and not a tenancy defect. `principal`, and the note is the measurement.
+     *   `GET api/campaigns`  `auth:api`, and **there is no `api` guard in this application**
+     *       (CLAUDE.md: three session guards plus `sanctum`), so `AuthManager` throws and every
+     *       caller including an anonymous one gets HTTP 500 before any handler code.
+     *
+     * A disposition must never rest on something staying broken -- the rule `dead` states for an
+     * absent method -- so `api/campaigns` is filed on what it would do if the guard existed, with the
+     * throw recorded in the note rather than used as the control.
+     *
+     * @var array<string,array{0:string,1:string,2:string}>  `METHOD uri` => [module, disposition, note]
+     */
+    public const CLOSURE_HANDLERS = [
+        'GET api/campaigns' => ['Campaigns', 'principal', "the WorkDo module scaffold's api route: `Route::middleware('auth:api')->get('/campaigns', fn (Request \$r) => \$r->user())`. It would answer with the caller's own row and nothing else, which is why it is `principal` -- but TODAY every caller including an anonymous one gets HTTP 500, because this application defines no `api` guard and AuthManager throws before the closure runs. Measured with a merchant, a customer, a driver token and no token: four 500s, message `Auth guard [api] is not defined`. Recorded and not guarded: it discloses nothing, and the 500 is a denial"],
+        'GET api/v1/boostsales' => ['BoostSales', 'principal', "the module scaffold's api route behind `auth:sanctum`, returning `\$request->user()`. Measured with the three tokenable classes separately: each gets ITS OWN row (`users`, `customers` or `delivery_boys`) and no other, with `password`, `remember_token`, `password_otp` and the 2FA secrets already hidden from serialisation. Self-disclosure, not a tenant leak. NOTE for whoever widens it: a sanctum token of ANY of the three classes is accepted here, because `CustomAuth`'s class-to-guard mapping is not on this route"],
+        'GET api/v1/marketing' => ['Marketing', 'principal', "identical to BoostSales' (the same scaffold, the same `fn (Request \$request) => \$request->user()`), measured the same way and with the same answer: the caller's own row only. It is also the one route of these three modules that `DisabledModuleRouteGuard` cannot see -- that guard's `moduleOf()` reads the action namespace too -- so these endpoints stay reachable for an application the operator has switched off. Recorded there and here; it is a gap in that control's coverage, not in this inventory's"],
+    ];
+
+    /**
+     * The closure routes these three modules declare, keyed as `CLOSURE_HANDLERS` is.
+     *
+     * PURE, and here rather than in the test for the reason `classify()` is: a second copy of a
+     * scanner is the same hazard as a second copy of a figure.
+     *
+     * @param  array<int,array<string,mixed>>  $censusRows  `routes` from tests/Support/Security/bin/route-census.php
+     * @return array<string,array<string,mixed>>
+     */
+    public static function closureRoutes(array $censusRows): array
+    {
+        $rows = [];
+
+        foreach ($censusRows as $row) {
+            $file = (string) ($row['action_file'] ?? '');
+
+            if ($file === '' || ($row['action'] ?? null) !== 'Closure') {
+                continue;
+            }
+
+            foreach (self::MODULES as $module) {
+                // The module's own directory, with both separators, so the match cannot be satisfied
+                // by a module whose name merely starts the same way (`Marketing` vs `MarketingX`).
+                if (! str_contains(str_replace('\\', '/', $file), 'packages/workdo/' . $module . '/')) {
+                    continue;
+                }
+
+                $rows[$row['method'] . ' ' . $row['uri']] = [
+                    'module' => $module,
+                    'uri' => $row['uri'],
+                    'file' => $file,
+                    'name' => $row['name'] ?? null,
+                    'authenticated' => (bool) ($row['authenticated'] ?? false),
+                    'middleware' => (array) ($row['middleware'] ?? []),
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * Why a module's routes carry no `PlanModuleCheck`, per module, with the count asserted.
      *
      * Required for any module whose plan-unchecked count is above zero, so that the P05-09 row's
