@@ -5942,7 +5942,7 @@
     "You do not have permission to access this store.": "لا تملك صلاحية الوصول إلى هذا المتجر.",
     "store_id is required and must be a valid number.": "الحقل store_id مطلوب ويجب أن يكون رقمًا صالحًا.",
     "store_id is required in the URL parameters.": "الحقل store_id مطلوب في معاملات الرابط.",
-    "A language code may contain only letters, numbers, hyphens and underscores.": "يمكن أن يحتوي رمز اللغة على حروف وأرقام وشرطات وشرطات سفلية فقط.",
+    "A language code may contain only letters, numbers, hyphens and underscores.": "يمكن أن يحتوي رمز اللغة على حروف وأرقام وعلامة الوصل (-) والتسطير السفلي (_) فقط.",
     "API Secret is missing.": "المفتاح السري لواجهة البرمجة مفقود.",
     "An unexpected error occurred.": "حدث خطأ غير متوقع.",
     "Could not connect to Delivery Syria.": "لم يتسنَّ الاتصال بخدمة Delivery Syria.",
