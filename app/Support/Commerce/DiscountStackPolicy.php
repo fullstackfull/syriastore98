@@ -115,6 +115,27 @@ final class DiscountStackPolicy
     public const LAYER_COUPON = 'coupon';
 
     /**
+     * EVERY LAYER THIS CLASS KNOWS, as a set.
+     *
+     * Declared so that {@see PRIORITY} can be checked against it rather than trusted. A layer
+     * added to the constants above and forgotten in `PRIORITY` would sort LAST by omission —
+     * `rank()` answers `PHP_INT_MAX` for an unknown name — and the owner's Decision 4 asks for
+     * *"deterministic explicit priorities"*, which a priority nobody wrote is neither.
+     * `Price002StackingRegimeTest::test_every_declared_layer_has_an_explicit_priority` asserts the
+     * two are the same set, that no two layers share a rank, and therefore that the declared order
+     * is a total order with no ties for iteration to break.
+     *
+     * @var list<string>
+     */
+    public const LAYERS = [
+        self::LAYER_PRICE_LIST,
+        self::LAYER_FLASH_SALE,
+        self::LAYER_SALE_PRICE,
+        self::LAYER_PRICING_RULE,
+        self::LAYER_COUPON,
+    ];
+
+    /**
      * THE PRIORITY, HIGHEST FIRST. Lower rank wins.
      *
      * **WHY THIS ORDER, each reason from the shipped code rather than from taste** — `PRICE-004`
@@ -173,10 +194,66 @@ final class DiscountStackPolicy
     /** The `settings` row a merchant writes. One name, store-scoped. */
     public const SETTING = 'discount_stacking';
 
-    public const DEFAULT_MODE = self::STACK_ALL;
+    public const DEFAULT_MODE = self::LEGACY_COMPATIBILITY_MODE;
 
     /** @var list<string> */
     public const MODES = [self::STACK_ALL, self::HIGHEST_PRIORITY_ONLY];
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE TWO REGIMES — owner Decision 4, `PRICE-002` / `PRICE-003`
+    |--------------------------------------------------------------------------
+    |
+    | AUTHORITY: `docs/development/OWNER-DECISIONS-2026-12-05.md` §4, ruled —
+    | *"Preserve existing merchant behaviour during the transition. **Existing stores must not
+    | experience an unannounced price increase.** Retain legacy `STACK_ALL` behaviour **only as an
+    | explicit compatibility policy** for existing configurations. **For newly configured pricing
+    | policies, default to `HIGHEST_PRIORITY_ONLY`** unless the merchant explicitly enables
+    | compatible stacking. **Make the selected policy visible and understandable.**"*
+    |
+    | THE RULING IS NOT A FLIPPED DEFAULT AND MUST NOT BE IMPLEMENTED AS ONE. Changing
+    | {@see DEFAULT_MODE} to `HIGHEST_PRIORITY_ONLY` would raise the charge on every
+    | double-discounted line of every existing store at the moment the branch merged, which is the
+    | *"unannounced price increase"* the first sentence forbids. So the default is split into a
+    | READ default (what a store with no row is charged: unchanged) and a WRITE default (what a
+    | policy being configured for the first time starts from). Two questions, two constants; a
+    | single `DEFAULT_MODE` cannot answer both, and conflating them is the defect.
+    |
+    | WHY THE REGIME IS DERIVED FROM THE SAME READ AS THE MODE. An UNRECOGNISED stored value is the
+    | compatibility regime, not an explicit choice — {@see modeFor()} reads it as `STACK_ALL`, so
+    | reporting it as the merchant's choice would announce a rule the engine is ignoring. Both
+    | answers come out of {@see storedModeFor()}, so the screen and the charge cannot disagree
+    | about which regime a store is in.
+    */
+
+    /** The store never configured a policy: today's behaviour, retained as a compatibility policy. */
+    public const REGIME_LEGACY_COMPATIBILITY = 'legacy_compatibility';
+
+    /** The store holds a recognised policy row: the merchant chose, whichever way round. */
+    public const REGIME_EXPLICIT = 'explicit';
+
+    /** @var list<string> */
+    public const REGIMES = [self::REGIME_LEGACY_COMPATIBILITY, self::REGIME_EXPLICIT];
+
+    /**
+     * What a store with NO configured policy is charged under.
+     *
+     * `STACK_ALL`, i.e. the shipped arithmetic, byte for byte. Named rather than spelled
+     * `STACK_ALL` at each reader so that the compatibility arm is *readable as compatibility* —
+     * the ruling retains it *"only as an explicit compatibility policy"*, and a bare `STACK_ALL`
+     * at a call site says nothing about why it is there.
+     */
+    public const LEGACY_COMPATIBILITY_MODE = self::STACK_ALL;
+
+    /**
+     * What a policy being configured for the FIRST TIME starts from.
+     *
+     * `HIGHEST_PRIORITY_ONLY`, directly from the ruling. It reaches a store through
+     * `defaultSetting()`, which runs once per store at creation and never again for an existing
+     * one (`if (! $exist)`), so no shipped store's charge moves and every store created after this
+     * lands in {@see REGIME_EXPLICIT} on the new default.
+     */
+    public const NEW_CONFIGURATION_DEFAULT = self::HIGHEST_PRIORITY_ONLY;
 
     /*
     |--------------------------------------------------------------------------
@@ -188,11 +265,30 @@ final class DiscountStackPolicy
      * This store's configured stacking mode.
      *
      * Unknown, blank, missing store or unreadable value => {@see STACK_ALL}, the shipped charge.
+     *
+     * UNCHANGED BY owner Decision 4, and deliberately so: this is the method every pricing seam
+     * calls, and the ruling's first sentence is that no existing store's charge moves. The new
+     * regime vocabulary is a second question asked of the same read
+     * ({@see storedModeFor()} / {@see regimeFor()}), not a change to this answer.
      */
     public static function modeFor($storeId): string
     {
+        return self::storedModeFor($storeId) ?? self::LEGACY_COMPATIBILITY_MODE;
+    }
+
+    /**
+     * The RECOGNISED mode this store actually stored, or `null` when it configured none.
+     *
+     * `null` for all four of: no store, no row, a blank row and a row holding something this class
+     * does not recognise. That is the whole point of returning null rather than a mode — the
+     * caller can then tell *"the merchant chose"* from *"nobody chose and the engine is falling
+     * back"*, which {@see modeFor()} alone cannot express and which the ruling's *"make the
+     * selected policy visible and understandable"* requires a screen to state.
+     */
+    public static function storedModeFor($storeId): ?string
+    {
         if (! is_numeric($storeId) || (int) $storeId <= 0) {
-            return self::DEFAULT_MODE;
+            return null;
         }
 
         try {
@@ -213,20 +309,103 @@ final class DiscountStackPolicy
         } catch (\Throwable) {
             /*
              * A settings read must never be the reason a basket cannot be priced. The shipped
-             * engine priced baskets before this class existed, so the failure arm is its answer.
+             * engine priced baskets before this class existed, so the failure arm is its answer —
+             * and `null` here means `modeFor()` returns the compatibility mode, which IS that
+             * answer, while the regime reads as compatibility rather than as a choice nobody made.
              */
-            return self::DEFAULT_MODE;
+            return null;
         }
 
         $value = is_string($value) ? trim($value) : $value;
 
-        return in_array($value, self::MODES, true) ? (string) $value : self::DEFAULT_MODE;
+        return in_array($value, self::MODES, true) ? (string) $value : null;
+    }
+
+    /**
+     * Which of the two regimes this store's policy is in.
+     *
+     * {@see REGIME_EXPLICIT} only when a RECOGNISED row exists. Everything else — no store, no
+     * row, a blank, a typo, an unreadable settings table — is {@see REGIME_LEGACY_COMPATIBILITY},
+     * because that is the mode the engine is really applying in every one of those cases.
+     */
+    public static function regimeFor($storeId): string
+    {
+        return self::storedModeFor($storeId) === null
+            ? self::REGIME_LEGACY_COMPATIBILITY
+            : self::REGIME_EXPLICIT;
+    }
+
+    /** Is this store being charged under the retained compatibility policy rather than a choice? */
+    public static function isLegacyCompatibility($storeId): bool
+    {
+        return self::regimeFor($storeId) === self::REGIME_LEGACY_COMPATIBILITY;
+    }
+
+    /**
+     * The mode a policy being configured for the FIRST TIME starts from — owner Decision 4.
+     *
+     * A method as well as a constant because the seeder and the merchant screen both need it and
+     * neither should spell `HIGHEST_PRIORITY_ONLY`: the ruling is about which default applies to a
+     * NEW configuration, and a literal at a call site loses that.
+     */
+    public static function defaultForNewConfiguration(): string
+    {
+        return self::NEW_CONFIGURATION_DEFAULT;
     }
 
     /** True when this store's discounts compound, i.e. the shipped behaviour. */
     public static function stacks($storeId): bool
     {
         return self::modeFor($storeId) === self::STACK_ALL;
+    }
+
+    /**
+     * The given layers, DE-DUPLICATED and sorted into the declared priority — owner Decision 4.
+     *
+     * *"When compatible stacking is explicitly enabled, apply each rule **once**, in its
+     * **declared order**, using the documented eligible basis."* All three properties are this
+     * method:
+     *
+     *   ONCE            a layer named twice appears once (`J18`'s *"prevent duplicate
+     *                   application of a discount"*).
+     *   DECLARED ORDER  the answer is a function of {@see PRIORITY} alone, so it does not change
+     *                   when a caller builds its array in a different order — and two callers in
+     *                   this codebase provably do not iterate in the same order
+     *                   (`CouponBasketAllocator`'s docblock measures it).
+     *   DECLARED ONLY   an UNDECLARED name is DROPPED rather than sorted last at `PHP_INT_MAX`.
+     *                   Keeping it would give an unknown string a position in the order, which is
+     *                   the implicit ordering the ruling forbids; `LAYERS` is the declaration and
+     *                   anything outside it is not a layer.
+     *
+     * @param  list<string>  $layers
+     * @return list<string>
+     */
+    public static function declaredOrder(array $layers): array
+    {
+        $known = array_values(array_filter(
+            array_unique(array_filter($layers, 'is_string')),
+            static fn (string $layer): bool => in_array($layer, self::LAYERS, true)
+        ));
+
+        /*
+         * SORTED BY `PRIORITY`, NOT BY `LAYERS`'s OWN ARRAY ORDER. The two agree today, and a
+         * walk over `LAYERS` would be shorter — but then the order would be a property of how the
+         * constant above happens to be typed, and `PRIORITY` is the declaration a merchant reads
+         * on the settings screen. `rank()` is asked so that the ordering here and the suppression
+         * in `appliesWith()` cannot answer from two different tables.
+         *
+         * The tie-break is `LAYERS`'s index, and it is unreachable today:
+         * `test_every_declared_layer_has_an_explicit_priority` asserts the ranks are distinct, so
+         * the comparator is a total order. It is written anyway because `usort()`'s behaviour on
+         * equal elements is not a stable contract to lean on, and a future layer sharing a rank
+         * must not make this a function of input order.
+         */
+        usort($known, static function (string $a, string $b): int {
+            return self::rank($a) <=> self::rank($b)
+                ?: array_search($a, self::LAYERS, true) <=> array_search($b, self::LAYERS, true);
+        });
+
+        return $known;
     }
 
     /** Lower is higher priority. An unknown layer sorts last rather than throwing. */
@@ -276,17 +455,21 @@ final class DiscountStackPolicy
             return null;
         }
 
-        $winner = null;
-        $best = PHP_INT_MAX;
+        /*
+         * THE WINNER IS THE DECLARED HIGHEST, TAKEN FROM `declaredOrder()` RATHER THAN FROM A WALK
+         * OVER THE CALLER'S ARRAY.
+         *
+         * This loop used to be `if (rank($already) <= $best)`, which keeps the LAST entry at the
+         * best rank — so for two already-applied layers of equal rank the answer was a function of
+         * the caller's array order. No charge rests on this string, but `PRICE-006`'s explanation
+         * names it to the shopper, so two identical baskets could be given two different reasons
+         * for the same suppression. Owner Decision 4 asks for deterministic explicit priorities;
+         * answering from the declaration makes it deterministic by construction instead of by the
+         * distinct-rank invariant holding.
+         */
+        $ordered = self::declaredOrder($applied);
 
-        foreach ($applied as $already) {
-            if (self::rank($already) <= $best) {
-                $best = self::rank($already);
-                $winner = $already;
-            }
-        }
-
-        return $winner;
+        return $ordered[0] ?? null;
     }
 
     /*
@@ -402,7 +585,14 @@ final class DiscountStackPolicy
             $layers[] = self::LAYER_SALE_PRICE;
         }
 
-        return $layers;
+        /*
+         * RETURNED IN THE DECLARED ORDER, not in the order the two arms above happen to be typed.
+         * The docblock promises "highest priority first" and until owner Decision 4 that was true
+         * only because the arms were written in that sequence — a third arm inserted above would
+         * have falsified the promise silently. `declaredOrder()` also de-duplicates, so the set
+         * cannot report one layer twice.
+         */
+        return self::declaredOrder($layers);
     }
 
     /**
