@@ -6559,5 +6559,10 @@
     "A shipment with that reference already exists in this store.": "A shipment with that reference already exists in this store.",
     "That is not a move this shipment can make.": "That is not a move this shipment can make.",
     "What this order has left to ship could not be read, so nothing was recorded.": "What this order has left to ship could not be read, so nothing was recorded.",
-    "The shipment could not be recorded. Nothing was changed.": "The shipment could not be recorded. Nothing was changed."
+    "The shipment could not be recorded. Nothing was changed.": "The shipment could not be recorded. Nothing was changed.",
+    "Offers and promotions": "Offers and promotions",
+    "Shipping and delivery": "Shipping and delivery",
+    "Your content": "Your content",
+    "Selling in person": "Selling in person",
+    "Other sales channels": "Other sales channels"
 }

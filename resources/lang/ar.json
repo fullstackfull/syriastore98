@@ -6524,5 +6524,10 @@
     "A shipment with that reference already exists in this store.": "توجد شحنة بهذا المرجع في هذا المتجر بالفعل.",
     "That is not a move this shipment can make.": "هذا ليس انتقالاً ممكناً لهذه الشحنة.",
     "What this order has left to ship could not be read, so nothing was recorded.": "تعذّرت قراءة المتبقّي للشحن في هذا الطلب، لذا لم يُسجّل شيء.",
-    "The shipment could not be recorded. Nothing was changed.": "تعذّر تسجيل الشحنة. لم يتم تغيير شيء."
+    "The shipment could not be recorded. Nothing was changed.": "تعذّر تسجيل الشحنة. لم يتم تغيير شيء.",
+    "Offers and promotions": "العروض والحملات",
+    "Shipping and delivery": "الشحن والتوصيل",
+    "Your content": "محتواك",
+    "Selling in person": "البيع المباشر",
+    "Other sales channels": "قنوات البيع الأخرى"
 }

@@ -21,8 +21,13 @@ use Tests\TestCase;
  * THERE IS NO SECOND STORE OF HELP TEXT, AND THAT IS THE LOAD-BEARING DECISION HERE.
  *
  * `App\Support\Docs\DocumentationLibrary` is already a bilingual platform documentation centre —
- * 16 articles per locale in `resources/docs/{en,ar}/`, with a published/draft state, a locale
- * fallback that is visible rather than silent, and a cached index. `ContextualHelp` adds a MAP from
+ * markdown in `resources/docs/{en,ar}/`, with a published/draft state, a locale fallback that is
+ * visible rather than silent, and a cached index. (This sentence carried an article COUNT until
+ * 2026-12-05, when the coverage slice added 27 bilingual articles and made it wrong. Nothing
+ * asserted the figure, which is CLAUDE.md's duplicated-figure rule met in a docblock, so it is
+ * gone rather than re-stated: `every_declared_article_resolves_in_both_languages` and
+ * `every_published_article_is_reachable_from_at_least_one_surface` assert the two PROPERTIES that
+ * the count was standing in for, in both directions and per locale.) `ContextualHelp` adds a MAP from
  * surface to article id and resolves through that library. Writing help prose into a new table or a
  * new directory would be a second corpus to keep bilingual, a second thing to review, and the
  * `ARCH-002` parallel-engine shape.
@@ -257,8 +262,31 @@ Either add the id to the surface whose screens it is about in
             . 'segment.'
         );
 
-        $this->assertNull(ContextualHelp::surfaceForRoute('product-attribute-option.create'));
         $this->assertNull(ContextualHelp::surfaceForRoute('order-note.store'));
+
+        /*
+         * THIS EXAMPLE WAS `product-attribute-option.create` UNTIL THE COVERAGE SLICE MAPPED THAT
+         * SEGMENT, and the replacement is deliberately a REAL route rather than a safer invented
+         * one.
+         *
+         * `products.attribute_combination_data` is the attribute-combination data endpoint. Its
+         * first segment is `products`, which STARTS WITH the mapped `product` and is not it, and it
+         * is declared in `SEGMENTS_WITH_NO_MERCHANT_HELP` as a data endpoint -- so a prefix match
+         * would hang the product guides off a JSON route with no page to put them on. The property
+         * this case guards is unchanged; only the example moved, because the old one became a
+         * covered screen.
+         */
+        $this->assertNull(ContextualHelp::surfaceForRoute('products.attribute_combination_data'));
+
+        /* AND THE OTHER DIRECTION, so the case above cannot be satisfied by a map that resolves
+           nothing: `product-attribute-option` IS now mapped, on its own whole segment. */
+        $this->assertSame(
+            'products',
+            ContextualHelp::surfaceForRoute('product-attribute-option.create'),
+            '`product-attribute-option` is a merchant catalogue screen and is mapped on its own '
+            . 'whole segment -- NOT by `product-attributes`, which is a different segment that '
+            . 'merely shares a prefix with it.'
+        );
     }
 
     #[Test]
