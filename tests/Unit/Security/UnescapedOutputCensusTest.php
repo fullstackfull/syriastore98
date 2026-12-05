@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,408 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,409 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1193,7 +1193,12 @@ final class UnescapedOutputCensusTest extends TestCase
            A first draft of this paragraph had the lanes' own figures summed; they disagreed with
            the pass, because three of the nine lanes measured on bases that did not carry each
            other's views. The pass is the oracle. */
-        $this->assertSame(1408, count(Census::bladeFiles($this->root())),
+        /* 1,408 -> 1,409 ON 2026-12-05 [`P04-COD-01`]: ONE new view,
+           `resources/views/order/partials/cod-collection.blade.php`, the merchant's
+           cash-collection card. IT HOLDS ZERO RAW PRINTS -- checked rather than assumed, which is
+           what this file's own history says to do -- so `sites`, `unsafe`, `safe by shape` and the
+           `Form::`/`Html::` figure did NOT move and the inventory below needs no entry. */
+        $this->assertSame(1409, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
