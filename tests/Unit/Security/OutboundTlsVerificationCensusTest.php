@@ -25,9 +25,10 @@ use Tests\Support\StripsSourceComments;
  *   - a site that has been REPAIRED but is still declared below also fails it, so the list shrinks
  *     honestly instead of carrying entries that are no longer true.
  *
- * It is therefore **a record that the population is now EMPTY, asserted in both directions** --
- * which is a different claim from "clean", because what it says is that no file under `app/` sets a
- * disabling value today and that a new one cannot arrive unnoticed.
+ * It is therefore **a record of exactly ONE declared site, asserted in both directions** -- which
+ * is a different claim from "clean", because what it says is that one conditional site under `app/`
+ * can set a disabling value, that it is named below with its disposition, and that a second one
+ * cannot arrive unnoticed.
  *
  * ## THE WHOLE FIRST-PARTY POPULATION WAS REPAIRED ON 2026-12-04, AND HOW IT GOT HERE MATTERS
  *
@@ -48,8 +49,8 @@ use Tests\Support\StripsSourceComments;
  * the provider-supported configuration and the one thing a deployment can manage without a code
  * change.
  *
- * `DECLARED` is therefore empty and the three figures are zero. **An empty declaration is not a
- * weaker test than a full one here**: `test_the_set_of_sites_that_disable_tls_verification_is_exactly_what_is_declared()`
+ * `DECLARED` holds exactly one site and the three figures are one. **A SMALL DECLARATION IS NOT A
+ * WEAKER TEST THAN A FULL ONE HERE**: `test_the_set_of_sites_that_disable_tls_verification_is_exactly_what_is_declared()`
  * compares the measured set against it, so any new site fails the build, and
  * `test_the_repaired_verification_channels_do_not_reappear()` asserts both halves at each repaired
  * file -- the disabling form absent AND a truthful form present, because asserting only the absence
@@ -107,8 +108,38 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * @var array<string,int>
      */
     private const DECLARED = [
-        // EMPTY SINCE 2026-12-04. Every first-party site is repaired; see REPAIRED below and the
-        // docblock for the twelve VENDORED sites this census deliberately does not scan.
+        /*
+         * ONE SITE SINCE 2026-12-05, AND IT ARRIVED BY THE DETECTOR GETTING BETTER RATHER THAN BY
+         * THE CODE GETTING WORSE. `DECLARED` was empty from 2026-12-04, and that emptiness was
+         * partly an artefact: the detector could not see `->withoutVerifying()` at all, nor the
+         * quoted-array-key spelling that two live CoinGate paths used. Widening it surfaced three
+         * sites; two were repaired (see REPAIRED) and this one is DECLARED, because it is not the
+         * same kind of thing.
+         *
+         * WHY THIS ONE IS A DISPOSITION AND NOT A REPAIR, measured rather than argued:
+         *   - it is CONDITIONAL. `withoutVerifying()` runs only inside `if (! $this->verifySsl)`,
+         *     and `$verifySsl` is `(bool) config('services.webuzo.verify_ssl', true)` over
+         *     `config/services.php:124`'s `env('WEBUZO_VERIFY_SSL', true)`. Verification is ON
+         *     unless a deployment explicitly turns it off -- the default is safe at both levels.
+         *   - it is NOT A PAYMENT OR SETTLEMENT CHANNEL. It provisions a parked domain on a Webuzo
+         *     control panel, so the owner's 2026-12-04 ruling, which is scoped to payment and
+         *     settlement channels, does not reach it. Turning the config into a no-op would be a
+         *     product decision about deployments with self-signed panel certificates, which is the
+         *     exact class of change the owner reserved before unreserving it for PAYMENTS only.
+         *
+         * THE RESIDUAL, NAMED BECAUSE IT IS REAL AND NOBODY HAD WRITTEN IT DOWN: the request body
+         * carries `apiuser` and `apikey` -- the panel's own API credential (`::request()` builds
+         * the payload directly above the call). So a deployment that sets `WEBUZO_VERIFY_SSL=false`
+         * hands that credential to anyone on the path, and a Webuzo API key can park domains. The
+         * inline comment at the call site says to disable it only for an invalid or self-signed
+         * certificate; it does not say what is being traded away. Worth an owner decision, which
+         * this entry records rather than takes.
+         *
+         * The count is 1 because the detector matches one CALL, and that understates it: Guzzle's
+         * `withoutVerifying()` turns off BOTH peer and host verification in one expression, so the
+         * `DECLARED_OPTIONS` figure is a floor for this entry rather than an exact count.
+         */
+        'app/Services/WebuzoDomainService.php::request' => 1,
     ];
 
     /**
@@ -119,11 +150,11 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * many FILES hold them, and how many OPTIONS are set (higher, because five functions set
      * `VERIFYPEER` and `VERIFYHOST` on the same handle).
      */
-    private const DECLARED_FUNCTIONS = 0;
+    private const DECLARED_FUNCTIONS = 1;   // 0 -> 1 [2026-12-05]: the declared Webuzo site above
 
-    private const DECLARED_FILES = 0;
+    private const DECLARED_FILES = 1;       // 0 -> 1 [2026-12-05]
 
-    private const DECLARED_OPTIONS = 0;
+    private const DECLARED_OPTIONS = 1;     // 0 -> 1 [2026-12-05]; a floor, see the entry's note
 
     /**
      * EVERY CHANNEL REPAIRED ON 2026-12-04; none may reappear in the census.
@@ -144,6 +175,15 @@ class OutboundTlsVerificationCensusTest extends TestCase
         'app/Http/Controllers/NepalstePaymnetController.php::planPayWithnepalste',
         'app/Http/Controllers/PaiementProPaymentController.php::planPayWithPaiementpro',
         'app/Http/Controllers/SSLCommerzPaymentController.php::planPayWithSSLCommerz',
+
+        /*
+         * CoinGate, 2026-12-05. NOT part of the 2026-12-04 sweep and the reason this census's
+         * "population empty" claim was false for a day: both sites spell the option as a QUOTED
+         * ARRAY KEY, which the detector could not match. Found by an independent review of the
+         * sweep itself, not by this census.
+         */
+        'app/Http/Controllers/CoingateController.php::coingatePaymentPrepare',
+        'app/Services/PaymentService.php::processCoingate',
 
         // the same five providers, again, from the service
         'app/Services/PaymentService.php::processAamarPay',
@@ -181,6 +221,19 @@ class OutboundTlsVerificationCensusTest extends TestCase
         'app/Http/Controllers/CinetPayController.php' => [
             'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
         ],
+        /*
+         * CoinGate is the one channel whose two halves live in different files: the call sites
+         * choose the PEER value and the shared transport asserts VERIFYHOST, because
+         * `app/Coingate/Coingate.php` is the single curl site all five callers reach -- the two
+         * first-party ones here and the three vendored modules that import the class. Asserting
+         * VERIFYHOST at the call sites would be asserting something they do not do.
+         */
+        'app/Http/Controllers/CoingateController.php' => [
+            "'curlopt_ssl_verifypeer' => true",
+        ],
+        'app/Coingate/Coingate.php' => [
+            'CURLOPT_SSL_VERIFYHOST, 2',
+        ],
         'app/Http/Controllers/NepalstePaymnetController.php' => [
             'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
         ],
@@ -194,6 +247,7 @@ class OutboundTlsVerificationCensusTest extends TestCase
             'CURLOPT_SSL_VERIFYPEER, true', 'CURLOPT_SSL_VERIFYHOST, 2',
             'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
             "'verify' => true",
+            "'curlopt_ssl_verifypeer' => true",
         ],
         'app/Libraries/Easebuzz/payment.php' => [
             'CURLOPT_SSL_VERIFYPEER => true', 'CURLOPT_SSL_VERIFYHOST => 2',
@@ -226,8 +280,27 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * reported one dynamic raw-SQL site where there were fifteen. So this matches the OPTION
      * wherever it appears and then asks whether the value is a disabling one — `0`, `false`, `FALSE`
      * and Guzzle's `'verify' => false` — rather than enumerating the ways to write the defect.
+
+     * AND IT WAS STILL SHORT BY TWO SPELLINGS, WHICH IS THE LESSON ONE STEP FURTHER OUT THAN THE
+     * PARAGRAPH ABOVE IT. The inversion was done on the VALUE axis -- any value that is not
+     * truthful -- and NOT on the RECOGNITION axis: the option name was matched by one spelling
+     * only, a bare PHP constant. Found by an independent review of the very sweep that declared
+     * this population empty, on 2026-12-05:
+     *
+     *   - `'curlopt_ssl_verifypeer' => FALSE` -- the name as a QUOTED ARRAY KEY, so the character
+     *     after it is a closing quote and `\s*(?:=>|,)` could not reach the `=>`. TWO LIVE
+     *     first-party CoinGate payment-initiation paths used it, in `CoingateController` and in
+     *     `PaymentService` -- a file this sweep edited at five other sites.
+     *   - `->withoutVerifying()` -- Guzzle's other spelling, which names no option and no value at
+     *     all, so no value-axis test could ever have seen it.
+     *
+     * So the option name now carries an optional quote pair and the method call is its own
+     * alternative. The TRUTHFUL half of the premise below is where the care is: the library's own
+     * `public static $curlopt_ssl_verifypeer = true;` declaration, the `isset()` read and the
+     * transport line that forwards the VARIABLE must all stay unmatched, because none of them is
+     * where the decision is taken.
      */
-    private const DISABLING = '/(CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*(?:=>|,)\s*(?:0|false)\b|[\'"]verify[\'"]\s*=>\s*(?:0|false)\b)/i';
+    private const DISABLING = '/([\'"]?CURLOPT_SSL_VERIFY(?:PEER|HOST)[\'"]?\s*(?:=>|,)\s*(?:0|false)\b|[\'"]verify[\'"]\s*=>\s*(?:0|false)\b|->\s*withoutVerifying\s*\()/i';
 
     #[Test]
     public function test_premise_the_detector_recognises_the_disabling_forms_and_passes_the_truthful_ones(): void
@@ -242,6 +315,15 @@ class OutboundTlsVerificationCensusTest extends TestCase
             'curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);',
             "'verify' => false,",
             '"verify" => FALSE,',
+            /* THE SPELLING THIS DETECTOR MISSED, found by an independent review of the sweep that
+               declared the population empty. The option name is a QUOTED ARRAY KEY, so the
+               character after it is a closing quote and `\s*(?:=>|,)` cannot reach the `=>`.
+               Two live first-party CoinGate payment paths used it. */
+            "'curlopt_ssl_verifypeer' => FALSE",
+            "'curlopt_ssl_verifypeer' => false,",
+            '"curlopt_ssl_verifyhost" => 0,',
+            /* AND GUZZLE'S OTHER SPELLING, which names no option and no value. */
+            '$http = $http->withoutVerifying();',
         ];
 
         foreach ($disabling as $spelling) {
@@ -258,6 +340,18 @@ class OutboundTlsVerificationCensusTest extends TestCase
             'CURLOPT_RETURNTRANSFER => 0,',
             'CURLOPT_HEADER => false,',
             "'verified' => false,",
+            /* THE LIBRARY'S OWN SAFE DEFAULT must not read as a disabling site: `app/Coingate`
+               declares `true` and the application overrides it at the call site, which is where
+               the decision is and where the census must look. */
+            'public static $curlopt_ssl_verifypeer   = true;',
+            "'curlopt_ssl_verifypeer' => true,",
+            /* NOR MAY A READ OR A FORWARD OF THE VALUE. The transport line passes a VARIABLE, so
+               flagging it would be a permanent false positive on a file that is not where the
+               value is chosen -- and CLAUDE.md's rule is that loudly condemning a correct subject
+               is the acceptable failure direction only when the subject is really the decision. */
+            'if (isset($authentication[\'curlopt_ssl_verifypeer\'])) {',
+            '$curlopt_ssl_verifypeer = self::$curlopt_ssl_verifypeer;',
+            'curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, $curlopt_ssl_verifypeer);',
         ];
 
         foreach ($truthful as $spelling) {
@@ -268,13 +362,6 @@ class OutboundTlsVerificationCensusTest extends TestCase
     }
 
     /**
-     * THE CENSUS, IN BOTH DIRECTIONS.
-     *
-     * One `assertSame` over two sorted maps rather than two one-way loops, because that catches an
-     * entry whose COUNT has changed as well as one that has appeared or gone.
-     */
-    #[Test]
-    /**
      * THE PROSE AND THE LIST AGREE ON HOW BIG THE EXPOSURE IS.
      *
      * The sibling case asserts WHICH sites are declared. This asserts HOW MANY, because the
@@ -283,6 +370,7 @@ class OutboundTlsVerificationCensusTest extends TestCase
      * checking it. Repairing a channel must move these numbers down; adding a provider that
      * disables verification must move them up and be noticed.
      */
+    #[Test]
     public function test_the_declared_population_is_the_size_this_file_states(): void
     {
         $this->assertCount(self::DECLARED_FUNCTIONS, self::DECLARED,
@@ -304,12 +392,36 @@ class OutboundTlsVerificationCensusTest extends TestCase
             . 'figure the docblock used to give as the number of SITES, which overstated the code '
             . 'paths by five — keep the two apart.');
 
-        $docblock = (string) file_get_contents(__FILE__);
+        /*
+         * SCOPED TO THE CLASS DOCBLOCK, not the whole file, and that is not tidiness -- it is the
+         * only way the negative assertion below can be true. `file_get_contents(__FILE__)` reads
+         * this method too, so a case that asserts a sentence is ABSENT fails on its own failure
+         * message: measured 2026-12-05, red on the line that wrote it. Same shape as CLAUDE.md
+         * §3's census-reads-comments trap, one turn after reading the paragraph about it. The
+         * class docblock is everything above the declaration, so `strpos` of the declaration is
+         * the boundary.
+         */
+        $file = (string) file_get_contents(__FILE__);
+        $classAt = strpos($file, "\nclass ");
+        $this->assertNotFalse($classAt, 'PREMISE: cannot find the class declaration, so the '
+            . 'docblock cannot be isolated from the assertions that quote it.');
+        $docblock = substr($file, 0, (int) $classAt);
 
-        $this->assertStringContainsString('`DECLARED` is therefore empty and the three figures are zero', $docblock,
+        $this->assertStringContainsString('`DECLARED` holds exactly one site and the three figures are one', $docblock,
             'PREMISE: the docblock no longer states the population in the form this case reads. '
             . 'If the wording changed, re-point this assertion; if the figures changed, the three '
             . 'constants above and the docblock must move together.');
+
+        /*
+         * AND THE DOCBLOCK MUST NOT GO BACK TO CLAIMING EMPTINESS, which is the specific way this
+         * file was wrong for a day: the three figures were zero, the prose said "empty", and the
+         * detector could not see the spelling two live payment paths used. A census whose own
+         * docblock asserts a population it cannot measure is worse than one with no docblock.
+         */
+        $this->assertStringNotContainsString('`DECLARED` is therefore empty', $docblock,
+            'the docblock has gone back to claiming an empty population. If the Webuzo site was '
+            . 'genuinely repaired, remove its DECLARED entry and lower the three constants, and '
+            . 'say in the history WHY -- do not restore a sentence that was false once.');
 
         /*
          * AND THE DOCBLOCK MUST STILL CARRY THE HISTORY, because an empty census reads like a
@@ -322,6 +434,22 @@ class OutboundTlsVerificationCensusTest extends TestCase
             . 'evidence the `#137` audit found something.');
     }
 
+    /**
+     * THE CENSUS, IN BOTH DIRECTIONS.
+     *
+     * One `assertSame` over two sorted maps rather than two one-way loops, because that catches an
+     * entry whose COUNT has changed as well as one that has appeared or gone.
+     *
+     * THIS DOCBLOCK AND THE ATTRIBUTE ABOVE BELONGED TO THIS CASE AND WERE SEPARATED FROM IT until
+     * 2026-12-05. The size case above was inserted BETWEEN the `#[Test]` attribute and this
+     * declaration, so the attribute bound to the newcomer and this case -- the primary one, the
+     * one the whole file exists for -- had none. It still ran, because PHPUnit also recognises the
+     * `test` name prefix, so nothing was red and no count moved: a silent reading. The lesson is
+     * narrower than "attributes are fragile" and worth carrying: an attribute and its docblock are
+     * a SUFFIX of the thing below them, so inserting a method above a declaration steals both, and
+     * only a case whose own docblock names what it does makes that visible on a read.
+     */
+    #[Test]
     public function test_the_set_of_sites_that_disable_tls_verification_is_exactly_what_is_declared(): void
     {
         $measured = $this->measuredSites();

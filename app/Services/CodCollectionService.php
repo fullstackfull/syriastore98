@@ -98,6 +98,17 @@ class CodCollectionService
      */
     public const TABLE = 'cod_collection_events';
 
+    /** True only where a row really exists for THIS order in THIS store -- see writeFailureMessage(). */
+    public const MESSAGE_ALREADY_RECORDED = 'This order already has a recorded cash collection.';
+
+    /**
+     * THE HONEST ALTERNATIVE. It does not guess at the cause, because the door cannot know it --
+     * the insert threw and `record()` logged the identifiers. What it must not do is name a cause
+     * that is false, so it names the ACT that failed and leaves the merchant still chasing the
+     * cash rather than believing it is accounted for.
+     */
+    public const MESSAGE_WRITE_FAILED = 'The cash collection could not be recorded. Nothing has been saved for this order, so the collection is still outstanding.';
+
     /** Who may have taken the cash. The decision names exactly these three. */
     public const COLLECTOR_TYPES = ['merchant', 'courier', 'delivery_company'];
 
@@ -816,6 +827,32 @@ class CodCollectionService
      *
      * @param \App\Models\Order $order
      */
+    /**
+     * THE SENTENCE A DOOR SAYS WHEN `record()` RETURNED FALSE -- chosen by asking, not assumed.
+     *
+     * All three COD doors used to map EVERY failed write to *"This order already has a recorded
+     * cash collection"*. That is the DESIGNED cause (the unique index on `order_id` is what makes
+     * a replay a refusal rather than a second collection) but it is not the only one, and the
+     * others are money paths: a merchant who reads it stops chasing cash that was never recorded.
+     *
+     * THE CASE THAT PROVES THE TWO ARE DIFFERENT, because it is not hypothetical: the unique index
+     * is on `order_id` ALONE, while `verifiedCollectionForOrder()` reads `order_id` AND `store_id`
+     * (see its docblock for why that predicate is not redundant). So an event row carrying this
+     * order's id under ANOTHER store fails the insert while this store genuinely has no
+     * collection -- and that is precisely the cross-store data fault the predicate exists to
+     * catch. `CodCollectionApiDoorTest` drives it in both directions.
+     *
+     * ONE METHOD RATHER THAN THREE `if`s, because the three doors are an admin API handler, a
+     * courier API handler and a web controller, and a message that must be true of a row in the
+     * database is the kind of claim that goes stale in two of three copies. `J270`.
+     */
+    public function writeFailureMessage($order): string
+    {
+        return $this->verifiedCollectionFor($order) !== null
+            ? self::MESSAGE_ALREADY_RECORDED
+            : self::MESSAGE_WRITE_FAILED;
+    }
+
     public function verifiedCollectionFor($order): ?object
     {
         if ($order === null) {

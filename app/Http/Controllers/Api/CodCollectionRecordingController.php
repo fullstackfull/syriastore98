@@ -341,7 +341,13 @@ class CodCollectionRecordingController extends Controller
                 'actor_id' => (int) $actor->id,
             ]);
 
-            $message = __('This order already has a recorded cash collection.');
+            /*
+             * THE MESSAGE IS CHOSEN BY A READ, NOT ASSUMED. This said "already has a recorded cash
+             * collection" for EVERY failed write until 2026-12-05; see
+             * `CodCollectionService::writeFailureMessage()` for the cross-store case where that is
+             * false, and `CodCollectionApiDoorTest` for both directions.
+             */
+            $message = __($collections->writeFailureMessage($order));
 
             return $this->error(['message' => $message], $message);
         }

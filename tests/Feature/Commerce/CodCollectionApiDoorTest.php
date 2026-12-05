@@ -740,6 +740,93 @@ final class CodCollectionApiDoorTest extends SecurityTestCase
             . 'the record of what actually happened is gone.');
     }
 
+    /**
+     * **A FAILED WRITE MUST NOT CLAIM A COLLECTION THAT IS NOT THERE.**
+     *
+     * All three COD doors mapped EVERY `record()` failure to *"This order already has a recorded
+     * cash collection"*. For a replay that sentence is true, and the replay is the designed cause
+     * -- but it is not the only one `record()` returns false for, and the others are money paths:
+     * a merchant who reads it stops chasing cash that was never recorded, and the row they are
+     * told exists is not there to be found by anybody auditing later.
+     *
+     * THE CASE THAT SEPARATES THE TWO, and the reason it is worth a test rather than an argument:
+     * the unique index is on `order_id` ALONE while `verifiedCollectionForOrder()` reads
+     * `order_id` AND `store_id`. So an event row carrying this order's id under a DIFFERENT store
+     * -- a cross-store data fault, exactly what that `store_id` predicate exists to catch -- makes
+     * the insert fail while this store genuinely has no collection. The old mapping answered
+     * "already recorded" there, which was false in the one situation where being told the truth
+     * matters most.
+     *
+     * Both directions in one case: the sibling above pins the REPLAY wording, this pins that the
+     * wording is not given when it would be untrue. Asserting only "the message differs" would
+     * pass if the door started answering a stack trace, so the positive half is asserted too.
+     */
+    #[Test]
+    public function test_a_write_that_fails_for_another_reason_does_not_claim_a_recorded_collection(): void
+    {
+        [$merchant, $store, $order] = $this->codOrder();
+
+        /* A SECOND REAL STORE, so the row below is a data fault and not a dangling reference. */
+        $otherMerchant = $this->makeMerchant();
+        $otherStore = $this->makeStore($otherMerchant, ['default_language' => 'en']);
+
+        DB::table(CodCollectionService::TABLE)->insert([
+            'order_id' => $order->id,
+            'store_id' => $otherStore->id,
+            'collector_type' => 'merchant',
+            'collector_id' => (int) $otherMerchant->id,
+            'amount' => 250.00,
+            'collected_at' => '2026-12-01 09:00:00',
+            'evidence' => 'cash receipt 1234',
+            'recorded_by' => (int) $otherMerchant->id,
+            'recorded_by_type' => 'user',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $collections = app(CodCollectionService::class);
+
+        $this->assertNull($collections->verifiedCollectionForOrder((int) $order->id, $store->id),
+            'premise: this store DOES have a collection for the order, so the case below would be '
+            . 'measuring an ordinary replay rather than the cross-store fault it is about.');
+
+        $response = $this->asUser($merchant)
+            ->postJson(self::URI, $this->merchantCollection($store, $order));
+
+        $response->assertOk();
+
+        $this->assertSame(0, (int) $response->json('status'),
+            'premise: the write succeeded, so there is no failure message to judge. '
+            . 'Body: ' . $response->getContent());
+
+        $this->assertNotSame(
+            (string) __('This order already has a recorded cash collection.'),
+            (string) $response->json('data.message'),
+            'the door told the merchant this order already has a recorded cash collection. It '
+            . 'does not -- the only row carrying this order id belongs to another store, which is '
+            . 'why the write failed. A merchant who believes that sentence stops looking for cash '
+            . 'nobody has recorded.'
+        );
+
+        $this->assertNotSame('', trim((string) $response->json('data.message')),
+            'the door refused with no message at all, which is not an improvement on the wrong one.');
+
+        /* AND THE TRUE CASE STILL READS TRUE, so this is not "stop saying it" but "say it when it holds". */
+        [$merchant2, $store2, $order2] = $this->codOrder();
+
+        $this->asUser($merchant2)->postJson(self::URI, $this->merchantCollection($store2, $order2));
+
+        $replay = $this->asUser($merchant2)
+            ->postJson(self::URI, $this->merchantCollection($store2, $order2));
+
+        $this->assertSame(
+            (string) __('This order already has a recorded cash collection.'),
+            (string) $replay->json('data.message'),
+            'a genuine replay no longer says so. The fix was meant to narrow this sentence to the '
+            . 'case where it is true, not to remove it. Got: ' . (string) $replay->json('data.message')
+        );
+    }
+
     // =============================================================================================
     //  THE UNMIGRATED ENVIRONMENT, WHICH IS PRODUCTION UNTIL THE OWNER RUNS THE MIGRATION
     // =============================================================================================

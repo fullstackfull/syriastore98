@@ -1400,8 +1400,25 @@ private function processPaymera00000($request, $slug)
                     'environment' => $coingate_mode,
                     // sandbox OR live
                     'auth_token' => $coingate_auth_token,
-                    'curlopt_ssl_verifypeer' => FALSE
-                    // default is false
+                    /*
+                     * `#137` / owner ruling 2026-12-04: "Require valid certificate verification for
+                     * payment and settlement channels. Do not disable certificate validation as a
+                     * compatibility workaround."
+                     *
+                     * This passed FALSE, and the comment beside it -- "default is false" -- was wrong
+                     * about the library it configures: `app/Coingate/Coingate.php` declares
+                     * `public static $curlopt_ssl_verifypeer = true`. So the application was overriding
+                     * a SAFE default with an unsafe one on a payment-initiation path. The request
+                     * carries the store's `coingate_auth_token` in an Authorization header and the
+                     * response's `payment_url` is where the buyer is redirected, so an interceptor could
+                     * read the credential and send the buyer elsewhere while this application believed a
+                     * CoinGate order had been created.
+                     *
+                     * Passed explicitly rather than omitted: this census exists to say that a default is
+                     * not evidence. `CURLOPT_SSL_VERIFYHOST` is asserted at the one transport site every
+                     * CoinGate caller shares.
+                     */
+                    'curlopt_ssl_verifypeer' => true
                 )
             );
 
