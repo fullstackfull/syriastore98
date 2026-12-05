@@ -341,11 +341,89 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             ->orderBy('name')
             ->get();
     }
-    public function assignPlan($planID)
+    /**
+     * THE PERIOD IS MEASURED FROM `RenewalAnchor`, NOT FROM `now()` — owner ruling `J28`.
+     * =============================================================================================
+     *
+     * Until 2026-12-02 the four arms below each read `Carbon::now()`, so a merchant with 20 days
+     * left who renewed early received one month from TODAY and the 20 days were discarded. The
+     * owner has approved preserving unused paid subscription time, so the moment the period is
+     * measured from now comes from `App\Support\Saas\RenewalAnchor::forAssignment()` — which
+     * answers the stored expiry for a SAME-PLAN renewal whose expiry has not passed, an explicit
+     * anchor when one is passed, and `now()` in every other case. The full decision table, the
+     * reason a DIFFERENT plan deliberately does not accumulate, and the reason the anchor is not a
+     * typed parameter are all in that class.
+     *
+     * `$measureFrom` IS THE SECOND PARAMETER AND IT IS UNTYPED ON PURPOSE. Twelve live call sites
+     * already pass a second argument here — a plan `duration`, `$request->payment_frequency`, and
+     * in one case four arguments — and PHP has always ignored them. A typed `?CarbonImmutable`
+     * would fatal those paths; an untyped one that PARSED strings would accept `'2099-01-01'` off a
+     * query string. `RenewalAnchor::explicitAnchor()` honours a `CarbonInterface` INSTANCE and
+     * nothing else, which HTTP input can never be, and
+     * `SubscriptionRenewalTest::test_a_legacy_positional_second_argument_cannot_become_the_anchor`
+     * drives every shape that is really passed today.
+     *
+     * THE HELD VALUES ARE CAPTURED BEFORE `$this->plan_id` IS OVERWRITTEN three lines below, and
+     * the anchor is resolved before the `if ($plan)` block for the same reason: the same-plan test
+     * is a question about the state this assignment is REPLACING. `RenewalAnchor` takes them as
+     * values rather than taking `$this`, so the ordering is visible here instead of being a hidden
+     * requirement inside the policy.
+     *
+     * THE FOUR ARMS, AND THEIR COUNT, ARE UNCHANGED. `ReactivationFunnelTest::test_the_subscription
+     * _expiry_column_is_written_only_inside_assign_plan()` asserts the writer census is exactly
+     * `['app/Models/User.php' => 4]` AND that all four are inside this method; `J28` changes only
+     * the expression they measure from, so neither figure moves. The duration arithmetic also stays
+     * here rather than moving into `RenewalAnchor`, because `App\Support\Saas\PaidPeriod::endsAt()`
+     * is its independent second copy and `PaidPeriodAgreesWithAssignPlanTest` holds the two to one
+     * answer — collapsing them into one expression would make that agreement tautological.
+     *
+     * @param  mixed  $planID
+     * @param  mixed  $measureFrom  an explicit anchor; honoured only as a `Carbon\CarbonInterface`
+     */
+    public function assignPlan($planID, $measureFrom = null)
     {
         $user = \Auth::user();
         $plan = Plan::find($planID);
         $oldplan= Plan::where('id',$this->plan_id)->first();
+
+        /*
+         * ONE PURCHASE GRANTS ONE PERIOD, even when a caller calls this method twice.
+         *
+         * Ten handlers called `assignPlan()` TWICE in one basic block, on the same subject and the
+         * same plan, for ONE purchase. Before `J28` both calls wrote `now() + 1 period` and the
+         * second was a no-op; after it the second call anchors on the expiry the FIRST call wrote
+         * and the merchant receives two periods for one activation. The ten sites are repaired by
+         * deletion; this is the single-point defence that also covers a site a census missed and
+         * the next caller to write two calls.
+         *
+         * THE LEDGER IS RESOLVED HERE AND HANDED DOWN AS A BOOLEAN, so `RenewalAnchor` stays a
+         * pure policy that resolves nothing -- the same decision as passing it `$heldPlanId` rather
+         * than `$this`. It is a CONTAINER-SCOPED object: not a `static`, which would survive
+         * between queued jobs and between tests and would then refuse a merchant's genuine later
+         * renewal its preserved days, and not the cache, which is shared across processes. See
+         * `App\Support\Saas\GrantedPeriodLedger` for why each of those is the same defect inverted,
+         * and for why a console run has no boundary and the reconciler is safe anyway.
+         */
+        $ssLedger = app(\App\Support\Saas\GrantedPeriodLedger::class);
+        $ssRegrant = $ssLedger->wroteExpiry($this->getKey(), $plan?->id, $this->plan_expire_date);
+
+        /*
+         * `Carbon::now()` AND NOT `CarbonImmutable::now()`. Measured 2026-12-02: the two classes
+         * keep SEPARATE test-now stores, so `Carbon::setTestNow()` leaves `CarbonImmutable::now()`
+         * reading the wall clock and vice versa. This method has always read `Carbon::now()`, every
+         * harness that freezes time around it freezes `Carbon`, and `$this->travelTo()` sets
+         * `Carbon`'s. Taking `now` from the other class would have made every frozen-time
+         * assertion about this method measure a different instant than the method does.
+         */
+        $ssAnchor = \App\Support\Saas\RenewalAnchor::forAssignment(
+            $plan,
+            $this->plan_id,
+            $this->plan_expire_date,
+            $measureFrom,
+            \Carbon\CarbonImmutable::instance(Carbon::now()),
+            $ssRegrant
+        );
+
         if($plan)
         {
             $this->plan_id = $plan->id;
@@ -360,16 +438,16 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             }
             if($plan->duration == 'Month')
             {
-                $this->plan_expire_date = Carbon::now()->addMonths(1)->isoFormat('YYYY-MM-DD');
+                $this->plan_expire_date = $ssAnchor->addMonths(1)->isoFormat('YYYY-MM-DD');
             }
             elseif($plan->duration == 'Year')
             {
-                $this->plan_expire_date = Carbon::now()->addYears(1)->isoFormat('YYYY-MM-DD');
+                $this->plan_expire_date = $ssAnchor->addYears(1)->isoFormat('YYYY-MM-DD');
             }
             else if($plan->duration == 'Unlimited')
             {
                 if (isset($plan->trial_days) && !empty($plan->trial_days) && $plan->price == 0) {
-                    $this->plan_expire_date = Carbon::now()->addDays($plan->trial_days)->isoFormat('YYYY-MM-DD');
+                    $this->plan_expire_date = $ssAnchor->addDays($plan->trial_days)->isoFormat('YYYY-MM-DD');
                 } else {
                     $this->plan_expire_date = null;
                 }
@@ -455,6 +533,16 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             $this->save();
 
             /*
+             * RECORDED AFTER THE SAVE, not after the arithmetic, and the difference is reachable.
+             * The modules block above holds a throw that was live until recently (`$oldplan?->`),
+             * and the cascades below write other rows; a grant that raised before `$this->save()`
+             * stored nothing, so recording it would make the NEXT call in the same request refuse
+             * to preserve an expiry that is still the merchant's own paid time. The ledger records
+             * what the column actually holds.
+             */
+            $ssLedger->record($this->getKey(), $plan->id, $this->plan_expire_date);
+
+            /*
              * `created_by` IS NOT A TENANT, AND THESE TWO CASCADES READ IT AS ONE.
              *
              * Both select "the subject's own rows" as `created_by = $this->id`. That is right for
@@ -486,10 +574,55 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
              */
             $subjectIsPlatformOperator = strtolower(trim((string) $this->type)) === 'super admin';
 
+            /*
+             * AND THE CASCADE NEVER SELECTS ITS OWN SUBJECT. Owner decision I17, 2026-11-30,
+             * verbatim: "Never select the subject; floor at 1 seat." (GAP-266 / GAP-020 / GAP-324.)
+             *
+             * `created_by = $this->id` means "the rows this subject created", so a row whose
+             * `created_by` equals its own `id` SELECTED ITSELF and was then switched off past the
+             * allowance. Registration hard-codes `created_by => 1`
+             * (`Auth\RegisteredUserController::store()`), so on any database whose first `users` row
+             * is a merchant that row is its own creator: measured end to end, `POST /register`
+             * provisioned the user, store, wallet and role and left `users.is_active = '0'`, after
+             * which `SuspendedAccountGuard` sent the brand-new merchant to `/login` with the
+             * operator's deactivation message. On a paid path that is a customer who has just paid.
+             *
+             * THE PREDICATE IS THE FIX, NOT A WIDER EXEMPTION, and that was the owner's own
+             * constraint: a cascade that can select its own subject is wrong for EVERY principal,
+             * not just id 1, and extending the `super admin` exemption is the same special-case
+             * shape that left this row uncovered. So `whereKeyNot()` here, and the operator
+             * exemption above untouched -- it answers a different question (every merchant carries
+             * `created_by = 1`, so an operator subject selects the whole platform, not itself).
+             *
+             * NOTHING LEGITIMATE IS LOST. The subject's own entitlement is its `plan_id` and
+             * `plan_expire_date`, written by `$this->save()` above; its `is_active` is the
+             * operator's suspension control and was never a seat. A merchant whose `created_by` is
+             * the operator -- production's ordinary shape -- is byte-identical before and after,
+             * which `PlanSeatCascadeSelfLockoutTest` asserts as a control rather than assuming.
+             */
             $users    = $subjectIsPlatformOperator
                 ? collect()
-                : User::where('created_by', '=', $this->id)->where('type', '!=', 'super admin')->get();
-           
+                : User::where('created_by', '=', $this->id)
+                    ->whereKeyNot($this->id)
+                    ->where('type', '!=', 'super admin')->get();
+
+            /*
+             * AND A PLAN OFFERING FEWER THAN ONE SEAT DEACTIVATES NOBODY -- the second half of I17.
+             *
+             * `plans.max_users` is a `string` column, DEFAULT 0 and NOT nullable, so a plan inserted
+             * or imported without that field holds `'0'` and `1 <= '0'` is false: the cascade
+             * switched off EVERY staff member of every merchant such a plan was applied to. The
+             * floor reads "the account itself always has a seat", so a sub-one allowance can no
+             * longer be read as "zero seats, switch everybody off".
+             *
+             * IT WRITES NOTHING, deliberately: it does not activate staff either, because granting
+             * seats a plan does not offer is the opposite error. `max_users = -1` remains the
+             * branch that activates, and it is tested FIRST so that the sentinel is never caught by
+             * the floor. A non-numeric value casts to 0 and therefore lands here too, which is the
+             * safe direction for a column with no validation on it.
+             */
+            $seatsOffered = (int) $plan->max_users;
+
             if($plan->max_users == -1)
             {
                 foreach($users as $user)
@@ -498,13 +631,18 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
                     $user->save();
                 }
             }
+            elseif($seatsOffered < 1)
+            {
+                // I17's floor: fewer than one seat deactivates nobody. No write at all -- see the
+                // block above for why this is not an activation.
+            }
             else
             {
                 $userCount = 0;
                 foreach($users as $user)
                 {
                     $userCount++;
-                    if($userCount <= $plan->max_users)
+                    if($userCount <= $seatsOffered)
                     {
                         $user->is_active = 1;
                         $user->save();

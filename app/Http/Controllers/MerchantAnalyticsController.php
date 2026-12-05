@@ -77,6 +77,21 @@ class MerchantAnalyticsController extends Controller
             // the form reads the raw rows rather than the checker's filtered view of them.
             'thresholds' => \App\Support\Analytics\MetricThreshold::rawFor($storeId),
             'thresholdMetrics' => \App\Support\Analytics\MetricThreshold::METRICS,
+            /*
+             * `D2` / `GAP-225` -- `ANA-009`'s trend, unusual-figure and forecast half.
+             *
+             * THE READINGS, NOT THE FIGURES. Each says whether it knows anything and why not, and
+             * `MetricMovementReading` refuses a value on any state but `computed` -- so there is no
+             * path by which a plausible stand-in for an absent measurement reaches this screen. That
+             * invariant is the whole of the owner's "truthful indicators".
+             *
+             * AND THE RAW SETTINGS SEPARATELY, for the reason `MetricThreshold::rawFor()` records:
+             * the reader REFUSES a value out of range, so a form showing the reader's filtered view
+             * would present an empty field while the row still held the merchant's typo -- which
+             * they would then re-save as empty, destroying the evidence of what they meant.
+             */
+            'movementReadings' => \App\Support\Analytics\MetricMovement::readingsFor($storeId),
+            'movementSettings' => \App\Support\Analytics\MetricMovement::rawFor($storeId),
             'exportQuery' => $this->periodAsAsked($request),
         ]);
     }
@@ -437,6 +452,166 @@ class MerchantAnalyticsController extends Controller
             $configured === []
                 ? __('Metric alerts are off: no threshold is set.')
                 : __('Metric alert thresholds updated.')
+        );
+    }
+
+    /**
+     * `D2` / `GAP-225` — THE MERCHANT DEFINES "SIGNIFICANT" AND "UNUSUAL". NOBODY ELSE MAY.
+     *
+     * The owner's `D2` asked for *"configurable infrastructure and truthful indicators"* and
+     * forbade *"unsupported forecasts, business thresholds or default recipients"*. This is the
+     * configurable half: without a form, `MetricMovement` is infrastructure the merchant whose
+     * business judgement it encodes cannot reach.
+     *
+     * THERE IS NO DEFAULT AND THIS HANDLER MUST NOT INVENT ONE, exactly as `storeThresholds()`
+     * must not. A blank field means "do not judge this" and is written as an empty string, NOT as
+     * zero: `MetricMovement` refuses a zero on read because zero baseline windows is no baseline, a
+     * zero deviation makes every figure unusual and a zero significance makes every change a drop
+     * — each of which produces a surface that cries wolf.
+     *
+     * THERE IS NO FORECAST FIELD, AND THE ABSENCE IS THE DECISION. `MetricMovement::MODELS` is
+     * empty: this product implements no forecasting model, so a field here would offer a merchant a
+     * choice between nothing and nothing. The card says so in words instead.
+     *
+     * THE STORE COMES FROM `resolveStore()`, NEVER FROM THE REQUEST, so a merchant can only define
+     * their own store's rules and an operator who has selected no store is refused rather than
+     * writing settings onto store 1 (`GAP-223(b)`).
+     *
+     * SAME MIDDLEWARE AS THE SCREEN AND THE FLOOR: a write that decides what the store calls a drop
+     * must not be reachable by somebody who cannot read the figures the judgement is about.
+     */
+    public function storeMovementSettings(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId] = $resolved;
+
+        $user = auth('web')->user();
+
+        if ($user === null) {
+            return redirect()->route('analytics.index')->with('error', __('Permission denied.'));
+        }
+
+        /*
+         * `nullable` ON EVERY FIELD, because clearing a rule is how a merchant turns the judgement
+         * off and must not be a validation error. `min:1` rather than `min:0` on all three, which
+         * matches what `MetricMovement` enforces on the read side: the reader refuses a zero
+         * SILENTLY (it reads as not configured), and a silent refusal of something the merchant just
+         * typed presents as "my setting did not save".
+         *
+         * THE UPPER BOUNDS ARE UNITS, NOT POLICY. A baseline longer than a year of weekly windows,
+         * or a deviation over a thousand per cent, is a typo rather than a judgement; neither number
+         * says anything about what a reasonable rule is, and the reader imposes neither.
+         */
+        $validator = \Validator::make($request->all(), [
+            \App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING => 'nullable|integer|min:1|max:52',
+            \App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING => 'nullable|numeric|min:1|max:1000',
+            \App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING => 'nullable|numeric|min:1|max:1000',
+        ]);
+
+        if ($validator->fails()) {
+            return redirect()->route('analytics.index')
+                ->with('error', $validator->getMessageBag()->first());
+        }
+
+        foreach (\App\Support\Analytics\MetricMovement::SETTINGS as $name) {
+            $value = $request->input($name);
+
+            // `trim` so a field holding only spaces is the same instruction as an empty one.
+            $value = ($value === null) ? '' : trim((string) $value);
+
+            \App\Models\Setting::putForStore($name, $value, $storeId, $user->id);
+        }
+
+        /*
+         * THE CONFIRMATION SAYS WHAT WILL HAPPEN rather than that something saved, and it reads the
+         * same object the card reads. A merchant who clears every field has switched the judgements
+         * off and should be told plainly; one who set the anomaly rule only half way has configured
+         * nothing, and the reader is the only thing that knows that.
+         */
+        $readings = \App\Support\Analytics\MetricMovement::readingsFor($storeId);
+
+        $anyKnown = $readings['significance']->isKnown() || $readings['anomaly']->isKnown();
+
+        return redirect()->route('analytics.index')->with(
+            'success',
+            $anyKnown
+                ? __('Trend and unusual-figure rules updated.')
+                : __('No trend or unusual-figure rule is set, so nothing is called a drop and nothing is called unusual.')
+        );
+    }
+
+    /**
+     * ANA-003 (d) — PAUSE OR RESUME A STANDING REQUEST, WITHOUT DESTROYING IT.
+     *
+     * WHAT WAS WRONG. `is_active` has existed since ANA-003 and `ScheduledReportRunner::runDue()`
+     * has always filtered on it, so the engine could stop a schedule from the day it shipped —
+     * and nothing after `storeSchedule()` ever wrote the column. The merchant's only control was
+     * `destroySchedule()`, which DELETES: silencing a daily report for a week cost the name, the
+     * period and the cadence, to be rebuilt from memory afterwards. The requirement row calls that
+     * "IMPLEMENTED BUT UNREACHABLE — which for this requirement is ABSENT".
+     *
+     * THE DESIRED STATE IS SENT, NOT TOGGLED, and that is a correctness choice rather than a
+     * stylistic one. A toggle applied twice — a double submit, a re-POST after a back button, two
+     * tabs open on the same screen — lands on the opposite of what the merchant pressed, and the
+     * screen gives no indication of which state it reached. Sending `active` makes the request
+     * idempotent: pressing Pause twice leaves it paused, which is what the second press meant.
+     * `boolean` validation rather than a cast, so a value that is neither is refused in words
+     * instead of silently reading as `false` and pausing a report somebody tried to resume.
+     *
+     * THE ID IS RESOLVED THROUGH THE OWNERSHIP PREDICATE, never `find()` — the same reasoning as
+     * `destroySchedule()` below it, and the reason is `analytics_report_schedules` being absent
+     * from `config/tenancy.php`'s `scoped_models`: no global scope adds a predicate for anybody,
+     * so a bare `find()` would let one merchant silence another's report by guessing an id.
+     * `forCurrentPrincipal()` scopes to the store AND the employee and fails closed when either is
+     * absent.
+     *
+     * `$id` IS A METHOD ARGUMENT, so it is the ROUTE parameter and a posted `id` cannot change it.
+     * `Request::__get` reads `all()` BEFORE route parameters, so `$request->id` would have been
+     * the opposite answer — see the skill's "which request key does the handler read?".
+     *
+     * NOTHING ELSE ON THE ROW IS TOUCHED. `next_due_at` in particular is left alone: a schedule
+     * resumed after its due time passes is due at once, which is the honest reading of "resume",
+     * and recomputing it here would silently postpone the next report a merchant has just asked
+     * to start receiving again.
+     */
+    public function setScheduleActive(Request $request, $id)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        $validator = \Validator::make($request->all(), [
+            'active' => 'required|boolean',
+        ]);
+
+        if ($validator->fails()) {
+            return redirect()->route('analytics.index')
+                ->with('error', $validator->getMessageBag()->first());
+        }
+
+        $schedule = \App\Models\AnalyticsReportSchedule::forCurrentPrincipal()
+            ->where('id', (int) $id)
+            ->first();
+
+        if ($schedule === null) {
+            return redirect()->route('analytics.index')->with('error', __('Scheduled report not found.'));
+        }
+
+        $active = $request->boolean('active');
+
+        $schedule->is_active = $active;
+        $schedule->save();
+
+        return redirect()->route('analytics.index')->with(
+            'success',
+            $active ? __('Scheduled report resumed.') : __('Scheduled report paused.')
         );
     }
 

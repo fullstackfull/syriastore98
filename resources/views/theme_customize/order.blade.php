@@ -8,22 +8,27 @@
 <li aria-current="page" class="ss-breadcrumb__item">{{ __('Customize') }}</li>
 @endsection
 
+@push('css')
+<link rel="stylesheet" href="{{ asset('css/store-syria-theme-editor.css') }}">
+@endpush
 
 @section('content')
-<div class="card">
-    <div class="card-header p-3">
-        <h2 class="h3">{{ ucfirst($theme) }}</h2>
-        <span>{{ __('Organize and adjust all settings about') }} {{ $theme }}.</span>
+<div class="ss-card">
+    <div class="ss-card__header">
+        <div class="ss-page-header__text">
+            <h2 class="ss-card__title">{{ ucfirst($theme) }}</h2>
+            <p class="ss-page-header__subtitle">{{ __('Organize and adjust all settings about') }} {{ $theme }}.</p>
+        </div>
     </div>
-    <div class="card-body p-3">
-        <div class="row row-gap-2">
-            <div class="col-xxl-2 col-sm-6 col-12">
-                <div class="card mb-0">
-                    <div class="card-header p-3">
-                        <h4 class="mb-0">{{ __('Jump To Page') }}</h4>
+    <div class="ss-card__body">
+        <div class="row row-gap-3">
+            <div class="col-xxl-3 col-sm-6 col-12">
+                <div class="ss-card">
+                    <div class="ss-card__header">
+                        <h3 class="ss-card__title">{{ __('Jump To Page') }}</h3>
                     </div>
-                    <div class="card-body setting-tab p-3">
-                        <ul class="nav nav-pills flex-column gap-1">
+                    <div class="ss-card__body">
+                        <ul class="ss-navlist" aria-label="{{ __('Jump To Page') }}">
 
                             @foreach ($page_json as $page)
                             @if(isset($page['is_order']) && $page['is_order'] == true)
@@ -32,9 +37,10 @@
                                     $orders = $page['orders'];
                                 }
                             @endphp
-                            <li class="nav-item">
+                            <li>
                                 <a href="{{ route('theme.customize.order', [$theme, $page['slug']]) }}"
-                                    class="nav-link {{ $page['slug'] == $slug ? 'active' : '' }}">{{ __($page['title']) }}</a>
+                                    class="ss-navlist__link"
+                                    @if ($page['slug'] == $slug) aria-current="page" @endif>{{ __($page['title']) }}</a>
                             </li>
                             @endif
                             @endforeach
@@ -43,16 +49,19 @@
                 </div>
             </div>
 
-            <div class="col-xxl-10 col-12">
-                <div class="card mb-0">
-                    <div class="card-header p-3">
-                        <h4 class="mb-0">{{ __('Change :page Page Order', ['page' => ucfirst($slug)]) }}</h4>
+            <div class="col-xxl-9 col-12">
+                <div class="ss-card">
+                    <div class="ss-card__header">
+                        <h3 class="ss-card__title">{{ __('Change :page Page Order', ['page' => ucfirst($slug)]) }}</h3>
                     </div>
                      {!! Form::open(['route' => ['theme.customize.update.order', $theme], 'enctype' => 'multipart/form-data']) !!}
                     @csrf
-                    <div class="card-body setting-tab p-3">
-                        <input type="hidden" name="page_slug" value="{{ $slug }}" class="ui-sortable-handle">
-                        <input type="hidden" name="orders" value="{{ $orders }}" id="hidden_order" class="ui-sortable-handle">
+                    <div class="ss-card__body ss-card__body--flush">
+                        {{-- Both of these carried `class="ui-sortable-handle"`. That is a class jQuery UI ADDS
+                             to the rows it manages; on a hidden input outside the list it was decoration
+                             with no reader, and a hidden input cannot be a drag handle. --}}
+                        <input type="hidden" name="page_slug" value="{{ $slug }}">
+                        <input type="hidden" name="orders" value="{{ $orders }}" id="hidden_order">
 
                         {{-- GAP-100 / P03-B-07. The list used to be read straight out of
                              `explode(',', $orders)`, which yields a single EMPTY token for a theme
@@ -67,21 +76,22 @@
                             $sectionTotal = count($sections);
                         @endphp
 
-                        {{-- `role="list"` is not redundant beside `list-unstyled`: that class sets
-                             `list-style: none`, which drops list semantics from the accessibility
-                             tree in Safari, and the position announcements below are only
-                             meaningful inside a list. --}}
-                        <ul class="list-unstyled list-group sortable ui-sortable" role="list"
+                        {{-- `role="list"` is not redundant beside `ss-sort-list`: that class sets
+                             `list-style: none` -- exactly as the `list-unstyled` it replaces did,
+                             so this note survives the conversion unchanged -- which drops list
+                             semantics from the accessibility tree in Safari, and the position
+                             announcements below are only meaningful inside a list. --}}
+                        <ul class="ss-sort-list sortable" role="list"
                             aria-label="{{ __('Page sections, in the order they appear') }}">
                             @foreach ($sections as $sectionIndex => $sectionKey)
                             @php $sectionLabel = ucfirst(str_replace('_', ' ', $sectionKey)); @endphp
-                            <li class="list-group-item d-flex align-items-center justify-content-between ui-sortable-handle"
+                            <li class="ss-sort-item"
                                 data-id="{{ $sectionKey }}" data-ss-order-item
                                 data-ss-order-label="{{ $sectionLabel }}">
-                                <h6 class="mb-0">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+                                <span class="ss-sort-item__handle" aria-hidden="true">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
                                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                                        stroke-linejoin="round" class="feather feather-move me-3" aria-hidden="true">
+                                        stroke-linejoin="round" aria-hidden="true">
                                         <polyline points="5 9 2 12 5 15"></polyline>
                                         <polyline points="9 5 12 2 15 5"></polyline>
                                         <polyline points="15 19 12 22 9 19"></polyline>
@@ -89,8 +99,8 @@
                                         <line x1="2" y1="12" x2="22" y2="12"></line>
                                         <line x1="12" y1="2" x2="12" y2="22"></line>
                                     </svg>
-                                    <span>{{ $sectionLabel }}</span>
-                                </h6>
+                                </span>
+                                <span class="ss-sort-item__label ss-grow">{{ $sectionLabel }}</span>
 
                                 {{-- THE POSITION IS A DESCRIPTION, NOT PART OF THE NAME. A control
                                      whose accessible name changes under the user is re-announced
@@ -144,8 +154,9 @@
                             @endforeach
                         </ul>
                     </div>
-                    <div class="card-footer p-3">
-                        {!! Form::button(__('Save Changes'), ['type' => 'submit', 'class' => 'btn btn-primary']) !!}
+                    <div class="ss-card__footer ss-card__footer--end">
+                        {{-- GAP-098: 2.58:1 dark on the host fill; `.ss-btn--primary` 7.92:1. --}}
+                        {!! Form::button(__('Save Changes'), ['type' => 'submit', 'class' => 'ss-btn ss-btn--primary']) !!}
                     </div>
                      {!! Form::close() !!}
                 </div>
@@ -300,7 +311,18 @@
 
     if (window.jQuery && window.jQuery.fn && window.jQuery.fn.sortable) {
         window.jQuery(list).sortable({
+            /* P03-B-02. `.ss-sort-item--dragging` is the design system's own lifted-row look and it
+               had NO SETTER on this screen: the stylesheet has carried the rule since the sort list
+               was added, and the only page that applies it is the sibling sortable at
+               `attribute_option/index.blade.php`. Same two lines, same reason — jQuery UI's own
+               `.ui-sortable-helper` is a plugin class, so the appearance belongs to the design
+               system rather than to the plugin's internals. */
+            start: function (event, ui) {
+                ui.item.addClass('ss-sort-item--dragging');
+            },
             stop: function (event, ui) {
+                ui.item.removeClass('ss-sort-item--dragging');
+
                 sync(ui && ui.item ? ui.item[0] : null);
             }
         });

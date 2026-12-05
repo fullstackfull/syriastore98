@@ -47,6 +47,28 @@ use Tests\TestCase;
  * case proves the stripping is doing work by asserting the raw file DOES contain what the stripped
  * one does not. Without that premise this test would pass just as happily if the stripper silently
  * returned everything.
+ *
+ * ---------------------------------------------------------------------------------------------
+ * WIDENED 2026-12-01 FROM TWO FILES TO ALL OF `app/`, BECAUSE THE TWO-FILE SCOPE IS WHAT HID THE
+ * NEXT THREE SITES.
+ *
+ * `CHECKOUT_PATH` names `CartController` and `Api\ApiController` -- the two files the three fixes
+ * above touched. A sweep for the same statement elsewhere then found three more in
+ * `PosController` (`create()`, `store()`, `printView()`), and this file could not see any of them:
+ * its censuses iterate a list of two. The defects there were not the same ones -- the address was
+ * matched on `id` against a CUSTOMER's primary key, and the store came from `$request->store_id` --
+ * but they are the same FAMILY, and a ratchet whose scope is the last fix's blast radius will
+ * always be one sweep behind. See `tests/Feature/Security/PosCustomerAddressTenancyTest` for that
+ * verdict, which refuted one of the three reported limbs and confirmed two.
+ *
+ * AND THE NEW CENSUS ENUMERATES THE SAFE SET RATHER THAN HUNTING FOR DANGEROUS SPELLINGS, which is
+ * `CLAUDE.md` §3's rule and the reason the cases below are shaped the way they are. A list of bad
+ * shapes is always short by the one nobody thought of: the `find(` ratchet above was walked
+ * straight through by `where('id', $id)`, and a `where('id'` ratchet would be walked through by
+ * `firstWhere`, `whereIn`, `query()->find`, `firstOrFail` or a builder held in a variable.
+ * Measured instead: **all 35 `DeliveryAddress` statements in `app/` carry a `customer_id`
+ * predicate** (or are a `create()`, which is a write). So the rule is that one safe shape, and
+ * every other spelling -- including one nobody has written yet -- is unsafe BY DEFAULT.
  */
 final class DeliveryAddressReadsArePredicatedTest extends TestCase
 {
@@ -205,5 +227,219 @@ final class DeliveryAddressReadsArePredicatedTest extends TestCase
             'the API coupon leg no longer resolves an address at all; GAP-235 fixed it by adding '
             . 'the owner predicate, not by removing the read'
         );
+    }
+
+    // =============================================================================================
+    //  THE WIDENED CENSUS -- ALL OF `app/`, SAFE SET ENUMERATED
+    // =============================================================================================
+
+    /**
+     * Every `DeliveryAddress::<anything>` statement in `app/`, as (file, line, statement), read
+     * from comment-stripped source to the `;` that ends it.
+     *
+     * Keyed on the MODEL NAME and not on a method, so a spelling nobody has used yet -- `find`,
+     * `firstWhere`, `whereIn`, `query()`, `firstOrFail`, a builder in a variable -- is in the
+     * census the day it is written.
+     *
+     * @return list<array{file:string,line:int,statement:string}>
+     */
+    private function addressStatements(): array
+    {
+        $found = [];
+
+        foreach ($this->filesMentioningTheModel() as $file) {
+            $code = $this->sourceWithoutComments($file);
+
+            if (! preg_match_all('/DeliveryAddress::(?!class\b)\w+/', $code, $m, PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
+
+            foreach ($m[0] as [, $offset]) {
+                $rest = substr($code, $offset);
+                $end = strpos($rest, ';');
+
+                $found[] = [
+                    'file' => $file,
+                    'line' => substr_count(substr($code, 0, $offset), "\n") + 1,
+                    'statement' => $end === false ? $rest : substr($rest, 0, $end),
+                ];
+            }
+        }
+
+        return $found;
+    }
+
+    /** @return list<string> */
+    private function filesMentioningTheModel(): array
+    {
+        $files = [];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)
+        );
+
+        foreach ($iterator as $entry) {
+            if ($entry->isFile()
+                && str_ends_with($entry->getFilename(), '.php')
+                && str_contains((string) file_get_contents($entry->getPathname()), 'DeliveryAddress::')
+            ) {
+                $files[] = ltrim(str_replace(base_path(), '', $entry->getPathname()), '/');
+            }
+        }
+
+        sort($files);
+
+        return $files;
+    }
+
+    /**
+     * THE PREMISE OF THE WIDENED CENSUS. A directory walk that matches nothing passes every
+     * assertion built on it, and that is this project's most common way for a census to be green
+     * for the wrong reason -- so the population is asserted before it is judged.
+     */
+    public function test_the_premise_the_widened_census_reads_the_whole_application(): void
+    {
+        $statements = $this->addressStatements();
+
+        $this->assertGreaterThanOrEqual(30, count($statements),
+            'PREMISE: the census found fewer than 30 `DeliveryAddress` statements in `app/`. It '
+            . 'measured 35 on 2026-12-01, so either the directory walk is broken or the model has '
+            . 'been renamed -- do not relax this number to match a broken walk.');
+
+        $files = array_unique(array_column($statements, 'file'));
+
+        foreach (self::CHECKOUT_PATH as $known) {
+            $this->assertContains($known, $files,
+                "PREMISE: the widened census does not even include {$known}, which the narrow "
+                . 'cases above read directly.');
+        }
+
+        $this->assertContains('app/Http/Controllers/PosController.php', $files,
+            'PREMISE: the census does not include `PosController`, which is the file whose three '
+            . 'sites the two-file scope hid. If the till genuinely stopped resolving an address, '
+            . 'say so here -- otherwise this census is passing because the thing it was widened '
+            . 'for is invisible to it again.');
+    }
+
+    /**
+     * THE SAFE SET: a `DeliveryAddress` statement carries a `customer_id` predicate, or it is a
+     * write. Anything else is unpredicated BY DEFAULT.
+     */
+    public function test_every_address_statement_in_the_application_names_an_owner(): void
+    {
+        $unowned = [];
+
+        foreach ($this->addressStatements() as $site) {
+            $statement = $site['statement'];
+
+            if (str_contains($statement, 'customer_id')) {
+                continue;
+            }
+
+            /*
+             * A WRITE IS NOT A READ, and that distinction is the one exemption here. `create()`
+             * SETS `customer_id` rather than filtering on it, so it cannot return another
+             * customer's row -- it can only store a wrong owner, which is a different question from
+             * the one this file asks. Two of the three writes carry `customer_id` inline and are
+             * already past the check above; the third builds its array across several statements
+             * (`DashboardController`'s `$addressUpdateData`, whose `customer_id` is assigned from
+             * `$customer->id` on the line before the `create()`) and a statement-scoped census
+             * cannot see that. Exempted as a class rather than by naming that variable, and the
+             * write SET is pinned separately below so a NEW write still has to be looked at.
+             */
+            if (preg_match('/DeliveryAddress::(create|insert|firstOrCreate|updateOrCreate)\s*\(/', $statement)) {
+                continue;
+            }
+
+            $unowned[] = sprintf('%s:%d  %s', $site['file'], $site['line'],
+                preg_replace('/\s+/', ' ', mb_substr($statement, 0, 160)));
+        }
+
+        $this->assertSame([], $unowned, sprintf(
+            "A `DeliveryAddress` statement in `app/` names no owner:\n  %s\n\n"
+            . "`DeliveryAddress` has NO global scope and is NOT in `config/tenancy.php`'s "
+            . "`scoped_models`, so any query without a `customer_id` predicate reaches every "
+            . "customer of every store on the platform. All 35 statements measured on 2026-12-01 "
+            . "carried one; this list is what a new spelling looks like.\n\n"
+            . "The predicate must come from a resolved principal -- `auth('customers')->user()->id` "
+            . "or a `Customer` already established to belong here -- never from a request value. "
+            . "A `store_id` predicate is NOT a substitute: `PosController` carried one and still "
+            . "returned the wrong row, because it was matching the ADDRESS's primary key against a "
+            . "CUSTOMER's and taking the store from `\$request->store_id`.",
+            implode("\n  ", $unowned)
+        ));
+    }
+
+    /**
+     * THE WRITE SET, PINNED SO THE EXEMPTION ABOVE CANNOT BE WIDENED SILENTLY.
+     *
+     * The read census exempts writes. That exemption is only safe while the writes are the three
+     * that were read by hand on 2026-12-01, so the COUNT is asserted here: a fourth write fails
+     * this case and has to be read before it is exempted. Counted, not listed by line, because a
+     * line citation goes stale on any insertion above it (`CLAUDE.md` §3, `GAP-304`).
+     *
+     *   `AccountProfileController::saveAddress()`             `create($data)`
+     *   `Api\DashboardController` (customer sync)             `create([... 'customer_id' => $customer->id ...])`
+     *   `Api\DashboardController` (profile address update)    `create($addressUpdateData)`
+     *
+     * All three take their owner from a `Customer` the handler has already resolved, never from a
+     * request value -- which the case after this one asserts mechanically for every statement.
+     */
+    public function test_the_address_write_set_is_the_one_that_was_read_by_hand(): void
+    {
+        $writes = array_values(array_filter(
+            $this->addressStatements(),
+            fn (array $site): bool => (bool) preg_match(
+                '/DeliveryAddress::(create|insert|firstOrCreate|updateOrCreate)\s*\(/',
+                $site['statement']
+            )
+        ));
+
+        $this->assertCount(3, $writes, sprintf(
+            "The set of `DeliveryAddress` WRITES in `app/` is no longer the three that were read by "
+            . "hand:\n  %s\n\nThe read census above exempts writes, so a new one is exempt the day "
+            . 'it is written. Read it: its `customer_id` must come from a `Customer` the handler has '
+            . 'already resolved, never from a request value. Then update this count and the list in '
+            . "this docblock.",
+            implode("\n  ", array_map(
+                fn (array $site): string => $site['file'] . ':' . $site['line'] . '  '
+                    . preg_replace('/\s+/', ' ', mb_substr($site['statement'], 0, 90)),
+                $writes
+            ))
+        ));
+    }
+
+    /**
+     * AND THE OWNER MAY NOT COME FROM THE REQUEST, which is the half a `customer_id`-only rule
+     * would miss: `where('customer_id', $request->customer_id)` satisfies the case above and
+     * compares the caller's own two numbers, which `CLAUDE.md` records as the cause of four
+     * separate defects in this codebase. Measured 2026-12-01: no live `DeliveryAddress` statement
+     * does this (the only such line in `app/` is a commented-out block in `ApiController`, which
+     * the comment stripping removes).
+     */
+    public function test_no_address_statement_takes_its_owner_from_request_input(): void
+    {
+        $fromRequest = [];
+
+        foreach ($this->addressStatements() as $site) {
+            /*
+             * BOTH SPELLINGS, because the first version of this pattern matched only `$request` and
+             * mutation `POSADDR/M9` walked straight through it with `request()->customer_id` -- the
+             * helper-function form, which is live elsewhere in this codebase. That is `CLAUDE.md`
+             * section 3's rule firing on my own census: a list of dangerous spellings is always
+             * short by the one nobody thought of.
+             */
+            if (preg_match('/customer_id[\'"]?\s*(?:,|=>)\s*(?:\$request\b|request\s*\()/', $site['statement'])) {
+                $fromRequest[] = sprintf('%s:%d', $site['file'], $site['line']);
+            }
+        }
+
+        $this->assertSame([], $fromRequest, sprintf(
+            "A `DeliveryAddress` statement takes its owner straight from request input: %s.\n\n"
+            . 'A predicate built from caller-supplied input is not an ownership check -- it only '
+            . "compares the caller's own two values. Derive the customer from the authenticated "
+            . "principal (`auth('customers')->user()`), or from a `Customer` row already "
+            . 'established to belong to this store.',
+            implode(', ', $fromRequest)
+        ));
     }
 }

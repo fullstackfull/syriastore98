@@ -54,6 +54,9 @@ final class SettingsChoiceGroupGuidanceTest extends SecurityTestCase
         'price_type' => 'tax_opt_setting',
         'site_currency_symbol_position' => 'currency_setting',
         'site_currency_symbol_name' => 'currency_setting',
+        // GAP-528 — instructed once the two money formatters stopped comparing a boolean against
+        // the setting. See the case below for what used to stand here instead.
+        'currency_space' => 'currency_setting',
         'color' => 'brand_setting',
     ];
 
@@ -208,7 +211,7 @@ final class SettingsChoiceGroupGuidanceTest extends SecurityTestCase
         $text = (string) $this->textOfId($html, $m[1] ?? '');
 
         $this->assertStringContainsString('code', $text,
-            'the option is labelled "With Currency Name" and helper.php:1737 prints '
+            'the option is labelled "With Currency Name" and helper.php:1766-1770 prints '
             . '`defult_currancy`, which is the three-letter CODE. An instruction that repeats the '
             . 'label tells the merchant nothing they did not already misread.');
     }
@@ -260,44 +263,86 @@ final class SettingsChoiceGroupGuidanceTest extends SecurityTestCase
 
     /*
      * ---------------------------------------------------------------------------------------------
-     * The two groups that must NOT be given an instruction yet
+     * The group that LEFT this screen rather than being instructed on it
      * ---------------------------------------------------------------------------------------------
      */
 
     /**
-     * AN INSTRUCTION FOR A CONTROL THAT DOES NOT WORK IS A FALSE STATEMENT, so these two groups
-     * are left silent on purpose and the reason is pinned here rather than only in a comment.
+     * `storage_setting` IS GONE FROM THE MERCHANT'S SCREEN, AND THAT IS WHY IT IS NO LONGER SILENT.
+     * =============================================================================================
      *
-     *   `currency_space` — `app/Helper/helper.php:1740`, `:1741`, `:2435` and `:2436` read
-     *   `((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')`. The
-     *   parenthesisation makes the left operand a BOOLEAN, so the comparison is `true ==
-     *   'withspace'`, which PHP 8 settles by casting the string to bool — true. Measured: the
-     *   stored value `withoutspace` yields TRUE and a space is printed. Only an UNSET value
-     *   yields no space. So "Without space" does nothing once anything has been saved.
+     * THE REASON IT WAS SILENT, which this method used to pin: `Utility::upload_file()` selects the
+     * driver with `Setting::where('created_by', 1)` — the platform operator's own rows, with no
+     * store predicate — and `App\Services\SettingOwnership::keep()` stamps a merchant's row with
+     * their own tenant root precisely so it cannot enter that pool. A merchant's choice was stored
+     * and read by nothing, so an instruction describing it would have been a false statement.
      *
-     *   `storage_setting` — `app/Models/Utility.php:393` selects the driver with
-     *   `Setting::where('created_by', 1)`, the platform operator's own rows, with no store
-     *   predicate. A merchant's choice is stored under their own id and never read by the
-     *   uploader, so the control has no effect for them.
+     * **THE OWNER RULED ON IT (`J182`) AND THE DISPOSITION IS A REMOVAL, NOT AN INSTRUCTION ON THIS
+     * SCREEN:** *"Storage infrastructure is platform-managed under the currently approved
+     * architecture. Remove misleading merchant-facing infrastructure controls that have no actual
+     * effect."* `App\Services\PlatformManagedSettings` makes `settingForm()` and
+     * `SettingController::StorageSettings()` refuse every non-operator, so there is no merchant-side
+     * group left to instruct — which is a different and stronger answer than the silence that stood
+     * here, and `Tests\Feature\Merchant\StorageSettingsArePlatformManagedTest` carries the
+     * measurement, the preserved files and the preserved platform rows.
      *
-     * Neither file belongs to this workstream, and neither defect is a labelling problem, so both
-     * are reported rather than patched here. IF ONE IS FIXED: write the instruction, move the
-     * group into INSTRUCTED, and delete its entry below.
+     * SO THIS METHOD ASSERTS BOTH HALVES, because either alone is satisfiable by the wrong thing:
+     * a merchant cannot reach the panel (if they could, an uninstructed group would be back), and
+     * the OPERATOR's copy — where the control really does steer every store's uploads — now DOES
+     * carry an instruction saying exactly that. A refusal with no positive half would also be what
+     * a broken route produces.
+     *
+     * `currency_space` left this list the other way, by being FIXED (`GAP-528`): two of the three
+     * sibling money formatters compared a BOOLEAN against the setting, so "Without space" printed a
+     * space. It is in `INSTRUCTED` above now. Two groups, two different exits, and the difference
+     * is what each one's evidence had to be.
      */
-    public function test_the_two_groups_whose_behaviour_is_broken_carry_no_instruction(): void
+    public function test_the_platform_managed_group_left_the_merchants_screen_and_is_instructed_on_the_operators(): void
     {
-        foreach (['currency_space' => 'currency_setting', 'storage_setting' => 'storage_setting'] as $name => $tab) {
-            $html = $this->panel($tab);
-            $fieldset = $this->fieldsetFor($html, $name);
+        /* HALF ONE: no merchant-side group at all. Keyed on the REFUSAL'S OWN REASON, because
+           `settingForm()` also answers 403 `Permission denied.` for a principal without the
+           settings permission — two opposite facts behind one status (CLAUDE.md §1). */
+        $refused = $this->actingAs(User::find($this->merchant->id))
+            ->post('/setting-form', ['tab_type' => 'storage_setting']);
 
-            $this->assertDoesNotMatchRegularExpression('/<fieldset[^>]*aria-describedby=/', $fieldset, sprintf(
-                "the '%s' group has been given an instruction. That is only correct if the defect "
-                . 'recorded in this test\'s docblock has been fixed — if it has, update this test '
-                . 'and move the group into INSTRUCTED; if it has not, the instruction describes '
-                . 'behaviour that does not happen.',
-                $name
-            ));
-        }
+        $this->assertSame(403, $refused->getStatusCode(),
+            'the storage panel renders for a merchant again, so an uninstructed choice group is '
+            . 'back on their screen. J182 removed it.');
+        $this->assertSame(\App\Services\PlatformManagedSettings::reason(),
+            (string) (json_decode($refused->getContent(), true)['msg'] ?? ''),
+            'the refusal is not the platform-managed one, so this case would pass for a merchant '
+            . 'who simply lacks the settings permission.');
+
+        /* HALF TWO: the operator's copy carries the instruction, bound to the GROUP. */
+        $operator = User::factory()->create([
+            'type' => 'super admin', 'created_by' => 1, 'is_active' => 1,
+            'email_verified_at' => now(), 'current_store' => $this->merchant->current_store,
+        ]);
+        Cache::forget('admin_details');
+        Cache::forget('super_admin_details');
+
+        $response = $this->actingAs(User::find($operator->id))
+            ->post('/setting-form', ['tab_type' => 'storage_setting']);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $json = json_decode($response->getContent(), true);
+        $this->assertTrue((bool) ($json['is_success'] ?? false),
+            'the storage panel refuses the operator too: ' . ($json['msg'] ?? ''));
+
+        $html = (string) ($json['data']['content'] ?? '');
+        $fieldset = $this->fieldsetFor($html, 'storage_setting');
+
+        $this->assertMatchesRegularExpression(
+            '/<fieldset[^>]*aria-describedby="storage_setting-group-help"/', $fieldset,
+            'the operator\'s storage driver group carries no instruction. It steers every store\'s '
+            . 'uploads, which is the fact an operator cannot see from the screen.');
+
+        $hint = $this->textOfId($html, 'storage_setting-group-help');
+
+        $this->assertNotNull($hint, 'the instruction is referenced and not rendered.');
+        $this->assertStringContainsString('Every store', (string) $hint,
+            'the instruction no longer says the choice applies to every store, which is the only '
+            . 'thing it is for. A paraphrase of the legend would be a restatement, not guidance.');
     }
 
     /*

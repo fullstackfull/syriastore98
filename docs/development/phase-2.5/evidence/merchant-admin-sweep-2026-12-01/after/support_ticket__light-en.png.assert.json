@@ -1,0 +1,29 @@
+{
+  "capture": "support_ticket__light-en.png",
+  "capturedAt": "2026-12-01T01:45:13.369Z",
+  "claimed": {
+    "surface": "/support_ticket",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/support_ticket",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Support Ticket",
+    "h1": "Support Ticket",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 80,
+    "contentInnerTextLen": 92,
+    "contentHead": "10 25 50 100 Entries Per Page Ticket ID Order ID Title Date User Status Action Processing...",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "5f27b95d6e480bcf6bcd233ad4b7339c"
+  }
+}

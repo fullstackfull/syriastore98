@@ -1,0 +1,82 @@
+
+=== light-en  (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (operator@example.test, type=super admin, current_store=NULL)
+    instrument negative control: text arm CAUGHT, non-text arm CAUGHT
+  /platform/release-notes                   measured text= 60 controls= 5 dots= 4 | worst 5.576:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 5.576:1 against 4.5  th  "English"
+  /merchant-release-notes                   measured text= 16 controls= 0 dots= 3 | worst 6.139:1/4.5 dot 8.281:1/3 | FINDINGS 0
+        margin: 6.139:1 against 4.5  a.ss-breadcrumb__link  "Home"
+  /my-features                              measured text= 18 controls= 0 dots= 4 | worst 6.139:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 6.139:1 against 4.5  a.ss-breadcrumb__link  "Home"
+  /platform/documentation                   measured text=246 controls= 2 dots= 4 | worst 5.576:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 5.576:1 against 4.5  th  "Category"
+  /platform/maintenance                     measured text= 75 controls= 5 dots= 7 | worst 5.576:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 5.576:1 against 4.5  th  "English"
+
+=== dark-en  (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (operator@example.test, type=super admin, current_store=NULL)
+    instrument negative control: text arm CAUGHT, non-text arm CAUGHT
+  /platform/release-notes                   measured text= 60 controls= 5 dots= 4 | worst 5.049:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 5.049:1 against 4.5  a.ss-breadcrumb__link  "Home"
+  /merchant-release-notes                   measured text= 16 controls= 0 dots= 3 | worst 4.642:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 4.642:1 against 4.5  a.ss-link  "Features on your account"
+  /my-features                              measured text= 18 controls= 0 dots= 4 | worst 5.049:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 5.049:1 against 4.5  a.ss-breadcrumb__link  "Home"
+  /platform/documentation                   measured text=246 controls= 2 dots= 4 | worst 4.642:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 4.642:1 against 4.5  a  "Preview Create your account"
+  /platform/maintenance                     measured text= 75 controls= 5 dots= 7 | worst 5.049:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 5.049:1 against 4.5  a.ss-breadcrumb__link  "Home"
+
+=== light-ar  (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (operator@example.test, type=super admin, current_store=NULL)
+    instrument negative control: text arm CAUGHT, non-text arm CAUGHT
+  /platform/release-notes                   measured text= 60 controls= 5 dots= 4 | worst 5.576:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 5.576:1 against 4.5  th  "الإنجليزية"
+  /merchant-release-notes                   measured text= 16 controls= 0 dots= 3 | worst 6.139:1/4.5 dot 8.281:1/3 | FINDINGS 0
+        margin: 6.139:1 against 4.5  a.ss-breadcrumb__link  "الرئيسية"
+  /my-features                              measured text= 18 controls= 0 dots= 4 | worst 6.139:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 6.139:1 against 4.5  a.ss-breadcrumb__link  "الرئيسية"
+  /platform/documentation                   measured text=246 controls= 2 dots= 4 | worst 5.576:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 5.576:1 against 4.5  th  "فئة"
+  /platform/maintenance                     measured text= 75 controls= 5 dots= 7 | worst 5.576:1/4.5 dot 7.095:1/3 | FINDINGS 0
+        margin: 5.576:1 against 4.5  th  "الإنجليزية"
+
+=== dark-ar  (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (operator@example.test, type=super admin, current_store=NULL)
+    instrument negative control: text arm CAUGHT, non-text arm CAUGHT
+  /platform/release-notes                   measured text= 60 controls= 5 dots= 4 | worst 5.049:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 5.049:1 against 4.5  a.ss-breadcrumb__link  "الرئيسية"
+  /merchant-release-notes                   measured text= 16 controls= 0 dots= 3 | worst 4.642:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 4.642:1 against 4.5  a.ss-link  "الميزات في حسابك"
+  /my-features                              measured text= 18 controls= 0 dots= 4 | worst 5.049:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 5.049:1 against 4.5  a.ss-breadcrumb__link  "الرئيسية"
+  /platform/documentation                   measured text=246 controls= 2 dots= 4 | worst 4.642:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 4.642:1 against 4.5  a  "المعاينة أنشئ حسابك"
+  /platform/maintenance                     measured text= 75 controls= 5 dots= 7 | worst 5.049:1/4.5 dot 8.245:1/3 | FINDINGS 0
+        margin: 5.049:1 against 4.5  a.ss-breadcrumb__link  "الرئيسية"
+
+================ RESULT ================
+APP_DEBUG                off (asserted per cell: phpdebugbar roots must be 0)
+instrument                proved per combination against a known-bad 1.6:1 text
+                          pair and a 1.2:1 badge dot -- both arms must report CAUGHT
+principal               operator@example.test
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+cells measured          20 of 20
+premise failures        0
+POPULATION MEASURED     1660 text, 48 control labels, 88 badge dots  <- "0 findings" means 0 OF THIS
+contrast findings       0
+tightest text margin    4.642:1 against a 4.5 floor, in dark-en /merchant-release-notes  (a.ss-link)
+tightest badge dot      7.095:1 against a 3 floor, in light-en /platform/release-notes
+off-origin aborted      light-en  https://unpkg.com x7
+off-origin aborted      light-en  https://cdnjs.cloudflare.com x14
+off-origin aborted      dark-en  https://unpkg.com x7
+off-origin aborted      dark-en  https://cdnjs.cloudflare.com x14
+off-origin aborted      light-ar  https://unpkg.com x7
+off-origin aborted      light-ar  https://cdnjs.cloudflare.com x14
+off-origin aborted      dark-ar  https://unpkg.com x7
+off-origin aborted      dark-ar  https://cdnjs.cloudflare.com x14
+off-origin aborted      84 in total -- vendored CDN references the WorkDo chrome loads on every admin page
+                        https://unpkg.com/leaflet/dist/leaflet.css  x7 (in light-en)
+                        https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js  x7 (in light-en)
+                        https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js  x7 (in light-en)
+PASS

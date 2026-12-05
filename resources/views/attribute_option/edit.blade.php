@@ -20,8 +20,12 @@
 {{ Form::model($productAttributeOption, array('route' => array('product-attribute-option.update', $productAttributeOption->id), 'method' => 'POST', 'enctype' => 'multipart/form-data')) }}
 <div class="row">
     <div class="ss-field col-md-12">
+        {{-- P02-D9 / P02-I2 -- the sibling of `attributes/{create,edit}`'s help: both modals
+             label their only field `Name`, and this one is a VALUE of the attribute rather than
+             the attribute. See that view for the full note. --}}
         <span class="ss-label-line">{{ Form::label('terms', __('Name'), ['class' => 'ss-label']) }}<span class="ss-label__required" aria-hidden="true">*</span></span>
-        {{ Form::text('terms', null, ['class' => 'ss-input font-style', 'id' => 'terms', 'required' => 'required']) }}
+        {{ Form::text('terms', null, ['class' => 'ss-input font-style', 'id' => 'terms', 'required' => 'required', 'aria-describedby' => 'terms-help']) }}
+        <x-ss.field-help for="terms">{{ __('One value a customer can choose for this attribute, such as Medium or Red. Add one option for each value you sell.') }}</x-ss.field-help>
     </div>
     <div class="ss-dialog__footer modal-footer pb-0">
         <input type="button" value="{{__('Cancel')}}" class="ss-btn ss-btn--secondary ss-btn--sm" data-bs-dismiss="modal">

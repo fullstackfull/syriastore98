@@ -1,0 +1,314 @@
+/* =================================================================================================
+   STORE SYRIA — THE THEME EDITOR'S OWN LAYER
+   =================================================================================================
+
+   `P03-B-02` / `P03-E-01`. Additive over `store-syria-ds.css`, in the same relationship
+   `store-syria-platform.css` has with it for the public site: every colour here is a design-system
+   token, nothing is redefined, and no rule in this file paints a literal.
+
+   WHY A SEPARATE FILE RATHER THAN FOUR MORE RULES IN THE DESIGN SYSTEM. `store-syria-ds.css` is
+   linked by `layouts/app.blade.php` on EVERY merchant screen and all 70 vendored modules. Three
+   things this shell needs are genuinely absent from it, and adding them there would be a change
+   to that shared surface for the benefit of four views:
+
+     - a fixed-ratio media box for a theme thumbnail (the host's `.buisness-img`, whose
+       `padding-top: 55%` + absolutely positioned `object-fit: cover` image is the mechanism this
+       screen actually depends on);
+     - a VERTICAL navigation rail. `.ss-tabs` / `.ss-tab` is a horizontal strip with an underline
+       and a `-1px` block-end margin; a column of those reads as a stack of underlined words;
+     - the four rules that were a `<style>` block pushed from `customize.blade.php`, which a token
+       audit could not see and a browser could not cache.
+
+   THE HOOK CLASSES KEEP THEIR NAMES. `.icon-dropdown`, `.icon-item`, `.choose-files` and
+   `[data-repeater-item]` are selected by `customize-script.blade.php` and by the `repeater.js`
+   plugin. Renaming them to `.ss-…` would be a cosmetic win and a behavioural risk on an
+   interactive surface, so they stay as behaviour hooks and are STYLED from here with tokens —
+   which is the same split `ThemeEditorShellDesignSystemTest::BEHAVIOUR_HOOKS` asserts in the
+   markup.
+
+   LOADED BY A `@push('css')` IN EACH OF THE FOUR SHELL PAGES, not by the layout. The layout is
+   `D-25` — shared chrome reserved to the owner's scope decision — and `@stack('css')` sits after
+   the design-system link, so a push extends the base rather than fighting it.
+   ============================================================================================== */
+
+/* -------------------------------------------------------------------------------------------
+   THEME CARD — the index's one card per installed theme.
+
+   Replaces `.business-view-card` / `.business-view-inner` / `.buisness-img`, whose checkmark
+   affordance was already inert here: every one of those rules is keyed on an
+   `input[type="radio"]` sibling, and this screen renders no radio at all. So the host component
+   was carrying a selected state the markup could never reach, and the live theme was
+   identifiable only by the ABSENCE of its "Make Active" button.
+   ------------------------------------------------------------------------------------------- */
+
+.ss-theme-card {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    overflow: hidden;
+    background: var(--ss-surface);
+    color: var(--ss-fg);
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-lg);
+    box-shadow: var(--ss-shadow-xs);
+}
+
+/* The live theme is named by a badge as well; the ring is the second, non-colour cue. */
+.ss-theme-card--live {
+    border-color: var(--ss-brand);
+    box-shadow: var(--ss-shadow-sm);
+}
+
+/* THE ASPECT BOX. `padding-block-start` on a block container resolves against the container's
+   INLINE size, which is what gives a fixed ratio with no `aspect-ratio` support needed and is the
+   mechanism the host rule used. Kept rather than replaced: the screenshots are 16:9-ish and a
+   ratio change would crop every shipped theme thumbnail differently. */
+.ss-theme-card__media {
+    position: relative;
+    display: block;
+    padding-block-start: 55%;
+    background: var(--ss-surface-sunken);
+    border-block-end: 1px solid var(--ss-border);
+}
+
+.ss-theme-card__media img {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.ss-theme-card__body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ss-space-3);
+    padding: var(--ss-space-4);
+    flex: 1 1 auto;
+}
+
+.ss-theme-card__text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ss-space-1);
+    min-inline-size: 0;
+}
+
+.ss-theme-card__name {
+    margin: 0;
+    font-size: var(--ss-text-lg);
+    font-weight: var(--ss-weight-semibold);
+    line-height: var(--ss-leading-tight);
+    color: var(--ss-fg);
+    overflow-wrap: anywhere;
+}
+
+.ss-theme-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ss-space-2);
+}
+
+/* -------------------------------------------------------------------------------------------
+   VERTICAL NAVIGATION RAIL — "Jump To Page" and "Jump To Settings".
+
+   `aria-current="page"` rather than a class carries the state, so the state the stylesheet
+   paints and the state assistive technology announces are the same fact. The host rail it
+   replaces marked the current item with `.active` alone, which is invisible to a screen reader.
+   ------------------------------------------------------------------------------------------- */
+
+.ss-navlist {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ss-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ss-navlist__link {
+    display: block;
+    padding-block: var(--ss-space-2);
+    padding-inline: var(--ss-space-3);
+    border-radius: var(--ss-radius-sm);
+    font-size: var(--ss-text-base);
+    font-weight: var(--ss-weight-medium);
+    line-height: var(--ss-leading-tight);
+    color: var(--ss-fg-muted);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ss-navlist__link:hover,
+.ss-navlist__link:focus-visible {
+    background: var(--ss-surface-hover);
+    color: var(--ss-fg);
+}
+
+.ss-navlist__link:focus-visible {
+    outline: var(--ss-focus-width) solid var(--ss-focus-ring);
+    outline-offset: var(--ss-focus-offset);
+}
+
+/* `--ss-brand-subtle` with `--ss-brand` ink, NOT a brand FILL with white ink: the host rail's
+   filled pill is the shape that measured 2.59:1 on the stock report (`.ss-tabrail` exists only to
+   repair it), and an eleventh repetition of that mistake is avoidable by not making it. */
+.ss-navlist__link[aria-current="page"] {
+    background: var(--ss-brand-subtle);
+    color: var(--ss-brand);
+    font-weight: var(--ss-weight-semibold);
+}
+
+/* -------------------------------------------------------------------------------------------
+   THE FOUR RULES THAT WERE A `<style>` BLOCK IN `customize.blade.php`.
+
+   Unchanged in substance — the tokens are the ones `GAP-098` put there — but out of the view, so
+   they are cached with the rest of the sheet and visible to the token audit.
+   ------------------------------------------------------------------------------------------- */
+
+.icon-dropdown {
+    position: absolute;
+    z-index: var(--ss-z-dropdown);
+    inline-size: 100%;
+    max-block-size: 300px;
+    overflow-y: auto;
+    padding: var(--ss-space-2);
+    margin-block-start: var(--ss-space-1);
+    background: var(--ss-surface);
+    color: var(--ss-fg);
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-md);
+    /* `--ss-shadow-md` is a COMPLETE box-shadow with its own dark variant, so the whole
+       declaration moves rather than only a colour: a shadow tuned for a white page is invisible
+       on a dark one, which the literal `rgba(0,0,0,.1)` was. */
+    box-shadow: var(--ss-shadow-md);
+}
+
+/* The picker's tiles. Size and layout were inline `style=` attributes on markup built in
+   JavaScript; an inline style outranks every stylesheet and is invisible to a token audit. */
+.icon-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    inline-size: 80px;
+    block-size: 80px;
+    padding: var(--ss-space-2);
+    margin: var(--ss-space-1);
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-sm);
+    text-align: center;
+    color: var(--ss-fg);
+    cursor: pointer;
+}
+
+.icon-item:hover { background: var(--ss-surface-hover); }
+
+.icon-item i { font-size: 24px; }
+
+.icon-item__name {
+    inline-size: 100%;
+    margin-block-start: var(--ss-space-2);
+    font-size: var(--ss-text-xs);
+    color: var(--ss-fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.icon-item--selected {
+    border-color: var(--ss-brand);
+    box-shadow: inset 0 0 0 1px var(--ss-brand);
+}
+
+.choose-files img {
+    padding: 3px;
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-sm);
+}
+
+[data-repeater-item] {
+    padding: var(--ss-space-4);
+    margin-block-end: var(--ss-space-3);
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-md);
+}
+
+/* -------------------------------------------------------------------------------------------
+   THE UPLOAD TRIGGER.
+
+   A `<label>` wrapping a visually-hidden `<input type="file">`, so the control keeps its native
+   keyboard and screen-reader behaviour and the label is what the merchant sees. It is painted
+   like `.ss-btn--secondary` rather than given that class, because a `<label>` carrying a button
+   class inherits none of the button's `:disabled`/`[aria-disabled]` handling and would read as a
+   button that cannot be focused.
+   ------------------------------------------------------------------------------------------- */
+
+.ss-filepick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ss-space-3);
+}
+
+.ss-filepick__trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ss-space-2);
+    min-block-size: 44px;
+    padding-block: var(--ss-space-2);
+    padding-inline: var(--ss-space-4);
+    background: var(--ss-surface);
+    color: var(--ss-fg);
+    border: 1px solid var(--ss-border-strong);
+    border-radius: var(--ss-radius-md);
+    font-size: var(--ss-text-base);
+    font-weight: var(--ss-weight-medium);
+    cursor: pointer;
+}
+
+.ss-filepick__trigger:hover { background: var(--ss-surface-hover); }
+
+/* TWO SHAPES, BOTH OF WHICH REALLY OCCUR, so both get a focus ring.
+   `:focus-within` covers the repeater's pickers, where the input is INSIDE the label; the sibling
+   combinator covers the top-level image field, where the input is a preceding sibling so that a
+   second `<label for>` can also name it. Without one of these a keyboard user's focus lands on an
+   element with no visible indicator at all -- the input itself is clipped to a pixel. */
+.ss-filepick__trigger:focus-within,
+.ss-filepick__input:focus-visible + .ss-filepick__trigger {
+    outline: var(--ss-focus-width) solid var(--ss-focus-ring);
+    outline-offset: var(--ss-focus-offset);
+}
+
+/* Off-screen rather than `display:none`: a hidden input is removed from the accessibility tree
+   and from the tab order, which is the defect `brand_setting.blade.php` records for the theme
+   swatches. */
+.ss-filepick__input {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* -------------------------------------------------------------------------------------------
+   THE ICON PREVIEW beside an icon field, and the repeater's "add" row.
+   ------------------------------------------------------------------------------------------- */
+
+.ss-icon-preview {
+    margin-block-start: var(--ss-space-2);
+    font-size: 24px;
+    color: var(--ss-fg-muted);
+}
+
+.ss-repeater__add {
+    display: flex;
+    margin-block-start: var(--ss-space-3);
+}

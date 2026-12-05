@@ -93,10 +93,69 @@ final class MetricCaveat
     public const MIXED_CURRENCY = 'mixed_currency';
 
     /**
-     * Section 11 rule 4. The figure comes off `orders.final_price`, which is FLOAT -- about seven
-     * significant digits on a currency that runs to millions. Aggregate on
-     * `store_order_financials` (DECIMAL(15,2)) wherever both are available; GMV is the one metric
-     * where they are not.
+     * Section 11 rule 4 -- AND ITS STATED BASIS IS REFUTED. MEASURED 2026-11-26 ON MARIADB 10.11.14.
+     *
+     * What this docblock used to say: "The figure comes off `orders.final_price`, which is FLOAT --
+     * about seven significant digits on a currency that runs to millions."
+     *
+     * `orders.final_price` is declared `$table->float()` (`2024_01_23_061635_create_orders_table.php:26`)
+     * and `order_coupon_details.coupon_discount_amount` likewise
+     * (`2024_02_07_090758_create_order_coupon_details_table.php:25`) -- and **Laravel's `float()`
+     * emits a MySQL `double`**, not a `float`. Built through the framework's own schema builder with
+     * those exact declarations and read back from `information_schema`:
+     * `DATA_TYPE=double`, `NUMERIC_PRECISION=22` on both.
+     *
+     *   every money value round-trips exactly   0.01 · 99.99 · 999999.99 · 1234567.89 · 2500000.49
+     *   a real FLOAT column, for contrast       999999.99 -> 1000000 · 1234567.89 -> 1234570
+     *                                           · 2500000.49 -> 2500000
+     *   10,000 accumulated rows incl. 0.07      SQL SUM() and PHP `+=` both differ from the exact
+     *                                           decimal total by 0.0000111163 on 253,136,425.00
+     *   the DECIMAL(15,2) ledger sum            identical to the cent
+     *
+     * So the reasoning would be right if the column were a real `float`; it is not, and the
+     * divergence is four orders of magnitude below the "smallest units" the message names.
+     * CLAUDE.md records this withdrawal having already happened once, on `plan_orders.price`
+     * (`GAP-192`), and states the rule in terms: "money off such a column is NOT
+     * `MetricCaveat::FLOAT_PRECISION`'s basis".
+     *
+     * `tests/Support/Security/bin/verify-money-column-precision-on-mysql.php` -- 18 checks, 0 failed.
+     *
+     * THE CONSTANT IS NOT WITHDRAWN HERE, AND THAT IS DELIBERATE RATHER THAN CAUTIOUS. Two reasons,
+     * and the second is the one that decides it:
+     *
+     *   1. A figure off a column that really IS `float` would still carry this honestly, and
+     *      section C of that script measures exactly what such a column costs.
+     *   2. **The production column type is unknown.** CLAUDE.md's standing rule is that the
+     *      migrations are not the schema: a column altered by hand, or created by an older
+     *      migration on a server since upgraded, can be a real `float`, and only
+     *      `SHOW CREATE TABLE orders` on production settles it. No session here has that access.
+     *      Withdrawing the sentence would REMOVE a monetary disclosure from eleven merchant-facing
+     *      surfaces on the strength of a fresh schema, which is a material change to what the
+     *      product tells a merchant about money -- the owner's call, not engineering's
+     *      (CLAUDE.md §2).
+     *
+     * So the measurement is recorded, the attachment sites are named below, and the withdrawal is
+     * escalated. Until it is decided, nothing new may be attached on the float reasoning: the four
+     * sites that do are `GrossMerchandiseValue:55`, `CouponRedemption:152`,
+     * `ReportFigureNote::moneyCaveats()` and `StoreInventoryValuation:386` -- and the last of those
+     * already states in its own docblock that its columns are `double`, which is the same unsound
+     * step taken knowingly.
+     *
+     * TWO INDEPENDENT MEASUREMENTS, KEPT AS TWO. This conclusion was reached twice, on separate
+     * branches, by separate scripts, and the merge keeps both rather than choosing a winner --
+     * agreement between two instruments is the evidence, and dropping one would leave a register
+     * citation pointing at a script no longer named anywhere:
+     *
+     *   `tests/Support/Security/bin/verify-money-column-precision-on-mysql.php`  18 checks, 0 failed
+     *   `tests/Support/Security/bin/measure-float-money-basis.php`               the same question
+     *       with the literal-`FLOAT` control that makes the result discriminating rather than
+     *       lucky: 0 of 5 money values lose precision on the real column, 3 of 5 on a declared
+     *       `FLOAT` (`2500000.49` -> `2500000`, `1234567.89` -> `1234570`)
+     *
+     * THE WITHDRAWAL IS ESCALATED AS `GAP-287`, OWNER DECISION `J24`. The sentence is merchant
+     * facing on eleven surfaces and has an Arabic translation beside it; that Arabic is content,
+     * and it is a faithful translation of a sentence that overstates, so it is wrong in the same
+     * way and by the same amount. One content decision fixes both, and it is not engineering's.
      */
     public const FLOAT_PRECISION = 'float_precision';
 
@@ -109,12 +168,17 @@ final class MetricCaveat
      * two including shipping and tax, Shipping charged and Coupon value applied -- so a cell
      * saying "This figure" leaves the reader to guess which of the six it means.
      *
-     * The basis is identical and was measured, not assumed: every one of those six is accumulated
-     * in `ReportController` as `+= (float) $order->...` off `orders.final_price`, which is FLOAT
-     * (see `FLOAT_PRECISION` above). This constant states that about all of them at once. It adds
-     * no inclusion rule, no payment-status predicate and no new definition of any figure -- those
-     * belong to the owner's D1/D2 labelling decisions, and the column HEADERS already carry the
-     * labels those decisions settled.
+     * The basis is identical -- AND IT IS THE SAME REFUTED BASIS. Every one of those six is
+     * accumulated in `ReportController` as `+= (float) $order->...` off `orders.final_price`, which
+     * `FLOAT_PRECISION` above now records as a MySQL **`double`** on a fresh schema from this
+     * repository's own migrations, with every money value round-tripping exactly and a 10,000-row
+     * accumulation differing from the exact decimal total by 0.0000111163 on 253,136,425.00.
+     *
+     * So this constant inherits that finding, that escalation and that prohibition exactly: nothing
+     * new may be attached on the float reasoning, and the withdrawal of both is one decision rather
+     * than two. It still adds no inclusion rule, no payment-status predicate and no new definition
+     * of any figure -- those belong to the owner's D1/D2 labelling decisions, and the column HEADERS
+     * already carry the labels those decisions settled.
      */
     public const MONEY_FLOAT_PRECISION = 'money_float_precision';
 
@@ -124,6 +188,29 @@ final class MetricCaveat
      * be averaged" -- so the test fails, and a screen that renders anyway must say so.
      */
     public const RECONCILIATION_DIVERGENCE = 'reconciliation_divergence';
+
+    /**
+     * Section 6 — THE CROSS-CHECK COULD NOT BE RUN, WHICH IS NOT THE SAME AS FAILING IT.
+     *
+     * The movement leg is stamped in the WALLET's currency with a converted amount; the status leg
+     * is stamped in `store_order_financials.currency_code`, written when the order was created and
+     * never converted. An order created before a store's currency change and settled after it
+     * therefore leaves the two legs denominated differently — and §11 rule 3 forbids conversion
+     * inside a metric, so no shared rule can reconcile them. Neither leg is wrong.
+     *
+     * §6 names the remedy in its own words: *"So 'NOT COMPARABLE' is not 'DIVERGES', and
+     * `reconcile()` does not yet tell the two apart. It reports a per-currency difference either
+     * way, which is investigable but labels a currency mismatch as a reconciliation defect."* This
+     * is that label. It states a measured fact and invents no inclusion rule: the figure, the
+     * divergence map and the held owner decision about the wallet-versus-display misalignment are
+     * all unchanged.
+     *
+     * NOT BLOCKING, deliberately. The reported figure is the movement record, which is
+     * self-reconciling on its own terms; what is unavailable is the second opinion. A figure whose
+     * cross-check could not run must not read like one that passed, and must not be withheld as
+     * though it were refuted.
+     */
+    public const RECONCILIATION_NOT_COMPARABLE = 'reconciliation_not_comparable';
 
     /**
      * SOME OF THIS FIGURE PREDATES CURRENCY RECORDING AND WAS ASSUMED INTO THE NAMED CURRENCY.
@@ -210,6 +297,43 @@ final class MetricCaveat
      */
     public const EXCLUDES_PAYMENT_FEES = 'excludes_payment_fees';
 
+    /**
+     * Section 17. `loyalty_point_transactions` has one migration and no backfill, and it is written
+     * only by `CustomerLoyaltyPointObserver` -- which can only write while the vendored
+     * `customers.total_club_point` column exists. So there is a day before which the log holds
+     * nothing for a store, and a figure read over a window reaching back past it is short by
+     * however many movements happened first.
+     *
+     * NO DATE IS CARRIED BY THE KEY, for the reason `ENTITLEMENT_RECORD_INCOMPLETE` gives of itself:
+     * `notes()['observed_from']` is measured per store and self-adjusting, where a hard-coded
+     * cut-over would go stale and would say nothing about a store that installed the programme years
+     * after another. Qualifying and NOT blocking: "this figure is right, and here is where it
+     * starts" is a different statement from "this figure cannot be trusted".
+     */
+    public const LOYALTY_LOG_COVERAGE = 'loyalty_log_coverage';
+
+    /**
+     * Section 17, and the one claim this layer makes about the vendored module's arithmetic.
+     *
+     * MEASURED IN `AddRewardClubPointLis`: on the redemption branch it sets
+     * `$totalClubPoint = $orderClubPoint` -- it **replaces** the balance with that order's fresh
+     * award instead of debiting the spend -- so one `Customer::save()` carries a redemption AND an
+     * award and `CustomerLoyaltyPointObserver` can observe only their NET. That observer's own
+     * docblock states the consequence: a customer at 500 who redeems and earns 10 is logged as
+     * `redeem -490`, one at 5 who does the same is logged as `earn +5`.
+     *
+     * So for such a movement neither gross quantity exists in the log. `LoyaltyPointActivity`
+     * excludes those movements from points awarded and reports them by count; gross points redeemed
+     * is reported as **not derivable** rather than inferred, per §17. Separating them would require
+     * re-deriving the module's own arithmetic from the store's settings, which is the second copy of
+     * a vendored decision this project refuses.
+     *
+     * IT DEFINES NOTHING AND CHANGES NO VALUE, which is why it needs no owner decision: it states
+     * that a quantity is absent from the record. Writing a reconstruction of it would need a rule,
+     * and that rule would be the owner's.
+     */
+    public const LOYALTY_REDEMPTION_NOT_SEPARABLE = 'loyalty_redemption_not_separable';
+
     private const MESSAGES = [
         self::COST_UNKNOWN => 'Cost price was not recorded for some orders, so margin is overstated for those rows.',
         self::EXCLUDES_SHIPPING_AND_TAX => 'Margin excludes shipping and tax.',
@@ -222,10 +346,13 @@ final class MetricCaveat
         self::FLOAT_PRECISION => 'This figure is stored at limited precision and may differ from the ledger in the smallest units.',
         self::MONEY_FLOAT_PRECISION => 'The money amounts in this row are stored at limited precision and may differ from the ledger in the smallest units.',
         self::RECONCILIATION_DIVERGENCE => 'The ledger and the order records disagree on this figure.',
+        self::RECONCILIATION_NOT_COMPARABLE => 'The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted.',
         self::REFUND_AMOUNT_UNCONVERTED => 'Refund amounts carry no currency and have not been converted.',
         self::CURRENCY_UNRECORDED => 'Some of these orders predate currency recording and are counted in your store\'s currency.',
         self::ENTITLEMENT_RECORD_INCOMPLETE => 'Some orders in this period have no financial record, so they are not included in this figure.',
         self::UNIDENTIFIED_CUSTOMERS_EXCLUDED => 'Orders with no customer attached are not counted: they cannot be matched to a returning shopper.',
+        self::LOYALTY_LOG_COVERAGE => 'Loyalty point movements are recorded only from the date shown; earlier movements are not included and are not reconstructed.',
+        self::LOYALTY_REDEMPTION_NOT_SEPARABLE => 'Where points were spent on an order that also earned points, only the net change was recorded, so those movements are left out of points awarded and the points spent cannot be stated.',
     ];
 
     /**

@@ -420,8 +420,13 @@ class EasebuzzController extends Controller
             }
             if (!auth('customers')->user()) {
                 if ($request->coupon_code != null) {
-                    $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])->where('store_id', $store->id)->first();
-                    $coupon_email  = $coupon->PerUsesCouponCount();
+                    /* `GAP-410` R2: `['coupon_id']` on a `coupon_info` the caller need not post was
+                       `Undefined array key`; the predicate was added by GAP-413/410 and the NULL was not. */
+                    $coupon = Coupon::where('id', $request->coupon_info['coupon_id'] ?? 0)->where('store_id', $store->id)->first();
+                    /* `GAP-410` R2: a foreign or absent id resolves to NULL here now that the predicate
+                       exists, so the bare call was a fatal -- the same mistake class the writer half of
+                       this fix exists to avoid. No coupon means no prior uses. */
+                    $coupon_email  = $coupon?->PerUsesCouponCount() ?? [];
                     $i = 0;
                     foreach ($coupon_email as $email) {
                         if ($email == $request->billing_info['email']) {
@@ -527,7 +532,7 @@ class EasebuzzController extends Controller
             if (!empty($requests_data['coupon_info'])) {
                 $coupon_data = $requests_data['coupon_info'];
                 $apply_coupon = [
-                    'coupon_code' => $coupon_data['coupon_code'],
+                    'coupon_code' => $coupon_data['coupon_code'] ?? null, // GAP-410: a partial `coupon_info` is a caller's, not a crash.
                     'sub_total' => $cartlist_final_price,
                     'slug' => $requests_data['slug']
 
@@ -545,10 +550,15 @@ class EasebuzzController extends Controller
                     $order_array['coupon']['status'] = true;
                 }
             } elseif (!empty($requests_data['cartlist']['coupon_info'])) {
-                $coupon_data = is_object( $requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] :  $requests_data['cartlist']['coupon_info'];
+                /* `GAP-410` R1: the enclosing `elseif` tests `coupon_code`, the SIBLING key, so this read
+                   was `Undefined array key "coupon_info"` -- on the relay a 500 AFTER `$order->save()`
+                   and after the billing row, i.e. order and stock written with no response. The origin
+                   site in `PaymentService` got this guard from `P4-F064`; it was never carried here. */
+                $coupon_data = $requests_data['cartlist']['coupon_info'] ?? null;
+                $coupon_data = is_object($coupon_data) ? (array) $coupon_data : $coupon_data;
 
                 $apply_coupon = [
-                    'coupon_code' => $coupon_data['coupon_code'],
+                    'coupon_code' => $coupon_data['coupon_code'] ?? null, // GAP-410: a partial `coupon_info` is a caller's, not a crash.
                     'sub_total' => $cartlist_final_price,
                     'slug' => $requests_data['slug']
 
@@ -573,7 +583,7 @@ class EasebuzzController extends Controller
                     $delivery_charge = $del_charge->get_shipping_method($request, $slug);
                     $content = $delivery_charge->getContent();
                     $data = json_decode($content, true);
-                    $delivery_price = $data['shipping_final_price'];
+                    $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
                     $tax_price = $requests_data['tax_price'] ?? 0;
                 } 
                 // else {
@@ -913,15 +923,25 @@ class EasebuzzController extends Controller
             $order->is_guest = $is_guest;
             $order->product_id = $prodduct_id_array;
             $order->product_json = json_encode($products);
-            $order->product_price = $final_sub_total_price;
+            /*
+             * GAP-143 (a): `orders.product_price` WAS ASSIGNED HERE FROM `$final_sub_total_price`, the cart's
+             * tax-inclusive merchandise figure. Under the ruled `net_base` representation it is derived
+             * from the other three components once `final_price` is decided -- see the assignment below
+             * the `final_price` branches.
+             */
             $order->coupon_price = $coupon_price;
             $order->delivery_price = $delivery_price;
             $order->tax_price = $tax_price;
+            /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+               where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+               partial-payment arms, where it is not. Null means "final_price is the basket total".
+               Declared before the branches so a new arm has to choose. */
+            $basketTotalOwed = null;
             if (!auth('customers')->user()) {
                 if ($plan->shipping_method == "on") {
                     $order->final_price = $final_sub_total_price;
                 } else {
-                    $order->final_price = $final_price + $tax_price - $coupon_price;
+                    $order->final_price = $final_price - $coupon_price;
                 }
             }elseif (module_is_active('PartialPayments') && \Auth::guard('customers')->user() && (isset($settings['enable_partial_payment']) && $settings['enable_partial_payment'] == 'on')) {
                 /*
@@ -956,6 +976,10 @@ class EasebuzzController extends Controller
                  * PaymentController, which this file was missed out of. See
                  * App\Http\Controllers\Concerns\ResolvesPartialPaymentDeposit.
                  */
+                /* GAP-1395: `final_price` on this arm is the module's DEPOSIT, not the amount owed for
+                   the basket -- the remainder lives in the PartialPayments module's own tables. The
+                   basket total is what the plain arm of this writer would have charged. */
+                $basketTotalOwed = $plan->shipping_method == "on" ? $final_sub_total_price : $final_price - $coupon_price;
                 $order->final_price = $partialPaymentDeposit ?? $final_sub_total_price;
                 /*
                  * THE SECOND POSTED MONEY FIELD IN THIS SAME BRANCH, and the one 569494d2's own message
@@ -973,19 +997,52 @@ class EasebuzzController extends Controller
                     $rewardSetting = getAdminAllSetting($store->created_by,$store->id) ?? null;
                     $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                     if ($plan->shipping_method == "on") {
+                        /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                           component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                           owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                           from that or the stored merchandise (and the vendored reward accrual that reads it)
+                           shrinks by the discount. See OrderPriceComponents' docblock. */
+                        $basketTotalOwed = $final_sub_total_price;
                         $order->final_price = RewardPointDiscount::applyTo($final_sub_total_price, $saveRewardPrice);
                     } else {
-                        $order->final_price = RewardPointDiscount::applyTo($final_price + $tax_price, $saveRewardPrice);
+                        /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                           component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                           owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                           from that or the stored merchandise (and the vendored reward accrual that reads it)
+                           shrinks by the discount. See OrderPriceComponents' docblock. */
+                        $basketTotalOwed = $final_price;
+                        $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
                     }
                 } else {
                     if ($plan->shipping_method == "on") {
                         $order->final_price = $final_sub_total_price;
                     } else {
-                        $order->final_price = $final_price + $tax_price - $coupon_price;
+                        $order->final_price = $final_price - $coupon_price;
                     }
                 }
             }
             event(new AddAdditionalFields($order,$request->all(),$store));
+            /*
+             * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+             * MERCHANDISE, AND IT IS DERIVED HERE SO THE ROW RECONCILES BY IDENTITY.
+             *
+             * `net_base` APPROVED: *"product_price = net merchandise value before separately recorded tax
+             * ... final_price MUST reconcile against the correctly defined components."* This writer's
+             * four components come from a different mixture of the cart payload, the shipping quote and
+             * apply_coupon() than every other writer's, so a `product_price` sourced separately would
+             * reconcile only when five figures agreed. `OrderPriceComponents::productPriceFor()` is
+             * `final_price - tax_price - delivery_price + coupon_price` -- OrderTotalReconciler's own
+             * identity rearranged -- so it cannot move a charge and cannot fail to add up. With no
+             * discount recorded it IS the net merchandise exactly; with one it is the net after the
+             * discount plus the recorded discount, which that class's docblock states and prices.
+             *
+             * AFTER the `final_price` branches and after AddAdditionalFields, deliberately: a listener
+             * holds `$order` by handle and anything it changes about the total has to be reflected here.
+             */
+            $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+                $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+            );
             $order->payment_comment = !empty($requests_data['payment_comment']) ? $requests_data['payment_comment'] : '';
             $order->payment_type = $requests_data['payment_type'];
             /*
@@ -1088,49 +1145,67 @@ class EasebuzzController extends Controller
             // add in Order Coupon Detail table start
             if (!empty($requests_data['coupon_info'])) {
                 $coupon_data = $requests_data['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null; // GAP-410: store-scoped; see PaymentService::getProductStatus()'s GAP-413 note.
                 // coupon stock decrease end
 
                 // Order Coupon history
                 $OrderCouponDetail = new OrderCouponDetail();
                 $OrderCouponDetail->order_id = $order->id;
                 $OrderCouponDetail->product_order_id = $order->product_order_id;
-                $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                $OrderCouponDetail->coupon_id = $Coupon?->id;
+                $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
                 
-                $OrderCouponDetail->save();
+                /* GAP-410: no resolved coupon, no record. The row used to be written with the
+                   REQUEST's `coupon_id` even when nothing resolved in this store. */
+                if ($Coupon) {
+                    $OrderCouponDetail->save();
+                }
 
                 // Coupon history
                 $UserCoupon = new UserCoupon();
                 $UserCoupon->user_id = !empty($request->user_id) ? $request->user_id : '0';
-                $UserCoupon->coupon_id = $Coupon->id;
-                $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                $UserCoupon->coupon_id = $Coupon?->id;
+                $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
                 $UserCoupon->order_id = $order->id;
                 $UserCoupon->date_used = now();
                 
-                $UserCoupon->save();
+                /* GAP-410: no resolved coupon, no redemption. Gated EXPLICITLY rather than relying on
+                   an enclosing test -- at the relay sites there was none, and the store predicate turned a
+                   latent `$Coupon->id`-on-null into a live 500 by making null reachable for the first time. */
+                if ($Coupon) {
+                    $UserCoupon->save();
+                }
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
+                if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
                     $discount_string .= $CURRENCY;
                 } else {
                     $discount_string .= '%';
                 }
 
                 $discount_string .= ' ' . __('for all products');
-                $order_array['coupon']['code'] = $coupon_data['coupon_code'];
+                $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
                 $order_array['coupon']['discount_string'] = $discount_string;
-                $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount']);
+                $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0);
             } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
-                $coupon_data = is_object($requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] : $requests_data['cartlist']['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                /* `GAP-410` R1: the enclosing `elseif` tests `coupon_code`, the SIBLING key, so this read
+                   was `Undefined array key "coupon_info"` -- on the relay a 500 AFTER `$order->save()`
+                   and after the billing row, i.e. order and stock written with no response. The origin
+                   site in `PaymentService` got this guard from `P4-F064`; it was never carried here. */
+                $coupon_data = $requests_data['cartlist']['coupon_info'] ?? null;
+                $coupon_data = is_object($coupon_data) ? (array) $coupon_data : $coupon_data;
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null; // GAP-410: store-scoped; see PaymentService::getProductStatus()'s GAP-413 note.
                 if($Coupon) {
                     // coupon stock decrease end
 
@@ -1138,32 +1213,41 @@ class EasebuzzController extends Controller
                     $OrderCouponDetail = new OrderCouponDetail();
                     $OrderCouponDetail->order_id = $order->id;
                     $OrderCouponDetail->product_order_id = $order->product_order_id;
-                    $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                    $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                    $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                    $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                    $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                    $OrderCouponDetail->coupon_id = $Coupon?->id;
+                    $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                    $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                    $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                    $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
                     
-                    $OrderCouponDetail->save();
+                    /* GAP-410: no resolved coupon, no record. The row used to be written with the
+                       REQUEST's `coupon_id` even when nothing resolved in this store. */
+                    if ($Coupon) {
+                        $OrderCouponDetail->save();
+                    }
 
                     // Coupon history
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
-                    $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                    $UserCoupon->coupon_id = $Coupon?->id;
+                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                     
-                    $UserCoupon->save();
+                    /* GAP-410: no resolved coupon, no redemption. Gated EXPLICITLY rather than relying on
+                       an enclosing test -- at the relay sites there was none, and the store predicate turned a
+                       latent `$Coupon->id`-on-null into a live 500 by making null reachable for the first time. */
+                    if ($Coupon) {
+                        $UserCoupon->save();
+                    }
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
+                if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
                     $discount_string .= $CURRENCY;
                 } else {
                     $discount_string .= '%';

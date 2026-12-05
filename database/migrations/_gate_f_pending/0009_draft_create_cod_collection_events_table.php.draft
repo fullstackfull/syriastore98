@@ -38,7 +38,25 @@
  *   collector_id     WHICH merchant, courier or delivery company. Deliberately NOT a foreign key:
  *                    the three collector types live in three different tables (`users`,
  *                    `delivery_boys`, and a delivery-company table that does not exist yet), so a
- *                    single FK cannot express it. The integrity rule is enforced in the service.
+ *                    single FK cannot express it.
+ *
+ *                    THIS LINE USED TO END "The integrity rule is enforced in the service", AND
+ *                    FOR `courier` AND `merchant` THAT WAS FALSE UNTIL 2026-12-02. Nothing resolved
+ *                    the id against any table or against the order's store, so a recorded event
+ *                    could name a courier who does not exist, or another store's. It is true now:
+ *                    `CodCollectionService::collectorDoesNotBelongToThisStore()` requires a
+ *                    `courier` id to be a `delivery_boys` row whose `store_id` is the ORDER's, and
+ *                    a `merchant` id to be the order's store's own owner or a user rooted in that
+ *                    owner's tenant by `User::creatorId()`.
+ *
+ *                    `delivery_company` IS THE EXCEPTION AND IS STATED RATHER THAN IMPLIED: there
+ *                    is no table to resolve it against, so it keeps the positive-integer check and
+ *                    nothing more. Refusing it instead would remove the only way to record a
+ *                    delivery company's collection at all. When a delivery-company table arrives,
+ *                    give it the same predicate the other two have --
+ *                    `CodSettlementWorkflowTest::test_a_delivery_company_collector_is_still_only_a_positive_integer`
+ *                    fails on the day that table appears, so this paragraph cannot go stale
+ *                    silently.
  *   amount           decimal(15,2), matching the money scale production actually uses across
  *                    store_wallets, store_wallet_transactions and store_order_financials
  *                    (measured 2026-10-24). It must match: codMayBeSettled() compares this
@@ -52,6 +70,15 @@
  *   evidence         Free text, NOT NULL. A photo reference, a signature id, a receipt number,
  *                    whatever the store uses. What counts as sufficient is the owner's to define
  *                    per store; that it EXISTS is enforced.
+ *
+ *                    A `text` IS 65,535 **BYTES**, AND THE RECORDING DOOR'S LIMIT IS NOW 16,000
+ *                    CHARACTERS FOR THAT REASON. Laravel's `max` rule counts characters, Arabic is
+ *                    this product's primary language at ~2 bytes per character, and MySQL under
+ *                    `strict => false` TRUNCATES an over-long value silently rather than refusing
+ *                    it. 16,000 x 4 (utf8mb4's worst case) = 64,000 < 65,535. The column is left
+ *                    `text` rather than widened to `mediumText`: the smaller and more reversible of
+ *                    the two edits is the validator's, and the owner reconciled this shape on
+ *                    2026-10-24.
  *   recorded_by      The user who entered the event -- separate from collector_id ON PURPOSE. The
  *                    person who types it in is often not the person who took the money, and
  *                    collapsing the two destroys exactly the collector-liability trail the
@@ -103,6 +130,36 @@ return new class extends Migration
 
             // The user who entered the event, which is not necessarily the collector.
             $table->unsignedBigInteger('recorded_by')->nullable();
+
+            /*
+             * `J270`, OWNER RULING 2026-12-03 -- WHICH KIND of principal `recorded_by` names.
+             *
+             * The ruling requires a courier collection to be "confirmation attributable to the
+             * authenticated and authorized courier actually assigned to the order". `recorded_by`
+             * cannot carry that on its own: a courier is a `delivery_boys` row and every other
+             * principal is a `users` row, so the same integer names two different people. The two
+             * id spaces have already collided once in this codebase -- `OrderController`'s assign
+             * door carries the note -- and a merchant whose `users.id` equalled an order's
+             * `deliveryboy_id` would otherwise have satisfied a derived check and self-attested a
+             * courier confirmation, which is the collector-type substitution the ruling says to
+             * prevent.
+             *
+             * THE SHAPE IS `marketing_consent_events`'s `actor_type` BESIDE `actor_id`, which this
+             * schema already uses for the same question, rather than a new invention.
+             *
+             * NULLABLE IN THE COLUMN AND REQUIRED BY THE SERVICE, which is not a contradiction: no
+             * historical population exists (this table exists in no environment), so the column's
+             * nullability costs nothing, while `CodCollectionService::rejectionReason()` refuses an
+             * event that does not carry it so a caller cannot silently occupy the order's one slot
+             * with an unattributable row. A NULL that somehow reached the table would read as
+             * "attributable to nobody" -- `CodSettlementRule::REASON_RECORDER_UNKNOWN` -- which is
+             * the fail-closed direction on the money.
+             *
+             * THE COLUMN'S VALUES ARE `App\Services\CodCollectionService::RECORDER_TYPES` and the
+             * service refuses any other, so this is deliberately not an enum: the vocabulary lives
+             * with the rules that read it, as `collector_type` already does.
+             */
+            $table->string('recorded_by_type', 20)->nullable();
 
             $table->timestamps();
 

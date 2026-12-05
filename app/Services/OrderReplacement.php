@@ -47,12 +47,21 @@ use Illuminate\Support\Facades\Log;
  * that the shopper got their money back. Nothing here reads it as such — which is why a collected
  * payment is refused outright rather than "handled" by the reversal that already happens.
  *
- * **WHY THE ALLOWED SET IS CURRENTLY ONLY UNCOLLECTED ORDERS.**
- * `RefundIntegrityService::hasGatewayRefundDriver()` is a hardcoded `return false` — no gateway
- * refund driver exists for any provider, and `RefundIntegrityTest` ratchets that. So condition 6's
- * "provably correct refund" is satisfiable by nothing today, and every collected payment falls into
- * its refusal. That is not this class being conservative; it is the measured state of the platform,
- * and the moment a real driver lands this class widens on its own with no edit here.
+ * **WHY THE ALLOWED SET IS ONLY UNCOLLECTED ORDERS, AND WHY IT IS NOT A REGISTRY QUESTION.**
+ * Condition 6's *"provably correct refund"* needs evidence that the customer's money went back, and
+ * **nothing on this class's path ever asks a provider or reads a `RefundOutcome`** — see
+ * {@see paymentVerdict()}. So every collected payment falls into its refusal, and that is a fact
+ * about what this class can establish rather than a fact about the platform's capabilities.
+ *
+ * **THIS PARAGRAPH USED TO SAY THE OPPOSITE, AND THE PROMISE WAS THE DEFECT (`GAP-1107`).** It read:
+ * *"`RefundIntegrityService::hasGatewayRefundDriver()` is a hardcoded `return false` … the moment a
+ * real driver lands this class widens on its own with no edit here."* Both halves had stopped being
+ * safe: that method became a `RefundDriverRegistry` lookup, so "widens on its own" meant **one row
+ * in `DRIVERS` made a `Paid` order cancellable-and-replaceable with no refund requested of
+ * anybody** — measured. A money gate that opens on a registry row, advertised as a feature.
+ *
+ * What would widen it is a SETTLED refund for the order, recorded where this method can read it.
+ * That is an edit here, and it should be.
  *
  * **F237 remains the cautionary case**: a mechanism recorded as DONE whose production callers never
  * existed, so a guard that read as working was inert for every real order. The stock test below is
@@ -144,12 +153,15 @@ class OrderReplacement
      * safe scenario for one: the shopper has paid part of a sum that is about to be cancelled, and
      * deciding what happens to that part is a settlement rule the owner has not made.
      *
-     * **A COLLECTED PAYMENT IS REFUSED UNLESS A REAL REFUND PATH EXISTS.** Condition 3 separates
-     * reversing the merchant's balance from refunding the customer, and condition 6 refuses the
-     * automatic path where the refund is "not provably correct". `hasGatewayRefundDriver()` is the
-     * platform's own answer to that question, and it is currently `false` for every provider — so
-     * the refusal covers every collected payment rather than a subset. When a driver lands, this
-     * method widens with no edit.
+     * **A COLLECTED PAYMENT IS REFUSED, FULL STOP.** Condition 3 separates reversing the
+     * merchant's balance from refunding the customer, and condition 6 refuses the automatic path
+     * where the refund is *"not provably correct"*. This method is handed a payment status and a
+     * payment type; it is never handed a provider's answer, so it cannot establish that a refund
+     * happened and must not infer one.
+     *
+     * **IT USED TO ASK `hasGatewayRefundDriver()` AND CALL THAT AN ANSWER** — *"When a driver
+     * lands, this method widens with no edit"*, which is `GAP-1107`: a registered driver is a
+     * capability, not a refund. The full chain is on {@see paymentVerdict()}.
      *
      * **COD IS NOT EXEMPT, deliberately.** A `Paid` cash-on-delivery order means the merchant holds
      * the shopper's cash. Returning it is a real-world act this system cannot observe, so claiming
@@ -172,7 +184,11 @@ class OrderReplacement
      * dashboard count and its list).
      *
      * @param  mixed  $paymentStatus  `orders.payment_status`, free text written by 70 modules.
-     * @param  mixed  $paymentType    `orders.payment_type`, for the refund-driver question.
+     * @param  mixed  $paymentType    `orders.payment_type`. Deliberately UNUSED since `GAP-1107` --
+     *                                  it read it for the refund-driver question, which is not a
+     *                                  question about whether a customer was refunded. Kept so both
+     *                                  callers stay on one signature and so a future evidence
+     *                                  lookup has the key it needs; see the note in the body.
      */
     private static function paymentVerdict($paymentStatus, $paymentType): string
     {
@@ -186,12 +202,49 @@ class OrderReplacement
             return self::REPLACED;
         }
 
-        /* Resolved through the container so a future real driver is picked up here automatically. */
-        if (! app(RefundIntegrityService::class)->hasGatewayRefundDriver($paymentType)) {
-            return self::REFUSED_PAYMENT_COLLECTED;
-        }
-
-        return self::REPLACED;
+        /*
+         * `GAP-1107` -- A REGISTERED DRIVER IS A CAPABILITY, NOT A REFUND. THIS BRANCH USED TO
+         * TREAT IT AS CONDITION 3/6 SATISFIED.
+         * =========================================================================================
+         *
+         * IT READ:
+         *
+         *     if (! app(RefundIntegrityService::class)->hasGatewayRefundDriver($paymentType)) {
+         *         return self::REFUSED_PAYMENT_COLLECTED;
+         *     }
+         *     return self::REPLACED;
+         *
+         * with the comment *"Resolved through the container so a future real driver is picked up
+         * here automatically."* `hasGatewayRefundDriver()` became a `RefundDriverRegistry` lookup
+         * in the same change that wrote `resolveRefundStatus()`'s own warning -- *"THE EXISTENCE OF
+         * A DRIVER IS NOT EVIDENCE THAT IT RAN ... this branch goes live on the day somebody adds
+         * ONE ROW"* -- so ONE ROW in `DRIVERS` made a `Paid` order cancellable-and-replaceable with
+         * no refund having been requested of any provider. MEASURED with a `paypal` driver bound:
+         * `paymentEligibility()` on a `Paid`/`paypal` order answered `replaced`.
+         *
+         * **NOTHING ON THIS CLASS'S PATH EVER ASKS A PROVIDER.** `cancelAndReplace()` constructs no
+         * {@see \App\Services\Payments\Refunds\RefundOutcome} and reads none; it cancels the
+         * original through `Order::order_status_change('cancel')`, whose Observer reverses the
+         * MERCHANT's wallet -- which this class's own docblock already separates from refunding the
+         * CUSTOMER. So condition 3's *"provably correct refund"* is not something this method can
+         * establish from any input it has, and the honest answer is the refusal.
+         *
+         * WHAT WOULD WIDEN IT, so the next author does not have to guess: a settled
+         * `RefundOutcome` for this order -- `RefundIntegrityService::settlementStatusFor()`
+         * answering `STATUS_SETTLED` against the refund row's own amount and currency -- recorded
+         * somewhere this method can read. That is evidence that money went back. A row in a
+         * registry is not.
+         *
+         * `$paymentType` IS KEPT, and deliberately unused here. It is what the locked re-check
+         * already reads from `$locked->payment_type`, it keeps both callers on one signature (the
+         * whole reason {@see paymentVerdict()} takes raw values), and it is the key any future
+         * evidence lookup needs. Removing it would be a second thing to put back.
+         *
+         * COD IS STILL NOT EXEMPT, for the reason the method docblock gives: a `Paid`
+         * cash-on-delivery order means the merchant holds the shopper's cash, and returning it is
+         * a real-world act this system cannot observe.
+         */
+        return self::REFUSED_PAYMENT_COLLECTED;
     }
 
     /**

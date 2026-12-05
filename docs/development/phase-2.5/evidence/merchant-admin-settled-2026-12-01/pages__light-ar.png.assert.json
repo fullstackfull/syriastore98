@@ -1,0 +1,29 @@
+{
+  "capture": "pages__light-ar.png",
+  "capturedAt": "2026-12-01T10:11:34.711Z",
+  "claimed": {
+    "surface": "/pages",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/pages",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - الصفحات",
+    "h1": "الصفحات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 162,
+    "contentInnerTextLen": 164,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة اسم الصفحة صفحة السلغم حالة الصفحة الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 إلى 0 من 0 إدخالات السابق ال",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "18678b3551fb2324fe07a6f64d59600f"
+  }
+}

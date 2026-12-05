@@ -122,15 +122,34 @@ class OperatorRootedSettingsWritesTest extends SecurityTestCase
         return DB::table('settings')->where('store_id', $store->id)->where('name', $name)->first();
     }
 
+    /**
+     * REWRITTEN FOR `J182`: THE FIXED-NAME STORAGE WRITER NOW REFUSES EVERY NON-OPERATOR, so this case measures a closed door and the
+     * STAMPING question it was written for moves to the writer that is still open to the principal.
+     *
+     * The original shape was: let the self-demoted merchant save `/storage-settings`, prove the row landed in THEIR store, then prove
+     * the platform pool was unchanged -- the P1-SEC-67c stamp. `J182` removed that door (`App\Services\PlatformManagedSettings`), so the
+     * first premise can no longer be met there and a "the pool is unchanged" assertion on its own would be a refusal measured as a
+     * stamp, which is the trap the original premise existed to avoid. Both claims are kept, each through an instrument that exists:
+     *
+     *   - the DOOR, now: the fixed-name writer refuses them with the platform-managed reason and writes NOTHING, in their own store
+     *     or anywhere else;
+     *   - the STAMP: the same `s3_*` names go through `/customize-settings`, the generic writer, which still accepts them from a
+     *     principal holding the Settings permission. That is the path `test_the_generic_writer_cannot_be_used_the_same_way` already
+     *     drives for one name; the bucket is added here so the pool claim keeps a live write behind it.
+     */
     public function test_a_self_demoted_merchant_cannot_write_the_platforms_storage_configuration(): void
     {
         $demoted = $this->selfDemotedMerchant();
         $ownStore = Store::find($demoted->current_store);
 
-        $this->actingAs($demoted)->post('/storage-settings', $this->s3Form(self::ATTACKER_BUCKET));
+        $refused = $this->actingAs($demoted)->from('/setting')->post('/storage-settings', $this->s3Form(self::ATTACKER_BUCKET));
 
-        // PREMISE: the handler accepted the save, into THEIR OWN store -- otherwise "the pool is unchanged" would be a refusal measured, not a stamp.
-        $this->assertSame(self::ATTACKER_BUCKET, $this->row($ownStore, 's3_bucket')?->value, 'Premise: the self-demoted merchant\'s save reached the writer.');
+        $refused->assertSessionHas('error', \App\Services\PlatformManagedSettings::reason());
+        $this->assertNull($this->row($ownStore, 's3_bucket'), 'J182: the fixed-name storage writer still wrote a row for a non-operator.');
+
+        // THE STAMP, through the writer that is still open to them: the row must land in their own store and stay OUT of the pool.
+        $this->actingAs($demoted)->post('/customize-settings', ['s3_bucket' => self::ATTACKER_BUCKET]);
+        $this->assertSame(self::ATTACKER_BUCKET, $this->row($ownStore, 's3_bucket')?->value, 'Premise: the self-demoted merchant\'s save reached the generic writer.');
 
         $pool = $this->platformPool();
         $this->assertSame('local', $pool['storage_setting'] ?? null, "A self-demoted merchant's save replaced the PLATFORM's storage_setting: every upload on the platform now goes where they chose.");
@@ -192,9 +211,13 @@ class OperatorRootedSettingsWritesTest extends SecurityTestCase
     /** The controls: a route that refuses everyone, or a hook that no longer re-stamps, would make every refusal above pass. */
     public function test_the_writers_still_stamp_what_they_always_did(): void
     {
-        // a merchant saves their own storage settings: their rows, stamped with their id, outside the pool
+        // a merchant saves their own storage settings: their rows, stamped with their id, outside the pool.
+        // THROUGH THE GENERIC WRITER SINCE `J182`: the fixed-name `/storage-settings` door is the platform operator's now, and this
+        // control is about the STAMPING hook, which is on the model and therefore the same for either writer. The operator's own save
+        // through that route is the control for the route itself, at the end of this method.
         [$merchant, $store] = $this->makeTenant();
-        $this->actingAs($merchant)->post('/storage-settings', $this->s3Form('merchant-own-bucket-fixture'));
+        $this->grantPermission($merchant, 'Manage Setting');
+        $this->actingAs($merchant->fresh())->post('/customize-settings', ['s3_bucket' => 'merchant-own-bucket-fixture']);
         $this->assertSame('merchant-own-bucket-fixture', $this->row($store, 's3_bucket')?->value, 'Premise: a merchant saves.');
         $this->assertSame((int) $merchant->id, (int) $this->row($store, 's3_bucket')->created_by, 'A merchant\'s row is stamped with their id.');
         $this->assertArrayNotHasKey('s3_bucket', $this->platformPool(), 'A merchant\'s row is not in the platform pool.');
@@ -209,5 +232,10 @@ class OperatorRootedSettingsWritesTest extends SecurityTestCase
         // only restores the stored owner and could not tell a re-stamp from a no-op).
         $this->actingAs($this->operator)->post('/customize-settings', ['operator_created_name_fixture' => 'x']);
         $this->assertSame(1, (int) $this->row($this->operatorStore, 'operator_created_name_fixture')?->created_by, 'The operator\'s own CREATE stays stamped with their id.');
+
+        /* AND THE FIXED-NAME ROUTE ITSELF STILL WORKS, for the one principal `J182` left it to. Without this, every refusal above
+           could be a route that refuses everybody -- CLAUDE.md §6 trap 1, and the reason this method exists. */
+        $this->actingAs($this->operator)->post('/storage-settings', $this->s3Form('platform-bucket-fixture'));
+        $this->assertSame('platform-bucket-fixture', $this->row($this->operatorStore, 's3_bucket')?->value, 'Premise: the operator still saves the storage tab.');
     }
 }

@@ -32,6 +32,17 @@
     </li>
 @endsection
 
+@section('action-button')
+    {{-- `MKT-001` (b) — THE REVERSE DIRECTION. The traceability row said of this clause: *"No
+         analytics, report or finance screen links to any marketing screen. Buildable with no owner
+         decision: it is the mirror of (a), one shared partial plus an include."* This is the
+         include; the gate is the DESTINATION's predicate and lives in the partial, never here. --}}
+    <div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
+        @include('marketing._marketing_link')
+    </div>
+@endsection
+
+
 @section('content')
 <div class="row mb-4">
     <div class="col-12">
@@ -200,9 +211,24 @@
                                         : ($periodOptions[$schedule->period_key] ?? $schedule->period_key) }}</td>
                                     <td>{{ $scheduleFrequencies[$schedule->frequency] ?? $schedule->frequency }}</td>
                                     <td>
+                                        {{-- ANA-003(d) — A PAUSED SCHEDULE MUST NOT READ AS A LIVE ONE.
+                                             Both of the states below print nothing about sending, so without
+                                             this sentence a report somebody paused last month and a report
+                                             whose scheduler has never run look identical in this column --
+                                             and the hint under the table then tells the merchant to go and
+                                             ask their administrator about a schedule they switched off
+                                             themselves. It sits FIRST because it governs what follows: a
+                                             date here is the last send, not evidence that sending continues. --}}
+                                        @if (! $schedule->is_active)
+                                            <span class="ss-stat__hint d-block">{{ __('Paused — not being sent') }}</span>
+                                        @endif
+
                                         @if ($schedule->hasEverRun())
                                             <span class="ss-num">{{ $schedule->last_run_at->locale(app()->getLocale())->isoFormat('D MMMM YYYY') }}</span>
-                                            <span class="ss-num" dir="ltr">{{ $schedule->last_run_at->format('H:i') }}</span>
+                                            {{-- J183. Was `->format('H:i')`, a hardcoded 24-hour clock on the one panel site that prints a
+                                                 BARE time -- so a merchant who chose `10:30 PM` saw `22:30` here. `dir="ltr"` stays:
+                                                 a clock is read left to right in both languages. --}}
+                                            <span class="ss-num" dir="ltr">{{ \App\Models\Utility::timeFormat($schedule->last_run_at) }}</span>
                                             @if ($schedule->last_outcome !== \App\Models\AnalyticsReportSchedule::OUTCOME_SENT)
                                                 <span class="ss-stat__hint">{{ $scheduleOutcomes[$schedule->last_outcome] ?? $schedule->last_outcome }}</span>
                                             @endif
@@ -211,7 +237,33 @@
                                         @endif
                                     </td>
                                     <td>
-                                        <form method="POST" action="{{ route('analytics.schedules.destroy', $schedule->id) }}">
+                                        {{-- ANA-003(d) — PAUSE BESIDE STOP, because the screen had only STOP and
+                                             stop DELETES. A merchant silencing a daily report for a week lost the
+                                             name, the period and the cadence and rebuilt them from memory. The
+                                             engine could always do this: `ScheduledReportRunner::runDue()` has
+                                             filtered on `is_active` since ANA-003 and nothing ever wrote it after
+                                             creation.
+
+                                             THE DESIRED STATE IS POSTED, NOT TOGGLED. A toggle applied twice -- a
+                                             double submit, a back button, two tabs -- lands on the opposite of
+                                             what was pressed. The hidden `active` makes the request say what it
+                                             means, so pressing Pause twice leaves it paused.
+
+                                             TWO FORMS AND NOT ONE, and `d-inline` on both so they sit on one row
+                                             in either direction without a directional margin. --}}
+                                        <form method="POST"
+                                              action="{{ route('analytics.schedules.active', $schedule->id) }}"
+                                              class="d-inline">
+                                            @csrf
+                                            <input type="hidden" name="active" value="{{ $schedule->is_active ? 0 : 1 }}">
+                                            <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
+                                                {{ $schedule->is_active ? __('Pause') : __('Resume') }}
+                                            </button>
+                                        </form>
+
+                                        <form method="POST"
+                                              action="{{ route('analytics.schedules.destroy', $schedule->id) }}"
+                                              class="d-inline">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Stop') }}</button>
@@ -225,6 +277,13 @@
 
                 <p class="ss-stat__hint">
                     {{ __('A scheduled export is sent by the server, not by your browser. If a report says it has never been sent, the server\'s scheduler may not be running — ask whoever administers it.') }}
+                </p>
+
+                {{-- ANA-003(d). The two controls look alike and do very different things, so the
+                     difference is stated rather than left to be discovered by a merchant who meant
+                     to pause and finds their configuration gone. --}}
+                <p class="ss-stat__hint">
+                    {{ __('Pausing keeps the name, the period and the cadence; stopping deletes them.') }}
                 </p>
             @else
                 <p>{{ __('You have no scheduled exports.') }}</p>
@@ -337,6 +396,104 @@
 </div>
 
 
+{{--
+    D2 / GAP-225 -- TRENDS, UNUSUAL FIGURES AND FORECASTS: WHAT IS KNOWN, AND WHAT IS NOT.
+
+    The owner's D2 asked for configurable infrastructure and TRUTHFUL INDICATORS, and forbade
+    inventing unsupported forecasts or business thresholds. So every line in this card is one of
+    three things: a figure that was really measured, or a statement that a definition has not been
+    approved, or a statement that nothing in this product can produce the answer at all.
+
+    IT PRINTS NO FIGURE FOR A READING THAT DOES NOT HAVE ONE, and it cannot: the reading object
+    refuses a value on any state but computed, in its constructor. That is the point of the
+    invariant -- the way a figure like this misleads is not a wrong number, it is a PLAUSIBLE number
+    standing in for an absent one, which reads on a screen exactly like a real measurement.
+
+    THE UNUSUAL-FIGURE SENTENCE SAYS WHAT IT IS NOT SAYING, in so many words. "Nothing is unusual"
+    and "nobody has said what unusual means" would otherwise render identically as a blank and mean
+    opposite things.
+
+    THERE IS NO FORECAST FIELD and the absence is the decision: this product implements no model, so
+    a field would offer a choice between nothing and nothing.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="ss-card">
+            <h2 class="h5 mb-1">{{ __('Trends, unusual figures and forecasts') }}</h2>
+
+            <p class="ss-muted">
+                {{ __('A change between one period and the period before it is arithmetic and is always shown. Whether a change is big enough to call a drop, and what counts as an unusual figure, are judgements about your business — so you set them, and until you do nothing is judged.') }}
+            </p>
+
+            <form method="POST" action="{{ route('analytics.movement.store') }}" class="row g-2 align-items-end mt-2">
+                @csrf
+
+                <div class="col-sm-4">
+                    <label class="ss-field__label" for="movement_significance">
+                        {{ __('A change this big is a drop (%)') }}
+                    </label>
+                    <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
+                           id="movement_significance"
+                           name="{{ \App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING }}"
+                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING] ?? '' }}"
+                           placeholder="{{ __('Not judged') }}">
+                </div>
+
+                <div class="col-sm-3">
+                    <label class="ss-field__label" for="movement_baseline">
+                        {{ __('Earlier periods that count as normal') }}
+                    </label>
+                    <input class="form-control ss-num" type="number" step="1" min="1" max="52"
+                           id="movement_baseline"
+                           name="{{ \App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING }}"
+                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING] ?? '' }}"
+                           placeholder="{{ __('Not set') }}">
+                </div>
+
+                <div class="col-sm-3">
+                    <label class="ss-field__label" for="movement_deviation">
+                        {{ __('This far from normal is unusual (%)') }}
+                    </label>
+                    <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
+                           id="movement_deviation"
+                           name="{{ \App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING }}"
+                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING] ?? '' }}"
+                           placeholder="{{ __('Not set') }}">
+                </div>
+
+                <div class="col-sm-2">
+                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                </div>
+            </form>
+
+            <p class="ss-stat__hint mt-2">
+                {{ __('Both unusual-figure fields are needed together: a number of periods with no distance from normal cannot say what is far from it, and the other way round.') }}
+            </p>
+
+            <dl class="mt-3 mb-0">
+                @foreach ($movementReadings as $readingKey => $reading)
+                    <dt class="ss-field__label">
+                        @if ($readingKey === 'significance')
+                            {{ __('What counts as a drop') }}
+                        @elseif ($readingKey === 'anomaly')
+                            {{ __('What counts as unusual') }}
+                        @else
+                            {{ __('Forecast') }}
+                        @endif
+                    </dt>
+                    <dd class="ss-stat__hint">
+                        @if ($reading->isKnown())
+                            <span class="ss-num">{{ $reading->value }}</span>
+                        @endif
+                        {{ $reading->explanation }}
+                    </dd>
+                @endforeach
+            </dl>
+        </div>
+    </div>
+</div>
+
+
 @if (! empty($figures['period']['clamped']))
     <div class="row mb-4">
         <div class="col-12">
@@ -350,42 +507,53 @@
 <div class="row mb-4">
     <div class="col-12">
         <x-ss.stats :label="__('Store activity')">
-            <x-ss.stat :label="__('Orders')"
-                       :value="$figures['orders']['value']"
-                       :period="$figures['orders']['period']"
-                       :hint="$figures['orders']['hint']"
-                       :comparison="$figures['orders']['comparison']" />
+            {{-- GAP-152: the carrier, not three strings -- see components/ss/figure.blade.php.
+                 The trend is a SEPARATE prop because a carrier's wire form is value/period/hint/
+                 caveats/authoritative and nothing else; the figures class returns it under
+                 `comparisons`, keyed by the figure it qualifies, and a null entry is the
+                 deliberate suppression the figure's own hint explains. --}}
+            <x-ss.figure :label="__('Orders')"
+                         :figure="$figures['orders']"
+                         :comparison="$figures['comparisons']['orders']" />
 
-            <x-ss.stat :label="__('Page views')"
-                       :value="$figures['visits']['value']"
-                       :period="$figures['visits']['period']"
-                       :hint="$figures['visits']['hint']"
-                       :comparison="$figures['visits']['comparison']" />
+            <x-ss.figure :label="__('Page views')"
+                         :figure="$figures['visits']"
+                         :comparison="$figures['comparisons']['visits']" />
 
             {{-- `:comparison` was MISSING here while the two tiles above it carried one, so the
                  rate baseline GAP-227(a) added was computed and shown to nobody. Found by an
                  independent review after that slice's CI was green; every test asserted the
                  array rather than the page, so none of them could see it. --}}
-            <x-ss.stat :label="__('Conversion')"
-                       :value="$figures['conversion']['value']"
-                       :period="$figures['conversion']['period']"
-                       :hint="$figures['conversion']['hint']"
-                       :comparison="$figures['conversion']['comparison'] ?? null" />
+            <x-ss.figure :label="__('Conversion')"
+                         :figure="$figures['conversion']"
+                         :comparison="$figures['comparisons']['conversion'] ?? null" />
 
-            <x-ss.stat :label="__('Buyers')"
-                       :value="$figures['customers']['value']"
-                       :period="$figures['customers']['period']"
-                       :hint="$figures['customers']['hint']" />
+            <x-ss.figure :label="__('Buyers')" :figure="$figures['customers']" />
 
             {{-- P5-6. Its PERIOD differs from its neighbours' thirty days on purpose: a repeat
                  purchase needs two orders, so a thirty-day window would report every store as less
                  loyal than it is. The tile states the period it really covers, which is the span the
                  financial record can vouch for (owner decision D1). --}}
-            <x-ss.stat :label="__('Repeat purchase')"
-                       :value="$figures['retention']['value']"
-                       :period="$figures['retention']['period']"
-                       :hint="$figures['retention']['hint']" />
+            <x-ss.figure :label="__('Repeat purchase')" :figure="$figures['retention']" />
         </x-ss.stats>
+
+        {{-- ANA-004(f) / GAP-227(a)(3) — FROM WHEN THE PAGE-VIEW RECORD RUNS.
+
+             The money tiles below state the period their records can vouch for, because
+             `LedgerCoverage` hands them one. The visit-derived tiles above had the same knowledge
+             as a sentence inside a hint, reachable by nothing but this file — so a merchant
+             reading a page-view count could not tell what period it really covers unless the
+             chosen window happened to reach back past it. `VisitCoverage` is that knowledge as an
+             object, and this is the object being read.
+
+             A FACT, SAID ONCE, AND NOT A WARNING ON EVERY TILE. `VisitCoverage::
+             partialPeriodNote()`'s own argument against a permanent "data may be incomplete"
+             note — "not a disclosure, it is wallpaper" — is about a caution repeated beside every
+             figure. This is the start date itself, stated once, exactly as the money tiles state
+             theirs. A store with no page views has no date and prints nothing. --}}
+        @if ($figures['visitCoverage']->recordedFromStatement() !== '')
+            <p class="ss-stat__hint mt-2">{{ $figures['visitCoverage']->recordedFromStatement() }}</p>
+        @endif
     </div>
 </div>
 
@@ -396,9 +564,11 @@
      computes, folds, orders or totals: MerchantAnalyticsFigures did all of it, including the
      decision to order by count rather than by label and to name an absence an absence.
 
-     THREE BREAKDOWNS, AND THE THIRD IS NOT MADE OF THE SAME STUFF. Devices and referring pages
-     count PAGE VIEWS; orders by channel counts ORDERS, and nothing in this product links a visit
-     to an order, so the three cannot be divided by one another. Its own hint says so.
+     FIVE BREAKDOWNS, AND THEY ARE NOT MADE OF THE SAME STUFF — this comment said "THREE" while the
+     loop held four. Devices and referring pages count PAGE VIEWS; orders by channel counts ORDERS;
+     campaign traffic counts LANDINGS; loyalty points counts point quantities and movements. Nothing
+     in this product links a visit to an order, so none of them can be divided by another. Each one's
+     own hint says what it counts, which is why the count column header is per-breakdown.
 
      THE TWO VISIT DISCLOSURES ARE THE POINT OF THE SECTION. The device list says a visit is a REQUEST
      and not a person, and that an undetermined device is shown as not recorded rather than
@@ -417,6 +587,18 @@
         {{-- ANA-004. Landings, not visits and not people: the column header says so, because the
              row beside it is headed `Visits` and a reader compares the two columns. --}}
         'campaigns' => ['heading' => __('Campaign traffic'), 'column' => __('Campaign'), 'count' => __('Landings')],
+        {{-- P05-11 / section 17. LOYALTY POINTS, and the only panel here whose rows are not one
+             measure bucketed: each row IS its own quantity, so the first column is headed `Measure`
+             and the second `Value` rather than a unit that would be wrong for half of them (two
+             rows are point quantities and four are counts of movements or people).
+
+             IT HAS NO MONEY COLUMN BY DESIGN. What a point is worth as a discount is set per store
+             at the moment of an order and is recorded against no movement, so the figures class
+             states that rather than multiplying by today's rate. Points spent is reported as not
+             derivable for the reason section 17 gives: the vendored module REPLACES a balance on
+             redemption instead of debiting it, so one observed movement is the net of a spend and
+             an award and names neither. --}}
+        'loyalty' => ['heading' => __('Loyalty points'), 'column' => __('Measure'), 'count' => __('Value')],
     ] as $key => $meta)
         <div class="col-xl-6">
             <div class="ss-card mt-3">
@@ -464,6 +646,71 @@
     @endforeach
 </div>
 
+{{-- ANA-004(f) — THE CROSS-TAB, AND WHY IT IS NOT IN THE LOOP ABOVE.
+
+     ANA-004 is "conversion, device and channel analysis" and its traceability row's (f) says what
+     keeps it partial: the three named analyses each exist as a store-wide figure and NONE as a
+     cross-tab. The loop above renders a breakdown as one dimension and a count, which is the
+     shape of every panel in it; a cross-tab has two dimensions, and folding them into one column
+     ("iPhone — google.com") would defeat the point of it, which is reading one against the other.
+     So it is its own card with three columns rather than a sixth entry in that list.
+
+     WHAT IT IS NOT. It is not conversion by device and not conversion by channel. Nothing in this
+     product links a page view to an order — measured, and asserted as a schema premise in
+     `DeviceByChannelCrossTabTest` — so no row here can be divided into a rate. The hint says so,
+     because three tables of counts on one screen invite exactly that division, and the "Orders by
+     channel" panel above already makes the same statement about itself.
+
+     THE FIGURES CLASS DID ALL OF IT, including the folding of an absent device and an unreadable
+     referer, the ordering and the cap's disclosure. Nothing here computes. --}}
+<div class="row">
+    <div class="col-12">
+        <div class="ss-card mt-3">
+            <h2 class="h5 mb-1">{{ __('Devices by referring page') }}</h2>
+
+            <p class="ss-muted mb-3">
+                {{ __('Period') }}: {{ $figures['deviceChannels']['period'] }}
+            </p>
+
+            @if ($figures['deviceChannels']['rows'] === [])
+                <p>{{ __('Not available') }}</p>
+            @else
+                <div class="table-responsive">
+                    <table class="table">
+                        <caption class="ss-visually-hidden">
+                            {{ __('Devices by referring page') }} — {{ $figures['deviceChannels']['period'] }}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Device') }}</th>
+                                <th scope="col">{{ __('Referring page') }}</th>
+                                <th scope="col">{{ __('Visits') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($figures['deviceChannels']['rows'] as $row)
+                                <tr>
+                                    {{-- The DEVICE is the row's header, as it is in every other
+                                         breakdown here: with three plain cells a screen reader
+                                         announces the count with no indication of which pair it
+                                         belongs to. The referring page is an ordinary cell, so the
+                                         pairing announced is device → count and the second column
+                                         is read as data about it. --}}
+                                    <th scope="row">{{ $row['device'] }}</th>
+                                    <td>{{ $row['channel'] }}</td>
+                                    <td>{{ $row['count'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            <p class="ss-stat__hint">{{ $figures['deviceChannels']['hint'] }}</p>
+        </div>
+    </div>
+</div>
+
 {{-- MONEY. The same two tiles as `/finance`, from the same FinanceLedgerFigures, so the two screens
      cannot disagree about one number — which is the defect this reuse exists to prevent. Their
      period is the ledger's own coverage (store_order_financials has no backfill), not the 30-day
@@ -481,11 +728,49 @@
             {{-- P5-5 / section 9. Shown only for a period whose redemption records are complete; for
                  any earlier period the figures class returns a null value and says why, because a
                  number with "this cannot be trusted" under it gets read as a number. --}}
-            <x-ss.stat :label="__('Coupon discounts given')"
-                       :value="$figures['redemptions']['value']"
-                       :period="$figures['redemptions']['period']"
-                       :hint="$figures['redemptions']['hint']" />
+            <x-ss.figure :label="__('Coupon discounts given')" :figure="$figures['redemptions']" />
         </x-ss.stats>
+
+        {{-- ANA-001 — THE WAY TO THE SCREEN THESE TILES COME FROM.
+
+             `ANA-001` asks for a centre covering sales, FINANCE, products, customers and
+             marketing. The finance FIGURES have been in the centre since P5-4 (the three tiles
+             above are `FinanceLedgerFigures`, the same class `/finance` reads, so the two screens
+             cannot disagree about a number) and there was no way to GET there: this file rendered
+             anchors to `analytics.index` and `analytics.export` and to nothing else.
+
+             THE GATE IS `/finance`'s OWN PREDICATE, AND THE THREE ALTERNATIVES ARE EACH WRONG.
+             The route carries `finance.permission:View Finance Dashboard`, which is the `finance`
+             gate in `AuthServiceProvider`: the platform OPERATOR first (Laratrust has no
+             super-admin bypass, so `isAbleTo()` alone refuses the one principal who reads every
+             store), then the named permission. `@permission(...)` is `isAbleTo()` alone and would
+             hide this from the operator. `ReportAccess::permits()` — which
+             `marketing/_analytics_link.blade.php` uses for the opposite direction — admits the
+             TENANT OWNER before consulting Laratrust, and `/finance` does not, so it would offer a
+             merchant owner a link to a 403. No gate at all would do that for every staff member.
+             So the question asked here is the question the DOOR will answer.
+
+             NO NEW PERMISSION NAME. `View Finance Dashboard` is seeded by `Utility::addNewData()`;
+             a name absent from there cannot exist as a row and evaluates false for everybody.
+
+             `auth('web')` EXPLICITLY rather than the default guard, for the reason CLAUDE.md gives:
+             `auth()->user()` reads whichever guard is default, and a storefront session can make
+             that somebody else.
+
+             IT IS `--secondary`, NEVER `--primary`: the design system allows one primary action per
+             screen and two brand-filled buttons side by side mean no primary action at all. No
+             directional margin, so the row mirrors with the page in Arabic. --}}
+        @if (\Illuminate\Support\Facades\Gate::forUser(auth('web')->user())->allows('finance', 'View Finance Dashboard'))
+            <a href="{{ route('finance.index') }}"
+               class="ss-btn ss-btn--secondary ss-btn--sm ss-analytics-finance-link mt-3">
+                <i class="ti ti-wallet" aria-hidden="true"></i>
+                <span>{{ __('Open the finance screen') }}</span>
+            </a>
+
+            <p class="ss-stat__hint mt-2">
+                {{ __('The money tiles above are the same figures as the finance screen. Open it for wallet movements, withdrawals and the full ledger.') }}
+            </p>
+        @endif
     </div>
 </div>
 

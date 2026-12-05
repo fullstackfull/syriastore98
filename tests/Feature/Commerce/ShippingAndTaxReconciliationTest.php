@@ -336,11 +336,50 @@ final class ShippingAndTaxReconciliationTest extends SecurityTestCase
     }
 
     /**
-     * THE `"CURRENCY": null` QUESTION, ANSWERED: fixture gap, not a defect.
+     * THE `"CURRENCY": null` QUESTION IS A **CODE DEFECT**, AND THIS CASE IS NOT THE ONE THAT
+     * ANSWERS IT. Corrected 2026-12-01; see the correction block at the head of this file, which
+     * has carried the right answer since it was written while this method docblock still carried
+     * the wrong one.
      *
-     * Driven on a store with **no** `CURRENCY` settings row at all, which is the condition the
-     * original measurement was taken under. `Utility::GetValueByName()` falls back to
-     * `Utility::Setting()`'s defaults, so the symbol arrives regardless.
+     * **SUPERSEDED, KEPT BECAUSE IT RECORDS WHAT WAS BELIEVED:** *"THE `"CURRENCY": null`
+     * QUESTION, ANSWERED: fixture gap, not a defect."* Both halves of that reasoning were wrong,
+     * and the second explains the first. The two endpoints that really emit a `CURRENCY` key are
+     * `CartController::get_shipping_data()` and `CartController::get_tax_data()`, and they read
+     * `defult_currancy_symbol` — **not** `CURRENCY` — which `Utility::Setting()`'s defaults array
+     * does not contain at all, so the fallback this docblock relied on never ran. A store created
+     * by merchant self-registration served `CURRENCY: null` from both of them for its whole life.
+     * Measured, fixed through `App\Support\Money\OrderCurrencyStamp::symbolFor()`, and pinned by
+     * `Gap143ShippingTaxOrderTotalsTest`, whose docblock carries the full chain and which reported
+     * this prose as stale because it may not edit this file.
+     *
+     * AND THE CASE IS NAMED FOR TWO PAYLOADS WHILE DRIVING ONE. Its loop is
+     * `foreach (['shipping' => $this->shippingPayload()] ...)` — a one-element array — so
+     * `taxPayload()` is never called by it, although `POST {slug}/get-tax-data` is one of the
+     * exact two endpoints that emit a `CURRENCY` key. Reported by
+     * `Gap143ShippingTaxOrderTotalsTest`, which could not edit this file.
+     *
+     * I WIRED THE TAX PAYLOAD IN AND THE MEASUREMENT REFUTED THE ADDITION, which is why the loop
+     * is still one element. Driven from THIS fixture, `get-tax-data` answers HTTP 200 with an
+     * **empty body** (`""`), so there is no `CURRENCY` key to assert and a key assertion reds for a
+     * reason that has nothing to do with the currency: `CartController::get_tax_data()` builds its
+     * response inside conditional arms and leaves `$return` as `''` otherwise, and this file's
+     * fixture — built for the SHIPPING reconciliation, with the store's plan shipping arm on —
+     * does not reach the arm that emits the field. Recording that rather than a passing assertion,
+     * because "the key is present and non-null" and "the endpoint returned nothing at all" are
+     * opposite facts that an `assertArrayHasKey` cannot tell apart once it is green.
+     *
+     * SO THE PIN STAYS WHERE ITS FIXTURE REACHES THE BRANCH, and it is not missing:
+     * `Gap143ShippingTaxOrderTotalsTest` asserts the key on BOTH routes, that it is `'$'` with no
+     * settings row, that a store which configured `£` still reports `£` (the control a hardcoded
+     * default fails), and that the tax payload's formatted figure starts with the symbol the same
+     * payload names. A second pin here would have added a weaker assertion on a fixture that
+     * cannot see the code path.
+     *
+     * What THIS case does establish, and the reason it is kept: on `POST {slug}/shipping-method`,
+     * which carries **no `CURRENCY` key at all** and formats the symbol into every money field
+     * (`"$0.00"`, `"$200.00"`), the symbol reaches the shopper with no `CURRENCY` settings row
+     * present. That is a real guarantee about a different endpoint — not an answer to the
+     * question this method used to claim it had answered.
      */
     public function test_both_payloads_name_the_stores_currency(): void
     {
@@ -538,6 +577,109 @@ final class ShippingAndTaxReconciliationTest extends SecurityTestCase
             'premise: the same method under a recognised name DOES charge its cost. Without this '
             . 'the case above would pass on any fixture that prices nothing at all.'
         );
+    }
+
+    /**
+     * GAP-262, THE PART THE ROW DID NOT KNOW: THE TWO DOORS ALREADY DISAGREE ABOUT THE SAME ROW.
+     * =============================================================================================
+     *
+     * `GAP-262` names one handler — `CartController::get_shipping_method`, whose `else` arm sets
+     * the cost to **0**. There is a SECOND copy of the same name-based decision in
+     * `Api\ApiController::delivery_charge`, and MEASURED (not read) it does the opposite: its
+     * `else` arm charges the method's own `cost`. It also knows only two of the three names, so
+     * `Delivery Syria` — the weight-based arm on the web — falls to that same `else` here.
+     *
+     * So for ONE `shipping_methods` row with an unrecognised name:
+     *
+     *     POST {slug}/shipping-method        (web checkout)  ->  0.00
+     *     POST api/{slug}/delivery-charge    (storefront API) ->  the configured cost
+     *
+     * WHY THIS MATTERS TO THE DECISION AND NOT ONLY TO THE CODE. I13 asks whether to decide the
+     * arm from `calculation_type`/`shipping_requires` instead of the name, and its stated cost is
+     * "merchants currently shipping free would start charging". This measurement says the platform
+     * is ALREADY charging that cost on one of its two doors, so the outcome I13 would produce is
+     * not new behaviour the platform has never had — it is the API door's present answer. That is
+     * evidence for the decision, not a reason to take it.
+     *
+     * AND IT CHANGES NOTHING. Both answers are asserted exactly as they are. When I13 lands, the
+     * web expectation below becomes the configured cost and this case becomes an equality; do not
+     * relax it in the meantime.
+     *
+     * The API door is reached with a real Sanctum token, because `custom.auth` refuses a missing
+     * bearer token before the handler runs — a `-guest`-less storefront route is not public.
+     */
+    public function test_the_two_shipping_doors_disagree_about_an_unrecognised_method_name(): void
+    {
+        $this->method->method_name = 'استلام من المتجر';
+        $this->method->save();
+        (new ShippingMethod)->flushCache();
+
+        /* The API door reads the signed-in customer's OWN cart, so there has to be a line in it. */
+        Cart::forceCreate([
+            'customer_id' => $this->shopper->id,
+            'product_id' => $this->product->id,
+            'variant_id' => 0,
+            'qty' => self::QTY,
+            'price' => self::UNIT_PRICE,
+            'store_id' => $this->store->id,
+        ]);
+        (new Cart)->flushCache();
+
+        $web = $this->moneyIn($this->shippingPayload(), ['shipping_final_price']);
+
+        $apiResponse = $this->withHeader(
+            'Authorization',
+            'Bearer ' . $this->shopper->createToken('p48-api')->plainTextToken
+        )->postJson('/api/' . $this->store->slug . '/delivery-charge', [
+            'method_id' => $this->method->id,
+            'country_id' => $this->country,
+            'state_id' => $this->state,
+        ]);
+
+        $this->assertSame(200, $apiResponse->status(),
+            'premise: the API delivery-charge door answered. On a 401 or a 500 the comparison '
+            . 'below is between a price and an error envelope.');
+
+        $apiBody = $apiResponse->json();
+        $apiShipping = $this->apiShippingCostIn(is_array($apiBody) ? $apiBody : []);
+
+        $this->assertNotNull($apiShipping,
+            'the API payload no longer carries a shipping figure under any of the keys this case '
+            . 'knows, so it is measuring nothing. Re-read delivery_charge() rather than relaxing '
+            . 'this.');
+
+        $this->assertSame(0.0, $web,
+            'the WEB door no longer ships an unrecognised name free. If decision I13 was taken, '
+            . 'invert this and the GAP-262 case above together.');
+
+        $this->assertSame(self::SHIPPING_COST, $apiShipping,
+            'the API door no longer charges the configured cost for an unrecognised name. The '
+            . 'divergence recorded on GAP-262 has changed and the row must be re-measured.');
+
+        $this->assertNotSame($web, $apiShipping,
+            'the two doors now agree, which would mean GAP-262 moved in one of them — say which, '
+            . 'and do not simply delete this case');
+    }
+
+    /**
+     * The shipping figure in `delivery_charge()`'s payload, under whichever key it uses.
+     *
+     * Named keys rather than "any numeric field": the payload also carries the product's own
+     * price, and a search for "a number equal to 25" would be satisfied by the goods.
+     */
+    private function apiShippingCostIn(array $payload): ?float
+    {
+        $pool = isset($payload['data']) && is_array($payload['data'])
+            ? array_merge($payload, $payload['data'])
+            : $payload;
+
+        foreach (['charge_price', 'shipping_price', 'total_shipping_price', 'shipping_final_price'] as $key) {
+            if (isset($pool[$key]) && is_numeric(preg_replace('/[^0-9.\-]/', '', (string) $pool[$key]))) {
+                return (float) preg_replace('/[^0-9.\-]/', '', (string) $pool[$key]);
+            }
+        }
+
+        return null;
     }
 
     /**

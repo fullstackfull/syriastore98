@@ -17,7 +17,7 @@ use Tests\TestCase;
  * what a merchant's account actually holds: every case here SAVES and RELOADS through the real
  * column, with `refresh()` so the assertion reads the database rather than the in-memory model.
  *
- * `User` is `Cachable` (CLAUDE.md: 79 of 95 models are), so the write goes through Eloquent `save()`
+ * `User` is `Cachable` (CLAUDE.md: most models are), so the write goes through Eloquent `save()`
  * -- which flushes -- and the read is a fresh `refresh()`. A raw `DB::table()` write here would
  * leave Eloquent serving the pre-write row for the rest of the test, which CLAUDE.md records as
  * three measured false readings.

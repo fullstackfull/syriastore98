@@ -209,7 +209,8 @@
                                                     <a href="{{ !empty($invoice_logo) ? $invoice_logo : $profile . '/logo.png' }}"
                                                         target="_blank">
                                                         <img src="{{ !empty($invoice_logo) ? $invoice_logo : $profile . '/logo.png' }}"
-                                                            class="big-logo invoice_logo img_setting" id="invoiceLogo">
+                                                            class="big-logo invoice_logo img_setting" id="invoiceLogo"
+                                                            alt="{{ __('Invoice Logo') }}">
                                                     </a>
                                                 </div>
                                                 <div class="choose-files mt-4">
@@ -246,7 +247,8 @@
                                                     <a href="{{ !empty($theme_image) ? $theme_image : $profile . '/logo.png' }}"
                                                         target="_blank">
                                                         <img src="{{ !empty($theme_image) ? $theme_image : $profile . '/logo.png' }}"
-                                                            class="big-logo store_image img_setting" id="storeImage">
+                                                            class="big-logo store_image img_setting" id="storeImage"
+                                                            alt="{{ __('Store Image') }}">
                                                     </a>
                                                 </div>
                                                 <div class="choose-files mt-4">
@@ -285,12 +287,24 @@
                             'route' => ['ownerstore.remove', getCurrentStore()],
                             'class' => 'd-inline',
                             ]) !!}
+                            {{-- MEASURED 2026-12-01, dark mode, by the four-combination sweep:
+                                 `span.text-black` read 3.82:1 on rgb(129,96,108) -- black text on
+                                 `.btn-danger`'s pale-pink dark fill. Removing the span alone makes
+                                 it WORSE, not better: the button's own pair measured
+                                 rgb(232,234,237) on rgba(255,174,189,0.41), about 1.04:1, the same
+                                 reading the withdrawal reject submit had. `.ss-btn--danger` pairs
+                                 `--ss-danger` with `--ss-on-danger`, so foreground and background
+                                 flip TOGETHER and no cascade can separate them -- the same repair,
+                                 for the same reason, as finance/withdrawals.blade.php's reject
+                                 control. `show_confirm` is the JS hook and stays; `danger-btn` was
+                                 padding plus a hover rule that existed only to force the span
+                                 white, and both are now the design system's. --}}
                             <button type="button"
-                                class="btn btn-secondary btn-danger btn-sm btn-badge show_confirm danger-btn"
+                                class="ss-btn ss-btn--danger ss-btn--sm show_confirm"
                                 data-confirm="{{ __('Are You Sure?') }}"
                                 data-text="{{ __('This action can not be undone. Do you want to continue?') }}"
                                 data-text-yes="{{ __('Yes') }}" data-text-no="{{ __('No') }}">
-                                <span class="text-black">{{ __('Delete Store') }}</span>
+                                {{ __('Delete Store') }}
                             </button>
                             {!! Form::close() !!}
                             @endif
@@ -494,6 +508,35 @@
                             <div class="row mt-2">
                                 @if ($plan && ($plan->enable_domain == 'on' || $plan->enable_subdomain == 'on'))
                                 <div class="form-group col-md-6 py-4">
+                                    {{-- P02-I4 / P02-I5 -- THE WORST GROUP IN THE RESIDUAL: THREE
+                                         RADIOS WITH NO GROUP OF ANY KIND.
+
+                                         There was no `<fieldset>`, no `<legend>` and not even an
+                                         empty label, so a screen reader announced "Store Link,
+                                         radio button 1 of 3" with nothing to say what was being
+                                         chosen -- and nothing on the screen said what the three
+                                         choices mean or that two of them need DNS work the note
+                                         below only mentions for one.
+
+                                         THE COMPONENT RATHER THAN AN INLINE FIELDSET, which is the
+                                         opposite of what `setting/storage_setting` was given in the
+                                         same slice and for a stated reason: that panel's fieldset
+                                         already existed with `ss-field`/`ss-label` classes to
+                                         preserve. This group did not exist, so there are no classes
+                                         to preserve and the component is the one place its id
+                                         convention, legend markup and dark-modal contrast defence
+                                         come from.
+
+                                         `name="enable_domain"` IS THE GROUP'S identifier AND the
+                                         radios' posted name here, which is a coincidence rather
+                                         than a requirement -- the component uses its `name` prop
+                                         only for `data-ss-choicegroup` and the instruction's id,
+                                         so the three inputs are untouched, `.domain_click`,
+                                         `.radio-button` and their ids included. Eleven JavaScript
+                                         references drive the pane swap from those. --}}
+                                    <x-ss.choice-group name="enable_domain"
+                                        :legend="__('Store address')"
+                                        :hint="__('How customers reach this store. Store Link needs nothing from you; a custom domain or a sub domain needs its DNS pointed at the server first.')">
                                     <div class="radio-button-group row gy-2 mts">
                                         <div class="col-sm-4">
                                             <label
@@ -527,6 +570,7 @@
                                             @endif
                                         </div>
                                     </div>
+                                    </x-ss.choice-group>
                                     @if ($domainPointing == 1)
                                     <div class="text-sm mt-2" id="domainnote"
                                         style="{{ $enable_domain == 'on' ? 'display: block' : '' }}">

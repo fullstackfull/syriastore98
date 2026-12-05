@@ -110,7 +110,19 @@ class SSLCommerzPaymentController extends Controller
             'form_params' => $sslcommerz_data,
             'timeout' => 30,
             'connect_timeout' => 30,
-            'verify' => false,
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `'verify' => false`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            'verify' => true,
         ]);
 
         $body = $response->getBody();
@@ -162,8 +174,8 @@ class SSLCommerzPaymentController extends Controller
      * plan_orders row then records the cheap plan's price against the expensive entitlement, so
      * the books look internally consistent and the discrepancy is invisible.
      *
-     * assignPlan() is also called TWICE (:157 and :175), the second time discarding the
-     * duration, user_module and counter arguments the first call passed.
+     * assignPlan() USED TO BE CALLED TWICE in the try below, and after owner ruling J28 the second
+     * call granted a second period: see Tests\Unit\Saas\AssignPlanCallSiteCensusTest. Deleted.
      *
      * Activation is refused until SSLCommerz's transaction is validated server-side (its
      * validator API, or at minimum requiring that the order found by tran_id belongs to the
@@ -203,7 +215,6 @@ class SSLCommerzPaymentController extends Controller
                         }
                     }
 
-                    $assignPlan = $user->assignPlan($plan->id);
                     if ($assignPlan['is_success']) {
                         return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                     } else {

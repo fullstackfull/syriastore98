@@ -55,13 +55,48 @@ class ThemeAnalyticController extends Controller
 
         if($user->type != 'super admin')
         {
-            
-            $theme     = APP_THEME();     
-            $chartData = $this->getStoreOrderChart(['duration' => 'month'], $theme, $user, $storeId);
-    
+            /*
+             * P05-19. ONE STORE EXPRESSION FOR EVERY READ ON THIS SCREEN, AND IT IS NOT
+             * `$user->current_store`.
+             *
+             * The four reads below said `->where('store_id', $user->current_store)` while the gate
+             * above and `getStoreOrderChart()` used `getCurrentStore()`. Those are DIFFERENT VALUES:
+             * `getCurrentStore()` falls back to `Store::where('created_by', $user->id)->first()`
+             * when the column is empty, and that fallback exists because the column really can be
+             * empty for a merchant who owns a store and has never switched -- `OperatorStoreSelection`
+             * records that case as legitimate and keeps it. So for such a merchant the gate resolved
+             * their real store and these four reads resolved NULL.
+             *
+             * AND `where('store_id', null)` IS `store_id IS NULL`, NOT "no rows".
+             * `shetabit_visits.store_id` is nullable, and the application WRITES null rows:
+             * `AppServiceProvider`'s `Visit::creating` hook fills the column from
+             * `SanitisedVisitor::attributedStoreId()`, whose own comment says "a console run, a
+             * queue job or an unknown slug resolves null and the row honestly names no store". So
+             * these four reads served the platform's unattributed traffic -- request URLs, device,
+             * browser and platform strings, and a distinct-IP count -- to a merchant. This is the
+             * hazard `OperatorStoreSelection`'s docblock states in capitals as its reason for using
+             * 0 rather than null as a refusal sentinel.
+             *
+             * `reportStoreId()` IS `(int) getCurrentStore()` FOR EVERY PRINCIPAL THAT REACHES HERE:
+             * the `type != 'super admin'` branch this block sits in already sends the platform
+             * operator away, so its operator limb cannot change who sees what. What it adds is the
+             * cast, which turns an unresolved store into `NO_STORE = 0` -- a value no `stores.id`
+             * can carry -- instead of `IS NULL`.
+             *
+             * THE PERMISSION GATE'S ARGUMENT IS DELIBERATELY UNTOUCHED. `$storeId` above still
+             * carries `getCurrentStore()` and is still what `MerchantPermissions::allowsAny()` is
+             * handed: changing what the gate is asked is an authorization change, and this is a
+             * read-predicate defect. Pinned by ThemeAnalyticVisitPredicateTest and by
+             * ReportSurfaceRawPredicateCensusTest, which reads all six statements in this file.
+             */
+            $analyticsStoreId = \App\Support\Tenancy\OperatorStoreSelection::reportStoreId();
+
+            $theme     = APP_THEME();
+            $chartData = $this->getStoreOrderChart(['duration' => 'month'], $theme, $user, $analyticsStoreId);
+
             $visitor_url   = \DB::table('shetabit_visits')
                 ->selectRaw("count('*') as total, url")
-                ->where('store_id', $user->current_store)
+                ->where('store_id', $analyticsStoreId)
                 ->where('method', 'GET')
                 ->where(function($query) {
                     $query->where('url', 'like', '%/product-list%')
@@ -104,9 +139,9 @@ class ThemeAnalyticController extends Controller
                 ->orderBy('total', 'DESC')
                 ->limit(20)
                 ->get();
-            $user_device   = \DB::table('shetabit_visits')->selectRaw("count('*') as total, device")->where('store_id', $user->current_store)->groupBy('device')->orderBy('device', 'DESC')->get();
-            $user_browser  = \DB::table('shetabit_visits')->selectRaw("count('*') as total, browser")->where('store_id', $user->current_store)->groupBy('browser')->orderBy('browser', 'DESC')->get();
-            $user_platform = \DB::table('shetabit_visits')->selectRaw("count('*') as total, platform")->where('store_id', $user->current_store)->groupBy('platform')->orderBy('platform', 'DESC')->get();
+            $user_device   = \DB::table('shetabit_visits')->selectRaw("count('*') as total, device")->where('store_id', $analyticsStoreId)->groupBy('device')->orderBy('device', 'DESC')->get();
+            $user_browser  = \DB::table('shetabit_visits')->selectRaw("count('*') as total, browser")->where('store_id', $analyticsStoreId)->groupBy('browser')->orderBy('browser', 'DESC')->get();
+            $user_platform = \DB::table('shetabit_visits')->selectRaw("count('*') as total, platform")->where('store_id', $analyticsStoreId)->groupBy('platform')->orderBy('platform', 'DESC')->get();
     
             $devicearray          = [];
             $devicearray['label'] = [];
@@ -150,7 +185,18 @@ class ThemeAnalyticController extends Controller
         }
     }
 
-    public function getStoreOrderChart($arrParam, $theme, $user, $storeId = null)
+    /*
+     * `$storeId` IS REQUIRED AND TYPED, WITH NO DEFAULT, and that is a deliberate one-line guard
+     * rather than tidiness. It used to default to `null`, so a three-argument call would have
+     * compiled both `shetabit_visits` reads below to `store_id IS NULL` — the exact shape this
+     * slice exists to remove, and the one that served the platform's unattributed traffic. Raised
+     * by the independent review of this slice: the disposition covering it said "the one call site
+     * passes the repaired expression", and nothing asserted that there IS one call site or what it
+     * passes. A type with no default is cheaper than that test and stronger: a future
+     * three-argument call is now an `ArgumentCountError` at the call, not a silent read of every
+     * store's unattributed visits.
+     */
+    public function getStoreOrderChart($arrParam, $theme, $user, int $storeId)
     {
         if($user->type != 'super admin')
         {    

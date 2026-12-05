@@ -1,0 +1,29 @@
+{
+  "capture": "category_order_sale_reports__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:35.531Z",
+  "claimed": {
+    "surface": "/category-order-sale-reports",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/category-order-sale-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Sales Category Report",
+    "h1": "Sales Category Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1387,
+    "contentInnerTextLen": 1130,
+    "contentHead": "This year Last month This month Last 7 days Or pick a date Generate Categories Apply Reset Textiles ⁦462.00 USD⁩ This year (2026) The total value of items order",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c2e61f303bddcc199fdb4c528af4b9c3"
+  }
+}

@@ -14,6 +14,7 @@ use App\Models\ShopifyConection;
 use App\Models\WoocommerceConection;
 use App\DataTables\CouponDataTable;
 use App\DataTables\UserCouponDataTable;
+use App\Support\Commerce\CouponSpendRule;
 
 class CouponController extends Controller
 {
@@ -87,15 +88,18 @@ class CouponController extends Controller
         }
 
         if (auth()->user() && auth()->user()->isAbleTo('Create Coupon')) {
-            if ($request->coupon_type !== 'percentage' && isset($request->minimum_spend)) {
-                $discountAmount = $request->discount_amount;
-                $minimumSpend = $request->minimum_spend;
-                $maxSpend = $request->maximum_spend;
-                if ($discountAmount >= $minimumSpend) {
-                    return redirect()->back()->with('error', __('Discount amount is bigger than Minimum spend'));
-                } elseif ($maxSpend <= $discountAmount) {
-                    return redirect()->back()->with('error', __('Discount amount is bigger than Maximum spend'));
-                }
+            /*
+             * GAP-525. THE SAME EXPRESSION OF THIS RULE THE FORM'S BROWSER GUARD IS RENDERED FROM.
+             * The block that used to stand here is reproduced inside `CouponSpendRule::refusal()`
+             * -- loose comparisons and all, see its docblock for why each oddity is preserved --
+             * and `CouponSpendGuardAgreesWithTheServerTest` drives this route over a nine-row truth
+             * table to hold the two to the same answers. Nothing about what is refused changed.
+             */
+            if ($refusal = CouponSpendRule::refusal(
+                $request->coupon_type, $request->discount_amount,
+                $request->minimum_spend, $request->maximum_spend,
+            )) {
+                return redirect()->back()->with('error', $refusal);
             }
 
             if ($request->coupon_type == 'percentage') {
@@ -393,15 +397,12 @@ class CouponController extends Controller
             return $this->refuseForeignCoupon($coupon, 'update');
         }
 
-        if ($request->coupon_type !== 'percentage' && isset($request->minimum_spend)) {
-            $discountAmount = $request->discount_amount;
-            $minimumSpend = $request->minimum_spend;
-            $maxSpend = $request->maximum_spend;
-            if ($discountAmount >= $minimumSpend) {
-                return redirect()->back()->with('error', __('Discount amount is bigger than Minimum spend'));
-            } elseif ($maxSpend <= $discountAmount) {
-                return redirect()->back()->with('error', __('Discount amount is bigger than Maximum spend'));
-            }
+        // GAP-525. The shared rule, as in store() above.
+        if ($refusal = CouponSpendRule::refusal(
+            $request->coupon_type, $request->discount_amount,
+            $request->minimum_spend, $request->maximum_spend,
+        )) {
+            return redirect()->back()->with('error', $refusal);
         }
 
         if ($request->coupon_type == 'percentage') {

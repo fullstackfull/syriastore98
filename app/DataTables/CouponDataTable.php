@@ -4,6 +4,7 @@ namespace App\DataTables;
 
 use App\Services\TableFilterMemory;
 use App\Models\Coupon;
+use App\Support\DsBadge;
 use App\Models\Utility;
 use Illuminate\Database\Eloquent\Builder as QueryBuilder;
 use Yajra\DataTables\EloquentDataTable;
@@ -36,12 +37,36 @@ class CouponDataTable extends DataTable
         ->editColumn('coupon_expiry_date', function (Coupon $coupon) {
             return isset($coupon->coupon_expiry_date) ? Utility::dateFormat($coupon->coupon_expiry_date) : '';
         })
+        /*
+         * P4-F061's REMAINING MERCHANT-FACING HALF. `coupons.status` is written by four
+         * merchant-facing editors and, since GAP-132, READ by the discount gate -- but this list
+         * never showed it, so a merchant could not tell a live coupon from one they had switched
+         * off without opening each edit modal in turn. `applyFilters()` above already honours
+         * `ss_status`, so the screen was offering a filter on a value the same screen withheld.
+         *
+         * Through `DsBadge` and not hand-built markup, for the reason `CategoryDataTable` records:
+         * the vendored theme's `bg-success`/`bg-danger` family was measured below AA in 44 of 56
+         * readings across LTR/RTL x light/dark, and the helper is where the `ss-badge__dot` --
+         * the second channel that keeps the badge from carrying its meaning in colour alone
+         * (WCAG 1.4.1) -- is guaranteed. `DsBadge::render()` escapes the label, which matters
+         * because this column is in `rawColumns()` and is therefore the last escaping layer.
+         *
+         * `In-Active` is the spelling the rest of this product uses for this state, and both
+         * labels already exist in `ar.json` and `en.json`. Pinned by
+         * `CouponListShowsItsStatusTest`, which drives the translator rather than a literal.
+         */
+        ->editColumn('status', function (Coupon $coupon) {
+            return $coupon->status
+                ? DsBadge::render('success', __('Active'))
+                : DsBadge::render('danger', __('In-Active'));
+        })
         ->addColumn('action', function (Coupon $coupon) {
             return view('coupon.action', compact('coupon'));
         })
         // P1-SEC-80. The coupon's name and code are plain text a staff member types, and the limit and the expiry are plain text: yajra escapes them. `discount_amount` is built here around an icon
-        // and escapes the number.
-        ->rawColumns(['discount_amount','action']);
+        // and escapes the number. `status` is a DS badge built here, so it is raw AND has a
+        // closure -- the shape DataTableRawColumnsTest requires -- and DsBadge escapes its label.
+        ->rawColumns(['discount_amount','status','action']);
     }
 
     /**
@@ -136,6 +161,7 @@ class CouponDataTable extends DataTable
             'discount_amount' => ['title' => __('Discount'), 'addClass' => 'ss-dt-num'],
             'coupon_limit' => ['title' => __('Limit')],
             'coupon_expiry_date' => ['title' => __('Expiry Date')],
+            'status' => ['title' => __('Status')],
         ]);
     }
 

@@ -48,7 +48,7 @@
         :period-from="$periodFrom"
         :period-to="$periodTo"
         :period-today="$periodToday"
-        :period-clamped="$periodClamped" />
+        :period-clamped="$periodClamped" :screen="$periodScreen" :saved-periods="$savedPeriods" />
 
     <div class="row mb-4">
         <div class="col-12">

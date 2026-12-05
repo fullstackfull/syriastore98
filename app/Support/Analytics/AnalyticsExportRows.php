@@ -49,6 +49,15 @@ final class AnalyticsExportRows
         return [
             'devices' => __('Devices'),
             'channels' => __('Referring pages'),
+            /*
+             * `ANA-004`(f). THE CROSS-TAB, ADDED IN THE SAME CHANGE AS THE SCREEN'S PANEL, because
+             * the two notes below this one record a breakdown reaching the screen and not the file
+             * three separate times. Its rows carry `device` and `channel` as separate keys for the
+             * screen's three columns AND a composite `label`, which is what `breakdownRows()`
+             * reads -- so the file needs no knowledge of the pair's shape and cannot spell it
+             * differently from the screen.
+             */
+            'deviceChannels' => __('Devices by referring page'),
             'sources' => __('Orders by channel'),
             /*
              * ADDED after shipping the campaign breakdown to the SCREEN and not to the FILE --
@@ -61,6 +70,13 @@ final class AnalyticsExportRows
              * missing from THIS list. The test that catches it drives `build()`.
              */
             'campaigns' => __('Campaign traffic'),
+            /*
+             * `P05-11` / §17. ADDED IN THE SAME CHANGE AS THE SCREEN'S PANEL, because the three
+             * notes above this one record a breakdown reaching the screen and not the file three
+             * separate times -- and the test that can see it drives `build()`, not
+             * `breakdownRows()`. `LoyaltyPanelTest` drives this list through `build()`.
+             */
+            'loyalty' => __('Loyalty points'),
         ];
     }
 

@@ -11,6 +11,7 @@ use App\Events\VerifyReCaptchaToken;
 use App\Listeners\VerifyReCaptchaTokenLis;
 use App\Events\OrderPaymentStatus;
 use App\Services\Marketing\EnforceMarketingConsentOnMail;
+use App\Services\Marketing\StampUnsubscribeLinkOnMail;
 use App\Support\Audit\RecordImpersonation;
 use Illuminate\Mail\Events\MessageSending;
 use Lab404\Impersonate\Events\LeaveImpersonation;
@@ -47,8 +48,13 @@ class EventServiceProvider extends ServiceProvider
     // THE EMAIL SEAM OF THE MARKETING CONSENT GATE (D8 / GAP-200). INERT unless MARKETING_CONSENT_ENFORCEMENT is `report` or
     // `enforce`: with the shipped default, `off`, the listener returns after one configuration read and touches nothing else, on
     // the path of every email the product sends. It is the only place MarketingSendGate is called, and a census says so.
+    // THE ORDER OF THESE TWO IS LOAD-BEARING. `MessageSending` is dispatched with `until()`, which halts on the first non-null
+    // response, so the enforcer being FIRST means a message it holds (`false`) never reaches the stamper and never has a token
+    // issued for an email that is not going to be sent. When the enforcer drops SOME recipients it returns null, and the stamper
+    // then sees the survivors -- which is the behaviour wanted, not an accident of ordering.
     MessageSending::class => [
         EnforceMarketingConsentOnMail::class,
+        StampUnsubscribeLinkOnMail::class,
     ],
 
     // THE AUDIT TRAIL FOR "LOG IN AS". The operator could become any merchant and nothing recorded

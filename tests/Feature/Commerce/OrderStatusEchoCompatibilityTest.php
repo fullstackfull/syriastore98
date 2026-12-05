@@ -87,6 +87,36 @@ class OrderStatusEchoCompatibilityTest extends SecurityTestCase
      */
     private const COULD_NOT_UPDATE_MESSAGE = 'Could not update the order.';
 
+    /**
+     * **AN ORDER WHOSE PAYMENT STATUS A MERCHANT MAY ACTUALLY ASSERT. `P04-COD-01`, 2026-12-04.**
+     *
+     * `makeOrder()`'s default `payment_type` is **`cod`**, and until 2026-12-04 that was incidental
+     * here: this file is about the shipped app ECHOING a status, not about how the money arrived.
+     * Then `cod_collection_events` was migrated and
+     * `CodSettlementRule::refusalForAssertedSettlement()` -- which was already written and keyed on
+     * that table existing -- started refusing `Unpaid -> Paid` on a COD order with no authoritative
+     * collection event. Three cases in this file went red **against a product that had just become
+     * stricter**, because their fixture happened to be COD.
+     *
+     * So the cases that drive a REAL transition to `Paid` now name a payment type whose settlement
+     * a merchant may assert on their own word. `bank_transfer` rather than a gateway, because a
+     * gateway's own status is server-derived (`PaymentVerificationService::resolveOrderPaymentStatus()`)
+     * and this file must not depend on a verification path to measure an echo.
+     *
+     * **THE COD BEHAVIOUR IS NOT LOST — IT IS PINNED, BY NAME.**
+     * {@see self::test_a_cod_order_is_refused_the_paid_transition_and_keeps_its_delivery_status}
+     * states what a COD order now does at this door, including the consequence for a combined
+     * request, which is the half a reader would otherwise have to discover.
+     *
+     * NOT A WIDENING OF THE FIXTURE'S DEFAULT. Only the three cases that assert a landed `Paid`
+     * use this; every echo, refusal and permission case keeps the default COD order, so this file
+     * still drives the payment type the product mostly carries.
+     */
+    private const A_SETTLEABLE_ORDER = [
+        'payment_status' => 'Unpaid',
+        'payment_type' => 'bank_transfer',
+    ];
+
     /** @return array{0: User, 1: Store, 2: Order} */
     private function tenantWithOrder(array $orderAttributes = []): array
     {
@@ -299,7 +329,7 @@ class OrderStatusEchoCompatibilityTest extends SecurityTestCase
      */
     public function test_a_genuine_transition_does_reach_the_financial_service(): void
     {
-        [$merchant, , $order] = $this->tenantWithOrder(['payment_status' => 'Unpaid']);
+        [$merchant, , $order] = $this->tenantWithOrder(self::A_SETTLEABLE_ORDER);
 
         $this->partialMock(\App\Services\OrderFinancialService::class, function ($mock) {
             $mock->shouldReceive('syncFromOrder')->atLeast()->once();
@@ -346,7 +376,7 @@ class OrderStatusEchoCompatibilityTest extends SecurityTestCase
     /** A genuine Unpaid -> Paid transition still lands. */
     public function test_a_genuine_payment_status_transition_still_works(): void
     {
-        [$merchant, , $order] = $this->tenantWithOrder(['payment_status' => 'Unpaid']);
+        [$merchant, , $order] = $this->tenantWithOrder(self::A_SETTLEABLE_ORDER);
 
         $response = $this->postAsTheApp($merchant, $order, HomeController::ORDER_STATUS_CONFIRMED, 'Paid');
 
@@ -359,7 +389,7 @@ class OrderStatusEchoCompatibilityTest extends SecurityTestCase
     /** And the delivery status still moves on that same call. */
     public function test_a_genuine_transition_still_moves_the_delivery_status_too(): void
     {
-        [$merchant, , $order] = $this->tenantWithOrder(['payment_status' => 'Unpaid']);
+        [$merchant, , $order] = $this->tenantWithOrder(self::A_SETTLEABLE_ORDER);
 
         $this->postAsTheApp($merchant, $order, HomeController::ORDER_STATUS_CONFIRMED, 'Paid');
 
@@ -367,6 +397,92 @@ class OrderStatusEchoCompatibilityTest extends SecurityTestCase
             HomeController::ORDER_STATUS_CONFIRMED,
             $this->rawDeliveredStatus($order),
             'the delivery status was dropped when the payment status also changed'
+        );
+    }
+
+    /**
+     * **AND A COD ORDER IS REFUSED THE SAME TRANSITION, WHICH IS WHAT CHANGED ON 2026-12-04.**
+     * `P04-COD-01`.
+     *
+     * The three controls above used to run on a COD order, because `makeOrder()`'s default payment
+     * type is `cod`. That was incidental to what they measure and it is now wrong, so they name
+     * `A_SETTLEABLE_ORDER` instead -- and this case is what keeps the COD half of this door
+     * covered rather than merely moved out of the way.
+     *
+     * **THE COMBINED-REQUEST CONSEQUENCE IS ASSERTED ON PURPOSE AND IS A DISCLOSURE, NOT A WIN.**
+     * The refusal returns before the handler's transaction, so a request carrying a real delivery
+     * transition AND a refused payment transition loses BOTH. Three things make that the right
+     * behaviour rather than an oversight, and they are recorded here because the alternative looks
+     * attractive until each is checked:
+     *
+     *   1. **IT IS THIS HANDLER'S ESTABLISHED SHAPE.** The cancel refusal (`P4-F105`), the return
+     *      refusal and the fulfilment-state-machine refusal (`GAP-135`, `H4`) all return before the
+     *      same transaction and so all drop a combined request's payment half. A fourth refusal
+     *      that partially applied would be the only one that did.
+     *   2. **A PARTIAL WRITE UNDER `success: false` IS WORSE THAN A WHOLE REFUSAL.** A client that
+     *      reads `success: false` as "nothing happened" -- which is what the other three refusals
+     *      teach it -- would be wrong, and would re-send. Reporting `success: true` with a warning
+     *      is the defect `CodSettlementWorkflowTest::test_the_order_screen_reports_a_refused_payment_status_as_an_error`
+     *      exists to prevent, one surface over.
+     *   3. **THE SHIPPED APP DOES NOT PRODUCE THE COMBINED SHAPE.** Each of its two sheets fills
+     *      the OTHER axis with the order's own stored value (`payment_status_bottom_sheet.dart` ->
+     *      `order_screen.dart`, and the delivery sheet the same way) -- which is the whole subject
+     *      of this file. So a merchant marking a COD parcel delivered sends an ECHOED
+     *      `payment_status`, `$hasPaymentStatus` is false, and the delivery status moves exactly as
+     *      before. Only a caller that asks for two real changes at once meets this, and it is
+     *      refused legibly.
+     *
+     * KEYED ON THE SENTENCE AND NOT ON THE STATUS, because this handler answers HTTP 200 with
+     * `success: false` for its no-op branch and three other refusals, so a status assertion would
+     * pass on any of them.
+     */
+    public function test_a_cod_order_is_refused_the_paid_transition_and_keeps_its_delivery_status(): void
+    {
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('cod_collection_events'),
+            'premise: the collection-events table is migrated, so '
+            . '`CodSettlementRule::mechanismIsAvailable()` is true and this door really applies the '
+            . 'gate. Without it the gate answers null by design (`J20`) and this case would assert '
+            . 'a refusal that cannot happen.');
+
+        [$merchant, , $order] = $this->tenantWithOrder([
+            'payment_status' => 'Unpaid',
+            'payment_type' => 'cod',
+        ]);
+
+        $response = $this->postAsTheApp($merchant, $order, HomeController::ORDER_STATUS_CONFIRMED, 'Paid');
+
+        $this->assertHandlerWasReached($response);
+
+        $this->assertSame(200, $response->status(),
+            'the refusal left this handler\'s envelope. CLAUDE.md records that the shipped Flutter '
+            . 'admin app force-clears its session on any 401, so a 401 here logs every merchant out '
+            . 'for a refusal they can resolve themselves; 409 is reserved by decision `H3` for the '
+            . 'courier webhook. Got ' . $response->status() . ' ' . $this->body($response));
+
+        $this->assertFalse((bool) $response->json('success'),
+            'the door reported SUCCESS for a settlement it refused.');
+
+        $this->assertSame(
+            (string) __(\App\Services\CodSettlementRule::MESSAGE_EVIDENCE_REQUIRED),
+            (string) $response->json('message'),
+            'the refusal named the wrong cause. `MESSAGE_EVIDENCE_REQUIRED` tells the merchant to '
+            . 'record the collection; `MESSAGE_MECHANISM_UNAVAILABLE` tells them to wait for the '
+            . 'owner, which stopped being true on 2026-12-04. Body: ' . $this->body($response));
+
+        $this->assertSame('Unpaid', $this->rawPaymentStatus($order),
+            'a COD order reached `Paid` from the shipped app with no authoritative collection '
+            . 'event. The owner ruled (`J57`) that COD settlement must not be represented as '
+            . 'completed without such evidence.');
+
+        $this->assertSame(
+            HomeController::ORDER_STATUS_PENDING,
+            $this->rawDeliveredStatus($order),
+            'THE DELIVERY STATUS MOVED WHILE THE REQUEST WAS REFUSED. That is a partial write under '
+            . 'a failure envelope: a client reading `success: false` -- which this handler\'s three '
+            . 'other refusals teach it to read as "nothing happened" -- would re-send and would be '
+            . 'wrong about the current state. If this is deliberately changed, the response must '
+            . 'stop saying `success: false`, and that is a contract change on a path the shipped '
+            . 'app calls.'
         );
     }
 

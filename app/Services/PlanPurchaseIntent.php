@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
  * WHY A SERVICE AND NOT AN ELOQUENT MODEL. Deliberately raw `DB::table()`, for the three reasons
  * `StockMovement`'s header gives and one more:
  *
- *   - 79 of 95 models in `app/Models` are `Cachable`. This row is written immediately before the
+ *   - most models in `app/Models` are `Cachable`. This row is written immediately before the
  *     caller leaves for the provider and read immediately when they return, so a `Cachable` model
  *     would serve a pre-write row from cache — here that means reading "no intent" for an intent
  *     that was just created, i.e. refusing a legitimate purchase.
@@ -129,6 +129,24 @@ class PlanPurchaseIntent
     private const MONEY_SCALE = 4;
 
     /**
+     * The width of the `reference` column, which is also the key `find()` looks up — `GAP-1185`.
+     *
+     * NAMED HERE BECAUSE IT IS A KEY AND NOT A FIELD WIDTH. A reference longer than this cannot be
+     * stored AND FOUND AGAIN, so `create()` refuses one rather than truncating it; see the refusal
+     * for why that direction is the only safe one.
+     * `PlanPurchaseIntentTest::test_a_reference_longer_than_its_column_is_refused_rather_than_truncated()`
+     * asserts this figure against the column's DECLARED width and, behaviourally, that a reference
+     * at the limit is stored and found again while one over it is refused — so a widened column is
+     * a failure there instead of a silent disagreement. It does NOT assert what the live column is:
+     * sqlite records no width for a `string(n)`, so an engine check belongs on a real MySQL.
+     * (The first form of this sentence named `PlanPurchaseIntentReferenceLimitTest`, which does not
+     * exist — a citation that was never right, which `CitedTestMethodsExistTest` calls *"a line
+     * number that never pointed anywhere, dressed as a fact"* and which its pattern missed because
+     * a bare class name carries no `::test_` tail.)
+     */
+    private const REFERENCE_LIMIT = 64;
+
+    /**
      * A numeric string as a SCALED INTEGER STRING, by string manipulation only.
      *
      * No float and no `bcmath`: `bcmath` is not installed here, is not declared in
@@ -182,6 +200,146 @@ class PlanPurchaseIntent
         }
 
         return ($negative && $digits !== '0' ? '-' : '') . $digits;
+    }
+
+    /**
+     * WHAT A CAPTURED AMOUNT IS, AGAINST THE SERVER-OWNED PAYABLE — owner decision `J23`.
+     * ============================================================================================
+     *
+     * > *"Bind provider-confirmed payments to the intended plan, merchant, currency and server-owned
+     * > payable amount. **Underpayments must never activate a higher entitlement. Unexpected
+     * > overpayments must be recorded and reconciled rather than silently activating an unmatched
+     * > entitlement.** Use provider-correct currency precision. **Do not invent an arbitrary
+     * > tolerance.**"*
+     *
+     * THE RULING ASKS FOR TWO DIFFERENT HANDLINGS OF A MISMATCH, so `compare()`'s equal/not-equal
+     * answer cannot carry it. These four verdicts are the directions, and the CALLER maps them onto
+     * this class's existing terminal/recoverable split — which is the rule `REFUSED_RECOVERABLE`
+     * above already states: terminal is right *"for a refusal whose cause cannot change -- a cheaper
+     * amount, a stranger's reference -- and wrong for one whose cause is a platform setting."*
+     *
+     * NO TOLERANCE AND NO ROUNDING. `scaledInteger()` is reused rather than copied: same scale,
+     * same string arithmetic, same refusal of any value carrying non-zero precision beyond the
+     * scale. `CapturedAmountVerdictTest::test_the_verdict_and_the_rails_own_comparator_agree_about_equality`
+     * asserts, over every case in its table, that this and `compare()` cannot disagree about
+     * equality — two comparators that could is how a purchase gets refused by one and called a
+     * match by the other.
+     *
+     * AND `AMOUNT_SCALE_UNRESOLVED` IS WHERE `J5` STOPS THIS, as a value rather than a guess:
+     *
+     * > `J5`: *"Obtain the required schema and amount-unit facts through an authorized operator. **Do
+     * > not guess BHD precision or stored amount units.**"*
+     *
+     * A provider reporting in MINOR UNITS reports `payable × 10^exponent`, and the exponent is a
+     * per-currency fact this repository cannot establish for this provider: BHD, KWD, OMR and JOD
+     * carry THREE decimals and are all on the platform's own supported list for the tap rail, while
+     * most carry two. So a figure that is exactly 100 or 1000 times the payable is neither accepted
+     * as a match nor filed as an overpayment. **The ambiguity is real and is named rather than
+     * hidden:** a genuine 100× overpayment is indistinguishable from a minor-unit report of the
+     * right amount. Both refuse and neither activates, so nothing turns on which it is — and the
+     * reason text gives the reader both readings instead of a guess.
+     *
+     * @return array{0:string,1:string} [verdict, reason] — the reason is '' only for a match.
+     */
+    public const AMOUNT_MATCHES = 'amount_matches';
+    public const AMOUNT_UNDERPAID = 'amount_underpaid';
+    public const AMOUNT_OVERPAID = 'amount_overpaid';
+    public const AMOUNT_SCALE_UNRESOLVED = 'amount_scale_unresolved';
+    public const AMOUNT_UNREADABLE = 'amount_unreadable';
+
+    /**
+     * The exponents a minor-unit report could be using, which is why they are the only ones tested.
+     *
+     * 2 for the currencies that carry two decimals and 3 for BHD, KWD, OMR and JOD. An exponent of
+     * 0 is the equal case and is answered before this is consulted. This is deliberately NOT a
+     * currency-to-exponent table: building one would be asserting the very fact `J5` reserves.
+     */
+    private const MINOR_UNIT_EXPONENTS = [2, 3];
+
+    public static function amountVerdict(string $payable, string $reported): array
+    {
+        $expected = self::scaledInteger($payable, self::MONEY_SCALE);
+        $actual = self::scaledInteger(trim($reported), self::MONEY_SCALE);
+
+        if ($expected === null || $actual === null) {
+            return [
+                self::AMOUNT_UNREADABLE,
+                'an amount could not be compared exactly: payable ' . $payable
+                . ', reported ' . $reported
+                . '. Nothing is concluded about whether the money moved.',
+            ];
+        }
+
+        if ($expected === $actual) {
+            return [self::AMOUNT_MATCHES, ''];
+        }
+
+        /* THE `J5` BRANCH IS TESTED BEFORE THE DIRECTION, because a minor-unit report is always
+           also "more than the payable" and filing it as an overpayment would bury the real
+           question under a payment anomaly. */
+        foreach (self::MINOR_UNIT_EXPONENTS as $exponent) {
+            if ($expected !== '0' && $actual === $expected . str_repeat('0', $exponent)) {
+                return [
+                    self::AMOUNT_SCALE_UNRESOLVED,
+                    /*
+                     * `J5` IS NAMED IN THE FIRST CLAUSE, NOT THE LAST, AND THAT IS NOT COSMETIC.
+                     * `failure_reason` is a 255-character column and `recordRefusal()` /
+                     * `recordRecoverableRefusal()` cut the reason with `mb_substr(..., 0, 255)`.
+                     * The first form of this sentence put the owner question at the END and the
+                     * cut removed it, so the stored reason read as a plain amount mismatch --
+                     * measured by `TapPlanChargeBindingTest`, which asserts on the STORED row
+                     * rather than on this string.
+                     */
+                    'J5 (minor unit exponent not established): the reported amount is exactly 10^'
+                    . $exponent . ' times the server-owned payable (payable ' . $payable
+                    . ', reported ' . $reported . '). Either a minor unit report of the correct '
+                    . 'amount or a genuine overpayment of that multiple; this repository must not '
+                    . 'guess which. Nothing was activated.',
+                ];
+            }
+        }
+
+        if (self::scaledIsLess($actual, $expected)) {
+            return [
+                self::AMOUNT_UNDERPAID,
+                'the captured amount is LESS than the server-owned payable (payable ' . $payable
+                . ', reported ' . $reported . '). No entitlement is granted for a short payment.',
+            ];
+        }
+
+        return [
+            self::AMOUNT_OVERPAID,
+            'the captured amount is MORE than the server-owned payable (payable ' . $payable
+            . ', reported ' . $reported . '). Recorded for reconciliation; no entitlement is '
+            . 'granted on an amount that matches no purchase.',
+        ];
+    }
+
+    /**
+     * Is one scaled-integer STRING less than another? Magnitude by length, then lexically.
+     *
+     * No cast to int: a scaled amount can exceed PHP's integer range on a currency with a large
+     * unit, and `(int)` would silently saturate — which on this path would turn an underpayment
+     * into a match. The sign is handled first because `-` sorts before every digit.
+     */
+    private static function scaledIsLess(string $a, string $b): bool
+    {
+        $negativeA = str_starts_with($a, '-');
+        $negativeB = str_starts_with($b, '-');
+
+        if ($negativeA !== $negativeB) {
+            return $negativeA;
+        }
+
+        $magnitudeA = ltrim($a, '-');
+        $magnitudeB = ltrim($b, '-');
+
+        $smaller = strlen($magnitudeA) !== strlen($magnitudeB)
+            ? strlen($magnitudeA) < strlen($magnitudeB)
+            : strcmp($magnitudeA, $magnitudeB) < 0;
+
+        /* Both negative: the LARGER magnitude is the smaller number. */
+        return $negativeA ? ! $smaller && $magnitudeA !== $magnitudeB : $smaller;
     }
 
     private const TABLE = 'plan_purchase_intents';
@@ -284,8 +442,63 @@ class PlanPurchaseIntent
          * rather than silently overwriting another purchase -- which is also why a caller cannot
          * use this to point at somebody else's intent.
          */
+        /*
+         * AND A REFERENCE THE COLUMN CANNOT HOLD IS A REFUSAL, NOT A TRUNCATION — `GAP-1185`,
+         * found by independent review.
+         *
+         * This was `substr($supplied, 0, 64)`. `reference` is `string('reference', 64)`, and
+         * `find()` matches the FULL string the return presents — so a provider reference longer
+         * than the column stored its first 64 characters and then **could never be found again**:
+         * the buyer pays, the return looks the intent up by the real reference, gets nothing, and a
+         * captured payment is refused as *"no intent exists"*. The truncation turned a recordable
+         * problem into an unrecoverable one, silently, on the side of the transaction where money
+         * has already moved.
+         *
+         * REFUSING HERE IS THE DIRECTION THIS CLASS ALREADY CHOOSES. `create()` returns null for
+         * every other reason it cannot record a purchase, and the migration's own rule is that a
+         * caller *"must consult `available()` first and **refuse** when it is false"* — a refusal at
+         * initiation lands BEFORE the buyer reaches the provider, so no money moves. `D-33`'s lesson
+         * is the same one: *"the platform had taken their money and given them nothing."*
+         *
+         * The length is read from the column rather than written here, so a widened column changes
+         * the behaviour without changing this line. No provider reference in use today is anywhere
+         * near it — Tap's charge ids are ~30 characters — which is why this was theoretical; it is
+         * fixed rather than noted because the cost of being wrong is a captured payment nobody can
+         * reconcile, and because a refusal that cannot happen costs nothing.
+         */
         $supplied = trim((string) ($intent['reference'] ?? ''));
-        $reference = $supplied !== '' ? substr($supplied, 0, 64) : self::newReference();
+
+        /*
+         * CHARACTERS, NOT BYTES -- `GAP-444`, and the inconsistency sat inside one diff.
+         *
+         * `REFERENCE_LIMIT` is the DECLARED WIDTH of `reference`, a `varchar(64)`, and MySQL
+         * measures a `varchar(n)` in CHARACTERS. `strlen()` counts bytes, so a reference of 40
+         * multi-byte characters -- 64 characters is the limit and such a value FITS -- was refused
+         * before the buyer paid, which is the one direction this refusal was written never to take
+         * (`a reference the column CAN hold was refused`). `mb_strlen()` asks the column's own
+         * question. The same commit that added this check changed `PaymentFailure::diagnostic()`
+         * from `substr` to `mb_substr` for exactly this distinction, so the two halves of one diff
+         * disagreed with each other.
+         *
+         * The refusal's direction is unchanged and so is the figure: over the width is still
+         * refused rather than truncated, because a truncated reference can be stored and never
+         * found again.
+         */
+        if ($supplied !== '' && mb_strlen($supplied) > self::REFERENCE_LIMIT) {
+            Log::warning('Plan purchase intent refused: the provider reference is longer than the column that keys it.', [
+                'provider' => $provider,
+                /* The character count, for the same reason the comparison uses one. */
+                'reference_length' => mb_strlen($supplied),
+                'limit' => self::REFERENCE_LIMIT,
+                /* The reference itself is not logged: it is a payment identifier, and its LENGTH is
+                   the whole diagnostic. */
+                'user_id' => isset($intent['user_id']) && is_numeric($intent['user_id']) ? (int) $intent['user_id'] : null,
+            ]);
+
+            return null;
+        }
+
+        $reference = $supplied !== '' ? $supplied : self::newReference();
 
         try {
             DB::table(self::TABLE)->insert([
@@ -604,7 +817,7 @@ class PlanPurchaseIntent
          * captured, and `recordRefusal()` would have made it permanent.
          *
          * THE PRECEDENT IS THIS REPOSITORY'S OWN, and it decided exactly this question in the
-         * opposite direction. `PaystackPaymentController:436-441`: *"Both non-empty and different
+         * opposite direction. `PaystackPaymentController::getPaymentStatus()`: *"Both non-empty and different
          * is a real mismatch; an empty one means the platform has not configured a currency, and
          * refusing every purchase over a missing setting would be the wrong failure direction."*
          * The rule is copied, not invented.

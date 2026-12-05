@@ -629,7 +629,27 @@ class ThemeConfigurationServiceTest extends TestCase
                 "A {$what} version was edited in place. The publication event records its hash as "
                 . 'evidence of what went live.');
 
-            $this->assertStringContainsString('immutable', (string) $service->refusal());
+            /* KEYED ON THE REASON, AND ON THE STATE IT NAMES -- not on one adjective.
+               This read `assertStringContainsString('immutable', ...)` and went red at
+               integration when the refusal was reworded to the more informative "version N is
+               archived, not a draft; this editor revises drafts only, because a publication event
+               records a published version's hash as evidence of what went live". The BEHAVIOUR was
+               unchanged and both behavioural assertions around this one passed, so the old
+               assertion was measuring a word rather than the refusal. The discipline it was there
+               for is real -- a refusal assertion must distinguish THIS refusal from the service's
+               other five, or a tenancy miss ("no such version for this store and theme") would
+               satisfy it -- so it is kept and made stronger: `not a draft` is said by no other
+               refusal in the service, and the state must be NAMED, which "immutable" never
+               checked. */
+            $refusal = (string) $service->refusal();
+
+            $this->assertStringContainsString('not a draft', $refusal,
+                "A {$what} version was refused for some other reason than its status, so this "
+                . 'case is no longer measuring the immutability of a published version.');
+
+            $this->assertStringContainsString($what, $refusal,
+                "The refusal does not say the version is {$what}, so a reader cannot tell which "
+                . 'of the two non-draft states they hit.');
 
             $this->assertNotSame('TAMPERED',
                 ThemeVersion::ownedBy($this->storeA->id, 'stylique', $version->id)

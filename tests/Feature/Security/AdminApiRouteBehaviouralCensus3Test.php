@@ -76,7 +76,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  *     says so in its own docblock rather than hiding behind a bare `assertSame(500, …)`.
  *
  * (D) SCOPED AND CACHED MODELS MAKE "IT IS GONE" PASS EITHER WAY. `DeliveryBoy` and `Customer` are in
- *     `config/tenancy.php`'s `scoped_models`, and 79 of 95 models are `Cachable`. Every row read here
+ *     `config/tenancy.php`'s `scoped_models`, and most models are `Cachable`. Every row read here
  *     goes through `DB::table()`, never `Model::find()`.
  *
  * (E) THE FIXTURE CAN MANUFACTURE THE FINDING. `makeMerchant()` sets `created_by => 1`, so with no
@@ -1162,7 +1162,7 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════════╗
-    // ║ 14. change-profile — UNGATED, and it rewrites a DRIVER'S LOGIN IDENTIFIER                    ║
+    // ║ 14. change-profile — GATED on `Edit Deliveryboy` 2026-11-25; it rewrites a DRIVER'S LOGIN ID ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════════╝
 
     private function changeProfile(User $u, int $deliveryBoyId, string $name, string $email): TestResponse
@@ -1173,19 +1173,21 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     }
 
     /**
-     * MEASUREMENT AWAITING A FIX — `changeProfile` (`:6369`) resolves the target through
+     * GATED 2026-11-25 (GAP-251 / P4-F120) on `Edit Deliveryboy`. This case now pins the GATE; the
+     * paragraphs below record the defect it closed, in the past tense, because that is the reason the
+     * case exists. `Api\DashboardController::changeProfile()` resolved the target through
      * `resolveManageableDeliveryBoy()`, which is TENANCY ONLY: the driver themselves, the platform
      * operator, or anyone whose `ownedStoreIds()` contains the driver's store. An unpermissioned staff
-     * member of the tenant is in that last set, so they may rewrite any of the tenant's drivers'
-     * `name`, `contact` and — the part that matters — `email`.
+     * member of the tenant WAS in that last set, so before the gate they could rewrite any of the
+     * tenant's drivers' `name`, `contact` and — the part that matters — `email`.
      *
-     * `email` IS THE DRIVER'S LOGIN IDENTIFIER. `deliveryLogin` (`:5961`) authenticates on
+     * `email` IS THE DRIVER'S LOGIN IDENTIFIER. `Api\DashboardController::deliveryLogin()` authenticates on
      * `['email' => …, 'password' => …]`, so moving a driver's address to one the staff member controls
      * points that account's identity, and any address-based recovery, at the attacker — while the
      * SIBLING route `deliveryboysReset-password` is correctly gated on `Reset password Deliveryboy`.
      * Two doors onto the same account, one of them gated.
      *
-     * The web twin gates driver edits on `Edit Deliveryboy`, which is the name a fix should use.
+     * The web twin gates driver edits on `Edit Deliveryboy`, which is the name the fix used.
      */
     public function test_change_profile_refuses_unpermissioned_staff_a_drivers_login_email(): void
     {
@@ -1473,18 +1475,20 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════════╗
-    // ║ 21. delete-user — UNGATED, and it DELETES a delivery boy                                     ║
+    // ║ 21. delete-user — GATED on `Delete Deliveryboy` 2026-11-25; it DELETES a delivery boy        ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════════╝
 
     /**
-     * MEASUREMENT AWAITING A FIX — `delete_user` (`:6444`) is the delivery-boy deletion door
-     * (`resolveManageableDeliveryBoy()`, tenancy only, no permission limb), reached by an
-     * unpermissioned staff member of the tenant.
+     * GATED 2026-11-25 (GAP-251 / P4-F120) on `Delete Deliveryboy`. This case now pins the GATE; the
+     * paragraphs below record the defect it closed. `Api\DashboardController::delete_user()` is the
+     * delivery-boy deletion door
+     * (`resolveManageableDeliveryBoy()`, tenancy only, no permission limb), and before the gate it was
+     * reached by an unpermissioned staff member of the tenant.
      *
      * The sibling route `deliveryboysDestroy/{id}` on `DeliveryBoyApiController` IS gated
-     * (`Delete Deliveryboy`), so this is the same resource with two doors and one gate — exactly the
-     * shape that makes a grep-based census read "covered". `Delete Deliveryboy` is the name a fix
-     * should use.
+     * (`Delete Deliveryboy`), so this WAS the same resource with two doors and one gate — exactly the
+     * shape that makes a grep-based census read "covered". `Delete Deliveryboy` is the name the fix
+     * used, so both doors now carry it.
      *
      * `delivery_boys` is a `scoped_models` member and `Cachable`, so the "it is gone" assertion reads
      * `DB::table()` — a `DeliveryBoy::find()` here would answer against whichever tenant resolved and
@@ -1624,7 +1628,7 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════════╗
-    // ║ 25. editprofile — UNGATED for a COLLEAGUE'S identity; the owner is out of reach              ║
+    // ║ 25. editprofile — GATED on `Edit User` 2026-11-25; was open for a COLLEAGUE'S identity       ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════════╝
 
     private function editProfile(User $u, int $storeId, int $targetId, string $name, ?string $email = null): TestResponse
@@ -1639,11 +1643,12 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     }
 
     /**
-     * MEASUREMENT AWAITING A FIX — `EditProfile` (`:4452`) resolves the target through
+     * GATED 2026-11-25 (GAP-251 / P4-F120) on `Edit User`. This case now pins the GATE; the paragraphs
+     * below record the defect it closed. `Api\DashboardController::EditProfile()` resolved the target through
      * `resolveManageableUser()`, which admits the caller themselves, the platform operator, or any
      * user whose `created_by` equals the caller's merchant tenant root. That last clause is TENANCY,
-     * not permission: a staff member may therefore rewrite the `name` and `email` of EVERY OTHER PANEL
-     * USER their merchant created, holding nothing.
+     * not permission: before the gate a staff member could therefore rewrite the `name` and `email` of
+     * EVERY OTHER PANEL USER their merchant created, holding nothing.
      *
      * `users.email` IS THE PANEL LOGIN IDENTIFIER (`adminlogin` authenticates on it and the web
      * password reset sends to it), so this is an identity write on a colleague's account, not a
@@ -1656,7 +1661,8 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
      * so `created_by === tenant root` accidentally held and the census reported an owner takeover that
      * production cannot reproduce. The real reach is "every colleague", which is still a finding.
      *
-     * The web twin gates user edits on `Edit User` (`UserController::update`).
+     * The web twin gates user edits on `Edit User` (`UserController::update`), which is the name the
+     * fix used.
      */
     public function test_editprofile_refuses_unpermissioned_staff_a_colleagues_login_email(): void
     {
@@ -1742,15 +1748,20 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     }
 
     // ╔══════════════════════════════════════════════════════════════════════════════════════════════╗
-    // ║ 28. logOut — UNGATED: revokes ANY of the tenant's drivers' tokens                            ║
+    // ║ 28. logOut — GATED on `Edit Deliveryboy` 2026-11-25; revokes a tenant driver's tokens        ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════════╝
 
     /**
-     * MEASUREMENT AWAITING A FIX — `logout` (`:6424`, route `logOut`) takes `user_id` from request
-     * input, resolves it with `resolveManageableDeliveryBoy()` (tenancy only) and deletes that
-     * driver's tokens. An unpermissioned staff member can therefore sign any of the tenant's drivers
-     * out of the Flutter app, repeatedly — a denial of service against the delivery fleet rather than
-     * a data breach, and the handler does not even validate that `user_id` is present.
+     * GATED 2026-11-25 (GAP-251 / P4-F120) on `Edit Deliveryboy`, via
+     * `callerMayActInStore(['Edit Deliveryboy'], $driverStore->id)` with the driver's own row exempted.
+     * This case now pins the GATE; the paragraph below records the defect it closed.
+     * `Api\DashboardController::logout()` (route `logOut`) took `user_id` from request
+     * input and resolves it with `resolveManageableDeliveryBoy()` (tenancy only) before deleting that
+     * driver's tokens. Before the gate an unpermissioned staff member could therefore sign any of the
+     * tenant's drivers out of the Flutter app, repeatedly — a denial of service against the delivery
+     * fleet rather than a data breach, and the handler still does not validate that `user_id` is
+     * present. `Edit Deliveryboy` is chosen BY ANALOGY here and the handler flags that: there is no
+     * standalone driver-logout action on the web to copy a name from.
      */
     public function test_logOut_refuses_unpermissioned_staff_another_drivers_tokens(): void
     {
@@ -1771,6 +1782,27 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
         $this->assertSame(1, DB::table('personal_access_tokens')
             ->where('tokenable_type', \App\Models\DeliveryBoy::class)->where('tokenable_id', $boy)->count(),
             'the success envelope is not matched by the deletion');
+
+        /*
+         * THE GRANT IS WHAT MAKES THE DIFFERENCE, AND THIS LEG WAS MISSING UNTIL 2026-12-03.
+         * The refusal above, the token-count premise and the foreign-tenant leg below are all
+         * satisfied by a door that revokes NOBODY'S tokens — a handler returning early, a
+         * mis-named permission no role can hold, a `callerMayActInStore()` that answers false for
+         * everyone. That one-sided shape is precisely what this census exists to rule out, and the
+         * three sibling driver cases (change-profile, delete-user, editprofile) each carry a grant
+         * leg; this case did not. Granting the permission the handler actually names must both
+         * admit the caller AND land the revocation, so the two halves are asserted separately:
+         * an envelope without the deletion is the `logout` bug this row originally recorded.
+         */
+        $permitted = $this->staffIn($this->merchant, $this->store, 'Edit Deliveryboy');
+        $this->assertSame(1, $this->envelope(
+            $this->as($permitted)->postJson('/api/admin/logOut', ['user_id' => $boy])
+        ), 'staff GRANTED `Edit Deliveryboy` were refused, so the gate admits nobody and the '
+            . 'refusal above proves nothing');
+        $this->assertSame(0, DB::table('personal_access_tokens')
+            ->where('tokenable_type', \App\Models\DeliveryBoy::class)->where('tokenable_id', $boy)->count(),
+            'the grant produced a success envelope but revoked no token, so this door does nothing '
+            . 'for anyone and the gate above is indistinguishable from a dead handler');
 
         $foreign = $this->seedDeliveryBoy($this->store);
         \App\Models\DeliveryBoy::withoutGlobalScopes()->findOrFail($foreign)->createToken('auth_token');

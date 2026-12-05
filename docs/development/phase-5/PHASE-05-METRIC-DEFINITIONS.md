@@ -74,6 +74,13 @@ settlement, cancellation or refund is considered. A demand measure, not a money 
 
 **Source.** `orders.final_price`, keyed on `orders.store_id`, dated by `orders.order_date`.
 
+**MERCHANT money, and not the platform's own — see §20 and §21.** This is what shoppers pay the
+stores on this platform. What merchants pay **Store Syria** for their subscriptions is a different
+kind of money from a different payer, read from different records, and is defined as MRR in **§20**
+and ARR in **§21**. `SAAS-007` requires the two never be confused, and a separation stated from one
+side only is not stated — which is how it was found wrong on the screens themselves. So this
+section points at §20 and §20 points back here.
+
 **Includes.** Every order regardless of `payment_status`.
 
 **Excludes.** Orders with `delivered_status = 2` (cancelled) — **stated as an option, not a
@@ -220,10 +227,47 @@ legs read different columns (`store_wallet_transactions.currency_code` for refun
 `store_order_financials.currency_code` for collected payments), so re-spelling one column's currency
 splits them by construction.
 
-**So "NOT COMPARABLE" is not "DIVERGES", and `reconcile()` does not yet tell the two apart.** It
-reports a per-currency difference either way, which is investigable but labels a currency mismatch
-as a reconciliation defect. Separating the two states is **proposed and not implemented**; the
-underlying wallet-versus-display misalignment is held pending an owner decision.
+**So "NOT COMPARABLE" is not "DIVERGES", and `reconcile()` NOW TELLS THE TWO APART — implemented
+2026-11-30 (`P05-03`(e)).** Until then it reported a per-currency difference either way, which is
+investigable but labels a currency mismatch as a reconciliation defect. It now returns a three-way
+`state` — `agrees`, `diverges`, `not_comparable` — decided by comparing the two legs' sets of
+denominations BEFORE their amounts, because a per-currency difference between a USD leg and a EUR
+leg is arithmetic on two scales and means nothing. `comparable` and the two legs' `currencies` are
+returned beside it, and `agrees` is now true only in the agreeing state, so an incomparable pair can
+never read as a reconciliation that was performed.
+
+`for()` attaches `MetricCaveat::RECONCILIATION_DIVERGENCE` **only** for `diverges` and the new
+`RECONCILIATION_NOT_COMPARABLE` for `not_comparable`, so a figure whose cross-check could not run
+says so instead of saying nothing — and is not withheld as though it had been refuted.
+
+**NOTHING ABOUT THE FIGURE CHANGED, and that is the point:** the reported value is still the
+movement record, unaveraged and unconverted, and the divergence map is still computed the same way.
+A currency whose rows net to zero is not counted as a denomination (a credit and an equal debit in
+another currency carries no money, and reporting a store as incomparable over it would be the
+over-disclosure that trains a reader to ignore the label), and letter case is still not a currency
+(P5-R9 / FIN-SYM-3). The underlying wallet-versus-display misalignment is **unchanged and still held
+pending an owner decision** — this separates two states; it reconciles nothing.
+
+**HOW THE INCOMPARABLE STATE ARISES FROM RECORDS THE APPLICATION ITSELF WRITES, measured
+2026-11-30.** `P05-03`(e) reported it after a currency change through the admin API "which unlike
+the web door does not convert the wallet". **That mechanism is closed**:
+`Api\DashboardController`'s currency handler now goes through `App\Services\StoreCurrencyChange`,
+the same service the web screen uses, which converts the wallet and stamps its `currency_code`.
+**The state is still reachable by a route nothing can close**: the movement leg is stamped in the
+wallet's currency with a converted amount (`OrderFinancialService`), while
+`store_order_financials.currency_code` is written when the order is created and is never converted —
+`StoreCurrencyConversionService` converts products, the wallet's balances and pending undelivered
+COD orders, and touches neither `store_order_financials` nor `store_wallet_transactions`. So an
+order created before a currency change and settled after it leaves the two legs denominated
+differently, permanently. Converting the historical records is a rewrite of money records and is
+the owner's decision, not engineering's.
+
+**Verification test, for the separation.** `ReconciliationSeparatesNotComparableFromDivergingTest`
+(`tests/Feature/Metrics/ReconciliationSeparatesNotComparableFromDivergingTest.php`) — ten cases: the
+premise, agreement named rather than inferred, a real one-currency difference still reported as a
+divergence with its caveat, the straddling-currency-change order reported as not comparable, both
+legs' currencies reported, the defect caveat NOT attached to a currency mismatch, the figure
+unchanged, letter case, a zero-netting bucket, and another store's mismatch not reaching this one.
 
 **No shipped surface calls this metric today.** `NetFinancialReceipts` has no caller anywhere in
 `app/` — the only repository references outside the class are prose in docblocks. The
@@ -353,6 +397,16 @@ tile on `/analytics` does: outside the complete period it renders *Not available
 rather than a number, because a number under a "this cannot be trusted" sentence gets read as a
 number. **Campaign-redemption reporting over historical windows is still not supported.**
 
+**Verification test.** `P05-03`(a) recorded that this section named none although tests for it
+existed; these are the tests, named rather than written. `MetricLayerTest::test_coupon_redemption_over_an_all_time_window_is_never_authoritative`
+and `::test_coupon_redemption_inside_the_recorded_period_is_authoritative` — the per-window verdict
+in both directions. `CouponRedemptionCoverageTest` (10 cases) — the fully-recorded start date
+itself: a store with no discounted orders, one whose every discounted order is unrowed and can state
+nothing, the day-after rule, an order with two coupon rows counted once, an undated unrecorded order
+counted without moving the start, and another store's unrecorded redemptions not affecting this one.
+`MerchantAnalyticsFiguresTest::test_coupon_discounts_show_no_number_when_a_redemption_is_missing` —
+that the merchant-facing tile withholds the number rather than printing one under the caveat.
+
 ---
 
 ## 10. Shipping and tax
@@ -470,9 +524,22 @@ systematically reports a store as less loyal than it is. The `Repeat purchase` t
 &lt;date&gt;* when it is not, and nothing at all, with the reason, when the ledger can vouch for no
 period yet.
 
-**Not built, and not inferred:** cohort retention, churn, lifetime value, and
-new-vs-returning *trend*. The first three need either a subscription record or an assumption about
-what counts as churned; the plan invents neither.
+**Not built, and not inferred:** cohort retention, churn and new-vs-returning *trend*. Each needs
+either a subscription record or an assumption about what counts as churned; the plan invents neither.
+**This line also said "lifetime value" until 2026-11-30, and that is now wrong rather than cautious:**
+§15 defines what one customer is worth on §2's collected basis and on §6's retained basis, both
+computed by `CustomerLedgerMoney` and both on merchant surfaces. What remains unbuilt is a
+*predicted* lifetime value, which would need the churn assumption this paragraph refuses — and the
+repointing of the shipped `Total Spend` figure, which is an owner decision (`P05-08`).
+
+**Verification test.** `P05-03`(a) recorded that this section named none although tests for it
+existed; these are the tests. `MetricLayerTest::test_a_customer_who_ordered_twice_is_a_repeat_customer_and_one_who_ordered_once_is_not`
+— the customer-not-order rule; `::test_two_unpaid_orders_are_not_retention_but_are_counted_when_the_basis_says_so`
+— the declared basis in both of its settings; `::test_retention_refuses_another_tenants_customers`
+— the tenant predicate. `MerchantAnalyticsFiguresTest::test_repeat_purchase_is_measured_over_the_ledgers_own_period`,
+`::test_repeat_purchase_shows_nothing_when_the_ledger_can_vouch_for_no_period` and
+`::test_repeat_purchase_discloses_the_orders_it_excluded` — the period this figure uses instead of
+the dashboard's, the null answer, and the two exclusions reported as counts.
 
 ## 13. Storefront conversion
 
@@ -778,6 +845,143 @@ selection unchanged; the dropdown's field names matching the filter's exactly; a
 both figures with their notes, keeping `total_spend` unchanged, sending `null` rather than 0.00 for
 an unreadable figure, listing no other tenant's customer, and refusing another tenant's store.
 
+### 15.3 Customer lifetime value — which of these two figures answers it
+
+**Computed by.** `App\Support\Metrics\CustomerLedgerMoney::collected()`, over an unbounded
+window. **It is not a new computation**, and that is the answer rather than a limitation of it.
+
+**Why this subsection exists.** `P05-08`'s next action read *define customer lifetime value against
+§2 (collected payments) rather than §1 (GMV), then repoint the surfaces* — and §15 above closed
+with *"Not built, and not inferred: customer lifetime value …"*. Both statements were true at once,
+because they are about different things. What §15 declines to build is a **predicted** or
+**modelled** lifetime value: a forecast of future spend, a discount rate, a churn probability, a
+margin assumption. What `P05-08` asks for is which **recorded** quantity answers the question *what
+is this customer worth* — and that question has a record-based answer this product already computes.
+
+**Definition.** A customer's lifetime value is the money that customer has settled with this store,
+over all time, read from the financial record: §15's `collected` figure with no window. Machine
+key `customer_collected_payments`; the surfaces label it **Payments collected**.
+
+**Source.** §2's, unchanged: `store_order_financials.paid_amount`, dated by `paid_at`, over the
+order set `Customer::ownStoreOrders()` defines, scoped to the customer's own store. §15's inclusion
+rules apply verbatim — `partially_paid` rows are included, and the reversed-but-captured states are
+too, because `paid_amount` survives a reversal by P4-F124's design.
+
+**It is defined against §2 and NOT §1, and the difference is the whole point.** §1 (GMV) is the
+value of the orders a customer placed. It counts cancelled, refunded and never-paid orders in full,
+because owner decision **Option A** forbids a predicate on `orders.payment_status` — see §15 — so
+no filter can turn it into money. It is the figure the surfaces call **Order Value** and the admin
+API calls `total_spend`. **A lifetime value taken from it would be the value of orders, not of a
+customer**, and a shopper who cancelled everything would read as valuable.
+
+**Why `collected` and not `retained`.** §15's table already answers it. `retained` (§6) excludes
+completed reversals, so it answers *what did the business keep* — a question about the business.
+`collected` answers *what did this person pay* — a question about the customer, which is what
+lifetime value is. Both are printed, both are labelled, and neither is ever shown under the other's
+name (§11).
+
+**Inclusion and exclusion.** Every rule is §15's and none is added here. In particular: an order the
+ledger cannot see contributes nothing and is **counted and reported**, not assumed to be zero;
+amounts in more than one currency are listed and never added; and `customer_id <= 0` is refused
+rather than aggregated, because id 0 would return every unattributed order the store ever took,
+presented as one person's lifetime.
+
+**Known limits, stated because `ANA-007` requires it.**
+
+- **It is a history, not a balance.** Money later cancelled or refunded is included. The figure
+  beside it (`retained`) is what survives reversal, and the two differ by exactly the reversed
+  amount.
+- **It reaches back only as far as the financial record does.** `store_order_financials` is not
+  backfilled, so a long-standing shopper whose orders predate it has an **unreadable** figure, not
+  a zero one. The count of orders the record cannot see is in the hint.
+- **No prediction of any kind.** No expected future spend, no discount rate, no churn model, no
+  margin. Each is a business choice, and §11's rule applies: the quantity is supplied and the
+  choice is left to whoever is entitled to make it.
+
+**What changed on the surfaces, and what deliberately did not.** The collected figure now **says in
+words** that it is the lifetime-value figure and that it covers all time
+(`CustomerMoneyTiles::lifetimeValueHint()`), and the sentence under **Order Value**
+(`CustomerMoneyTiles::spendHint()`) now names it, because Order Value is the figure a merchant
+reaches for first. **No value moved.** `total_spend`, the saved segments that filter on it and the
+admin API's `total_spend` key all keep their shipped meaning: repointing them would change which
+customers a live saved segment returns without a merchant being able to see that it had, and the
+API key is a public contract that belongs to the owner. On the admin API the lifetime-value figure
+is already carried as `ledger.payments_collected`, with `ledger.period` reading *all time* and
+`ledger.order_value_note` carrying the caveat for the `total_spend` the app already shows.
+
+**Verification test.** `CustomerMoneySurfacesTest` — `lifetimeValueHint()` naming lifetime value
+and its window; `spendHint()` naming the figure that answers it while keeping its own
+*not money received* clause; the sentence reaching the **rendered** collected tile on a customer
+whose figure is readable (so the hint is on a number and not on a refusal); and the customer
+timeline printing it, driven over HTTP as the merchant who holds `Show Customer` rather than by
+rendering the view with a hand-built variable set.
+
+### 15.4 `AOV` — the average order value beside it, which is a restatement and not a metric
+
+**Computed by.** `App\DataTables\CustomerDataTable::dataTable()`'s `editColumn('aov', …)` closure
+on the merchant grid — the column itself is declared in `::getColumns()` — and inline in `App\Http\Controllers\Api\DashboardController::CustomerList()` and
+`::getCustomerOrdersApi()` on the admin API. **There is no class**, and saying so is the point: it
+is `total_spend ÷ order count`, so it adds no record, no window and no predicate of its own.
+
+**Why this subsection exists.** `P05-03`(c) named `aov` among the figures a merchant reads that had
+no definition, and the re-measurement of 2026-12-01 found it with **one** mention in this whole
+document — inside §15.3's sentence about something else. `P05-04` guessed it *"probably rides with
+`total_spend`'s open attribution question rather than needing its own answer"*. Measured on this
+tree, that guess is right: at all three sites the numerator is `total_spend`'s own quantity and the
+denominator is the count over the same order set, so every inclusion rule, every exclusion and
+every open question is `total_spend`'s. This subsection records that rather than inventing a
+definition for a quotient.
+
+**Definition.** The mean value of the orders attributed to one customer: `total_spend ÷ orders`, to
+two decimals, and **`0` when there are no orders**.
+
+**Inclusion and exclusion.** `total_spend`'s, verbatim. Every order whatever its payment,
+cancellation or refund state — owner decision **Option A** means no predicate on
+`orders.payment_status` can change that (§15) — so this is an average **order value**, never an
+average payment. It is not the `collected`/`retained` pair of §15 divided by anything, and neither
+of those is ever shown under this name (§11).
+
+**THE ATTRIBUTION DIFFERS BETWEEN THE WEB AND THE API, and that is measured, not a worry.** The
+grid column divides `Customer::total_spend()` by `Customer::Ordercount()`, both of which read
+`Customer::ownStoreOrders()` — the customer's own `customer_id` rows for their store, or, for a
+customer with none, their *billing e-mail* among that store's unattributed orders, a blank e-mail
+matching nothing. The two API sites sum and count `orders` on `customer_id` and `store_id` **only**,
+with no fallback. So for a customer whose orders carry no `customer_id` the grid reads a figure and
+the API reads `0` for the same person. This is the same mismatch `P05-08` records for
+`total_spend`, surfacing in its quotient, and the API's own `ledger.attribution` key already names
+it on the response.
+
+**Known limits, each of which is a shipped behaviour and none of which is changed here.**
+
+- **`0` is returned for a customer with no orders, where the truth is "no orders".** §15's figures
+  send `null` and render *Not available* for exactly this reason — printing `0.00` in a column a
+  merchant sorts and segments on states something false. `aov` predates that rule and keeps its
+  value, because the API key is a public contract the shipped Flutter app reads.
+- **The grid's guard is on truthiness, not on existence.** `if ($customer->total_spend() && $customer->Ordercount())`
+  returns `0` for a customer whose orders sum to exactly `0.00` as well as for one with none, so the
+  two are indistinguishable on that screen.
+- **It adds currencies.** `SUM(orders.final_price)` is summed across whatever `orders.currency_code`
+  the rows carry, so a store that changed currency averages incommensurable units. §28 refuses that
+  for the ranking cards and §11 rule 3 forbids conversion inside a metric; this figure is older than
+  both and is not repointed here.
+- **The same key is formatted two ways on one API.** `CustomerList()` returns
+  `number_format($aov, 2)` — digits only — while `getCustomerOrdersApi()` returns
+  `currency_format_with_sym(...)`, with a symbol. A client reading both endpoints receives the same
+  quantity in two shapes. Recorded; changing either is a public-contract change and the owner's.
+
+**No owner question of its own.** Whatever is decided about `total_spend` — whether it is repointed
+at the financial record, and which attribution rule is right — decides this figure with it. It is
+listed here so that a reader of the document can reach it, which is `ANA-008`; it is not approved
+by being written down.
+
+**Verification test.** `CustomerOrderAggregateTenancyTest` — the tenancy of both inputs, including
+`::test_the_order_count_excludes_another_stores_guest_order_for_the_same_email` and
+`::test_the_total_spend_excludes_another_stores_revenue`, which are the two halves of this
+quotient, and `::test_the_customer_orders_api_does_not_return_another_stores_orders` for the API
+site. `CustomerGridFilterTest::test_the_grid_narrows_on_aov` and
+`::test_the_grid_and_the_list_answer_identically_for_every_numeric_operator` for the column a
+merchant filters on. `AdminApiCustomerReadPermissionTest` for who may read it at all.
+
 ## 16. Stock on hand, valued at cost and at retail
 
 **Computed by.** `App\Support\Metrics\StoreInventoryValuation`.
@@ -967,3 +1171,763 @@ average). The first group needs a stock history no table in this schema keeps, a
 invented number if derived from `updated_at`; the last is an accounting choice this document does not
 hold, and §11's rule applies — the quantities are supplied and the choice is left to whoever is
 entitled to make it.
+
+## 17. Loyalty points: what the programme awarded, and what moved
+
+**Computed by.** `App\Support\Metrics\LoyaltyPointActivity`.
+
+**Why this section exists.** `P05-11` recorded the loyalty requirement's remaining gap in one line:
+*"no loyalty **metric** and no **merchant-facing loyalty surface** exists."* The capability does
+exist and had already been measured — the vendored `packages/workdo/RewardClubPoint` earns and
+redeems points, `AddRewardClubPointLis` is its only writer, and the first-party movement log
+(`loyalty_point_transactions`, written only by `App\Support\Loyalty\LoyaltyLedger`) shipped in an
+earlier slice. What was missing was a defined figure over that log and a place a merchant could read
+it. This is the definition; `MerchantAnalyticsFigures::loyalty()` is the panel.
+
+**Definition.** Over a stated period, what the store's loyalty point log recorded: how many
+movements, how many customers' balances moved, **how many points were awarded by movements that
+award and nothing else**, the net change across every movement, how many times a balance was taken
+down by an order, and how many balances changed with no recorded cause. Six figures from one record,
+never collapsed into one — §3's rule, for §3's reason: loyalty has two opposite sides and a single
+number hides whichever one a merchant needs.
+
+**Source.** `loyalty_point_transactions` alone, dated by `created_at`, scoped by an explicit
+`store_id`. Nothing is joined to `orders`, to `customers` or to the vendored `reward_club_points`.
+
+| figure | from |
+|---|---|
+| `movements` | `COUNT(*)` |
+| `customers` | `COUNT(DISTINCT customer_id)` |
+| `points_awarded` | `SUM(points_delta)` over `kind = 'earn' AND redemption_claimed = 0` |
+| `net_movement` | `SUM(points_delta)` over every row |
+| `spend_movements` | `COUNT(*)` over `kind = 'redeem'` |
+| `unexplained_movements` | `COUNT(*)` over `kind = 'adjust'` |
+| `movements_with_a_redemption_claim` | `COUNT(*)` over `redemption_claimed = 1` — the exclusion above, reported |
+
+### 17.1 What is NOT derivable, and is therefore not reported
+
+**Gross points redeemed is not derivable from this record.** It is reported as not derivable rather
+than inferred, and `notes()['points_redeemed_not_derivable']` says so unconditionally — it is a
+structural property of the record, not a per-run accident.
+
+The reason is in the vendored writer. On the redemption branch `AddRewardClubPointLis` sets
+`$totalClubPoint = $orderClubPoint`: it **replaces** the balance with that order's fresh award rather
+than debiting the spend. So one `Customer::save()` carries a redemption *and* an award, and
+`App\Observers\CustomerLoyaltyPointObserver` — which can see only the before and after it was handed
+— observes their **net**. That observer's own docblock states the two shapes: a customer at 500 who
+redeems and earns 10 is logged as `redeem −490`; one at 5 who does the same is logged as `earn +5`,
+with `redemption_claimed` true beside it.
+
+Splitting such a row into two would mean re-deriving the module's own arithmetic from the store's
+settings — *"a second copy of a decision the host already makes elsewhere"*, which the project skill
+forbids and which drifts the first time upstream changes a rounding. §13 and `P05-13` are the
+precedent for the alternative: campaign revenue was recorded as **blocked on the schema** rather than
+built, specifically so that nobody joined on a guess.
+
+Two consequences, both stated on the surface:
+
+- `points_awarded` **excludes** every movement carrying a redemption claim, because such a movement's
+  `points_delta` names neither quantity. The excluded movements are reported **by count**, and
+  `MetricCaveat::LOYALTY_REDEMPTION_NOT_SEPARABLE` carries the reason onto the screen and into the
+  export.
+- `spend_movements` counts **movements**, not points. It is keyed on the observed `kind` and not on
+  `redemption_claimed`, because the migration's own docblock insists the two are different
+  statements — the flag is what the *request* claimed, and `GAP-214` records the gateway-return
+  handlers as not covered — so an observed fall in a balance is the honest basis for "points were
+  spent" even though the amount is not.
+
+**No money figure is offered, and none is derivable here either.** The vendored module converts a
+balance into a discount at `reward_point_price / reward_points`, read from the store's settings at
+the moment of the checkout, and nothing records the result against the movement. The money a point
+was worth is therefore a property of the order and not of the point, and multiplying a historical
+movement by today's rate would be an invented conversion of exactly the kind §11 rule 3 forbids for
+currency. `LoyaltyPointFigures` holds no money field, which is the same statement in the type.
+
+**Total points outstanding is not reported.** The balance lives in the vendored
+`customers.total_club_point`, which this application's schema may not have at all (`GAP-191`), and
+`LoyaltyReconciliation` already refuses to sum it for a stated reason: *"a single 'total points
+outstanding' figure would read as authoritative while being only as good as its least-covered
+contributor … and it would be wrong by exactly the drift it is meant to reveal."* `net_movement` is
+**not** a substitute and must not be read as one: it is the net of the movements this log observed,
+so a balance that leaves because a customer row is removed moves nothing here.
+
+### 17.2 What the record can vouch for, and why `LedgerCoverage` is not the instrument
+
+`loyalty_point_transactions` has exactly one migration and no backfill, and the observer writes only
+while the vendored balance column exists. So there is a day before which the log holds nothing for a
+store. `observedFrom()` measures it — the day of the store's earliest logged movement — and a window
+reaching back past that day gets `MetricCaveat::LOYALTY_LOG_COVERAGE`, answered on the panel with the
+actual date.
+
+**`LedgerCoverage` is deliberately not used, and that is a departure from §12's shape with a reason.**
+`LedgerCoverage` measures `orders` against `store_order_financials` under owner decision **D1**; it
+answers "from when is this store's *financial* ledger complete" and says nothing whatever about
+whether a loyalty movement was logged. A loyalty figure qualified by it would carry a true sentence
+about the wrong record, which is the class of error this whole document exists to prevent. The rule
+is read across rather than borrowed: D1's *principle* — show the figures only for the period the
+record can vouch for, state where that period starts, and never backfill — is applied to the loyalty
+log's own start.
+
+**The boundary is the day of the first row and not the day after it**, which differs from
+`LedgerCoverage` because the question differs. There, a day containing an order the ledger cannot see
+is a day whose total the ledger cannot give, so the verified period starts the following midnight.
+Here there is no *gap* to start after: the observer writes every movement it can see, so every
+movement of the first observed day is in the log if it happened. A window starting on that day is
+therefore inside the vouched period and carries no coverage caveat; a window starting before it does.
+An unbounded window reaches back forever and so always carries it.
+
+**Three exclusions, each reported by count rather than assumed away** — §12's discipline:
+
+- `movements_with_a_redemption_claim` — an award folded with a spend; neither quantity is separable.
+- `unexplained_movements` — an `adjust`: the balance moved and nothing records why, so it is not
+  claimed as an award. This is the row that makes a write from outside the known paths **visible**,
+  and it is the only one of the six figures that is an invitation to investigate.
+- a spend that never reduced a balance leaves nothing to observe. `P05-11` measured that all eleven
+  first-party reads of the balance *spend* it and **none writes it**, so a discount granted without a
+  debit moves no balance and is counted nowhere here. That is `MKT-006` territory — an open owner
+  decision with four remedy options in `PHASE-05-MKT-006-REWARD-REVERSAL.md` §3d, all of which change
+  customer-visible balances — and it is stated rather than used to quietly narrow what
+  `spend_movements` means.
+
+**Two zeroes that are not the same zero.** A store the log has never seen has no figure at all:
+`hasObserved()` is false, the panel's `rows` are empty and it prints *Not available* with the reason,
+which is one of two different facts — *the programme is not installed on this store* (the vendored
+balance column is absent, so no balance can move) or *the programme has never moved a balance* (the
+column is there and the log is empty). A store with movements outside the chosen period is a real
+quiet period and its zeros are facts. Collapsing the first into the second would be the
+`(int) null === 0` hazard `LoyaltyBalance` exists to keep out, printed on a merchant screen.
+
+### 17.3 It is not a `Metric` subclass, for §16's reason
+
+§11 rule 1 makes every figure name the record it measures, and the three are settlement (`orders`),
+entitlement (`store_order_financials`) and movement (`store_wallet_transactions`). **A loyalty point
+movement is none of them.** It is a fourth record — a log of balance changes in a programme whose own
+balance column is vendored — carrying no order total, no payment state and no currency column at all.
+`MetricResult::make()` throws on any source but those three, so naming one would put a false
+statement into the result and send a reader to reconcile this figure against a money ledger it never
+came from.
+
+What is kept is the discipline and not the inheritance, exactly as §16 keeps it for the catalogue: a
+`MetricScope` the class cannot be called without, a `MetricWindow` it says what it did with,
+`MetricCaveat` keys, its own `notes()`, and a `definition()` citing this section.
+`notes()['source']` is `loyalty_point_log`, so a dumped figure says what it was taken from. **This is
+still a metric section for census purposes** — `MetricDefinitionsAreDocumentedTest` pairs a section
+with whichever class *declares* `definition()`, not with whatever extends `Metric` — so §17 needs no
+entry in `PRESENTER_FIGURE_SECTIONS`.
+
+**Tenancy.** `LoyaltyPointTransaction` is absent from `config/tenancy.php`'s `scoped_models`, so
+`StoreScope::isActiveFor()` short-circuits and **no global scope adds `store_id` for any principal**,
+and `null_tenant => 'open'` means an unresolved tenant adds no predicate either. `customers.id` values
+are reused across tenants in a shared database, so a `customer_id`-only read is a cross-tenant read:
+every query names the store in the same expression that names the table, and `MetricScope` cannot be
+built empty, because `whereIn('store_id', [])` compiles to `0 = 1` and would report a confident zero.
+
+**Verification tests.** `LoyaltyPointActivityMetricTest` (12 tests) — the premise that the log exists
+and the fixture writes to it, so nothing below passes against an empty table; a pure award counted in
+full; an award logged beside a redemption claim excluded, counted and caveated, with the pure award as
+its control; a spend counted as a spend and never as an award; an `adjust` reported and not claimed as
+an award; another tenant's movements absent under a deliberately shared `customer_id`; both window
+edges as inclusive whole days with a row on each side; a window reaching back past the log's start
+disclosed, with a window inside it as the control; all time always disclosed; a never-observed store
+told apart from a quiet period; the figure naming its record, its date column and this section; the
+absence of a `pointsRedeemed()` accessor asserted, so adding one is a red test; and an empty scope
+refused. **Six mutations, each reddening only its own case.**
+
+`LoyaltyPanelTest` (12 tests) — the panel's six quantities; the no-money-figure sentence; a folded
+movement disclosed in words *and* counted in a row; another tenant absent; the two "nothing observed"
+reasons told apart, with the schema's vendored column present for one and absent for the other, and a
+positive control on the page; a quiet period showing zeros rather than a refusal; the coverage
+sentence carrying the actual date; the panel as a real table with `<th scope="row">` on each label;
+the Arabic page carrying `dir="rtl"` and the Arabic labels, asserted against the Arabic literals and
+not against `__()` output; the row set reaching the file through `AnalyticsExportRows::build()` rather
+than through `breakdownRows()` directly — the only thing that can see a breakdown missing from the
+label list, which that class's notes record happening three times; and the route a merchant clicks,
+with no bidi isolate reaching the file. **Seven mutations, each reddening only its own case**, one of
+which removes the panel from the figures array and must redden all twelve.
+
+**Not built, and not inferred:** points redeemed, the money value of any point, total points
+outstanding, expiry (nothing in this codebase expires points, and inventing a policy would cost
+customers their balance — `LoyaltyLedger::EXPIRE` exists so an owner-approved expiry has somewhere
+honest to write), reward reversal on cancellation or refund (`MKT-006`, open), referrals (`J37`,
+open), and **VIP tiers** (`GAP-191`, open — this metric reports on no tier, because the only way it
+could would be to invent the thresholds, which is the policy the decision is about). Each of these is
+a business choice this document does not hold, and §11's rule applies: the quantities are supplied and
+the choice is left to whoever is entitled to make it.
+
+---
+
+## 18. Popular Plan — the operator's most-purchased subscription plan
+
+**Computed by.** `App\Support\Operator\OperatorPlanRankings::popularPlan()` — a presenter figure,
+not a `Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`OperatorPlanRankings::popularPlan()`.
+
+**Definition.** The NAME of the plan with the most purchases on the platform, all time. One of the
+six cards on the operator dashboard (`resources/views/superadmin/dashboard.blade.php`), reached
+through `Plan::most_purchese_plan()`.
+
+**Source.** `plan_orders`, grouped by `plan_id`. **Platform revenue, not merchant revenue** — these
+are SaaS subscription purchases and §11 rule 1's three records do not apply to them: `plan_orders`
+carries no order, no entitlement row and no wallet movement. `store_order_financials.order_id` is a
+foreign key to the CUSTOMER `orders` table, so a `plan_orders` row can never have a ledger row.
+
+**Includes.** Every `plan_orders` row **regardless of `payment_status`** — `pending`, `failed`,
+`rejected` and the two misspellings `fail` / `pandding` are all counted alongside `success`,
+`succeeded` and `Approved`.
+
+**Excludes.** Cancelled purchases — **and nothing is excluded on that ground today, measured.**
+`plan_orders` carries no lifecycle column (no `delivered_status`, no `status`, no `cancelled_at`:
+three migrations touch the table and that is the whole schema), and none of the eight
+`payment_status` spellings `PlanOrderSettledStatusCensusTest` classifies means cancelled. The two
+candidate counterparts were both rejected by name: `payment_status` is the payer's settlement, the
+dimension `F257` ruled irrelevant; and `is_refund` (`PlanController::refund`) is the counterpart of
+a RETURN, which `F257` kept on purpose. So the exclusion is declared and has nothing to exclude.
+
+**Tie-break.** `MIN(plan_orders.id)` — the plan whose earliest purchase came first. A ranking with
+no stable tie-break flaps between two values on identical data.
+
+**The approved rule, and the one it replaced.** Owner decision **`J48`, 2026-11-29 — "Approve
+Mirror F257"**: *"Exclude cancelled orders while retaining valid orders regardless of payment status.
+Apply the equivalent documented eligibility rule to Popular Plan purchases without inventing
+subscription states."* `GAP-231` (`8cb288150`, 2026-11-26) had narrowed this card to **settled**
+purchases on engineering's reading of an argument, with no approved text defining the metric. That
+is strictly broader than `F257`'s single approved exclusion, and it is overruled. The full
+escalation, both rules' measured numbers and the four precedents are in
+`docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`.
+
+**Disclosed on the screen**, per §11 rule 5, in both languages: *"Total Plan Orders, Popular Plan
+and Popular Coupon count every purchase attempt, whatever its payment status. Cancelled purchases
+are excluded, and a subscription purchase has no cancelled state, so none is excluded today."*
+
+**Two things it does NOT state, both pre-existing and neither decided by `J48`.** It carries **no
+period** — it is all-time, while every other figure this product ships states its window — and it
+does not filter `plans.is_disable` (added 2024-03-13, `default(1)`), so a disabled plan can still be
+the `Popular Plan`. The same is true of `plan_coupons.is_active` for §18. Both are recorded in
+`PHASE-06-DASHBOARD-CARD-LABELS.md` and both remain open owner questions.
+
+**Verification tests.** `OperatorRankingsMirrorF257Test`
+(`tests/Feature/Saas/OperatorRankingsMirrorF257Test.php`) — the rule itself, including the premise
+case that reddens the day a cancellation state is added.
+`OperatorDashboardCardLabelsTest` (`tests/Feature/Platform/OperatorDashboardCardLabelsTest.php`) —
+the label, the tie-break, and that the aggregation stays in the database rather than counting rows
+in PHP.
+
+---
+
+## 19. Popular Coupon — the operator's most-redeemed plan coupon
+
+**Computed by.** `App\Support\Operator\OperatorPlanRankings::popularCoupon()` — a presenter figure,
+not a `Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`OperatorPlanRankings::popularCoupon()`.
+
+**Definition.** The NAME of the plan coupon with the most redemptions against an existing
+subscription purchase, all time. The card beside §18 on the operator dashboard.
+
+**Source.** `plan_user_coupons`, grouped by `coupon_id`, each row tested for a matching
+`plan_orders.order_id`. Platform-level, like §18, and for the same reason. **These are SaaS plan
+coupons, not the shopper coupons of §9** — a different table (`plan_user_coupons`, not
+`order_coupon_details` / `user_coupons`), a different payer and a different phase.
+
+**Includes.** Every redemption whose `order` names a `plan_orders` row that exists, **regardless of
+that order's `payment_status`** — `J48`, exactly as §18.
+
+**Excludes.** (a) Cancelled purchases — declared, and with nothing to exclude, for the reason §18
+gives in full. (b) **Redemptions that name no existing subscription order, and these ARE excluded**:
+`plan_user_coupons.order` is a `string` matched against `plan_orders.order_id` with no foreign key,
+so a redemption can name an order that does not exist. Such a row is not an unpaid purchase — it is
+not a purchase — and it cannot be ranked against the ones that are.
+
+**THE ORPHAN EXCLUSION IS DISCLOSED AS A FIGURE, NOT AS A CAVEAT.** `J48`'s third sentence is
+*"Disclose excluded orphan records clearly rather than silently dropping them."*
+`OperatorPlanRankings::orphanedRedemptionCount()` is the exact complement of the inclusion predicate
+— the same `EXISTS` negated, so the disclosed number and the exclusion it describes cannot drift
+apart — and the dashboard prints it in both languages beside the cards: *"Redemptions excluded from
+Popular Coupon because they name no existing subscription order: :count"*. It is printed **even when
+it is zero**, because a line that disappears cannot be told from one nobody built. This is §11
+rule 5 taken literally: the gap is displayed, as a count, rather than described.
+
+Why it needed ruling on at all: on the `J48` fixture one coupon held **seven** orphan rows, was
+ranked **second on the platform** under the unfiltered count, and then vanished entirely under
+`GAP-231`'s settled rule with **nothing on the screen telling that exclusion from "unpaid"** — a
+second and larger exclusion than the one the screen described.
+
+**Tie-break.** The lower `coupon_id`, which is what the original per-coupon `foreach` with `>` did.
+A coupon nobody has redeemed is absent from the ranking rather than present at zero.
+
+**One name still carries two meanings, and it is smaller than it was.** `PlanCoupon::used_coupon()`
+is the exhaustion limit every payment path enforces — `hasMany(PlanUserCoupon::class)->count()`,
+every row, from about 120 call sites — and `/plan-coupon/{id}` lists every redemption unfiltered.
+Under `GAP-231` a coupon could be **exhausted at 12 of 12** and ranked **third on 3** by this card.
+Under `J48` the two agree except for orphan rows, and that remaining difference is the number the
+screen now prints.
+
+**Verification tests.** `OperatorRankingsMirrorF257Test`
+(`tests/Feature/Saas/OperatorRankingsMirrorF257Test.php`) — the rule, the orphan exclusion, the
+orphan count in English and Arabic, and the whole ranking's order on the `J48` fixture rather than
+only its leader.
+`OperatorDashboardDisclosureNamesItsCardsTest`
+(`tests/Unit/Localisation/OperatorDashboardDisclosureNamesItsCardsTest.php`) — that both disclosure
+sentences name the cards they are about, in both catalogues, and that the orphan line keeps its
+`:count` placeholder in both.
+`PlanCouponRankingFreshnessTest` (`tests/Feature/Platform/PlanCouponRankingFreshnessTest.php`) —
+that the figure follows a new redemption rather than serving a cached aggregate keyed under the
+wrong model.
+
+
+---
+
+## 20. MRR — monthly recurring revenue the platform has contracted
+
+**Computed by.** `App\Services\SaasRevenueFigures::forPlatform()` — a presenter figure, not a
+`Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`SaasRevenueFigures::forPlatform()`, whose `recurring.mrr` key carries the figure, its period, its
+definition hint and its source sentence.
+
+**Why it is here at all, and why it took until 2026-11-30.** `SAAS-007` is
+«فصل إيرادات المنصة MRR/ARR عن GMV ومبيعات التجار» — *separate platform revenue (MRR/ARR) from GMV
+and merchant sales*. This document defined **§1 GMV**, the merchant side of that very separation,
+and carried **no section for MRR or ARR**, while the two sibling operator presenter figures (§18,
+§19) each had one on the same ground. So the money figures at the centre of the requirement were the
+most conspicuous undocumented figures on the operator surface, and `ANA-008` — *document metric
+definitions and their sources* — was open against them by omission rather than by argument.
+
+**THE OTHER SIDE OF §1, AND THE POINT OF SAYING SO HERE.** §1 GMV is **merchant** money: what
+shoppers pay stores. This is **platform** money: what merchants pay Store Syria. They are different
+payers, different records and different currencies, and the requirement is that they never be
+confused. A separation stated from one side only is not stated — which is exactly how it was found
+wrong on the screens, where `platform_revenue.blade.php` named the analytics screen and
+`platform/analytics.blade.php` said nothing back. The same applies to a definitions document, so §1
+points here and this points at §1.
+
+**Definition.** The monthly value of the merchant subscriptions that are **live today**. A monthly
+plan contributes its whole price; a yearly plan contributes a twelfth of it; `Unlimited`, free and
+unreadable durations contribute nothing and are counted in their own named rows instead.
+
+**Source.** `plans.price` and `plans.duration`, joined to the merchant's own subscription record —
+`users.plan_id`, and `users.plan_expire_date` for whether it is live. Platform revenue, not merchant
+revenue: §11 rule 1's three money records do not apply, because none of them is read here.
+
+**Includes.** Every merchant (`users.type = 'admin'`) whose `plan_expire_date` is today or later and
+whose plan duration is `Month` or `Year` at a non-zero price. **A subscription expiring today is
+live today**, on both sides of the boundary — the figure and
+`App\Support\Saas\SubscriptionLifecycle` place a given row on the same side, which is asserted
+rather than assumed.
+
+**Excludes, each in its own counted and labelled row rather than silently.** Trials; `Unlimited` and
+other non-recurring durations; free plans; subscriptions with no expiry recorded; a `plan_id` that
+matches no plan; a `plans.duration` spelling the product does not recognise; lapsed subscriptions
+past the grace period; and lapsed subscriptions **inside** it. The screen prints the reason beside
+each count, so an owner can see what a different rule would move instead of having to trust a `SUM`.
+
+**It reads no payment record, and the screen says so.** A merchant whose plan runs to next year and
+who has never settled an invoice contributes their whole monthly price. That is the standard reading
+of MRR and is not being changed here; what is collected is a different figure on the same screen,
+read from `plan_orders`, documented below in this section's **Collected, not contracted** note.
+
+**Collected, not contracted.** The plan-receipts figures on the same screen read `plan_orders` —
+settled gateway payments, grouped by `price_currency`, over all time and over a 30-day window — and
+are never added to MRR or to each other. `store_order_financials.order_id` is a foreign key to the
+customer `orders` table, so a `plan_orders` row can never carry a merchant ledger row: the two kinds
+of money cannot meet even by accident at this level.
+
+**No currency of its own, and that is a schema fact.** `plans.price` has no currency column, so
+these figures are denominated in the platform's own currency setting and the screen prints which.
+The receipts rows, which do carry a currency per payment, are **never summed across currencies**:
+converting them would need the rate on each payment's own date, which this schema does not record.
+
+**No float-precision caveat, and its absence is deliberate and measured.** `plan_orders.price` is
+declared `$table->float('price')`, which is `MetricCaveat::FLOAT_PRECISION`'s stated basis — so the
+caveat was attached, and then removed, because the engine refused the premise: Laravel 11's `float()`
+emits a MySQL **`double`**, and `2500000.49` round-trips exactly on MariaDB 10.11. Attaching it would
+have printed a fabricated limitation on a money screen. `PlatformRevenueFiguresTest` pins the
+**absence**, so a later sweep that adds caveats by column name re-measures first.
+
+**Open owner question, printed on the screen beside the row it concerns.** Does a subscription
+**inside** the grace period count toward MRR? `J27` set a 14-day grace period, and
+`LapsedSubscriptionSellingGuard` lets those merchants keep selling — so the platform is still
+serving them and they may yet pay. Engineering has taken the conservative half: it is **not**
+revenue, it is counted in its own named row, and the question is stated rather than answered.
+Whether it should be is a commercial rule, not a definition.
+
+**Verification tests.** `PlatformRevenueFiguresTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresTest.php`) — the figure, every bucket, the window
+boundaries and the caveat's measured absence.
+`PlatformRevenueScreenTest` (`tests/Feature/Saas/PlatformRevenueScreenTest.php`) — the gate, the
+rendered figures, and that a merchant's own sale does not appear here.
+`PlatformRevenueSeparationIsTwoSidedTest`
+(`tests/Feature/Saas/PlatformRevenueSeparationIsTwoSidedTest.php`) — both directions of the
+separation, in both languages.
+`PlatformRevenueFiguresStateTheirSourceTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php`) — that every figure states its
+source, that the source names records, and that this document and the screen name the **same**
+records.
+`SubscriptionRenewalTest` (`tests/Feature/Saas/SubscriptionRenewalTest.php`) — that the figure and
+the selling door agree on the grace boundary.
+Beyond the suite, and necessarily so: `verify-saas-revenue-on-mysql.php` and
+`verify-saas-subscription-buckets-on-mysql.php` (`tests/Support/Security/bin/`) measure the two
+`selectRaw` statements on a real MariaDB, where SQLite's type affinity cannot see the VARCHAR expiry
+comparisons, the aliased `GROUP BY` under `ONLY_FULL_GROUP_BY`, or that `users.plan_id` is itself a
+VARCHAR on a fresh migration run.
+
+---
+
+## 21. ARR — annual recurring revenue, a restatement of §20
+
+**Computed by.** `App\Services\SaasRevenueFigures::forPlatform()` — a presenter figure, declared in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`SaasRevenueFigures::forPlatform()`, whose `recurring.arr` key carries it.
+
+**Definition.** §20's monthly figure multiplied by twelve. It is a **restatement of the same
+subscriptions over a year and not a forecast**: it assumes nothing about renewals, upgrades or churn,
+and it adds no information the monthly figure did not already carry. It exists because the recovered
+requirement names both abbreviations.
+
+**Source.** §20's figure, and therefore §20's records — `plans.price`, `plans.duration`,
+`users.plan_id`, `users.plan_expire_date`. **Nothing further is read**, `plan_orders` included, so
+every inclusion, exclusion and caveat in §20 applies here unchanged.
+
+**Derived from the UNROUNDED monthly value, which is a correction and not an implementation detail.**
+An independent financial review found ARR being computed from the **rounded** MRR, which loses money
+visibly: one yearly plan priced 100 gives a monthly 8.33 and an ARR of 99.96 against a true annual
+100.00. **No test could see it** — every yearly price in the fixtures was 1200 or 600, both exactly
+divisible by twelve, so the two derivations agreed on every case the suite drove. The producer now
+keeps `mrr` for display and `mrr_exact` for arithmetic, and the case that pins it prices a plan at
+100 for precisely this reason.
+
+**The same separation as §20.** This is platform money. The merchant-side annual figure is §1 GMV
+over a year, which is a different measure of a different payer's money, and the two are never added.
+
+**Verification tests.** As §20, and specifically `PlatformRevenueFiguresTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresTest.php`) for the unrounded derivation, and
+`PlatformRevenueFiguresStateTheirSourceTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php`) for the source statement and
+its agreement with this section.
+## 22. Orders placed
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::countOrders()` — a presenter figure,
+not a `Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::countOrders()`.
+
+**Why this section exists.** `P05-03`(c) recorded that the figures a merchant actually reads on
+`/analytics` had no definition in this document at all, while the eleven metric-layer figures did —
+so the definitions were verified against classes and never against the screen. This and §23–§27 are
+the six it named.
+
+**Definition.** How many order rows this store has in the period. A **count**, not money.
+
+**Source.** `orders`, dated by `orders.order_date`, with an explicit `store_id` predicate.
+`Order` carries **no** global scope (CLAUDE.md §1), so that predicate is the whole tenant control.
+
+**Inclusion.** Every order, **whatever its payment status** and whatever created it — the storefront,
+the point of sale, and an order a merchant typed in by hand. Orders later cancelled or refunded are
+included, because the question is how many orders were placed.
+
+**Exclusion.** Nothing. There is no payment, status or channel filter, which is stated on the tile
+in those words rather than left for a reader to assume otherwise.
+
+**Known limits.** It carries **no** `MetricCaveat`, and that is measured rather than lenient: it is
+a count off no money column, so none of the vocabulary's keys describes a limit of it. It is **not**
+the denominator of a sales figure and must not be divided into one: §2's collected payments are
+dated by `paid_at` and this is dated by `order_date`, so the two cover different order sets.
+
+**Verification test.** `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest::test_orders_and_visits_are_counted_only_for_this_store`
+and `::test_rows_outside_the_window_are_not_counted` — the store predicate and the window;
+`AnalyticsComparisonTest` — `AnalyticsComparisonTest::test_another_stores_orders_do_not_reach_this_stores_baseline` — the same
+for the comparison's baseline, which is computed from this figure.
+
+---
+
+## 23. Page views
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::countVisits()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::countVisits()`.
+
+**Definition.** Requests to this store's themed storefront, **counted once per request**.
+
+**Source.** `shetabit_visits` (NOT a table called `visits`), dated by `created_at`, with an explicit
+`store_id` predicate; the table is outside `config/tenancy.php`'s `scoped_models`, so no global scope
+adds one for anybody, operator included. One row is written per themed storefront request by
+`ActiveTheme`.
+
+**Inclusion.** Every such request, including repeat views by one visitor and automated traffic —
+search-engine crawlers, link previews, monitors. The tile says so in those words.
+
+**Exclusion.** No bot filter, no de-duplication, no sessionisation. **It is not a count of people
+and not a count of sessions**, and §13 records the consequence for conversion.
+
+**Known limits, and the one that is quantified on screen.** `shetabit_visits.store_id` was NULL on
+every row until the attribution fix of 2026-11-20 and **nothing is backfilled**, so this store's
+history begins at its first attributed row. `VisitCoverage::forStore()` measures that date per store
+and `VisitCoverage::partialPeriodNote()` prints it whenever the chosen window reaches back past it —
+by measurement, never by a hardcoded cut-over date. (Both were private helpers of
+`MerchantAnalyticsFigures` named `visitCoverageStart` and `visitCoverageNote` until `ANA-004`(f)
+moved them whole into an object, the way the money tiles' coverage already was; neither name exists
+on that class any more, and the measurement, the boundaries and the sentence are unchanged.) A comparison against an earlier window that **straddles** that
+date is withheld entirely rather than shown, because its figure would be a real non-zero number
+counted over only part of the window and the delta would read as a trend that did not happen.
+
+**Verification test.** `VisitCoverageStartTest` — the coverage note, the silent cases, and the
+withheld baseline; `StorefrontVisitAttributionTest` — that a storefront request really writes an
+attributed row; `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest::test_every_visit_derived_figure_says_it_counts_requests_not_people`
+— that the meaning travels with every figure derived from it.
+
+---
+
+## 24. Buyers, new and returning
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::customers()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::customers()`.
+
+**Definition.** The distinct customers who ordered in the period, split by whether they had ordered
+from **this store** before the period began. A person is counted **once** however many orders they
+placed.
+
+**Source.** `orders`, dated by `order_date`, store-scoped explicitly. "Returning" is a second read of
+`orders` for the same customer ids with `order_date < from`, so the whole of the store's history
+before the window is consulted — not only the preceding window.
+
+**Inclusion.** Orders with `customer_id > 0`.
+
+**Exclusion, reported as a count rather than assumed away.** An order with no customer attached
+cannot be attributed to a person, so it is in **neither** the new nor the returning figure, and the
+tile states **how many** such orders there were. `orders.customer_id` is `INTEGER DEFAULT 0`, so
+"nobody attached" and "customer zero" are one value and both are excluded — the §15 rule, applied
+here for the same reason. When that count is above zero the figure attaches
+`MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED` and states it in the quantified form the vocabulary's
+generic sentence cannot carry.
+
+**Known limits.** It is a **count of people, not of money**: a buyer whose only order was cancelled
+or never paid is a buyer here. It says nothing about what anyone is worth — that is §15, and the two
+must not be read as a pair.
+
+**Verification test.** `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest::test_a_buyer_who_ordered_before_the_window_is_returning`
+and `::test_orders_with_no_customer_are_counted_in_neither_and_stated`.
+
+---
+
+## 25. Devices
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::devices()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::devices()`.
+
+**Definition.** The page views of §23, grouped by the device the visitor's browser reported.
+
+**Source.** `shetabit_visits.device`, grouped in SQL and **folded in PHP**, windowed and store-scoped
+by the same explicit predicate as §23.
+
+**Inclusion.** Every visit §23 counts, so the rows sum to the page-views tile — not to a count of
+people, and not to orders.
+
+**Exclusion.** None. A visit whose device could not be determined is shown as **`Device not
+recorded`** rather than guessed or dropped.
+
+**Known limits, and the one that surprises every reader.** The detector's vocabulary is measured
+closed at 148 rule keys, so no crafted User-Agent can inject a label — but it **names handsets and
+Macs and does not identify a Windows, Linux or ChromeOS computer at all**, so ordinary desktop
+visits land in the not-recorded bucket. That bucket is therefore usually large *because of the
+detector*, not because anything failed, and the hint says so. The empty buckets are folded in PHP
+because SQL `GROUP BY` treats NULL and the empty string as two groups, which would otherwise print
+one absence as two devices with neither count being the real one.
+
+**Verification test.** `VisitBreakdownTest` — `VisitBreakdownTest::test_an_unrecorded_device_is_named_an_absence_and_not_a_device`,
+`::test_the_device_breakdown_is_windowed_and_store_scoped`,
+`::test_the_device_hint_explains_why_the_unrecorded_bucket_is_large`, and
+`tests/Support/Security/bin/verify-analytics-breakdowns-on-mysql.php` for the grouping under
+`ONLY_FULL_GROUP_BY` on the production engine.
+
+---
+
+## 26. Referring pages
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::channels()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::channels()`.
+
+**Definition.** The page views of §23, grouped by the **host** the referring URL named.
+
+**Source.** `shetabit_visits.referer`, grouped on distinct URLs in SQL and folded to hosts in PHP
+(SQLite has no URL functions), windowed and store-scoped explicitly. `SanitisedVisitor::redact()`
+keeps scheme, host and path and strips sensitive query-parameter values, so the host survives and any
+capability token in the referring URL does not.
+
+**Inclusion.** Every visit §23 counts.
+
+**Exclusion, and the naming decision inside it.** A missing referer is **`No referring page
+recorded`**, deliberately **not "Direct"**: a privacy setting, an in-app webview, an HTTPS-to-HTTP
+hop and a bookmark all strip the header, so calling it direct would invent a traffic source. An
+unparseable referer is `Referring page could not be read` rather than printed as a host.
+
+**What it deliberately does not claim.** **No host is classified** into search, social or paid. Such
+a classification needs a curated list, a list goes stale, and a visit filed under the wrong channel
+is worse than one filed under its own domain name. "Channel" has four unrelated meanings in this
+repository, so this breakdown is labelled *Referring pages* and never *channel*; the sales-channel
+sense is §27.
+
+**Known limits.** The read is bounded at `MAX_REFERER_ROWS` (500) distinct referring URLs, read as
+MAX + 1 so "exactly full" is distinguishable from "more than fits". When the bound is reached the
+hint **says so and states how many visits are missing from the rows**, so this column and the
+page-views tile cannot disagree by an unstated amount. The bound limits PHP and not the database:
+`LIMIT` applies after grouping, `shetabit_visits` is indexed on `store_id` alone, and a composite
+`(store_id, created_at)` index is a persistent migration and therefore the owner's decision.
+
+**Verification test.** `VisitBreakdownTest` — `VisitBreakdownTest::test_referers_are_folded_by_host`,
+`::test_a_missing_referer_is_not_called_direct`, `::test_an_unparseable_referer_is_not_printed_as_a_host`,
+`::test_no_host_is_filed_under_a_marketing_channel`, `::test_the_remainder_is_stated_when_the_referer_read_is_capped`,
+`::test_exactly_the_bound_is_not_reported_as_truncated`.
+
+---
+
+## 27. Orders by channel
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::sources()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::sources()`.
+
+**Definition.** The orders of §22, grouped by the path that created each one.
+
+**Source.** `orders.order_source` — `string(20)`, nullable, composite index `(store_id,
+order_source)`, vocabulary exactly `pos|manual|storefront` — grouped in SQL, windowed by
+`order_date` and store-scoped explicitly. It is **recorded by the writer when the order is created
+and never inferred afterwards**.
+
+**Inclusion.** Every order §22 counts, so the rows sum to the orders tile.
+
+**Exclusion.** None. An order placed before the column was written keeps its own row, named
+`Source not recorded (placed before this was tracked)`; a value the vocabulary does not know is shown
+**with its stored spelling** rather than left out of the count, and the hint says that happened.
+
+**Known limits, and one that was a live defect.** These are **ORDERS, not visits**: nothing in this
+product links a page view to an order, so these counts **cannot** be divided by §25 or §26 to produce
+a rate per channel, and the hint says so because the layout invites exactly that arithmetic. The
+buckets are folded on case as well as on space, which is not tidiness: measured on MariaDB 10.11
+with `ONLY_FULL_GROUP_BY`, `GROUP BY order_source` is case-**insensitive**, so three orders spelled
+`POS`, `pos`, `pos` are ONE group represented by whichever row the engine reached first — and the
+whole group was relabelled "POS (not a source this version knows)" with a **correct count**, which is
+what made it hard to see. SQLite's BINARY collation makes that two groups and hid it entirely. The
+display is not folded, only the lookup, so `TikTok` still reads `TikTok`.
+
+**Verification test.** `OrdersByChannelTest` (8 cases — the grouping, the ordering, the absence row,
+the unknown value, the store predicate, the window, and the hint's own sentence),
+`OrderSourceBreakdownFoldsSpellingsTest`, and
+`tests/Support/Security/bin/verify-analytics-breakdowns-on-mysql.php` for the case-folding on the
+production engine.
+
+## 28. Top Category and Top Brand, by order value
+
+**Computed by.** `App\Support\TopSellersByRevenue::compute()` — a presenter figure, declared as
+such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS`, and reached as
+`TopSellersByRevenue::compute()` with `$dimension` set to `CATEGORY` or `BRAND`. One method and one
+section for both cards: they differ in the dimension column and in nothing else — same window, same
+store predicates, same per-line revenue rule, same currency rule, same caveat sentence.
+
+> **Written from the shipped code on 2026-12-01, not ahead of it.** These two cards have been on
+> the merchant dashboard since before Phase 05 and had **zero** mentions in this document —
+> measured, `grep -ci "Top Category"` and `"Top Brand"` each answering 0. `P05-03`(c) named them;
+> that row's own next action then said clause (c) was discharged, and `P05-04`'s gap said these
+> figures had no definition. The matrix recorded the pair as an unresolved cross-row contradiction
+> rather than resolving it, which is how a contradiction becomes a silent disposition. This section
+> is the half of it that is documentation. It specifies what is there and decides nothing new.
+>
+> **THE OWNER HAS NOT RULED ON THIS RANKING, AND THIS SECTION IS NOT THAT RULING.** The ranking
+> counts **every** order line in the window whatever its payment or cancellation state — measured
+> with comments stripped by PHP's own tokenizer: `revenueByProduct()` carries **0** occurrences of
+> `payment_status`, `order_status`, `delivered_status` or `status`. That is **broader than `J48`**,
+> the only ranking rule the owner has approved, which excludes cancelled plan purchases and names
+> only the operator's two cards. `J81` is open against exactly this and is lodged in
+> `OWNER-DECISION-PACKAGE.md` §5. Narrowing the figure here would be engineering inventing a rule
+> by extending a decision to a figure it does not name — the move `J48`'s own register entry
+> records four earlier slices declining to make. Documenting a shipped figure is `ANA-008`; it does
+> not make the figure approved.
+
+**Definition.** For one store and one window, the revenue of every order **line** summed per
+product, re-attributed to that product's category (or brand), ranked descending on the store's own
+currency. It is an **order-demand** ranking, not a settled-money one.
+
+**Source.** `orders.product_json` — the per-line record the order detail page, the invoice and the
+replacement engine all read — joined in PHP to `products.category_id` / `products.brand_id`, and
+labelled from `categories` / `product_brands`. `orders.currency_code` denominates each line.
+
+| | what it reads | predicate |
+|---|---|---|
+| revenue | `orders.product_json`, line by line | `orders.store_id` = this store, explicitly |
+| attribution | `products.category_id` / `products.brand_id` | `products.store_id` = this store, explicitly |
+| label | `categories.name` / `product_brands.name` | `store_id` = this store, explicitly |
+
+**Three store predicates, none of them inherited.** `Product` and `Category` register a
+`StoreScope` and are **absent** from `config/tenancy.php`'s `scoped_models`, so the scope adds no
+predicate for any principal (CLAUDE.md §1). A `whereIn('id', …)` alone would read every tenant's
+catalogue — the S19 shape — so each predicate is written. A dimension row belonging to another
+store, or deleted, is **dropped** rather than rendered nameless.
+
+**A line's revenue, and why the reader is defensive.** The line's own stated total wins when
+present and numeric — `final_price`, then `total_orignal_price` — because that is what the line
+says it was sold for. Otherwise quantity × unit price, quantity reading `qty` then `quantity` and
+unit price reading `price` then `orignal_price`. The platform's writers do not agree on these key
+names — both `qty` and `quantity` are written by dozens of files in `app/` and in the vendored
+modules — so a reader that knows one spelling returns zero revenue for part of the platform's
+orders, silently. `TopSellersByRevenue`'s own docblock carries that census; the counts are not
+restated here, because a figure duplicated in two places drifts in one of them.
+
+**Inclusion.** Every order of the store whose `created_at` falls in the half-open window
+`[from, to)`, **whatever its payment, cancellation, refund or delivery state**. Every readable line
+of each such order that names a product of this store with a positive amount.
+
+**Exclusion.** Order-level money: **shipping, tax and coupon discounts belong to no category** and
+are not attributed, so the rows do **not** sum to `SUM(orders.final_price)` and are not meant to. A
+line naming another store's product, an unparseable `product_json`, a line with no numeric
+`product_id` or a non-positive amount, and a dimension whose label this store does not own.
+
+**The window is `orders.created_at`, and that is the one deliberate outlier.** Every other panel on
+this dashboard and every report windows on `orders.order_date`. All 19 sites in this repository
+that create an `orders` row set both columns in the same statement block to the same instant and
+nothing updates `order_date` afterwards, so for every row the application has written the two
+windows select the same orders. They differ only for a row imported outside the application:
+`order_date` is nullable, `created_at` is not, so **this card counts a row with no `order_date` and
+every other panel silently drops it**. Swapping would buy agreement by losing data, so the
+divergence is recorded rather than "fixed". The null-dropping on the other ~20 predicates is still
+open and is not this section's.
+
+**Currencies are never added together.** Revenue is bucketed per normalised currency code
+(`CurrencySymbol::code()`, `''` for anything that is not three letters — the storefront API has
+been measured writing a *symbol* into that column). The headline figure is the store's configured
+code, or, when the store configured none, the **busiest** bucket — in which case the view must
+label with the code rather than the store's symbol, because `defult_currancy_symbol` is a different
+settings row from `defult_currancy` and the two can disagree about the unit on one line. The
+unrecorded bucket folds into the headline **and says so**. Other currencies are listed, `ksort`ed,
+and never added in. A row that earned nothing in the headline currency carries `total_sale = null`,
+never `0.00`, and is listed **after** the ranked rows rather than ranked at zero or dropped.
+
+**Known limits.** Ranking across currencies is not attempted: there is no approved conversion
+basis, so a store that changed currency sees the affected rows' headline **withheld** with the
+other currency's money in the caveat beside it — worse-looking than the single confident number
+that preceded it, and correct. The cards are **not** limited to a top *N* by the computation; the
+view renders every row it is given. The figure is not rescaled: the `/100` the old cross-join shape
+needed is gone.
+
+**The caveat is built with the row, not in the view.** Every row carries
+`ReportFigureNote::orderValue()` — *"The total value of items ordered. This is not payments
+received, and not profit."* — which is §11's single source for that sentence, so the card, the
+report screens and the exports cannot drift apart. Both cards are headed `By order value`, in both
+languages; a card headed *"By Sales"* would claim money received, and that heading is what a
+merchant reads first.
+
+**Verification test.** `TopSellersRevenueAccuracyTest` (27 cases — among them
+`::test_an_unpaid_cancelled_order_still_counts_which_is_why_the_disclosure_matters`, which is this
+section's inclusion rule driven rather than asserted; `::test_every_row_states_that_this_is_order_value_and_not_money_received`;
+`::test_the_two_cards_are_labelled_order_value_and_not_sales` in both languages;
+`::test_a_row_with_no_order_date_is_still_counted_by_this_card` with
+`::test_every_order_writer_records_an_order_date` as its premise; the one-, two-, three- and
+four-line exactness cases; `::test_two_currencies_are_never_added_together`; and
+`::test_both_store_predicates_are_present_because_neither_alone_is_detectable`).
+`DashboardFigureHonestyTest` for the rendered card — the figure printed as real money with no
+divisor, and a withheld total rendering as unavailable with its caveat **visible**.
+`CategoryBrandReportCurrencyTest` covers the sibling report surfaces, which read
+`App\Support\Reports\DimensionPeriodRevenue` and window on `order_date`; they are a different
+surface and not this section.

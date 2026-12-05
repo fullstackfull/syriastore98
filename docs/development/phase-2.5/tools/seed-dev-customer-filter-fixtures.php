@@ -37,7 +37,7 @@
  * ADDITIVE, so `--remove` first if you need exact counts. Running it twice does not double the
  * orders: it reconciles to the target count rather than appending.
  *
- * THROUGH ELOQUENT, NOT `DB::table()`. `Order` is `Cachable` (79 of the 95 models are), and a raw
+ * THROUGH ELOQUENT, NOT `DB::table()`. `Order` is `Cachable` (most models are), and a raw
  * write leaves `Ordercount()` and `total_spend()` reading the pre-write rows — a false reading this
  * project has measured three times. `Order`'s `creating` hook also writes `currency_code` and
  * `currency_symbol`, which a raw insert would leave null.

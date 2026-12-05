@@ -97,6 +97,36 @@
                         </div>
                     </div>
 
+                    {{-- `ORD-007`: «الطلبات اليدوية من الهاتف والدردشة ونقطة البيع» — the plan names
+                         three channels and the column could tell apart only the till. This is where
+                         the other two become sayable.
+
+                         `Order::MANUAL_CHANNELS` AND NOT `Order::SOURCES`, read from the model so
+                         the options cannot drift from the validator's `Rule::in`. The wider list
+                         holds `storefront` and `pos`, each written by a path that OBSERVED what it
+                         records; offering either here would let a typed order claim a provenance
+                         nobody witnessed.
+
+                         NO EMPTY OPTION. The default is the first value, `manual`, which is
+                         "Entered manually" — exactly what every order from this form recorded
+                         before this field existed. A blank option would offer the absence as a
+                         choice, and `order_source`'s own docblock refuses that for NULL. --}}
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            {{ Form::label('order_source', __('How this order came in'), ['class' => 'form-label']) }}
+                            <select class="form-select{{ $errors->has('order_source') ? ' is-invalid' : '' }}"
+                                    id="order_source" name="order_source">
+                                @foreach (\App\Models\Order::MANUAL_CHANNELS as $ssChannel)
+                                    <option value="{{ $ssChannel }}"
+                                        @selected(old('order_source', \App\Models\Order::SOURCE_MANUAL) === $ssChannel)>{{ \App\Models\Order::orderSourceLabel($ssChannel) }}</option>
+                                @endforeach
+                            </select>
+                            @error('order_source')
+                                <span class="invalid-feedback" role="alert"><strong>{{ $message }}</strong></span>
+                            @enderror
+                        </div>
+                    </div>
+
                     <div class="col-md-12">
                         <div class="form-group">
                             {{ Form::label('additional_note', __('Additional Note'), ['class' => 'form-label']) }}
@@ -121,9 +151,9 @@
                 <div id="products-container">
                     <div class="product-item row mb-3 p-3 border rounded">
                         <div class="col-md-4">
-                            <label class="form-label">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <label class="form-label" for="ss-order-product-0">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                             <!-- لاحظ هنا الكلاس product-select-temp لمنع تعارض القالب -->
-                            <select name="products[0][product_id]" class="form-control product-select-temp" required>
+                            <select name="products[0][product_id]" id="ss-order-product-0" class="form-control product-select-temp" required>
                                 <option value="">{{ __('Select Product') }}</option>
                                 @foreach($products as $product)
                                     <option value="{{ $product->id }}" data-price="{{ $product->price }}">
@@ -133,19 +163,20 @@
                             </select>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="number" name="products[0][quantity]" class="form-control product-qty" min="1" value="1" required>
+                            <label class="form-label" for="ss-order-qty-0">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <input type="number" name="products[0][quantity]" id="ss-order-qty-0" class="form-control product-qty" min="1" value="1" required>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="number" name="products[0][price]" class="form-control product-price" step="0.01" required>
+                            <label class="form-label" for="ss-order-price-0">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <input type="number" name="products[0][price]" id="ss-order-price-0" class="form-control product-price" step="0.01" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">{{ __('Subtotal') }}</label>
-                            <input type="text" class="form-control product-subtotal" readonly>
+                            <label class="form-label" for="ss-order-subtotal-0">{{ __('Subtotal') }}</label>
+                            <input type="text" id="ss-order-subtotal-0" class="form-control product-subtotal" readonly>
                         </div>
                         <div class="col-md-1 d-flex align-items-end">
-                            <button type="button" class="btn btn-danger btn-sm remove-product">
+                            <button type="button" class="btn btn-danger btn-sm remove-product"
+                                    aria-label="{{ __('Remove this product from the order') }}">
                                 <i class="ti ti-trash"></i>
                             </button>
                         </div>
@@ -390,25 +421,26 @@
         const html = `
             <div class="product-item row mb-3 p-3 border rounded bg-light">
                 <div class="col-md-4">
-                    <label class="form-label">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <select name="products[${productIndex}][product_id]" class="form-control product-select" required>
+                    <label class="form-label" for="ss-order-product-${productIndex}">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                    <select name="products[${productIndex}][product_id]" id="ss-order-product-${productIndex}" class="form-control product-select" required>
                         ${document.getElementById('ss-product-options').innerHTML}
                     </select>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input type="number" name="products[${productIndex}][quantity]" class="form-control product-qty" min="1" value="1" required>
+                    <label class="form-label" for="ss-order-qty-${productIndex}">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                    <input type="number" name="products[${productIndex}][quantity]" id="ss-order-qty-${productIndex}" class="form-control product-qty" min="1" value="1" required>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input type="number" name="products[${productIndex}][price]" class="form-control product-price" step="0.01" required>
+                    <label class="form-label" for="ss-order-price-${productIndex}">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                    <input type="number" name="products[${productIndex}][price]" id="ss-order-price-${productIndex}" class="form-control product-price" step="0.01" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">{{ __('Subtotal') }}</label>
-                    <input type="text" class="form-control product-subtotal" readonly>
+                    <label class="form-label" for="ss-order-subtotal-${productIndex}">{{ __('Subtotal') }}</label>
+                    <input type="text" id="ss-order-subtotal-${productIndex}" class="form-control product-subtotal" readonly>
                 </div>
                 <div class="col-md-1 d-flex align-items-end">
-                    <button type="button" class="btn btn-danger btn-sm remove-product">
+                    <button type="button" class="btn btn-danger btn-sm remove-product"
+                            aria-label="{{ __('Remove this product from the order') }}">
                         <i class="ti ti-trash"></i>
                     </button>
                 </div>

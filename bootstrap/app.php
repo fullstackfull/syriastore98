@@ -110,6 +110,26 @@ return Application::configure(basePath: dirname(__DIR__))
         // MATCHED route is one of seventeen named uris. See the class docblock for the rule, for
         // why a Policy is not the vehicle, and for the two disclosed behaviour changes.
         $middleware->appendToGroup('web', \App\Http\Middleware\OrderDocumentAccessGuard::class);
+        // P4-F101. Three of the eight vendored social sign-in modules resolve a returning shopper
+        // with NO store predicate -- GoogleLogin and Signinwithgithub on `social_id` alone,
+        // SignInWithSlack on `email` alone, the last adopting a password row with no social_type at
+        // all -- and then call `Auth::guard('customers')->login($row)`. Measured live on the real
+        // module routes: all three sign the shopper in as ANOTHER STORE'S customer.
+        //
+        // HERE FOR THE SAME REASON AS THE GUARD ABOVE: `packages/workdo/` is vendored and under a
+        // modification guard, a group registration survives `route:cache` because the cache stores
+        // declared middleware NAMES unexpanded, and a module's own route declaration cannot drop
+        // it. `S29` is the precedent for the mechanism; its LOCATION
+        // (`CustomerLoginController::login`) cannot be reused, because its own write-up records
+        // that the modules authenticate through the guard directly and never reach that controller.
+        // An auth EVENT listener cannot work either: `SessionGuard::login()` fires `Login` and THEN
+        // calls `setUser()`, so a `logout()` in a listener is half-undone in the same call. The
+        // class docblock carries all three.
+        //
+        // Inert unless THIS request performed the sign-in and the route resolves a store slug, so
+        // panel, operator and API paths are untouched -- and a pre-existing mismatched session is
+        // deliberately left to its own separate finding.
+        $middleware->appendToGroup('web', \App\Http\Middleware\RefuseCrossStoreCustomerSession::class);
         // P1-INV-14. Six ANONYMOUS admin mutations, declared in `['web']`-only groups in two
         // vendored module route files -- no `auth`, no `PlanModuleCheck`, no permission:
         //   LotteryPrizes/src/routes/web.php:56,59  (lottery-order-status-change/{id},
@@ -301,6 +321,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // P1-SEC-04 review follow-up: the SpamPrevent and ProductReview storefront handlers wrote customer_id / store_id / status from the body
         // (anonymous comments as any customer with raw HTML, reviews planted into any store). Derived from the session or the slug instead.
         $middleware->appendToGroup('web', \App\Http\Middleware\ModuleStorefrontInputGuard::class);
+        // P1-SEC-101. The two vendored Marketing `note_store()` writers put `$request->status` straight onto a `varchar` with no rule, no cast
+        // and no enum, so the column holds whatever was posted -- measured through the real route. `packages/workdo/` is not edited here, and
+        // the owner's `J440` makes input validation a limb of its own, so the control is a host route-level rule over the enumerated set the
+        // module's own radio pair offers. NOT an observer and NOT `required`: see the class for both reasons, each measured.
+        $middleware->appendToGroup('web', \App\Http\Middleware\ModuleAdministrativeValueGuard::class);
         // P1-INV-22 item 5. `POST lotteryproduct` -> LotteryPrizesController::store():90-137 writes
         // `lottery_settings` rows whose `lottery_products` is a CALLER-SUPPLIED product id, with no
         // check that the product is the caller's. REPRODUCED BY EXECUTION: a merchant holding
@@ -328,6 +353,37 @@ return Application::configure(basePath: dirname(__DIR__))
         // the permission does pass isAbleTo. The operator is subject to the ownership rule like
         // anyone else; LotterySettingProductOwnershipTest asserts it twice.
         $middleware->appendToGroup('web', \App\Http\Middleware\LotterySettingProductOwnershipGuard::class);
+        /*
+         * MASTER PLAN `PRD-005` (GAP-184). THE SAME SHAPE AS THE LOTTERY GUARD ABOVE, on the
+         * BundleProduct module's two `Route::resource` declarations.
+         *
+         * `BundleProductController::store()` and `::update()` write
+         * `$bundle_product->product_id = $request->product_id` and
+         * `json_encode($request->bundle_products)` with no check that either names a product of the
+         * caller's store, and set `store_id = getCurrentStore()` -- so the row lands in the
+         * CALLER's own tenant and no store_id predicate anywhere notices. The module's own
+         * `ViewComposer::boot()` then reads the members with
+         * `Product::whereIn('id', $bundle_product_ids)->get()` -- no store predicate, and `Product`
+         * is absent from config/tenancy.php's `scoped_models`, so that call adds none for ANY
+         * principal -- and pushes them into the storefront product page through
+         * `<x-product-card>`, which prints the product's name, image and price. A forged member id
+         * therefore puts another tenant's catalogue entries on a PUBLIC page.
+         *
+         * NO OPERATOR PASS-THROUGH, for the reason stated at length above the lottery guard: both
+         * handlers gate on a module permission with no operator limb, Laratrust has no super-admin
+         * bypass, so a bare `super admin` is refused by the handler anyway -- while a pass-through
+         * would leave a hole for the moment upstream adds that limb, and for a super admin who has
+         * been GRANTED a role carrying the permission.
+         *
+         * THE WRITE SIDE ONLY, and that bound WAS deliberate: rows written before this guard
+         * existed still rendered through the unscoped read above. CLOSED HOST-SIDE 2026-12-02 by
+         * `App\View\Composers\BundleProductStorefrontScope` (registered from `ViewServiceProvider`,
+         * driven by `BundleProductStorefrontReadTest`), which narrows the members to the store
+         * whose page is rendering AND re-resolves the row with the `store_id` the vendored
+         * `BundleProduct::where('product_id', ...)` also lacks -- not the override view this note
+         * used to name, which could not have seen that second read. The premise test is unchanged.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\BundleProductMemberOwnershipGuard::class);
         // P1-INV-06 (#32). The two vendored "frequently bought together" add-to-cart writers --
         // BoostSalesController@product_cartlist and FrequentlyProductController@product_cartlist --
         // sit in `['web']`-only groups (anonymous, no PlanModuleCheck) and resolve every posted
@@ -497,6 +553,66 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->appendToGroup('web', \App\Http\Middleware\DisabledModuleRouteGuard::class);
         $middleware->appendToGroup('api', \App\Http\Middleware\DisabledModuleRouteGuard::class);
+
+        /*
+         * `IAM-003` — TWO-PERSON APPROVAL FOR DANGEROUS OPERATOR ACTIONS.
+         *
+         * Recovered decision text (`docs/development/master-plan/DECISION-ID-REGISTER.md:239`):
+         * *"موافقات ثنائية للإجراءات الخطرة."*
+         *
+         * APPENDED TO THE GROUP AND NOT DECLARED ON THE ROUTE, which is CLAUDE.md's rule rather
+         * than convenience: "Later route declarations replace earlier ones for the same
+         * method+URI, silently dropping the earlier middleware." The governed handler is
+         * `PlanController@planDisable`, whose route this workstream does not own; a group
+         * registration survives a re-declaration of it, and survives `route:cache` too, because
+         * the cache stores declared middleware NAMES unexpanded.
+         *
+         * INERT ON EVERY OTHER REQUEST, and inert on ALL of them on a stock install:
+         * `config/operator_approvals.php`'s `enforced` is false by default (its header gives the
+         * measured reason — one seeded operator account makes enforcement a lockout), so this
+         * middleware's first test short-circuits. It keys on `$route->getActionName()` rather than
+         * on the URI, because the skill records four censuses in this repository that missed what
+         * they claimed to cover by keying on spelling.
+         *
+         * It reads nothing from the session and writes nothing to it, so its position after
+         * `StartSession` is incidental rather than required — but it DOES read `auth()->user()`,
+         * which needs the session, so it must not be moved ahead of it.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\RequiresTwoPersonApproval::class);
+        /*
+         * `GAP-962` (`F-7`). THE ONLY WRITER OF THE REFERRAL COMMISSION RULE ASKED NO PERMISSION.
+         *
+         * `ProductAffiliateController::store()` is the sole write to `affiliate_settings` and
+         * checks nothing, while `index()` three methods above it requires
+         * `Manage Affiliate Product` -- so any authenticated `web` principal of an entitled store
+         * could set that store's commission rate, which `ReferralRewards` reads on every rewarded
+         * order. Registered on the GROUP for the reason given at length below: the addon declares
+         * its routes from `$this->app->booted()`, after routes/web.php, and packages/workdo/ must
+         * not be edited. Operator first, then the module's own permission; inert unless the
+         * MATCHED route is one of the three `productaffiliate` write routes.
+         *
+         * BEFORE THE RANGE GUARD, DELIBERATELY. A principal with no right to touch this setting at
+         * all should be refused for that reason, not told which bound their value missed. An
+         * appended group member runs in registration order on the way in, so this line's position
+         * above the next one is the ordering, and a test asserts it rather than trusting it.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\AffiliateSettingsPermissionGuard::class);
+        /*
+         * `GAP-962` (F2). THE SILENT CLAMP THE PRECISION WIDENING MOVES TO WRITE TIME.
+         *
+         * `affiliate_settings.percentage` becomes `decimal(5,2)` (max 999.99) while its only writer
+         * is the vendored `ProductAffiliateController::store()`, whose rule for that field is
+         * `'required'` and nothing else -- so on production's `'strict' => false` connection a
+         * merchant posting 5000 is CLAMPED to 999.99 with a warning, silently rewriting their own
+         * stored configuration. Registered on the GROUP for the reason `BulkDeleteTenantGuard`
+         * above gives at length: the addon registers its routes from `$this->app->booted()`, after
+         * routes/web.php is read, so a host re-declaration loses route matching and the guard would
+         * silently not apply -- and packages/workdo/ must not be edited. Inert unless the MATCHED
+         * route is `productaffiliate.store`/`.update`; the bounds are read from
+         * `ReferralPrecisionSchema::TARGETS` rather than restated. It NARROWS a money rule's
+         * configurable range, which is named in the migration and reserved to the financial review.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\AffiliateRateRangeGuard::class);
         // SEC-R1-02 / R2-07 / NEW-throttle-bypass: the RateLimiter named 'api'
         // is defined at app/Providers/RouteServiceProvider.php:27-29 but was
         // never applied to the 'api' middleware group, so it was dead code and

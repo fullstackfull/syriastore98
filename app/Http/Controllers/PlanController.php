@@ -466,17 +466,100 @@ class PlanController extends Controller
     {
         $actor = auth()->user();
 
-        if (! $actor || ! \App\Policies\UserPolicy::isOperator($actor)) {
+        /*
+         * GAP-307, ON THIS HANDLER. `instanceof User` FIRST, then `isOperator()` -- the same
+         * clause and the same order `planDisable()` above gained, and the same measurement:
+         * `'type'` is in `Customer::$fillable`, so `UserPolicy::isOperator()` reads the word off
+         * whatever it is handed. MEASURED 2026-11-30 by calling this method directly with a
+         * `Customer` row typed `super admin` on the default guard: it answered the 302 carrying
+         * `success` "Plan deleted successfully" and the plan row was GONE.
+         *
+         * WORSE HERE THAN AT `planDisable`, which is why it is a clause and not a note.
+         * `plan-disable` carries `PlatformOperatorOnly`, whose own `instanceof` stood in front of
+         * the class-blind check; `Route::resource('plan', ...)` is in the ordinary `auth` group, so
+         * nothing stood in front of this one. The two-person approval door does not help either:
+         * it reads `auth('web')` explicitly and passes a request with no `web` principal through
+         * to the route's own `auth`, by design.
+         *
+         * LATENT RATHER THAN LIVE, on the two links `PlatformOperatorOnly`'s docblock establishes:
+         * nothing in production makes `customers` the default guard, and every `Customer` creator
+         * in `app/` hard-codes `'customer'`. Pinned by
+         * `OperatorPlanDeletionApprovalTest::test_a_customer_carrying_the_operators_type_cannot_delete_a_plan`,
+         * which calls this method directly -- the handler's own clause is the whole control here,
+         * so an HTTP test could not see it.
+         */
+        if (! $actor instanceof \App\Models\User || ! \App\Policies\UserPolicy::isOperator($actor)) {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 
-        $userPlan = User::where('plan_id' , $id)->first();
+        /*
+         * P06-02. THE IDENTIFIER IS PARSED BEFORE ANY QUERY SEES IT, and the three defects this
+         * closes were named in `docs/development/phase-6/PHASE-06-IAM-FAMILY.md` §11 by the slice
+         * that wired the two-person-approval door onto this handler and left them to whoever owns
+         * this file. MEASURED on SQLite before the fix (`PlanDeletionIdentifierTest`):
+         *
+         *   - `'<id>.0'` and `'0<id>'` BOTH DELETED the plan. The id column has INTEGER affinity,
+         *     so the engine converted them, and PHP 8's numeric-string comparison made the loose
+         *     `$plan->id == $id` below agree. An identifier that is not an integer withdrew a
+         *     product every merchant on the platform buys.
+         *   - `'<id>abc'` found nothing, and `$plan->id` on the resulting null was
+         *     `Attempt to read property "id" on null` -- HTTP 500, not this handler's own
+         *     "Something went wrong" branch.
+         *
+         * AND ON A PRODUCTION-SHAPED MySQL SCHEMA THE HARM IS WORSE THAN "a row the operator did
+         * not name", WHICH THE SUITE STRUCTURALLY CANNOT SHOW. Added 2026-12-01 by the independent
+         * authorization review of this very fix. `users.plan_id` is created conditionally
+         * (`2014_10_12_000000_create_users_table.php`): with `plans` present it is an
+         * `unsignedBigInteger` carrying `onDelete('cascade')`, and WITHOUT it -- which is the
+         * from-zero case, because the `plans` migration is dated 2023 -- it is a **VARCHAR with no
+         * foreign key**. `2026_10_12_000103_add_deliverysyria_secret_to_users_table.php` records
+         * that column's type normalisation as open GATE F work "because it depends on what
+         * production actually holds", so which shape is live is not knowable from here.
+         *
+         *   - On the VARCHAR shape, `WHERE plan_id = '5.0'` is a STRING comparison, so a holder row
+         *     storing `'5'` does NOT match and **the subscriber guard misses**, while `plans.id` is
+         *     an integer column so `Plan::find('5.0')` still resolves plan 5. `DELETE /plan/5.0`
+         *     would therefore have deleted a plan A PAYING MERCHANT HELD, leaving that merchant's
+         *     entitlement pointing at a row that no longer exists.
+         *   - On the FK shape, `onDelete('cascade')` means the same delete removes the HOLDER USER
+         *     ROWS, and the subscriber guard is the only thing in front of it.
+         *
+         * SQLite hides both, because its INTEGER affinity coerces BOTH sides -- which is exactly
+         * why the measured table above shows the subscriber check and the delete agreeing. The
+         * parse closes both shapes by refusing before any query runs, so no code change follows
+         * from this paragraph; it is here because the next reader should not re-derive the severity
+         * from a suite that cannot express it. `SHOW CREATE TABLE users` on production would settle
+         * which shape is live, and GATE F already owes that read.
+         *
+         * `filter_var`, NOT `is_numeric` and NOT a cast. `is_numeric` accepts `'5.9'` and rejects
+         * `'5abc'`, which is the wrong pair; and `(int)` would NORMALISE `'5.0'` and `'05'` to 5
+         * rather than refuse them, so a cast closes neither case -- casting is not parsing.
+         *
+         * THE SAME QUESTION `App\Support\Iam\Executors\DeletePlanExecutor` ASKS, ASKED THE SAME
+         * WAY (`=== false || <= 0`), because `OperatorPlanDeletionApprovalTest::test_the_two_paths
+         * _refuse_the_same_fixture_for_the_same_reason` exists to keep the governed and ungoverned
+         * paths in agreement and a handler that accepted `'05'` while the executor refused it
+         * would be a new disagreement introduced by a repair.
+         *
+         * THE REFUSAL ORDER IS UNCHANGED: the subscriber question is still asked first, so no
+         * message a caller can already receive changes. (This handler asks it before the plan's
+         * existence and the executor asks it after; on a plan that exists they agree, and that
+         * pre-existing difference is reported in the test rather than repaired here, because
+         * reordering would change which refusal an orphaned `plan_id` receives.)
+         */
+        $planId = filter_var($id, FILTER_VALIDATE_INT);
+
+        if ($planId === false || $planId <= 0) {
+            return redirect()->back()->with('error',__('Something went wrong'));
+        }
+
+        $userPlan = User::where('plan_id' , $planId)->first();
         if($userPlan != null)
         {
             return redirect()->back()->with('error',__('The company has subscribed to this plan, so it cannot be deleted.'));
         }
-        $plan = Plan::find($id);
-        if($plan->id == $id)
+        $plan = Plan::find($planId);
+        if($plan !== null)
         {
             $plan->delete();
 
@@ -541,11 +624,54 @@ class PlanController extends Controller
      * customer-protection rule and it never looked at who was asking. A request for a plan with
      * no subscriber walked straight past it into the `update()`.
      */
+    /**
+     * REFUSE ANYTHING THAT IS NOT THE PLATFORM OPERATOR. GAP-307.
+     *
+     * One expression, used by both of this controller's operator-only writes, so the two cannot
+     * drift -- which is the failure this family has already produced elsewhere (a second copy of a
+     * gate that refused the store's own owner).
+     *
+     * `instanceof User` BEFORE `isOperator()`: the helper reads `->type` off whatever it is given,
+     * and a `Customer` can carry that column. `abort()` rather than a returned response because
+     * these are browser navigations and it is the same answer `PlatformOperatorOnly` gives.
+     */
+    private function refuseUnlessPlatformOperator()
+    {
+        $actor = auth()->user();
+
+        if (! $actor instanceof \App\Models\User || ! \App\Policies\UserPolicy::isOperator($actor)) {
+            abort(403, __('Permission denied.'));
+        }
+
+        return null;
+    }
+
     public function planDisable(Request $request)
     {
         $actor = auth()->user();
 
-        if ($actor === null || $actor->type !== \App\Policies\UserPolicy::PLATFORM_ADMIN) {
+        /*
+         * GAP-307. `instanceof User` FIRST, THEN `isOperator()` -- the same order
+         * `PlatformOperatorOnly:113` uses, and for the same two reasons.
+         *
+         * WHAT STOOD HERE: `$actor->type !== UserPolicy::PLATFORM_ADMIN`, which is class-BLIND. It
+         * reads `->type` off whatever it is handed, and `'type'` is in `Customer::$fillable`, so a
+         * `Customer` row carrying the word `super admin` satisfied it. MEASURED before the fix, by
+         * calling this method directly with such a principal on the default guard: it answered
+         * **200 `{"success":"Plan successfully unable."}`** and disabled the plan.
+         *
+         * LATENT RATHER THAN LIVE, and this comment says which: these are `web` routes behind
+         * `auth`, so in production the default guard holds a `User` and the middleware -- which
+         * already tests `instanceof` -- runs first. The defect is that this check is not a correct
+         * control in its own right, and `PlatformOperatorOnly` is therefore the SOLE one. CLAUDE.md
+         * records how that breaks: a later route declaration for the same method+URI replaces the
+         * earlier one and drops its middleware silently.
+         *
+         * `isOperator()` RATHER THAN A RAW `!==`, which is the second half: that helper normalises
+         * a trailing space to match MySQL's PAD SPACE comparison, so `'super admin '` is the
+         * operator to the engine and was NOT the operator to this line.
+         */
+        if (! $actor instanceof \App\Models\User || ! \App\Policies\UserPolicy::isOperator($actor)) {
             return response()->json(['error' => __('Permission denied.')], 403);
         }
 
@@ -640,6 +766,21 @@ class PlanController extends Controller
      */
     public function refund(Request $request, $id, $user_id)
     {
+        /*
+         * GAP-307. AN IN-HANDLER OPERATOR CHECK, so `PlatformOperatorOnly` is not the only thing
+         * standing in front of a plan refund. Measured before this: of the four routes in that
+         * gate's `plan/order actions` bucket, `plan-disable` was the ONLY one with any in-handler
+         * check at all -- this method had none, and it uses no route-model binding either, so
+         * `SubstituteBindings` could not answer 404 ahead of the gate.
+         *
+         * `abort(403)` deliberately matches what the middleware already answers, so no principal
+         * that succeeds today sees a different response: everyone this refuses is already refused
+         * by the middleware with the same status.
+         */
+        if ($refusal = $this->refuseUnlessPlatformOperator()) {
+            return $refusal;
+        }
+
         $order = PlanOrder::find($id);
 
         if (! $order) {

@@ -116,7 +116,7 @@ beside it.
 Two things it needed before it was worth anything:
 
 - **A write list.** The first draft treated anything but `record` as a read and flagged
-  `ThemeVersionController::create()` — an Eloquent *insert*. Writes are now enumerated.
+  the `AuditLog::create()` inside `ThemeVersionController` — an Eloquent *insert*. Writes are now enumerated.
 - **A premise.** A test that asserts a list is **empty** is satisfied perfectly by a broken regex,
   so it also asserts that the four known writes **are found**. Mutation-proved: blinding the regex
   now fails the test instead of passing it.

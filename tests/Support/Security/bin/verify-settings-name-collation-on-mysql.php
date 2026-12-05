@@ -28,6 +28,17 @@ require __DIR__ . '/../../../../vendor/autoload.php';
 $app = require __DIR__ . '/../../../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+/*
+ * `cache.default` is forced to `array` for a reason that has nothing to do with what this script
+ * measures. It keeps the DEFAULT connection on sqlite and does its work over a NAMED MySQL
+ * connection, while the model cache flushes on any `User` write through the `database` store --
+ * whose `connection` is unset, so it falls back to that default and died on the GITIGNORED
+ * `database/database.sqlite`, taking the whole run with it. Same remedy and same reason as
+ * `verify-report-chart-bodies-on-mysql.php`: the cache store resolves lazily, so setting it after
+ * `bootstrap()` is in time, unlike `session.driver`, whose manager is already resolved. `GAP-1405`.
+ */
+config(['cache.default' => 'array']);
+
 use Illuminate\Support\Facades\DB;
 
 $database = getenv('FRESH_MYSQL_DATABASE') ?: 'settingname_verify';
@@ -37,8 +48,21 @@ if (! str_contains($database, 'fresh') && ! str_contains($database, 'verify')) {
     exit(2);
 }
 
+/*
+ * AUTO-DISCOVERY IS SKIPPED WHEN THE CALLER NAMED A HOST. Laravel's `MySqlConnector::hasSocket()`
+ * is `isset && ! empty`, and `getDsn()` then ignores `host` and `port` ENTIRELY -- so without this
+ * guard, `FRESH_MYSQL_HOST=other-server` on a box that happens to have a local socket connected LOCALLY,
+ * created and dropped its database there, and reported a measurement of the local server while the
+ * operator believed they had measured the remote one. Found by an independent review on 2026-12-01
+ * in two sibling scripts and swept across every script that shares the shape. The direction is safe
+ * -- it cannot reach a remote production by accident, only fail to leave the box -- which is why
+ * this is a correctness fix rather than an alarm. An explicit socket still wins; an explicit host
+ * now suppresses the guess; with neither, the guess stands, which is what keeps these runnable with
+ * no environment at all.
+ */
 $socket = getenv('FRESH_MYSQL_SOCKET');
-if ($socket === false) {
+$hostWasNamed = getenv('FRESH_MYSQL_HOST') !== false && getenv('FRESH_MYSQL_HOST') !== '';
+if ($socket === false && ! $hostWasNamed) {
     foreach (['/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock', '/var/lib/mysql/mysql.sock'] as $candidate) {
         if (file_exists($candidate)) {
             $socket = $candidate;
@@ -74,6 +98,17 @@ $out = function (string $label, bool $ok, string $detail = '') use (&$failed): v
 try {
     DB::connection('snv_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
     DB::connection('snv_bootstrap')->statement("CREATE DATABASE `{$database}`");
+
+    /*
+     * The DEFAULT connection must become the throwaway MySQL one, and binding the MODEL with
+     * `setConnection('snv')` is not enough. Saving a `Setting` resolves the tenant, and that
+     * resolver reads `settings` for domains/subdomains through the DEFAULT connection -- measured:
+     * `select exists(select * from "settings" ... LOWER(TRIM(settings.name)) in (domains,
+     * subdomain) ...)` against `sqlite`, which died on the gitignored `database/database.sqlite`.
+     * In production both are one connection, so the cross-connection read is latent there and only
+     * a script like this one can see it. Same remedy as the sibling harnesses. `GAP-1405`.
+     */
+    config(['database.default' => 'snv']);
 } catch (Throwable $e) {
     fwrite(STDERR, "No MySQL reachable / could not create the throwaway database: {$e->getMessage()}\n");
     exit(2);

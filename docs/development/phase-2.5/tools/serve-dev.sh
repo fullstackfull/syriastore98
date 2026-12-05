@@ -56,7 +56,7 @@
 #   3. EITHER WAY, THEN:
 #        rm -rf storage/framework/cache/data/*
 #        docs/development/phase-2.5/tools/seed-dev-interaction-fixtures.php
-#      The cache clear is NOT optional. 79 of the 95 models are `Cachable`, the file cache was
+#      The cache clear is NOT optional. most models are `Cachable`, the file cache was
 #      populated while the database was empty, and the seeder refused with "fixture is missing a
 #      store or merchant@example.test" against a restored database that demonstrably had both.
 #
@@ -105,6 +105,26 @@ export DB_DATABASE="$(cd "$(dirname "$0")/../../../.." && pwd)/database/p2dev.sq
 export CACHE_STORE=file
 export SESSION_DRIVER=file
 
+# ---------------------------------------------------------------------------------------------
+# APP_KEY AND APP_DEBUG ARE SET HERE, EXPLICITLY, BECAUSE THERE IS NO `.env` AND BOTH MATTER.
+#
+# `php artisan serve` with no `.env` answers HTTP 500 on EVERY route with
+# "No application encryption key has been specified" -- and with APP_DEBUG off, which is what a
+# measurement run needs, the 500 page says only "Server Error". Measured 2026-12-01: that reads
+# exactly like a broken application. The key comes from the TRACKED `.env.testing`, whose APP_KEY
+# is an all-zeros placeholder and not a secret; nothing new is written and no file is created.
+#
+# APP_DEBUG=false is asserted rather than assumed. `config/app.php` already defaults it to false,
+# but the whole contrast instrument depends on it: with the bar on, a harness measures
+# `span.phpdebugbar-badge` at 3.89:1 and the number of phantom findings is however many badges the
+# bar happens to show. The harnesses count `.phpdebugbar` roots per cell as the second line of
+# defence; this is the first, and the banner below prints the setting the run actually used.
+# ---------------------------------------------------------------------------------------------
+export APP_DEBUG=false
+if [ -z "${APP_KEY:-}" ] && [ -f .env.testing ]; then
+    export APP_KEY="$(sed -n 's/^APP_KEY=//p' .env.testing | head -1)"
+fi
+
 [ -f "$DB_DATABASE" ] || { echo "fixture missing: $DB_DATABASE" >&2; exit 1; }
 
 cd "$(dirname "$0")/../../../.."
@@ -147,4 +167,18 @@ for _d in themes uploads; do
     fi
 done
 
-exec php artisan serve --host=127.0.0.1 --port=8899
+# ---------------------------------------------------------------------------------------------
+# THE PORT IS OVERRIDABLE, BECAUSE A PORT COLLISION MAKES YOU MEASURE ANOTHER LANE'S CODE.
+#
+# Recorded on this project: a lane measured port 8899 and got a DIFFERENT worktree's server, and
+# with the wrong document root every stylesheet answered 200 as `text/html` and parsed to ZERO
+# rules -- so a completely unstyled page reported "0 contrast failures". 8899 stays the default so
+# every existing harness invocation keeps working; `PORT=8931 serve-dev.sh` is how a second
+# worktree gets a server of its own. The banner prints the port AND the document root it is
+# serving, because those are the two readings that tell you whose code you are about to measure.
+# ---------------------------------------------------------------------------------------------
+_port="${PORT:-8899}"
+echo "dev: serving $(pwd)/public on 127.0.0.1:${_port}  (repo root: $(pwd))"
+echo "dev: APP_DEBUG=${APP_DEBUG}  APP_KEY=$([ -n "${APP_KEY:-}" ] && echo present || echo MISSING)  DB=${DB_DATABASE}"
+
+exec php artisan serve --host=127.0.0.1 --port="${_port}"

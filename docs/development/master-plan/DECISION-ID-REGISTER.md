@@ -460,9 +460,11 @@ the 181-row gap register and, where it is a statement about behaviour, the code.
 | `EX-007` cross-store unified customer login | **measured:** nothing in the matrix or gap register asks for it. `Customer` is store-scoped in `config/tenancy.php` and `CUST-001` requires a separate account per store | **holds** |
 | `EX-008` a free-form Webflow-style editor | **this is the one that retroactively justifies a delivered design.** Phase 03 M4 built a **section-based** visual editor, which `THEME-002` requires and `EX-008` bounds. Had `EX-008` been available during Phase 03, the editor's shape would have been a cited decision instead of an engineering judgement | **holds — and the delivered editor is inside the boundary** |
 | `EX-009` untested Lynomia integrations | `ARCH-005` and `ARCH-007` say the same; the Lynomia work is a separate integration project | **holds** |
-| `EX-010` untrusted Marketplace code in production | no Marketplace exists; `MARKET-004` repeats it | **holds vacuously — Phase 06 has not started** |
-| `EX-011` auto-deleting store data on subscription end | `SAAS-003` repeats it. **Not verifiable here:** Phase 06 has not started and the subscription-expiry path is recorded in Discovery as having enforcement commented out | **UNVERIFIED — must be checked before any Phase 06 subscription work** |
+| `EX-010` untrusted Marketplace code in production | **This row was WRONG on both halves until 2026-11-26.** A marketplace *does* exist (browse, install and enable doors all shipped — see `GAP-196`), and the exclusion was **live and UNENFORCED**: `ModuleController::install()` wrote `is_enable = 0`, which reads like a safety, but `PackageServiceProvider::loadDynamicAddons()` plucked that column **with no `is_enable` predicate** and registered every provider the uploaded package's own `composer.json` named. So an uploaded module's code ran on every request before anybody reviewed it. `is_enable` gates *routes*, not *execution*, and a disabled module answers no routes, so every HTTP probe looked correct. | **WAS VIOLATED; NOW ENFORCED** by `App\Support\Modules\ModuleTrust` + `module_review_records` (2026-11-26, `GAP-348`). Premise asserted by observing a probe package's `register()` set a container binding with only the install door's own row present. |
+| `EX-011` auto-deleting store data on subscription end | `SAAS-003` repeats it. **VERIFIED BY EXECUTION 2026-11-26, not by reading.** Every lifecycle transition funnels through `User::assignPlan()`, which writes only `users.plan_id`/`plan_expire_date`/`active_module`, `is_active` on staff and stores past the new plan's limits, and `user_active_modules` rows. It **deactivates; it deletes nothing.** Driven: a merchant with 3 stores and 2 staff downgraded to a 1-store plan kept **3 store rows and 3 user rows**, two of each flipped to `is_active = 0`; products, orders, customers and tickets untouched on every branch. | **HOLDS — and now has a standing guard.** `SubscriptionLifecycleDestroysNothingTest` **enumerates the safe set**: every row-removing statement in `assignPlan()` must be one of the two the method is permitted to make, so an unthought-of verb is caught by default (`detach()` was, as a mutant). Mutants that were caught include over-limit stores *deleted* instead of deactivated, products past `max_products` pruned, and the expiry handler deleting support tickets. |
 | `EX-012` starting a phase or releasing without approval | this is the rule the whole project has operated under; `GOV-005` states it positively | **holds** |
+
+**AMENDED 2026-11-26: ONE EXCLUSION WAS VIOLATED.** `EX-010` was live and unenforced (uploaded module code executed before review) and is now enforced; `EX-011` was UNVERIFIED and is now **verified by execution** and carries a standing guard. The original text follows, and is superseded on both counts.
 
 **No exclusion was found to have been violated.** One (`EX-011`) cannot be verified until Phase 06
 begins and is recorded as unverified rather than assumed safe.
@@ -561,9 +563,13 @@ that the matrix did not carry**, and they fall the wrong way round:
 | 06 SaaS & Super Admin | **9** (`KYC`, `OPS-002`, `MARKET`, `SUPPORT-004`, `IAM-003`, `CTRL`, `SAAS-007` MRR/ARR half, **`ADM-001`**, **`ADM-002`**) | not started |
 
 **Ten of the twenty sit in phases that are already declared engineering-complete**, and eight of
-those ten are Phase 04 Commerce. That is the finding: a closed phase whose owner-approved scope
-included requirements nobody in this repository could read. The nine Phase 06 rows are an expected
-absence — that phase has not started — but they were absent as *requirements*, not merely as
+those ten are Phase 04 Commerce. That is the finding, and **TWO OF ITS PREMISES WERE STALE UNTIL
+2026-12-04**: Phases 03 and 04 are *engineering under way on the branch* rather than closed (**22 of
+38** and **22 of 48** requirements verified), and the nine Phase 06 rows are **not** an expected
+absence, because Phase 06 engineering is under way too (33 files under `docs/development/phase-6/`;
+05 and 06 together **6 of 64** verified). **The finding is sharper for it, not weaker:** a phase
+whose owner-approved scope included requirements nobody in this repository could read, while the
+engineering for it was being written — and they were absent as *requirements*, not merely as
 unimplemented work, which is the difference this register exists to close.
 
 They are tracked as `GAP-182` … `GAP-199` in `MASTER-PLAN-GAP-REGISTER.md`, category **R**, all at
@@ -590,5 +596,5 @@ predecessor was written to prevent.
    itself that the base text is *"a reorganization of owner-supplied approved decisions, not
    necessarily the unedited owner-authored original Decision Register"*. So the claim that the
    content was **unavailable** is resolved; the claim that this is the **original wording** is not.
-5. **`EX-011` is unverified**, per §3.
+5. ~~**`EX-011` is unverified**, per §3.~~ **RESOLVED 2026-11-26: verified by execution — see §3. `EX-010`, recorded in the same table as holding vacuously, was instead VIOLATED and is now enforced.**
 6. **No status changed.** The 181 gaps are still 181 gaps.

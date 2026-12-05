@@ -18,9 +18,12 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * 1. THE STAFF CASCADE READS `created_by` AS A TENANT, WHICH IT IS NOT.
  *
- *    `User.php:376` selects the subject's staff as
- *    `User::where('created_by', '=', $this->id)->where('type', '!=', 'super admin')`, then
- *    deactivates everyone beyond `$plan->max_users`. That is correct for a merchant.
+ *    `User::assignPlan()` selects the subject's staff as "the users this subject created", then
+ *    deactivates everyone beyond `$plan->max_users`. That is correct for a merchant. (Owner
+ *    decision I17 later added `whereKeyNot($this->id)` so the subject is never in its own set, and
+ *    floored a sub-one allowance at "deactivate nobody" -- a different defect, pinned by
+ *    `Tests\Feature\Security\PlanSeatCascadeSelfLockoutTest`. Neither half changes anything this
+ *    file asserts, which is the point of the two controls below.)
  *
  *    It is not correct for the platform operator, because EVERY MERCHANT IS CREATED WITH
  *    `created_by = 1` -- `Auth\RegisteredUserController:133` and `:286`, `StoreController:280` --
@@ -121,18 +124,21 @@ class PlanAssignmentCascadeSafetyTest extends SecurityTestCase
     public function test_a_merchants_own_staff_are_still_limited_by_the_plan(): void
     {
         /*
-         * THE OPERATOR IS CREATED FIRST, AND THAT IS NOT DECORATION.
+         * THE OPERATOR IS CREATED FIRST, AND THAT WAS NOT DECORATION.
          *
          * `makeMerchant()` defaults to `created_by => 1`, and in a fresh RefreshDatabase the first
-         * user created takes id 1 -- so a lone merchant has `created_by === $this->id` and the
-         * cascade at `User.php:376` selects THE MERCHANT ITSELF alongside its staff. Measured: it
-         * returned `1(admin), 2(staff), 3(staff), 4(staff)`, the merchant consumed the single seat,
-         * and all three staff were deactivated. That is a fixture artefact, not the product: in
-         * production user 1 is the operator, so a merchant's `created_by` is never its own id.
+         * user created takes id 1 -- so a lone merchant had `created_by === $this->id` and the
+         * cascade in `User::assignPlan()` selected THE MERCHANT ITSELF alongside its staff.
+         * Measured, when this file was written: it returned `1(admin), 2(staff), 3(staff),
+         * 4(staff)`, the merchant consumed the single seat, and all three staff were deactivated.
+         * That was a fixture artefact AND a real defect -- `GAP-266`, fixed on 2026-11-30 by owner
+         * decision I17, which excluded the subject from its own cascade for every principal.
          *
-         * Creating the operator first restores production's shape. Recorded rather than papered
-         * over, because the underlying edge is real -- a type-`admin` user whose id is 1 would
-         * consume a seat in its own cascade -- it just is not what this test is about.
+         * The line stays, because creating the operator first is still production's shape (user 1
+         * is the operator, so a merchant's `created_by` is never its own id) and because a fixture
+         * that relies on the fix to be correct cannot also be evidence for it. The edge itself is
+         * now pinned by `Tests\Feature\Security\PlanSeatCascadeSelfLockoutTest`, which asserts the
+         * subject keeps its seat and that its staff keep theirs.
          */
         $this->makePlatformAdmin();
         $merchant = $this->makeMerchant();

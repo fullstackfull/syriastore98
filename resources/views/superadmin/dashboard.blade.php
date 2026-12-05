@@ -64,6 +64,40 @@
             </div>
 
             {{--
+                J48 — WHAT THESE THREE CARDS COUNT, AND THE ONE THING THEY LEAVE OUT.
+
+                OWNER DECISION, 2026-11-29: both rankings MIRROR `F257`. `F257` is the merchant
+                dashboard's Order value — cancelled orders out, every other order in regardless of
+                payment status — and GAP-231 had narrowed these two cards to SETTLED purchases,
+                which also dropped pending, failed and rejected. That narrowing is overruled, so
+                all three cards now count every purchase whatever its payment status. A plan
+                purchase has no cancelled state, measured, so the one approved exclusion has
+                nothing to exclude; the derivation is in
+                App\Support\Operator\OperatorPlanRankings.
+
+                THE SECOND PARAGRAPH IS THE OWNER'S THIRD SENTENCE, and it is a figure rather than
+                a caveat. A redemption whose `order` names no existing plan order is not an unpaid
+                purchase — it is not a purchase — so it cannot be ranked, and it is the only thing
+                Popular Coupon still excludes. On the J48 fixture one coupon held seven such rows,
+                was ranked SECOND on the platform, and then vanished with nothing on the screen
+                telling that exclusion from "unpaid". It is printed even when it is zero: a line
+                that disappears cannot be told from one nobody built.
+
+                NOT A `:hint` ON A CARD. `x-dashboard-card`'s shape is a label and a count and it
+                has no hint slot, and `DashboardCardIconLinkHasANameTest` asserts this dashboard
+                renders EXACTLY SIX of them — so a disclosure cannot be a seventh card, and
+                `x-ss.stat` is not what these are. A standalone `ss-stat__hint` beside the row is
+                the shape the analytics screens already use for a disclosure that belongs to a
+                group rather than to one tile.
+            --}}
+            <p class="ss-stat__hint mb-1">
+                {{ __('Total Plan Orders, Popular Plan and Popular Coupon count every purchase attempt, whatever its payment status. Cancelled purchases are excluded, and a subscription purchase has no cancelled state, so none is excluded today.') }}
+            </p>
+            <p class="ss-stat__hint mb-4">
+                {{ __('Redemptions excluded from Popular Coupon because they name no existing subscription order: :count', ['count' => $orphanedRedemptions]) }}
+            </p>
+
+            {{--
                 THE THREE CROSS-TENANT SCREENS, REACHABLE. Until this panel existed, none of them
                 was linked from anywhere: `grep -rn 'platform.analytics' resources/views/` found
                 exactly one hit, the export button INSIDE the analytics screen, so P5-7's screen
@@ -95,10 +129,67 @@
                     <h2 class="h5 mb-1">{{ __('Across the whole platform') }}</h2>
 
                     <p class="ss-muted mb-3">
-                        {{ __('Three screens that read every tenant at once. Each is for the platform operator only.') }}
+                        {{-- THE COUNT IS GONE RATHER THAN CORRECTED, and that is the point of this
+                             note. It read "Three screens" and OPS-001 made it four; OPS-003 then
+                             made it five, and the fifth is not a cross-tenant READ at all — the
+                             incident log is about the platform itself. A counted noun in prose
+                             beside a list is a figure, a figure that disagrees with the list
+                             beneath it is the smallest and commonest kind of thing this product
+                             says that is not true, and the third slice to have to correct it is
+                             evidence that the count should not have been there. --}}
+                        {{ __('Screens that read every tenant at once, or the platform itself. Each is for the platform operator only.') }}
                     </p>
 
                     <ul class="list-unstyled mb-0">
+                        {{-- NAV-004. THE TWO WORK QUEUES FIRST, and they are a different kind of
+                             entry from everything under them: these two can be WAITING FOR THE
+                             OPERATOR. A merchant cannot trade until their identity papers are
+                             reviewed, and a dangerous platform action does not take effect until a
+                             second operator approves it, so a queue an operator forgets to visit is
+                             a queue that stalls. Everything below is something to go and read.
+
+                             Both were reachable only by typing the URI until NAV-004: the
+                             verification queue and the approval queue were built by two different
+                             workstreams and neither added a navigation entry, which is what
+                             `OperatorPlatformNavigationTest`'s computed census found. The order
+                             here matches `SuperAdminMenuListener`'s group, so the dashboard and the
+                             sidebar do not disagree about where a screen sits.
+
+                             EACH SENTENCE NAMES WHAT ONLY THAT SCREEN DOES, for the reason the note
+                             above gives about the two money screens: "approvals" beside
+                             "verification" reads as one subject, and they are opposite ones -- one
+                             is a merchant's papers reviewed BY the operator, the other is an
+                             operator's own action reviewed by ANOTHER operator. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('kyc.queue') }}">{{ __('Verification queue') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Identity and licence papers merchants have submitted, awaiting a platform decision. A merchant can never approve their own.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.approvals.index') }}">{{ __('Dangerous action approvals') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Platform actions one operator has requested and a different operator must approve before they take effect. Nobody can approve their own request.') }}
+                            </span>
+                        </li>
+                        {{-- SUPPORT-004 / SUPPORT-005. The THIRD work queue, beside the other two and
+                             above the reporting screens for the reason the note at the top of this
+                             block gives: a queue nobody is pointed at is a queue that stalls, and
+                             an emergency request does nothing until OTHER operators approve it, so
+                             the people who must act are the people reading this.
+
+                             The sentence names what only this screen does, as its neighbours'
+                             do: "verification" is a merchant's papers reviewed by the operator,
+                             "approvals" is an operator's own action reviewed by another operator,
+                             and this is a reach into a merchant's DATA that the merchant themselves
+                             has to allow -- three different subjects that all read as "approvals"
+                             if the sentences do not separate them. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.support_access.index') }}">{{ __('Support access') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Requests to reach a merchant\'s data. A support request waits for that merchant\'s own consent; emergency access waits for other operators, and nobody can approve their own.') }}
+                            </span>
+                        </li>
                         <li class="mb-3">
                             <a class="ss-link" href="{{ route('platform.revenue') }}">{{ __('Platform revenue') }}</a>
                             <span class="ss-field__hint d-block">
@@ -117,13 +208,70 @@
                                 {{ __('What the machine reports about itself: load, memory and disk.') }}
                             </span>
                         </li>
+                        {{-- OPS-001. The other three subjects of the recovered monitoring
+                             requirement whose SERVERS half is the link above, and linked here for
+                             the reason the note at the top of this file records: a screen nothing
+                             links to is a screen only somebody who already knows the URL can
+                             reach. The sentence names QUEUES, because "Platform resources" and
+                             "Platform operations" are one word apart and measure different
+                             things — one host's load against the shared database and queue. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.operations') }}">{{ __('Platform operations') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('The shared database, the queues and which integrations are configured, switched on or failing.') }}
+                            </span>
+                        </li>
+                        {{-- OPS-003. The only one of these that is WRITTEN rather than measured,
+                             and the only operational history the platform has. Linked here for the
+                             same reason as its neighbours: a screen nothing links to is a screen
+                             only somebody who already knows the URL can reach. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.incidents.index') }}">{{ __('Platform incidents') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What went wrong with the platform, what was done about it, and by whom. Written by hand: nothing opens an incident by itself.') }}
+                            </span>
+                        </li>
                         {{-- GAP-104. Linked here for the reason the note at the top of this file
                              records about `platform.analytics`: a screen nothing links to is a
                              screen only somebody who already knows the URL can reach. --}}
-                        <li>
+                        <li class="mb-3">
                             <a class="ss-link" href="{{ route('platform.site_content.index') }}">{{ __('Official website content') }}</a>
                             <span class="ss-field__hint d-block">
                                 {{ __('The text on the official Store Syria website, changed here rather than in a release. Plan prices and limits are not editable: they are read from the plans the subscription flow charges against.') }}
+                            </span>
+                        </li>
+                        {{-- PHASE 06 CTRL-001/002/003. Linked for the reason the note at the top of
+                             this file records: a screen nothing links to is a screen only somebody
+                             who already knows the URL can reach, and a control plane nobody can
+                             reach is not a capability. The `mb-3` moved to the row above because
+                             the margin belongs on every item but the last. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.feature_control.index') }}">{{ __('Feature control') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Which features reach which stores: by plan, by one store, or by a pilot group. Widen a release gradually, or switch one off without losing where it had got to.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.maintenance.index') }}">{{ __('Maintenance announcements and the record of them') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What the platform tells every merchant, or one plan, one store or one internal group: a maintenance window, written in both languages, published and withdrawn on a schedule you set.') }}
+                            </span>
+                        </li>
+                        {{-- PHASE 06 CTRL-003 / OWNER RULING J46. The second of J46's two surfaces,
+                             linked for the reason the note at the top of this file records: a screen
+                             nothing links to is a screen only somebody who already knows the URL can
+                             reach, and `DeliveredScreenReachabilityTest` names the owner's standard
+                             for it -- "Backend code, an unreachable screen, or a passing isolated
+                             test is not complete product delivery."
+
+                             THE HINT SAYS WHICH SURFACE IS WHICH, because the whole risk with J46 is
+                             a reader taking the release notes for the change history or the other way
+                             round. The `mb-3` moved to the row above for the reason recorded there:
+                             the margin belongs on every item but the last. --}}
+                        <li>
+                            <a class="ss-link" href="{{ route('platform.release_notes.index') }}">{{ __('Release notes for merchants') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What changed in the product, written for merchants to read. Not the change history on these screens, which is the platform\'s own record of what an operator did and which no merchant reads.') }}
                             </span>
                         </li>
                     </ul>

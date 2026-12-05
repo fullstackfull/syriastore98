@@ -25,7 +25,8 @@ use App\Models\User;
  *
  * THIS CLASS IS A MIRROR, NOT A NEW POLICY. Each branch reproduces its own login form's semantics,
  * including the comparisons, so that the per-request answer and the form's answer cannot drift.
- * `AccountSuspensionMatchesTheLoginFormsTest` asserts that equivalence over a table of values
+ * `AccountSuspensionPredicateTest::test_is_active_matches_the_login_forms_own_comparison`
+ * asserts that equivalence over a table of values
  * rather than trusting this docblock.
  *
  * THE COLUMNS, READ OFF THE BOOTED SCHEMA RATHER THAN THE MIGRATIONS (CLAUDE.md: "the migrations
@@ -81,7 +82,8 @@ final class AccountSuspension
              * SO A DRIVER CANNOT BE SUSPENDED AT ALL. That is a schema gap plus a product question
              * -- whether a store may suspend a driver, and what it should do to work already
              * assigned -- and inventing a column here would be inventing policy. It is recorded for
-             * the owner and pinned by `DeliveryBoyHasNoSuspensionFlagTest`, so that if a column is
+             * the owner and pinned by
+             * `AccountSuspensionPredicateTest::test_a_delivery_boy_has_no_suspension_column_to_enforce`, so that if a column is
              * ever added this branch fails instead of silently admitting a suspended driver.
              */
             return null;

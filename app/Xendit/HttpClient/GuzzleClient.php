@@ -46,7 +46,25 @@ class GuzzleClient implements ClientInterface
             $this->http = new Guzzle(
                 [
                     'base_uri' => $baseUri,
-                    'verify' => false,
+                    /*
+                     * `'verify' => false` UNTIL THE `#137` AUDIT, 2026-12-04, AND THIS IS THE ONE
+                     * CLIENT EVERY XENDIT CALL GOES THROUGH -- including
+                     * `XenditPaymentController::planGetXenditStatus()`, which activates a
+                     * subscription plan on `$getInvoice['status'] == 'PAID'` read back through
+                     * `App\Xendit\Invoice::retrieve()` -> `App\Xendit\ApiRequestor::httpClient()`
+                     * -> here. With the chain unchecked, whoever can answer for `api.xendit.co`
+                     * writes that word: the attacker starts a real checkout, abandons it unpaid and
+                     * answers the retrieve with `PAID`.
+                     *
+                     * `true` IS PASSED EXPLICITLY RATHER THAN OMITTED, which is Guzzle's default, so
+                     * that the posture is assertable from source --
+                     * `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads it,
+                     * and a default would make that census a statement about Guzzle's version
+                     * rather than about this file. The same reasoning, in the same words, is in
+                     * `App\Services\PaytmTransactionVerifier`, which established this hazard class
+                     * in this repository.
+                     */
+                    'verify' => true,
                     'timeout' => 60
                 ]
             );

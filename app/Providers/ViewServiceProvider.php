@@ -31,6 +31,34 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
          */
         View::composer(\App\View\Composers\CampaignsTenantFilterScope::VIEWS, \App\View\Composers\CampaignsTenantFilterScope::class);
 
+        /*
+         * J43 -- `Marketing/card/theme2/index.blade.php` is the ONE of the twenty-one card themes
+         * that prints `$store->industry` with `{!! !!}`; `GET cards/{slug}` carries no
+         * authentication, so a merchant's sub-title reached an anonymous visitor as markup
+         * (measured). Registered by NAME for the same reason as the line above: the `marketing::`
+         * namespace exists only while the module is loaded. See the composer for why this is not an
+         * override view and why `e()` rather than the sanitizer.
+         */
+        View::composer(\App\View\Composers\MarketingCardStoreText::VIEWS, \App\View\Composers\MarketingCardStoreText::class);
+
+        /*
+         * `P03-C-02` -- THE OFFICIAL STORE SYRIA SITE IS AN UNREFERENCED ISLAND, AND THIS IS THE
+         * LINK TO IT.
+         *
+         * The row's gap is "seven well-built, well-tested pages that no visitor path reaches". Its
+         * `Next action` names two branches -- `/platform` becomes what `/` serves, or the landing
+         * page links to it -- and this is the second. The first is already a one-switch operator
+         * choice (`platform_front_door`, `HomeController::Landing`) and is the owner's to take;
+         * this one moves nothing, so it needs no decision. `PHASE-03-C-FAMILY-DISPOSITIONS.md` §2
+         * records both halves.
+         *
+         * Registered by NAME for the same reason as the two composers above, and the composer
+         * pushes into the `@stack('campaignsPage')` that the vendored layout already renders --
+         * `packages/workdo/` is not edited, and the Campaigns module reaches the same stack the
+         * same way from its own provider. The composer's own docblock has the rest.
+         */
+        View::composer(\App\View\Composers\LandingPageOfficialSiteLink::VIEWS, \App\View\Composers\LandingPageOfficialSiteLink::class);
+
         View::composer(['front_end.layouts.app', 'main_file', 'front_end.pages.*', 'front_end.Auth.*'], function ($view) {
             // PHASE 03 M0 -- THE GUARD BELOW USED TO SIT FOUR LINES FURTHER DOWN, AND SO HAD NEVER
             // ONCE EXECUTED.
@@ -77,7 +105,31 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
             $adminSetting = getAdminAllSetting($store->created_by, $store->id);
             $CategoryList = Category::where('status', 1)->where('store_id', $store->id)->get();
 
+            /*
+             * CUST-003 — «بحث ذكي ومرادفات وفلاتر ديناميكية». `where('status', 1)`, AND THE LINE
+             * ABOVE IS THE EVIDENCE IT WAS AN OMISSION RATHER THAN A DECISION.
+             *
+             * This is the dataset all three themes' `front_end/partison/header.blade.php` iterate
+             * into the storefront search dropdown, so it is embedded in the SOURCE OF EVERY
+             * STOREFRONT PAGE whether or not anybody searches. Without the predicate it carried the
+             * names of the merchant's UNPUBLISHED products — measured by rendering
+             * `/{slug}/home` and finding an inactive product's name in the body.
+             *
+             * `$CategoryList` two lines up is already `Category::where('status', 1)`, and
+             * `HomeController::product_page_filter` — the storefront's own filter panel — is already
+             * `->where('status', 1)`. So the rule exists in this requirement's surface and three
+             * doors skipped it; this applies the existing rule rather than inventing one.
+             *
+             * `products.status` is `integer default 1 comment '0 => Inactive, 1 => Active'`, so a
+             * store that has never deactivated anything sees no change at all.
+             *
+             * NOT BOUNDED, and that is deliberate: this is still the WHOLE published catalogue on
+             * every page, which is a real performance problem. A `limit()` would silently drop
+             * products out of the dropdown, which is a UX decision and not this change's to take.
+             * Reported rather than guessed at.
+             */
             $search_products = Product::where('store_id', $store->id)
+            ->where('status', 1)
             ->pluck('name', 'id');
             $languages = Utility::languages();
             
@@ -170,8 +222,31 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
 
             Theme::set($currentTheme);
 
-            $currantLang = \Cookie::get('LANGUAGE') ?? $store->default_language;
-           
+            /*
+             * `P03-MP-01(a)` — THE URL'S OWN LOCALE, AND THIS IS THE RESOLVER THAT DECIDES A PAGE.
+             *
+             * There are three locale resolvers on the public surface and this composer is the LAST
+             * one to run on a page render: `SetLocate` (appended to the whole `web` group), then
+             * `ThemeLanguage` (route middleware), then this. `ThemeLanguage`'s own docblock records
+             * what that ordering cost — a cross-tenant locale defect in the middleware was masked
+             * for months because this composer overwrote it on every page, and only a JSON route,
+             * which composes no view, exposed it.
+             *
+             * So a locale-addressable URL that taught only the middleware would have changed
+             * `<html lang>` and left `$currantLang` — and with it the `dir` attribute all three
+             * theme layouts build from it — answering with the store's default. The Arabic page
+             * would have been laid out left to right.
+             * `MultilingualLocaleResolutionTest` asserts `lang` and `dir` on every locale case for
+             * exactly that reason, and its first draft's wrong oracle is recorded there.
+             *
+             * `forRequest()` answers null for every URL that names no locale and for every route
+             * that is not public content, so the existing cookie-then-store ladder is untouched on
+             * every request that reaches it today.
+             */
+            $currantLang = \App\Support\Seo\PublicLocales::forRequest()
+                ?? \Cookie::get('LANGUAGE')
+                ?? $store->default_language;
+
             App::setLocale($currantLang);
             $data = [
                 'languages' => $languages,
@@ -193,6 +268,29 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
         });
 
         
+        /*
+         * `PRD-005` / `GAP-184` -- THE HISTORICAL BUNDLE READ.
+         * `BundleProductMemberOwnershipGuard` closed the write side; a `bundle_products` row
+         * written before it existed can still name another tenant's products, and the vendored
+         * `Workdo\BundleProduct\app\Providers\ViewComposer::boot()` reads BOTH the row and its
+         * members with no `store_id` predicate -- on a page that needs no login. Registered by
+         * NAME for the same reason as the two registrations at the top of this method: the
+         * `bundle-product::` namespace exists only while the module is loaded. See the composer
+         * for why this is not an override view, and why neither of its two arms can widen what
+         * the page shows.
+         *
+         * LAST IN THIS METHOD ON PURPOSE, not beside its two siblings: eleven files cite this one
+         * by LINE (`ViewServiceProvider:23`, `:50-55`, `:63-68`, `:65`, `:89-106`, `:101,128`,
+         * `:173` and more), so a registration added at the top would have made every one of them
+         * stale -- CLAUDE.md's line-keyed-citation hazard, arriving in the file that carries the
+         * most of them. Composer order is observable only among composers of the SAME view name,
+         * and this view name is shared with nothing, so the position costs nothing behaviourally.
+         * Measured: lines 1-252 are byte-identical to the previous revision.
+         */
+        View::composer(
+            \App\View\Composers\BundleProductStorefrontScope::VIEWS,
+            \App\View\Composers\BundleProductStorefrontScope::class
+        );
     }
 
     /**

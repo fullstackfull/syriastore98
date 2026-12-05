@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Theme\ThemePayload;
+use App\Support\Theme\ThemeSectionOrderSnapshot;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * PHASE 03 M3-C — ONE SAVED THEME CONFIGURATION: A DRAFT, A PUBLISHED SNAPSHOT, OR AN ARCHIVED ONE.
  * ================================================================================================
  *
- * NOT `Cachable`, AND THAT IS A DECISION. 79 of the 95 models in this directory use the trait and
+ * NOT `Cachable`, AND THAT IS A DECISION. Most models in this directory use the trait and
  * the 16 exceptions are deliberate. This is the 17th. A raw write leaves Eloquent reads -- route
  * model binding included -- serving the pre-write row, and under `CACHE_STORE=array` that survives
  * a whole test run; it has produced three measured false readings in this project. Version rows are
@@ -97,8 +98,44 @@ class ThemeVersion extends Model
             ->orderByDesc('version_no');
     }
 
-    /** The decoded `name => value` override set. Never re-encoded; see ThemePayload. */
+    /**
+     * THE THEME SETTINGS IN THIS SNAPSHOT -- and NOT the section ordering stored beside them.
+     *
+     * `P03-B-06`. A snapshot's payload now also carries the merchant's saved SECTION ORDERING,
+     * under `ThemeSectionOrderSnapshot::KEY_PREFIX` keys, so that a published version reproduces
+     * the layout it recorded and a rollback restores it. Those keys are NOT theme fields:
+     * `ThemeSettingValidator::validate()` refuses any name the theme does not declare, so handing
+     * them to it would make every publish refuse with *"the snapshot contains values this theme no
+     * longer accepts"*.
+     *
+     * So this method keeps meaning exactly what its two callers already mean by it -- the settings
+     * to validate, and the settings to merge over the theme's defaults -- and `sectionOrders()` is
+     * the other half. A payload written before `P03-B-06` carries no reserved keys, so both answers
+     * are what they always were, which is why no existing version changes behaviour.
+     *
+     * Values are never re-encoded; see ThemePayload for why that is load-bearing.
+     */
     public function settings(): array
+    {
+        return ThemeSectionOrderSnapshot::withoutReservedKeys($this->decodedPayload());
+    }
+
+    /**
+     * THE SECTION ORDERING IN THIS SNAPSHOT, as `pageSlug => ordering string`.
+     *
+     * Empty for every version written before `P03-B-06`, and for a store that has never reordered
+     * a page -- in which case `ThemeSectionOrderSnapshot::restore()` writes nothing and a publish
+     * touches `theme_customize_orders` not at all.
+     *
+     * @return array<string,string>
+     */
+    public function sectionOrders(): array
+    {
+        return ThemeSectionOrderSnapshot::split($this->decodedPayload())[1];
+    }
+
+    /** The whole payload, settings and ordering together -- what `payload_hash` vouches for. */
+    public function decodedPayload(): array
     {
         return ThemePayload::decode((string) $this->payload);
     }

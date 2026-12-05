@@ -59,7 +59,7 @@ class OperatorUnchosenStoreReportsTest extends SecurityTestCase
      *   /category-order-reports   200  clean
      *   /brand-order-reports      200  clean
      *   /product-order-reports    200  clean   <- see the correction below
-     *   /order-reports-chart      500  `no such function: MONTH`
+     *   /order-reports-chart      500  `no such function: MONTH`   <- see the 2026-12-01 note
      *   /order-report             404  (not a route; it was a guess)
      *
      * CORRECTED 2026-11-23 (P5-R7-A). This list said `/product-order-reports 500 no such
@@ -70,18 +70,40 @@ class OperatorUnchosenStoreReportsTest extends SecurityTestCase
      * annotated, because a measured claim that has stopped being true is the kind of comment
      * this project treats as a defect in its own right.
      *
-     * The ONE remaining 500 is the standing SQLite limitation -- that handler uses `MONTH(` in
-     * `selectRaw` and SQLite has no such function -- and its DEBUG ERROR PAGE dumps the failing
-     * query's rows, so the decoy amount appears in 672 KB of stack trace. That is a test
-     * artifact, NOT a leak: in production `APP_DEBUG` is false and the same request is a plain
-     * 500. Asserting over that page would be asserting about Laravel's error renderer, so that
-     * handler stays covered by the SOURCE CENSUS and the resolver assertions in this file --
-     * the same split `LastMonthWindowOverflowTest` uses, for the same reason.
+     * CORRECTED AGAIN 2026-12-01. THERE IS NO REMAINING 500. The paragraph here described one --
+     * *"the standing SQLite limitation ... its DEBUG ERROR PAGE dumps the failing query's rows, so
+     * the decoy amount appears in 672 KB of stack trace"* -- and that was true of
+     * `/order-reports-chart` until the `GAP-221` dialect rewrite removed every `MONTH()`/`YEAR()`
+     * projection from the three chart handlers. `ReportController` now holds **zero** MySQL-only
+     * constructs in the whole file, asserted in both directions by
+     * `InlineMoneyAccumulationCensusTest::test_no_handler_in_the_controller_carries_a_mysql_only_construct`.
+     *
+     * So `/order-reports-chart` has moved INTO the driven list above and the source census below is
+     * kept rather than retired, for the reason it already gave: a handler that is reachable today
+     * can stop being so. The old paragraph is quoted because it is what two other test files still
+     * cite as their reason for pinning source instead of driving a route.
      */
     private const REPORT_URIS = [
         '/category-order-reports',
         '/brand-order-reports',
         '/product-order-reports',
+        /*
+         * ADDED 2026-12-01, AND IT IS THE THIRD TIME THIS LIST HAS GROWN BY A HANDLER THAT STOPPED
+         * BEING UNREACHABLE. `/order-reports-chart` answered `no such function: MONTH` until the
+         * `GAP-221` dialect rewrite removed all 43 `MONTH()`/`YEAR()` projections from the three
+         * chart handlers; the figures were proved identical on MariaDB before and after
+         * (`verify-report-chart-dialect-equivalence-on-mysql.php`). So this route's storeless-
+         * operator behaviour is now asserted over HTTP against the rendered page, where the decoy
+         * amount would actually appear, instead of only in the source census below.
+         *
+         * `/reports-chart` and `/order-reports-chart-data` are reachable too and are NOT added
+         * here, for a stated reason rather than an oversight: this list drives each URI as a
+         * storeless operator and asserts store 1's money is absent, and the two left out are the
+         * customer-count series and the bar variant of the one added. Adding them would be three
+         * assertions of one property. The property for all three is held by
+         * `ChartReportsSuiteReachabilityTest::test_another_stores_orders_move_no_figure_on_any_of_the_three_screens`.
+         */
+        '/order-reports-chart',
     ];
 
     /** Store 1 as a DECOY tenant with recognisable money, plus a second real tenant. */
@@ -179,11 +201,15 @@ class OperatorUnchosenStoreReportsTest extends SecurityTestCase
     public function test_the_source_narrowing_of_both_handlers_is_named_individually(): void
     {
         /*
-         * `order_reports_chart` answers 500 under SQLite (`no such function: MONTH`), so no HTTP
-         * assertion can reach it; its narrowing is asserted where it IS visible, in the source of
-         * the method, read comment-stripped. Named individually rather than relying on the
-         * whole-file census, so that deleting one handler's narrowing cannot hide behind the
-         * other 13 still being correct.
+         * BOTH handlers are now reachable, and this census is kept anyway. It used to read
+         * *"`order_reports_chart` answers 500 under SQLite (`no such function: MONTH`), so no HTTP
+         * assertion can reach it"*, which stopped being true on 2026-12-01; the route is driven
+         * over HTTP by `REPORT_URIS` above. The source assertion stays because it is a DIFFERENT
+         * claim: an HTTP case proves store 1's money is absent from one rendered page, while this
+         * proves each handler reads the guarded resolver and not the bare helper -- which is the
+         * property that would silently regress for a principal no fixture happens to drive. Named
+         * individually rather than relying on the whole-file census, so that deleting one handler's
+         * narrowing cannot hide behind the other 13 still being correct.
          *
          * RENAMED 2026-11-23 (P5-R7-A). This was `test_the_two_suite_unreachable_handlers_...`
          * and only ONE of the two is unreachable now: `order_product_reports` lost both of its
@@ -221,8 +247,9 @@ class OperatorUnchosenStoreReportsTest extends SecurityTestCase
         /*
          * WHAT IS ACTUALLY TRUE HERE, measured rather than assumed -- an earlier version of this test
          * drove `/product-order-reports` and "found a leak" that was really Laravel's debug error
-         * page dumping the failing query's rows (that route answers 500 under SQLite: `no such
-         * function: MONTH`).
+         * page dumping the failing query's rows (that route answered 500 under SQLite: `no such
+         * function: MONTH`, until P5-R7-A removed both calls -- and as of 2026-12-01 no handler in
+         * the controller answers that way at all).
          *
          * `reportSelectionWithinCurrentStore()` returns `$selected` UNNARROWED for a canonically
          * spelled operator, via a bypass that predates GAP-223(b). So the selection was never

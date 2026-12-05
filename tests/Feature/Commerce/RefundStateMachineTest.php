@@ -100,8 +100,8 @@ class RefundStateMachineTest extends TestCase
      * application, and so the claim "'Pending' is not a refund state" is backed
      * by a measurement rather than by a grep I ran once.
      *
-     * The evidence: AccountProfileController::refundOrder() creates a request
-     * with 'Processing'; OrderRefundDataTable:51 branches on it. A repository-wide
+     * The evidence: AccountProfileController::order_refund_request() creates a
+     * request with 'Processing'; OrderRefundDataTable:51 branches on it. A repository-wide
      * search for refund_status literals in app/, resources/, packages/ and
      * themes/ yields exactly Processing, Accept, Cancel and Refunded -- and
      * notably NOT 'Pending'. tests/Feature/Security/OrderRefundAuthorizationTest
@@ -368,6 +368,7 @@ class RefundStateMachineTest extends TestCase
     {
         $this->createRefundSchema();
         $this->asSuperAdmin();
+        $this->allowsRestock();
 
         $productId = $this->makeProduct(['product_stock' => 5]);
 
@@ -413,6 +414,7 @@ class RefundStateMachineTest extends TestCase
     {
         $this->createRefundSchema();
         $this->asSuperAdmin();
+        $this->allowsRestock();
 
         $productId = $this->makeProduct(['product_stock' => 5]);
 
@@ -763,6 +765,130 @@ class RefundStateMachineTest extends TestCase
         $this->dropRefundSchema();
     }
 
+    /**
+     * P4-F084 — ACCEPT -> REFUNDSTOCK -> CANCEL DOUBLE-COUNTS THE RETURNED UNITS, AND NOTHING IN
+     * THIS SUITE HAD EVER MEASURED IT.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `GAP-140` closed `P4-F083` — the refund door now participates in the `LINE_STOCK_RESTORED`
+     * protocol — and recorded that **`P4-F084`'s own half is still open**: *"`Accept` ->
+     * `RefundStock` -> `Cancel` still restores the order's `qty` while the stock credit stands; the
+     * new stamp closes the knock-on double credit for a FULL refund but not a partial one, and not
+     * the order/stock mismatch itself."*
+     *
+     * `RefundStock()` credits inventory and refuses its own replay. `CancelRefundStatus()` does not
+     * only set a status: it **adds the refunded quantities back onto the order's `product_json`**
+     * and recomputes `product_price` and `final_price` from the result. Neither consults the other,
+     * so running them in that order leaves the units counted in BOTH places: credited to stock as
+     * returned, and restored onto the order as never returned.
+     *
+     * THIS CASE PINS THE PRESENT BEHAVIOUR WITH ITS FIGURES AND DOES NOT REPAIR IT. The repair is
+     * in `OrderRefundController` — either a refusal on cancel once the stock has come back, or a
+     * compensating debit — and that file is the refund money path, which is reserved. Escalated
+     * rather than guessed at, and `RefundStockCrossDoorTest`'s own header records the same
+     * boundary. What this adds is that the defect is now MEASURED in the suite instead of described
+     * in a findings document: the day somebody fixes it, this case fails and says what to do.
+     *
+     * THE INVARIANT IS STATED AS WELL AS THE FIGURES, because it is what any legitimate fix must
+     * satisfy and it is the thing a figure-only pin cannot express: **units still recorded as sold
+     * on the order, plus units credited back to stock, must equal the pre-refund total.** It holds
+     * before the sequence and is broken after it, by exactly the credited quantity.
+     *
+     * TWO TRAPS THE FINDINGS DOCUMENT NAMES, AND BOTH ARE LIVE HERE. The two endpoints read
+     * DIFFERENT request keys — `RefundStock` takes `refundId`, `CancelRefundStatus` takes
+     * `refund_id` — so one spelling for both makes a call miss its argument and the case passes
+     * for the wrong reason. And every read-back goes through `DB::table()`: `Order` and `Product`
+     * are both `Cachable`, and under `CACHE_STORE=array` a cached row outlives the write for the
+     * rest of the test.
+     *
+     * INVERT THIS CASE WHEN THE DEFECT IS FIXED. Do not delete it: the invariant assertion is the
+     * part worth keeping, and it is written so that either legitimate fix satisfies it.
+     */
+    public function test_a_refund_whose_stock_came_back_is_still_restored_onto_the_order(): void
+    {
+        $this->createRefundSchema();
+        $this->asSuperAdmin();
+        $this->allowsRestock();
+
+        $productId = $this->makeProduct(['product_stock' => 95]);
+
+        /* The post-refund-request shape: the line's own qty has already been reduced by the two
+           units requested back, and `refunded_qty` records them. */
+        $orderId = $this->makeOrder([
+            'product_json' => json_encode([[
+                'product_id' => $productId,
+                'variant_id' => 0,
+                'qty' => 3,
+                'refunded_qty' => 2,
+                'refunded_value' => 200,
+                'final_price' => 300,
+            ]]),
+            'product_price' => 300.0,
+            'final_price' => 300.0,
+        ]);
+
+        $refundId = $this->makeRefund('Accept', [
+            'order_id' => $orderId,
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => $productId, 'quantity' => 2],
+            ]),
+        ]);
+
+        $unitsOnOrderBefore = 3;
+        $this->assertSame(95, $this->stockOf($productId),
+            'premise: the fixture stock is what this case computes from');
+
+        /* Door 1: the stock credit. `refundId`, which is the key THIS endpoint reads. */
+        $restock = $this->controller()->RefundStock($this->request(['refundId' => $refundId]));
+
+        $this->assertSame(200, $restock->getStatusCode(),
+            'premise: the restock must succeed, or the sequence under test never happened');
+        $this->assertSame(97, $this->stockOf($productId),
+            'premise: the two returned units must reach stock, or nothing is double-counted');
+
+        /* THE INVARIANT HOLDS HERE: 3 units still on the order + 2 credited back = the 5 sold. */
+        $this->assertSame(
+            5,
+            $unitsOnOrderBefore + ($this->stockOf($productId) - 95),
+            'premise: before the cancel, the units are accounted for exactly once'
+        );
+
+        /* Door 2: the cancel. `refund_id`, which is the key THIS endpoint reads. */
+        $cancel = $this->controller()->CancelRefundStatus($this->request(['refund_id' => $refundId]));
+
+        $this->assertSame(200, (int) $cancel->getStatusCode(),
+            'PINNED, NOT ENDORSED: a cancel after the stock has already come back is accepted '
+            . 'today. If this is now 422 the P4-F084 refusal has been implemented: invert this '
+            . 'case rather than deleting it.');
+
+        $order = $this->orderRow($orderId);
+        $line = json_decode((string) $order->product_json, true)[0];
+
+        $this->assertSame(5, (int) $line['qty'],
+            'PINNED: the cancel put the two units back on the order line (3 -> 5) although they '
+            . 'had already been credited to stock');
+        $this->assertSame(0, (int) ($line['refunded_qty'] ?? 0),
+            'PINNED: and cleared the record that they had ever been returned, so nothing on the '
+            . 'order remembers the credit');
+        $this->assertSame(500.0, (float) $order->final_price,
+            'PINNED: the order total was recomputed from the restored line (300.00 -> 500.00)');
+        $this->assertSame(97, $this->stockOf($productId),
+            'PINNED: the stock credit was NOT reversed, which is the other half of the mismatch');
+
+        /* THE INVARIANT, BROKEN, and this is the assertion a fix must satisfy either way:
+           a refusal leaves 3 + 2 = 5, and a compensating debit leaves 5 + 0 = 5. */
+        $this->assertSame(
+            7,
+            (int) $line['qty'] + ($this->stockOf($productId) - 95),
+            'P4-F084, MEASURED: 5 units are recorded sold on the order while 2 are credited back '
+            . 'to inventory as returned — 7 units accounted for where 5 were sold. Either '
+            . 'legitimate fix (refuse the cancel, or debit the stock with it) brings this back to '
+            . '5, and THAT is the assertion to keep when this case is inverted.'
+        );
+
+        $this->dropRefundSchema();
+    }
+
     // -----------------------------------------------------------------
     // Fixture.
     // -----------------------------------------------------------------
@@ -807,6 +933,22 @@ class RefundStateMachineTest extends TestCase
         return $code;
     }
 
+    /**
+     * GAP-140 / P4-F086: store 1 -- this suite's only tenant, the one `asSuperAdmin()` points
+     * `current_store` at -- restocks from refund requests. The two cases that expect a CREDIT need
+     * it; the ones that expect a refusal must not have it, or they would stop telling the state
+     * machine's 422 from the policy's 403. The gate's own legs belong to
+     * `RefundPolicyEnforcementTest`.
+     */
+    private function allowsRestock(): void
+    {
+        DB::table('order_refund_settings')->insert([
+            'name' => 'manage_stock', 'is_active' => 1,
+            'user_id' => 1, 'store_id' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     private function asSuperAdmin(): void
     {
         $id = DB::table('users')->insertGetId([
@@ -838,6 +980,26 @@ class RefundStateMachineTest extends TestCase
             $table->string('type')->nullable();
             $table->unsignedBigInteger('current_store')->nullable();
             $table->rememberToken();
+            $table->timestamps();
+        });
+
+        /*
+         * GAP-140 / P4-F086. `RefundStock()` reads the store's `manage_stock` refund setting, so
+         * this hand-built schema needs the table the real application has -- mirroring
+         * database/migrations/2024_02_07_090422 minus the foreign key, as the tables around it do.
+         *
+         * MEASURED: without it the read raised `no such table: order_refund_settings`. The gate
+         * now fails CLOSED on that rather than throwing, which turned the error into a 403 -- a
+         * refusal for the wrong reason, which is worse, because the two cases that expect a CREDIT
+         * would have looked like policy refusals. `allowsRestock()` supplies the row; the cases
+         * that expect the state machine's 422 deliberately do not call it.
+         */
+        Schema::create('order_refund_settings', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->integer('is_active')->default(0);
+            $table->unsignedBigInteger('store_id')->nullable()->index();
             $table->timestamps();
         });
 
@@ -947,7 +1109,7 @@ class RefundStateMachineTest extends TestCase
 
     private function dropRefundSchema(): void
     {
-        foreach (['store_wallet_transactions', 'store_order_financials', 'store_wallets', 'order_notes', 'product_variants', 'products', 'order_refunds', 'orders', 'users'] as $table) {
+        foreach (['store_wallet_transactions', 'store_order_financials', 'store_wallets', 'order_notes', 'product_variants', 'products', 'order_refund_settings', 'order_refunds', 'orders', 'users'] as $table) {
             Schema::dropIfExists($table);
         }
     }

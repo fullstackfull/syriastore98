@@ -1,0 +1,88 @@
+
+FRAGMENTS CAPTURED: 27 of 29
+    brand-sales-body           combos=4  chars=1271
+    category-sales-body        combos=4  chars=840
+    customer-status-toggle     combos=4  chars=0
+    customer-status-toggle-off combos=4  chars=0
+    finance-add-balance-modal  combos=4  chars=49
+    finance-deduct-balance-modal combos=4  chars=75
+    finance-payment-status-inline combos=4  chars=57
+    finance-withdrawal-actions combos=4  chars=102
+    finance-withdrawal-reject-modal combos=4  chars=90
+    finance-withdrawal-request-modal combos=4  chars=129
+    order-filter-bar           combos=4  chars=307
+    order-note-author          combos=4  chars=156
+    order-preview-panel        combos=4  chars=369
+    order-saved-views          combos=4  chars=32
+    order-view-modal           combos=4  chars=256
+    product-filter-bar         combos=4  chars=245
+    product-filter-bar-applied combos=4  chars=313
+    product-preview-panel      combos=4  chars=277
+    product-sales-body         combos=4  chars=441
+    stock-low-rows             combos=4  chars=273
+    stock-most-rows            combos=4  chars=491
+    stock-out-rows             combos=4  chars=252
+    variant-delete-dialog      combos=4  chars=146
+    variant-panels-create      combos=4  chars=6
+  ! variant-panels-rebuild     combos=3  chars=120
+    variant-panels-saved       combos=4  chars=79
+    x-datatable                combos=4  chars=916
+
+FINDINGS: 43  {"premise":9,"latin":34}
+
+premise | container #customer-table td:has(.ss-badge__dot) is not in the DOM
+   x4  customer-status-guest/en-ltr-light, customer-status-guest/en-ltr-dark, customer-status-guest/ar-rtl-light, customer-status-guest/ar-rtl-dark
+
+premise | landed on /customer, asked for /flash-sale
+   x4  flash-sale-status-cell/en-ltr-light, flash-sale-status-cell/en-ltr-dark, flash-sale-status-cell/ar-rtl-light, flash-sale-status-cell/ar-rtl-dark
+
+latin | "Soaps" in "Soaps"
+   x4  category-sales-body/ar-rtl-light, stock-out-rows/ar-rtl-light, category-sales-body/ar-rtl-dark, stock-out-rows/ar-rtl-dark
+
+latin | "Other Payment" in "Other Payment"
+   x2  order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+latin | "Homeware" in "Homeware"
+   x2  category-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark
+
+latin | "Scarves Shawls" in "Scarves & Shawls"
+   x2  category-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark
+
+latin | "Damascene Silk" in "Damascene Silk"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Aleppo Weave" in "Aleppo Weave"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Homs Cotton" in "Homs Cotton"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Hand-loomed Table Runner" in "Hand-loomed Table Runner"
+   x2  stock-low-rows/ar-rtl-light, stock-low-rows/ar-rtl-dark
+
+latin | "Brocade Cushion Cover" in "Brocade Cushion Cover"
+   x2  stock-out-rows/ar-rtl-light, stock-out-rows/ar-rtl-dark
+
+latin | "Linen Tea Towel Set" in "Linen Tea Towel Set"
+   x2  stock-most-rows/ar-rtl-light, stock-most-rows/ar-rtl-dark
+
+latin | "account" in "Probe account"
+   x2  finance-withdrawal-actions/ar-rtl-light, finance-withdrawal-actions/ar-rtl-dark
+
+latin | "S-Natural" in "S-Natural"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "S-Indigo" in "S-Indigo"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "M-Natural" in "M-Natural"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "M-Indigo" in "M-Indigo"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "Indigo" in "Indigo"
+   x2  variant-panels-create/ar-rtl-light, variant-panels-create/ar-rtl-dark
+
+premise | the screenshot was refused, so there is no evidence for this combination: page.screenshot: Clipped area is either empty or outside the resulting image  (clip {"x":272,"y":907.5625,"width":663.90625,"height":269.5})
+   x1  variant-panels-rebuild/en-ltr-light

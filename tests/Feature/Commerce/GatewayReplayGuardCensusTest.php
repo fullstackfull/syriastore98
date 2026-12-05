@@ -3,6 +3,7 @@
 namespace Tests\Feature\Commerce;
 
 use Tests\Support\Commerce\OrderWriteCensus;
+use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -62,6 +63,11 @@ use Tests\TestCase;
  */
 class GatewayReplayGuardCensusTest extends TestCase
 {
+    /* A census over source must not be satisfied by PROSE about the thing it measures --
+       CLAUDE.md records that trap eight times, and this file's own docblocks name every
+       symbol asserted below. */
+    use StripsSourceComments;
+
     /** It is a gateway return, and the writing method takes the `Cache::add()` replay claim. */
     private const GUARDED = 'gateway-return/guarded';
 
@@ -137,15 +143,25 @@ class GatewayReplayGuardCensusTest extends TestCase
             'route("store.payment.status") — the SHARED storefront return that the plan-only '
             . 'gateways also redirect to. The highest-traffic guarded path in the codebase.'],
 
-        'PayUPaymentController.php::getProductStatus' => [self::UNGUARDED,
-            'THE TRAIT IS INERT HERE. PayUPaymentController imports GuardsGatewayReturn (:23) and '
-            . 'uses it (:28) but never calls claimGatewayReturn(), so the import protects nothing. '
-            . 'It is also UNREACHABLE on the current route table — no route resolves to '
+        'PayUPaymentController.php::getProductStatus' => [self::GUARDED,
+            'PayU return. GUARDED SINCE 2026-12-01 (P01-D2), and the eighth of the eight '
+            . 'gateway-return writers to be. THE TRAIT USED TO BE INERT HERE: the file imported '
+            . 'GuardsGatewayReturn and used it in the class body and never called '
+            . 'claimGatewayReturn(), so the import protected nothing — and the census this file '
+            . 'replaced counted it among the guarded for exactly that reason, because '
+            . 'str_contains($source, "GuardsGatewayReturn") reads an import rather than a call. '
+            . 'It is STILL UNREACHABLE on the current route table — no route resolves to '
             . 'getProductStatus; the PayU routes are pay/{pay}, plan-pay-with-payu, '
             . 'plan-payu-payment/status/{plan_id} and store-payu-payment/status, and the last '
-            . 'redirects to route("store.payment.status") rather than calling this method. '
-            . 'Recorded in-repo as F94. Unreachable is why it is not urgent; unguarded is why it '
-            . 'is not listed as protected.'],
+            . 'redirects to route("store.payment.status"), i.e. into '
+            . 'PaymentController::getProductStatus, which already claims. Recorded in-repo as '
+            . 'F94. THE CLAIM WAS ADDED WHILE UNREACHABLE BECAUSE NOTHING WOULD ANNOUNCE A ROUTE '
+            . 'BEING ADDED, and removal was considered and is the owner\'s: deleting a payment '
+            . 'handler is not a conservative act. Both facts are pinned separately by '
+            . 'Tests\\Feature\\Commerce\\PayuReturnTakesItsReplayClaimTest — the claim is '
+            . 'driven (a replay is refused, a different checkout is not), and the absence of a '
+            . 'route is asserted against the real table with a reachability control — so the day '
+            . 'one of the two changes, the failure says which.'],
 
         'PaymentController.php::whatsapp' => [self::PUBLIC_NON_GATEWAY,
             'POST {storeSlug?}/whatsapp and POST {storeSlug?}/telegram (routes/customer.php:184-185), '
@@ -276,16 +292,19 @@ class GatewayReplayGuardCensusTest extends TestCase
             [
                 // ksort order, so the keys read in the order the comparison makes.
                 self::CLIENT_API => 3,
-                self::GUARDED => 7,
-                self::UNGUARDED => 1,
+                self::GUARDED => 8,
                 self::MERCHANT => 2,
                 self::NOT_A_WRITE => 2,
                 self::PUBLIC_NON_GATEWAY => 1,
             ],
             $buckets,
-            'E14 PAYMENT HALF, MEASURED 2026-10-31, re-measured 2026-11-09 — 16 customer-order '
-            . 'write sites in 11 files. Seven gateway returns claim; one (PayU) imports the trait '
-            . 'without calling it and is unreachable anyway; three client-API writers and one '
+            'E14 PAYMENT HALF, MEASURED 2026-10-31, re-measured 2026-11-09, AND RE-MEASURED '
+            . '2026-12-01 WHEN THE LAST UNGUARDED GATEWAY RETURN WAS GUARDED (P01-D2) — 16 '
+            . 'customer-order write sites in 11 files. ALL EIGHT gateway returns now claim: PayU '
+            . 'was the eighth, importing the trait without calling it, and the bucket '
+            . '`gateway-return/unguarded` is now EMPTY and its key is gone from this comparison '
+            . 'rather than left at zero, because a bucket with no members is not a finding. '
+            . 'Three client-API writers and one '
             . 'unauthenticated storefront writer have no idempotency control of any kind; two are '
             . 'merchant-typed; TWO are not writes. The sixteenth is '
             . '`OrderController::order_grid_view`, which P2.5-ORD-10 gave the same '
@@ -423,28 +442,747 @@ class GatewayReplayGuardCensusTest extends TestCase
     }
 
     /**
-     * F216's durable half exists, and recording that it is NOT wired into any order writer keeps
-     * two facts from being confused: a UNIQUE index being ready is not a path being protected.
+     * `P01-D2` — THE DURABLE REFERENCE IS WIRED IN, AND THIS CASE IS **INVERTED** FROM THE ONE IT
+     * REPLACES.
+     * ============================================================================================
+     *
+     * It read `test_the_durable_reference_exists_and_is_wired_into_no_order_writer_yet` and
+     * FAILED if any site file so much as mentioned `GatewayReference`. That was the honest
+     * measurement for as long as it was true: every caller of `claim()`, `claimState()` and
+     * `bind()` in the whole tree was a test, so the control actually in force on a gateway return
+     * was `GuardsGatewayReturn`'s **cache** claim, and `GAP-009`'s next action was to name which
+     * writers the claim covers.
+     *
+     * **IT IS NOW WIRED, SO THE CASE IS INVERTED RATHER THAN DELETED** — this project's rule for a
+     * pin whose answer has changed, the same way `J39` inverted two cap-basis pins when the owner
+     * ruled. Deleting it would leave nothing asserting the wiring, which is the state the old case
+     * existed to report.
+     *
+     * WHERE IT IS WIRED, AND WHY NOT IN THE SEVEN HANDLERS. The old case's own failure message
+     * demanded *"this census must say which method and on which transactional path"*, so:
+     *
+     *   - the CLAIM is in `GuardsGatewayReturn::claimGatewayReturnDurably()`, called from
+     *     `claimGatewayReturn()` AFTER the cache claim and before any write, so every one of the
+     *     seven guarded returns takes it without a single controller edit;
+     *   - the BIND is in `OrderObserver::created()`, the one place every order write passes
+     *     through, so no write branch can be missed.
+     *
+     * That placement is itself the finding this census produced twice: the previous census read a
+     * writer as guarded *because its sibling in the same file claimed*, and
+     * `PayUPaymentController` imports the guard trait and never calls it. Two of the seven return
+     * handlers are over 1,300 lines with several write branches. A control that must be remembered
+     * at every branch is a control that will be missed at one — so it is placed where remembering
+     * is not required.
+     *
+     * WHAT IS ASSERTED, and each half is load-bearing:
+     *
+     *   1. THE SERVICE IS CALLED FROM `app/`, not only from tests. That is the exact thing whose
+     *      absence the old case recorded.
+     *   2. THE CLAIM IS ON THE SAME PATH AS THE REFUSAL. `claimGatewayReturn()` must return the
+     *      durable claim's answer — a durable claim whose result is computed and discarded
+     *      protects nothing, which is `PayUPaymentController`'s inert trait import in a different
+     *      spelling.
+     *   3. THE CACHE CLAIM IS STILL FIRST AND STILL THERE. Replacing it would lose the one case
+     *      the durable claim cannot cover (a transaction rollback takes the row with it and leaves
+     *      the cache entry), and `GatewayReturnDurableClaimTest` drives that.
+     *   4. THE BIND IS WIRED. Without it every successful checkout enters
+     *      `GatewayReference::unreconciled()` — D-29.4's review queue for captures that produced NO
+     *      order — and the merchant finance screen lists its own successes as unreconciled money.
+     *   5. NO SITE FILE WAS EDITED FOR THIS. The seven controllers are untouched, which is what
+     *      makes the coverage structural rather than per-branch; if one ever does reference the
+     *      service, this census must say which method and on which transactional path, exactly as
+     *      the old case demanded.
+     *
+     * NOT A BEHAVIOUR TEST. Whether the claim actually refuses a replay is
+     * `GatewayReturnDurableClaimTest`'s job, over the four returns whose writer is reachable here.
+     * This asserts the WIRING, which is what was absent and what a later edit could quietly undo.
      */
-    public function test_the_durable_reference_exists_and_is_wired_into_no_order_writer_yet(): void
+    /**
+     * WHICH GUARDED RETURNS THE DURABLE CLAIM COVERS — **SEVEN OF THE EIGHT**, AND THE EIGHTH IS
+     * NAMED.
+     * ============================================================================================
+     *
+     * `P01-D2`'s own next action was to *name the writers covered*, so this census answers it
+     * rather than leaving a reader to infer it from a trait.
+     *
+     * COVERED (7): every guarded return that calls `claimGatewayReturn()` with its default
+     * `$durable = true` — authorizenet, cinetpay, easebuzz, khalti, paiementpro, **payu** (guarded
+     * by the `ana` lane after this slice was written) and the shared
+     * storefront return. They take the durable claim without a single line of their own, because
+     * it is wired in the trait.
+     *
+     * NOT COVERED (1): `NMIPayController::getNMIProductStatus`, which passes `false`. **That is a
+     * residual with a cause, not a configuration choice**, and the cause is an owner decision:
+     * NMI claims BEFORE the charge and is the ONLY caller of `releaseGatewayReturnClaim()` in all
+     * of `app/`, releasing its claim when the gateway declines so a mistyped CVV does not kill the
+     * checkout. The durable claim has no release — D-29.4 forbids one, `GatewayReference` has no
+     * such method, and `UnreconciledCaptureReviewTest` asserts that absence — so a durable row
+     * there would outlive the release and refuse the shopper's genuine retry. MEASURED: with it
+     * on, `UnguardedOrderWriterTrustBoundaryTest::test_a_declined_card_leaves_the_checkout_retryable`
+     * went red and the retry never reached the gateway.
+     *
+     * WHY THIS IS A CASE AND NOT A SENTENCE. An opt-out that nothing asserts is an opt-out that
+     * spreads: the next handler with an awkward path copies it, and the coverage claim rots
+     * silently. So exactly one call site may pass `false`, and it must be NMI's.
+     */
+    public function test_the_durable_claim_covers_every_guarded_return_but_the_one_that_releases(): void
     {
-        $this->assertFileExists(base_path('app/Services/GatewayReference.php'));
+        /*
+         * `F3` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — THIS HUNTED A DANGEROUS SPELLING AND
+         * MISSED THREE, WHICH IS THE FAILURE CLAUDE.md NAMES EXPLICITLY.
+         *
+         * It matched `/claimGatewayReturn\(\s*\$request\s*,[^)]*,\s*false\s*\)/`. Measured, three
+         * ways to opt out slipped past it: `durable: false` as a NAMED ARGUMENT, a `$durable`
+         * VARIABLE holding false, and `…, $this->state(), false)` — the last because `[^)]*`
+         * cannot cross the `)` of an inner call. A list of dangerous spellings is always short by
+         * the one nobody thought of.
+         *
+         * SO THE SAFE SHAPE IS ENUMERATED INSTEAD: a guarded return must call
+         * `claimGatewayReturn()` with exactly THREE arguments. Anything else — a fourth positional,
+         * a named argument, a variable, a spread — is an opt-out by default, whatever it is spelled
+         * like, and lands in the list below. Argument counting is done by walking the parentheses,
+         * so an inner call's own commas and brackets cannot be miscounted.
+         */
+        $optedOut = [];
+
+        foreach (array_keys(self::SITES) as $key) {
+            [$file] = explode('::', $key, 2);
+
+            $body = $this->sourceWithoutComments('app/Http/Controllers/' . $file);
+
+            foreach ($this->claimGatewayReturnArgumentCounts($body) as $count) {
+                if ($count !== 3) {
+                    $optedOut[] = $file;
+                }
+            }
+        }
+
+        $optedOut = array_values(array_unique($optedOut));
+        sort($optedOut);
+
+        $this->assertSame(
+            ['NMIPayController.php'],
+            $optedOut,
+            "EXACTLY ONE GUARDED RETURN MAY OPT OUT OF THE DURABLE CLAIM, and it must be NMI's.
+
+"
+            . "NMI's exemption rests on a fact that is true of no other handler: it is the only "
+            . "caller of releaseGatewayReturnClaim() in app/, because it charges inside the "
+            . "handler and puts the state back on a DECLINE. The durable claim cannot be released "
+            . "(D-29.4), so a row taken there refuses the shopper's own retry.
+
+"
+            . "If a handler was ADDED here, that reasoning does not transfer — read why that path "
+            . "releases, and if it does not, it does not need the opt-out. If NMI was REMOVED, the "
+            . "declined-card retry is broken; UnguardedOrderWriterTrustBoundaryTest::"
+            . "test_a_declined_card_leaves_the_checkout_retryable measures it.
+  "
+            . implode("
+  ", $optedOut)
+        );
+
+        /* And the other six really do take it — by not opting out, which is the default. */
+        $claiming = [];
 
         foreach (array_keys(self::SITES) as $key) {
             [$file, $method] = explode('::', $key, 2);
 
-            $body = (string) file_get_contents(base_path('app/Http/Controllers/' . $file));
-
-            if (! str_contains($body, 'GatewayReference')) {
+            if (($this->measured()[$key] ?? null) === null) {
                 continue;
             }
 
-            $this->fail(
-                $file . ' now references GatewayReference. If the durable claim has been wired in, '
-                . 'this census must say which method and on which transactional path — the owner\'s '
-                . 'rule is that a UNIQUE reference table protects nothing unless the writer invokes '
-                . 'the claim on the actual transactional path.'
+            if (self::SITES[$key][0] !== self::GUARDED) {
+                continue;
+            }
+
+            $claiming[] = $file;
+        }
+
+        /*
+         * EIGHT SINCE THE `ana` LANE GUARDED PayU, which is why this is counted from `self::SITES`
+         * rather than written down: `PayUPaymentController::getProductStatus` was this census's one
+         * UNGUARDED writer and now calls `claimGatewayReturn()` in the three-argument form, so it
+         * takes the durable claim with the rest. The coverage claim is therefore SEVEN OF EIGHT,
+         * not six of seven, and it moved without this workstream touching that file -- which is
+         * exactly the drift a counted premise catches and a written-down figure does not.
+         */
+        $this->assertCount(8, array_unique($claiming),
+            'PREMISE: the guarded population is what the coverage claim above is arithmetic over. '
+            . 'Measured guarded sites: ' . implode(', ', array_unique($claiming)));
+    }
+
+    /**
+     * BOTH CLAIMS KEY ON THE SAME TWO SOURCES — the property that makes one branch unreachable.
+     *
+     * A MUTATION RUN PRODUCED THIS CASE. `M12` of
+     * `tests/Support/bin/mutate-p01d2-durable-claim.py` makes
+     * `claimGatewayReturnDurably()`'s "no identity" branch REFUSE instead of proceed, and it
+     * SURVIVES — not for want of coverage, but because the branch cannot be reached:
+     * `claimGatewayReturn()` returns early when `gatewayReturnClaimKeys()` yields no key, and that
+     * helper reads exactly the same two sources `durableGatewayReference()` does (the gateway's
+     * transaction reference, and the stored `checkout_nonce`). If either yields a key, the other
+     * yields a reference.
+     *
+     * SO THE AGREEMENT IS WHAT IS ASSERTED, not the branch. It is a property of two helpers, not a
+     * law: give the cache claim a third key source and the branch wakes up, in a fail-open
+     * direction that was never driven. This case is what says so on that day — which is the
+     * alternative to either deleting a guard that will matter later, or declaring a survivor and
+     * hoping the reasoning behind it stays true.
+     */
+    public function test_premise_both_claims_key_on_the_same_two_sources(): void
+    {
+        $trait = $this->sourceWithoutComments('app/Http/Controllers/Concerns/GuardsGatewayReturn.php');
+
+        /*
+         * `F4` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — THIS DID NOT CATCH THE DIVERGENCE IT
+         * NAMES, AND THAT WAS MEASURED.
+         *
+         * It asserted TWO HARD-CODED BOOLEANS — "does each method mention the nonce" and "does
+         * each mention `gatewayTransactionReference()`" — so a THIRD key source added to the cache
+         * claim left both booleans `true` on both sides and the case stayed GREEN while the dead
+         * fail-open branch became live. The whole argument for declaring mutation `M12` a safe
+         * survivor rests on this case, so a census that cannot see the divergence makes that
+         * survivor unjustified.
+         *
+         * IT NOW COMPARES THE SET, discovered rather than enumerated: every `self::` constant and
+         * every `$this->` call each helper reads. A new source appears in one set and not the
+         * other, and the sets stop matching — which is the question, rather than a list of the two
+         * sources somebody thought of in 2026.
+         */
+        $sources = [];
+
+        foreach (['gatewayReturnClaimKeys', 'durableGatewayIdentities'] as $method) {
+            $body = $this->methodBodyByBraces($trait, $method);
+
+            $this->assertNotSame('', $body,
+                'PREMISE: ' . $method . '() must still exist, or this census measures nothing and '
+                . 'the unreachability argument behind mutation M12 is unverified.');
+
+            /*
+             * AN *INPUT SOURCE*, NOT EVERY CALL — and the first version of this set got that
+             * wrong, which is worth recording because it reported a divergence that was not one.
+             * It matched every `$this->` call, so `F9`'s `boundedDurableReference()` — a BOUND
+             * applied to an already-extracted value — read as a third key source and the two
+             * helpers "diverged" while reading exactly the same inputs.
+             *
+             * The question is which INPUTS each helper reads, so the set is: every `self::`
+             * constant (the `$state` keys) and every `$this->` call THAT TAKES `$request` (the
+             * request-derived extractors). A transformation of a value already in hand takes
+             * neither, and is correctly invisible. A genuine third source would be one or the
+             * other and would still show up — which is the property `M12`'s declared-survivor
+             * argument needs.
+             */
+            preg_match_all('/self::([A-Z_]+)|\$this->(\w+)\(\s*\$request\b/', $body, $found);
+
+            $read = array_values(array_unique(array_filter(array_merge($found[1], $found[2]))));
+            sort($read);
+
+            $sources[$method] = $read;
+        }
+
+        $this->assertNotEmpty($sources['gatewayReturnClaimKeys'],
+            'PREMISE: the scan found at least one source in the cache claim\'s key builder, or it '
+            . 'is matching nothing and both comparisons below are vacuous.');
+
+        $this->assertSame(
+            $sources['gatewayReturnClaimKeys'],
+            $sources['durableGatewayIdentities'],
+            "THE TWO CLAIMS HAVE DIVERGED, AND THE SET IS WHAT SAYS SO.\n\n"
+            . 'While they read the same sources, a checkout with no identity never reaches the '
+            . 'durable claim at all — it fails open one level up, where the cache claim logs it. '
+            . 'Once they differ, `claimGatewayReturnDurably()`\'s empty-identity branch becomes '
+            . 'LIVE and nothing has ever driven it, and mutation `M12`\'s declared-survivor '
+            . "argument stops holding.\n\n"
+            . '  cache claim reads:   ' . implode(', ', $sources['gatewayReturnClaimKeys']) . "\n"
+            . '  durable claim reads: ' . implode(', ', $sources['durableGatewayIdentities'])
+        );
+
+        /* And the count is stated, so "both empty" cannot satisfy the comparison. */
+        $this->assertGreaterThanOrEqual(2, count($sources['gatewayReturnClaimKeys']),
+            'both claims read at least the nonce and the gateway reference; a set of one means a '
+            . 'source was dropped from BOTH, which the comparison above cannot see');
+    }
+
+    /**
+     * How many arguments each `claimGatewayReturn(...)` call in this source passes.
+     *
+     * WALKS THE PARENTHESES rather than matching a pattern, which is `F3`'s whole lesson: the
+     * regex it replaces could not cross an inner call's `)`, so `…, $this->state(), false)` read
+     * as a three-argument call. Depth-aware counting cannot be fooled that way, and it is blind to
+     * HOW a fourth argument is spelled — positional, named or a variable — because it counts
+     * top-level commas and nothing else.
+     *
+     * Strings are not stripped first: a `claimGatewayReturn(` inside one would be odd, and a
+     * parenthesis inside a string argument would be miscounted. Nothing in this family does either,
+     * and {@see test_premise_the_argument_counter_is_not_fooled_by_an_inner_call()} drives the
+     * shapes that exist.
+     *
+     * @return array<int, int> one count per call site, in source order
+     */
+    private function claimGatewayReturnArgumentCounts(string $source): array
+    {
+        $counts = [];
+        $needle = 'claimGatewayReturn(';
+        $at = 0;
+
+        while (($at = strpos($source, $needle, $at)) !== false) {
+            $i = $at + strlen($needle);
+            $depth = 1;
+            $commas = 0;
+            $sawSomething = false;
+            $length = strlen($source);
+
+            for (; $i < $length && $depth > 0; $i++) {
+                $c = $source[$i];
+
+                if ($c === '(' || $c === '[') {
+                    $depth++;
+                } elseif ($c === ')' || $c === ']') {
+                    $depth--;
+                } elseif ($c === ',' && $depth === 1) {
+                    $commas++;
+                }
+
+                if ($depth === 1 && ! ctype_space($c) && $c !== ',') {
+                    $sawSomething = true;
+                }
+            }
+
+            $counts[] = $sawSomething ? $commas + 1 : 0;
+            $at += strlen($needle);
+        }
+
+        return $counts;
+    }
+
+    /**
+     * `F3` AGAIN, FROM THE FOURTH REVIEW — ARITY ALONE SAYS NOTHING ABOUT *WHAT* IS CLAIMED.
+     * ============================================================================================
+     *
+     * The opt-out census above asserts that every guarded return calls `claimGatewayReturn()` with
+     * exactly three arguments, which closes the four spellings of `$durable = false`. It is blind
+     * to the third argument's CONTENT, and the review named three shapes that pass it green while
+     * the control is worthless:
+     *
+     *   `claimGatewayReturn($request, 'cinetpay', $request->all())` — three arguments, and both
+     *       identities are then ATTACKER-CHOSEN: the checkout nonce the cache claim keys on, and
+     *       the `store_id` the durable row is filed under.
+     *   `claimGatewayReturn($request, 'cinetpay', [])` — three arguments, no nonce, no store, so
+     *       the durable claim returns early and the cache claim keys on the gateway reference
+     *       alone. A silent downgrade to half a control.
+     *   a wrong rail label — three arguments, and the claim is namespaced to a gateway this
+     *       handler is not, so it collides with nothing it should.
+     *
+     * SO THE SAFE SHAPE IS ENUMERATED, as it was for the arity: the third argument must be a BARE
+     * VARIABLE that the SAME METHOD assigns from `$this->storedCheckoutState(`, which is the one
+     * reader of the server-stored state and the thing this whole trait exists to make
+     * authoritative. Anything else — a literal, a call, `$request->all()`, a variable assigned from
+     * somewhere else — is a violation by default, whatever it is spelled like.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * ONE VIOLATION TODAY, AND IT IS NAMED RATHER THAN EXCLUDED.
+     *
+     * `PayUPaymentController::getProductStatus` assigns `$requests_data = Session::get('request_data')`
+     * and then `$requests_data = $request->all()` when that is null — the exact
+     * session-with-request-fallback shape this trait was written to remove, still in place because
+     * the handler was guarded by another lane and its state reader was not changed. So PayU's claim
+     * rests on a nonce and a store the caller may supply.
+     *
+     * WHY IT IS NOT FIXED HERE. The handler is UNREACHABLE — no route on the current table resolves
+     * to it, which `PayuReturnTakesItsReplayClaimTest` asserts separately — so the exposure is
+     * latent, and the file belongs to the lane that guarded it, whose recorded instruction is to
+     * GUARD it and not remove it. Changing another lane's payment handler to satisfy a census this
+     * lane wrote is how two workstreams produce one defect.
+     *
+     * The exception is asserted EXACTLY and in both directions, so it cannot spread and cannot
+     * rot: a second violation fails this case, and so does PayU being fixed.
+     */
+    public function test_the_state_the_claim_is_keyed_on_is_the_stored_checkout_state(): void
+    {
+        $violations = [];
+        $checked = 0;
+
+        foreach (self::SITES as $key => [$bucket]) {
+            if ($bucket !== self::GUARDED) {
+                continue;
+            }
+
+            [$file, $method] = explode('::', $key, 2);
+
+            $body = $this->methodBodyByBraces(
+                $this->sourceWithoutComments('app/Http/Controllers/' . $file),
+                $method
             );
+
+            $this->assertNotSame('', $body,
+                $key . ': the method could not be located, so this census read nothing for it.');
+
+            foreach ($this->claimGatewayReturnStateArguments($body) as $argument) {
+                $checked++;
+
+                if (preg_match('/^\$[A-Za-z_][A-Za-z0-9_]*$/', $argument) !== 1) {
+                    $violations[$key] = $argument;
+
+                    continue;
+                }
+
+                $assignment = $argument . ' = $this->storedCheckoutState(';
+
+                if (! str_contains($body, $assignment)) {
+                    $violations[$key] = $argument . ' (not assigned from storedCheckoutState() here)';
+                }
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(8, $checked,
+            'PREMISE: fewer than eight third arguments were read, so this census is arithmetic '
+            . 'over the wrong population. Read: ' . $checked);
+
+        $this->assertSame(
+            ['PayUPaymentController.php::getProductStatus' => '$requests_data (not assigned from storedCheckoutState() here)'],
+            $violations,
+            "THE STATE A REPLAY CLAIM IS KEYED ON MUST BE THE SERVER-STORED CHECKOUT STATE.\n\n"
+            . "A three-argument call says nothing about what the third argument IS. Handing it "
+            . "\$request->all() keeps the arity and makes both identities attacker-chosen; handing "
+            . "it [] downgrades the claim to the gateway reference alone and logs a fallback "
+            . "nobody reads.\n\n"
+            . "If an entry was ADDED: read storedCheckoutState() and assign from it. If PayU was "
+            . "FIXED, delete it from this expectation and say so — the exception exists only "
+            . "because that handler is unreachable and belongs to another lane.\n  "
+            . json_encode($violations)
+        );
+    }
+
+    /**
+     * The THIRD argument of each `claimGatewayReturn(...)` call in this source, verbatim.
+     *
+     * The same parenthesis walk as the argument counter, for the same reason: splitting on commas
+     * would break `$this->state(1, 2)` and `['a' => 1, 'b' => 2]` into the wrong arguments, and
+     * both shapes exist in this family. Depth-aware, so an inner call's commas are not boundaries.
+     *
+     * @return array<int, string> one third-argument text per call site, in source order
+     */
+    private function claimGatewayReturnStateArguments(string $source): array
+    {
+        $arguments = [];
+        $needle = 'claimGatewayReturn(';
+        $at = 0;
+
+        while (($at = strpos($source, $needle, $at)) !== false) {
+            $i = $at + strlen($needle);
+            $depth = 1;
+            $current = '';
+            $parts = [];
+            $length = strlen($source);
+
+            for (; $i < $length && $depth > 0; $i++) {
+                $c = $source[$i];
+
+                if ($c === '(' || $c === '[') {
+                    $depth++;
+                } elseif ($c === ')' || $c === ']') {
+                    $depth--;
+
+                    if ($depth === 0) {
+                        break;
+                    }
+                } elseif ($c === ',' && $depth === 1) {
+                    $parts[] = $current;
+                    $current = '';
+
+                    continue;
+                }
+
+                $current .= $c;
+            }
+
+            $parts[] = $current;
+
+            $arguments[] = trim($parts[2] ?? '');
+            $at += strlen($needle);
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * THE THIRD-ARGUMENT READER IS NOT FOOLED BY AN INNER CALL EITHER — driven on a fixture,
+     * because a reader that returned `''` for every site would make the census above read green
+     * against nothing.
+     */
+    public function test_premise_the_third_argument_reader_survives_inner_commas(): void
+    {
+        $cases = [
+            'a bare variable' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$requests_data)", '$requests_data'],
+            'a fourth argument after it' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$requests_data, false)", '$requests_data'],
+            'an inner call with commas' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$this->state(1, 2))", '$this->state(1, 2)'],
+            'an array with commas' => ["\$this->claimGatewayReturn(\$request, 'nmi', ['a' => 1, 'b' => 2])", "['a' => 1, 'b' => 2]"],
+            'request->all()' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$request->all())", '$request->all()'],
+            'an empty array' => ["\$this->claimGatewayReturn(\$request, 'nmi', [])", '[]'],
+        ];
+
+        foreach ($cases as $why => [$code, $expected]) {
+            $this->assertSame([$expected], $this->claimGatewayReturnStateArguments($code),
+                $why . ': the third argument was read as something else, so the census above is '
+                . 'measuring the wrong text. Code: ' . $code);
+        }
+    }
+
+    /**
+     * THE RAIL LABEL IS THE HANDLER'S OWN — the third shape arity cannot see.
+     *
+     * The claim is namespaced by gateway (`gateway-return-claim:payment:<gateway>:…` in the cache,
+     * and `(store_id, gateway, reference)` in the durable row), so a handler claiming under
+     * another handler's label collides with nothing it should and refuses nothing. Each guarded
+     * site must pass a SINGLE-QUOTED LITERAL, and it must be the one this census already names
+     * for that file.
+     */
+    public function test_each_guarded_return_claims_under_its_own_rail_label(): void
+    {
+        $expected = [
+            'AuthorizeNetPaymnetController.php::getOrderPaymentStatus' => 'authorizenet',
+            'CinetPayController.php::getProductStatus' => 'cinetpay',
+            'EasebuzzController.php::getProductStatus' => 'easebuzz',
+            'KhaltiPaymnetController.php::getOrderPaymentStatus' => 'khalti',
+            'NMIPayController.php::getNMIProductStatus' => 'nmi',
+            'PaiementProPaymentController.php::getProductStatus' => 'paiementpro',
+            'PaymentController.php::getProductStatus' => 'storefront-return',
+            'PayUPaymentController.php::getProductStatus' => 'payu',
+        ];
+
+        $guarded = array_keys(array_filter(self::SITES, fn ($site) => $site[0] === self::GUARDED));
+        sort($guarded);
+        $declared = array_keys($expected);
+        sort($declared);
+
+        $this->assertSame($declared, $guarded,
+            'the guarded population and the rail labels declared here have diverged, so one of '
+            . 'them is unmeasured. Add the new site and its label together.');
+
+        foreach ($expected as $key => $label) {
+            [$file, $method] = explode('::', $key, 2);
+
+            $body = $this->methodBodyByBraces(
+                $this->sourceWithoutComments('app/Http/Controllers/' . $file),
+                $method
+            );
+
+            $this->assertStringContainsString("claimGatewayReturn(\$request, '" . $label . "',", $body,
+                $key . " does not claim under its own rail label '" . $label . "'. The claim is "
+                . 'namespaced by gateway in both layers, so a wrong or computed label collides '
+                . 'with nothing and refuses nothing.');
+        }
+    }
+
+    /**
+     * WHICH GATEWAYS SUPPLY A TRANSACTION REFERENCE — THREE OF THE EIGHT, AND THE FIGURE IS
+     * ASSERTED BECAUSE IT WENT STALE ONCE.
+     *
+     * `gatewayTransactionReference()`'s docblock said *"the other three supply nothing"*. It was
+     * written when SIX returns were guarded; the census now asserts EIGHT, so the remainder is
+     * FIVE and the sentence was wrong by two without anything noticing — the same shape as the
+     * eleven docblocks that carried a stale model-caching figure. A duplicated figure is only safe
+     * if something checks it.
+     *
+     * Measured from the trait's own branches, so the three cannot drift from the code either.
+     */
+    public function test_the_gateways_that_supply_a_transaction_reference_are_the_three_named_here(): void
+    {
+        $trait = $this->sourceWithoutComments('app/Http/Controllers/Concerns/GuardsGatewayReturn.php');
+
+        $body = $this->methodBodyByBraces($trait, 'gatewayTransactionIdentity');
+
+        $this->assertNotSame('', $body,
+            'GuardsGatewayReturn::gatewayTransactionIdentity() is gone, so the reference-supplying '
+            . 'set cannot be read from the code.');
+
+        foreach (["\$request->input('cpm_trans_id')", "\$request->input('tap_id')", "'token'"] as $read) {
+            $this->assertStringContainsString($read, $body,
+                'the reader no longer reads ' . $read . ', so one of the three gateways that '
+                . 'supplies a transaction reference has lost it.');
+        }
+
+        $supplying = ['khalti', 'cinetpay', 'storefront-return'];
+
+        $guarded = array_map(
+            fn ($key) => $key,
+            array_keys(array_filter(self::SITES, fn ($site) => $site[0] === self::GUARDED))
+        );
+
+        $this->assertCount(8, $guarded,
+            'PREMISE: the denominator. The remainder below is arithmetic over the guarded set.');
+
+        $this->assertCount(3, $supplying);
+
+        /*
+         * READ RAW, NOT COMMENT-STRIPPED, AND THAT IS THE WHOLE POINT OF THIS BLOCK. `C4` of
+         * mutate-b2-identity-and-finding4.py restates the stale figure in the docblock and SURVIVED,
+         * because every assertion above goes through `sourceWithoutComments()` -- so the one thing
+         * that actually went stale was the one thing invisible to the census guarding it. The rule
+         * this project records is: strip comments when prose would satisfy a census about CODE, and
+         * read raw when the prose IS the subject.
+         */
+        $raw = (string) file_get_contents(base_path('app/Http/Controllers/Concerns/GuardsGatewayReturn.php'));
+
+        $this->assertStringNotContainsStringIgnoringCase('THE OTHER THREE SUPPLY NOTHING', $raw,
+            'gatewayTransactionReference()\'s docblock has gone back to "the other three supply '
+            . 'nothing". It was written when SIX returns were guarded; EIGHT are now, so the '
+            . 'remainder is FIVE. State the denominator or state nothing.');
+
+        $this->assertStringContainsString('FIVE of the EIGHT in all', $raw,
+            'the docblock no longer states the figure this case asserts, so the two can drift '
+            . 'apart again without anything saying so.');
+
+        $this->assertSame(5, count($guarded) - count($supplying),
+            'FIVE of the EIGHT guarded returns supply no transaction reference — four that the '
+            . 'durable claim covers (authorizenet, easebuzz, paiementpro, payu) plus nmi, which it '
+            . 'does not. If this arithmetic has moved, gatewayTransactionIdentity()\'s docblock '
+            . 'states the figure and must move with it.');
+    }
+
+    /**
+     * THE ARGUMENT COUNTER IS NOT FOOLED BY AN INNER CALL — the three shapes `F3` measured as
+     * missed, plus the safe one.
+     *
+     * Driven on a fixture, because the point is the counter and not this codebase's current call
+     * sites: the review MEASURED that a named argument, a variable and an inner call all escaped
+     * the regex this replaces, and a counter that still missed one of them would leave the opt-out
+     * census asserting nothing while reading green.
+     */
+    public function test_premise_the_argument_counter_is_not_fooled_by_an_inner_call(): void
+    {
+        $cases = [
+            'the safe three-argument form' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state)", 3],
+            'a fourth positional' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state, false)", 4],
+            'a NAMED argument' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state, durable: false)", 4],
+            'a VARIABLE' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state, \$durable)", 4],
+            'an INNER CALL before the opt-out' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$this->state(1, 2), false)", 4],
+            'an inner call in the safe form' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$this->state(1, 2))", 3],
+            'an array argument with commas' => ["\$this->claimGatewayReturn(\$request, 'nmi', ['a' => 1, 'b' => 2])", 3],
+        ];
+
+        foreach ($cases as $why => [$code, $expected]) {
+            $this->assertSame([$expected], $this->claimGatewayReturnArgumentCounts($code),
+                $why . ': the counter read the wrong number of arguments, so the opt-out census '
+                . 'above is measuring something other than what it claims. Code: ' . $code);
+        }
+    }
+
+    /**
+     * A method body delimited by BRACE MATCHING rather than a character count.
+     *
+     * Same instrument and same reason as `RefundSettlementCarriesTheTaxTest`'s: a fixed window
+     * overruns a short method into the next one and truncates a long one, and the project has
+     * measured both directions on a single file.
+     */
+    private function methodBodyByBraces(string $source, string $method): string
+    {
+        $at = strpos($source, 'function ' . $method . '(');
+
+        if ($at === false) {
+            return '';
+        }
+
+        $open = strpos($source, '{', $at);
+
+        if ($open === false) {
+            return '';
+        }
+
+        $depth = 0;
+        $length = strlen($source);
+
+        for ($i = $open; $i < $length; $i++) {
+            if ($source[$i] === '{') {
+                $depth++;
+            } elseif ($source[$i] === '}') {
+                $depth--;
+
+                if ($depth === 0) {
+                    return substr($source, $open, $i - $open + 1);
+                }
+            }
+        }
+
+        return '';
+    }
+
+    public function test_the_durable_reference_is_wired_into_the_gateway_return_claim(): void
+    {
+        $this->assertFileExists(base_path('app/Services/GatewayReference.php'));
+
+        $trait = $this->sourceWithoutComments('app/Http/Controllers/Concerns/GuardsGatewayReturn.php');
+
+        /* (1) + (2): the claim is taken, and its answer is what the guard returns. */
+        $this->assertStringContainsString('GatewayReference::claimState(', $trait,
+            'P01-D2: the durable claim must be TAKEN on the gateway-return path. Its absence is '
+            . 'what GAP-009 recorded — the service existed and every caller was a test.');
+        /*
+         * ASSERTED AS "INSIDE A `return` EXPRESSION" RATHER THAN AS ONE LITERAL, because the shape
+         * legitimately changed under this very assertion: `claimGatewayReturn()` grew a `$durable`
+         * parameter for NMI's releasable path, so the call is now the arm of a ternary. A census
+         * keyed on `return $this->claimGatewayReturnDurably(` read that correct code as the defect.
+         * The PROPERTY is what matters -- the answer reaches the caller -- so the property is what
+         * is matched.
+         */
+        $guard = $this->methodBodyByBraces($trait, 'claimGatewayReturn');
+
+        $this->assertNotSame('', $guard, 'PREMISE: claimGatewayReturn() must still exist.');
+        $this->assertMatchesRegularExpression(
+            '/return[^;]*claimGatewayReturnDurably\(/s',
+            $guard,
+            'THE ANSWER MUST BE RETURNED, not computed and dropped. A durable claim whose result '
+            . 'nothing reads is PayUPaymentController\'s inert trait import in another spelling — '
+            . 'the import is there, the method never calls it, and the census records it as '
+            . 'UNGUARDED for exactly that reason.'
+        );
+        $this->assertStringContainsString('GatewayReference::isReplay(', $trait,
+            'and a replay is what it refuses on — not a bare bool, which cannot tell a replay from '
+            . 'an unprotected proceed');
+
+        /* (3): the cache claim is still first and still there. */
+        $this->assertStringContainsString('Cache::add(', $trait,
+            'THE CACHE CLAIM MUST SURVIVE. It is taken outside any transaction, so it is the one '
+            . 'control still standing when a rollback takes the durable row with it. Replacing it '
+            . 'with the durable claim would pass every behaviour case and lose that window.');
+        $this->assertLessThan(
+            strpos($trait, 'claimGatewayReturnDurably('),
+            strpos($trait, 'Cache::add('),
+            'and it must be taken FIRST — the durable claim is a backstop, not a replacement.'
+        );
+
+        /* (4): the bind is wired where no branch can miss it. */
+        $observer = $this->sourceWithoutComments('app/Observers/OrderObserver.php');
+
+        $this->assertStringContainsString('GatewayReference::bind(', $observer,
+            'P01-D2: the capture must be BOUND to the order it produced, in OrderObserver::created '
+            . '— the one place every order write passes through. Unbound, every successful checkout '
+            . 'enters GatewayReference::unreconciled(), which is D-29.4\'s queue for captures that '
+            . 'produced NO order, and the finance screen lists successes as unreconciled money.');
+        $this->assertStringContainsString('PendingGatewayClaim', $observer,
+            'and it reads the request-scoped claim rather than re-deriving the key, which is the '
+            . 'only way the observer can know WHICH capture this order belongs to');
+
+        /* (5): and no site file was edited to get it. */
+        foreach (array_keys(self::SITES) as $key) {
+            [$file] = explode('::', $key, 2);
+
+            /*
+             * COMMENTS STRIPPED, AND I BROKE THIS MYSELF BEFORE STRIPPING THEM. `NMIPayController`
+             * gained a docblock explaining WHY it opts out of the durable claim, which names
+             * `GatewayReference` — and this assertion read that explanation as the thing it
+             * forbids. That is CLAUDE.md's "a census over comments is satisfied -- or broken -- by
+             * prose about the thing it measures", recorded eight times and now nine, with my own
+             * justification as the prose. A comment cannot call a service.
+             */
+            $body = $this->sourceWithoutComments('app/Http/Controllers/' . $file);
+
+            $this->assertStringNotContainsString('GatewayReference', $body,
+                $file . ' now references GatewayReference directly. The durable claim is wired '
+                . 'through GuardsGatewayReturn and OrderObserver precisely so that no site file '
+                . 'has to — per-branch wiring is how this census has twice found a control that '
+                . 'held on the path somebody read and not on the one the caller chose. If this is '
+                . 'deliberate, this census must say which method and on which transactional path.');
         }
     }
 }

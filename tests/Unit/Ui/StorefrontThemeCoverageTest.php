@@ -148,4 +148,87 @@ class StorefrontThemeCoverageTest extends TestCase
             );
         }
     }
+
+    /**
+     * EVERY STORE THE ACCESSIBILITY MATRIX DRIVES MUST HAVE A CATALOGUE, and this ratchet exists
+     * because one did not for a month without anything saying so.
+     *
+     * `verify-a11y-matrix.cjs` sweeps FIVE stores. `p3fixt-no-theme` was created in M1 to exercise
+     * `theme_id = ''` and was given a customer, a logo and per-store copy, but **no products,
+     * categories or brands**. So on `/home` and `/product-list` it rendered an EMPTY GRID, and an
+     * empty grid cannot fail a rule about a product card: every card, price, badge, rating,
+     * discount ribbon and out-of-stock state the other four stores exercise was simply absent
+     * from a fifth of the sweep. MEASURED 2026-12-01 before the catalogue was added: the harness
+     * reported **8 combinations yielding no product link from /home**, which is that store's whole
+     * locale x appearance set, so its product-detail row was skipped in every one of them.
+     *
+     * THE FAILURE MODE IS THAT IT LOOKS LIKE A PASS. A store with nothing in it contributes clean
+     * rows to every rule, so the matrix total goes DOWN when coverage goes down — which is the
+     * opposite of the signal a reader takes from it. The harness does print the skipped
+     * combinations, and printed them for a month.
+     *
+     * This test is a SOURCE ratchet, not a measurement: the suite runs on `:memory:` and the
+     * fixture is a gitignored developer artefact, so what is checkable here is that the seeder's
+     * catalogue map names every slug the sweep drives. A sixth store added to the harness fails
+     * this until it is given a catalogue too.
+     */
+    #[Test]
+    public function test_every_store_the_accessibility_matrix_drives_has_a_catalogue(): void
+    {
+        $harness = file_get_contents(base_path('docs/development/phase-3/tools/verify-a11y-matrix.cjs'));
+        $seeder = file_get_contents(
+            base_path('docs/development/phase-3/tools/seed-storefront-fixture.php'));
+
+        $this->assertStringContainsString('const STORES = [', $harness,
+            'verify-a11y-matrix.cjs no longer declares a STORES list, so this ratchet is reading '
+            . 'a file it no longer describes and would pass having checked nothing.');
+
+        $block = substr($harness, strpos($harness, 'const STORES = ['));
+        $block = substr($block, 0, strpos($block, '];'));
+
+        preg_match_all("/\['([a-z0-9-]+)',/", $block, $m);
+
+        $slugs = $m[1];
+
+        $this->assertCount(5, $slugs,
+            'Expected the five fixture stores the matrix declares; found '
+            . count($slugs) . ' (' . implode(', ', $slugs) . '). If a store was added or removed, '
+            . 'update this count deliberately — it is here so the list cannot shrink silently.');
+
+        /*
+         * TWO TOOLS SEED CATALOGUES, AND THIS TEST FOUND THAT OUT BY FAILING ON A STORE THAT HAS
+         * ONE. `damascus-textiles` is store 1, created and stocked by `database/seed-p2dev.php`
+         * (measured on a rebuilt fixture: 32 products, against 8 each for the P3 stores), which is
+         * the Phase 02 merchant fixture and predates the storefront one. The other four are
+         * `$CATALOGUES` entries in `seed-storefront-fixture.php`.
+         *
+         * So the question this asks is "does SOME committed tool stock this slug", not "is it in
+         * that one map" — and the first draft asked the narrower question and reported a false
+         * finding against a store with 32 products in it. Keeping the narrow version and adding
+         * `damascus-textiles` to an exception list would have been the wrong repair: it is not an
+         * exception, it is a second seeder.
+         *
+         * The catalogue map is keyed by slug, EXCEPT the themeless store, which is keyed by the
+         * `THEMELESS_SLUG` constant so the slug is declared once.
+         */
+        $catalogues = substr($seeder, strpos($seeder, '$CATALOGUES = ['));
+        $catalogues = substr($catalogues, 0, strpos($catalogues, "\n];"));
+
+        $this->assertNotSame('', trim($catalogues),
+            'The seeder no longer carries a $CATALOGUES map.');
+
+        $p2dev = file_get_contents(base_path('database/seed-p2dev.php'));
+
+        foreach ($slugs as $slug) {
+            $keyed = str_contains($catalogues, "'{$slug}' =>")
+                || ($slug === 'p3fixt-no-theme' && str_contains($catalogues, 'THEMELESS_SLUG =>'))
+                || str_contains($p2dev, "'slug' => '{$slug}'");
+
+            $this->assertTrue($keyed,
+                "The accessibility matrix drives '{$slug}' but no committed seeder stocks it, "
+                . 'so /home and /product-list render an empty grid for it. An empty grid passes '
+                . 'every rule about a product card, so this SHRINKS coverage while LOWERING the '
+                . 'finding count — add a catalogue spec for it rather than accepting the zero.');
+        }
+    }
 }

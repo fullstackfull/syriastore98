@@ -92,13 +92,69 @@ class BenefitPlanRailFailureReasonTest extends TestCase
             'initiatePayment() no longer reads the platform key, and the comment at the catch says it does');
     }
 
+    /**
+     * REVISED 2026-12-02, `GAP-1184`: BOTH CASES BELOW PINNED THE OLD SPELLING OF A CORRECT
+     * PROPERTY, AND THE FIX THAT CORRECTED A `J63` DEFECT BROKE THEM. The reasoning they were
+     * written for is kept verbatim in each, because none of it has stopped being true.
+     *
+     * What changed in the code: the catch used to be two statements —
+     * `$failure = PaymentFailure::redirectBack($th,'benefit');` then
+     * `return $th instanceof ClientException ? $failure->with('error', …) : $failure;` — and
+     * `RedirectResponse::with()` flashes IMMEDIATELY, so that second call REPLACED the funnel's
+     * `generic sentence + ' ' + Reference: <ref>` and the merchant got a sentence with no
+     * correlation reference. The sentence now goes through the funnel as its fourth argument, so it
+     * is composed WITH the reference instead of over it.
+     *
+     * So the needles are gone and the properties are not: the funnel is still the only thing that
+     * answers this catch, and the currency sentence is still conditional on a 4xx. Each case now
+     * asserts the property rather than one arrangement of tokens — which is what `CLAUDE.md` says
+     * to do when a fix moves a surface a source census pins.
+     */
     public function test_the_failure_is_recorded_through_the_shared_helper(): void
     {
+        $code = $this->initiatePayment();
+
+        /*
+         * > *"the charge catch no longer records the failure through PaymentFailure::redirectBack(),
+         * > so a wrong key, an outage and a bad body are again indistinguishable in the log"*
+         *
+         * Keyed on the call with its gateway argument rather than on the whole expression, so the
+         * shape of the answer may change and the funnel may not be bypassed.
+         */
         $this->assertSame(
             1,
-            substr_count($this->initiatePayment(), "\\App\\Services\\PaymentFailure::redirectBack(\$th,'benefit')"),
+            preg_match_all('/PaymentFailure::redirectBack\(\$th,\x27benefit\x27/', $code),
             'the charge catch no longer records the failure through PaymentFailure::redirectBack(), '
             .'so a wrong key, an outage and a bad body are again indistinguishable in the log'
+        );
+
+        /*
+         * AND THE FUNNEL'S ANSWER IS RETURNED, NEVER HELD IN A VARIABLE FIRST — `GAP-1184`.
+         *
+         * That is the whole mechanism of the defect: the catch used to assign the answer to
+         * `$failure` and call `->with('error', …)` on it three lines later, and
+         * `RedirectResponse::with()` flashes immediately, so the funnel's `generic sentence + ' ' +
+         * Reference: <ref>` was replaced by a sentence with no reference. A `return` cannot be
+         * overridden.
+         *
+         * **AND THE FIRST FORM OF THIS ASSERTION WAS TOO BROAD, which is worth recording.** It
+         * counted every `->with('error'` in the method and read 3 — because `initiatePayment()`
+         * legitimately refuses an invalid coupon and a deleted plan BEFORE any charge exists, and
+         * neither of those goes near the funnel. An assertion that calls a correct refusal a defect
+         * is the kind that gets weakened later rather than trusted.
+         *
+         * The general control is `PaymentRefusalCorrelationTest::test_no_call_site_replaces_the_flash_the_funnel_composed()`,
+         * which walks the tokens of every `app/` caller and finds the funnel's answer whether it is
+         * chained directly or held in a variable. This is the narrow, local form of the same
+         * property, kept here because this file is the one a reader opens about THIS catch.
+         */
+        $this->assertSame(
+            substr_count($code, 'PaymentFailure::redirectBack('),
+            substr_count($code, 'return\\App\\Services\\PaymentFailure::redirectBack('),
+            'a PaymentFailure::redirectBack() answer in initiatePayment() is held in a variable '
+            .'rather than returned. RedirectResponse::with() flashes immediately, so anything that '
+            .'then calls ->with(\'error\', …) on it replaces the funnel\'s sentence AND the '
+            .'correlation reference (GAP-1184).'
         );
     }
 
@@ -110,11 +166,31 @@ class BenefitPlanRailFailureReasonTest extends TestCase
         $this->assertSame(1, substr_count($code, $sentence),
             'the currency sentence must appear exactly once in initiatePayment()');
 
-        $conditional = $this->squash(
-            "\$th instanceof \\GuzzleHttp\\Exception\\ClientException ? \$failure->with('error', ".self::SENTENCE.") : \$failure;"
-        );
+        /*
+         * > *"the currency sentence is no longer conditional on a 4xx, so every failure reads as a
+         * > currency problem again"*
+         *
+         * The property, not the arrangement: the sentence's only occurrence must sit inside a
+         * `$th instanceof ClientException ?` ternary. Measured from the ternary's own text so that
+         * an `if`/`else` rewrite, a match expression or a different variable name fails here and
+         * gets looked at, rather than a reflow doing it.
+         */
+        $conditional = $this->squash('$th instanceof \\GuzzleHttp\\Exception\\ClientException ?');
 
         $this->assertSame(1, substr_count($code, $conditional),
             'the currency sentence is no longer conditional on a 4xx, so every failure reads as a currency problem again');
+
+        $at = strpos($code, $sentence);
+        $test = strpos($code, $conditional);
+
+        $this->assertNotFalse($at);
+        $this->assertNotFalse($test);
+
+        $this->assertLessThan(
+            $at,
+            $test,
+            'the currency sentence appears BEFORE the 4xx test, so it is not the ternary\'s true '
+            .'arm and every failure can still read as a currency problem'
+        );
     }
 }

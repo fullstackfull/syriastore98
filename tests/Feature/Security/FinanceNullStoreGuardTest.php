@@ -195,7 +195,17 @@ class FinanceNullStoreGuardTest extends SecurityTestCase
             'premise: no wallet, so OrderObserver::created will swallow a ModelNotFound and '
             . 'write no financial row at all');
 
-        $order = $this->makeOrder($this->store);
+        /*
+         * `J57` -- `stripe` AND NOT `makeOrder()`'s `cod` DEFAULT.
+         *
+         * An unevidenced cash-on-delivery settlement no longer credits anything
+         * (`App\Services\CodSettlementRule`, read inside
+         * `OrderFinancialService::markFinancialAsPaid()`), and this file's subject is the FINANCE
+         * surface's authorisation -- not COD. On a `cod` fixture the positive control
+         * ("a legitimate payment-status change still takes effect") would measure the COD rule
+         * instead of the guard, and every negative case would pass whether or not the guard works.
+         */
+        $order = $this->makeOrder($this->store, ['payment_type' => 'stripe']);
 
         $financialId = (int) DB::table('store_order_financials')
             ->where('order_id', $order->id)

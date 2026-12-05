@@ -26,7 +26,11 @@
     </div>
 
     @php
+        /* GAP-1102: ordered, so the switch shows the row `RefundPolicy::allows()` will use.
+           `updateStatus()` writes one row per (store_id, user_id, name), so two staff of one store
+           make two rows per name and an unordered read can show the other one. */
         $order_refunds = App\Models\OrderRefundSetting::where('store_id', getCurrentStore())
+            ->orderBy('id')
             ->pluck('is_active', 'name')->toArray();
     @endphp
 
@@ -56,9 +60,45 @@
 
             <div class="col-lg-4 col-md-6">
                 <input type="hidden" name="shiping_deduct" value="0">
+                {{-- GAP-1114. The label read "Shipment amount deduct during" -- BACKWARDS, and on
+                     the setting a merchant "discloses". The code reads `is_active = 1` as
+                     "shipping MAY be refunded": `RefundPolicy::allows(SHIPPING_DEDUCT, …)` true
+                     is what lets `refundEntitlementLimit()` grant the recorded shipping and what
+                     renders the refund screen's shipping box. The blade and the code agree, so
+                     the CODE is right and the words were wrong -- a merchant switching this ON
+                     believing it DEDUCTS shipping was switching shipping refunds on. The
+                     constant and the column keep their names (`shiping_deduct`, misspelling and
+                     all): renaming either is a data change and this is a copy defect. --}}
                 <x-ss.switch name="shiping_deduct" id="shiping_deduct" value="1"
-                             :label="__('Shipment amount deduct during')"
-                             :checked="(int) ($order_refunds['shiping_deduct'] ?? 0) === 1" />
+                             :label="__('Refund the shipping amount')"
+                             :checked="(int) ($order_refunds['shiping_deduct'] ?? 0) === 1"
+                             aria-describedby="shiping_deduct-help" />
+                <x-ss.field-help for="shiping_deduct">{{ __('When this is on, a full return can refund the delivery charge as well as the goods. When it is off, the shipping is deducted and is not refunded.') }}</x-ss.field-help>
+            </div>
+        </div>
+
+        {{--
+            `J40` / `RET-002` — THE OPTIONAL INSPECTION POLICY, on its own row because it is the one
+            switch here that withholds stock rather than changing a form.
+
+            The owner's ruling of 2026-12-02 asks for *"optional inspection policies without
+            silently blocking existing merchants"*. OFF is the default and the state of every store
+            on the platform — nothing seeds `order_refund_settings`, so an absent row renders as off
+            and reads as off at the gate. Switching it ON is the merchant saying "do not return
+            goods to sale until somebody has looked at them", and it then applies at all three
+            restock doors.
+
+            The help text spells out what the switch does to stock, because the three switches above
+            change a form or a figure and this one holds inventory off the shelf. A merchant who
+            cannot tell those apart will switch it on and then wonder where their stock went.
+        --}}
+        <div class="row mt-3">
+            <div class="col-lg-8 col-md-12">
+                <input type="hidden" name="require_inspection" value="0">
+                <x-ss.switch name="require_inspection" id="require_inspection" value="1"
+                             :label="__('Require an inspection before returned items go back on sale')"
+                             :checked="(int) ($order_refunds['require_inspection'] ?? 0) === 1" />
+                <x-ss.field-help for="require_inspection">{{ __('When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour.') }}</x-ss.field-help>
             </div>
         </div>
     </div>

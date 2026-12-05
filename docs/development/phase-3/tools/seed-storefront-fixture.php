@@ -27,7 +27,8 @@
  *   0. Populates the SECOND tenant's catalogue. `aleppo-soap` had no products, categories or
  *      brands at all, so there was nothing to lay out, nothing to compare against store 1 and no
  *      way to show that one storefront renders only its own rows. Its imagery is generated and
- *      committed under `uploads/2/p3fixt/` -- deliberately synthetic tiles, because a fixture must
+ *      committed under `fixtures/media/by-slug/aleppo-soap/p3fixt/` and staged into
+ *      `uploads/<that store's id>/p3fixt/` -- deliberately synthetic tiles, because a fixture must
  *      never be mistaken for a real product photograph.
  *   1. Gives every P3 fixture customer the same known development password. `CustomerLoginController`
  *      resolves by `email` AND `store_id` (`:104`, `:139`), so the same address in two stores is two
@@ -48,8 +49,32 @@
  * which is stated here rather than discovered later. That is acceptable for a synthetic fixture
  * and would not be for anything else, which is why the guard below exists.
  *
+ * REBUILDING THE WHOLE FIXTURE FROM A CLEAN DATABASE -- THE WHOLE SEQUENCE, AND `APP_ENV=local`
+ * IS NOT OPTIONAL. Every token below was executed in this container on 2026-12-01 and the store
+ * set it produces is printed by `--report`; the reasoning is in section `DECLARED_STORES` below.
+ *
+ *     cd <repo>
+ *     export APP_KEY="$(sed -n 's/^APP_KEY=//p' .env.testing | head -1)"   # tracked placeholder
+ *     export DB_CONNECTION=sqlite CACHE_STORE=file SESSION_DRIVER=file APP_DEBUG=false
+ *     export DB_DATABASE="$PWD/database/p2dev.sqlite"                     # the name IS the guard
+ *     : > "$DB_DATABASE"                                                  # sqlite needs the file
+ *
+ *     APP_ENV=local php artisan cache:clear       # NOT optional -- see below
+ *     APP_ENV=local php artisan migrate:fresh --seed --force
+ *     APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
+ *     APP_ENV=local php docs/development/phase-3/tools/seed-storefront-fixture.php
+ *
+ * `cache:clear` IS IN THE SEQUENCE RATHER THAN BESIDE IT. 79 of the 95 models in `app/Models/` are
+ * `Cachable` and `CACHE_STORE=file` persists across runs, so a rebuild leaves the file cache
+ * populated against the PREVIOUS database and Eloquent reads -- route-model binding included --
+ * serve pre-rebuild rows. `docs/development/phase-2.5/tools/serve-dev.sh` records that as costing
+ * an hour, with every symptom pointing at the stylesheets instead.
+ *
+ * DO NOT `export` THOSE DB VARIABLES AND THEN RUN THE TEST SUITE IN THE SAME SHELL -- see the
+ * banner in `docs/development/phase-2.5/tools/serve-dev.sh`. Prefix them per command.
+ *
  * usage:
- *   DB_CONNECTION=sqlite DB_DATABASE=<repo>/database/p2dev.sqlite CACHE_STORE=file \
+ *   APP_ENV=local DB_CONNECTION=sqlite DB_DATABASE=<repo>/database/p2dev.sqlite CACHE_STORE=file \
  *     php docs/development/phase-3/tools/seed-storefront-fixture.php [--remove] [--report]
  */
 
@@ -86,6 +111,66 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 const TAG = 'P3FIXT';
+
+/**
+ * THE FIVE STORES EVERY PHASE 03 CAPTURE IS TAKEN AGAINST, DECLARED ONCE AND ASSERTED AT THE END.
+ * =================================================================================================
+ *
+ * THIS CONSTANT EXISTS BECAUSE THE FIXTURE WAS NOT REPRODUCIBLE AND NOTHING SAID SO. Measured in
+ * this container on 2026-12-01, running the recipe every dated Phase 03 README printed:
+ *
+ *     php artisan migrate:fresh --seed --force                                        -> exit 0
+ *     php artisan tinker --execute="require <that>/seed-p2dev.php"                   -> exit 0
+ *       (spelled with a placeholder deliberately: the ratchet in
+ *        tests/Unit/Ui/StorefrontFixtureStoreSetIsReproducibleTest forbids an invocation with no
+ *        APP_ENV=local in force anywhere under docs/development -- widened from
+ *        docs/development/phase-3 on 2026-12-02, once the four occurrences outside it were read
+ *        and fixed, because the argument for the narrow scope was about who edits a file rather
+ *        than about what is true. A quotation is not worth an exemption either: an exemption is
+ *        where the next broken recipe would hide.)
+ *     php docs/development/phase-3/tools/seed-storefront-fixture.php                  -> exit 0
+ *
+ *     stores: 1 my-store  2 stylique  3 p3fixt-no-theme  4 p3fixt-homs-tech  5 p3fixt-latakia-green
+ *
+ * TWO OF THE FIVE DECLARED STORES WERE ABSENT -- `damascus-textiles` and `aleppo-soap`, which are
+ * the two the published M0/M1/M2 baselines and the `P03-A-03` axe sweep were taken against. Three
+ * exit codes of 0 for a fixture missing 40% of itself. The chain of causes, each measured:
+ *
+ *   1. THERE IS NO `.env` IN THIS REPOSITORY, so `env('APP_ENV')` is unset and `config/app.php`
+ *      falls back to `production`.
+ *   2. `database/seed-p2dev.php:15` is `if (! app()->environment(['local','testing'])) throw` --
+ *      a correct, deliberate safety control on a script that mints a known super-admin password.
+ *      It threw. That script is the ONLY creator of `damascus-textiles` and `aleppo-soap`.
+ *   3. `php artisan tinker --execute` RENDERS THE EXCEPTION AND EXITS 0. Measured twice. So the
+ *      failure is invisible to a reader, to `set -e`, and to CI.
+ *   4. This tool then printed `no store with slug damascus-textiles, skipped` -- once per absent
+ *      store, in three separate loops -- and exited 0 too, because an absent store was treated as
+ *      a tolerable input rather than a broken premise.
+ *
+ * The fix for (1)-(3) is `APP_ENV=local` on the recipe, which is now in the usage block above and
+ * ratcheted by `tests/Unit/Ui/StorefrontFixtureStoreSetIsReproducibleTest`. The fix for (4) is
+ * this constant plus the assertion at the foot of this file: a fixture missing a declared store
+ * now exits 1 and NAMES `APP_ENV=local`, because the cause is upstream and silent.
+ *
+ * WHY THE SET IS DECLARED HERE AND NOT DERIVED. This tool creates only three of the five; the
+ * other two come from `seed-p2dev.php`, which this tool must not duplicate (it owns the merchant,
+ * the 32-product catalogue, the orders and the roles). A tool that creates a subset cannot define
+ * completeness from its own creations, which is exactly how the gap survived -- so the COMPLETE
+ * set is stated as data, and the two it does not create are the two it checks hardest.
+ *
+ * `my-store` and `stylique` are `DatabaseSeeder`/`PermissionTableSeeder` artefacts of a stock
+ * install. They are deliberately NOT declared: no Phase 03 evidence names them, and asserting
+ * them would couple this fixture to the vendor's seeder.
+ *
+ * Each row is [slug, which tool creates it, what a capture needs it for].
+ */
+const DECLARED_STORES = [
+    ['damascus-textiles',     'database/seed-p2dev.php', 'stylique + the 32-product catalogue; the M0/M1/M2 baseline store'],
+    ['aleppo-soap',           'database/seed-p2dev.php', 'the SECOND stylique tenant; every cross-tenant negative check'],
+    ['p3fixt-no-theme',       'this tool',               "theme_id = '' -- the empty-theme fallback path"],
+    ['p3fixt-homs-tech',      'this tool',               'techzonix'],
+    ['p3fixt-latakia-green',  'this tool',               'greentic, and the only Arabic-default store'],
+];
 
 /**
  * NOT A SECRET, AND DELIBERATELY OBVIOUS. This is a synthetic fixture on a gitignored sqlite file;
@@ -343,6 +428,12 @@ if ($remove) {
  * THE RECORDED PATHS DO NOT CHANGE. Every row still stores `uploads/<id>/p3fixt/...` and the
  * storefront renders exactly what it did before. What changed is that the bytes arrive by seeding a
  * development environment instead of by being committed to a repository the webserver serves.
+ *
+ * AND SINCE 2026-12-01 THE COMMITTED TREE IS KEYED BY SLUG, NOT BY ID. `by-slug/<store slug>/...`
+ * is staged at `uploads/<the id that store has in THIS database>/...`; everything else under
+ * `fixtures/media/` (the `p3fixt/` logo tree) still stages 1:1. A slug naming no store is
+ * reported and skipped rather than refused, to match the catalogue loop, which already skips
+ * a spec whose store is absent.
  */
 function stageFixtureMedia(): array
 {
@@ -363,9 +454,14 @@ function stageFixtureMedia(): array
 
     $copied = 0;
     $skipped = 0;
+    $absent = [];
 
     $files = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS));
+
+    /* Resolved once per slug, because a RecursiveIteratorIterator visits every file in a store's
+     * tree and one query per tile would be 13 queries per store for one answer. */
+    $idOf = [];
 
     foreach ($files as $file) {
         if (! $file->isFile()) {
@@ -373,7 +469,43 @@ function stageFixtureMedia(): array
         }
 
         $relative = ltrim(str_replace($source, '', $file->getPathname()), '/\\');
-        $destination = $target . '/' . $relative;
+        $relative = str_replace('\\', '/', $relative);
+
+        /* THE SLUG-KEYED HALF: `by-slug/<store slug>/p3fixt/tile.png` is staged at
+         * `uploads/<THAT STORE'S id>/p3fixt/tile.png`. The committed tree names the store the
+         * tiles belong to; the DESTINATION names the id that store happens to have in this
+         * database. See the note above for why the two cannot be the same key. */
+        if (str_starts_with($relative, 'by-slug/')) {
+            $parts = explode('/', $relative, 3);
+
+            if (count($parts) < 3) {
+                fwrite(STDERR, "REFUSING: {$relative} is under by-slug/ but names no file inside a\n"
+                    . "store directory. The layout is by-slug/<store slug>/<path>.\n");
+                exit(2);
+            }
+
+            [, $slug, $inner] = $parts;
+
+            if (! array_key_exists($slug, $idOf)) {
+                $idOf[$slug] = Store::withoutGlobalScopes()->where('slug', $slug)->value('id');
+            }
+
+            if ($idOf[$slug] === null) {
+                /* Not a refusal, and deliberately not: the catalogue loop below already SKIPS a
+                 * spec whose store is absent ("no store with slug aleppo-soap, skipped"), so
+                 * refusing here would make staging stricter than the thing it stages for. The
+                 * slugs are reported once at the end instead. */
+                $absent[$slug] = true;
+                continue;
+            }
+
+            $destination = $target . '/' . $idOf[$slug] . '/' . $inner;
+        } else {
+            /* THE ID-INDEPENDENT HALF, unchanged: `p3fixt/logo-*.png` and
+             * `p3fixt/<slug>/logo.png` are `theme_customizes` values, which no path column policy
+             * judges, so they stage 1:1. */
+            $destination = $target . '/' . $relative;
+        }
 
         if (! is_dir(dirname($destination))) {
             mkdir(dirname($destination), 0775, true);
@@ -394,15 +526,21 @@ function stageFixtureMedia(): array
         $copied++;
     }
 
-    return [$copied, $skipped];
+    return [$copied, $skipped, array_keys($absent)];
 }
 
-[$mediaCopied, $mediaSkipped] = stageFixtureMedia();
+[$mediaCopied, $mediaSkipped, $mediaAbsent] = stageFixtureMedia();
 
 echo "\nfixture media staged into uploads/: {$mediaCopied} copied, {$mediaSkipped} already current\n";
 echo "  committed source: docs/development/phase-3/fixtures/media/\n";
+echo "  catalogue tiles are keyed by STORE SLUG under by-slug/ and staged at uploads/<resolved id>/,\n";
+echo "  so the committed tree does not encode an id a rebuilt database will not reissue\n";
 echo "  the destinations are GITIGNORED, so this set cannot grow the tracked uploads/ tree that\n";
 echo "  the webserver serves directly -- P1-OWN-10 / owner decision 11\n";
+
+foreach ($mediaAbsent as $slug) {
+    echo "  no store with slug {$slug}, tiles not staged (its catalogue is skipped below too)\n";
+}
 
 $hash = Hash::make(DEV_PASSWORD);
 $reset = 0;
@@ -482,10 +620,22 @@ echo "\n{$reset} password(s) set, {$made} customer(s) created.\n";
  *     same owner), so that a poisoned row cannot name another tenant's file for one of the vendored
  *     deleters to unlink. The policy is right and the path choice was wrong.
  *
- *     The id fragility is therefore real and unavoidable, so it is made LOUD instead of silent: the
- *     premise check below refuses to seed a catalogue whose image directory is missing, naming the
- *     directory it wanted. Only the LOGOS stay id-independent, at `uploads/p3fixt/logo-*.png` --
- *     they are `theme_customizes` values, which no path column policy judges.
+ *     THE STORED PATH MUST BE ID-KEYED. THE COMMITTED SOURCE NEED NOT BE, AND NO LONGER IS
+ *     (2026-12-01). The two were the same key until a clean-database run was driven: `migrate` +
+ *     `db:seed` gives stores 1 `my-store` and 2 `stylique`, this tool then creates 3/4/5, and the
+ *     committed tree was keyed 2/5/6 -- so the premise below refused `p3fixt-homs-tech (id 4)
+ *     needs its images at uploads/4/p3fixt`, correctly, and the fixture was not reproducible from
+ *     a clean database at all. The source is now `by-slug/<store slug>/...` and
+ *     {@see stageFixtureMedia()} copies it to `uploads/<resolved id>/...`, which satisfies
+ *     `StoredPathPolicy` exactly as before -- the policy judges the path STORED ON THE ROW, and
+ *     that still begins with the owning store's numeric folder. Nothing is added or removed under
+ *     the tracked `uploads/` tree, so `RootUploadsSetIsFrozenTest` is unaffected.
+ *
+ *     The premise check is kept anyway, because a slug that names no store, a tree somebody
+ *     renames or a failed copy would all still produce rows pointing at nothing. Only the LOGOS
+ *     stay id-independent, at `uploads/p3fixt/logo-*.png` -- they are `theme_customizes` values,
+ *     which no path column policy judges, and they were already slug-keyed, which is the pattern
+ *     the catalogue tiles now follow.
  *   - EACH SPEC KEEPS ONE ZERO-STOCK ROW. An out-of-stock card is a state the storefront has to
  *     render and a baseline of only happy rows cannot show it.
  */
@@ -632,6 +782,58 @@ $CATALOGUES = [
             ['7-Port Hub',    'p3fixt-ht-hub',     'hub-seven',     38.00, 33.00, 0,  2, 0],
             ['Mini Speaker',  'p3fixt-ht-speaker', 'speaker-mini',  29.00, 25.00, 22, 0, 1],
             ['Phone Stand',   'p3fixt-ht-stand',   'stand-phone',   11.00, 9.50,  76, 2, 1],
+        ],
+    ]],
+    /*
+     * THE THEMELESS STORE'S CATALOGUE, and it is not a fourth copy for symmetry.
+     *
+     * `p3fixt-no-theme` existed from M1 to exercise `theme_id = ''` and was given a customer, a
+     * logo and per-store copy -- but NO catalogue. MEASURED 2026-12-01 on the five-store
+     * accessibility matrix as it now stands (232 loads over 6 routes), before this entry existed:
+     *
+     *   - its 8 combinations (2 locales x 4 appearance states) x `/home` and `/product-list`
+     *     = **16 loads rendering an empty grid**, and
+     *   - **8 combinations yielded no product link from /home at all**, which the harness printed
+     *     by name -- so its product-detail row was SKIPPED in every one of them, and the sweep
+     *     covered 5 routes for this store where it covered 6 for the other four.
+     *
+     * Every product card, price, badge, rating, discount ribbon and out-of-stock state the other
+     * stores exercise was simply absent. THE FAILURE MODE IS THAT IT READS AS A PASS: an empty
+     * grid cannot fail a rule about a product card, so coverage going DOWN moves the finding count
+     * DOWN too. `PHASE-03-M2-PREMIUM-STOREFRONTS.md` records giving it a catalogue as the next
+     * fixture task; `StorefrontThemeCoverageTest` now fails if a sixth store arrives without one.
+     *
+     * STATIONERY, so nothing collides. The product lookup below is `where('slug', ...)` with NO
+     * store predicate, because `Product` is absent from `config/tenancy.php`'s `scoped_models` --
+     * so a slug shared with another store's row would make this tool UPDATE that row instead of
+     * creating its own. Every slug here carries the `p3fixt-nt-` prefix for that reason.
+     *
+     * AND THE STORE STILL RENDERS STYLIQUE. `config('theme.active')` is `stylique`, so an empty
+     * `theme_id` does not reach the `resources/views` fallback -- it paints stylique's views,
+     * measured on this fixture. So this catalogue does NOT add a fourth theme to the matrix; it
+     * replaces 32 empty-grid loads with 32 populated ones, which is a different and smaller claim
+     * than "a fifth theme is now covered".
+     */
+    THEMELESS_SLUG => ['uploads/{id}/p3fixt', [
+        'blurb' => '{name}, cut and bound in Palmyra from mill-run sheet.',
+        'categories' => [
+            ['Paper',   'p3fixt-nt-paper',   'cat-paper',   1],
+            ['Ink',     'p3fixt-nt-ink',     'cat-ink',     0],
+            ['Binding', 'p3fixt-nt-binding', 'cat-binding', 1],
+        ],
+        'brands' => [
+            ['Palmyra Press', 'p3fixt-nt-palmyra',   'brand-palmyra',   1],
+            ['Euphrates',     'p3fixt-nt-euphrates', 'brand-euphrates', 0],
+        ],
+        'products' => [
+            ['A5 Notebook',     'p3fixt-nt-notebook-a5',     'notebook-a5',     9.00,  7.50,  64, 0, 0],
+            ['Pocket Notebook', 'p3fixt-nt-notebook-pocket', 'notebook-pocket', 5.50,  5.50,  140, 0, 0],
+            ['Linen Journal',   'p3fixt-nt-journal-linen',   'journal-linen',   21.00, 18.00, 16, 0, 1],
+            ['Walnut Ink',      'p3fixt-nt-ink-walnut',      'ink-walnut',      12.00, 10.00, 33, 1, 0],
+            ['Indigo Ink',      'p3fixt-nt-ink-indigo',      'ink-indigo',      12.00, 12.00, 0,  1, 1],
+            ['Reed Pen',        'p3fixt-nt-pen-reed',        'pen-reed',        8.00,  6.50,  58, 1, 1],
+            ['Card Folder',     'p3fixt-nt-folder-card',     'folder-card',     4.00,  4.00,  210, 2, 0],
+            ['Cloth Binder',    'p3fixt-nt-binder-cloth',    'binder-cloth',    26.00, 22.00, 7,  2, 1],
         ],
     ]],
     'p3fixt-latakia-green' => ['uploads/{id}/p3fixt', [
@@ -881,6 +1083,43 @@ if ($remove) {
         }
 
         printf("  %-20s reads its own %s: %s\n", $slug, $firstKey, $resolved[$firstKey]);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------- */
+
+/**
+ * THE STORE-SET PREMISE. The last thing this tool does before claiming success is check that the
+ * fixture it was asked to build actually exists -- see `DECLARED_STORES` for the measurement that
+ * made this necessary. `--remove` skips it, because removal is meant to leave the set incomplete.
+ */
+if (! $remove) {
+    $present = Store::withoutGlobalScopes()->pluck('id', 'slug')->all();
+
+    $missing = [];
+
+    foreach (DECLARED_STORES as [$slug, $creator, $why]) {
+        if (! array_key_exists($slug, $present)) {
+            $missing[$slug] = $creator;
+            $problems[] = "declared store '{$slug}' does not exist -- {$creator} is its creator, "
+                . "and it is needed for: {$why}";
+            continue;
+        }
+
+        printf("  declared store OK   %-22s id=%-3s (%s)\n", $slug, $present[$slug], $creator);
+    }
+
+    /**
+     * NAME THE CAUSE, because it is upstream of this tool and it is SILENT. Every absent store
+     * whose creator is `seed-p2dev.php` has the same single explanation in this container, and a
+     * reader who is told only "store missing" will re-run the command that already exited 0.
+     */
+    if (in_array('database/seed-p2dev.php', $missing, true)) {
+        $problems[] = "ALL of the above are created by database/seed-p2dev.php, which REFUSES to "
+            . "run unless APP_ENV is local or testing (seed-p2dev.php:15) -- and there is no .env "
+            . "here, so the default is production. `php artisan tinker --execute` prints that "
+            . "exception and EXITS 0, so the step looked like it worked. Re-run it as:\n"
+            . "      APP_ENV=local php artisan tinker --execute=\"require base_path('database/seed-p2dev.php');\"";
     }
 }
 

@@ -1,0 +1,29 @@
+{
+  "capture": "recovery_queue__light-ar.png",
+  "capturedAt": "2026-12-01T10:11:51.637Z",
+  "claimed": {
+    "surface": "/recovery-queue",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/recovery-queue",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - قائمة المتابعة",
+    "h1": "قائمة المتابعة",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 991,
+    "contentInnerTextLen": 991,
+    "contentHead": "لا يُرسَل أي شيء تلقائيًا تعرض هذه الشاشة السلات والطلبات غير المدفوعة التي تستحق المتابعة. ولا تُرسل أي رسالة إلى أحد، ولا هي في انتظار ذلك: الإرسال التلقائي ي",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "be2534487c599585f783e8f922c79edd"
+  }
+}

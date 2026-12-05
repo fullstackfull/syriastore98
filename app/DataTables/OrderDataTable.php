@@ -198,7 +198,7 @@ class OrderDataTable extends DataTable
                  * `super admin` role (Utility.php:3200), is absent from the merchant grant list
                  * (`$companyNewPermission`, :2983-3170), and is denylisted in
                  * `config/superadminaccess.php:9`, which `RolePolicy::isGrantableBy()` enforces on
-                 * the WRITE path (RoleController.php:170, :314) and not merely in the form. So it
+                 * the WRITE path (`RoleController::store()` and `::update()`) and not merely in the form. So it
                  * takes a deliberate operator action to put a translator-sourced string here.
                  *
                  * `e()` closes it regardless, and costs nothing: measured, all 57 label literals
@@ -256,9 +256,17 @@ class OrderDataTable extends DataTable
                         . '">-</span>';
                 }
 
+                /* `ORD-007`: the three MANUAL channels share `--info`, because they are the same
+                   KIND of provenance — a human typed this order — and the text label beside the
+                   badge is what distinguishes them. The DS's own rule is that "colour alone never
+                   carries the meaning"; three new colours for three ways of typing would be three
+                   decisions the reader has to learn, and `ss-badge--brand` would stop meaning
+                   "the till". */
                 $variant = match ($item->order_source) {
                     Order::SOURCE_POS => ' ss-badge--brand',
-                    Order::SOURCE_MANUAL => ' ss-badge--info',
+                    Order::SOURCE_MANUAL,
+                    Order::SOURCE_PHONE,
+                    Order::SOURCE_CHAT => ' ss-badge--info',
                     default => '',
                 };
 
@@ -849,7 +857,8 @@ class OrderDataTable extends DataTable
         ],
 
         // P2-04-11. Neither searchable NOR orderable, for one reason in two directions: the
-        // stored value is a machine vocabulary ('pos', 'manual', 'storefront') while the cell
+        // stored value is a machine vocabulary ('pos', 'manual', 'phone', 'chat', 'storefront')
+        // -- read `Order::SOURCES` for the list, which is where it is stated -- while the cell
         // shows a TRANSLATED label. A free-text search would match the machine value and display
         // the label; a sort would order by the machine value while the merchant reads the label,
         // and in a different sequence per locale. `shipping_method` three rows above sets both

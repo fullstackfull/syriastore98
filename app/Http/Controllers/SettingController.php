@@ -215,6 +215,7 @@ $u->save();
         if (! \App\Services\StoreSettingsAccess::permits(auth()->user())) {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
+        if (($refusal = \App\Services\PlatformManagedSettings::refusalBack(auth()->user())) !== null) { return $refusal; } // J182: storage is the platform's -- see App\Services\PlatformManagedSettings
 
         session()->put(['setting_tab' => 'storage_setting']);
         $theme_id = APP_THEME();
@@ -510,6 +511,21 @@ $u->save();
 
         $display_landing = $request->has('display_landing') ? $request->display_landing : 'off';
         $post['display_landing'] = $display_landing;
+
+        /*
+         * P03-C-02 — WHAT `/` SERVES. `platform` means the official Store Syria site; anything
+         * else, including the absent case, means the existing behaviour (the vendored landing page
+         * when `display_landing` is on, otherwise the login form).
+         *
+         * THE DEFAULT IS WRITTEN EXPLICITLY FOR THE SAME REASON THE THREE SWITCHES ABOVE DO IT: an
+         * unchecked `<x-ss.switch>` posts NOTHING, so a handler that writes only what it receives
+         * can never turn a flag back off -- the row keeps its last value and the operator's second
+         * decision is silently discarded. Without this line the owner could make the official site
+         * the front door and then be unable to undo it through the product.
+         */
+        $post['platform_front_door'] = $request->has('platform_front_door')
+            ? 'platform'
+            : 'landing';
 
 
         $email_verification = $request->has('email_verification') ? $request->email_verification : 'off';
@@ -1398,17 +1414,81 @@ $u->save();
         return redirect()->back()->with('success', 'Whatsapp setting successfully updated.');
     }
 
+    /**
+     * Turn one WhatsApp notification on or off. GAP-526.
+     *
+     * THIS ANSWERED HTTP 500 FOR EVERY TOGGLE A MERCHANT MADE, and the cause was a client sending
+     * something the server could not read -- the same shape as GAP-524 and GAP-525.
+     * `whatsapp_notify_setting.blade.php` renders `id="whatsapp-notify-{id}"` (prefixed, because a
+     * bare numeric id is not a usable `for` target and would not be unique on that panel) and
+     * `setting/index.blade.php` sent `$(this).attr('id')`. So `->first()` was null on every request
+     * and the next line assigned to it. The client now sends `data-notification-id`, which is the
+     * row id and says so; this handler is hardened independently, because fixing only the client
+     * would leave the crash reachable by anyone who can call what is a GET route.
+     *
+     * THREE THINGS IT NOW DOES THAT IT DID NOT:
+     *
+     *   - **THE ID IS VALIDATED, NOT COERCED.** `where('id', 'whatsapp-notify-5')` is a string
+     *     compared with an integer column: SQLite returns nothing, and **MySQL casts the string**,
+     *     so `'5abc'` is read as 5 and matches a row the caller did not name. `CLAUDE.md` records
+     *     that SQLite's affinity hides exactly this class of defect, and `CategoryController::
+     *     resolveParentId()` refuses a non-digit id for the same reason. So does this.
+     *   - **THE STORE IS NAMED.** `WhatsappMessage` uses `HasFactory, Cachable` and nothing else --
+     *     no `BelongsToStore` -- and it is absent from `config/tenancy.php`'s `scoped_models`, so it
+     *     adds NO predicate for any principal. `user_id` was the only narrowing, and MEASURED: a
+     *     merchant could flip a notification belonging to ANOTHER OF THEIR OWN STORES from this
+     *     store's panel. An unresolved tenant is treated as outside, because `StoreScope` fails
+     *     open on a null tenant and this predicate must not inherit that.
+     *   - **A MISS IS A REFUSAL, NOT A CRASH**, and it carries a message, because the page's own
+     *     `$.ajax` has no `error` callback at all: a non-2xx answered nothing on screen.
+     *
+     * The authorization test is left exactly as it was. Who may change a store's messaging is not
+     * this change's question, and `WhatsappNotificationToggleTest` pins that a staff user and a
+     * guest are still refused.
+     */
     public function whatsapp_notification(Request $request)
     {
         session()->put(['setting_tab' => 'whatsapp_notify_setting']);
         $usr = auth()->user();
 
         if ($usr->type == 'super admin' || $usr->type == 'admin') {
-            $WhatsappMessage  = WhatsappMessage::where('user_id', $usr->id)->where('id', $request->notification_id)->first();
-            $WhatsappMessage->is_active = $request->status;
+            $notificationId = $request->notification_id;
+
+            if (is_int($notificationId)) {
+                $notificationId = (string) $notificationId;
+            }
+
+            // A plain positive integer or nothing. See the docblock: MySQL would cast '5abc' to 5.
+            if (! is_string($notificationId) || ! ctype_digit($notificationId) || strlen($notificationId) > 18) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            $currentStore = getCurrentStore();
+
+            if (empty($currentStore)) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            $WhatsappMessage = WhatsappMessage::where('user_id', $usr->id)
+                ->where('store_id', $currentStore)
+                ->where('id', (int) $notificationId)
+                ->first();
+
+            if ($WhatsappMessage === null) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            // `is_active` is a flag and `status` is the caller's: normalised rather than written through.
+            $WhatsappMessage->is_active = $request->status == 1 ? 1 : 0;
             $WhatsappMessage->save();
 
-            return response()->json(['success' => 'WhatsappNotification change successfully.']);
+            return response()->json(['success' => __('WhatsappNotification change successfully.')]);
         } else {
             return redirect()->back()->with('error', __('Permission Denied.'));
         }
@@ -1765,6 +1845,13 @@ $u->save();
 
     unset($post['_token']);
     unset($post['_method']);
+    // GAP-290: this handler writes EVERY posted key by name with no validation, so the web door
+    // stored '' or a 400-character string into the value three formatters hand to number_format().
+    // Dropping an unusable one leaves the stored setting untouched rather than inventing a format.
+    if (array_key_exists('currency_format', $post)
+        && ! \App\Support\Money\CurrencyDecimals::isAllowed($post['currency_format'])) {
+        unset($post['currency_format']);
+    }
 
     /*
      * العملة الجديدة المختارة
@@ -1778,16 +1865,32 @@ $u->save();
 
         $post['defult_currancy'] = $data[1];
         $post['CURRENCY_NAME'] = $data[1];
+        $ssCurrencyNamed = true; // GAP-291
 
     } else {
 
-        $post['defult_currancy'] = 'USD';
-        $post['defult_currancy_symbol'] = '$';
-        $post['CURRENCY_NAME'] = 'USD';
-        $post['CURRENCY'] = '$';
+        /*
+         * GAP-291 -- A REQUEST THAT NAMES NO CURRENCY MUST NOT CHANGE THE CURRENCY.
+         *
+         * This limb used to set `'USD'` and fall through into `StoreCurrencyChange::apply()`, so a
+         * POST carrying only the separator fields CONVERTED THE WHOLE CATALOGUE to USD. MEASURED
+         * on a store on SYP with one product at 100.00: a save naming no currency rewrote
+         * `products.price` to 10.00. This panel is ONE form holding the currency select beside the
+         * decimal format and both separators, so "a save intended for the separator" is the
+         * ordinary way to arrive here.
+         *
+         * Skipping the currency machinery entirely -- rather than substituting the STORED currency
+         * -- is deliberate: `prepare()` requires an ACTIVE rate row for its target, so feeding it
+         * the stored code would REFUSE the save for any store whose rate row has been deactivated,
+         * and the merchant came to change a separator. Nothing is converted, nothing is refused,
+         * and the keys they did send are saved.
+         */
+        $ssCurrencyNamed = false;
     }
 
-    $newCurrency = $post['defult_currancy'];
+    $newCurrency = $post['defult_currancy'] ?? null;
+
+    if ($ssCurrencyNamed ?? true) {
 /*
  * FIN-CUR: the rate lookup, the "is it available" refusal, the P1-SEC-80 round 4 rate check and
  * the P1-SEC-80 round 4 symbol now live in `StoreCurrencyChange::prepare()`, so that the admin
@@ -1819,6 +1922,7 @@ $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
     // FIN-CUR: the same one-line call the admin API makes; `apply()` holds the
     // "only when it really changes" test both writers need.
     \App\Services\StoreCurrencyChange::apply((int) $storeId, $oldCurrency, $newCurrency);
+    } // GAP-291: end of "only when the request actually named a currency"
 
     if (isset($post['site_currency_symbol_position'])) {
 
@@ -1885,9 +1989,9 @@ $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
             $symbol = $request->defult_currancy;
         }
 
-        if (isset($request->currency_format)) {
-            $format = $request->currency_format;
-        }
+        // GAP-290: the preview defaulted to '1' while the three formatters default to 2, so a
+        // store with no row was shown 1.0 and printed 1.00. One basis now, as for the separators.
+        $format = \App\Support\Money\CurrencyDecimals::of($request->currency_format);
         if (isset($request->currency_space)) {
             $currency_space = isset($request->currency_space) ? $request->currency_space : '';
         }
@@ -1967,6 +2071,7 @@ $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
                 'whatsapp_msg_setting' => 'setting.whatsapp_msg_setting',
                 'tax_opt_setting' => 'setting.tax_opt_setting',
                 'refund_setting' => 'setting.refund_setting',
+                'discount_setting' => 'setting.discount_setting',
                 'seo_setting' => 'setting.seo_setting'
             ];
 
@@ -2060,6 +2165,7 @@ $currencyRates = $storeExists
                 $get_setting = $setting['email_setting'] ?? 'smtp';
                 $view = view($views[$tabType], compact('get_setting', 'email_setting', 'setting'));
             } elseif ($tabType == 'storage_setting') {
+                if (($refusal = \App\Services\PlatformManagedSettings::refusalJson($user)) !== null) { return $refusal; } // J182: storage is the platform's -- see App\Services\PlatformManagedSettings
                 $file_type = config('files_types');
                 $view = view($views[$tabType], compact('setting', 'file_type'));
             } elseif ($tabType == 'pwa_setting') {

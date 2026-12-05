@@ -30,6 +30,129 @@ settle it. No secret value appears in this document — only locations, names an
 
 ---
 
+## CLOSED 2026-11-30 (`GAP-389`, `P1-PAY-05`) — the relay checkout took an order for a payment channel the store had never enabled, on FOUR doors: a PAID order with a wallet credit on three of them, and real STOCK on the fourth
+
+**Owner-authorised and landed in one change with its register row**, on the owner's publication
+decision of 2026-11-30 (*"publish after the fixes land, placeholders until then"*). Raised by one of
+the three independent reviews required before integrating `I15`, re-confirmed by the integrator, and
+then re-measured here before anything was written.
+
+| | |
+|---|---|
+| **severity as found** | **S1**: anonymous, no session state, no precondition on the store beyond existing. HTTP 200 and a complete sale. |
+| **where** | **door 1** `App\Http\Controllers\PaymentController::whatsapp()` (`POST {storeSlug?}/telegram` and `POST {storeSlug?}/whatsapp` — `routes/customer.php` points BOTH at that one writer) · **door 2** `App\Http\Controllers\Api\ApiController::ordersave()` (`POST api/{slug}/order-save`) · **door 3** `App\Http\Controllers\PaymentController::getProductStatus()` (`Route::any('{storeSlug?}/get-payment-status')`, `store.payment.status`) — the GENERIC storefront gateway return, which `app/Services/PaymentService.php` names 48 times as a `return_url`, `cancel_url` or `callback_url`, and the one return handler `GuardsGatewayReturn::stateBelongsToAnotherRail()` exempts outright (`MULTI_RAIL_RETURN`). Door 3 was authorised separately on 2026-11-30, after the integrator verified it BY EXECUTION on the tree that had already closed the other two. |
+| **mechanism** | `payment_type` decides `orders.payment_status` through `PaymentVerificationService::resolveOrderPaymentStatus()`, and a `Paid` row makes `OrderFinancialService::createForOrder()` credit the store wallet at once. Neither writer asked whether the store OFFERS the channel the value names. Comment-stripped, `whatsapp()` held **zero** occurrences of `is_telegram_enabled`, `is_whatsapp_enabled` or `getValidPaymentTypes`; `ordersave`'s rule for the field was a bare `required` with no `in:`; and `getProductStatus()` held **zero** occurrences of either flag name, of `RelayChannel` or of `refusalFor` — its `payment_type` switch has arms for `PhonePe`, `toyyibpay`, `Tap` and `benefit` and **none** for either relay spelling, while its own trait's docblock says *"its own control is the `payment_type` switch inside it"*. |
+| **why it is an omission and not a design choice** | **the gate already existed in first-party code, on the adjacent route in the same controller.** `PaymentController::getWhatsappUrl()` — the `get-massage` route, which writes no order — reads the flag for the route's own store and `abort(403)`s. The ORDER WRITER was the one without it. |
+| **who could reach it** | door 1: **anybody**, with no bearer token, no session and no cookie beyond a cart. door 2: a GENUINE signed-in shopper of that store — the principal `resolveStoreCustomer()` admits. door 3: **anybody**, with **no principal on any guard** — only their own relay checkout, which the server itself stores. So nothing about authentication was in question on any of the three. |
+| **measured before** | door 1 (`/telegram`, body `payment_type=whatsapp`, no flag row): HTTP 200 and the writer's success payload; one order, `final_price` 100.00, `product_price` 100.00; stock 50 to 49; `store_order_financials.paid_amount` 100.00 at `payment_status` paid; `store_wallets.available_balance` 100.00 and `total_income` 100.00; one `order_paid` credit of 100.00. door 2 (`order-save`, `payment_type=whatsapp`): HTTP 200 `status: 1`, the same `Paid` order, the same financial record and wallet credit, stock 50 to 48. door 3 (initiate a real `whatsapp` checkout so `payment_type` is the SERVER's, then fetch `{slug}/get-payment-status` instead of posting the relay view's AJAX): HTTP **302 to order-complete**; orders 0 to 1 at `payment_type` whatsapp, `payment_status` **Paid**, `final_price` **100.0**; stock **50 to 49**; one `store_order_financials` row; `store_wallets.available_balance` **100**; one `order_paid` credit. |
+| **pre-existing, both directions** | `whatsapp` is the spelling already carried by `PaymentVerificationService::OFFLINE_PAYMENT_TYPES` on the base commit, so every figure above was produced WITHOUT decision `I15`; and the same request on that base naming a spelling the constant does not carry wrote `Pending`, credited nothing and created no wallet transaction. `I15` changes only how many spellings reach the hole. |
+| **the fix** | `App\Support\Commerce\RelayChannel` asks the question once for both doors. On the relay writer, before anything is priced, destroyed or locked and before `Session::forget('request_data')`: the channel is resolved from the MATCHED ROUTE NAME (`user.telegram` / `user.whatsapp`), never from the body; a `payment_type` that is not that channel's own spelling is refused; and the store's own `is_<channel>_enabled` row must read the literal `on`. On `order-save`, `App\Rules\StoreOffersRelayChannel` is attached to the existing rule as one expression on one line, so no line in that file moves. On the generic storefront return, `RelayChannel::flagRefusalFor()` asks **the flag limb alone** — that route serves roughly forty rails on one name, so there is nothing to resolve a channel FROM, and widening it into a general `payment_type` allowlist there was offered to the owner and **not taken**. Its `payment_type` comes from the SERVER-STORED checkout state (the source its own four existing `payment_type` branches already read), and its store is **the store the order LANDS on** — `getStore($requests_data['slug'])`, not the `$store` the top of the method holds for the ROUTE's slug, because those differ whenever a return url names a different tenant from the checkout and the order follows the stored state. It sits **above `claimGatewayReturn()`** (48 hours, released by nothing on this path) and above `Session::forget('request_data')`, so a refusal consumes nothing and the shopper completes the same checkout the moment the channel is switched on. |
+| **the refusal shape** | **each handler's own envelope, never a 401 and never a 403.** Doors 1 and 2: HTTP **200** with `{status: 0}` — `ApiResponser::error()` is 200 by default and the shipped Flutter app force-logs-out on any 401. Door 3: a **302 to `route('checkout', $slug)` with the reason flashed as `error`**, which is what the five refusals placed beside it in that region answer (the cancel marker, PhonePe, toyyibpay, Tap, benefit) and what a browser mid-redirect from a hosted gateway page needs; `$this->error()` is the shape that handler uses only BELOW the claim. **On door 3 the status proves nothing in either direction** — its success is also a 302, and a missing stored state, a cancel marker, an unfinished payment and a replayed claim are all 302s too — so every case keys on `RelayChannel::DISABLED_REFUSAL`, which is a constant for exactly that reason. `getWhatsappUrl()`'s `abort(403)` is deliberately NOT copied anywhere, because that method returns a bare URL string its caller opens a window on. |
+| **the business rule the owner approved** | a store that HAS the channel enabled sees no change at all; a store that never enabled it stops accepting those orders. Both halves are driven — the no-change half end to end on the shipped journey, with the SERVER's own stored state and the body `payment/whatsapp.blade.php` really posts, which carries no `payment_type` at all. |
+| **evidence** | `tests/Feature/Security/RelayChannelOrderGateTest` (**28 cases, all three doors**, every refusal keyed on its REASON rather than its status) and `tests/Support/bin/mutate-gap389-relay-channel.py` (**20 mutations, all caught**), including every direction that would be worse than the defect: refusing an ENABLED store on door 1 or door 3, judging a NON-relay `payment_type` at the generic return (driven with `cod`, `payu` and `stripe` through the identical stored state differing in that one field — a gate that refused those would break every checkout on the platform), widening the `order-save` rule to every payment type, letting the request body or the ROUTE choose the store whose flag is read, and taking the 48-hour return claim above the gate so a refusal strands the checkout. |
+| **scope held** | no change to `OFFLINE_PAYMENT_TYPES` or `I15`; no throttle on the relay routes (`F95` is the owner's question and the adjacent `get-massage` route already carries one); no change to the relay routes' `auth` posture; no general `payment_type` allowlist — only the two relay spellings are judged, so `cod`, `bank_transfer` and the gateway spellings behave precisely as before. |
+
+### WHY THE MERGE WAS HELD UNTIL ALL THREE DOORS WERE CLOSED
+
+The first form of this section recorded an **S1, measured and not fixed** — *"a sibling order writer
+in the same family reaches the same end state"*, withheld from this public repository pending
+remediation. **That sibling was door 3**, and it is now closed and published above, in the same
+change that fixes it, which is what the owner's publication decision requires. **The form after that
+recorded an S3 the same way, and that one was door 4** — `place_order()`, closed and published in its
+own section below. Four doors, each found on the tree that had already closed the ones before it.
+
+The owner's reason for holding the whole `GAP-389` merge was precisely that the doors were being
+found one at a time: two, then a third on the tree that had already closed the two. So the census
+below was run deliberately rather than left as a hope, and it is stated as what was READ and what
+was NOT.
+
+### The gateway-return siblings are contained by an existing control — measured, not argued
+
+Every other first-party gateway-return writer takes its state through
+`storedCheckoutState($request, '<its own rail>')`: `authorizenet`, `nmi`, `khalti`, `easebuzz`,
+`paiementpro`, `cinetpay` — six labels, one per handler, none of them `MULTI_RAIL_RETURN`. `GAP-284`'s
+`stateBelongsToAnotherRail()` refuses any state whose `checkout_gateway` stamp differs from the
+handler's own label, and `PaymentService::stampCheckoutGateway()` stamps every checkout with the rail
+it dispatched — `whatsapp` or `telegram` for a relay initiation, asserted here as a premise rather
+than read off the source.
+
+**Driven on three of the six** with a real `whatsapp`-stamped state: `get-payment-paiementpro`,
+`get-payment-cinetPay` and `get-payment-easebuzz` each answered 302 with **orders 0 → 0, stock
+unmoved and no `store_wallets` row at all**. The other three are the same mechanism on the same
+call, and `CrossRailCheckoutAdoptionTest` already ratchets the general property in both directions.
+
+`PaymentController::getProductStatus()` is the ONE handler that control exempts, by name and on
+purpose, which is exactly why it was the third door and why nothing upstream of it was ever going to
+refuse a relay checkout.
+
+**Not doors, each checked rather than assumed:** `PaymentService::getProductStatus()` (reached from
+`process()`'s switch for `cod` and `bank_transfer` only — two call sites); `PosController` (hardcodes
+`payment_type = 'POS'`); `SenangPayController` (writes a `PlanOrder`, i.e. a SaaS plan purchase, not a
+store order); `PayUPaymentController::getProductStatus` (not on the route table — PayU's storefront leg
+redirects into `store.payment.status`, which is door 3).
+
+### DOOR 4 — CLOSED 2026-11-30, S3. `Api\ApiController::place_order()` took REAL STOCK for a channel the store never enabled
+
+**The writer this file previously carried as a section headed "S3, MEASURED AND NOT FIXED — one
+further writer still accepts a relay channel the store never enabled", with its details withheld from
+this public repository pending remediation, is this one.** That section is replaced by this one. The owner authorised it on 2026-11-30 as
+`GAP-389`'s fourth door, and it is published here in the same change that fixes it, which is the
+publication decision working as intended. The withholding is lifted, not forgotten.
+
+| | |
+|---|---|
+| **severity** | **S3, and the reason is structural rather than lucky.** This writer assigns `$order->payment_status = 'Unpaid'` **literally** and never consults `PaymentVerificationService::resolveOrderPaymentStatus()`, so `OFFLINE_PAYMENT_TYPES` cannot reach it: no wallet is credited and no `order_paid` transaction exists. Its sibling one method away in the SAME controller, `ordersave()`, DOES consult the resolver — so this is a difference between two methods in one file and had to be MEASURED, not inferred from the door's address. What it does take is **real stock and the shopper's basket**, and it leaves a phantom relay order in the merchant's list for a channel through which no money will ever arrive. |
+| **where** | `App\Http\Controllers\Api\ApiController::place_order()`, behind **both** `POST api/{slug}/place-order` and `POST api/{slug}/place-order-guest` — one method, two uris, both carrying `custom.auth`. A `-guest` suffix does not make a route public: the middleware refuses a missing bearer token before the handler runs, and the suffix means "the handler has an `auth('customers')` fallback", which on this handler is already gone. |
+| **who could reach it** | a **GENUINE signed-in shopper of that store** — the principal `resolveStoreCustomer()` admits. Nothing about authentication was in question. `CustomAuth` also admits a merchant's or a driver's token with `auth('customers')` null, and both are driven: they cannot write an order on this handler at all, because `resolveStoreCustomer()` returns null and the handler answers its own 401. |
+| **mechanism** | the handler's rule for the field was a bare `required` with no `in:` and nothing anywhere in the method asked whether the store OFFERS the channel the value names — the same root cause as the other three. |
+| **measured before, on the tree that had already closed doors 1, 2 and 3** | a store holding **no `is_whatsapp_enabled` row at all** (`Utility::GetValueByName()` answers NULL — it supplies no default for either relay flag), a signed-in shopper of that store, a two-unit basket of one 50.00 product, `payment_type=whatsapp`: HTTP **200** with the writer's success envelope `{"status":1,"message":"successfull","data":{"order_id":1}}`; orders 0 → **1** at `payment_type` whatsapp, `payment_status` **Unpaid**, `final_price` **100.0**; `products.product_stock` **50 → 48**; the shopper's cart rows **1 → 0**; one `store_order_financials` row at `payment_status` **unpaid**; `store_wallets.available_balance` **0**; **0** `order_paid` transactions. So: the stock and the basket are gone, the order exists, and no money moved — S3 exactly. |
+| **the fix** | `App\Rules\StoreOffersRelayChannel` attached to the **existing** `payment_type` rule as ONE expression on ONE line, which is the same shape door 2 already uses and is deliberate rather than stylistic: `ApiController.php` is named by two of the four `file:line` inventories in this repository, and an inserted refusal block would have moved observability rows and citations for no behavioural gain. No new class, no third copy of the predicate. |
+| **the store is the ROUTE's, and on this writer it is also the store the order lands on** | `place_order(Request $request, $slug = '')` takes the slug as a **METHOD ARGUMENT**, i.e. the route parameter, which a body key cannot change — the opposite of `$request->slug`, and the distinction that matters, because `Request::__get` reads `all()` before route parameters. `getStore($slug)` resolves the store, the rule is given `$store->id`, and the same `$store->id` is what `$order->store_id` is written from. A tenant predicate built from caller-supplied input is not a tenant check; a posted `store_id` is driven and ignored, and an array-shaped (multipart file part) `slug` is driven too. |
+| **WHERE THE GATE SITS, WHICH IS THE EXPENSIVE PART** | **above every decrement.** The rule is on the handler's **request validator**, which is its first refusal of all — above `resolveStoreCustomer()`'s 401, above the basket read, above the 120-second `storefront_intake:` claim, above the stock loop that calls `decrementStockOrFail()` and deletes each cart line as it goes, and above `DB::beginTransaction()`. That ordering is load-bearing twice over. First, `decrementStockOrFail()` runs **BEFORE** `DB::beginTransaction()` on this handler (that is **`GAP-386`, open, and deliberately not touched here**), so a gate that refused below the loop would have left exactly the stock loss it exists to prevent — no rollback would have taken it back. Second, a gate below the claim would refuse the order and then answer every retry for 120 seconds with *"This order is already being placed"*, with no order to show for it — a measured defect shape on this very handler (`F276`). Both halves are **driven, not asserted from the source**: a refused request leaves the basket intact, leaves no `storefront_intake:` key behind, and the same shopper completes the same checkout the moment the merchant switches the channel on. |
+| **the refusal shape** | the handler's **own existing validator envelope** — `$messages->first()` through `ApiResponser::error()`, i.e. HTTP **200** with `{status: 0}`. Never a 401 and never a 403. This method holds about a dozen other HTTP-200 refusals and its SUCCESS is HTTP 200 too, so **the status code separates nothing on this door** and every case keys on `RelayChannel::DISABLED_REFUSAL`, which is a constant for that reason. The shipped admin Flutter app force-logs-out on any 401; this gate **produces none and removes one** — for a wrong-class principal naming a disabled channel it now answers 200 `{status: 0}` where the handler previously answered 401, which is the safer direction. |
+| **no new disclosure, checked rather than assumed** | the refusal distinguishes an enabled channel from a disabled one, and that state is **already** readable by any Sanctum token for any slug: `POST api/{slug}/payment-list` answers `$Setting_array[22]` (telegram) and `[23]` (whatsapp) with each channel's own `status`. Asserted by `test_premise_the_relay_channel_flag_is_already_readable_by_any_token` so the claim cannot go stale. |
+| **scope held** | **not a general `payment_type` allowlist.** `RelayChannel::canonicalise()` answers null for every other spelling and the rule then passes before it reads any flag, so `cod`, `stripe` and `bank_transfer` are driven on a store with no payment-method rows at all and each still writes its order and takes its stock. No change to `OFFLINE_PAYMENT_TYPES` or `I15`. **`GAP-386` is not touched** — the decrement still precedes the transaction, and that is the owner's and another workstream's. |
+| **evidence** | `tests/Feature/Security/RelayChannelOrderGateTest` (**44 cases, all four doors**, of which 16 are door 4's — 28 before it) and `tests/Support/bin/mutate-gap389-relay-channel.py` (**28 mutations, all caught**), including the directions that would be worse than the defect: refusing an ENABLED store's place-order, widening the rule to every payment type, letting the body name the store whose flag is read, and taking the intake claim above the gate so a refused shopper cannot retry. |
+
+### THE SWEEP — EVERY STORE-ORDER WRITER WAS READ, AND NO FIFTH DOOR WAS FOUND
+
+Run on the door-4 tree, over the **thirteen** `new Order()` store-order writers in `app/`, because the
+pattern of finding these one at a time is what held the merge three times:
+
+* **gated by this family's four doors** — `PaymentController::whatsapp()`, `PaymentController::getProductStatus()`, `Api\ApiController::ordersave()`, `Api\ApiController::place_order()`.
+* **structurally contained by `GAP-284`** — `AuthorizeNetPaymnetController`, `NMIPayController`, `KhaltiPaymnetController`, `EasebuzzController`, `PaiementProPaymentController`, `CinetPayController`. Each takes its state through `storedCheckoutState($request, '<its own rail>')` — the six labels were read back one per handler — and `stateBelongsToAnotherRail()` refuses a state whose `checkout_gateway` stamp differs. A relay initiation stamps `whatsapp`/`telegram`, so none of them can adopt a relay checkout.
+* **not doors, each read rather than assumed** — `PaymentService::getProductStatus()` is reached from `process()`'s switch for `case 'cod'` and `case 'bank_transfer'` only (the `whatsapp` and `telegram` arms go to `processWhatsapp()`/`processTelegram()`); `PosController` writes the literal `'POS'`; and `PayUPaymentController::getProductStatus` is **not on the route table** — `storeGetPayUStatus` was read and it `redirect()`s to `route('store.payment.status', $slug)`, which is door 3 and is gated.
+
+**What is still open in this family**, and it is one item: the **S4** below — `whatsapp()`'s validator
+has no `return`. Recorded, measured, and deliberately not fixed.
+
+If you are about to remove or weaken a check anywhere in this family and no row explains it,
+**STOP and ask the owner.**
+
+### S4, recorded and NOT fixed in the same change — `whatsapp()`'s validator has no `return`, so it has never refused anything
+
+`PaymentController::whatsapp()` builds `$validator = \Validator::make($requests_data, $rules)` and,
+on `fails()`, calls `Utility::error([...])` — which merely builds and returns an array — **with no
+`return`**. Every genuine refusal in that method uses `return $this->error(...)`. So the validator
+is inert.
+
+**Measured before deciding, because the method's own docblock warns that requiring stored state
+would refuse a live payment method.** With the channel enabled and no `billing_info` in the body or
+the session: HTTP **500**, `ErrorException: Undefined array key "billing_info"` at
+`PaymentController::whatsapp()`'s guest cart branch, with **0 orders, stock unmoved, the cart line
+intact, no billing row and no wallet credit**. So the failure is already total and nothing is
+half-written — activating the `return` would turn a 500 into a clean `{status: 0}` refusal and move
+no money.
+
+Left alone on purpose. It is a third change on a money path; the owner authorised two additions on
+this writer plus the `order-save` `payment_type` check. And the part of that validator that bears on
+`GAP-389` — the `payment_type` limb — is now subsumed by the channel gate on both relay routes, by a
+check that does not depend on the dormant one. **The remedy is one `return`**, and whoever takes it
+should re-measure the authenticated arm, whose rule set additionally requires `customer_id` against
+the STORED STATE rather than the request.
+
+---
+
 ## S3 — the order-status webhook fires the CALLER's store's URL with the ORDER's data, so a platform operator can post another store's order detail to a merchant's endpoint
 
 **Added 2026-11-09 (P2.5-ORD-12).** Found by the tenant/authz review of the ORD-12 repair, which
@@ -2744,7 +2867,7 @@ All now read `(($settings['stock_management'] ?? null) === 'on')`, the form
 `PaymentController::stockManagementIsOn()` and `assertCartAvailable()` have always used.
 
 **ONE CLAIM IN THIS SECTION'S FIRST VERSION WAS WRONG AND IS WITHDRAWN.** It said
-`ApiController::place_order:3254` was "a bare index ... so a store that has never saved its settings
+`ApiController::place_order()` was "a bare index ... so a store that has never saved its settings
 raised 'Undefined array key'", and that its "absent" case was a 500. **Both are false.**
 `place_order` does not read the settings table directly: `:3014` is
 `$settings = Utility::Setting($storeId)`, and `Utility.php:135` starts from `$array = $defaults`,
@@ -3550,8 +3673,46 @@ The required predicate is the one `ProductController` now carries: platform oper
 
 ### S38-2 — stored media paths are expanded as GLOB PATTERNS and every match is unlinked
 
-**OPEN, containment missing, reachability latent. Verified by reading; the review's severity
-claim did not survive verification and the honest reading is recorded here instead.**
+**CLOSED 2026-12-02 — ~~OPEN, containment missing, reachability latent~~. The defect described
+below is gone, and it was closed by a DIFFERENT remedy than this entry proposes.**
+
+**Measured by the integrator in the tree, not read off a ledger**, because this is the canonical
+open-findings document `CLAUDE.md` §5 sends a new reader to, and a closed row left OPEN here wastes
+the attention of whoever picks it up:
+
+* `Utility::changeproductStorageLimit()`'s first act per file is
+  `\App\Services\StoredUpload::resolveAll($file_p, $company_id)`, and its own in-line comment
+  records the closure: *"a stored product path (ImportExport writes it straight from a CSV column)
+  was a glob; it is now one literal file in this tenant's uploads/."*
+* `File::glob(` and `glob(` occur **zero** times in that method. The quoted block below is history.
+* The line range this entry cites (`:857-886`) no longer locates the method, which is now at `:980`
+  — the stale-citation hazard `CLAUDE.md` §3 records, in the document that most needs to be
+  trustworthy.
+
+**THE PROPOSED FIX WAS NOT THE ONE TAKEN, and that matters to a reader more than the label.** This
+entry says the private helper `isInsideUploadsRoot()` on `ProductController` *"already exists from
+P1-INV-07 and wants promoting to a shared helper"*. That promotion never happened: `grep -rn
+"function isInsideUploadsRoot" app/` returns **nothing**
+
+**AND THE CLASS AND METHOD ARE WRITTEN APART IN THE SENTENCE ABOVE ON PURPOSE.** My first draft of
+this correction wrote them joined, inside a code span, while explaining that the method does not
+exist — and `CitedMethodsExistTest` named it on the next run, from this very document, which the
+same change had just made visible to it. A sentence *about* a dead citation must not itself be one;
+the triage document for that widening writes every name apart for this reason and I had read that
+before walking into it — a shared service (`App\Services\StoredUpload`) was
+written instead and the private helper deleted. `phase-1/12-PHASE-01-TASK-LEDGER` records P1-INV-09
+CLOSED 2026-10-23 by `c429c100`. So anyone who came here to do the promotion would have been
+looking for a method that no longer exists, in order to fix a defect that no longer exists.
+
+**What is NOT claimed:** no human acceptance, and no statement about the OTHER entries in this
+document. This flips one label on one measured property. Found by the lane that widened
+`CitedMethodsExistTest`'s corpus from 10 documents to 507 — this entry's citation named a method
+that does not exist, which is exactly what that gate is for, and the gate could not see this
+document until 2026-12-02.
+
+**The original wording, kept because an entry that changes state silently is worse than a stale
+one:** *"OPEN, containment missing, reachability latent. Verified by reading; the review's severity
+claim did not survive verification and the honest reading is recorded here instead."*
 
 `Utility::changeproductStorageLimit` (`app/Models/Utility.php:857-886`) does not treat a stored
 path as a path:
@@ -3582,10 +3743,10 @@ merchant-reachable arbitrary file delete. It is not, on the code in this reposit
 
 So the primitive exists and the containment is missing, but no shipped host write path plants a
 traversing or globbing value in it today. It is queued as **hardening with a latent trigger**, not
-as a live breach, and the fix is cheap: `ProductController::isInsideUploadsRoot()` already exists
-from P1-INV-07 and wants promoting to a shared helper that both `productImageDelete` and
-`changeproductStorageLimit` call. A glob metacharacter in a stored path should additionally be
-refused rather than expanded.
+as a live breach, and the fix was expected to be cheap: `ProductController`'s `isInsideUploadsRoot()` existed from P1-INV-07 and wanted promoting to a shared helper that both `productImageDelete` and `changeproductStorageLimit` call. A glob metacharacter in a stored path should additionally be refused rather than expanded.
+**THIS ROW'S BODY IS REFUTED BY THE CODE — measured 2026-12-02. The `OPEN` label above is a disposition left for its owner to settle and is NOT changed here.** `Utility`'s `changeproductStorageLimit` now resolves
+through `StoredUpload::resolveAll()`; the `File::glob(…)` quoted above is gone; `productImageDelete` goes through `StoredUpload::delete()`; and `ProductController` has no `isInsideUploadsRoot` at all — the promotion did not happen as proposed, because
+`c429c100` wrote a new shared service and DELETED the private helper. `P1-INV-09` in `docs/development/phase-1/12-PHASE-01-TASK-LEDGER.md` records the closure, 2026-10-23, with six mutants and 110 passing tests across two suites.
 
 ### S38-3 — the cluster P1-INV-07 found around it, each verified, none a cross-tenant breach
 
@@ -4509,7 +4670,7 @@ Doing nothing when the earning is already recorded is the only one of the three 
 in the `status` column too. Evaluating it after the delete is what keeps a genuine driver *change*
 working: the delete removes the old row, `exists()` is false, the new driver's earning is written.
 
-`DeliveryEarning` is one of the 16 models that are **not** `Cachable`, so that read sees the delete
+`DeliveryEarning` is one of the models that are **not** `Cachable` (CLAUDE.md §1 names every one), so that read sees the delete
 above it rather than a cached pre-delete row.
 
 ### Proof
@@ -5509,10 +5670,10 @@ human approval` must not be added to any required-checks list — it runs in `re
 
 ---
 
-## S59 — `Api\DashboardController::store()` was an unrouted customer-creation twin carrying the two defects repaired next door — **CLOSED 2026-11-07, the method is deleted**
+## S59 — `Api\DashboardController`'s `store()` was an unrouted customer-creation twin carrying the two defects repaired next door — **CLOSED 2026-11-07, the method is deleted**
 
 > **REMOVED under the owner's instruction of 2026-11-07:** *"You may remove the unconnected
-> `DashboardController::store()` handler only after proving that it has no active routes, dynamic
+> `DashboardController` `store()` handler only after proving that it has no active routes, dynamic
 > callers, internal dependencies or required functionality. Do not create a route to it."*
 > The proof is below. **No route was created.** `addCustomer()` and its permission gate are
 > untouched.
@@ -5764,7 +5925,7 @@ resets, token revocation, and any history rewrite.
 | id | finding | state |
 |---|---|---|
 | **P1-SEC-40** | a production database dump tracked on the default branch of a public repository | **CONTAINMENT PREPARED.** Untracked from the tree, recurrence blocked, deny rules and regression test committed. The history blob and the deployed-`.git` channel both remain |
-| **P1-SEC-50** | the live host serves `.git`, `composer.lock` and `storage/logs/laravel.log`; `objects/info/packs` is readable | **OPEN — rules written, NOT DEPLOYED.** Needs production access. This is the emergency item |
+| **P1-SEC-50** | the live host serves `.git`, `composer.lock` and `storage/logs/laravel.log`; `objects/info/packs` is readable | **OPEN — rules now ARMED IN THE REPOSITORY (owner decision `J32`), still NOT DEPLOYED.** The directives are live in both `.htaccess` files and verified on real Apache 2.4 and nginx 1.24 (`tests/Support/Security/bin/verify-document-root-deny-rules.sh`), but arming in the repository is not a deployment: this still needs production access, and remains the emergency item |
 | **#120 / P1-OWN-09** | the live `APP_KEY` and database credentials at `3c39c160:.env` | **OPEN, and the reachability is worse than recorded** — anonymous HTTP, not "in history". Re-rate; do not close on the strength of this work |
 
 Full incident record, including the coordinated history-cleanup plan and the incident-response
@@ -7914,3 +8075,1153 @@ touches it, and fixing P1-SEC-91 neither closes nor widens it.
 Nothing is deployed. The ~40 blocking owner questions the Phase 06 inventory raised — lapse policy,
 recurring billing, per-plan limit scope, downgrade semantics, plan-coupon redemption scope — are
 product decisions and remain the owner's; none is answered here.
+
+---
+
+## P1-SEC-92 — the reports centre's two unpoliced store expressions: a report whose own DataTable still said `getCurrentStore()`, and an analytics screen that read the principal's `current_store` COLUMN — **BOTH FIXED on the branch 2026-11-30**
+
+**How they were found.** By a census, and by the census being a different one. `P05-19`'s standing
+instrument, `AnalyticsEloquentTenancyCensusTest`, applies the rule *"a store predicate derived from
+the principal"* to **Eloquent** sites in the analytics and report controllers; the older
+`RawQueryTenancyInventoryTest` reads **raw** statements and classifies them by *whether the word
+`store_id` appears anywhere in them*, which it states as its own first limit. Neither answers the
+intersection, and both are keyed on the CONTROLLER. The new
+`tests/Feature/Tenancy/ReportSurfaceRawPredicateCensusTest` closes it: the value-source rule applied
+to the raw statements of the same surfaces, plus the report `app/DataTables/` class that is in
+neither population. 39 sites; everything that is not a closed list of provably principal-derived
+expressions is dangerous **by default**.
+
+Against the pre-repair tree it reported 41 sites with `principal` 5. At this head: 39 sites,
+`principal` 11, and none of the three defective verdicts occurs at all.
+
+### a) The downloadable-sales report — a storeless platform operator read store 1, and a merchant's own report named another tenant's product and its downloadable file
+
+`ReportController::OrderDownlodableReport()` queries nothing. It type-hints
+`App\DataTables\SalesDownloadableProductDataTable`, and **that** class held the report's whole
+tenancy — the row set in `query()` and every cell in `dataTable()`. `app/DataTables/` was in no
+census's population, so the GAP-223(b) sweep of 2026-11-21, which introduced
+`App\Support\Tenancy\OperatorStoreSelection::reportStoreId()` and applied it across
+`ReportController`, never reached it.
+
+| | |
+|---|---|
+| The row set | `->where('orders.store_id', getCurrentStore())`. `getCurrentStore()` (`app/Helper/helper.php`) ends in a **hard-coded literal 1** for a user whose `type` is `'super admin'` and whose `current_store` is empty. Store 1 is an ordinary merchant's tenant — the owner's direction of 2026-11-21 is that a storeless operator must never default to it |
+| The same expression, second limb | for any principal resolving no store the helper returns **null**, and `where('store_id', null)` compiles to `store_id IS NULL`. This database holds orders with a null `store_id` — there is a standing report script for them — so the predicate selected the platform's **orphaned** orders rather than nothing. A type-`admin` merchant with no store is admitted to the report by `ReportAccess::permits()`'s owner limb, so this limb is reachable |
+| The `product_name` cell | `Product::find($product['product_id'])` and `ProductVariant::find($product['variant_id'])` over the order's own `product_json`. `Product` registers `App\Scopes\StoreScope` but is absent from `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits and the scope adds **no predicate for any principal**; `ProductVariant` registers no scope at all |
+| The `attachment` cell | the `::where('id', …)->first()` spelling of the same pair, and it is the sharper half: it prints the resolved row's stored `downloadable_product` **path** as an `<img src>` the reader's browser then fetches |
+| The `products` join | `leftJoin('products', 'orders.product_id', '=', 'products.id')` with no store predicate, selecting `products.name as product_name` — the table's sort key |
+
+**Severity, split honestly.** The storeless-operator limb and the null-store limb are **live and
+unconditional**: no fixture, no stored data, one request. The `product_json` limb needs an order in
+the reader's own store whose stored json names a foreign product id — the current order writers bind
+the two (`Api\DashboardController::createOrderViaApi()` and `OrderController::store()` each carry
+`Product::where('id', …)->where('store_id', $store->id)`, and the storefront path builds its lines
+from `Cart`, which **is** in `scoped_models`), and those predicates are recent, so rows written
+before them can hold any id. It is therefore defence-in-depth plus legacy data, and the report's own
+resolution was the only control on the read side.
+
+**What was done.** One expression for the whole class — `private reportStoreId()` returning
+`OperatorStoreSelection::reportStoreId()` — read by the row set, the join and both formatters, so
+they cannot disagree about whose report it is. The two `product_json` resolvers became
+`productWithinReportStore()` (store-scoped, `FILTER_VALIDATE_INT` rather than `is_numeric`) and
+`variantWithinProduct()` (bound by `product_id`, because `product_variants.store_id` is nullable and
+a `store_id` predicate there would drop legitimate variants — the same choice the admin API's order
+writer records for the same pair of tables). The join's condition went into the **`ON` clause**, not
+a `WHERE`: a `WHERE` on a left join is false for every unmatched row and would silently turn it into
+an inner join, dropping every multi-line order from the merchant's own report.
+
+**Evidence.** `tests/Feature/Security/DownloadableReportTenantScopeTest` — **8 tests, 69
+assertions**, including the plain cross-tenant question (another merchant's order is not in this
+report) which no other case in that file would have reddened for.
+`tests/Support/bin/mutate-p05-19-report-predicates.py` carries the battery as an executable script
+rather than a sentence: **seven mutants on this repair, all seven caught**, each on a different
+limb — the exact pre-fix predicate (kills the operator case **and** the orphan case);
+`getCurrentStore()` with the cast kept (kills the operator case ONLY, which is how the two halves of
+the repair were separated: the cast closes the null limb, the helper closes the store-1 limb); the
+row-set predicate deleted outright; the product predicate deleted; the variant binding deleted; the
+join predicate deleted; and the join condition moved from the `ON` clause to a `WHERE`. The
+join-predicate mutant **survived the first six cases** — the joined `products.name` is the table's
+sort key and never reaches the response — which is why that property is asserted on the executed
+statement via `DB::beforeExecuting`/`DB::listen` instead.
+
+### b) The Store Analytics screen — four of its six visit reads served the platform's unattributed traffic
+
+`ThemeAnalyticController::index()` resolves a store id for its permission gate with
+`getCurrentStore()` and hands that to `getStoreOrderChart()`. Its four main reads — the top-20 page
+URLs and the device, browser and platform breakdowns — did not use it. They read the **column** off
+the principal.
+
+**Those are not the same value.** `getCurrentStore()` falls back to
+`Store::where('created_by', $user->id)->first()` when the column is empty, and the column really can
+be empty for a merchant who owns a store and has never switched to it —
+`OperatorStoreSelection`'s docblock records that case as legitimate and keeps it. For such a
+merchant the gate resolved their real store and the four reads resolved null. And
+`shetabit_visits.store_id` is **nullable**, with the application writing null rows:
+`AppServiceProvider`'s `Visit::creating` hook fills the column from
+`App\Services\SanitisedVisitor::attributedStoreId()`, whose own comment says *"a console run, a
+queue job or an unknown slug resolves null and the row honestly names no store"*. So the four reads
+returned the platform's unattributed traffic — request URLs, device, browser and platform strings,
+and a distinct-IP count — to a merchant.
+
+This is the hazard `OperatorStoreSelection` was written to avoid and states in capitals as its
+reason for using `0` rather than `null` as a refusal sentinel: *"a null sentinel would not match
+nothing; it would match the orphaned rows, which is a different leak rather than a refusal."*
+
+**`P1-SEC-82`'s own table is where this hid.** Its row for this screen reads "all filtered by
+`getCurrentStore()` / `current_store`" — one phrase for two expressions that differ exactly when the
+column is empty. The permission finding was correct and the predicate was not the subject; the
+shorthand is what carried the second defect past it.
+
+**Not the operator.** `index()`'s own `type != 'super admin'` branch sends them to the dashboard, so
+this is reachable by merchants and their staff only.
+
+**What was done.** One expression for the data predicate —
+`OperatorStoreSelection::reportStoreId()`, which is `(int) getCurrentStore()` for every principal
+that reaches this block — passed to all six reads. The **permission gate's argument is deliberately
+untouched**: changing what `MerchantPermissions::allowsAny()` is asked is an authorization change,
+and this is a read-predicate defect.
+
+**Evidence, in two places because the route is not suite-reachable.** `/themean-alytic` answers HTTP
+500 under the suite: its URL filter ends in an `orWhere` on the `regexp` operator, which SQLite does
+not implement, and `KnownUnrenderableRoutesTest` already records the route for that reason. That
+statement is the **first** of the six reads, so the other three in `index()` never run on SQLite.
+
+* `tests/Feature/Security/ThemeAnalyticVisitPredicateTest` — **3 tests, 77 assertions**: the premise
+  that the two expressions disagree **and that the old one selects the orphan row** (1, not 0); the
+  first read's bindings, captured with `DB::beforeExecuting()`, which fires *before* the refusal
+  where `DB::listen()` would not fire at all; and `getStoreOrderChart()`'s two reads driven by a
+  direct call against a three-row fixture, with `NO_STORE` as the negative control. **Three
+  mutants, three kills**, in the same battery script.
+* `tests/Support/Security/bin/verify-theme-analytic-visit-predicate-on-mysql.php` — the three reads
+  the suite cannot execute, with the screen actually rendering. **31 checks, 0 failed** on
+  10.11.14-MariaDB. Against the exact pre-repair source: **31 checks, 10 failed — `4 of 34`
+  statements compiled to `store_id IS NULL`** (exactly the four in `index()`), the merchant's own
+  four dimensions were **absent** from their page and the platform's four unattributed ones were
+  **present**. Registered in `run-mysql-verifications.sh`.
+
+**Two preconditions of that script, recorded because each first arrived as a run that reported every
+absence green for a screen it had never rendered.** It needs `SESSION_DRIVER=array` (the ANA-005
+reason) and an `APP_KEY` — it drives the real route through the HTTP kernel, so the cookie and
+session middleware need an encrypter and a container with no `.env` has none; it now generates a
+random one per run. Its **positive controls** are what caught both, and without them it would have
+printed a clean bill of health twice.
+
+### c) Two leads recorded rather than fixed, both in `Api/DashboardController.php`
+
+Reported rather than changed because that file belongs to another workstream and neither is an
+analytics read.
+
+1. **`DeleteCategory`'s product count carries no store predicate.**
+   `DB::table('products')->where('category_id', $Category->id)->count()`, immediately after a
+   sibling child-category count that **does** carry one. `products` is read by every tenant alike,
+   so another tenant's product pointing at this category id inflates the count — which **refuses**
+   the owner's delete and returns the inflated number in the message: an existence-and-count oracle
+   over a foreign catalogue. Fail-closed direction, low severity.
+2. **Five settings writers re-read the request key after gating it.** `EmailSetting`,
+   `LoyalitySetting`, `CodPayment`, `BankPayment` and `StripePayment` each open with
+   `resolveOwnedStore($request->store_id)` and refuse a null store, then the `DB::insert` binds
+   `$request->store_id` again rather than the resolved `$store->id`. The two cannot disagree inside
+   one request, so this is **not** a live defect — but using the resolved row would make that
+   structural rather than incidental, which matters because a multipart FILE part named like a
+   merged request field replaces it for every later reader (CLAUDE.md).
+
+### d) One hypothesis refuted by reading, stated so nobody re-derives it
+
+The merchant dashboard's page-view series (`Api\DashboardController::dashboard()`) reads
+`$store->id` where `$store = Store::find($user->current_store)`, which looked like (b) again: an
+empty column would make `$store` null, `$store->id` null, and the predicate `IS NULL`. It does not.
+`dashboard()` carries `if (! $store) { return $this->error(...); }` before those lines, added for
+exactly that reason and recorded in its own comment. **Not a defect.**
+
+### e) What this does NOT close
+
+* The 59 declared-but-unvouched Eloquent sites in `AnalyticsEloquentTenancyCensusTest`'s own table
+  are untouched; all of them are in `Api/DashboardController.php` and `HomeController.php`.
+* `ReportSurfaceRawPredicateCensus` reads 7 files and 4 producer directories, named explicitly. Its
+  verdicts say where a value came from, **not** that the predicate is the right one — every
+  non-principal column is a lower bound on exposure, never an upper one.
+* Nothing is deployed. Phase 05 engineering only.
+
+---
+
+## P1-SEC-93 — a shopper's review text, a FAQ answer and a variant's attribute name were printed as markup on the storefront — **ALL FOUR SINKS FIXED ON THE BRANCH 2026-11-30; found by the J43 output-escaping census, executed before they were fixed; nothing is deployed; three classes of by-design raw print remain and are the owner's**
+
+**NUMBERED `P1-SEC-93` ON INTEGRATION, NOT `P1-SEC-92` AS THE BRANCH WROTE IT.** Two workstreams that could not see each other both claimed `P1-SEC-92` — this finding on `ws/p8-j48`, and the reports-centre predicate finding above, which merged first and is already cross-referenced as `P1-SEC-92` from `MASTER-PLAN-GAP-REGISTER.md` (`GAP-394`), `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and `docs/development/phase-5/PHASE-05-P05-19-REPORT-SURFACE-PREDICATE-CENSUS.md`. The already-published id stays put and this one moves, so no existing citation goes stale. Both findings are real and both are kept; neither was dropped to resolve the clash.
+
+**Severity as the code stood: HIGH for the first two** — script in every visitor's browser on a
+store's home page, from any registered shopper, customer registration being open — **MEDIUM for the
+other two** (merchant or staff to shoppers, within a tenant).
+
+### a) How they were found
+
+Not by reading, and not by a grep for `{!!`. Owner decision **J43** (`GAP-370`) makes a census the
+precondition of removing `App\Http\Middleware\XSS`'s substring strip, and the census is
+`tests/Unit/Security/UnescapedOutputCensusTest` over `tests/Support/Security/UnescapedOutputCensus`:
+every raw print in `resources/views/`, `themes/` and `packages/workdo/`, in both spellings (`{!! !!}`
+and `<?=` / `<?php echo`), with the **safe set enumerated** so that an expression nobody thought of
+is unsafe by default. **2,357 sites, 1,979 safe by shape, 378 carrying a disposition.**
+
+P1-SEC-75 §f and P1-SEC-79 §d recorded this class as leads and said the storefront's own prints and
+the vendored modules were unread. These four are what reading them found.
+
+### b) What they were
+
+| sink | who writes it | who reads it |
+|---|---|---|
+| `themes/stylique/views/main_file.blade.php` printed `$review->description` raw | a **shopper**, through `POST api/{slug}/add-review` (`ApiController::add_review()`), or the merchant through a plain `Form::textarea` | every visitor to the store's **home page** |
+| `themes/techzonix/views/main_file.blade.php` printed the same column raw | the same | the same |
+| `resources/views/front_end/pages/faq.blade.php` printed `$detail->answer` raw | the merchant or staff, `Form::textarea` | every visitor to the FAQ page |
+| `App\Models\ProductVariant::variantlist()` concatenated a `ProductAttribute::name` and a variant value into `<p><strong>` with no escaping; eight views print the result raw | the merchant or any staff member holding the attribute permission | shoppers in the cart, cart sidebar, checkout, order detail, order-list filter and refund page; the merchant in their own order detail |
+
+`themes/greentic` prints the identical review column with `{{ }}`. That is both the evidence that the
+first two are an accident rather than a rich-text decision and the shape of the fix — and
+`config('theme.active')` is **stylique**, so a store with an empty `theme_id` renders the affected
+copy. In the FAQ view `$detail->question`, nine lines above, was already escaped.
+
+### c) Executed before the fix
+
+`tests/Feature/Security/StorefrontFreeTextEscapingTest`, five cases failing first. The views are
+checked **through the real Blade compiler**, not by looking for `{{` in the source — `{{ $x }}`
+compiles to an echo through `e()` and `{!! $x !!}` to a bare echo — and scoped to the individual
+compiled echo, so a file with one escaped and one raw echo of the same value cannot read as clean.
+The oracle's premise is asserted in both directions. `variantlist()` is driven by its return value,
+and the payload was measured rather than inferred:
+
+```
+<div class="cart-variable"><p><strong><img src=x onerror=confirm(1)>:</strong> <img src=x onerror=confirm(1)></p></div>
+```
+
+### d) What was done
+
+Three views moved to `{{ }}`. `variantlist()` escapes both values it interpolates **in the helper,
+not in the views**, for the reason `CategoryTreeEscapingTest` gives for `buildCategoryTree()`: the
+string is part markup by design, so a view cannot escape it without printing `<strong>` as text in
+every cart — and the helper is the only place that reaches the two vendored `SkipCart` views, which
+must not be edited. Stored text is unchanged; this is an output fix, as P1-SEC-79 and P1-SEC-80 were.
+
+### e) Evidence
+
+- **Feature** — `StorefrontFreeTextEscapingTest` 7 tests / 22 assertions, 5 failing before.
+- **Unit** — `UnescapedOutputCensusTest` 13 / 4,019: the ratchet in both directions, the totals, and
+  the premises (konekt/html really escapes; `json_encode` escapes the solidus; `strip_tags` cannot
+  leave a tag open; the comment stripper is applied; stripping cannot create a raw print).
+- **Teeth** — a throwaway view printing `{!! $product->name !!}` was reported by name; the same
+  print inside a `{{-- --}}` comment was not.
+- **Revert-and-redden** — each of the four reverted alone reddens only its own case.
+- **Mutation** — census 4 of 5 (the survivor is equivalent on this tree); fixes 3 of 3 (escape the
+  attribute name but not the variant value; `strip_tags` instead of `e()`; put the FAQ answer back).
+
+### f) What this does NOT close
+
+| open item | state |
+|---|---|
+| **The `xss` strip is still in place, and `GAP-370` is still OPEN.** The census answers J43's precondition with **no** | the owner's, and now one narrow question: see `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` §6 |
+| **19 rich-text sites** render merchant HTML by design (product description/specification/detail, page content, blog content, the summernote sections, the e-mail templates, bank-transfer instructions) | **C-5**, already the owner's, unchanged by this |
+| **60 sites print code a merchant or operator supplies on purpose** — `storecss`, `storejs`, `admin_css`, `admin_js`, the pixel snippets in all four storefront layouts, 21 Marketing `custom_html` themes, the Tawk.to and Wizzchat widgets | a product decision, the owner's. Note the strip silently mangles a merchant's own `alert(` there |
+| **63 vendored module sinks** (`Helpdesk` descriptions, `LandingPage` prose, `Marketing` notes, `ProductCompare`, `ProductCatelog`) | **was 65 and read-not-executed. The 16 non-`LandingPage` ones were read site by site on 2026-11-30 — `P1-SEC-94` below: fourteen contained, TWO with no containment at all (`$store->industry` on the public card page, and `ProductBarCode`'s stored barcode COLOUR), both fixed and re-dispositioned `E`** |
+| 71 theme-setting sites print raw but are **refused at the writer** by `ThemeSettingValidator` through `ThemeConfigurationService::writeSettings()` | covered, by a different control from the strip |
+| **No browser ran.** The three views are checked at the compiler and `variantlist()` at its return value; no rendered storefront page was driven end to end | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
+| A yajra DataTable's `rawColumns()` and markup built in PHP are deliberately outside this census | `DataTableRawColumnsTest`, `MenuBuilderEscapesStoredValuesTest`, `ReportChartsEscapeSeriesNamesTest` |
+| Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-84 — the Marketing contact screens took their target row from the route and never asked whose it was — **FIXED; recorded here on 2026-12-03, long after the fix, because it had no heading of its own**
+
+**This heading exists because its absence caused a real cost.** `P1-SEC-84` and `P1-SEC-87` were
+fixed and were named only *inside* other entries — `P1-SEC-95`'s note about reusing "the vehicle
+P1-SEC-68, P1-SEC-84 and P1-SEC-87 already use", and the withdrawn `P1-SEC-100`'s own account of
+what went wrong. A later reader looking the ids up in this file found nothing, went to the
+handler's source instead, and raised a cross-tenant write that was already guarded, already fixed
+and already covered by passing tests. `P1-SEC-100` is kept in this file as that instrument-error
+record; this heading is the other half of the repair, and it is deliberately short: it states what
+is MEASURED in the tree today and invents no history.
+
+**What is in the tree, measured.** `App\Support\Modules\VendoredMarketingRouteInventory` carries
+five `ContactController` actions under the rule `store-row:marketing_contacts:id`, each attributed
+to `P1-SEC-84` in the manifest itself:
+
+| action | rule |
+|---|---|
+| `ContactController@edit` | `store-row:marketing_contacts:id` |
+| `ContactController@update` | `store-row:marketing_contacts:id` |
+| `ContactController@destroy` | `store-row:marketing_contacts:id` |
+| `ContactController@add_note` | `store-row:marketing_contacts:id` |
+| `ContactController@note_store` | `store-row:marketing_contacts:id` |
+
+`ModuleAdministrativeRouteGuard`'s `store-row:<table>:<param>` rule requires the row named by the
+route parameter to belong to the caller's current store, so the target is no longer whatever the
+URL says. Covered by
+`MarketingContactOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_contact`,
+and the manifest's own mutation evidence shows each rule is independently covered rather than
+carried by a sibling.
+
+**What this heading does NOT claim.** It does not restate a severity, a discovery date or a fix
+commit, because this file holds no primary record of them and `CLAUDE.md` §4.1 forbids inventing
+one. Nothing is deployed. The remaining limb of these two screens — `$request->status` written to a
+`varchar` with no validation rule — is **`P1-SEC-101`, FIXED on the branch 2026-12-04** by a host route-level rule, and
+was not closed by anything here.
+
+---
+
+## P1-SEC-87 — the same defect on the Marketing appointment screens — **FIXED; recorded here on 2026-12-03 for the same reason**
+
+Same vehicle, same rule family, a different table. `VendoredMarketingRouteInventory` attributes
+seven `AppointmentController` actions to `P1-SEC-87`, over `appointment_deatails` (the vendored
+spelling, kept because the column is):
+
+| action | rule |
+|---|---|
+| `AppointmentController@edit` | `store-row:appointment_deatails:appointment` |
+| `AppointmentController@show` | `store-row:appointment_deatails:appointment` |
+| `AppointmentController@update` | `store-row:appointment_deatails:appointment` |
+| `AppointmentController@destroy` | `store-row:appointment_deatails:{id,appointment}` |
+| `AppointmentController@add_note` | `store-row:appointment_deatails:id` |
+| `AppointmentController@note_store` | `store-row:appointment_deatails:id` |
+| `AppointmentController@getAppointmentDetails` | `store-row:appointment_deatails:id` |
+
+**Three of those rules guard a method the controller does not define**, and the manifest says so in
+each cell: `edit()`, `show()` and `update()` are absent from `AppointmentController`, and the rules
+are listed anyway *"because it must not depend on a method staying absent"*. That is the part worth
+carrying forward — a guard keyed on the routes a module declares, not on the methods it happens to
+implement today, survives the module gaining them in a vendored update nobody here reviews.
+
+Covered by
+`MarketingAppointmentOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_appointment`.
+The appointment screens also carry `P1-SEC-96` (two raw-print sinks, both fixed) and the same
+`P1-SEC-101` validation limb, FIXED on the branch 2026-12-04. Nothing is deployed.
+
+---
+
+## P1-SEC-94 — the containment of the sixteen non-`LandingPage` vendored raw prints: fourteen contained, **TWO LIVE AND BOTH FIXED ON THE BRANCH 2026-11-30**; neither fix edits `packages/workdo/`
+
+**Raised by** `docs/security/J43-DISPOSITION-M-CORRECTION.md` §4, which said in as many words what
+it had not established: *"It does not say the other 16 `M` sites … are anonymously reachable. They
+were **not** measured here. … each of those 16 needs its own containment statement, or none."*
+**Closed by** `docs/security/J43-DISPOSITION-M-CONTAINMENT.md` (the per-site table) and
+`tests/Feature/Security/VendoredModuleRawPrintContainmentTest` (**17 cases, 306 assertions,
+executed 2026-12-01 after the forward merge**; 4 of them failing before the fixes). **Nothing is
+deployed.**
+
+### a) What was found
+
+| | |
+|---|---|
+| **severity as found** | **S2** on two sites: a stored value a MERCHANT or their STAFF writes, printed as markup to a reader who is not that principal — once to **anybody with no session at all**, once to **every shopper of that store**. No precondition beyond the module being in the plan. |
+| **the two** | **(i)** `Marketing/card/theme2/index.blade.php` prints `{!! $store->industry !!}`, and `GET cards/{slug}` (`Workdo\Marketing\app\Http\Controllers\StoreController::getcard()`, `storefront` in `App\Support\ModuleRouteManifest`) resolves with **no authentication middleware**. **(ii)** `ProductBarCode/pages/qrcode.blade.php` prints `DNS1D::getBarcodeHTML(…, $barcode_color)`, and `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates `$color` into `style="background-color:…"` **with no escaping**; the view is reached from `front_end/pages/cart-list.blade.php` through `front_end/hooks/cart_table_body.blade.php`, i.e. the **storefront cart**. |
+| **why each is an omission and not a design choice** | **(i)** **eighteen** of the other twenty card themes print the same column with `{{ }}` and the remaining two do not print it at all (measured per theme as an exact map; this row first said "the other twenty"), and its editor is `Form::text('sub_title', $store->industry, …)` — a plain field. **(ii)** the settings screen offers `barcode_color` as a `<select>` of six colour names; the writer stores `$request->barcode_color` under a bare `required` rule, and a select is not a control. |
+| **who could reach them** | **(i)** writer: a signed-in merchant **or staff member** holding `Update Store Data`, which the module's own `PermissionTableSeeder` grants to the global `admin` role every merchant holds. Reader: **anybody**. **(ii)** writer: the store settings screen (`settings:store`). Reader: every shopper of that store, signed in or not — and on this single-domain platform a session cookie is not store-scoped. |
+| **measured before** | **(i)** `GET cards/{slug}` with no session on any guard: **HTTP 200**, `<img src=x onerror=…>` byte-for-byte in the body. **(ii)** `POST {storeSlug}/cart-list-sidebar` with a guest cart cookie: **HTTP 200**, the stored `barcode_color` breaking out of the `style` attribute with the handler live, judged on the DOM and not on a substring. |
+| **the fixes** | **(i)** `App\View\Composers\MarketingCardStoreText` — a first-party view composer on `marketing::card.theme2.index`, registered by name from `ViewServiceProvider`, escaping with `e()` (what `{{ }}` *is*, so the value is still shown and shown exactly as the eighteen siblings show it) on a **clone** of the model. **(ii)** `App\Support\Html\SanitisedBarcode` — a first-party subclass bound over the package's own `'DNS1D'` singleton in `AppServiceProvider::register()`, passing the colour through `RichText::cssColor()` with the package's own `black` as the fallback. One binding covers the vendored view **and** the module's `ProductBarCodeData` raw cell. |
+| **why neither is an override view** | the Marketing view is **1,991 lines** and holds six other raw prints, three of them in the `C` class the owner's J43 decision is still open on, so a verbatim copy would duplicate them into `resources/views` and raise the figure the owner reads in order to fix one line. The barcode markup is built in a **package**, so there is no view to fix at all: escaping where the value is built is the `ProductVariant::variantlist()` precedent, and the reason the two vendored `SkipCart` views carry census disposition `E` rather than `M`. |
+| **the census moves with them** | `UnescapedOutputCensusTest`'s distribution: `M` **65 → 63**, `E` **44 → 46**; the blocking figure **144 → 142**, re-quoted in all four documents the ratchet reads. The two entries carry a NOTES sentence saying why they were re-dispositioned. |
+| **evidence** | `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`; `tests/Support/bin/mutate-j43-m-containment.py` (**11 mutations, 11 caught**), including both costly directions — the composer escaping twice, and every barcode colour collapsing to the default — and both CORRUPTING directions, which were added on re-verification: `strip_tags()` in place of `e()` (**it SURVIVED the first run** — `strip_tags('5 < 10 & …')` returns that value unchanged — so the merchant-prose case gained two strip-sensitive values, a shop sub-title naming an address in angle brackets and an unclosed bracket that empties the whole value), and the colour rule narrowed to the six names the settings screen offers, which silently blackens a merchant's stored hex or `rgb()`. **Mutation 11 reverts a real mistake found on self-review 2026-12-01**: `SanitisedBarcode::getBarcodeSVG()` escaped the code on the way INTO the package's builder, which calls `setBarcode()` before it prints the code — so `&` in a product code would have been ENCODED INTO THE BARS and a scanner would read a value the merchant never entered. Every escaping assertion passed with it; only a comparison against the package's own `<rect>` output sees it. |
+
+### b) The fourteen that are contained, and by what
+
+Full statements in `docs/security/J43-DISPOSITION-M-CONTAINMENT.md` §1. In brief: **four** Helpdesk
+prints never render at all, because `resources/views/vendor/helpdesk/helpdesk_ticket/{show,ticket_reply}.blade.php`
+shadow them (P1-SEC-75); **two** are outgoing MAIL BODIES and no page in this application prints
+them (measured by a census over `app/` and both view trees); **two** Marketing notes have the same
+tenant's panel users on both ends, behind `Authenticate`, a plan gate and a `store-row:` ownership
+rule; **three** EMailBox IMAP bodies have exactly one possible reader, the merchant who configured
+those credentials; **two** Campaigns landing sections are anonymously readable but **operator-written**
+(the same control as the 49 `LandingPage` sites, measured in both directions by
+`AnonymousAdministrativeModuleRoutesTest`); and **one** ProductAffiliate print has no value to
+print — `affiliate_settings` has no `guideline` column, the model's `$fillable` excludes it, and the
+string occurs in no other file under `app/` or `packages/workdo/`.
+
+### c) S4, measured and NOT fixed — a merchant can answer their own storefront cart with HTTP 500
+
+`barcode_type` is stored by the same writer under the same bare `required` rule.
+`DNS1D::setBarcode()`'s default arm sets its barcode array to `false`, the builder then indexes it,
+Laravel promotes the warning, and the cart route answers **500** — measured with an invalid type
+stored. It is strictly within one tenant and has **no cross-principal effect**, so it is a
+correctness defect rather than a security one, and a guard that silently drops the barcode instead
+would be a product decision rather than an engineering one. Not fixed here on purpose.
+
+### d) S3, MEASURED AND NOT FIXED — details withheld from this public repository
+
+**Under the owner's publication decision of 2026-11-30** (*"publish after the fixes land,
+placeholders until then"*), the same decision that keeps `GAP-390`…`GAP-392` as placeholders. It was
+**reported to the owner directly** and is outside the authorisation that produced this change, which
+named the sixteen escaping sites.
+
+What a reader here needs, and all they need. **One Marketing store-profile writer's ownership
+predicate** was read while establishing the writer of the card-page site above. It is a
+**P1-SEC-04-family authorization finding, not an escaping one**: closing it needs a new rule kind in
+`App\Http\Middleware\ModuleAdministrativeRouteGuard` with its own operator/owner/staff/cross-tenant
+test matrix and its own independent review, and that table's own docblock records a first attempt at
+a neighbouring rule locking merchants out of their own screens. **It does not weaken the escaping fix
+above**, which closes that sink for every writer; what stays open is an integrity question about who
+may edit which store's profile text. The full row lands in the same change that merges its fix.
+
+### e) What this does NOT close
+
+| open item | state |
+|---|---|
+| **The `xss` strip, and `GAP-370`** | unchanged by this. `M`, `R` and `C` still need one owner disposition between them |
+| **The fourteen contained sites still print typed text raw** | that is why they stay at `M`. What is measured is the containment each one has, not that it escapes |
+| **The three EMailBox IMAP bodies** render an external sender's HTML in the mailbox owner's own panel | **the owner's.** Rendering mail as HTML is the feature; `RichText::clean()`'s allowlist would visibly degrade every merchant's inbox. Same class of decision as `R` and `C` |
+| **The 49 `LandingPage` sites** | unchanged and not re-measured — `docs/security/J43-DISPOSITION-M-CORRECTION.md` did that |
+| **No browser ran.** Both fixes are judged on the DOM of a real response, built by libxml, not in a browser | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
+| Nothing is deployed, and no migration is involved | the owner's |
+
+---
+
+## P1-SEC-95 — the Marketing module's business-card screens: FIVE writers that take the target store from the request — **FIXED on the branch 2026-12-02; nothing is deployed**
+
+**Severity: S2 HIGH.** Live wherever the `Marketing` module is enabled and a merchant holds the
+module's own screen permissions. Whether any store has it enabled in production cannot be read from
+this repository.
+
+### a) How it was found, and why nothing had looked
+
+`App\Support\ModuleRouteManifest` classifies module routes that carry **no** authentication, and the
+census that drives it returns early on the rest — `RouteCensusGateTest::unclassified()` skips a row
+whose `authenticated` flag is true. Marketing declares **62 of its 76** routes behind `auth` +
+`PlanModuleCheck:Marketing`, so they had never been read. The P05-09 traceability row carried that
+as an open residual (*"the authenticated ones — 62 of Marketing's 76 — were left unread by design"*).
+
+Reading them found that **32 of the 76 were in neither manifest table**, all 32 authenticated. Five
+are writers whose target store comes from the request. The complete inventory, with one disposition
+per handler for all 168 routes of the three modules, is
+`App\Support\Modules\VendoredMarketingRouteInventory` and
+`docs/development/phase-5/PHASE-05-MARKETING-MODULE-AUTHENTICATED-ROUTE-INVENTORY.md`.
+
+### b) The five, each EXECUTED before the fix
+
+`Workdo\Marketing\app\Http\Controllers\StoreController` (vendored; not edited):
+
+| handler | route | what a merchant of tenant A did to tenant B |
+|---|---|---|
+| `updatedata($request, $id)` | `marketing/Store/update/{id}` (6 verbs) | rewrote B's **host `stores` row**: `slug`, `name`, `industry`, `description`, `Company`, `logo`, `banner`. `slug` is the storefront's public identity. Its own ownership test is `Store::where('id', $store->id)->count() == 0` — it asks whether the row it has just read exists, so the refusal *"This store number is not yours."* is unreachable code |
+| `blocksetting($id, $request)` | `POST marketing/store/block-setting/{id}` | created or updated **nine** card-block rows keyed on `store_id = {id}` (`contact_infos`, `store_hours`, `appoinments`, `services`, `marketingTestimonial`, `socials`, `galleries`, `card_products`, `card_payments`), each with `created_by` read off B's own row |
+| `savePWA($request, $id)` | `POST marketing/store/pwa/{id}` | overwrote `storage/uploads/theme_app/store_{id}/manifest.json` — B's PWA name, colours and start URL |
+| `saveCustomQrsetting($request, $id)` | `POST marketing/store/custom_qrcode/{id}` | `Storeqr::updateOrCreate(['store_id' => $id], …)` — B's QR colours, text and image |
+| `destroyGallery($request)` | `POST marketing/Store/destroy` | removed an image from B's business-card gallery: `Gallery::where('store_id', $request->store_id)` straight from the POST body |
+
+Nothing else supplied the predicate. The host `Store` model is absent from `config/tenancy.php`
+`scoped_models`, and so is every `Workdo\Marketing\*` model, so there is no global scope to fall
+back on.
+
+**Four sibling handlers on the same screen are NOT defects, and that was measured rather than
+assumed:** `storedata` (edit-theme), `saveseo`, `saveCookiesetting` and `domainsetting` accept the
+parameter and write through `getCurrentStore()`.
+
+### c) The fix
+
+Host-side, in the vehicle P1-SEC-68, P1-SEC-84 and P1-SEC-87 already use: rules in
+`ModuleRouteManifest::ADMINISTRATIVE`, enforced by `ModuleAdministrativeRouteGuard`.
+
+**The rules differ because the handlers read different keys**, which is the one question a wrong
+answer to turns a guard into a thing that authorises one row while the handler mutates another. The
+first four take `$id` as a **method argument**, so the value is the route parameter and a body key of
+the same name cannot move it → `store-row:stores:id`. `destroyGallery` has no route parameter and
+reads the body → `tenant-store:store_id`.
+
+`store-row:stores:<param>` is one new behaviour in an existing rule: **the `stores` table is its own
+store.** `ComparesRowOwnership::readRowStore()` selects a `store_id` column, which `stores` does not
+have, so the read would throw, come back `'unreadable table'` and refuse **every caller but the
+operator** — a lockout, not a tightening. A `stores` row's tenant marker is its own primary key, and
+a missing row stays a null that `storeMatches()` refuses.
+
+It is current-store equality, which is also the invariant the handlers already assume: `blocksetting`
+and `savePWA` write *some* of their own output through `getCurrentStore()` while keying the rest on
+`{id}`, so a parameter naming a different store — even another of the caller's own — made the two
+halves disagree.
+
+### d) What an independent read of the fix added
+
+The guard reads `input('store_id')` while `destroyGallery` reads `$request->store_id`, which resolves
+through `all()` = `array_replace_recursive($this->input(), $this->allFiles())` — so an uploaded FILE
+part named like the judged key replaces it for the handler. **Driven, because the shape's exploitable
+form was executed against `CampaignIntentOwnershipGuard` once already** (P1-SEC-69 c, review finding
+2): here it cannot carry a foreign store id, because `allFiles()` values are `UploadedFile` objects
+and not strings, so the handler ends with an object in a `where` and answers 500 before writing
+anything. Not the exploitable form — but the ambiguity is now **refused** rather than reasoned about
+(`tenantOwnsStore()` returns false when the judged key is also a file part), which also hardens
+Campaigns' `productData`, the other handler behind that rule and one that reads
+`$request->store_id` the same way.
+
+### e) Evidence
+
+- `tests/Feature/Security/MarketingStoreScreenOwnershipTest` — 6 tests, 68 assertions. **Five red
+  before the fix**, each on the write itself (store B's slug became `hijacked-slug`; a
+  `contact_infos` and a `store_hours` row appeared under B; a `store_qrs` row appeared under B; B's
+  `manifest.json` was written; B's gallery went from two images to one). **Revert-to-red confirmed:**
+  with the manifest entries and the `stores` branch reverted, 5 failed; restored, 6 passed.
+- Every case carries a **positive control** on the caller's own store, and that control is what names
+  the refusal: `PlanModuleCheck` refuses with `__('Permission denied ')` and the guard with
+  `__('Permission denied')`, and **measured in this application the latter already resolves to
+  `'Permission denied '`** — the two flashes are byte-identical, so a flash assertion cannot say
+  which middleware answered. A plan-gate refusal is per route and per principal and cannot refuse one
+  request while admitting the other; only an ownership rule can.
+  `assertTheEntitlementAdmitsThisPrincipal()` pins the same premise ahead of time.
+- The PWA case seeds `enable_businesslink` first, because without it `savePWA` raises
+  *"Undefined array key"* **before** the manifest write and "no file" would say nothing about the
+  guard.
+- `RouteCensusGateTest` (11 tests) passes, including
+  `test_the_guard_is_really_on_every_route_it_is_supposed_to_protect` over the ten new keys and
+  `test_no_key_is_in_both_tables_and_every_rule_is_known`.
+- **TWO REQUIRED GATES WENT RED ON THE CHANGE ITSELF, AND BOTH WERE WORTH THE RUN.**
+  (a) `ModuleAdministrativeRouteGuardTest::test_a_signed_in_merchant_without_a_row_of_theirs_is_refused_an_ownership_route`
+  failed on **nine** of the new keys. Not the guard: that harness drives every key with the route
+  segment `1`, and **measured**, `SecurityTestCase::makeTenant()` under `RefreshDatabase` creates the
+  caller's store as id **1** with `current_store = 1` — so for a rule whose row IS a store, segment
+  `1` names a row of theirs and reaching it is correct. Every other `store-row:<table>:` rule names a
+  table the harness seeds no row in, which is why `1` had always been reliably "not theirs". The
+  fixture's ids being one number is the trap the tenancy skill records as §6.15, and the fix is to
+  name a store that is nobody's (`storeNobodyOwns()`, with a premise assertion in both directions so
+  it cannot silently become a real id) rather than to exempt the rule.
+  (b) `DataTableRawColumnsTest` failed on `App\Support\Modules\VendoredMarketingRouteInventory`,
+  and it is the census-reads-source trap in a **sharper form than the comment one**: that census
+  strips comments with the tokenizer, so a docblock is invisible to it — but this file's dispositions
+  are **string literals in a data structure**, which survive stripping, and one of them spelled the
+  raw-column method with empty parens. Reworded, as the project rule requires, rather than added to
+  the census's exception list.
+- **AND AN INDEPENDENT REVIEW OF THE FIX FOUND A VACUITY IN THIS FILE'S OWN FIXTURE, which was the
+  most valuable thing it found.** The docblock said *"A's store id is deliberately not 1 and not its
+  owner's user id"* and **nothing arranged or asserted it**: `makeTenant()` under `RefreshDatabase`
+  makes the caller `users.id = 1` and the store `stores.id = 1` — the very fact this change's own
+  harness correction asserts elsewhere — so "the caller's store", "store 1" and "the caller's user
+  id" were ONE number. **Executed both ways:** mutating
+  `ComparesRowOwnership::storeMatches()`'s `getCurrentStore($user->id)` to `$user->id`, and to the
+  literal `1`, left the whole file GREEN (6 passed each) against the old fixture, and kills both
+  (4 failed each) against the corrected one. The fixture now uses
+  `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()`'s shape and asserts both properties.
+- **One of the review's claims is REFUTED, and it is recorded because the premise matters.** It
+  reported the multipart refusal as incomplete: `hasFile()` tests a *valid* upload, so a part named
+  `store_id` with an empty filename would leave the key in `allFiles()`, replace the value through
+  `all()`, and let the guard authorise on `input()` while the handler read null. **On a `Request`
+  built directly that is exactly right, and measured.** **Through the kernel it does not happen:**
+  driven with that `$files` array against a route carrying the `web` group, a middleware sees
+  `hasFile` false, the key **absent** from `allFiles()`, and `input($key) === $request->store_id`.
+  The shape is normalised away before any middleware runs. The predicate was still widened to
+  `array_key_exists($key, $request->allFiles())`, as a superset that costs nothing and does not
+  depend on the stack continuing to normalise it — but it is hardening, not a second closed hole,
+  and `test_an_empty_file_part_does_not_reach_the_guard_through_the_kernel` records both halves so
+  the next reader does not chase it.
+
+### f) What this does NOT close
+
+| | |
+|---|---|
+| The module's **permission** design is untouched | a rule here is OWNERSHIP only; which merchant-side user may use the business-card screens at all stays P1-SEC-31's |
+| `updatedata` still has **no slug validation** beyond uniqueness | a merchant may still set their OWN store's slug to anything unique; that is the module's behaviour and a product question |
+| `blocksetting` writes `created_by` from `\Auth::user()->$creatorId` for `card_products` — a **variable property access** on an integer, so the column lands null | a vendored correctness defect, recorded, not fixed: it needs a first-party vehicle and an owner who wants that behaviour changed |
+| Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-96 — the Marketing appointment screen printed an anonymous visitor's text as markup, at TWO sinks — **BOTH FIXED on the branch 2026-12-02 (the second was found by an independent review AFTER the first was written up as closed); one sibling sink on the same screen was OPEN as `P1-SEC-98` and is now FIXED; nothing is deployed**
+
+**Severity: S2 HIGH.** Stored cross-site scripting into the merchant panel, written by a caller with
+no account. Live wherever `Marketing` is enabled.
+
+### a) The sink
+
+`Workdo\Marketing\DataTables\AppointmentDataTable::dataTable()` (vendored; not edited) ends
+
+```php
+$rowColumn = ['name', 'status'];  …  return $dataTable->rawColumns($rowColumn);
+```
+
+with `editColumn('name', fn ($row) => ucfirst($row->name))`. A yajra column that **is** named in
+`rawColumns()` is printed unescaped, so `appointment_deatails.name` reaches the merchant's browser as
+markup. This is the P1-SEC-80 class, one module further on, and it was found by reading what
+`GET appoinments` renders rather than by a census — the raw-print censuses scan Blade and
+first-party DataTables, and this is a vendored DataTable's closure.
+
+### b) Who writes the column, which is what makes it a finding rather than hardening
+
+The **public booking form**. `appoinments/store/{slug}` is classified `storefront` in
+`ModuleRouteManifest::ANONYMOUS_BY_DESIGN`, `AppointmentController::store()` validates nothing, and
+it sets `created_by` from the store — so the row lands in exactly the list the merchant opens. The
+booker is a visitor with no account and no session.
+
+### b2) THE SECOND SINK, found by an independent review of the first fix
+
+The first write-up called this finding closed on the DataTable alone. It was not. The same screen
+has a second print of the same string:
+
+`AppointmentController::get_appointment_data()` builds each calendar event's title as
+`'(' . $stime . ' - ' . $etime . ') ' . $appointent->name . '-' . $appointent->getStoreName()` and
+returns it as JSON. `marketing::appointments.index` feeds those events to FullCalendar and, in
+`eventClick`, writes it into the shared modal with
+`$("#commanModel .modal-title").html(e.event.title)`. Every event carries a `url`, so `e.el.href` is
+always defined and that branch always runs, and `#commanModel` is rendered by the host
+`layouts/app.blade.php` on every route but `pos.index`. **So the same anonymous visitor's markup runs
+on one merchant click, on the very screen the first fix was written for.** The modal *body* is
+escaped; the *title* was not. All of it verified by reading, then driven.
+
+`appointments/calender.blade.php:135` has the identical sink, and is **unreachable**: its only
+renderer is `getCalenderAllData()`, which the booted route table reaches from no route (asserted —
+the inventory's handler set is exactly the routed set).
+
+### c) The fix
+
+**Sink 2** is closed with the other P1-SEC-75 vehicle, an override view:
+`resources/views/vendor/marketing/appointments/index.blade.php`, which Laravel's
+`loadViewsFrom($path, 'marketing')` resolves **before** the module's own copy. It is a verbatim copy
+of the 193-line vendored file with exactly one expression changed, `.html(...)` to `.text(...)`, and
+a test pins it equal to the vendored file except that expression (rule 1) so a module update fails
+the build instead of silently serving the old markup. The override being the file the ROUTE actually
+renders is asserted against the rendered page, not assumed — an override that does not win is worse
+than none, because it reads as a fix.
+
+**Sink 1** is closed with `App\DataTables\SafeMarketingAppointmentData`, bound over the vendored class in
+`AppServiceProvider::register()` — by NAME, so nothing loads while the module is off. It calls `parent::dataTable()` and appends one `editColumn('name', …)` through `e()`; the
+appended closure is the last writer for that column and replaces the vendored output, which still
+runs first (yajra keeps every closure) and is harmless here because it is `ucfirst()` on an
+attribute.
+
+`status` is deliberately untouched: its cell is markup the module builds, and a case asserts it is
+**still rendered as markup**, so escaping the data cannot quietly escape the module's own HTML.
+
+### d) Evidence
+
+- `tests/Feature/Security/MarketingAppointmentListCellEscapingTest` — 2 tests, 19 assertions. The
+  hostile booking is made through the **real public route** and the premise asserts the name was
+  stored as sent, because *"a visitor can store this"* is half the finding and an insert would assert
+  it by assuming it. Before the fix the cell was the payload verbatim; after, it is its escaped form.
+  **Revert-to-red confirmed** by removing the container binding: 1 failed, 1 passed.
+- The refusal is keyed on a **property, not a phrase**. The first version asserted the cell did not
+  contain `onerror`, which **fails against the correct answer** — the escaped text still spells the
+  word. The cell now must carry no raw `<` and no raw `"` at all.
+- The second case is the control that tells "the data is escaped" from "the whole cell is escaped".
+
+### e) What this does NOT close
+
+| | |
+|---|---|
+| The stored row is still **raw** | the sanitiser is an output filter; any other sink that prints `appointment_deatails.name` is still open. `AppointmentController::store()` is vendored and validates nothing |
+| `marketing::appointments.add_note` prints `{!! $appointment->note !!}` | already on the `J43`/`P1-SEC-80` disposition-`M` list, not re-opened here |
+| `MarketingContactDataTable` — **the first form of this row said it was CLEAN because `status` and `action` are "module-built markup", and that sentence was doing work the code does not support** | the review that caught it is right: the module builds markup *around* `status`, and `Workdo\\Marketing\\app\\Http\\Controllers\\ContactController::note_store()` writes `$contacts->status = $request->status` unvalidated into a `string` column behind `Edit Marketing Contact` alone. Its `name`, `email`, `phone` and `message` cells really are escaped (not named in the raw set). `status` is **not**, on this list and on the appointment list, and is now `P1-SEC-98` rather than a reassuring clause here |
+| Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-97 — the Marketing cookie-consent log is keyed on a slug the caller chooses — **FIXED on the branch 2026-12-03; SEVERITY CORRECTED DOWNWARD BY MEASUREMENT; nothing is deployed**
+
+**Severity as filed: S3 MEDIUM** — "an entitled merchant can append a consent row to ANY other
+store's GDPR consent file". **Severity as measured: the APPEND IS NOT REACHABLE — twice over, for two
+unrelated reasons — and what is reachable is a cross-tenant EXISTENCE signal on a public identifier.**
+Both are stated because the correction moves the finding, not the fix: the rule that closes it was
+added either way, because the handler really does act on another tenant's row with no ownership
+predicate.
+
+**THIS PARAGRAPH WAS WRONG TWICE AND THE SECOND CORRECTION CAME FROM RUNNING IT, NOT READING IT.** It
+first described a live append; it then described a latent one "one line of vendored code away from
+live" with a configuration oracle beside it. Both of those were written from source. Executing the
+handler refuted the second as well, and the sequence is the point: a severity derived by reading can
+be wrong in the same direction twice.
+
+**WHY THE APPEND IS NOT REACHABLE — (1) the write gate cannot be satisfied, and this is the BINDING
+cause.** The handler gates its write on `$data->is_gdpr_enabled` and on `cookie_logging` inside
+`$data->gdpr_text`. **Nothing in this repository creates either column.** No host migration names
+them, and the Marketing module's own `2024_07_25_105502_update_stores_table` adds twelve columns to
+`stores` of which neither is one. Measured with every Marketing migration applied and none failing:
+`stores` has **23** columns and neither of these two; the names appear only in that module's
+controller, model and views. An absent Eloquent attribute is null, `null == "on"` is false, and
+**everything below that `if` is unreachable for every store and every slug** — the undefined call in
+(2) included, since it sits inside the gate.
+
+**(2) The call inside the gate is to an undefined function.** `cardCookieConsent()` calls
+`GetDeviceType(...)` as a **bare function**. The name exists in this codebase only as a static method
+on the module's own `Store` model — `VcardStore::GetDeviceType()`, which the same controller spells
+correctly at three other call sites (`:201`, `:425`, `:2358`), so the one bare call is a missing
+qualifier. Measured with a comment-stripped tokenizer census over the whole repository: **0**
+free-function definitions, exactly **1** bare call. **The pending check is now done:** re-measured
+with all 237 locked packages installed, `function_exists('GetDeviceType')` is **false** — no
+package's `autoload.files` defines it either.
+
+So the cross-tenant append, and `P1-SEC-99`'s traversal with it, are **LATENT behind two independent
+changes** — a schema change AND a vendored code change — not behind one line.
+`MarketingConsentLogOwnershipTest::test_the_consent_write_is_unreachable_for_two_independent_reasons_and_both_are_pinned`
+pins both separately, so whichever one a future change removes, the build says which severity to
+re-read instead of the severity being inherited.
+
+**WHAT IS REACHABLE TODAY, and is what the rule closes.** Measured by calling the handler directly
+with each input, as a merchant holding nothing but their own Marketing entitlement: a slug that
+resolves a row — **any** tenant's, the host `Store` being absent from `scoped_models` — answers
+**200** with the JSON body `"error"`; a slug that resolves nothing throws on `$data->slug` instead,
+i.e. a **500** (lead (a), confirmed); and without the `cookie` key, a redirect. **Two** answers, not
+three, and the signal is slug EXISTENCE only. **There is no GDPR-configuration oracle: neither
+configuration is representable**, which is the claim this entry carried until it was executed. The
+confidentiality value of what remains is low — a slug is the storefront's own public identity — so
+what makes it worth closing is stated plainly: an authenticated merchant reached a handler that acts
+on another tenant's row with no ownership predicate at all, and one of the two answers is a server
+error. Executed in
+`MarketingConsentLogOwnershipTest::test_the_answer_cannot_tell_a_foreign_slug_apart_from_one_that_exists_nowhere`.
+
+**The shape is P1-SEC-95's, on a route that looks like a storefront one and is not.** The
+`P05-09` inventory's first form dispositioned this handler's consent write as *"keyed on the posted
+`{slug}`'s own store, which is the storefront shape"*. **There is no slug in the route.**
+`GET card_cookie_consent` carries `Illuminate\Auth\Middleware\Authenticate` and
+`PlanModuleCheck:Marketing` — measured on the booted table — and
+`Workdo\\Marketing\\app\\Http\\Controllers\\StoreController::cardCookieConsent()` resolves `Store::where('slug', '=', $request->slug)->first()`.
+`Store` is absent from `config/tenancy.php` `scoped_models`, so that is the whole of the predicate:
+none. It then appends a line to `base_path() . '/uploads/sample/' . $data->slug . '.csv'`.
+
+So a signed-in merchant holding the Marketing entitlement can append an attacker-chosen consent row
+— their IP, the date, and a `cookie` array filtered to `necessary|analytics|targeting` — to any other
+store's consent file, gated only on **that** store's `is_gdpr_enabled` and `cookie_logging`.
+
+**THE FIX, and the rule type that had to be invented for it.** The rule needed is keyed on a
+**request slug** resolving to the caller's own store, and `ModuleRouteManifest` had no vocabulary for
+that — every existing rule keys on a route parameter or a body id, which is precisely why this sat
+open. `GET card_cookie_consent` now carries **`tenant-store-slug:slug`**, enforced by
+`ModuleAdministrativeRouteGuard`, and it asks the question in the two parts the handler splits it
+into:
+
+1. **SHAPE, before ownership and BEFORE THE OPERATOR IS ADMITTED.** The slug asked for, and the slug
+   every row it matches actually stores, must be a single path segment (no `/`, no `\`, no control
+   byte). The value is interpolated into a filesystem path, so a shape question has to be settled
+   before a whose question — `handle()` admits the operator before any ownership rule is asked, which
+   is the same ordering defect P1-SEC-68 records on the Helpdesk link segment. Separators only, and
+   deliberately **not** a slug grammar: a slug is also the storefront's public identity and a tighter
+   rule would be a lockout risk this guard has no mandate for.
+2. **OWNER.** Every `stores` row the slug matches must belong to the caller's own merchant tenant
+   (`UserPolicy::merchantTenantRoot()`, null for a principal rooted at the operator). A **set**, not
+   a row: `slug` is a varchar under a case- and accent-insensitive collation and the handler takes
+   `->first()` of whatever matches, so a single-row read could authorise a row the handler never
+   touches. That is the measured MySQL bypass `ComparesRowOwnership::noMatchedRowOutsideStore()` was
+   rewritten to carry. An **empty** set refuses, which closes lead (a) as a consequence rather than
+   as a claim.
+
+The rule also reads the key the way the handler does or refuses: `cardCookieConsent()` reads
+`$request->slug` → `all()`, so a FILE part named `slug` would replace it for the handler while the
+rule read `input()` — the shape whose exploitable form was executed against
+`CampaignIntentOwnershipGuard` once already (P1-SEC-69 c). The ambiguity is refused.
+
+**Lead (b) WAS MEASURED AND IS REAL: it is now `P1-SEC-99`.** `stores.slug` carries no character
+rule anywhere in the application and the column is merchant-settable, so an ownership rule does not
+close it — the caller owns the store whose slug is the problem. The shape limb above closes it at
+this sink; the column is the finding. Mechanics are with the integrator rather than written here,
+because the column half is not fixed in this change.
+
+**The handler stays a `residual` in `VendoredMarketingRouteInventory`** because `P1-SEC-77` (d) — the
+`unserialize()` of the plaintext ip-api.com response — is genuinely open and the owner's, and
+dropping it to `guarded` would take that off the printed residual list. The ownership half is
+asserted by **route** instead, in
+`VendoredMarketingRouteInventoryTest::test_the_consent_route_carries_the_slug_ownership_rule`.
+
+**ONE CONSEQUENCE IS DISCLOSED RATHER THAN HIDDEN, and one question is handed to the owner.** The
+route's `auth` + plan check mean the module's own banner cannot log an **anonymous** card visitor's
+consent at all, so the feature is already inert for the audience a GDPR consent log exists for. After
+this rule, a signed-in entitled merchant who accepts cookies on **another** merchant's card no longer
+has that consent logged. Whether the route should be anonymous instead is a product and compliance
+decision about a vendored route and is **the owner's** — recorded in §8 of
+`docs/development/phase-5/PHASE-05-MARKETING-MODULE-AUTHENTICATED-ROUTE-INVENTORY.md`.
+
+**Executed:** `tests/Feature/Security/MarketingConsentLogOwnershipTest` — the foreign slug refused
+with a positive control on the caller's own, the vendored handler called **directly** to record that
+it resolves whatever slug it is handed, the oracle, lead (a), the traversing slug, the operator
+refused the same shape with a positive control proving they are not locked out, and the multipart
+divergence. No request in that file reaches the network: PHP's `http://` stream wrapper is replaced
+by a local one for the duration and the test asserts whether the handler opened it at all, which is
+also how "the guard refused before the vendored outbound call" is measured rather than assumed.
+
+---
+
+## P1-SEC-98 — `status` is a RAW LIST CELL on two Marketing lists — **the SINK is FIXED on the branch 2026-12-03 (both lists; each badge REBUILT in the bound host subclass, the vendored markup byte-for-byte unchanged); the UNVALIDATED WRITER is a second limb, split out as `P1-SEC-101` and FIXED on the branch 2026-12-04; found by an independent review of P1-SEC-96; nothing is deployed**
+
+**Severity: S3 MEDIUM.** Within-tenant: it needs an edit permission on your own tenant's row. The
+reader is the merchant and their colleagues, which is the staff-to-owner direction `P1-SEC-80`
+round 3 already established as real.
+
+Both vendored lists declare `status` raw and interpolate it into their own badge markup:
+
+| list | raw cell | writer | column |
+|---|---|---|---|
+| `AppointmentDataTable` | `rawColumns(['name', 'status', 'action'])`, `editColumn('status', …ucFirst($row->status)…)` | `AppointmentController::note_store()`: `$appointment->status = $request->status`, behind `Edit Appointment` alone | `appointment_deatails.status`, `string` |
+| `MarketingContactDataTable` | `rawColumns(['status', 'action'])`, same shape | `Workdo\\Marketing\\app\\Http\\Controllers\\ContactController::note_store()`: `$contacts->status = $request->status`, behind `Edit Marketing Contact` alone | `marketing_contacts.status`, `string` |
+
+Neither writer validates, and neither column is an enum — both are `varchar`. `P1-SEC-96`'s fix
+escaped `name` and deliberately left `status` alone, and **the sentence that licensed that was
+wrong**: the queue said `MarketingContactDataTable` was clean because `status` and `action` are
+"module-built markup". The module builds markup *around* an unescaped request-written string.
+
+**WHERE THIS SITS IN THE OWNER'S `J440` RULING (2026-12-03).** `J440` authorises retiring the
+global substring strip, but only **after** context-specific output escaping, input validation and
+equivalent protection are established at every affected sink, and explicitly not in one unverified
+change. This slice is the output-escaping half at two sinks and nothing more: **`XSS::handle()` is
+not touched**, no check is weakened, and the strip keeps running wherever it ran before. The input
+validation the same ruling requires is the separate limb, `P1-SEC-101`.
+
+**Why it is a separate slice.** The fix has to REBUILD each badge in the bound subclass (the
+vendored closure produces the `<span>` and the data in one string, so there is nothing to escape
+without re-emitting the markup), which is the work `SafeHelpdeskData` does and which
+`DataTableRawColumnsTest` then needs an entry for. That is a different change from appending one
+`editColumn`.
+
+**One half of the review's claim on this is REFUTED, by execution.** It also said
+`MarketingAppointmentListCellEscapingTest::test_the_status_badge_is_still_rendered_as_markup` now
+*pins* that cell as markup, so a later fix would read as a regression. It does not: the case asserts
+the badge's own markup is present (`<span`) and not escaped (`&lt;span`), which says nothing about
+the data inside it. **Measured** by simulating the future fix — the badge rebuilt with
+`e(ucfirst($row->status))` inside — and the case still passes. It is a control on the module's
+markup, which is what it was written for, and it does not stand in the way of this finding's fix.
+
+### The fix
+
+All host-side; `packages/workdo/` is not edited, which is the whole reason this is a separate slice.
+
+- **`App\DataTables\SafeMarketingAppointmentData`** (already existed for `name`) now **REBUILDS**
+  `dataTable()` instead of appending one `editColumn` to `parent::dataTable()`.
+- **`App\DataTables\SafeMarketingContactData`** is new and rebuilds
+  `MarketingContactDataTable::dataTable()` the same way. Bound by NAME in
+  `AppServiceProvider::register()`, beside the four existing bindings, so nothing loads while the
+  module is off.
+
+**The rebuild is forced, not stylistic**, and that is what made this a different change from
+P1-SEC-96's. The vendored closure emits the `<span>` and the data as ONE string, so there is nothing
+to escape without re-emitting the markup. This is the `SafeHelpdeskData` mechanism (P1-SEC-75) and
+its reasons carry over: Yajra keeps every `editColumn()` and runs them all in order, so extending
+cannot replace a cell's construction, only its last writer.
+
+**Only the data changes.** The column set, the raw-column SET, the badge's two class lists, the
+`if/else` that chooses between them and the action view are the vendored ones, copied; `e()` goes
+round what they interpolate and `(string)` is the one addition (`ucFirst(null)` is deprecated on PHP
+8.1+). The branch test keeps the vendored LOOSE `==` so the host and the module cannot disagree
+about which badge a value gets. The two `e()` calls are deliberately INLINE in each closure rather
+than delegated to a shared helper, because `DataTableRawColumnsTest` enforces an `E` reason by
+reading **that closure's** source for an `e(`.
+
+**A side effect that is the point.** P1-SEC-96's appended form declared no raw-column list, so
+`DataTableRawColumnsTest` — which keys on files that CALL the raw-column declaration — never saw it;
+an independent review was right that this bought simplicity by losing the ratchet, and
+`test_the_vendored_appointment_list_is_pinned_...` was the replacement. The rebuild declares the
+vendored set verbatim, so both files are back in that manifest with a reason per cell
+(`SafeMarketingAppointmentData` → `name`, `status`; `SafeMarketingContactData` → `status`), and the
+pin case is kept as the drift alarm on the vendored bytes the host now copies.
+
+### The payload, and the strip
+
+**The strip is accounted for rather than assumed away, and the route it is on was measured.** The
+needle list is `XSS::STRIPPED_SUBSTRINGS = ['&lt;', '&gt;', 'javascript', 'alert']`, applied with
+`str_replace()` — **case-sensitive** — after a `htmlspecialchars_decode()` that runs FIRST, so the
+two entity needles are dead for ordinary input (`&lt;img src=x&gt;` is decoded into working markup
+before the strip can see the entity). Executed against the real constant:
+
+| posted | after the sweep |
+|---|---|
+| `<img src=x onerror="prompt(1)">Contacted` — the primary probe | **unchanged**: it spells none of the four needles in any case |
+| the same probe with `alert` in place of `prompt` | **gutted** to `onerror="(1)"`, which is precisely why it is not the probe |
+
+A third shape differs from a needle only in **case** and also passes the sweep untouched. That is
+`GAP-370`/`J43`, an OPEN finding in its own right, and the worked strings are **deliberately not
+tabulated here**: the strip still guards sinks this slice does not touch, and both repositories are
+public. They went to the coordinator with this slice's report, and the shape is driven as a second
+probe by the test, which is a regression control on a sink that is now closed.
+
+**And `xss` is NOT on either writer's route** (which is not the same as the route being unguarded:
+both carry a `store-row:` ownership rule — see the withdrawn `P1-SEC-100`). It is a middleware ALIAS applied to specific groups in
+`routes/web.php` (12 occurrences), not a global and not in the `web` group; the Marketing module
+declares its routes with `['auth', 'web', 'PlanModuleCheck:Marketing']`. So the sweep does not even
+run on `appointment-note-store/{id?}` or `contact-note-store/{id?}`.
+
+The primary payload is therefore `<img src=x onerror="prompt(1)">Contacted`, which spells none of the
+four needles in any case and survives whether or not a route carries `xss`. The case-variant
+`<svg onload="ALERT(1)">Contacted` is driven as a SECOND probe, not the primary one: a test whose
+payload depended on that case-sensitivity would silently stop measuring anything the day `GAP-370` is
+fixed. Every write is made through the **real route** and a premise asserts the column holds the
+bytes that were posted, so a sweep that ever did eat the probe fails the premise instead of making
+the hole look closed.
+
+### Evidence
+
+**EXECUTION STATUS: EXECUTED on 2026-12-03** in `/home/user/wt/l6-sec` on
+`claude/w9-l6-sec`, against a real `vendor/` (Laravel 11.57.1), SQLite `:memory:`,
+`CACHE_STORE=array`, `APP_DEBUG=false`. Figures below are from those runs and nothing is
+extrapolated.
+
+- **The runs, all on 2026-12-03 in this worktree.**
+  `MarketingListStatusCellEscapingTest` **11 passed, 148 assertions**; the seven
+  `tests/Feature/Security/Marketing*` files together **65 passed, 699 assertions**;
+  `php artisan test --testsuite=Unit --filter='Security'` **438 passed, 1 skipped, 0 failed, 15,988
+  assertions**; `tests/Unit/Security/DataTableRawColumnsTest` green with the two new manifest
+  entries; the bin harness **20 checks, 0 failed**; and the eight-mutant matrix below, each mutant
+  killed and each restored.
+- **`tests/Feature/Security/MarketingListStatusCellEscapingTest`** — the rows are created through the
+  module's own PUBLIC forms and `status` is then written through the real `note_store` route, with
+  the module loaded by the production loader (`add_on_managers` + `user_active_modules`, both
+  asserted as premises).
+- **THE ORACLE IS THE CELL'S DOM, AND HERE THAT IS FORCED.** The `name` case next door pins "no raw
+  `<`, no raw `"`" — a property that is **false against the correct answer** for this cell, because
+  the badge the fix keeps carries a raw `<`, a raw `>` and two raw `"` of its own. Each case parses
+  the cell and asserts the ELEMENTS it builds are exactly `['span']` with the stored bytes present as
+  TEXT. Measured on the three shapes: before the fix the cell parses to `['span', 'img']` /
+  `['span', 'svg']`; after, to `['span']` with the payload intact in `textContent`.
+- **Controls, so the fix cannot pass by breaking the list:** both branches of both badges are
+  asserted with their exact vendored class lists and their `ucFirst()`ed label, and the contact
+  list's `name`, `phone` and `message` — the PUBLIC form's columns, absent from the raw set — are
+  asserted to parse to NO elements, because the rebuild re-declares that set by hand and naming one
+  of them would open a wider hole than the one being closed.
+- **Both vendored classes are pinned** by sha256 and by the structural facts the rebuild depends on
+  (the raw declaration, the closure's existence, both badge class lists, the action view's name), so
+  a module update fails the build and the prompt is to re-diff rather than to serve the host's copy
+  of last year's badge.
+- **`DataTableRawColumnsTest`** gains the two entries above; its manifest-equality ratchet asserts
+  the set in both directions.
+- **EIGHT MUTANTS, ALL KILLED — and the matrix found a real gap rather than confirming the tests.**
+  A test that cannot tell a rebuilt badge from the vendored interpolated one is worthless, so each
+  badge was mutated on its own (exact-string edits, each asserted to occur exactly once before it
+  was applied, because a mutation that silently fails to apply reads as a surviving mutant):
+
+  | mutant | killed by | failing cases |
+  |---|---|---|
+  | appointment `pending` branch, `e(` dropped | the per-branch source case ONLY | 1 |
+  | appointment else branch, `e(` dropped | both DOM cases + the source case | 3 |
+  | contact `pending` branch, `e(` dropped | the per-branch source case ONLY | 1 |
+  | contact else branch, `e(` dropped | both DOM cases + the source case | 3 |
+  | appointment `pending` badge class list drifts (`bg-info` dropped) | the badge control | 2 |
+  | contact branch predicate inverted (`==` → `!=`) | the badge control | 1 |
+  | appointment `name`, `e(` dropped (P1-SEC-96's cell, which the rebuild now carries) | the P1-SEC-96 file + the source case | 2 |
+  | contact raw set widened to `name`, `phone`, `message` | the public-form-cells control | 1 |
+
+  **ONE BADGE BRANCH IS UNREACHABLE BY ANY PAYLOAD, AND THE FIRST FORM OF THIS TEST LET TWO OF THE
+  EIGHT SURVIVE.** The vendored predicate is `$row->status == 'pending'`, and on PHP 8 a comparison
+  of two strings is a string comparison — so the ONLY value that takes the `pending` branch is the
+  exact string `pending`, which has nothing in it to escape. No payload can be routed through it,
+  and dropping `e(` there changed no rendered byte in any other case: with the appointment
+  `pending` branch unescaped the run is **1 failed, 10 passed**, and the one failure is the static
+  case added for it. The branch is still
+  worth escaping, as defence in depth against the predicate changing in a module update (a
+  `str_contains`, a `trim`, an `in_array`) that the sha256 pin would report as drift but a rebuild
+  would otherwise follow. So the instrument for it is static —
+  `test_every_badge_branch_in_both_subclasses_escapes_the_stored_status` reads each subclass with
+  comments stripped and requires an `e(` between each badge's own class-list literal and the
+  `</span>` that closes it, plus every `ucfirst()`-family call in the file wrapped. **`E` in
+  `DataTableRawColumnsTest` does not cover this**: it wants an `e(` *somewhere* in the closure, which
+  a closure escaping one of its two branches satisfies.
+- **`tests/Support/Security/bin/verify-marketing-status-badge-rebuild.php` — 20 checks, 0 failed,
+  exit 0.** A script rather than a test because it exists to run with **no `vendor/`**: it replaces
+  Yajra with a recorder and executes the real closure bytes of all four classes, the two vendored
+  `dataTable()` methods and the two host rebuilds. **Its answers are host-versus-vendored through the
+  same recorder**, never against a hard-coded expectation of what Yajra does, so if the recorder is
+  wrong about Yajra it is wrong about both sides identically and the comparison still holds — which
+  is the only way a harness with a stub in it is honest. It proves the two things a REBUILD creates
+  and the Feature test cannot report cheaply: that the host declares the vendored raw-column and
+  column sets *exactly* (`['name','status','action']`, `['status','action']`), and that both badges
+  are **byte-identical to the module's own** for an ordinary status in BOTH branches. It then drives
+  both payloads: the vendored cell parses to `['span','img']` / `['span','svg']` and the host cell to
+  `['span']` with the status intact as text. **Revert-to-red confirmed**: with `e(` removed from both
+  status closures, 8 of the 20 fail and the script exits 1; restored, exit 0. It deliberately proves
+  LESS than the Feature test and says so — it boots no application, so it reports nothing about the
+  container binding, the route middleware, the plan check or what Yajra really escapes.
+
+### What this does NOT close
+
+| | |
+|---|---|
+| **The stored rows are still RAW, and that is `P1-SEC-101` — FIXED 2026-12-04, so a NEW row can no longer be written outside the set; rows written before the rule are untouched, which is why the sink fix below is still the control for them** | this is an output filter at the two lists. `note_store()` is vendored and validates nothing and the column stays a `varchar`, so any other reader of `appointment_deatails.status` or `marketing_contacts.status` that renders HTML is still open. Split out rather than listed here because the owner's `J440` makes input validation a limb of its own, and a closed row that quietly contained an open limb would overstate this one and lose that one |
+| `marketing::contacts.add_note` prints `{!! $contact->note !!}`, and the appointment one the same | both already on the `J43`/`P1-SEC-80` disposition-`M` list (`J43-DISPOSITION-M-CONTAINMENT.md` #11 and #12), not re-opened here |
+| **There is no Marketing raw-sinks LEDGER** | `HelpdeskRawSinksTest` counts the vendored module's raw-column declarations per file so a THIRD raw list added upstream fails the Unit suite. Marketing has no equivalent; the two classes are pinned individually, which covers drift in the two known lists and not the arrival of a new one. A lead, not a finding |
+| Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-101 — both Marketing `note_store()` writers put `$request->status` on a `varchar` with no rule — **FIXED on the branch 2026-12-04 by a host route-level rule over the product's own enumerated set; split out of `P1-SEC-98` because the owner's `J440` makes input validation a limb of its own; nothing is deployed**
+
+**THE FIX, AND THE TWO DESIGN CHOICES THIS ROW ITSELF PRESCRIBED.** `App\Http\Middleware\ModuleAdministrativeValueGuard`,
+appended to the `web` group, refuses a `status` that is PRESENT and outside `['pending', 'completed']` on the two route
+names `appointment.note.store` and `contact.note.store`. Both writers stay untouched: they are in `packages/workdo/`.
+
+* **A ROUTE-LEVEL RULE, NOT A `saving` OBSERVER**, which is the vehicle this row named and the reason it gave: an observer
+  would also judge every later save of a row whose `status` was already outside the set — by this defect, by an import or
+  by a fixture — and would start refusing unrelated updates to that row.
+* **NOT `required`, AND THAT HALF IS MEASURED RATHER THAN ARGUED.** Both note screens render the radios with `checked`
+  only when the stored value matches, so for a row whose status is outside the set — the row this defect produces — NEITHER
+  radio is checked and a browser posts **no `status` field at all**. Demanding one would refuse a merchant saving an
+  ordinary note on exactly those rows. Absence hands the writer `null`, not a value of the caller's choosing, and "the
+  request chooses this string" is the whole finding. `MarketingListStatusCellEscapingTest::test_a_note_saved_with_no_status_field_is_not_refused`
+  holds that half so it cannot be tidied away.
+* **THE SET IS THE PRODUCT'S, NOT ENGINEERING'S**, and the writer population is complete: a grep of both vendored
+  controllers finds exactly two `->status =` assignments, both in `note_store()`, so the rule covers 2 of 2.
+* **THE OPERATOR IS NOT EXEMPT**, for the reason `P1-SEC-68` established on `ModuleAdministrativeRouteGuard`: a SHAPE
+  question is settled before a WHOSE question. The ownership rule for these two uris (`store-row:` in
+  `App\Support\ModuleRouteManifest`) is untouched and still runs first.
+
+**EVIDENCE, DRIVEN FAILING-FIRST.** `MarketingListStatusCellEscapingTest` — 12 passed, 164 assertions. The P1-SEC-101 pin
+this row asked to be re-pointed (`test_the_vendored_writers_store_a_status_no_screen_offers`, green while the row was open)
+is now `test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not`, which was RED before the guard
+existed (`'pending'` vs `'not-a-status-ZZ9'`) and carries its positive control in the same case: both values the radios can
+post still land through the real route. **Un-registering the middleware reddens that one case and nothing else** — the five
+`P1-SEC-98` sink cases stay green because their payload is now PLANTED with `DB::table()->update()`, the sink's property
+being that the cell escapes whatever the column holds however it got there. Those cases were re-proved able to fail against
+the new fixture: dropping `e(` from the non-pending badge branch in `SafeMarketingAppointmentData` reddens the appointment
+sink case and not the contact one; the subclass was restored byte-identical.
+
+**J440 IS ADVANCED, NOT PRE-EMPTED.** That ruling requires input validation AND context-specific output escaping at every
+affected sink before the global substring strip is retired. This adds the first at these two writers; it adds no exemption
+to `XSS::handle()` and retires nothing. The retirement decision stays the owner's.
+
+**The original row follows, unchanged, as the record of what was measured.**
+
+**Severity: S4 LOW as it stands, and that is not the reason it matters.** The two HTML readers of
+these columns are now escaped (`P1-SEC-98`), so what is left is a data-integrity defect and a feed
+for any future raw reader. It is carried as a row of its own because **`J440` requires input
+validation, context-specific output escaping and equivalent protection at every affected sink to be
+established BEFORE the global substring strip is retired** — so this limb is a precondition of that
+retirement whatever its own severity, and folding it into `P1-SEC-98`'s closed row would have
+overstated that fix and lost this requirement.
+
+| writer | what it does | gate |
+|---|---|---|
+| `Workdo\Marketing\app\Http\Controllers\AppointmentController::note_store()` | `$appointment->status = $request->status; $appointment->note = $request->note;` | `isAbleTo('Edit Appointment')` only |
+| `Workdo\Marketing\app\Http\Controllers\ContactController::note_store()` | `$contacts->status = $request->status; $contacts->note = $request->note;` | `isAbleTo('Edit Marketing Contact')` only |
+
+Neither has a `validate()` call, a FormRequest, a cast or an enum, and neither column is constrained
+(`appointment_deatails.status` and `marketing_contacts.status` are both `string`). **Measured
+through the real route:** a value no screen offers round-trips into the column verbatim.
+
+**THE VOCABULARY IS SETTLED BY THE PRODUCT, AND IT IS TWO VALUES — enumerated, not invented.**
+Both note screens (`marketing::appointments.add_note`, `marketing::contacts.add_note`) offer the
+status as a pair of RADIO inputs and nothing else:
+
+| screen | the only values it can post |
+|---|---|
+| `appointments/add_note` | `pending`, `completed` |
+| `contacts/add_note` | `pending`, `completed` |
+
+And each column has exactly **two** writers in the whole module: the `note_store()` handler, and the
+migration's own `->default('pending')`. There is no third screen, no bulk action and no API writer.
+So the rule a fix should apply is the product's own set — `required|string|in:pending,completed` —
+and that is an enumeration of the shipped screens, not a vocabulary anyone invented. It is also
+consistent with the badge: the vendored branch test is `== 'pending'`, so `completed` takes the
+`bg-primary` branch, which is what the list already shows.
+
+**One implementation note that decides the vehicle.** A legitimate row can only hold `pending` or
+`completed`, because those are the only values the screens and the default produce — so a rule on
+the WRITE path breaks nothing. A model `saving` observer is a different matter: it would also judge
+every later save of a row whose `status` was put outside the set earlier (by this very defect, by an
+import, or by a test fixture), and start refusing unrelated updates to that row. A route-level rule
+or a FormRequest judges only the new value and is the safer vehicle for that reason.
+
+**Why the slice that FOUND it did not fix it (historical, 2026-12-03).** Both writers are in
+`packages/workdo/`, which is not edited. A host-side rule needs a vehicle — a route middleware, a
+model mutator or a `saving` observer — and choosing between them is design work with a
+compatibility question attached (the Flutter admin app and any existing stored values that are
+already outside whatever set is chosen). That is a slice, not a line. **That slice was done on
+2026-12-04** and the vehicle chosen is a route-level rule, for the reason this row itself gave: an
+observer would also judge every later save of an already-polluted row.
+
+**The pin, and it moved exactly as this row said it would.** The old case asserted the DEFECT —
+that the vendored writers store a status no screen offers — and this row said it *"is GREEN while
+this row is open and goes RED the day a rule lands, which is the signal to close this row and
+re-point the case at the refusal, not a regression."* The rule landed, the case went red, and it is
+re-pointed: `MarketingListStatusCellEscapingTest::test_a_status_no_screen_offers_is_refused_and_the_two_the_screens_offer_are_not`
+now asserts the column still holds `'pending'`, then the 403, then drives BOTH offered values
+through the real route as the positive control, and
+`MarketingListStatusCellEscapingTest::test_a_note_saved_with_no_status_field_is_not_refused` holds
+the half that keeps the rule from locking a merchant out. **The old method name is deliberately not
+kept as an alias** — a citation of a renamed test can assert the opposite of what the code does,
+which is why `CitedTestMethodsExistTest` reported this paragraph the moment the rename landed and
+is how this sentence came to be rewritten rather than merely re-pointed. The sentinel remains
+deliberately not an attack string: the property under test is a value outside an enumerated set,
+which a harmless value proves exactly as well, and both repositories are public.
+
+---
+
+## P1-SEC-100 — **WITHDRAWN on 2026-12-03, the same day it was raised, by the lane that raised it.** It claimed the two Marketing `note_store()` handlers were a cross-tenant write. **Both routes were already guarded, already fixed, and already covered by passing tests** — the claim was an artefact of three instrument errors, and it is kept because each is a trap this project keeps paying for
+
+**There is no finding here.** `App\Support\ModuleRouteManifest` carries
+`'POST appointment-note-store/{id?}' => 'store-row:appointment_deatails:id'` and
+`'POST contact-note-store/{id?}' => 'store-row:marketing_contacts:id'`, enforced by
+`ModuleAdministrativeRouteGuard`, whose `store-row:<table>:<param>` rule requires the row named by
+the route parameter to belong to the caller's current store. They were fixed as **`P1-SEC-87`**
+(appointment) and **`P1-SEC-84`** (contact) — evidenced by the manifest's own docblock, which names
+both ids against these tables, and by `P1-SEC-95`'s note that it reused "the vehicle P1-SEC-68,
+P1-SEC-84 and P1-SEC-87 already use". **Neither had a standalone heading in this file, which is part
+of why a later reader went to the handler's source instead — both now do, added 2026-12-03 as the
+other half of this withdrawal's repair.** They state only what is measured in the tree: the
+manifest's own per-action attributions and the two ownership tests that drive them.
+
+**The control is load-bearing, and that was measured, not assumed.** Two cases already drive exactly
+the write the withdrawn claim described —
+`MarketingAppointmentOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_appointment`
+and
+`MarketingContactOwnershipTest::test_a_merchant_cannot_write_a_note_onto_another_tenants_contact`.
+Mutating the manifest proves each rule is independently covered: remove the appointment rule and
+only the appointment case fails; remove the contact rule and only the contact case fails; remove
+both and both fail; restored, both pass.
+
+### The three instrument errors, which are the whole value of this row
+
+1. **A DIRECT HANDLER CALL BYPASSES THE CONTROL, AND IN THIS CODEBASE THAT IS WHERE TENANCY LIVES
+   FOR A VENDORED HANDLER.** `CLAUDE.md` prescribes calling the handler directly when a check sits
+   behind an `abort()`ing middleware — and that is sound for the question *"does this handler check
+   anything itself?"*. It is the WRONG instrument for *"is this route protected?"*, because
+   `packages/workdo/` is not edited here, so a vendored handler's tenant predicate is **by design**
+   a host middleware rule and not a line in the handler. "Called directly, it wrote the row" is
+   therefore the EXPECTED reading for a correctly guarded vendored route. The two questions have
+   opposite answers on the same handler, and only one of them was asked.
+2. **A FLASH MESSAGE CANNOT NAME WHICH MIDDLEWARE ANSWERED.** The refusal observed over HTTP was
+   attributed to `PlanModuleCheck` on the strength of its flash. Measured against
+   `resources/lang/en.json`: `__('Permission denied')` resolves to `'Permission denied '` — the key
+   itself carries the trailing space — so the ownership guard's refusal and the plan gate's are the
+   **same 18 bytes**, while only the handlers' own `__('Permission denied.')` keeps its period and
+   stays distinguishable. So the flash separates MIDDLEWARE from HANDLER and nothing finer. The
+   refusal being read as "the plan gate got in the way of measuring" was the guard working. The
+   discriminator is the **positive control** the P1-SEC-95 lane already built: the same principal,
+   route and verb succeeding on a row they own — a plan-gate refusal is per route and per principal
+   and cannot refuse one and admit the other.
+3. **THE ANSWER WAS ALREADY WRITTEN DOWN IN A FILE THIS SAME CHANGE HAD EDITED.** Both dispositions
+   in `App\Support\Modules\VendoredMarketingRouteInventory` read `'guarded'` and name the rule.
+   They were read, and edited, hours earlier in this slice. The handler's source was consulted and
+   the inventory of what guards it was not.
+
+**What survives.** Only `P1-SEC-101`: neither handler validates what it writes. That is an input
+limb, not an isolation limb, and it is unchanged by this withdrawal. **It was closed host-side on
+2026-12-04** by `ModuleAdministrativeValueGuard`, which is the same shape this withdrawal's own
+lesson 1 describes: a vendored handler's control is a host middleware rule, not a line in the
+handler.
+
+---
+
+## P1-SEC-99 — `stores.slug` has no character rule, and it becomes a filesystem path — **the consent sink is CLOSED; the COLUMN is OPEN; nothing is deployed**
+
+**Severity: S3 MEDIUM, within the caller's own tenant.** It needs the Marketing entitlement and the
+`Update Store Data` permission on a store the caller owns. No cross-tenant reach: `P1-SEC-97`'s rule
+already confines the consent write to the caller's own store, which is exactly why this is a
+**separate** finding — an ownership rule cannot close it, because the caller owns the store whose
+slug traverses.
+
+**MEASURED, and it is the lead the P1-SEC-97 review marked speculative.** There is no character
+rule on `stores.slug` anywhere in the application — no rule in `app/Http/Requests/`, and the column
+is a plain `$table->string('slug')` — while the column is settable from a merchant-facing screen.
+The reachability mechanics are with the integrator and deliberately not written here, because this
+half is **not** fixed in this change (the project's rule is to publish a finding with its fix).
+
+**THE SINK SET WAS THEN COUNTED, AND IT HAS EXACTLY ONE MEMBER, WHICH IS WHY THE SEVERITY IS WHAT IT
+IS.** Measured over `app/` and `packages/workdo/`: the only site in the repository that interpolates
+a store slug into a filesystem path is the vendored consent handler closed above. The host's own
+cookie-consent writer uses a FIXED filename and takes no slug. So with that sink closed, a slug that
+is not a single path segment reaches no filesystem path at all today; what remains is the standing
+risk that the **next** sink is written against a column nothing constrains.
+
+**WHAT IS CLOSED.** The shape limb of `tenant-store-slug:slug` refuses a slug that is not a single
+path segment — the one asked for and the one every matched row stores — for every caller **including
+the operator**, before ownership is asked. So the consent sink cannot be pointed outside
+`uploads/sample/`. Executed:
+`MarketingConsentLogOwnershipTest::test_a_traversing_stored_slug_cannot_escape_the_consent_directory`
+and `::test_the_operator_is_also_refused_a_slug_that_is_not_a_single_path_segment`, each with a
+positive control so the refusal is not a lockout.
+
+**WHAT IS OPEN, and why it was not taken here.** The **column** still accepts any string. Closing it
+at the source needs a rule over every writer of `stores.slug` — the host's own store create/update
+paths as well as this vendored one — and no census of those writers was made, which is the kind of
+list this project requires to be enumerated rather than guessed. A rule on the column would also
+change the storefront's public identity space (`cards/{slug}`, `api/{slug}/...`) and what an existing
+store may be renamed to, i.e. a behaviour change on a shipped surface. Two things follow and both are
+leads, stated as leads: any OTHER sink that interpolates `stores.slug` into a path is still open, and
+no inventory of such sinks exists. `StoredPathPolicy` is the right lens for it — it judges strings
+that later become paths — but it is keyed on upload-path columns, not on slugs, so it would need an
+extension rather than a call.
+
+**Note on exploitability even once the column is fixed at the consent sink:** the write the traversal
+would perform is itself behind `P1-SEC-97`'s undefined-function wall
+(`GetDeviceType()`), so today it is latent on the same premise. The premise is pinned by a test, so
+if that call is ever defined both findings move together.

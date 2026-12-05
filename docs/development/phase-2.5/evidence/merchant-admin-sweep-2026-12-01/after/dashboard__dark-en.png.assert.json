@@ -1,0 +1,29 @@
+{
+  "capture": "dashboard__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:43.061Z",
+  "claimed": {
+    "surface": "/dashboard",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/dashboard",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Dashboard",
+    "h1": "Dashboard",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 2563,
+    "contentInnerTextLen": 2346,
+    "contentHead": "Needs attention 56 orders are waiting to be confirmed Review orders 4 products are out of stock Review stock 5 products are running low Review stock Orders 62 a",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "08a87609481af2c3cdcc4272718b69d6"
+  }
+}

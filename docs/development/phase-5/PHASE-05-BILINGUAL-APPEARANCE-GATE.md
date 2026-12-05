@@ -104,7 +104,7 @@ slice puts no pixels on any screen, and the surfaces cell must then be empty.
 | `P5-6` | `analytics` | SURFACES-IN-TABLE-B | the `Repeat purchase` tile |
 | `P5-7` | `platform-analytics` `operator-dashboard` | SURFACES-IN-TABLE-B | the operator dashboard's Top Selling Store / Most Popular Store took `MetricScope::stores()` in this slice |
 | `P5-8` | `analytics` `platform-analytics` | SURFACES-IN-TABLE-B | the CSV itself has no appearance. This slice's **pixels** are the export control and the schedule panel on both analytics screens, so those are the surfaces it owns here |
-| `P5-9` | — | NO-RENDERED-SURFACE | the shipped half is a division-by-zero fix on eleven payment paths. **The display half is not built**, and takes a Table B row when it is |
+| `P5-9` | `analytics` | SURFACES-IN-TABLE-B | **the display half is now built (2026-11-29, `P05-11` / §17): the `Loyalty points` panel.** This row read `NO-RENDERED-SURFACE` with the note *"takes a Table B row when it is"*, which is what this change does. The earlier half — a division-by-zero fix on eleven payment paths — still renders nothing of its own. **`analytics`'s capture record predates this panel**, and that is stated rather than hidden: the gate asserts a record EXISTS, not that it is current, so the AR/EN evidence for the panel itself is `LoyaltyPanelTest`'s rendered-page assertions (`dir="rtl"`, the Arabic labels asserted as Arabic literals, and the English label asserted absent from the Arabic page) and not a new four-combination capture. The panel introduces **no new CSS and no new colour** — it is the existing breakdown markup, classes included — so it adds no contrast surface; a re-capture would show the same tokens one card lower |
 | `P5-10` | `finance` | SURFACES-IN-TABLE-B | the profit figures |
 | `P5-11` | `analytics` `finance` | SURFACES-IN-TABLE-B | `<x-ss.stat>`'s caveat slot, measured in Chromium at the time (`evidence/p5-11-stat-hint-2026-11-17/`) |
 | `P5-12` | — | NO-RENDERED-SURFACE | a vendored reward listener; no first-party view |
@@ -165,11 +165,28 @@ The count matters as much as the set. Re-pointing an existing screen at the metr
 what `P5-3` does, adds no file and no `view()` call; it adds a reference. A changed number is a red
 test naming the file and asking what it now puts on a screen.
 
+**2026-11-26 (GAP-152 / P05-04, the adoption half). A ROW WAS DELETED AND TWO COUNTS MOVED, and the
+deletion is the interesting one.** `resources/views/dashboard/overview.blade.php` no longer reads
+the metric layer at all: the merchant dashboard's `Order value` tile composed its hint inside a
+thirty-line raw-PHP block in the view, which read the `MetricResult`'s `currencies()` and
+`totalIn()` and never its `caveats()` -- so `GrossMerchandiseValue`'s own `FLOAT_PRECISION`
+(measured: GMV is the one money metric that cannot read `store_order_financials`' DECIMAL and must
+come off `orders.final_price`, which is FLOAT) reached the busiest money figure in the product on no
+screen. The composition moved to `App\Support\Metrics\DashboardOrderValueFigure`, beside the
+metric, and the view renders `<x-ss.figure>`, which has no `hint` prop to forget. **The view reading
+the layer FEWER times is the improvement**, not a regression: it now reads no figure logic at all.
+`HomeController.php` 7 -> 8 for the new producer call, and
+`app/Support/Reports/ReportFigureNote.php` 1 -> 2, because its five composites now derive their
+words from one declared caveat list through `CaveatedFigure` instead of each ending with its own
+`MetricCaveat::message(FLOAT_PRECISION)` literal. The surface is unchanged -- `merchant-dashboard`
+is still the screen and its four-combination evidence still covers it -- so no SURFACES row moves.
+Pinned by `DashboardOrderValueStatesItsPrecisionTest` and `AnalyticsTilesCarryTheirCaveatsTest`.
+
 <!-- GATE-TABLE: READERS -->
 
 | file | references | feeds |
 |---|---|---|
-| `app/Http/Controllers/HomeController.php` | 7 | `merchant-dashboard`, `operator-dashboard` |
+| `app/Http/Controllers/HomeController.php` | 8 | `merchant-dashboard`, `operator-dashboard` |
 | `app/Http/Controllers/MerchantAnalyticsController.php` | 2 | `analytics`; `GET /analytics/export` (CSV, no rendered page) |
 | `app/Http/Controllers/PlatformAnalyticsController.php` | 6 | `platform-analytics`; `GET /platform/analytics/export` (CSV, no rendered page) |
 | `app/Http/Controllers/ReportController.php` | 3 | `finance-reports`; the period window and sales tile it shares with report surfaces `P5-3` has not re-pointed yet |
@@ -181,11 +198,11 @@ test naming the file and asking what it now puts on a screen.
 | `app/Support/Analytics/MetricThreshold.php` | 4 | the threshold panel on `analytics`; `RecoveryQueueController` (Phase 04 surface) |
 | `app/Support/Customers/CustomerMoneyFigures.php` | 4 | the customer detail money tiles: **Phase 02 / 2.5** surface; and `Api\DashboardController` (JSON) |
 | `app/Support/Customers/CustomerMoneyTiles.php` | 5 | as above |
+| `app/Support/Operator/StoreThreeSixty.php` | 5 | `platform-stores-360` — the operator's Store 360 screen (`GAP-232` / `ADM-002`): **Phase 06** surface, whose appearance acceptance is Phase 06's. It reads `GrossMerchandiseValue` through `MetricScope::store()` for one tenant and renders the per-currency rows and the metric's own caveats; it adds no new figure of its own |
 | `app/Support/Reports/DimensionPeriodRevenue.php` | 1 | the by-dimension report bodies (`ReportController`) |
-| `app/Support/Reports/ReportFigureNote.php` | 1 | the disclosure note under a report figure |
+| `app/Support/Reports/ReportFigureNote.php` | 2 | the disclosure note under a report figure, and the carrier its five composites now derive their words from |
 | `app/Support/TopSellersByRevenue.php` | 1 | the top-sellers panel shared by the dashboards and the reports |
 | `resources/views/components/ss/figure.blade.php` | 2 | the shared figure component rendered on `analytics`, `finance` and the dashboards |
-| `resources/views/dashboard/overview.blade.php` | 1 | included by `dashboard.blade.php` — part of `merchant-dashboard` |
 | `resources/views/finance/index.blade.php` | 3 | `finance` |
 | `resources/views/order/brand_category_chart.blade.php` | 1 | the brand/category chart body (AJAX fragment of the order reports) |
 | `resources/views/reports/order_brand_chart.blade.php` | 1 | the brand sales chart body (AJAX fragment) |
@@ -225,6 +242,67 @@ its limits.
   ancestor and measures; the 2026-11-24 run of it over `/analytics` and `/platform/analytics` found
   **zero** failures in all four combinations. `finance`, `finance-reports` and the two dashboards
   have **not** been re-audited for contrast under this gate, and no row here claims they have.
+- **AND THE `APP_DEBUG` SETTING IS STATED ON THE WRONG ONE OF THE TWO RECORDS — recorded 2026-12-01
+  under `P05-06`.** The render record (`p05-16-four-combinations-2026-11-26`) states `APP_DEBUG=false`
+  and computes no ratios. The contrast record (`p5-r8-four-combinations-2026-11-24`) computes the
+  ratios and states its viewport and `deviceScaleFactor` but **not** its debug setting — and the
+  render record's own README reports that the FIRST run of that capture carried a debug bar *"and it
+  covered the foot of every image"*, which can both overlay content and hide a node from the audit.
+  So *"`/analytics` passes the compositing contrast harness with `APP_DEBUG` off"* was not evidenced,
+  although both halves were evidenced separately.
+  **CLOSED FOR `/analytics` ON 2026-12-01 —** `evidence/p05-06-app-debug-off-2026-12-01/`. The
+  harness was re-run over `/analytics` in all four combinations with `APP_DEBUG=false` on both the
+  server and the run: **0 overflow, 0 broken images, 0 nameless controls, 0 low contrast** in every
+  combination, and `APP_DEBUG` **observed** rather than declared — `.phpdebugbar` roots counted
+  **0** per combination, beside `data-ss-theme`, the rendered `dir`/`lang`, the computed `body`
+  background (`rgb(249,250,251)` light, `rgb(34,36,44)` dark) and a different discriminating
+  stylesheet for each of the four. *(Superseded reading: "Closing it needs a re-shoot, and a
+  re-shoot needs the shared dev fixture frozen: `audit-merchant-screens.cjs` hard-codes the
+  repository path and drives `set-admin-preview-state.php`, which rewrites the principal's theme,
+  direction and language between rows.")* It no longer hard-codes it: the repository root is
+  resolved from the harness's own location with a `--repo` override, the run holds an exclusive lock
+  on the fixture it mutates, and a missing fixture or state tool is refused — so the re-shoot ran
+  from a worktree on a fixture built there, freezing nothing shared.
+  **Two limits of that closure, stated here so it is not read wider than it is:** it covers
+  `/analytics` only — `/platform/analytics` and the four screens named in the bullet above are still
+  unaudited under this clause — and the harness asserts **no theme premise of its own**, so the
+  record supplies one beside it rather than the instrument carrying it.
+  `OWNER-DECISION-PACKAGE.md` §6 already owns the same class for the Store 360, KYC,
+  CTRL and operations screens.
+- **IT MEASURES TAP TARGETS AND THE RECORD THAT REPORTED THEM MIS-ATTRIBUTED 13 OF 16 TO ACCEPTED
+  SHARED CHROME — refuted 2026-12-02, `GAP-541`, owner question `J131`.** This is stated here, in
+  the section about what the gate does not catch, because the gate reads a capture's own record and
+  **cannot tell a correct count from a wrong attribution of that count**. The 2026-11-24 contrast
+  record (`p5-r8-four-combinations-2026-11-24`) reports 16 small targets on `/analytics` and says
+  *"Every small target belongs to the SHARED CHROME, not to either screen"*, tying them to
+  *Phase 2.5's 24 PREMIUM VERIFIED surfaces went through owner visual acceptance with that chrome as
+  it is*. Measured by executing the harness's own predicate:
+
+  | record | count | what the record says they are | what they are |
+  |---|---|---|---|
+  | `p5-r8-four-combinations-2026-11-24` (`audit-merchant-screens.cjs`, 2026-11-24) | **16** | 3 named chrome controls **+ 13 `a.dash-link 224x43` sidebar entries** | 3 chrome controls **+ 13 of `/analytics`'s own `.form-control`/`.ss-btn` controls** |
+  | `p05-06-app-debug-off-2026-12-01` (the same harness, predicate byte-identical) | **13** | `/analytics`'s own controls, named one by one | the **same** 13; the 3 chrome ones were raised to 44px by `D-25`/`P05-16` on 2026-11-30 |
+
+  The rule is `((w < 44 || h < 44) && tagName !== 'A') || (w < 24 || h < 24)`. It **exempts an `A`
+  element unless a dimension is under 24**, and `a.dash-link` is 224×43, so **the shape the earlier
+  record credits 13 of its 16 to cannot be flagged at all.** The two counts are therefore the same
+  population measured twice, not a before and after.
+
+  **AN ACCEPTANCE THAT COVERED SHARED CHROME DOES NOT COVER A SCREEN'S OWN CONTROLS, and that is the
+  sentence this bullet exists to put in front of a reader.** Phase 2.5's visual acceptance was of the
+  merchant layout every surface renders. The thirteen are `/analytics`'s period control, saved-period
+  form, scheduled-export form and three alert-threshold fields — **Phase 05 forms built after that
+  acceptance**, nine `.form-control` at **41px** and four `.ss-btn … w-100` at **38px** against the
+  44px floor, failing on **height** in every case (every width is ≥ 184px), identical in all four
+  combinations. They have had **no acceptance of any kind**, and nothing in this gate or in the
+  `D-25`/`P05-16` tap-target slice covered them.
+
+  **Nothing was changed in response, deliberately:** 38/41px are the shipped `.ss-btn` and
+  `.form-control` metrics, so raising them is a design-system decision whose blast radius is every
+  form in the product. `J131` states it in four options and names no recommendation.
+  **Re-runnable:** `evidence/p05-06-app-debug-off-2026-12-01/reconcile-small-target-attribution.cjs`
+  — 11 shapes, 0 verdicts changed, with a premise step that re-reads the predicate out of the live
+  harness and fails if the copy has drifted.
 - **A view that receives figures as plain variables never names the metric layer** and is invisible
   to the Table C census. Two measured examples on this tree: `superadmin/dashboard.blade.php` and
   `reports/order_report.blade.php` name it **only in comments**. Such a view is reached through its

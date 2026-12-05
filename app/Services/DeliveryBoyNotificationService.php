@@ -23,8 +23,8 @@ class DeliveryBoyNotificationService
                 'delivery_boy_id' => $deliveryBoy->id,
                 'order_id'        => $order->id,
                 'type'            => 'order_assigned',
-                'title'           => __('طلب جديد'),
-                'message'         => __('تم تعيين طلبية جديدة لك برقم #:order_id', [
+                'title'           => __('New order'),
+                'message'         => __('A new order #:order_id has been assigned to you', [
                     'order_id' => $order->product_order_id,
                 ]),
                 'data'            => [

@@ -130,6 +130,11 @@ class SettingsRestrictedWriteTest extends SecurityTestCase
             // created by registration or by the admin API, neither of which seeds one -- this row decides the symbol stamped onto every order and printed on
             // its documents. Writable by staff holding only `Manage Store Setting`, through the settings screen's catch-all writer.
             'CURRENCY', 'CURRENCY_NAME', 'currency_symbol', 'defult_currancy', 'defult_currancy_symbol', 'site_currency_symbol_position', 'loyality_program_enabled', 'reward_point',
+            // and whether a shopper's coupon reaches an already-discounted line: App\Support\Commerce\DiscountStackPolicy::SETTING,
+            // owner ruling `J18`. Its own screen is gated on `Manage Setting`; these three handlers write every posted name behind
+            // `Manage Store Setting`, so the name had to be listed here for that gate to decide anything.
+            // `DiscountStackSettingTest::test_the_rule_cannot_be_written_through_the_store_setting_screen` drives the door.
+            'discount_stacking',
             // where an integration's stored token is sent
             'shopify_store_url', 'shopify_setting_enabled', 'woocommerce_store_url', 'woocommerce_consumer_key', 'twilio_sid', 'twilio_from',
             'twilio_notification_number', 'whatsapp_phone_number_id', 'whatsapp_contact_number', 'fcm_Key', 'firebase_enabled',

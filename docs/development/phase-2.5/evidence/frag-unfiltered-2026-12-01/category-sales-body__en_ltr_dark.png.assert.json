@@ -1,0 +1,30 @@
+{
+  "capture": "category-sales-body__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:47:33.932Z",
+  "claimed": {
+    "surface": "category-sales-body",
+    "route": "/category-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/category-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - Sales Category Report",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 6338,
+    "contentInnerTextLen": 1049,
+    "contentHead": "Textiles ⁦462.00 USD⁩ This year (2026) The total value of items ordered. This is not payments received, and not profit. This figure is store",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "a3d2ff9ddd313c85abfc561f7540655b"
+  }
+}

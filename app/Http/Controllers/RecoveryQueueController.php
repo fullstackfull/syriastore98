@@ -8,6 +8,7 @@ use App\Policies\UserPolicy;
 use App\Services\Marketing\MarketingSendGate;
 use App\Services\Marketing\NudgeThrottle;
 use App\Support\Marketing\RecoveryCandidates;
+use App\Support\Marketing\RecoveryRelease;
 use Illuminate\Http\Request;
 
 /**
@@ -97,6 +98,28 @@ class RecoveryQueueController extends Controller
              */
             'consentEnforced' => $gate->mode() === MarketingSendGate::MODE_ENFORCE,
             'cadenceConfigured' => $throttle->minIntervalSeconds() !== null,
+            /*
+             * `D1` / `GAP-226` -- THE APPROVED ACTIVATION POINT, AND WHAT IT PERMANENTLY EXCLUDES.
+             *
+             * The owner's ruling releases only candidates detected AFTER an approved activation
+             * point and forbids retrospective bulk sending. Both facts belong on this screen,
+             * because a merchant reading a queue of two hundred baskets has no other way to learn
+             * that a hundred and eighty of them can never be followed up automatically whatever is
+             * configured later -- and would reasonably assume the opposite.
+             *
+             * THE COUNT IS MEASURED, NOT INFERRED FROM THE PAGE. `$candidates` is paginated at 50,
+             * so counting the pre-activation rows in the view would answer "of the fifty shown",
+             * which is a different and smaller number. `permanentlyIneligibleCount()` asks the
+             * table, with the store stated -- this model is absent from `config/tenancy.php`'s
+             * `scoped_models`, so no global scope would supply the predicate.
+             *
+             * AND IT IS ZERO WHEN NOTHING IS APPROVED, which is the honest answer rather than a
+             * degenerate one: with no activation point every row is held for want of an approval,
+             * which is reversible, and calling that "permanent" would tell a merchant their queue
+             * is dead when it is merely unapproved.
+             */
+            'activationPoint' => RecoveryRelease::activationPoint(),
+            'permanentlyIneligible' => RecoveryRelease::permanentlyIneligibleCount($resolved),
         ]);
     }
 

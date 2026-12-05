@@ -265,6 +265,30 @@ predicate closed with it. The first version of those tests **passed on a 500** a
 `docs/security/P01-SECURITY-WORK-QUEUE.md` **P1-SEC-63**. The display half — a `point` figure that
 always reads `0.00` — is left open, because fixing it yields an accurate but mislabelled number.
 
+**Shipped 2026-11-29 — THE MEASURABLE HALF, which is what `P05-11` actually asked for.** The row's
+gap sentence was *"no loyalty metric and no merchant-facing loyalty surface exists"*. Both now exist:
+`App\Support\Metrics\LoyaltyPointActivity` (+ `LoyaltyPointFigures`) over
+`loyalty_point_transactions`, written up as **§17 of `PHASE-05-METRIC-DEFINITIONS.md`** and cited
+from `definition()`; and the **`Loyalty points` panel on `/analytics`**
+(`MerchantAnalyticsFigures::loyalty()`), in both languages and in the CSV through
+`AnalyticsExportRows::build()`. Six figures, none of them money: movements, customers whose balance
+moved, points awarded, net change, times points were spent, changes with no recorded cause.
+
+**It changes no price and no balance** — it is a read — which is why it could ship while everything
+in the paragraph below still cannot. **Three quantities are reported as NOT DERIVABLE rather than
+inferred**, which is the substance of the slice and the reason it is small: gross points redeemed
+(the vendored redemption branch *replaces* the balance instead of debiting it, so one observed
+movement is the net of a spend and an award and names neither — §17.1); the money value of a point
+(the discount rate is read from the store's settings at the checkout and recorded against no
+movement); and total points outstanding (the balance column is vendored and `LoyaltyReconciliation`
+already refuses to sum it). `P05-13`'s *blocked on the schema* is the precedent for all three.
+Coverage is measured from the loyalty log's own first row and **not** from `LedgerCoverage`, which
+answers a question about the financial ledger and would be a true sentence about the wrong record.
+`MKT-006`, referrals (`J37`) and VIP tiers (`GAP-191`) are untouched and §17 names each as not built.
+Evidence: `tests/Feature/Loyalty/LoyaltyPointActivityMetricTest.php` and
+`tests/Feature/Analytics/LoyaltyPanelTest.php` — 24 tests, 0 failed, **16 mutations each reddening
+only its own case**.
+
 **NOT shipped — each changes a customer-visible amount or a vendored module.** Reward reversal
 itself; the missing `max(0, …)` that lets a large balance write a **negative order total** (measured
 -30.00 on a 20.00 basket); the `checkout_points`/`checkout_price` thresholds enforced in Blade only

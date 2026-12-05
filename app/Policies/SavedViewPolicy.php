@@ -64,6 +64,26 @@ class SavedViewPolicy
         'flash-sale' => 'Manage Flash Sale',
         'wishlist' => 'Manage Wishlist',
         'abandon-cart' => 'Manage Cart',
+        /*
+         * ANA-002 clause (e)'s five report screens. EACH TAKES THE PERMISSION ITS OWN ACTION IS
+         * MAPPED TO IN `ReportPermission::ACTIONS`, read off that map rather than assumed: four of
+         * the five are NOT `Manage Reports`.
+         *
+         *   showOrderStatusReport / showCountryOrderReport / OrderDownlodableReport
+         *                                      -> `Manage Order Reports`
+         *   top_product                        -> `Manage Reports`
+         *   financeReport                      -> `View Finance Dashboard`, which that middleware's
+         *                                         own note explains: putting the finance figures in
+         *                                         the Reports centre behind `Manage Reports` would
+         *                                         widen who may read them.
+         *
+         * SO WHOEVER MAY READ A REPORT MAY SAVE A PERIOD OF IT, AND NOBODY ELSE.
+         */
+        'report-order-status' => 'Manage Order Reports',
+        'report-order-country' => 'Manage Order Reports',
+        'report-downloadable' => 'Manage Order Reports',
+        'report-top-five' => 'Manage Reports',
+        'report-finance' => 'View Finance Dashboard',
     ];
 
     /**
@@ -81,7 +101,36 @@ class SavedViewPolicy
      * and `SavedViewIsolationTest` encodes their current shape. The third limb is added where the
      * screen's own door already has it, and nowhere else.
      */
-    private const OWNER_ADMITTED_SCREENS = ['analytics'];
+    private const OWNER_ADMITTED_SCREENS = [
+        'analytics',
+        /*
+         * ANA-002 clause (e) — FOUR OF THE FIVE REPORT SCREENS, AND THE FIFTH IS DELIBERATELY NOT
+         * HERE. The rule this list encodes is *the screen's own door must admit the owner too*, and
+         * the five do not answer it the same way.
+         *
+         *   `Status-reports`, `order-country-reports`, `order-downloadable-reports` and
+         *   `top-all-reports` carry `ReportPermission` ONLY, which is `ReportAccess::permits()` —
+         *   operator, then the tenant owner (`creatorId() === id`), then the permission. A merchant
+         *   whose seeded `admin` role predates a report permission name holds no row for it and
+         *   still reads their own reports, so without these four lines they would read the screen
+         *   and be refused its Save button: a visible control that always answers "Permission
+         *   denied", which reads to a merchant as a broken product.
+         *
+         *   `finance-reports` carries `finance.permission:View Finance Dashboard` ON TOP of
+         *   `ReportPermission`, and that gate (`AuthServiceProvider`'s `finance` ability) is
+         *   operator-OR-permission with NO owner limb. Both must pass, so the effective door
+         *   REFUSES an owner holding no `View Finance Dashboard`. Admitting `report-finance` here
+         *   would make saving a period possible on a screen the same principal cannot open — the
+         *   inversion this list exists to prevent, arriving from the opposite direction to MKT-002's
+         *   five. `ReportSavedPeriodTest::test_the_owner_may_save_on_the_four_screens_their_door_
+         *   admits_and_not_on_the_finance_one` drives both halves against the real doors rather
+         *   than reading the middleware list.
+         */
+        'report-order-status',
+        'report-order-country',
+        'report-downloadable',
+        'report-top-five',
+    ];
 
     public static function permissionFor(string $screen): ?string
     {

@@ -207,7 +207,7 @@ The branch carries 280 commits. The packages whose evidence is committed under
 * **Stored XSS on both abandoned-* reports** — `rawColumns()` with `e()` applied per value.
 * **Storefront wishlist product tenancy** — product store predicate and customer↔store binding.
 * **AddCustomer permission gap.**
-* **`DashboardController::store()`** — proved dead four ways, removed.
+* **`DashboardController`'s `store()`** — proved dead four ways, removed.
 * **Customer email uniqueness** — application-level policy, verified on real MariaDB 11.4.9.
 * **P2.5-PKG-K** — the abandoned-basket WhatsApp nudge: the recipient was the customer's whole
   record serialised to JSON (a personal-data disclosure to graph.facebook.com), `SendMsgs()`
@@ -295,7 +295,7 @@ did not happen. It should be first.
   `Product` is **not** in `scoped_models`; `Customer` and `Cart` are.
 * **`actingAs($x, '<guard>')` makes the principal the DEFAULT-guard user**, so a test can resolve a
   tenant production never resolves. Documented at `config/tenancy.php:338-350`.
-* **79 of 95 models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads —
+* **most models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads —
   route-model binding included — serving the pre-write row.
 * **`php -l` does not expand Blade.** Compile through `app('blade.compiler')->compileString()`.
 * **Tabler icon names must be grepped** against `public/assets/fonts/tabler-icons.min.css` before

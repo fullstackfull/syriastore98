@@ -2455,7 +2455,7 @@ Three distinct constraints, measured: 1. **The largest operator surface is first
   queries DO (no payment_status predicate, merchants not stores, unbounded pluck) by reading them. I
   did not seed data and compare rendered output against an independent count, and I did not run
   anything on MySQL. SQLite type affinity and the `Cachable` array-store behaviour both hide real
-  defects here, and 79 of 95 models are Cachable.
+  defects here, and most models are Cachable.
 
 - THE PERFORMANCE COST OF `most_purchese_plan()` AND THE COUPON N+1 AT PRODUCTION SCALE. I
   established the shapes — an unbounded `pluck` into PHP, and one COUNT query per PlanCoupon row —
@@ -3049,7 +3049,7 @@ NOTHING IN THIS AREA IS VENDORED, so the usual packages/workdo/ prohibition does
   This makes the canonical-name question strictly harder than the map presents it: converging on
   `stripe_secret` would silently break three vendored payment paths that cannot be edited.
 
-- app/Http/Controllers/SettingController.php:1927-1935 - THIS FILLS THE MAP'S OWN 'NOT ESTABLISHED'
+- app/Http/Controllers/SettingController.php:1951-1935 - THIS FILLS THE MAP'S OWN 'NOT ESTABLISHED'
   #4, and in the direction that matters. settingForm renders `setting.payment_setting` ('the payment
   tab with every gateway key in it', its own comment at :1931) and IS gated: `if (!
   StoreSettingsAccess::permits($user)) return response()->json([... 'Permission denied.'], 403)` at

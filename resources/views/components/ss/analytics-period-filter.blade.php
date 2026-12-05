@@ -6,6 +6,8 @@
     'periodTo' => '',
     'periodToday' => '',
     'periodClamped' => null,
+    'screen' => '',
+    'savedPeriods' => [],
 ])
 
 {{--
@@ -46,6 +48,22 @@
     @param string      $periodTo       the custom range's end
     @param string      $periodToday    today, as the browser-side `max` hint on both date fields
     @param string|null $periodClamped  the note a shortened or moved window must state
+    @param string      $screen         `ReportSavedPeriod::SCREENS` key, '' for no saved periods
+    @param iterable    $savedPeriods   this employee's saved periods for that screen
+
+    ANA-002 CLAUSE (e) — THE SAVED HALF, ADDED HERE AND NOT COPIED ONTO FIVE SCREENS, for the same
+    reason the form itself lives here. `$screen` DEFAULTS TO '' AND THE WHOLE BLOCK IS OMITTED
+    THEN: a caller that has not been given a screen name has no vocabulary entry and no permission
+    entry either, so offering a Save button would produce a control that always refuses.
+
+    THE LIST AND THE FORM ARE THE SAME MECHANISM `/analytics` USES, down to the `filters[...]`
+    shape -- `SavedViewController::store()` reads `$request->input('filters')` and runs it through
+    the screen's vocabulary, so flat `ss_period` would sanitise to `[]` and answer "select at least
+    one filter" on a screen where one is always selected. Measured against the controller rather
+    than inferred from the form.
+
+    IT POSTS THE WINDOW THAT IS ON SCREEN, NOT THE SELECT'S VALUE. The two differ after a clamp,
+    and saving the un-clamped request would store a period the merchant has never seen.
 --}}
 
 <div class="row">
@@ -105,6 +123,43 @@
                     @endif
                 </div>
             </form>
+
+            @if ($screen !== '')
+                @if (count($savedPeriods) > 0)
+                    <div class="mt-3">
+                        <h2 class="h6 mb-2">{{ __('Saved periods') }}</h2>
+                        <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
+                            @foreach ($savedPeriods as $saved)
+                                <li>
+                                    {{-- The name is the merchant's own text and is printed through
+                                         Blade's escaping like any other stored string. --}}
+                                    <a class="ss-btn ss-btn--secondary ss-btn--sm"
+                                       href="{{ route(\App\Support\Analytics\ReportSavedPeriod::SCREENS[$screen], [\App\Support\Analytics\ReportSavedPeriod::KEY_VIEW => $saved->id]) }}">{{ $saved->name }}</a>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                {{-- SAVING IS A WRITE, so it is a POST with a token. --}}
+                <form method="POST" action="{{ route('saved-views.store') }}" class="row g-2 align-items-end mt-2">
+                    @csrf
+                    <input type="hidden" name="screen" value="{{ $screen }}">
+                    <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD }}]" value="{{ $periodKey }}">
+                    <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_FROM }}]" value="{{ $periodFrom }}">
+                    <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_TO }}]" value="{{ $periodTo }}">
+
+                    <div class="col-sm-6">
+                        <label class="ss-field__label" for="saved_period_name">{{ __('Save this period as') }}</label>
+                        <input class="form-control" type="text" id="saved_period_name" name="name" maxlength="60"
+                               placeholder="{{ __('e.g. Ramadan campaign') }}">
+                    </div>
+
+                    <div class="col-sm-3">
+                        <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                    </div>
+                </form>
+            @endif
         </div>
     </div>
 </div>

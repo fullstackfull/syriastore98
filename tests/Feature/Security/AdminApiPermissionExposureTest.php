@@ -20,7 +20,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
  *
  * AND THE API ENFORCED NOTHING EITHER, which is the half that matters more. `isAbleTo` appears
  * ZERO times in `Api\DashboardController`, and `routes/api.php` declares no permission middleware
- * anywhere — across 127 `api/admin/*` routes. A merchant-side token was a key to all of them.
+ * anywhere — across 128 `api/admin/*` routes (127 until the owner's `J270` ruling added
+ * `cod-collection-confirm` on 2026-12-03). A merchant-side token was a key to all of them.
  * Hiding a button in the app would have been theatre on its own; the server has to refuse.
  *
  * THE ADDITION IS ADDITIVE, which the owner required: no existing field is removed, renamed or

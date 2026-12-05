@@ -130,6 +130,47 @@ class CartScopesTest extends SecurityTestCase
     public function test_every_for_customer_call_names_the_authenticated_principal(): void
     {
         $arguments = [];
+        $matchedExplicit = [];
+
+        /*
+         * `GAP-380`-ADJACENT, FOUND BY THE CONSOLIDATED GATES ON 2026-11-29. The loyalty ledger
+         * (`MKT-005` / `P05-11`) landed with `ws/loyalty`, one of four branches merged WITHOUT the
+         * consolidated gates being re-run, and it brought a SECOND `forCustomer()` -- on
+         * `LoyaltyBalance` and `LoyaltyReconciliation` -- which this census picked up as four
+         * undeclared failures. Measured: not a defect. The census is short by receiver, exactly as
+         * the `CustomerMoneyFigures` exclusion above anticipated.
+         *
+         * WHY THESE ARE A DIFFERENT QUESTION FROM `Cart`'s, and the contrast is the whole
+         * justification. `Cart::scopeForCustomer($query, $customerId)` takes **one** id; the store
+         * comes from `StoreScope`, and `Cart` IS one of the eleven models that really filters. So
+         * the argument is the ONLY control over whose basket is read, which is why this census
+         * pins it. `LoyaltyBalance::forCustomer(int $storeId, int $customerId)` and
+         * `LoyaltyReconciliation::forCustomer(int $storeId, int $customerId)` take the store
+         * **EXPLICITLY** -- there is no ambient scope to bypass, and a wrong customer id alone
+         * cannot cross a tenant boundary.
+         *
+         * AND THEY ARE NOT EXCLUDED BY RECEIVER, WHICH WOULD HAVE BEEN THE LAZY FIX AND A REAL
+         * LOSS. Excluding the class would let a future
+         * `LoyaltyBalance::forCustomer($request->store_id, $request->customer_id)` through
+         * unseen. Instead each call site is allowed BY FILE, RECEIVER AND ARGUMENTS, so a new
+         * call anywhere -- or a change to an existing one -- lands in the census like any other.
+         *
+         * Each of the four was read before being allowed:
+         *   - `CustomerController` derives BOTH from an already-resolved, already-store-checked
+         *     `Customer` row (`$customer->store_id`, refusing 0 explicitly so an empty store
+         *     matches nothing rather than everything via `whereNull`), deliberately NOT
+         *     `getCurrentStore()`, which returns the literal `1` for a `super admin` with an empty
+         *     `current_store`.
+         *   - `LoyaltyReconciliation::forStore()` plucks its customer ids FROM rows already
+         *     filtered by that same `store_id`, so the id is derived from within the store rather
+         *     than supplied by anyone.
+         */
+        $explicitStoreReaders = [
+            'app/Http/Controllers/CustomerController.php :: LoyaltyBalance($customerStoreId, (int) $customer->id)',
+            'app/Http/Controllers/CustomerController.php :: LoyaltyReconciliation($customerStoreId, (int) $customer->id)',
+            'app/Support/Loyalty/LoyaltyReconciliation.php :: LoyaltyBalance($storeId, $customerId)',
+            'app/Support/Loyalty/LoyaltyReconciliation.php :: self($storeId, (int) $customerId)',
+        ];
 
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() !== 'php') {
@@ -180,8 +221,19 @@ class CartScopesTest extends SecurityTestCase
                 for ($i = $start, $n = strlen($code); $i < $n && $depth > 0; $i++) {
                     $depth += $code[$i] === '(' ? 1 : ($code[$i] === ')' ? -1 : 0);
                 }
-                $arguments[] = preg_replace('/\s+/', ' ', trim(substr($code, $start, $i - 1 - $start)));
+                $args = preg_replace('/\s+/', ' ', trim(substr($code, $start, $i - 1 - $start)));
                 $offset = $i;
+
+                $key = str_replace(base_path() . '/', '', $file->getPathname())
+                    . ' :: ' . $m[1][0] . '(' . $args . ')';
+
+                if (in_array($key, $explicitStoreReaders, true)) {
+                    $matchedExplicit[] = $key;
+
+                    continue;
+                }
+
+                $arguments[] = $args;
             }
         }
 
@@ -202,6 +254,49 @@ class CartScopesTest extends SecurityTestCase
                 . 'model, so there is no id for a caller to substitute. If it ever takes an id it '
                 . 'belongs in this census like any other.');
         }
+
+        /*
+         * THE ALLOWANCE'S OWN PREMISES, so it cannot quietly stop being true.
+         *
+         * (a) Every allowed key must have MATCHED. A stale entry -- a call that was moved,
+         *     renamed or deleted -- would otherwise sit here forever looking like coverage.
+         * (b) Both readers must still take the store EXPLICITLY as their first parameter. That is
+         *     the entire reason they are a different question from `Cart`'s single-id scope, so if
+         *     either signature ever drops to one argument the allowance is void and this says so.
+         */
+        sort($matchedExplicit);
+        $expected = $explicitStoreReaders;
+        sort($expected);
+        $this->assertSame($expected, $matchedExplicit,
+            'An explicit-store loyalty reader allowance is stale or a new call appeared. Allowed '
+            . 'but not found: ' . implode(' | ', array_diff($explicitStoreReaders, $matchedExplicit))
+            . ' -- found but not allowed is reported by the main assertion below.');
+
+        foreach ([
+            \App\Support\Loyalty\LoyaltyBalance::class,
+            \App\Support\Loyalty\LoyaltyReconciliation::class,
+        ] as $class) {
+            $parameters = (new \ReflectionMethod($class, 'forCustomer'))->getParameters();
+
+            $this->assertCount(2, $parameters,
+                "PREMISE for the explicit-store allowance: {$class}::forCustomer() must take TWO "
+                . 'parameters. The allowance exists because the store is named explicitly rather '
+                . 'than implied by StoreScope; a one-argument signature would make it Cart\'s '
+                . 'question again and the argument the only control.');
+            $this->assertSame('storeId', $parameters[0]->getName(),
+                "PREMISE: {$class}::forCustomer()'s FIRST parameter must be the store id.");
+            $this->assertSame('int', (string) $parameters[0]->getType(),
+                "PREMISE: {$class}::forCustomer()'s store id must be typed int, so no object or "
+                . 'string can be substituted for it.');
+            $this->assertSame('customerId', $parameters[1]->getName(),
+                "PREMISE: {$class}::forCustomer()'s SECOND parameter must be the customer id.");
+        }
+
+        $this->assertCount(2, (new \ReflectionMethod(\App\Models\Cart::class, 'scopeForCustomer'))->getParameters(),
+            'PREMISE for the CONTRAST this whole allowance rests on: Cart::scopeForCustomer() must '
+            . 'still be ($query, $customerId) -- one id, with the store supplied by StoreScope. If '
+            . 'Cart ever takes an explicit store too, the distinction drawn above dissolves and '
+            . 'the allowance must be re-reasoned rather than kept.');
 
         $this->assertNotEmpty($arguments, 'Premise: the scan found the call sites.');
         $this->assertSame([], array_values(array_diff($arguments, $allowed)),

@@ -54,6 +54,103 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
     private const PRESENTER_FIGURE_SECTIONS = [
         '13' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'conversion'],
         '14' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'campaigns'],
+        /*
+         * J48 (2026-11-29). THE OPERATOR'S TWO RANKING CARDS, which had no documented definition at
+         * all until the owner ruled on what they count -- recorded as an open `ANA-008` gap by
+         * `PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md` §2, whose census of every source found
+         * ZERO mentions of either card in this document.
+         *
+         * PRESENTER FIGURES RATHER THAN METRICS, for the same reason as §13 and §14 and a second
+         * one of their own. `Metric` reads the three money records of §11 rule 1 -- `orders`,
+         * `store_order_financials`, `store_wallet_transactions` -- and these read `plan_orders` and
+         * `plan_user_coupons`, which are PLATFORM subscription tables and none of the three.
+         * `store_order_financials.order_id` is a foreign key to the customer `orders` table, so a
+         * plan order can never have a ledger row; wrapping these in a `Metric` subclass to satisfy
+         * a regex would put a false statement about their source into the result.
+         *
+         * They also sit in `app/Support/Operator/`, not `app/Support/Metrics/`, so `citations()`
+         * does not see them -- which is correct rather than convenient: they are not metrics, and
+         * declaring a `definition()` on them would make them claim to be.
+         */
+        '18' => [\App\Support\Operator\OperatorPlanRankings::class, 'popularPlan'],
+        '19' => [\App\Support\Operator\OperatorPlanRankings::class, 'popularCoupon'],
+        /*
+         * SAAS-007 / GAP-192 (2026-11-30). THE PLATFORM'S OWN REVENUE, which this document defined
+         * from ONE SIDE ONLY: §1 is GMV -- the MERCHANT half of the very separation the recovered
+         * requirement «فصل إيرادات المنصة MRR/ARR عن GMV ومبيعات التجار» asks for -- and there was
+         * no section for MRR or ARR at all. So the money figures at the centre of that requirement
+         * were the most conspicuous undocumented figures on the operator surface, and `ANA-008`
+         * was open against them by omission rather than by argument.
+         *
+         * PRESENTER FIGURES RATHER THAN METRICS, for §18's and §19's reasons exactly. `Metric`
+         * reads the three money records of §11 rule 1 -- `orders`, `store_order_financials`,
+         * `store_wallet_transactions` -- and these read `plans`, `users` and `plan_orders`, which
+         * are PLATFORM subscription records and none of the three. That is not a technicality: it
+         * IS the separation. Wrapping them in a `Metric` subclass to satisfy a regex would put a
+         * false statement about their source into the result, and `SaasRevenueFigures` lives in
+         * `app/Services/`, not `app/Support/Metrics/`, so `citations()` does not see it -- which
+         * is correct rather than convenient.
+         *
+         * BOTH SECTIONS NAME THE SAME METHOD, and that is the honest mapping rather than a
+         * shortcut. `forPlatform()` returns one array carrying both figures, and ARR is derived
+         * from the unrounded MRR INSIDE that call; giving each figure its own public accessor to
+         * make the registration look tidier would invent API surface for a document's benefit.
+         */
+        '20' => [\App\Services\SaasRevenueFigures::class, 'forPlatform'],
+        '21' => [\App\Services\SaasRevenueFigures::class, 'forPlatform'],
+        /*
+         * P05-03(c) (2026-11-30). THE SIX `/analytics` FIGURES A MERCHANT READS THAT HAD NO
+         * DEFINITION IN THE DOCUMENT AT ALL -- three tiles and three breakdowns, named by that row:
+         * Orders, Page views, Buyers, Devices, Referring pages and Orders by channel. Conversion
+         * and campaign arrivals were done on 2026-11-22 as §13 and §14; these are the rest.
+         *
+         * PRESENTER FIGURES for §13's reason and a sharper version of it: `Metric` reads the three
+         * money records of §11 rule 1, and four of these six read `shetabit_visits`, which is none
+         * of them. The other two are COUNTS off `orders` with no money column in sight, so wrapping
+         * them in a money-metric base to satisfy a regex would put a false statement about their
+         * source into the result.
+         *
+         * `countOrders` and `countVisits` ARE THE FIGURES, although the tiles are assembled inline
+         * in `forStore()`: each is the one method that decides the figure's source, window and
+         * store predicate, which is what a definition has to be checkable against.
+         */
+        '22' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'countOrders'],
+        '23' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'countVisits'],
+        '24' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'customers'],
+        '25' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'devices'],
+        '26' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'channels'],
+        '27' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'sources'],
+        /*
+         * P05-03(c) RESIDUAL (2026-12-01). THE MERCHANT DASHBOARD'S `Top Category` AND `Top Brand`
+         * CARDS, which had **zero** mentions in the whole definitions document -- measured on this
+         * tree, not inherited: `grep -ci "Top Category"` and `"Top Brand"` both answered 0 while
+         * `aov` answered 1 and `total_spend` 8. `P05-03`'s own next action said clause (c) was
+         * "DISCHARGED -- do not redo", and `P05-04`'s gap said those figures "have no DEFINITION";
+         * the matrix recorded the pair as an unresolved cross-row contradiction. Six of the ten
+         * figures (c) named are defined (section 22 to section 27 above); these two were not, and a
+         * reader taking the emphatic bullet at face value would have left two shipped
+         * merchant-facing cards undefined permanently.
+         *
+         * ONE SECTION FOR TWO CARDS, which is the honest mapping rather than a shortcut.
+         * `compute()` is a single method taking a `$dimension` flag (`CATEGORY` / `BRAND`) and the
+         * two cards differ in nothing else -- same window, same store predicates, same per-line
+         * revenue rule, same currency rule, same caveat. Section 18 and section 19 took the
+         * opposite shape for the opposite reason: two cards, two sections, one method, because
+         * `popularPlan()` and `popularCoupon()` are two methods there.
+         *
+         * A PRESENTER FIGURE for section 13's reason and a second one of its own: `Metric` reads
+         * the three money records of section 11 rule 1, and this reads `orders.product_json` --
+         * the per-LINE record -- plus `products`, `categories` and `product_brands`, which is none
+         * of them. It also lives in `App\Support\`, not `App\Support\Metrics\`, so
+         * `citations()` does not see it, which is correct rather than convenient.
+         *
+         * THE SECTION DOCUMENTS; IT DOES NOT DECIDE. The ranking counts every order line in the
+         * window whatever its payment or cancellation state -- broader than `J48`, the only
+         * ranking rule the owner has approved -- and `J81` is open against exactly that. Section
+         * 13 is the precedent: a shipped figure is written down as what it is, and the section
+         * says in terms that it is not the ruling.
+         */
+        '28' => [\App\Support\TopSellersByRevenue::class, 'compute'],
     ];
 
     /**
@@ -71,6 +168,52 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
         ],
         '14' => [
             'tests/Feature/Analytics/CampaignTrafficTest.php',
+        ],
+        '18' => [
+            'tests/Feature/Saas/OperatorRankingsMirrorF257Test.php',
+            'tests/Feature/Platform/OperatorDashboardCardLabelsTest.php',
+        ],
+        '19' => [
+            'tests/Feature/Saas/OperatorRankingsMirrorF257Test.php',
+            'tests/Unit/Localisation/OperatorDashboardDisclosureNamesItsCardsTest.php',
+            'tests/Feature/Platform/PlanCouponRankingFreshnessTest.php',
+        ],
+        '20' => [
+            'tests/Feature/Saas/PlatformRevenueFiguresTest.php',
+            'tests/Feature/Saas/PlatformRevenueScreenTest.php',
+            'tests/Feature/Saas/PlatformRevenueSeparationIsTwoSidedTest.php',
+            'tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php',
+            'tests/Feature/Saas/SubscriptionRenewalTest.php',
+        ],
+        '21' => [
+            'tests/Feature/Saas/PlatformRevenueFiguresTest.php',
+            'tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php',
+        ],
+        '22' => [
+            'tests/Feature/Analytics/MerchantAnalyticsFiguresTest.php',
+            'tests/Feature/Analytics/AnalyticsComparisonTest.php',
+        ],
+        '23' => [
+            'tests/Feature/Analytics/VisitCoverageStartTest.php',
+            'tests/Feature/Analytics/StorefrontVisitAttributionTest.php',
+            'tests/Feature/Analytics/MerchantAnalyticsFiguresTest.php',
+        ],
+        '24' => [
+            'tests/Feature/Analytics/MerchantAnalyticsFiguresTest.php',
+        ],
+        '25' => [
+            'tests/Feature/Analytics/VisitBreakdownTest.php',
+        ],
+        '26' => [
+            'tests/Feature/Analytics/VisitBreakdownTest.php',
+        ],
+        '27' => [
+            'tests/Feature/Analytics/OrdersByChannelTest.php',
+            'tests/Feature/Analytics/OrderSourceBreakdownFoldsSpellingsTest.php',
+        ],
+        '28' => [
+            'tests/Feature/Merchant/TopSellersRevenueAccuracyTest.php',
+            'tests/Feature/Merchant/DashboardFigureHonestyTest.php',
         ],
     ];
 
@@ -320,5 +463,142 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
                     "§{$section} does not name " . basename($file, '.php') . ' as a verification test.');
             }
         }
+    }
+
+    /**
+     * THE OWNER'S SENTENCE IS "every metric must have an explicit definition, source,
+     * inclusion/exclusion rules AND VERIFICATION TESTS", so a section with no named test does not
+     * satisfy it — and `P05-03`(a) found two: §9 (coupon redemption) and §12 (retention) named
+     * none, although tests for both existed in code. Naming them was a one-line correction each;
+     * this is what stops the next section shipping without one.
+     *
+     * A SET ASSERTION RATHER THAN A HUNT. The sections are enumerated from the document's own
+     * headings and every numbered one is required to carry the line, so the next section added
+     * cannot be the one nobody thought of — the rule CLAUDE.md §3 states for a census over
+     * something dangerous, applied to an absence.
+     */
+    public function test_every_numbered_metric_section_names_a_verification_test(): void
+    {
+        $bodies = $this->sectionBodies((string) file_get_contents(base_path(self::DOC)));
+
+        $this->assertNotSame([], $bodies, 'premise: the section splitter found sections at all.');
+
+        $silent = [];
+
+        foreach ($bodies as $section => $body) {
+            /*
+             * `$section` ARRIVES AS AN INT for a numeric heading -- PHP casts an array key that
+             * looks like an integer -- so a strict `in_array` against a list of strings missed §0
+             * and §11 and reported the document's two prose sections as silent. Cast; do not
+             * loosen the comparison, which would also match a section named `0abc`.
+             */
+            if (in_array((string) $section, self::NON_METRIC_SECTIONS, true)) {
+                continue;
+            }
+
+            if (! preg_match('/\*\*Verification tests?\.\*\*/', $body)) {
+                $silent[] = (string) $section;
+            }
+        }
+
+        $this->assertSame([], $silent, sprintf(
+            'These sections define a figure and name no verification test: §%s. The owner\'s '
+            . 'requirement (this document\'s own header) asks for one per metric, and P05-03(a) '
+            . 'was opened because §9 and §12 were in exactly this state while their tests existed. '
+            . 'Name the test; do not delete the section.',
+            implode(', §', $silent)
+        ));
+    }
+
+    /**
+     * EVERY TEST THE DOCUMENT NAMES RESOLVES TO A REAL CLASS AND A REAL METHOD.
+     *
+     * The sibling case above checks the file list this test class DECLARES for presenter sections.
+     * This one reads what the DOCUMENT says, for every section, because that is what a person
+     * following the citation would do — and a citation that no longer resolves is the same drift as
+     * a stale line number, which CLAUDE.md §3 records going stale four times out of five for one
+     * method. A `::test_…` continuation is resolved against the last class named before it in the
+     * same paragraph, which is how the document writes them.
+     */
+    public function test_every_test_the_document_cites_resolves_to_a_real_class_and_method(): void
+    {
+        $doc = (string) file_get_contents(base_path(self::DOC));
+
+        preg_match_all('/\*\*Verification tests?\.\*\*(.*?)(?=\n## |\n---|\z)/s', $doc, $paragraphs);
+
+        $this->assertNotSame([], $paragraphs[1], 'premise: the document carries verification-test paragraphs.');
+
+        $unresolved = [];
+        $classesSeen = 0;
+        $methodsSeen = 0;
+
+        foreach ($paragraphs[1] as $paragraph) {
+            $current = null;
+
+            preg_match_all(
+                '/\b([A-Z][A-Za-z0-9]*Test)\b|::(test_\w+)/',
+                $paragraph,
+                $tokens,
+                PREG_SET_ORDER
+            );
+
+            foreach ($tokens as $token) {
+                if (($token[1] ?? '') !== '') {
+                    $current = $token[1];
+                    $classesSeen++;
+
+                    if ($this->testFilesNamed($current) === []) {
+                        $unresolved[] = $current . ' (no such test file)';
+                    }
+
+                    continue;
+                }
+
+                $method = $token[2];
+                $methodsSeen++;
+
+                if ($current === null) {
+                    $unresolved[] = '::' . $method . ' (named before any test class)';
+                    continue;
+                }
+
+                $found = false;
+
+                foreach ($this->testFilesNamed($current) as $file) {
+                    if (str_contains((string) file_get_contents($file), 'function ' . $method . '(')) {
+                        $found = true;
+                        break;
+                    }
+                }
+
+                if (! $found) {
+                    $unresolved[] = $current . '::' . $method;
+                }
+            }
+        }
+
+        $this->assertGreaterThan(10, $classesSeen, 'premise: the scan found test classes to resolve.');
+        $this->assertGreaterThan(10, $methodsSeen, 'premise: the scan found test methods to resolve.');
+
+        $this->assertSame([], $unresolved, sprintf(
+            'The definitions document cites tests that do not exist: %s. A citation that does not '
+            . 'resolve is worse than none — a reader checking the definition finds nothing and '
+            . 'concludes the figure is unverified, or trusts the citation and never looks.',
+            implode(', ', $unresolved)
+        ));
+    }
+
+    /**
+     * Every test file with this basename. A glob rather than a hardcoded directory, because these
+     * live under `tests/Unit/...`, `tests/Feature/...` and three levels deep in both.
+     *
+     * @return list<string>
+     */
+    private function testFilesNamed(string $class): array
+    {
+        return array_values(array_unique(array_merge(
+            glob(base_path('tests/*/*/' . $class . '.php')) ?: [],
+            glob(base_path('tests/*/*/*/' . $class . '.php')) ?: [],
+        )));
     }
 }

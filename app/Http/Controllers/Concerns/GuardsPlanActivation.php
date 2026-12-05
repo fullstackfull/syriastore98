@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Concerns;
 use App\Models\Plan;
 use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
+use App\Support\Saas\PaidPeriod;
+use App\Support\Saas\SubscriptionLifecycle;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -207,6 +209,67 @@ trait GuardsPlanActivation
             }
         }
 
+        return $this->quantisePlanPayable($price);
+    }
+
+    /**
+     * THE ONE EXPRESSION THAT SAYS WHAT A PLAN PAYABLE LOOKS LIKE — `GAP-1181`.
+     *
+     * **THE DEFECT THIS EXISTS FOR.** `serverOwnedPlanPrice()` has rounded to two decimals since it
+     * was written, and `TapPaymnetController::planPayWithTap()` computed its own discount inline
+     * with **no rounding at all** — so the figure the server ASKED tap for and the figure the server
+     * RECORDED were two different expressions. A `29.99` plan with a 10% coupon asked for `26.991`
+     * and recorded `26.9910` on the purchase intent; tap settles in the currency's smallest unit, so
+     * the capture it reports is `26.99`, which is neither equal nor a minor-unit multiple. The exact
+     * comparator therefore answered `AMOUNT_UNDERPAID` — **a captured payment refused TERMINALLY by
+     * a rounding artefact of the platform's own arithmetic**, with the retry dead on
+     * `where('status', PENDING)` and the reconciler answering `NOT_ELIGIBLE`.
+     *
+     * **ONE EXPRESSION, NOT A TOLERANCE.** `J23`: *"Do not invent an arbitrary tolerance."* There is
+     * none, and this is not one — the amount asked for is simply made expressible in the currency it
+     * will be settled in, so the two sides of an EXACT comparison agree. The alternative, loosening
+     * the comparison, would weaken the control the owner asked for in order to paper over a figure
+     * the server itself chose.
+     *
+     * **AND NO CURRENCY -> EXPONENT TABLE.** `J5` reserves the provider's minor-unit exponent as a
+     * fact this repository must not guess, and `PlanPurchaseIntent::amountVerdict()` already refuses
+     * rather than guessing it (`AMOUNT_SCALE_UNRESOLVED`, recoverable, naming `J5`). The quantum
+     * here is **the platform's own**, not a provider's: two decimals, which is the rule
+     * `serverOwnedPlanPrice()` has applied to every RECORDED plan price since it was written.
+     *
+     * **AND THE FIRST FORM OF THIS SENTENCE OVERCLAIMED, so it is corrected rather than softened.**
+     * It said two decimals is *"what every plan payable in this codebase has been rounded to"*.
+     * Measured: the vendored initiators do NOT round at all — `PlanController` and the
+     * `addpayment()` methods compute `$plan->price - (($plan->price / 100) * $discount)` and send
+     * it — which is precisely why the charge and the record could disagree. So this is not a
+     * consolidation of one shipped rule; it extends the RECORD's rule to the CHARGE, and the
+     * binding `J23` asks for is what forces that: an exact comparison against a figure rounded to
+     * two can only ever be satisfied by a charge rounded to two.
+     *
+     * **WHICH MEANS IT MOVES WHAT A MERCHANT IS CHARGED, BY A BOUNDED AMOUNT AND IN BOTH
+     * DIRECTIONS.** `round()` is half-up, so a payable of `26.991` is charged as `26.99` (0.001
+     * less) and one of `26.995` as `27.00` (0.005 more). The bound is half a minor unit on a
+     * two-decimal currency, and `0.005` on a three-decimal one. It is stated rather than buried
+     * because the alternative is not "no change": today such a purchase is CAPTURED and then
+     * refused terminally, so the merchant pays the unrounded figure and receives nothing.
+     *
+     * `floor()` WAS CONSIDERED AND NOT TAKEN. It would never charge more — but the recorded figure
+     * would still be `round()`ed, so the two would disagree again and the terminal refusal would
+     * come back. Making both `floor()` means changing `serverOwnedPlanPrice()` for the twenty-plus
+     * rails that record through it, which is wider than this defect needs and would move
+     * `plan_orders.price` figures that nothing here is asking about.
+     *
+     * THE RESIDUAL, STATED: on a three-decimal currency (BHD) this asks for a figure rounded to
+     * two, so the third decimal of a discounted price is not charged. That is the same residual
+     * `TapPaymnetController` already states about the recorded figure, it is at most half a fils,
+     * and resolving it properly means knowing each currency's exponent — which is `J5`.
+     *
+     * `max(…, 0.0)` is kept from `serverOwnedPlanPrice()`: a negative payable is never charged, and
+     * the callers' own `if ($price < 0) { $price = $plan->price; }` rule (the upstream `addpayment()`
+     * behaviour, reproduced deliberately) runs before this.
+     */
+    protected function quantisePlanPayable(float $price): float
+    {
         return round(max($price, 0.0), 2);
     }
 
@@ -519,10 +582,21 @@ trait GuardsPlanActivation
              * (it dereferences `$oldplan->custom_plan` for a user whose stored `plan_id` resolves
              * to no row, which is precisely a merchant buying a new plan).
              *
-             * `assignPlan()` is idempotent in the way that matters: it sets the plan and
-             * recomputes the expiry from NOW rather than accumulating, so re-running it for the
-             * same buyer and the same plan repairs that state and is a no-op otherwise. **No
-             * second PlanOrder row is written**, which is the property this guard exists for.
+             * `assignPlan()` repairs that state, and **no second PlanOrder row is written**,
+             * which is the property this guard exists for.
+             *
+             * **THIS PARAGRAPH CLAIMED `assignPlan()` WAS "IDEMPOTENT IN THE WAY THAT MATTERS ...
+             * so re-running it for the same buyer and the same plan ... is a no-op otherwise", AND
+             * OWNER RULING `J28` (2026-12-02) MADE THAT FALSE.** A same-plan assignment whose
+             * stored expiry has not passed now measures the new period FROM that expiry
+             * (`App\Support\Saas\RenewalAnchor`), so re-running it for a buyer who holds the plan
+             * with live time ADDS a period — the opposite of a no-op, and the one shape a replay
+             * could profit from. The code was already safe and the comment was the liability: this
+             * arm is entered only `if (! $ssAlreadyHoldsIt)`, so the accumulating branch is
+             * unreachable from here, and the repair below is additionally anchored at the recorded
+             * payment. Both are driven by
+             * `PlanActivationReplayGuardTest::test_a_replayed_reference_grants_no_time_while_the_merchants_paid_time_is_live`.
+             * Nothing may rest on idempotence here again.
              *
              * AND IT IS LOGGED AT INFO, NOT WARNING. This is the ordinary case -- the buyer who
              * paid and refreshed the confirmation page. Logging it at warning would put the
@@ -557,16 +631,195 @@ trait GuardsPlanActivation
              * the stronger check where that table exists. This is the floor for every caller, and
              * for installations where it does not.
              */
-            if (is_object($user) && method_exists($user, 'assignPlan') && $planId !== null) {
-                $alreadyHoldsIt = isset($user->plan_id) && (int) $user->plan_id === (int) $planId;
+            /*
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             * AND IT ONLY REPAIRS WHAT THIS PAYMENT ACTUALLY BOUGHT. `GAP-1180`, found by
+             * independent review; the gate on `$alreadyHoldsIt` alone was HALF the answer.
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             *
+             * The block above is right that `assignPlan()` writes no second `PlanOrder`, right that
+             * re-running it repairs a half-finished activation, and right that
+             * `User::assignPlan()` recomputes `plan_expire_date` from `Carbon::now()` rather than
+             * from the paid-for period. What it got wrong is the discriminator: it read
+             * `$user->plan_id !== $planId` as *"the entitlement did not land"*, and that is not what
+             * the column says. It cannot tell **did it never land** from **did it land and then
+             * expire** — and the second is the state production manufactures by itself.
+             *
+             * THE PATH, MEASURED ON THREE RAILS. A merchant buys plan X legitimately; a month later
+             * the period lapses; on their next login `AuthenticatedSessionController::store()` runs
+             * `SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade($user)` and calls
+             * `$user->assignPlan(1)`, so `users.plan_id` is now the free plan. Re-opening their own
+             * old return URL then made `$alreadyHoldsIt` FALSE, re-ran `assignPlan($planId)`, and
+             * set `plan_expire_date` to one month from **the replay**. Repeatable monthly, for ever,
+             * on one payment. Entitlement moved and no money did: no second `plan_orders` row (so
+             * the "no second order" assertions held), no outbound call (the guard sits above it, so
+             * the capture predicate never ran) and no intent write (so `unreconciled()` showed
+             * nothing). `plan_expire_date` NULL → a date one month out, on Cashfree, Mollie and Tap.
+             *
+             * THE RIGHT DISCRIMINATOR IS THE RECORDED ORDER'S OWN TIMESTAMP, and it is not an
+             * invented tolerance — the owner refused one of those under `J23`.
+             * `plan_orders.created_at` is when the platform recorded this payment, so the period it
+             * bought runs from there (`App\Support\Saas\PaidPeriod`). Two consequences, and the
+             * guard applies both:
+             *
+             *   1. **The period has ended.** There is nothing left to repair; a grant would be a
+             *      free renewal. No entitlement write at all, and the answer says the plan has
+             *      expired rather than claiming it was activated.
+             *
+             *      **THE ONE THING THIS TAKES AWAY, STATED RATHER THAN GLOSSED.** A buyer whose
+             *      entitlement genuinely never landed and who only comes back AFTER the period they
+             *      paid for has elapsed used to be handed a fresh period by this arm. They are not
+             *      any more, and that is the correct answer — the period they bought has gone, so
+             *      granting a new one grants time nobody paid for — but it is a remedy the old code
+             *      accidentally supplied and it is now a person's job. The case is visible:
+             *      `plan_orders` holds the row and `PlanPurchaseIntent::unreconciled()` surfaces an
+             *      intent consumed with no order behind it, which is the queue `J23` asks for.
+             *      Deciding what such a buyer receives — a refund, or the period applied late — is
+             *      a billing question and is nobody's to settle in a guard.
+             *   2. **The period is still running.** A repair may genuinely be needed, so it still
+             *      happens — and since `J28` (2026-12-02) it is measured from the moment the payment
+             *      was recorded rather than from the replay, so it grants that period and cannot reach
+             *      past it. **THE BOUND IS AN ARGUMENT, NOT A SECOND WRITER:** `assignPlan()` now takes
+             *      an optional anchor and this arm passes `$ssPaidFrom` to it, which is what `GAP-1193`'s
+             *      remediation column asked for. The first attempt wrote the column from here and was
+             *      refused by name — see this file's closing block.
+             *
+             *      **AND THE BOUND EXISTS ONLY FOR A `DATED` PLAN.** `assignPlan()` writes no expiry at
+             *      all for `OPEN_ENDED` and leaves the column untouched for `UNDETERMINED`, so for those
+             *      two kinds there is no expiry for an anchor to bound AND no period for the gate above
+             *      to measure — both of its flags read false. See the two bullets below, `GAP-1193`, and
+             *      `test_a_replay_is_unbounded_where_the_plan_grants_no_dated_period` in this file's
+             *      test, which measures that inertness rather than leaving it to prose.
+             *
+             * `J28` IS IMPLEMENTED NOW (2026-12-02) AND STILL DOES NOT REACH THIS ARM, which is the
+             * distinction the owner drew. `assignPlan()` preserves remaining paid time on a **SAME-PLAN**
+             * renewal, and this arm runs only when the buyer does **not** hold the plan, so the
+             * accumulating branch is unreachable from here. A valid renewal is also a NEW payment carrying
+             * a NEW provider reference and never arrives here at all —
+             * `PlanActivationReplayGuardTest::test_a_first_arrival_is_not_refused_by_the_guard` is the
+             * control for that, and
+             * `test_a_replayed_reference_grants_no_time_while_the_merchants_paid_time_is_live` is the
+             * control for the other direction: a replay by a merchant whose paid time is still live must
+             * move nothing, and it does not, because that buyer DOES hold the plan and is answered with
+             * success and no write.
+             *
+             * THE TWO QUESTIONS STAY SEPARATE. This guard decides **whether** a grant is legitimate;
+             * `App\Support\Saas\RenewalAnchor` decides **which moment** an already-legitimate grant is
+             * measured from. A refused replay reaches no anchor at all, and the anchor passed below can
+             * only ever shorten what this arm grants.
+             *
+             * AN UNREADABLE DURATION IS NOT TREATED AS AN ENDED PERIOD, AND AN UNREADABLE TIMESTAMP
+             * IS — the two look alike and they are opposite cases, which the first form of this
+             * block collapsed into one null.
+             *
+             *   * **The plan grants no dated period** — an `Unlimited` plan, or a `duration` none of
+             *     the three `assignPlan()` recognises (`'Monthly'` is a real value in this schema,
+             *     and `LegacyPlanDurationLosesTheEntitlementTest` exists for it). `assignPlan()`
+             *     grants no dated expiry in either case, so a repair cannot leak time and the
+             *     repair happens. Refusing here would take a remedy from a buyer whose entitlement
+             *     really did fail, for no gain at all.
+             *   * **The recorded order carries no usable `created_at`** on a plan that DOES grant a
+             *     dated period. Then the period cannot be measured, and the alternative to refusing
+             *     is an unbounded free renewal keyed on a row whose age is unknown. So this one
+             *     fails CLOSED. `plan_orders.created_at` is nullable and an imported or
+             *     hand-inserted row may carry nothing, `'0000-00-00 00:00:00'` (MySQL's zero-date
+             *     sentinel, which parses to 2 BC) or text that is not a date — see
+             *     `PaidPeriod::anchorFrom()`.
+             *
+             * AND THE PERIOD QUESTION IS ASKED ONLY OF A BUYER WHO DOES NOT HOLD THE PLAN, which is
+             * why `$alreadyHoldsIt` is resolved FIRST. The first form of this block asked it above
+             * that test, and a merchant who had renewed legitimately and then opened an old
+             * bookmark would have been told *"Your Plan is expired."* while holding a live plan:
+             * the OLD order's period really has ended, and that says nothing about the entitlement
+             * the NEW payment bought. Found by reviewing this change before committing it. A buyer
+             * who holds the plan is answered exactly as before — success, no write, no period
+             * arithmetic — so every sentence below is reached only when the plan is genuinely not
+             * held, which is what makes the refusal's wording true.
+             */
+            $ssCanRepair = is_object($user) && method_exists($user, 'assignPlan') && $planId !== null;
+            $ssAlreadyHoldsIt = $ssCanRepair
+                && isset($user->plan_id)
+                && (int) $user->plan_id === (int) $planId;
 
-                if (! $alreadyHoldsIt) {
-                    $assignPlan = $user->assignPlan($planId);
+            if ($ssCanRepair && ! $ssAlreadyHoldsIt) {
+                $ssReplayPlan = $plan instanceof Plan ? $plan : Plan::find($planId);
+                $ssPeriodKind = PaidPeriod::kindOf($ssReplayPlan);
+                $ssPaidFrom = PaidPeriod::anchorFrom($existing->created_at ?? null);
+                $ssPaidThrough = $ssPaidFrom === null
+                    ? null
+                    : PaidPeriod::endsAt($ssReplayPlan, $ssPaidFrom);
 
-                    if (empty($assignPlan['is_success'])) {
-                        return redirect()->route('plan.index')
-                            ->with('error', $assignPlan['error'] ?? __('Transaction Unsuccesfull'));
-                    }
+                $ssUnmeasurable = $ssPeriodKind === PaidPeriod::DATED && $ssPaidFrom === null;
+                $ssPeriodEnded = $ssPaidThrough !== null
+                    && SubscriptionLifecycle::expiryDateHasPassed($ssPaidThrough);
+
+                if ($ssUnmeasurable || $ssPeriodEnded) {
+                    /* The one signal that is not also what a failed outbound call produces: both
+                       answers out of this arm are a 302 to `plan.index`, so the tests key on this.
+                       The two causes are kept apart in the CONTEXT rather than in two messages —
+                       an operator needs to know which, and a reader keying on the refusal does
+                       not. */
+                    Log::warning('Plan activation not re-run: the period this payment bought has already ended.', $context + [
+                        'paid_through' => $ssPaidThrough,
+                        'reason' => $ssUnmeasurable
+                            ? 'the recorded order carries no usable timestamp, so the period cannot be measured'
+                            : 'the period the payment bought has elapsed',
+                    ]);
+
+                    /*
+                     * `Your Plan is expired.` rather than a success or a new sentence. It is the
+                     * operative fact for the merchant — this arm is now reached only when the plan
+                     * is NOT held — it is the message the login downgrade already gives them for
+                     * the same condition, and it is present in both language files. A new English
+                     * literal would render raw to an Arabic merchant, which is the defect
+                     * `RefusalReasonsAreTranslatedTest` exists for, and `PaymentFailure`'s own note
+                     * argues the same way about a seventeenth untranslated payer-facing string.
+                     * Telling them "Plan activated Successfully." would be a plain lie about an
+                     * entitlement they do not hold.
+                     */
+                    return redirect()->route('plan.index')->with('error', __('Your Plan is expired.'));
+                }
+
+                /*
+                 * `$ssPaidFrom` IS THE ANCHOR, AND THIS ONE ARGUMENT IS THE WHOLE OF `GAP-1193`'s
+                 * FIX. The repair grants the period the recorded payment BOUGHT, measured from the
+                 * moment the platform recorded it -- not a fresh period measured from the replay.
+                 *
+                 * NO SECOND WRITER. `User::assignPlan()` still writes `users.plan_expire_date` and
+                 * this file still writes nothing, so
+                 * `ReactivationFunnelTest::test_the_subscription_expiry_column_is_written_only_inside_assign_plan()`
+                 * is satisfied in fact rather than by an exemption -- which is exactly what the
+                 * withdrawn `capReplayedExpiryToThePaidPeriod()` could not manage, and why
+                 * `GAP-1193`'s remediation column asked for an anchor on the writer instead.
+                 *
+                 * IT CAN ONLY EVER GRANT LESS. `$ssPaidFrom` is in the past by construction (it is
+                 * `$existing->created_at`, and the gate above has already refused a period that has
+                 * ended), so `anchor + duration <= now + duration` for every dated plan. The
+                 * change is monotonic in the safe direction and
+                 * `SubscriptionRenewalTest::test_an_anchor_in_the_past_never_grants_more_than_today_would`
+                 * pins that as an inequality.
+                 *
+                 * `J28` IS NOT REACHED THROUGH HERE. Owner ruling `J28` makes `assignPlan()`
+                 * preserve unused paid time on a SAME-PLAN renewal, and this arm runs only when
+                 * `$ssAlreadyHoldsIt` is FALSE -- the buyer does not hold the plan -- so the
+                 * accumulating branch cannot apply. `RenewalAnchor` also puts an explicit anchor
+                 * ABOVE the preserved expiry, so even if a caller reached it holding the plan the
+                 * bound would still win over the grant. Both halves are driven:
+                 * `test_a_replayed_reference_grants_no_time_while_the_merchants_paid_time_is_live`
+                 * here, and `RenewalAnchorPremiseTest::test_an_explicit_anchor_wins_over_a_preserved_expiry`
+                 * on the policy itself.
+                 *
+                 * AND THE BOUND REACHES ONLY A `DATED` PLAN, stated here as well as in the block
+                 * above because this is the line a reader checks. `assignPlan()` writes NO expiry
+                 * for `OPEN_ENDED` and leaves the column untouched for `UNDETERMINED`, so for those
+                 * two kinds there is no expiry for an anchor to bound and this argument changes
+                 * nothing at all. See `GAP-1193`.
+                 */
+                $assignPlan = $user->assignPlan($planId, $ssPaidFrom);
+
+                if (empty($assignPlan['is_success'])) {
+                    return redirect()->route('plan.index')
+                        ->with('error', $assignPlan['error'] ?? __('Transaction Unsuccesfull'));
                 }
             }
 
@@ -577,4 +830,60 @@ trait GuardsPlanActivation
 
         return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
     }
+
+    /*
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE CAP THAT USED TO BE HERE IS NOW INSIDE THE ONE LEGAL WRITER — `SAAS-005`, `GAP-1193`.
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * THE HISTORY IS KEPT BECAUSE IT IS THE ARGUMENT FOR THE SHAPE THE FIX FINALLY TOOK.
+     * `GAP-1180`'s fix originally had a second half: `capReplayedExpiryToThePaidPeriod()`, which
+     * re-ran `assignPlan()` and then wrote `plan_expire_date` back down to the end of the period the
+     * recorded payment bought, never below what the row already held. It was mutation-proved in both
+     * directions and it was wrong anyway.
+     *
+     * `tests/Feature/Saas/ReactivationFunnelTest::test_the_subscription_expiry_column_is_written_only_inside_assign_plan()`
+     * failed on it, by name, in the required Feature slice:
+     *
+     *   > *"A SECOND PLACE NOW WRITES THE SUBSCRIPTION EXPIRY. `SAAS-005` holds because every path
+     *   > that can restore or extend a subscription goes through `User::assignPlan()`, which
+     *   > `SubscriptionLifecycleDestroysNothingTest` guards against removing a row. **A writer
+     *   > outside that method is a restoration path NOTHING guards."*
+     *
+     * It asserts the writer census is exactly `['app/Models/User.php' => 4]`. **Declaring this file
+     * in that set would have been a false statement in a subscription control**, so the cap was
+     * removed instead and the residual recorded as `GAP-1193`.
+     *
+     * **`J28` (2026-12-02) SUPPLIED THE MISSING PIECE, AND IT IS THE ONE `GAP-1193` NAMED.**
+     * `User::assignPlan()` now takes an optional anchor — *"so the ONE writer can be told which
+     * moment to measure from"* — and the repair arm above passes `$ssPaidFrom`. The cap is therefore
+     * back in effect with no second writer at all: the census still reads exactly four writes, all
+     * four still inside `assignPlan()`, and this file still writes nothing. That is why the answer
+     * was an argument on the writer rather than a wider exemption — the skill's rule is *"reword
+     * your comment; do not add your file to its declared exception list"*, and here there was no
+     * comment to reword, so the writer had to change shape.
+     *
+     * **WHAT IS STILL NOT BOUNDED, AND IT IS NOT THE CASE `GAP-1193` DESCRIBED.** The gate above and
+     * the anchor below both work on a `DATED` plan. For `PaidPeriod::OPEN_ENDED` (an `Unlimited`
+     * plan that is not a free trial) and `PaidPeriod::UNDETERMINED` (a `duration` none of the three
+     * `assignPlan()` recognises — `'Monthly'` is a real value in this schema), `PaidPeriod::endsAt()`
+     * answers null, so `$ssPaidThrough` is null and **both `$ssUnmeasurable` and `$ssPeriodEnded`
+     * read FALSE at any distance in time from the purchase.** The bullets above argue that this is
+     * harmless because *"`assignPlan()` grants no dated expiry in either case, so a repair cannot
+     * leak time"*, and that is true of `plan_expire_date` and **false of the rest of what
+     * `assignPlan()` writes**: `plan_id`, `active_module`, the `userActiveModule` rows, and
+     * `is_active` on sub-users and on `Store` rows within the new allowance. An `UNDETERMINED` plan
+     * also writes no expiry, so `recurringSubscriptionNeedsDowngrade()` is true for the merchant at
+     * their next login and `plan_id` moves off the plan again — which makes the repair arm reachable
+     * once per login, for ever, on one old payment, re-granting the plan and its modules each time.
+     *
+     * Found by an independent review of the `GAP-1180` remediation, 2026-12-02. It is recorded here
+     * and in `GAP-1193` rather than fixed in this slice: refusing an `UNDETERMINED` repair is a
+     * change to WHETHER a stranded buyer is remedied, which is the question
+     * `test_an_order_with_no_usable_timestamp_refuses_only_where_a_period_is_granted` currently pins
+     * as settled the other way, and it trades a module leak against taking a remedy from a buyer
+     * whose entitlement really did fail. `test_a_replay_is_unbounded_where_the_plan_grants_no_dated_period`
+     * measures it as a MEASUREMENT rather than an endorsement, so the next reader meets the fact
+     * instead of the prose.
+     */
 }

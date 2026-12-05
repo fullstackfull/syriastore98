@@ -362,8 +362,17 @@
                                                 @endphp
                                                 {!! $stars !!}
                                             </div>
+                                            {{-- GAP-370 / J43. ESCAPED, and it used to be `{!! !!}`.
+                                                 `Testimonial::description` is a SHOPPER's review
+                                                 text -- written through `POST api/{slug}/add-review`
+                                                 and through a plain `Form::textarea` in the panel --
+                                                 and this is the store's home page, so a raw print
+                                                 was stored XSS from any registered customer to every
+                                                 visitor. `themes/greentic` prints the same column
+                                                 with `{{ }}` and is the reference.
+                                                 `StorefrontFreeTextEscapingTest` holds it. --}}
                                             <p class="text-gray-600 mb-6">
-                                                {!! $review->description ?? 'This customer did not leave a written review.' !!}
+                                                {{ $review->description ?? 'This customer did not leave a written review.' }}
                                             </p>
                                         </div>
 

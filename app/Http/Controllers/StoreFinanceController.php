@@ -735,10 +735,24 @@ class StoreFinanceController extends Controller
         /*
          * NO SECRETS LEAVE THIS HANDLER. D-29.4: "keep the reference and available information
          * without disclosing secrets". The table holds no key or token -- `gateway` is a name,
-         * `reference` is the gateway's own public transaction id, `amount` and `capture_state` are
-         * values the merchant already owns -- so the projection below is explicit rather than
-         * passing the row through, and a column added to that table later does not reach a screen
-         * by default.
+         * `amount` and `capture_state` are values the merchant already owns -- so the projection
+         * below is explicit rather than passing the row through, and a column added to that table
+         * later does not reach a screen by default.
+         *
+         * `reference` IS NO LONGER ALWAYS "THE GATEWAY'S OWN PUBLIC TRANSACTION ID", AND THIS
+         * ARGUMENT SAID IT WAS -- `F8` of the third independent financial review. Since `P01-D2`'s
+         * durable replay claim, a return on a gateway that sends no reference of its own is keyed
+         * on the SERVER's `checkout_nonce`, written as `checkout:<uuid>`, and one whose reference
+         * exceeds `varchar(191)` is keyed on `sha1:<digest>` (`F9`). So three shapes reach this
+         * screen, not one.
+         *
+         * THE NO-SECRETS CONCLUSION IS UNCHANGED, and that is why this is a correction to the
+         * REASONING rather than to the projection. A `checkout_nonce` is a server-generated UUID
+         * that identifies a checkout attempt and authorises nothing -- it is not a session id, not
+         * a token, and holding it grants no access -- and a SHA-1 digest discloses less than the
+         * value it stands for. What was wrong was the justification, which rested on every
+         * reference being the gateway's; the merchant is the store's own owner reading their own
+         * store's captures either way.
          */
         $rows = collect($captures)->map(fn ($row) => [
             'gateway' => (string) ($row->gateway ?? ''),

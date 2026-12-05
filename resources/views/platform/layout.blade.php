@@ -100,6 +100,14 @@
     <title>@yield('title', __('Overview')) — {{ $brand }}</title>
     <meta name="description" content="@yield('meta_description', __('Store Syria is a multi-store commerce platform for merchants in Syria: a themed online shop, a merchant dashboard and an admin app.'))">
     <meta name="robots" content="index,follow">
+    {{-- P03-MP-01(a). The canonical URL and the Arabic/English language versions. The rules live in
+         App\Support\Seo\PlatformSiteSeo, which hands this loop structured values; the escaping is
+         Blade's own, so there is no raw print on this surface. The list is EMPTY for any route that
+         is not one of the site's own public pages, so the documentation search page is served
+         exactly as it was. --}}
+    @foreach (\App\Support\Seo\PlatformSiteSeo::headLinksForCurrentRequest() as $ssSeoLink)
+        <link rel="{{ $ssSeoLink['rel'] }}"@isset($ssSeoLink['hreflang']) hreflang="{{ $ssSeoLink['hreflang'] }}"@endisset href="{{ $ssSeoLink['href'] }}">
+    @endforeach
     <link rel="stylesheet" href="{{ asset('css/store-syria-ds.css') }}">
     <link rel="stylesheet" href="{{ asset('css/store-syria-platform.css') }}">
 </head>

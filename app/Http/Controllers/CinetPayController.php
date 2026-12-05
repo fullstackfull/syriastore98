@@ -143,7 +143,20 @@ class CinetPayController extends Controller
                         CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
                         CURLOPT_CUSTOMREQUEST => 'POST',
                         CURLOPT_POSTFIELDS => json_encode($cinetpay_data),
-                        CURLOPT_SSL_VERIFYPEER => 0,
+                        /*
+                         * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+                         * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+                         * channels. Do not disable certificate validation as a compatibility workaround. Use
+                         * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER => 0`, so any interceptor
+                         * could present their own certificate and both read the merchant's credential and REWRITE
+                         * the answer. libcurl's defaults are already these two values, but a default is not
+                         * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+                         * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+                         * set, so the trust anchor is the operating system's own store -- the provider-supported
+                         * configuration, and the one thing a deployment can manage without a code change.
+                         */
+                        CURLOPT_SSL_VERIFYPEER => true,
+                        CURLOPT_SSL_VERIFYHOST => 2,
                         CURLOPT_HTTPHEADER => array(
                                 "content-type:application/json"
                             ),
@@ -209,7 +222,20 @@ class CinetPayController extends Controller
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($cinetpay_data),
-            CURLOPT_SSL_VERIFYPEER => 0,
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER => 0`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => array(
                     "content-type:application/json"
                 ),
@@ -291,13 +317,59 @@ class CinetPayController extends Controller
                 "site_id" => $merchant_id,
                 "transaction_id" => $request->transaction_id
             ];
+
+            /*
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             * ONE CINETPAY TRANSACTION, ONE PLAN ACTIVATION — `GAP-440`, closed because of `J28`.
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             *
+             * `$user` and `$plan` are resolved HERE rather than after the outbound call, which is
+             * the only change to this handler's own logic: the guard needs both, and it must run
+             * BEFORE the call. Neither read has a side effect.
+             *
+             * WHY NOW. Replaying this return used to RESET the merchant's expiry to
+             * `now() + 1 month`, so a merchant with time left LOST it — self-harming, which is why
+             * `GAP-440` could sit open as a structural finding. Owner ruling `J28` (2026-12-02)
+             * made `App\Support\Saas\RenewalAnchor` measure a same-plan assignment from the stored
+             * expiry while it is still in the future, so the identical replay now ADDS a month.
+             * The surface became profitable and repeatable on the same day.
+             *
+             * WHY ABOVE `getPaymentStatus()`. Three reasons, all in the trait's own docblock: a
+             * known-spent reference should not cost an outbound call; the refusal is then
+             * REACHABLE FROM A TEST, which a guard behind a raw `curl_exec` to
+             * api-checkout.cinetpay.com is not; and nothing about the reference's meaning depends
+             * on the verification — it is the value this handler is about to ask CinetPay about.
+             *
+             * WHY THE SHARED METHOD AND NOT A LOCAL CHECK. A private copy is what produced this
+             * family's sharpest member (Paystack's own arm was the one without the period bound),
+             * and `OzowController`/`SenangPayController` each carry a bare
+             * "already recorded -> report success" copy that strands a buyer whose entitlement
+             * never landed. The shared method brings the period gate, the different-plan refusal,
+             * the cross-account refusal, the `J28` anchor on the repair and the locale sweep over
+             * `payment_type` with it.
+             *
+             * Driven by `tests/Feature/Security/PlanActivationRailguardTest`.
+             */
+            $coupanCode = $request->coupon_code;
+            $user = \Auth::user();
+            $plan = Plan::find($request->plan_id);
+            $cinetpayReference = $request->transaction_id;
+
+            $planActivationReplay = $this->refusePlanActivationReplay(
+                'CinetPay',
+                $cinetpayReference,
+                $plan,
+                $user
+            );
+
+            if ($planActivationReplay !== null) {
+                return $planActivationReplay;
+            }
+
             // appel fonction de requête pour récupérer le statut chez CinetPay
             $response = $this->getPaymentStatus($cinetpay_check);
             //On recupère la réponse de CinetPay
             $response_body = json_decode($response, true);
-            $coupanCode = $request->coupon_code;
-            $user = \Auth::user();
-            $plan = Plan::find($request->plan_id);
             // Server-owned: was `$request->amount`.
             //
             // HAND-CLASSIFIED THIS CYCLE, and it resolves onto the SAFE side: this handler was
@@ -305,6 +377,16 @@ class CinetPayController extends Controller
             // against CinetPay and gates on $response_body['code'] == '00' a few lines below, so
             // a forged return cannot activate a plan and it is NOT on the config/payments.php
             // map. Only the RECORDED price changes.
+            //
+            // AND THAT SENTENCE WAS TRUE ABOUT FORGERY AND SILENT ABOUT REPLAY, which is the
+            // correction `GAP-440` asks every one of these ten licensing comments for. The
+            // provider check above answers "did somebody pay this transaction", never "has this
+            // transaction already been spent" -- so re-opening this URL activated the plan again,
+            // every time. The replay half is now closed by refusePlanActivationReplay() above.
+            // What is STILL open on this rail: the transaction is bound to neither the plan nor
+            // the amount, so paying once for the cheapest plan and naming the dearest on the
+            // FIRST return still succeeds (F228/J5, and the trait declines a blind amount
+            // comparison on purpose).
             $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $coupanCode) : 0;
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
             if ($response_body['code'] == '00') {
@@ -318,10 +400,25 @@ class CinetPayController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = $currency;
-                $order->txn_id = time();
+                /*
+                 * THE PROVIDER'S OWN TRANSACTION ID, AND IT IS WHAT MAKES THE GUARD ABOVE REAL.
+                 *
+                 * This read `$order->txn_id = time();` and then OVERWROTE it with
+                 * `$order->txn_id = '';` three lines later, so nothing identifying the payment was
+                 * ever stored and `existingPlanOrderForProviderTxn()` would have had nothing to
+                 * find. That is not a smaller defect than a missing guard -- it is the same one
+                 * wearing a guard: measured on Tap, the whole replay suite stayed green with the
+                 * guard in place and `txn_id` back at `''`.
+                 *
+                 * It is the SAME local the guard is keyed on, deliberately, so the recorded value
+                 * cannot drift away from the looked-up one.
+                 * `PlanActivationReplayGuardTest::test_each_guarded_handler_records_the_very_reference_it_keys_on`
+                 * derives its handler set from every file calling the guard and asserts exactly
+                 * that, so this line cannot be reverted quietly.
+                 */
+                $order->txn_id = (string) $cinetpayReference;
                 $order->payment_type = __('CinetPay');
                 $order->payment_status = 'success';
-                $order->txn_id = '';
                 $order->receipt = '';
                 $order->user_id = $user->id;
                 $order->save();
@@ -355,6 +452,49 @@ class CinetPayController extends Controller
         }
     }
 
+    /**
+     * THE AUTHORITATIVE "WAS THIS PAID?" ANSWER, AND IT USED TO ARRIVE OVER AN UNAUTHENTICATED
+     * CHANNEL. `#137` AUDIT, 2026-12-04.
+     * =============================================================================================
+     *
+     * `CURLOPT_SSL_VERIFYPEER => 0` meant the certificate chain was never checked, so **anyone able
+     * to answer for `api-checkout.cinetpay.com` could write this method's answer** -- a hostile
+     * resolver, a DNS or ARP answer, an egress proxy, or a self-signed certificate. And
+     * {@see self::return_url()} activates a subscription plan on `$response_body['code'] == '00'`
+     * from this call and nothing else: no payment is initiated anywhere on that path, so an
+     * attacker who could answer for the host activated the dearest plan for nothing. The
+     * credential cost is one registered, verified account, because registration is open and
+     * `RegisteredUserController` writes `type = 'admin'`.
+     *
+     * THE HAZARD CLASS IS THIS REPOSITORY'S OWN, AND THE WORDS ARE
+     * {@see \App\Services\PaytmTransactionVerifier}'s: the Paytm SDK disabled the same two
+     * options, so *"anyone able to answer for `securegw.paytm.in` ... can return
+     * `{"STATUS":"TXN_SUCCESS",...}` and this class would have called it VERIFIED. A verification
+     * whose answer the attacker can write is not a verification."* That transport was rewritten
+     * with `'verify' => true` passed EXPLICITLY so it is assertable from source. The identical
+     * disabled option sat here and in `App\Xendit\HttpClient\GuzzleClient` and nothing
+     * generalised the fix; `Tests\Unit\Security\OutboundTlsVerificationCensusTest` now
+     * enumerates the safe set so a third instance cannot be written quietly.
+     *
+     * BOTH OPTIONS ARE PASSED EXPLICITLY AND POSITIVELY, for the same reason Paytm's are: a
+     * default is not evidence, and `CURLOPT_SSL_VERIFYHOST => 2` is the half that would otherwise
+     * accept a validly-chained certificate issued for ANY hostname -- which a free certificate for
+     * an attacker-owned domain satisfies.
+     *
+     * WHAT A DEPLOYMENT MUST CONFIRM. Enabling verification can only ever turn a silently-forged
+     * answer into a connection error, never the reverse; but if the host's CA bundle cannot build a
+     * chain to CinetPay's certificate the rail stops working rather than lying. That check belongs
+     * on the live host (`curl -sSI https://api-checkout.cinetpay.com/v2/payment/check`) and is in
+     * the closure package's production checklist, not here.
+     *
+     * THE 25 CREDENTIAL-BEARING INITIATION CALLS in `PaymentService`, `AamarpayController`,
+     * `NepalstePaymnetController`, `SSLCommerzPaymentController`, `PaiementProPaymentController`,
+     * this controller's own initiation arm and `app/Libraries/Easebuzz/*` are the SAME defect one
+     * step less sharp -- they leak the merchant's gateway secret rather than letting an attacker
+     * write a verification -- and are a separate, lower-priority sweep recorded in the gap
+     * register. They are not changed here, because a gateway initiation that stops connecting is a
+     * shopper-visible outage and each one wants its own production confirmation.
+     */
     public function getPaymentStatus($data)
     {
         $curl = curl_init();
@@ -368,7 +508,8 @@ class CinetPayController extends Controller
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($data),
-            CURLOPT_SSL_VERIFYPEER => 0,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => array(
                 "content-type:application/json"
             ),
@@ -550,8 +691,13 @@ class CinetPayController extends Controller
             }
             if (!auth('customers')->user()) {
                 if ($request->coupon_code != null) {
-                    $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])->where('store_id', $store->id)->first();
-                    $coupon_email = $coupon->PerUsesCouponCount();
+                    /* `GAP-410` R2: `['coupon_id']` on a `coupon_info` the caller need not post was
+                       `Undefined array key`; the predicate was added by GAP-413/410 and the NULL was not. */
+                    $coupon = Coupon::where('id', $request->coupon_info['coupon_id'] ?? 0)->where('store_id', $store->id)->first();
+                    /* `GAP-410` R2: a foreign or absent id resolves to NULL here now that the predicate
+                       exists, so the bare call was a fatal -- the same mistake class the writer half of
+                       this fix exists to avoid. No coupon means no prior uses. */
+                    $coupon_email = $coupon?->PerUsesCouponCount() ?? [];
                     $i = 0;
                     foreach ($coupon_email as $email) {
                         if ($email == $request->billing_info['email']) {
@@ -661,7 +807,7 @@ class CinetPayController extends Controller
             if (!empty($requests_data['coupon_info'])) {
                 $coupon_data = $requests_data['coupon_info'];
                 $apply_coupon = [
-                    'coupon_code' => $coupon_data['coupon_code'],
+                    'coupon_code' => $coupon_data['coupon_code'] ?? null, // GAP-410: a partial `coupon_info` is a caller's, not a crash.
                     'sub_total' => $cartlist_final_price,
                     'slug' => $requests_data['slug']
 
@@ -687,7 +833,7 @@ class CinetPayController extends Controller
                     $delivery_charge = $del_charge->get_shipping_method($request, $slug);
                     $content = $delivery_charge->getContent();
                     $data = json_decode($content, true);
-                    $delivery_price = $data['shipping_final_price'];
+                    $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
                     $tax_price = $requests_data['tax_price'] ?? 0;
                 } 
                 // else {
@@ -983,15 +1129,25 @@ class CinetPayController extends Controller
             $order->is_guest = $is_guest;
             $order->product_id = $prodduct_id_array;
             $order->product_json = json_encode($products);
-            $order->product_price = $final_sub_total_price;
+            /*
+             * GAP-143 (a): `orders.product_price` WAS ASSIGNED HERE FROM `$final_sub_total_price`, the cart's
+             * tax-inclusive merchandise figure. Under the ruled `net_base` representation it is derived
+             * from the other three components once `final_price` is decided -- see the assignment below
+             * the `final_price` branches.
+             */
             $order->coupon_price = $coupon_price;
             $order->delivery_price = $delivery_price;
             $order->tax_price = $tax_price;
+            /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+               where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+               partial-payment arms, where it is not. Null means "final_price is the basket total".
+               Declared before the branches so a new arm has to choose. */
+            $basketTotalOwed = null;
             if (!auth('customers')->user()) {
                 if ($plan->shipping_method == "on") {
                     $order->final_price = $final_sub_total_price;
                 } else {
-                    $order->final_price = $final_price + $tax_price;
+                    $order->final_price = $final_price;
                 }
             } elseif (module_is_active('PartialPayments') && \Auth::guard('customers')->user() && (isset($settings['enable_partial_payment']) && $settings['enable_partial_payment'] == 'on')) {
                 /*
@@ -1026,6 +1182,10 @@ class CinetPayController extends Controller
                  * PaymentController, which this file was missed out of. See
                  * App\Http\Controllers\Concerns\ResolvesPartialPaymentDeposit.
                  */
+                /* GAP-1395: `final_price` on this arm is the module's DEPOSIT, not the amount owed for
+                   the basket -- the remainder lives in the PartialPayments module's own tables. The
+                   basket total is what the plain arm of this writer would have charged. */
+                $basketTotalOwed = $plan->shipping_method == "on" ? $final_sub_total_price : $final_price;
                 $order->final_price = $partialPaymentDeposit ?? $final_sub_total_price;
                 \Workdo\PartialPayments\app\Models\OrderPartialPayments::OrderPartialPayments($order, $slug, $request);
             } else {
@@ -1034,19 +1194,52 @@ class CinetPayController extends Controller
                     $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
                     $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                     if ($plan->shipping_method == "on") {
+                        /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                           component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                           owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                           from that or the stored merchandise (and the vendored reward accrual that reads it)
+                           shrinks by the discount. See OrderPriceComponents' docblock. */
+                        $basketTotalOwed = $final_sub_total_price;
                         $order->final_price = RewardPointDiscount::applyTo($final_sub_total_price, $saveRewardPrice);
                     } else {
-                        $order->final_price = RewardPointDiscount::applyTo($final_price + $tax_price, $saveRewardPrice);
+                        /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                           component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                           owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                           from that or the stored merchandise (and the vendored reward accrual that reads it)
+                           shrinks by the discount. See OrderPriceComponents' docblock. */
+                        $basketTotalOwed = $final_price;
+                        $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
                     }
                 } else {
                     if ($plan->shipping_method == "on") {
                         $order->final_price = $final_sub_total_price;
                     } else {
-                        $order->final_price = $final_price + $tax_price;
+                        $order->final_price = $final_price;
                     }
                 }
             }
             event(new AddAdditionalFields($order, $request->all(), $store));
+            /*
+             * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+             * MERCHANDISE, AND IT IS DERIVED HERE SO THE ROW RECONCILES BY IDENTITY.
+             *
+             * `net_base` APPROVED: *"product_price = net merchandise value before separately recorded tax
+             * ... final_price MUST reconcile against the correctly defined components."* This writer's
+             * four components come from a different mixture of the cart payload, the shipping quote and
+             * apply_coupon() than every other writer's, so a `product_price` sourced separately would
+             * reconcile only when five figures agreed. `OrderPriceComponents::productPriceFor()` is
+             * `final_price - tax_price - delivery_price + coupon_price` -- OrderTotalReconciler's own
+             * identity rearranged -- so it cannot move a charge and cannot fail to add up. With no
+             * discount recorded it IS the net merchandise exactly; with one it is the net after the
+             * discount plus the recorded discount, which that class's docblock states and prices.
+             *
+             * AFTER the `final_price` branches and after AddAdditionalFields, deliberately: a listener
+             * holds `$order` by handle and anything it changes about the total has to be reflected here.
+             */
+            $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+                $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+            );
             $order->payment_comment = !empty($requests_data['payment_comment']) ? $requests_data['payment_comment'] : '';
             $order->payment_type = $requests_data['payment_type'];
             /*
@@ -1151,44 +1344,55 @@ class CinetPayController extends Controller
             // add in Order Coupon Detail table start
             if (!empty($requests_data['coupon_info'])) {
                 $coupon_data = $requests_data['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null; // GAP-410: store-scoped; see PaymentService::getProductStatus()'s GAP-413 note.
                 // coupon stock decrease end
 
                 // Order Coupon history
                 $OrderCouponDetail = new OrderCouponDetail();
                 $OrderCouponDetail->order_id = $order->id;
                 $OrderCouponDetail->product_order_id = $order->product_order_id;
-                $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
-                $OrderCouponDetail->save();
+                $OrderCouponDetail->coupon_id = $Coupon?->id;
+                $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
+                /* GAP-410: no resolved coupon, no record. The row used to be written with the
+                   REQUEST's `coupon_id` even when nothing resolved in this store. */
+                if ($Coupon) {
+                    $OrderCouponDetail->save();
+                }
 
                 // Coupon history
                 $UserCoupon = new UserCoupon();
                 $UserCoupon->user_id = !empty($requests_data['customer_id']) ? $requests_data['customer_id'] : null;
-                $UserCoupon->coupon_id = $Coupon->id;
-                $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                $UserCoupon->coupon_id = $Coupon?->id;
+                $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
                 $UserCoupon->order_id = $order->id;
                 $UserCoupon->date_used = now();
-                $UserCoupon->save();
+                /* GAP-410: no resolved coupon, no redemption. Gated EXPLICITLY rather than relying on
+                   an enclosing test -- at the relay sites there was none, and the store predicate turned a
+                   latent `$Coupon->id`-on-null into a live 500 by making null reachable for the first time. */
+                if ($Coupon) {
+                    $UserCoupon->save();
+                }
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410
                 $CURRENCY = Utility::GetValueByName('CURRENCY', $store->id);
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME', $store->id);
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
+                if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
                     $discount_string .= $CURRENCY;
                 } else {
                     $discount_string .= '%';
                 }
 
                 $discount_string .= ' ' . __('for all products');
-                $order_array['coupon']['code'] = $coupon_data['coupon_code'];
+                $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
                 $order_array['coupon']['discount_string'] = $discount_string;
-                $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount']);
+                $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0);
             }
             // add in Order Coupon Detail table end
             if ($requests_data['tax_id_value'] ?? '') {

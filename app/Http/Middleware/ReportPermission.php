@@ -61,7 +61,11 @@ class ReportPermission
            can find by reading this map, and a future action that SHOULD carry a different
            permission would inherit this one silently. Named explicitly for that reason. */
         'storeSchedule' => self::REPORTS, 'destroySchedule' => self::REPORTS,
-        'storeThresholds' => self::REPORTS,
+        /* ANA-003(d). Pausing and resuming a schedule is the same authority as creating or
+           stopping one -- it decides whether store figures are e-mailed on a timer -- so it is
+           named here beside its siblings rather than inheriting the fallback. */
+        'setScheduleActive' => self::REPORTS,
+        'storeThresholds' => self::REPORTS, 'storeMovementSettings' => self::REPORTS,
 
         'OrderReport' => self::ORDERS, 'order_reports_chart' => self::ORDERS, 'order_report_export' => self::ORDERS,
         'order_bar_report_export' => self::ORDERS, 'BarChartOrderReport' => self::ORDERS, 'order_reports_chart_data' => self::ORDERS,
@@ -69,6 +73,11 @@ class ReportPermission
         'OrderSaleCategoryReport' => self::ORDERS, 'order_category_reports' => self::ORDERS, 'category_order_export' => self::ORDERS,
         'OrderDownlodableReport' => self::ORDERS, 'OrderSaleBrandReport' => self::ORDERS, 'order_brand_reports' => self::ORDERS,
         'brand_order_export' => self::ORDERS, 'showOrderStatusReport' => self::ORDERS, 'showCountryOrderReport' => self::ORDERS,
+        /* Section 04-D bullet 10's carrier-performance screen. An ORDER report: it counts a
+           store's own orders per carrier, so it belongs with the other order reports rather
+           than under the broader `Manage Reports`. An unmapped action would fall back to
+           `Manage Reports`, which is fail-closed but answers a different question. */
+        'deliveryPerformanceReport' => self::ORDERS,
 
         'financeReport' => self::FINANCE,
 

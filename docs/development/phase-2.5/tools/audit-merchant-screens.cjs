@@ -15,15 +15,59 @@
  *
  * usage: node audit-merchant-screens.cjs --paths /product-list,/customer --themes light,dark
  *        [--email operator@example.test]   -- the principal; defaults to the merchant
+ *        [--repo <path>]                   -- default: the checkout this file lives in
+ *        [--check]                         -- run the preflight, print what it resolved, launch nothing
  */
-const { chromium } = require('playwright');
+'use strict';
+
 const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
-const REPO = '/home/user/syriastore98';
-const TOOL = REPO + '/docs/development/phase-2/tools/set-admin-preview-state.php';
-const env = { ...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: REPO + '/database/p2dev.sqlite', CACHE_STORE: 'file' };
+const has = (k) => argv.includes('--' + k);
+
+/* AN UNRECOGNISED FLAG IS A REFUSAL, NOT A DEFAULT RUN, and this rule was written after a measured
+   accident rather than for tidiness. A `--check` passed to the version of this file that did not
+   know the flag was IGNORED -- so the run fell through to its defaults, launched Chromium, drove
+   the dev server on 127.0.0.1:8899 and executed `set-admin-preview-state.php` against another
+   checkout. The same shape swallows `--path` for `--paths`: the harness then audits /dashboard and
+   prints a clean report about a screen nobody asked for. */
+const KNOWN_FLAGS = ['base', 'paths', 'themes', 'dirs', 'email', 'repo', 'check'];
+const unknown = argv.filter(t => t.startsWith('--')).map(t => t.slice(2).split('=')[0])
+  .filter(k => !KNOWN_FLAGS.includes(k));
+
+if (unknown.length) {
+  process.stderr.write('REFUSING TO RUN: unrecognised flag(s) ' + unknown.map(k => '--' + k).join(', ')
+    + '\n  known flags: ' + KNOWN_FLAGS.map(k => '--' + k).join(', ')
+    + '\n  An ignored flag does not stop the run, it silently measures the DEFAULTS.\n');
+  process.exit(2);
+}
+
+/*
+ * THE REPOSITORY ROOT IS A PARAMETER, AND THAT IS A SAFETY PROPERTY RATHER THAN A CONVENIENCE.
+ *
+ * This was `const REPO = '/home/user/syriastore98'`. Both paths derived from it leave the checkout
+ * the harness was started from: the `set-admin-preview-state.php` it EXECUTES, and the
+ * `DB_DATABASE` it hands that tool. So a run from a git worktree did not merely measure another
+ * tree -- `set-admin-preview-state.php` rewrites the principal's theme, direction and language and
+ * flushes the cache ONCE PER COMBINATION, so the run mutated a fixture that every other concurrent
+ * lane reads, four times, mid-run, and then "restored" it to light/ltr/en.
+ *
+ * `measure-shared-chrome.cjs`'s docblock already named this file's constant as the reason it took
+ * a `--repo` flag of its own. A note in another file is not a control.
+ *
+ * Four directories up from docs/development/phase-2.5/tools/ is the repository root, so the DEFAULT
+ * is the checkout this copy of the harness lives in -- which is what the canonical invocation
+ * resolved to all along.
+ */
+const REPO = path.resolve(arg('repo', process.env.AUDIT_REPO || path.join(__dirname, '../../../..')));
+const TOOL = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');
+const FIXTURE = path.join(REPO, 'database/p2dev.sqlite');
+/* `database/.gitignore` is `*.sqlite*`, so the lock beside the fixture is already untracked. */
+const LOCK = FIXTURE + '.lock';
+const env = { ...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: FIXTURE, CACHE_STORE: 'file' };
 const BASE = arg('base', 'http://127.0.0.1:8899');
 const PATHS = arg('paths', '/dashboard').split(',').map(s => s.trim()).filter(Boolean);
 /* THE PRINCIPAL IS A FLAG NOW, defaulting to the merchant this harness was written for, because
@@ -141,7 +185,134 @@ const AUDIT = () => {
   return out;
 };
 
+/* ------------------------------------------------------------------------------------------------
+ * THE PREFLIGHT. It runs before anything is launched and before anything is written, and it is the
+ * whole of the worktree fix's safety half.
+ *
+ * WHY A LOCK AT ALL. `set-admin-preview-state.php` is not a read: it rewrites the principal's
+ * theme, direction and language and flushes the cache, once per combination. Two harnesses over
+ * one fixture therefore interleave, and the failure is SILENT -- a run that asked for light/ltr/en
+ * measures whatever the other run wrote a moment ago and reports it under the label it asked for.
+ * That exact false reading is on the record twice in this tree (`set-admin-preview-state.php`'s own
+ * docblock: "it had measured ar/rtl twice and en/ltr never"), both times from ONE run, and nothing
+ * about it looks wrong in the output.
+ *
+ * THE LOCK IS NEVER STOLEN, not even when the recorded pid is gone. A crashed run leaves the
+ * fixture in whatever combination it died in, so "the holder is dead" does NOT mean "the fixture is
+ * in its default state" -- which is the one thing a lock steal would be assuming. The refusal names
+ * the file, the pid, whether it is alive, and the command that clears it. A human decides.
+ * ---------------------------------------------------------------------------------------------- */
+function lockHolder() {
+  let raw;
+
+  try {
+    raw = fs.readFileSync(LOCK, 'utf8');
+  } catch (e) {
+    return null;                                   // no lock file: free
+  }
+
+  let rec = {};
+  try { rec = JSON.parse(raw) || {}; } catch (e) { rec = { unparsed: raw.slice(0, 200) }; }
+
+  const pid = Number(rec.pid) || 0;
+  let alive = false;
+
+  if (pid > 0) {
+    /* signal 0 tests for existence. EPERM means it EXISTS and is somebody else's, which is alive. */
+    try { process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
+  }
+
+  return { ...rec, pid, alive };
+}
+
+function preflight() {
+  const problems = [];
+
+  if (!fs.existsSync(TOOL)) {
+    problems.push(`the preview state tool is absent: ${TOOL}\n`
+      + `      --repo resolved to ${REPO}, which does not look like a checkout of this repository.`);
+  }
+
+  if (!fs.existsSync(FIXTURE)) {
+    problems.push(`the dev fixture is absent: ${FIXTURE}\n`
+      + '      This harness will NOT create it -- sqlite would make an empty file, every screen\n'
+      + '      would 500 or redirect, and the audit would print a clean report about nothing.\n'
+      + '      database/seed-p2dev.php is its canonical creator.');
+  }
+
+  const held = lockHolder();
+
+  if (held) {
+    problems.push(`the preview state lock is held: ${LOCK}\n`
+      + `      holder pid ${held.pid} (${held.alive ? 'ALIVE -- another harness is mid-run' : 'STALE -- that process is gone'})`
+      + `${held.repo ? `, repo ${held.repo}` : ''}${held.email ? `, principal ${held.email}` : ''}`
+      + `${held.startedAt ? `, started ${held.startedAt}` : ''}\n`
+      + (held.alive
+        ? '      Wait for it. Two runs over one fixture interleave the theme/direction/language\n'
+        + '      writes and each reports the other run\'s state under its own label.'
+        : '      A STALE lock is NOT stolen automatically: the crashed run left the fixture in\n'
+        + '      whatever combination it died in, so the state is unknown rather than default.\n'
+        + `      Restore it and clear the lock:\n`
+        + `        php ${TOOL} 1 light ltr en <principal>\n`
+        + `        rm ${LOCK}`));
+  }
+
+  return problems;
+}
+
+function acquireLock() {
+  /* 'wx' is create-exclusive: it THROWS if the file exists, which is the atomic half. */
+  const fd = fs.openSync(LOCK, 'wx');
+  fs.writeFileSync(fd, JSON.stringify({
+    pid: process.pid, repo: REPO, email: EMAIL, base: BASE, startedAt: new Date().toISOString(),
+  }, null, 2) + '\n');
+  fs.closeSync(fd);
+
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    try { fs.unlinkSync(LOCK); } catch (e) { /* already gone */ }
+  };
+
+  process.on('exit', release);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(sig, () => { release(); process.exit(130); });
+  }
+
+  return release;
+}
+
+const problems = preflight();
+
+if (has('check')) {
+  console.log('audit-merchant-screens.cjs --check');
+  console.log(`  repo      ${REPO}`);
+  console.log(`  state     ${TOOL}`);
+  console.log(`  fixture   ${FIXTURE}`);
+  console.log(`  lock      ${LOCK}`);
+  console.log(`  base      ${BASE}`);
+  console.log(`  principal ${EMAIL}`);
+  console.log(`  paths     ${PATHS.join(', ')}`);
+  console.log(`  combos    ${COMBOS.map(c => `${c.lang}/${c.dir}/${c.theme}`).join(', ')}`);
+  problems.forEach(p => console.log(`  REFUSED   ${p}`));
+  console.log(problems.length ? `  ${problems.length} precondition(s) unmet` : '  every precondition holds');
+  process.exit(problems.length ? 2 : 0);
+}
+
+if (problems.length) {
+  process.stderr.write('\nREFUSING TO RUN: this harness WRITES to the dev fixture it measures.\n');
+  problems.forEach(p => process.stderr.write(`  - ${p}\n`));
+  process.stderr.write(`\n  resolved repo: ${REPO}  (override with --repo <path>)\n`
+    + '  node audit-merchant-screens.cjs --check   prints this without launching anything\n\n');
+  process.exit(2);
+}
+
 (async () => {
+  /* PLAYWRIGHT IS REQUIRED HERE, NOT AT THE TOP, so every refusal above prints in an environment
+     with no browser installed -- which is where the preconditions are most likely to be unmet. */
+  const { chromium } = require('playwright');
+  const releaseLock = acquireLock();
   const b = await chromium.launch({ args: ['--no-sandbox'] });
   for (const c of COMBOS) {
     execFileSync('php', [TOOL, '1', c.theme, c.dir, c.lang, EMAIL], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -190,4 +361,6 @@ const AUDIT = () => {
   // Restore the fixture to a known state for the next harness, for the principal this run drove.
   execFileSync('php', [TOOL, '1', 'light', 'ltr', 'en', EMAIL], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   await b.close();
+  // Released AFTER the restore, so the next harness cannot start on a mid-run combination.
+  releaseLock();
 })();

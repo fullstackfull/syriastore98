@@ -320,8 +320,31 @@ class OrderSourceWriterCensusTest extends TestCase
 
                     $value = trim($m[2]);
 
+                    /*
+                     * THE SAFE SET GAINED A THIRD MEMBER ON 2026-12-03, AND THE REASON IS THAT THIS
+                     * REGEX CANNOT TELL A WRITE FROM A READ.
+                     *
+                     * `/order_source'?\s*(=>|=)\s*(.+?)[,;]/` matches `'order_source' =>
+                     * $row->order_source` -- an array ENTRY in a report payload, copying a value
+                     * out of a row it just selected. `App\Services\HistoricalTaxOverchargeReport`
+                     * (`GAP-143` (a)'s read-only historical assessment, which persists nothing and
+                     * runs only `select`) was the first such site and this census called it a
+                     * writer of a bare string.
+                     *
+                     * COPYING A STORED VALUE IS SAFE FOR THIS CENSUS'S OWN REASON. The hazard it
+                     * guards is a bare STRING LITERAL -- `'store_front'`, `'POS'` -- reaching the
+                     * column as an unrecognised value the label map answers NULL for. A value read
+                     * off an existing row is whatever vocabulary that row already holds, so it
+                     * cannot introduce a new spelling; `OrderReplacement` carries a source forward
+                     * exactly this way and is legitimate.
+                     *
+                     * NARROW ON PURPOSE: only a property read of THIS column (`$x->order_source`)
+                     * qualifies. `$x->source`, a method call or a variable still fail, because none
+                     * of those is evidence that the value came from the vocabulary.
+                     */
                     $ok = str_contains($value, 'Order::SOURCE_')
-                        || str_contains($value, 'null');
+                        || str_contains($value, 'null')
+                        || (bool) preg_match('/^\$[A-Za-z_][A-Za-z0-9_]*->order_source$/', $value);
 
                     if (! $ok) {
                         $bad[$relative . ':' . ($i + 1)] = $value;
@@ -412,10 +435,45 @@ class OrderSourceWriterCensusTest extends TestCase
             )));
     }
 
-    /** The vocabulary itself: three values, and no name for the absence of one. */
+    /**
+     * The vocabulary itself: six values, and no name for the ABSENCE of one.
+     *
+     * WAS THREE UNTIL 2026-12-05, when two lanes widened it on the same day. `ORD-007` added
+     * `phone` and `chat`: the plan's §04-C clause is «الطلبات اليدوية من الهاتف والمحادثة ونقاط
+     * البيع» -- manual orders from THE PHONE, THE CONVERSATION and POINTS OF SALE -- three channels
+     * against a vocabulary that could tell apart only the till, because a phone order and a chat
+     * order both landed on `manual`. `DATA-007` added `import`.
+     *
+     * NONE OF THE THREE IS THE THING THIS TEST FORBIDS. The subject here is `SOURCE_UNKNOWN` and
+     * its spellings -- a NAME FOR "nobody established this", which can be stored, compared and
+     * filtered on, and is how an absence becomes a provenance. All three new values are the
+     * opposite: a provenance somebody DID establish, two of them stated by the merchant who took
+     * the order and one stamped by a historical importer. The six spellings below are untouched
+     * and are what this test is really pinning.
+     *
+     * THE EXACT-SET ASSERTION IS KEPT, DELIBERATELY, and lane C's reason for keeping it is the
+     * right one: its value is not the number, it is that no value reaches this column without
+     * somebody reading this test, which is how the column's no-default decision stays enforceable.
+     *
+     * AND THE LIST IS NOW ASSERTED AS A PARTITION AS WELL, which is strictly stronger than the
+     * literal alone: every member must be classified as a sale or not a sale, so the NEXT value
+     * cannot slip into a money figure uncounted. IT CAUGHT THIS VERY MERGE -- `phone` and `chat`
+     * arrived on a branch that had never seen the partition, so both were unclassified on the
+     * merged tree, and this assertion is what said so.
+     */
     public function test_the_vocabulary_has_no_name_for_an_absent_source(): void
     {
-        $this->assertSame(['pos', 'manual', 'storefront'], Order::SOURCES);
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'import'], Order::SOURCES);
+
+        $this->assertSame(
+            [],
+            array_merge(
+                array_diff(Order::SOURCES, Order::SALE_SOURCES, Order::NON_SALE_SOURCES),
+                array_diff(array_merge(Order::SALE_SOURCES, Order::NON_SALE_SOURCES), Order::SOURCES),
+            ),
+            'every member of Order::SOURCES must be in exactly one of SALE_SOURCES and '
+            . 'NON_SALE_SOURCES. An unclassified source is counted as a NEW SALE by every figure '
+            . 'that reads Order::onlyNewSales(), which is what DATA-007 forbids.');
 
         foreach (['', 'unknown', 'not_recorded', 'legacy', 'UNKNOWN', '0'] as $notASource) {
             $this->assertNull(Order::orderSourceLabel($notASource),

@@ -1,0 +1,29 @@
+{
+  "capture": "user_list__light-ar.png",
+  "capturedAt": "2026-12-01T10:12:19.925Z",
+  "claimed": {
+    "surface": "/user-list",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/user-list",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المستخدمون",
+    "h1": "المستخدمون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 243,
+    "contentInnerTextLen": 251,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الصورة الرمزية الاسم البريد الإلكتروني الدور الإجراءات Jad Mansour staff.jad@example.test staff Lina Khoury staff.lina@example.tes",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "ce61d6b21bc9e8def61ff54b266143f9"
+  }
+}

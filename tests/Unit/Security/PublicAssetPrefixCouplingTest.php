@@ -35,10 +35,33 @@ use Tests\TestCase;
 class PublicAssetPrefixCouplingTest extends TestCase
 {
     /**
-     * The measured count on 2026-11-12. A ratchet: new `asset('public/…')` references deepen the
-     * coupling, so adding one must be a deliberate, visible act.
+     * The measured count on 2026-11-12, raised to 104 at integration on 2026-12-02. A ratchet: new
+     * `asset('public/…')` references deepen the coupling, so adding one must be a deliberate,
+     * visible act. This is that act, and the net figure hides two movements that should be read
+     * separately.
+     *
+     * **+29, INHERITED RATHER THAN AUTHORED.** `J196` added six payment-view overrides under
+     * `resources/views/vendor/{campaigns,donation,lottery-prizes}/payment/` and every prefixed
+     * reference in them is copied verbatim from the vendored view each one forks. The forks' entire
+     * safety argument is byte-identity with their upstream modulo a banner and one viewport meta --
+     * asserted, so an upstream change is a red build -- and rewriting their asset paths would
+     * destroy that proof.
+     *
+     * **AND REWRITING THEM IS NOT A LOCAL CLEANUP.** On the live document root, which IS the
+     * repository root and IS the `P1-SEC-40` exposure, `asset('public/x')` resolves and
+     * `asset('x')` would 404; on a corrected root the reverse. So removing the prefix is part of the
+     * document-root remediation and has to move WITH it, not before it. `GAP-762` carries the same
+     * class from the other side (a view linking `public/assets/...` that resolves to
+     * `public/public/...` and 404s today).
+     *
+     * **-1, EARNED SOMEWHERE ELSE, AND NOT CREDITED UNTIL NOW.** Measured with this file's own
+     * definition: 104 total, 29 of them under `resources/views/vendor/`, so the non-fork population
+     * is **75** against the 76 this constant held. One prefixed reference outside the forks went
+     * away between 2026-11-12 and today and nobody lowered the constant, which the docblock below
+     * asks for. So 75 -- not 76 -- is the floor for the non-fork half, and a future lowering should
+     * start from there.
      */
-    private const MEASURED = 76;
+    private const MEASURED = 104;
 
     private static function root(): string
     {

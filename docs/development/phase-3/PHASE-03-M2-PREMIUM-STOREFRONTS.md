@@ -216,6 +216,39 @@ or 2.1 A/AA violation on any of the 160 loads**, with four axe best-practice rec
 They need landmark and heading restructuring across three vendored themes, which changes document
 semantics on every page and is its own slice with its own verification — not an M2-E tail.
 
+> **2026-12-01 — THAT SLICE IS DONE, AND THE FIRST THING IT MEASURED WAS THAT THIS TABLE IS STALE
+> IN THE DIRECTION NOBODY CHECKS.** Re-measured before any change, same instrument
+> (`verify-a11y-matrix.cjs`, axe-core 4.10.2, `APP_DEBUG` off), now **232 loads over 6 routes**
+> rather than 160 over 4 — product detail discovered per store, plus `/checkout`:
+>
+> | rule | above | re-measured, before | after the slice |
+> |---|---|---|---|
+> | `region` | 119 | **96** | **0** |
+> | `heading-order` | 17 | **144** | **0** |
+> | `landmark-unique` | 12 | **0 — already clean** | **0** |
+> | `landmark-one-main` | 6 | **0 — already clean** | **0** |
+>
+> **Two of the four were already satisfied.** `landmark-one-main` fires when a document has no main
+> landmark *or* more than one, and all four layout copies carry a note saying **GAP-095** added
+> `<main id="ss-main">` because `@yield('content')` had sat directly in `<body>` — which is exactly
+> what that rule fires on. **That is an attribution read off the note, not a measurement of the old
+> tree; for `landmark-unique` there is no attribution and none is offered.** What IS measured is
+> that both read 0 before this slice's changes and 0 after. So "four rules, 154 nodes" was half the work and twice the inventory, and the
+> owed-work figure in §7 inherits the same error.
+>
+> The two live counts differ from the ones above in BOTH directions, because the denominator moved
+> — which is the reason this correction gives the matrix shape beside every number rather than the
+> node count alone. `region` was one element: the announcement bar's root was a plain container in
+> `<body>`, so its content belonged to no landmark, on every load of every route for the two themes
+> that ship it (2 × 2 × 4 × 6 = 96, exactly). `heading-order` was one rank: the footers' column
+> titles were `h4` where the preceding heading is the page's last `h2`.
+>
+> Full account, the rejected alternatives, and the bounding-box measurement showing the rank change
+> moves nothing (27 headings compared, 24 ranks changed, **0 differed**):
+> `evidence/landmark-heading-2026-12-01/README.md`. Ratcheted by
+> `tests/Unit/Ui/StorefrontLandmarkAndHeadingOrderTest` (11 tests) and
+> `tests/Support/bin/mutate-storefront-landmarks.py`.
+
 ### 4.3 The fixes, and why none of them is visible
 
 | what | where | why it was invisible |
@@ -365,13 +398,32 @@ that store a catalogue is the next fixture task.
   Keyboard order, focus management, whether alt text is *meaningful* and whether a label *describes*
   its control all still need a person. No human accessibility review has happened.
 - **The Core Web Vitals are lab numbers on localhost**, not a user-experience claim (§4.4).
-- **Four axe best-practice rules are open** — `region`, `heading-order`, `landmark-unique`,
-  `landmark-one-main`, 154 nodes between them (§4.2). Pre-existing, measured, not suppressed.
+- ~~**Four axe best-practice rules are open** — `region`, `heading-order`, `landmark-unique`,
+  `landmark-one-main`, 154 nodes between them (§4.2). Pre-existing, measured, not suppressed.~~
+  **CLOSED 2026-12-01, and the figure was wrong twice over.** Two of the four measured **0 before
+  any change** (`landmark-one-main` had been closed by GAP-095 and never re-read), and the other
+  two measured 96 and 144 rather than 119 and 17 on the matrix as it now stands. All four are **0**
+  over 232 loads. See the correction block in §4.2 and
+  `evidence/landmark-heading-2026-12-01/README.md`.
 - **The `Logout` translation key is wrong in Arabic** — `إغلاق` means "Close". Found while labelling
   the sign-out links, and avoided by using `Log Out` (`تسجيل الخروج`) instead. The bad key is used
   in one non-storefront view and two vendor stubs. Several other locales have worse: `it.json` gives
   `Log Out` as `Iscriviti`, which means "Sign up". A 16-locale translation-quality pass is its own
   work and is not in this package.
+  **DISCHARGED 2026-12-02 FOR ACTION LABELS ONLY — not closed.** That pass ran: 72 values in 15 of
+  the 16 locale files named a *different action*, and all 72 are fixed and ratcheted by
+  `TranslationFileIntegrityTest::test_no_action_label_carries_the_translation_of_a_different_action`
+  and `::test_the_repaired_action_labels_hold_their_corrected_values`. Evidence:
+  `docs/development/evidence/i18n-action-label-pass-2026-12-02.md`. What remains is `GAP-640`…`GAP-648`,
+  two of them the owner's (`OWNER-DECISION-PACKAGE.md` `J230`, `OWNER-DECISION-PACKAGE.md` `J231`).
+  **AND THE WORKAROUND ABOVE WAS SAFE FOR ARABIC ONLY, WHICH IS THE PART WORTH CARRYING OUT OF THIS
+  PACKAGE.** Reaching for `Log Out` rather than `Logout` is correct in `ar` and wrong in five other
+  locales — `Log Out` is the key that held `Iscriviti` ("sign up"), `תצא מהקבוצה` ("leave the
+  group"), `Uitsluiten` ("exclude"), `Desligar` ("switch off") and `Wycofać się` ("retreat") — and
+  it is precisely the key **this package put into all three theme headers** as the `aria-label` of
+  the icon-only sign-out link, so for an Italian screen-reader user the only name of that control
+  was "Subscribe". Choosing between two spellings of a key is not a substitute for reading the value
+  in every locale that renders it.
 - **The `auto` state's rendering is swept; its *transition* is not.** `verify-appearance.cjs` proves
   `auto` re-themes on a live device change without a reload; no capture exists of mid-transition
   paint.

@@ -187,10 +187,18 @@ final class PlanPurchaseSettlement
      * HAS ANYTHING HAPPENED TO THIS PURCHASER'S ENTITLEMENT SINCE THE PAYMENT WAS INITIATED?
      *
      * THE SHARPEST FINDING OF THE INDEPENDENT FINANCIAL REVIEW, confirmed by execution three ways.
-     * `assignPlan()` SETS the plan and recomputes `plan_expire_date` from `Carbon::now()`; it does
-     * not accumulate. It also switches off stores and staff beyond the new plan's limits. So
-     * applying a days-old payment is not "recording a purchase that happened" — it is changing what
-     * the purchaser holds TODAY:
+     * `assignPlan()` SETS the plan, and it also switches off stores and staff beyond the new
+     * plan's limits. So applying a days-old payment is not "recording a purchase that happened" —
+     * it is changing what the purchaser holds TODAY:
+     *
+     * **"it does not accumulate" WAS HERE AND IS GONE — owner ruling `J28`, 2026-12-02, and the
+     * correction makes this refusal MORE necessary.** `assignPlan()` now measures a SAME-PLAN
+     * renewal from the expiry already stored, so the second finding below would today add a WHOLE
+     * month rather than reset the expiry to one month from the run. The first finding is unchanged:
+     * a different plan still recomputes from `now()`. And this file deliberately passes NO anchor
+     * to `assignPlan()` — the optional anchor exists to BOUND a replay repair
+     * (`GuardsPlanActivation`), and using it here to "apply the payment late with the period it
+     * bought" is precisely the settlement question the paragraph above reserves to the owner.
      *
      *   - a three-day-old intent for the 100/Month plan DOWNGRADED a buyer who had since bought the
      *     999/Year one, moved their expiry a year closer, and switched off two of their three
@@ -207,7 +215,7 @@ final class PlanPurchaseSettlement
      *
      * THE TEST IS ABOUT WHAT CHANGED, NOT ABOUT HOW OLD THE INTENT IS. A purchaser who has done
      * nothing since initiation settles normally however long ago it was, because nothing would be
-     * overwritten. `disableCache()` on both reads: 79 of 95 models here are `Cachable` and an
+     * overwritten. `disableCache()` on both reads: most models here are `Cachable` and an
      * entitlement decision must not be made against a cached row.
      */
     private function entitlementHasMovedOn(object $intent): ?ReconciliationOutcome
@@ -644,7 +652,7 @@ final class PlanPurchaseSettlement
             ],
             'new_values' => array_merge([
                 'outcome' => $outcome->kind,
-                /* KEYED ON BY `PlanPaymentReconciler::alreadyAudited()`, which is why it is a code
+                /* KEYED ON BY `PlanPaymentReconciler::recordDiscrepancy()`, which is why it is a code
                    and not only part of the sentence. */
                 'discrepancy' => $outcome->discrepancy,
                 'reason' => $outcome->reason,

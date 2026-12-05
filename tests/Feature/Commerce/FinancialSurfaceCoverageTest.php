@@ -755,7 +755,12 @@ class FinancialSurfaceCoverageTest extends TestCase
             'is_guest'         => 1,
             'product_json'     => '[]',
             'final_price'      => 100,
-            'payment_type'     => 'cod',
+            // `J57` -- NOT `cod`. An unevidenced cash-on-delivery settlement no longer credits the
+            // wallet (`CodSettlementRule`, read inside `markFinancialAsPaid()`), and this file's
+            // subject is the SETTLED-ORDER rule, not COD. Leaving the fixture on `cod` would make
+            // every "no credit" case here pass for the wrong reason -- the two readings could not
+            // disagree -- which is the ninth way a test passes for the wrong reason.
+            'payment_type'     => 'stripe',
             'payment_status'   => 'Unpaid',
             'delivered_status' => 0,
             'store_id'         => $store->id,

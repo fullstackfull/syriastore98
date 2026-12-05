@@ -1,0 +1,911 @@
+
+=== light-en (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                controls page=12/11v chrome=73 | text-fail=3 ctrl-fail=0/4 icon-fail=0/1 | small=11 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Reports"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Sales Brand Report"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /Status-reports                          controls page=2/2v chrome=73 | text-fail=3 ctrl-fail=0/2 icon-fail=0/0 | small=2 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Reports"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Status Reports"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /analytics                               PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /app-setting                             PREMISE FAILED: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /blog                                    controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /blog-category                           controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /category                                controls page=25/25v chrome=73 | text-fail=3 ctrl-fail=0/2 icon-fail=5/13 | small=25 nameless=8
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Category"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /category-order-sale-reports             controls page=12/11v chrome=73 | text-fail=3 ctrl-fail=0/4 icon-fail=0/1 | small=11 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Reports"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Sales Category Report"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /contacts                                controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /coupon                                  controls page=10/10v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/6 | small=10 nameless=2
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /customer                                controls page=35/35v chrome=73 | text-fail=8 ctrl-fail=0/1 icon-fail=6/16 | small=35 nameless=7
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.btn-inner--text.text-capitalize  "Nour Saleh"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a  "0"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.btn-inner--text.text-capitalize  "Omar Khalil"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a  "0"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.btn-inner--text.text-capitalize  "Layla Haddad"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a  "55"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.59:1 (needs 3)  rgb(255,255,255) on rgb(16,183,127)  a.btn.btn-sm.btn-primary  "Apply"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /customer-grid                           controls page=17/17v chrome=73 | text-fail=7 ctrl-fail=0/1 icon-fail=1/7 | small=17 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  b  "Layla Haddad"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a  "55"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  b  "Omar Khalil"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a  "0"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  b  "Nour Saleh"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a  "0"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.59:1 (needs 3)  rgb(255,255,255) on rgb(16,183,127)  a.btn.btn-sm.btn-primary  "Apply"
+  /customer-segments                       PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /customer/create                         controls page=11/10v chrome=73 | text-fail=1 ctrl-fail=1/4 icon-fail=0/0 | small=10 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  3.44:1 (needs 4.5)  rgb(108,117,125) on rgb(218,221,223)  a.btn.btn-secondary  "Cancel"
+  /dashboard                               controls page=53/43v chrome=73 | text-fail=3 ctrl-fail=4/20 icon-fail=1/1 | small=40 nameless=3
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Dashboard"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.text-primary  "View All"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.btn.btn-outline-primary.btn-badge.h-100.d-flex.align-items-c  "Customize"
+        CTRL  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.nav-link.btn-sm.f-w-600.active  "All"
+        CTRL  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.nav-link.btn-sm.f-w-600.active  "All"
+        CTRL  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.btn.btn-outline-primary.btn-sm.cp_link.btn-badge  "Theme Link"
+        ICON  2.59:1 (needs 3)  rgb(16,183,127) on rgb(255,255,255)  a.socialShareButton.btn.btn-sm.btn-outline-primary.btn-badge  "(unnamed)"
+  /deliveryboy                             PREMISE FAILED: empty content landmark (innerText 0, textContent 0)
+  /deliveryboy-list                        controls page=12/12v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/6 | small=12 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /finance                                 controls page=67/13v chrome=73 | text-fail=18 ctrl-fail=2/6 icon-fail=0/0 | small=13 nameless=3
+        TEXT  1.8:1 (needs 4.5)  rgb(111,217,67) on rgb(255,255,255)  h4.mb-0.text-success  "2,844.00"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  button.nav-link.active  "Financial Transactions"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.text-primary.fw-semibold  "USD"
+        TEXT  4:1 (needs 4.5)  rgb(255,0,0) on rgb(255,255,255)  span.text-danger.fw-bold  "-42.75"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.badge.bg-success.bg-opacity-10.text-success  "Completed"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.text-primary.fw-semibold  "USD"
+        TEXT  1.8:1 (needs 4.5)  rgb(111,217,67) on rgb(255,255,255)  span.text-success.fw-bold  "+125.50"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.badge.bg-success.bg-opacity-10.text-success  "Completed"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.text-primary.fw-semibold  "USD"
+        TEXT  1.8:1 (needs 4.5)  rgb(111,217,67) on rgb(255,255,255)  span.text-success.fw-bold  "+36.00"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.badge.bg-success.bg-opacity-10.text-success  "Completed"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.text-primary.fw-semibold  "USD"
+        TEXT  1.8:1 (needs 4.5)  rgb(111,217,67) on rgb(255,255,255)  span.text-success.fw-bold  "+212.50"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.badge.bg-success.bg-opacity-10.text-success  "Completed"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  span.text-primary.fw-semibold  "USD"
+        TEXT  1.8:1 (needs 4.5)  rgb(111,217,67) on rgb(255,255,255)  span.text-success.fw-bold  "+65.00"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.badge.bg-success.bg-opacity-10.text-success  "Completed"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  2.06:1 (needs 4.5)  rgb(94,184,57) on rgb(213,239,228)  button.btn.btn-success  "Add Balance"
+        CTRL  4.14:1 (needs 4.5)  rgb(216,0,39) on rgb(251,219,226)  button.btn.btn-danger  "Deduct Balance"
+  /finance-reports                         PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /finance/unreconciled-captures           controls page=3/3v chrome=73 | text-fail=1 ctrl-fail=0/2 icon-fail=0/0 | small=3 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /finance/withdrawals                     controls page=21/9v chrome=73 | text-fail=3 ctrl-fail=5/8 icon-fail=0/0 | small=9 nameless=1
+        TEXT  1.68:1 (needs 4.5)  rgb(244,180,26) on rgb(253,244,221)  span.badge.bg-warning  "Pending"
+        TEXT  1.68:1 (needs 4.5)  rgb(244,180,26) on rgb(253,244,221)  span.badge.bg-warning  "Pending"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  2.14:1 (needs 4.5)  rgb(94,184,57) on rgb(219,243,231)  button.btn.btn-sm.btn-success  "Approve"
+        CTRL  4.26:1 (needs 4.5)  rgb(216,0,39) on rgb(255,222,228)  button.btn.btn-sm.btn-danger  "Reject"
+        CTRL  4.26:1 (needs 4.5)  rgb(216,0,39) on rgb(255,222,228)  button.btn.btn-sm.btn-danger  "Reject"
+        CTRL  2.14:1 (needs 4.5)  rgb(94,184,57) on rgb(219,243,231)  button.btn.btn-sm.btn-success  "Approve"
+        CTRL  4.26:1 (needs 4.5)  rgb(216,0,39) on rgb(255,222,228)  button.btn.btn-sm.btn-danger  "Reject"
+  /menus                                   controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /merchant-announcements                  PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-help                           PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-notifications                  controls page=2/1v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=0/0 | small=1 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /newsletter                              controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /order                                   controls page=92/91v chrome=73 | text-fail=3 ctrl-fail=0/15 icon-fail=5/48 | small=91 nameless=14
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Orders"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /order-country-reports                   controls page=4/4v chrome=73 | text-fail=3 ctrl-fail=0/2 icon-fail=0/0 | small=4 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Reports"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Country Based Order Report"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /order-grid                              controls page=90/90v chrome=73 | text-fail=2 ctrl-fail=1/18 icon-fail=1/52 | small=90 nameless=2
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  2.48:1 (needs 4.5)  rgb(16,183,127) on rgb(249,250,251)  a.btn.btn-primary.d-flex.align-items-center  "Next Page"
+        ICON  2.48:1 (needs 3)  rgb(16,183,127) on rgb(249,250,251)  a.btn.btn-primary.arrow-btn  "(unnamed)"
+  /order-kanban                            controls page=196/196v chrome=73 | text-fail=1 ctrl-fail=0/65 icon-fail=0/0 | small=196 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /order-reports                           controls page=9/9v chrome=73 | text-fail=3 ctrl-fail=0/2 icon-fail=0/2 | small=9 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Reports"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Sales Report"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /order-reports-data                      controls page=9/9v chrome=73 | text-fail=1 ctrl-fail=0/2 icon-fail=0/2 | small=9 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /order/create                            controls page=27/24v chrome=73 | text-fail=4 ctrl-fail=2/5 icon-fail=0/1 | small=23 nameless=5
+        TEXT  2.85:1 (needs 4.5)  rgb(153,153,153) on rgb(255,255,255)  span.select2-selection__placeholder  "Select an option"
+        TEXT  2.85:1 (needs 4.5)  rgb(153,153,153) on rgb(255,255,255)  span.select2-selection__placeholder  "Select an option"
+        TEXT  2.85:1 (needs 4.5)  rgb(153,153,153) on rgb(255,255,255)  span.select2-selection__placeholder  "Select Product"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  2.14:1 (needs 4.5)  rgb(94,184,57) on rgb(219,243,231)  button.btn.btn-sm.btn-success.mb-3  "Add Product"
+        CTRL  3.44:1 (needs 4.5)  rgb(108,117,125) on rgb(218,221,223)  a.btn.btn-secondary  "Cancel"
+  /pages                                   controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /product                                 controls page=63/62v chrome=73 | text-fail=3 ctrl-fail=0/2 icon-fail=5/37 | small=62 nameless=14
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Product"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /product-attributes                      controls page=21/21v chrome=73 | text-fail=3 ctrl-fail=0/4 icon-fail=5/9 | small=21 nameless=6
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Attributes"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /product-brand                           controls page=27/27v chrome=73 | text-fail=3 ctrl-fail=0/1 icon-fail=5/11 | small=27 nameless=7
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Brand"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /product-label                           controls page=24/24v chrome=73 | text-fail=3 ctrl-fail=0/1 icon-fail=5/11 | small=24 nameless=7
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Label"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /product-list                            PREMISE FAILED: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /product-order-sale-reports              controls page=12/11v chrome=73 | text-fail=3 ctrl-fail=0/4 icon-fail=0/1 | small=11 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Order Reports"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Sales Product Report"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /product/create                          controls page=651/64v chrome=73 | text-fail=8 ctrl-fail=0/3 icon-fail=0/3 | small=63 nameless=6
+        TEXT  3.83:1 (needs 4.5)  rgb(255,0,0) on rgb(249,250,251)  span.text-danger  "*"
+        TEXT  3.83:1 (needs 4.5)  rgb(255,0,0) on rgb(249,250,251)  span.text-danger  "*"
+        TEXT  3.83:1 (needs 4.5)  rgb(255,0,0) on rgb(249,250,251)  span.text-danger  "*"
+        TEXT  3.83:1 (needs 4.5)  rgb(255,0,0) on rgb(249,250,251)  span.text-danger  "*"
+        TEXT  2.48:1 (needs 4.5)  rgb(16,183,127) on rgb(249,250,251)  a  "store setting"
+        TEXT  3.83:1 (needs 4.5)  rgb(255,0,0) on rgb(249,250,251)  span.text-danger  "*"
+        TEXT  3.83:1 (needs 4.5)  rgb(255,0,0) on rgb(249,250,251)  span.text-danger  "*"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /profile                                 controls page=12/11v chrome=73 | text-fail=3 ctrl-fail=0/3 icon-fail=0/0 | small=9 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.list-group-item.list-group-item-action.border-0.active  "Personal Info"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  div.ss-btn.ss-btn--secondary.ss-btn--sm.profile_update  "Choose File Here"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /recovery-queue                          PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /reports                                 controls page=8/8v chrome=73 | text-fail=2 ctrl-fail=0/3 icon-fail=0/0 | small=8 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Customer Reports"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /roles                                   controls page=29/27v chrome=73 | text-fail=3 ctrl-fail=0/4 icon-fail=5/13 | small=27 nameless=8
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Roles"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /setting                                 controls page=28/26v chrome=73 | text-fail=1 ctrl-fail=1/24 icon-fail=0/0 | small=5 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.nav-link.btn-sm.f-w-600.active  "Email Settings"
+  /shipping                                controls page=11/11v chrome=73 | text-fail=2 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Shipping Class"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /shipping-zone                           controls page=11/11v chrome=73 | text-fail=2 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Shipping Zone"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /stock-report                            controls page=31/16v chrome=73 | text-fail=2 ctrl-fail=0/1 icon-fail=2/7 | small=13 nameless=3
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /stock-reports                           controls page=31/8v chrome=73 | text-fail=2 ctrl-fail=0/1 icon-fail=2/2 | small=5 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Stock Reports"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /stores/create                           controls page=8/5v chrome=73 | text-fail=4 ctrl-fail=1/3 icon-fail=0/0 | small=5 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.theme-label  "Stylique"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.theme-label  "Greentic"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  span.theme-label  "Techzonix"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        CTRL  3.31:1 (needs 4.5)  rgb(108,117,125) on rgb(214,217,220)  a.btn.btn-secondary.btn-badge.me-2  "Back"
+  /support-access                          PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /support_ticket                          controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=5/5 | small=11 nameless=4
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /taxes                                   controls page=16/16v chrome=73 | text-fail=2 ctrl-fail=0/1 icon-fail=5/8 | small=16 nameless=5
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /theme-customize                         PREMISE FAILED: landed on /taxes
+  /top-all-reports                         PREMISE FAILED: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /user-list                               controls page=11/11v chrome=73 | text-fail=1 ctrl-fail=0/2 icon-fail=5/6 | small=11 nameless=2
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /users                                   controls page=22/10v chrome=73 | text-fail=9 ctrl-fail=0/3 icon-fail=0/4 | small=9 nameless=7
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "User"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  div.badge.p-2.px-3.rounded-1.bg-primary  "Staff"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  h4.mt-2.text-primary  "Rami Haddad"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  div.badge.p-2.px-3.rounded-1.bg-primary  "Staff"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  h4.mt-2.text-primary  "Lina Khoury"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  div.badge.p-2.px-3.rounded-1.bg-primary  "Staff"
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  h4.mt-2.text-primary  "Jad Mansour"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  p.text-muted.text-center  "Click here to Create New User"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /verification                            PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses                              PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses/stock                        PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+
+=== dark-en (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /Status-reports                          PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /analytics                               PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /app-setting                             PREMISE FAILED: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /blog                                    PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /blog-category                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /category                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /category-order-sale-reports             PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /contacts                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /coupon                                  PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /customer                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /customer-grid                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /customer-segments                       PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /customer/create                         PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /dashboard                               PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /deliveryboy                             PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | empty content landmark (innerText 0, textContent 0)
+  /deliveryboy-list                        PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /finance                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /finance-reports                         PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /finance/unreconciled-captures           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /finance/withdrawals                     PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /menus                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /merchant-announcements                  PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-help                           PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-notifications                  PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /newsletter                              PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order-country-reports                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order-grid                              PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order-kanban                            PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order-reports                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order-reports-data                      PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /order/create                            PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /pages                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /product                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /product-attributes                      PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /product-brand                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /product-label                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /product-list                            PREMISE FAILED: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /product-order-sale-reports              PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /product/create                          PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /profile                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /recovery-queue                          PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /reports                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /roles                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /setting                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /shipping                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /shipping-zone                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /stock-report                            PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /stock-reports                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /stores/create                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /support-access                          PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /support_ticket                          PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /taxes                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /theme-customize                         PREMISE FAILED: landed on /taxes | data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /top-all-reports                         PREMISE FAILED: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /user-list                               PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /users                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+  /verification                            PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses                              PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses/stock                        PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+
+=== light-ar (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                PREMISE FAILED: dir=ltr
+  /Status-reports                          PREMISE FAILED: dir=ltr
+  /analytics                               PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /app-setting                             PREMISE FAILED: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /blog                                    PREMISE FAILED: dir=ltr
+  /blog-category                           PREMISE FAILED: dir=ltr
+  /category                                PREMISE FAILED: dir=ltr
+  /category-order-sale-reports             PREMISE FAILED: dir=ltr
+  /contacts                                PREMISE FAILED: dir=ltr
+  /coupon                                  PREMISE FAILED: dir=ltr
+  /customer                                PREMISE FAILED: dir=ltr
+  /customer-grid                           PREMISE FAILED: dir=ltr
+  /customer-segments                       PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /customer/create                         PREMISE FAILED: dir=ltr
+  /dashboard                               PREMISE FAILED: dir=ltr
+  /deliveryboy                             PREMISE FAILED: dir=ltr | empty content landmark (innerText 0, textContent 0)
+  /deliveryboy-list                        PREMISE FAILED: dir=ltr
+  /finance                                 PREMISE FAILED: dir=ltr
+  /finance-reports                         PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /finance/unreconciled-captures           PREMISE FAILED: dir=ltr
+  /finance/withdrawals                     PREMISE FAILED: dir=ltr
+  /menus                                   PREMISE FAILED: dir=ltr
+  /merchant-announcements                  PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-help                           PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-notifications                  PREMISE FAILED: dir=ltr
+  /newsletter                              PREMISE FAILED: dir=ltr
+  /order                                   PREMISE FAILED: dir=ltr
+  /order-country-reports                   PREMISE FAILED: dir=ltr
+  /order-grid                              PREMISE FAILED: dir=ltr
+  /order-kanban                            PREMISE FAILED: dir=ltr
+  /order-reports                           PREMISE FAILED: dir=ltr
+  /order-reports-data                      PREMISE FAILED: dir=ltr
+  /order/create                            PREMISE FAILED: dir=ltr
+  /pages                                   PREMISE FAILED: dir=ltr
+  /product                                 PREMISE FAILED: dir=ltr
+  /product-attributes                      PREMISE FAILED: dir=ltr
+  /product-brand                           PREMISE FAILED: dir=ltr
+  /product-label                           PREMISE FAILED: dir=ltr
+  /product-list                            PREMISE FAILED: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /product-order-sale-reports              PREMISE FAILED: dir=ltr
+  /product/create                          PREMISE FAILED: dir=ltr
+  /profile                                 PREMISE FAILED: dir=ltr
+  /recovery-queue                          PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /reports                                 PREMISE FAILED: dir=ltr
+  /roles                                   PREMISE FAILED: dir=ltr
+  /setting                                 PREMISE FAILED: dir=ltr
+  /shipping                                PREMISE FAILED: dir=ltr
+  /shipping-zone                           PREMISE FAILED: dir=ltr
+  /stock-report                            PREMISE FAILED: dir=ltr
+  /stock-reports                           PREMISE FAILED: dir=ltr
+  /stores/create                           PREMISE FAILED: dir=ltr
+  /support-access                          PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /support_ticket                          PREMISE FAILED: dir=ltr
+  /taxes                                   PREMISE FAILED: dir=ltr
+  /theme-customize                         PREMISE FAILED: landed on /taxes | dir=ltr
+  /top-all-reports                         PREMISE FAILED: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /user-list                               PREMISE FAILED: dir=ltr
+  /users                                   PREMISE FAILED: dir=ltr
+  /verification                            PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses                              PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses/stock                        PREMISE FAILED: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+
+=== dark-ar (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /Status-reports                          PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /analytics                               PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /app-setting                             PREMISE FAILED: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /blog                                    PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /blog-category                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /category                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /category-order-sale-reports             PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /contacts                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /coupon                                  PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /customer                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /customer-grid                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /customer-segments                       PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /customer/create                         PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /dashboard                               PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /deliveryboy                             PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr | empty content landmark (innerText 0, textContent 0)
+  /deliveryboy-list                        PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /finance                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /finance-reports                         PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /finance/unreconciled-captures           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /finance/withdrawals                     PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /menus                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /merchant-announcements                  PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-help                           PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /merchant-notifications                  PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /newsletter                              PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order-country-reports                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order-grid                              PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order-kanban                            PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order-reports                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order-reports-data                      PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /order/create                            PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /pages                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /product                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /product-attributes                      PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /product-brand                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /product-label                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /product-list                            PREMISE FAILED: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /product-order-sale-reports              PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /product/create                          PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /profile                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /recovery-queue                          PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /reports                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /roles                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /setting                                 PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /shipping                                PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /shipping-zone                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /stock-report                            PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /stock-reports                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /stores/create                           PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /support-access                          PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /support_ticket                          PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /taxes                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /theme-customize                         PREMISE FAILED: landed on /taxes | data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /top-all-reports                         PREMISE FAILED: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /user-list                               PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /users                                   PREMISE FAILED: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+  /verification                            PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses                              PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+  /warehouses/stock                        PREMISE FAILED: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+
+================ GROUPED CENSUS (theme, kind, colour pair) ================
+
+LIGHT TEXT    rgb(108,117,125) on rgb(249,250,251)  4.49:1 (needs 4.5)  x47 on 46 surfaces
+      surfaces: /Brand-order-sale-reports /Status-reports /blog /blog-category /category /category-order-sale-reports /contacts /coupon /customer /customer-grid /customer/create /dashboard /deliveryboy-list /finance …
+      selectors: span.text-muted | p.text-muted.text-center
+      e.g.: "2026 Laravel" "Click here to Create New User"
+
+LIGHT TEXT    rgb(16,183,127) on rgb(255,255,255)  2.59:1 (needs 4.5)  x43 on 22 surfaces
+      surfaces: /Brand-order-sale-reports /Status-reports /category /category-order-sale-reports /customer /customer-grid /dashboard /finance /order /order-country-reports /order-reports /product /product-attributes /product-brand …
+      selectors: a.dash-link | span.btn-inner--text.text-capitalize | a | a.text-primary | span.text-primary.fw-semibold | h4.mt-2.text-primary
+      e.g.: "Order Reports" "Sales Brand Report" "Order Status Reports" "Category"
+
+LIGHT ICON    rgb(16,183,127) on rgb(219,243,231)  2.22:1 (needs 3)  x42 on 21 surfaces
+      surfaces: /blog /blog-category /category /contacts /coupon /customer /deliveryboy-list /menus /newsletter /order /pages /product /product-attributes /product-brand …
+      selectors: a.btn.btn-default.buttons-collection.buttons-colvis.btn-light- | a.btn.btn-default.btn-light-primary.ss-density
+      e.g.: "Choose columns" "Row density"
+
+LIGHT TEXT    rgb(255,255,255) on rgb(16,183,127)  2.59:1 (needs 4.5)  x28 on 16 surfaces
+      surfaces: /category /customer /customer-grid /finance /order /order-grid /product /product-attributes /product-brand /product-label /profile /roles /stock-report /stores/create …
+      selectors: a.page-link | b | button.nav-link.active | span.badge.bg-success.bg-opacity-10.text-success | span.page-link | a.list-group-item.list-group-item-action.border-0.active | div.ss-btn.ss-btn--secondary.ss-btn--sm.profile_update | span.theme-label | div.badge.p-2.px-3.rounded-1.bg-primary
+      e.g.: "1" "Layla Haddad" "Omar Khalil" "Nour Saleh"
+
+LIGHT ICON    rgb(62,201,214) on rgb(216,244,247)  1.73:1 (needs 3)  x23 on 23 surfaces
+      surfaces: /blog /blog-category /category /contacts /coupon /customer /deliveryboy-list /menus /newsletter /order /pages /product /product-attributes /product-brand …
+      selectors: a.btn.btn-default.buttons-reset.btn-light-info
+      e.g.: "(unnamed)"
+
+LIGHT ICON    rgb(255,162,29) on rgb(255,236,210)  1.74:1 (needs 3)  x23 on 23 surfaces
+      surfaces: /blog /blog-category /category /contacts /coupon /customer /deliveryboy-list /menus /newsletter /order /pages /product /product-attributes /product-brand …
+      selectors: a.btn.btn-default.buttons-reload.btn-light-warning
+      e.g.: "(unnamed)"
+
+LIGHT ICON    rgb(255,58,110) on rgb(255,216,226)  2.66:1 (needs 3)  x21 on 21 surfaces
+      surfaces: /blog /blog-category /category /contacts /coupon /customer /deliveryboy-list /menus /newsletter /order /pages /product /product-attributes /product-brand …
+      selectors: a.btn.btn-default.btn-light-danger.bulk-delete
+      e.g.: "(unnamed)"
+
+LIGHT TEXT    rgb(255,0,0) on rgb(249,250,251)  3.83:1 (needs 4.5)  x6 on 1 surfaces
+      surfaces: /product/create
+      selectors: span.text-danger
+      e.g.: "*"
+
+LIGHT TEXT    rgb(111,217,67) on rgb(255,255,255)  1.8:1 (needs 4.5)  x5 on 1 surfaces
+      surfaces: /finance
+      selectors: h4.mb-0.text-success | span.text-success.fw-bold
+      e.g.: "2,844.00" "+125.50" "+36.00" "+212.50"
+
+LIGHT CONTROL rgb(255,255,255) on rgb(16,183,127)  2.59:1 (needs 4.5)  x3 on 2 surfaces
+      surfaces: /dashboard /setting
+      selectors: a.nav-link.btn-sm.f-w-600.active
+      e.g.: "All" "Email Settings"
+
+LIGHT CONTROL rgb(94,184,57) on rgb(219,243,231)  2.14:1 (needs 4.5)  x3 on 2 surfaces
+      surfaces: /finance/withdrawals /order/create
+      selectors: button.btn.btn-sm.btn-success | button.btn.btn-sm.btn-success.mb-3
+      e.g.: "Approve" "Add Product"
+
+LIGHT CONTROL rgb(216,0,39) on rgb(255,222,228)  4.26:1 (needs 4.5)  x3 on 1 surfaces
+      surfaces: /finance/withdrawals
+      selectors: button.btn.btn-sm.btn-danger
+      e.g.: "Reject"
+
+LIGHT TEXT    rgb(153,153,153) on rgb(255,255,255)  2.85:1 (needs 4.5)  x3 on 1 surfaces
+      surfaces: /order/create
+      selectors: span.select2-selection__placeholder
+      e.g.: "Select an option" "Select Product"
+
+LIGHT ICON    rgb(255,255,255) on rgb(16,183,127)  2.59:1 (needs 3)  x2 on 2 surfaces
+      surfaces: /customer /customer-grid
+      selectors: a.btn.btn-sm.btn-primary
+      e.g.: "Apply"
+
+LIGHT CONTROL rgb(108,117,125) on rgb(218,221,223)  3.44:1 (needs 4.5)  x2 on 2 surfaces
+      surfaces: /customer/create /order/create
+      selectors: a.btn.btn-secondary
+      e.g.: "Cancel"
+
+LIGHT CONTROL rgb(16,183,127) on rgb(255,255,255)  2.59:1 (needs 4.5)  x2 on 1 surfaces
+      surfaces: /dashboard
+      selectors: a.btn.btn-outline-primary.btn-badge.h-100.d-flex.align-items-c | a.btn.btn-outline-primary.btn-sm.cp_link.btn-badge
+      e.g.: "Customize" "Theme Link"
+
+LIGHT TEXT    rgb(244,180,26) on rgb(253,244,221)  1.68:1 (needs 4.5)  x2 on 1 surfaces
+      surfaces: /finance/withdrawals
+      selectors: span.badge.bg-warning
+      e.g.: "Pending"
+
+LIGHT ICON    rgb(16,183,127) on rgb(255,255,255)  2.59:1 (needs 3)  x1 on 1 surfaces
+      surfaces: /dashboard
+      selectors: a.socialShareButton.btn.btn-sm.btn-outline-primary.btn-badge
+      e.g.: "(unnamed)"
+
+LIGHT TEXT    rgb(255,0,0) on rgb(255,255,255)  4:1 (needs 4.5)  x1 on 1 surfaces
+      surfaces: /finance
+      selectors: span.text-danger.fw-bold
+      e.g.: "-42.75"
+
+LIGHT CONTROL rgb(94,184,57) on rgb(213,239,228)  2.06:1 (needs 4.5)  x1 on 1 surfaces
+      surfaces: /finance
+      selectors: button.btn.btn-success
+      e.g.: "Add Balance"
+
+LIGHT CONTROL rgb(216,0,39) on rgb(251,219,226)  4.14:1 (needs 4.5)  x1 on 1 surfaces
+      surfaces: /finance
+      selectors: button.btn.btn-danger
+      e.g.: "Deduct Balance"
+
+LIGHT CONTROL rgb(16,183,127) on rgb(249,250,251)  2.48:1 (needs 4.5)  x1 on 1 surfaces
+      surfaces: /order-grid
+      selectors: a.btn.btn-primary.d-flex.align-items-center
+      e.g.: "Next Page"
+
+LIGHT ICON    rgb(16,183,127) on rgb(249,250,251)  2.48:1 (needs 3)  x1 on 1 surfaces
+      surfaces: /order-grid
+      selectors: a.btn.btn-primary.arrow-btn
+      e.g.: "(unnamed)"
+
+LIGHT TEXT    rgb(16,183,127) on rgb(249,250,251)  2.48:1 (needs 4.5)  x1 on 1 surfaces
+      surfaces: /product/create
+      selectors: a
+      e.g.: "store setting"
+
+LIGHT CONTROL rgb(108,117,125) on rgb(214,217,220)  3.31:1 (needs 4.5)  x1 on 1 surfaces
+      surfaces: /stores/create
+      selectors: a.btn.btn-secondary.btn-badge.me-2
+      e.g.: "Back"
+
+================ CONTROL INVENTORY, PER SURFACE (exact counts) ================
+
+surface                                       light-en     dark-en    light-ar     dark-ar   page controls (all / visible), per combination
+/Brand-order-sale-reports                        12/11           -           -           -
+/Status-reports                                    2/2           -           -           -
+/blog                                            11/11           -           -           -
+/blog-category                                   11/11           -           -           -
+/category                                        25/25           -           -           -
+/category-order-sale-reports                     12/11           -           -           -
+/contacts                                        11/11           -           -           -
+/coupon                                          10/10           -           -           -
+/customer                                        35/35           -           -           -
+/customer-grid                                   17/17           -           -           -
+/customer/create                                 11/10           -           -           -
+/dashboard                                       53/43           -           -           -
+/deliveryboy-list                                12/12           -           -           -
+/finance                                         67/13           -           -           -
+/finance/unreconciled-captures                     3/3           -           -           -
+/finance/withdrawals                              21/9           -           -           -
+/menus                                           11/11           -           -           -
+/merchant-notifications                            2/1           -           -           -
+/newsletter                                      11/11           -           -           -
+/order                                           92/91           -           -           -
+/order-country-reports                             4/4           -           -           -
+/order-grid                                      90/90           -           -           -
+/order-kanban                                  196/196           -           -           -
+/order-reports                                     9/9           -           -           -
+/order-reports-data                                9/9           -           -           -
+/order/create                                    27/24           -           -           -
+/pages                                           11/11           -           -           -
+/product                                         63/62           -           -           -
+/product-attributes                              21/21           -           -           -
+/product-brand                                   27/27           -           -           -
+/product-label                                   24/24           -           -           -
+/product-order-sale-reports                      12/11           -           -           -
+/product/create                                 651/64           -           -           -
+/profile                                         12/11           -           -           -
+/reports                                           8/8           -           -           -
+/roles                                           29/27           -           -           -
+/setting                                         28/26           -           -           -
+/shipping                                        11/11           -           -           -
+/shipping-zone                                   11/11           -           -           -
+/stock-report                                    31/16           -           -           -
+/stock-reports                                    31/8           -           -           -
+/stores/create                                     8/5           -           -           -
+/support_ticket                                  11/11           -           -           -
+/taxes                                           16/16           -           -           -
+/user-list                                       11/11           -           -           -
+/users                                           22/10           -           -           -
+
+================ RESULT ================
+label                   before
+principal               merchant@example.test
+surfaces requested      61
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+cells measured          46 of 244
+renderer crashes        0 (session rebuilt and the route re-driven)
+premise failures        198
+   ! light-en /analytics: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /app-setting: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /customer-segments: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /deliveryboy: empty content landmark (innerText 0, textContent 0)
+   ! light-en /finance-reports: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /merchant-announcements: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /merchant-help: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /product-list: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /recovery-queue: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /support-access: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /theme-customize: landed on /taxes
+   ! light-en /top-all-reports: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /verification: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /warehouses: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-en /warehouses/stock: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /Brand-order-sale-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /Status-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /analytics: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /app-setting: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /blog: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /blog-category: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /category: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /category-order-sale-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /contacts: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /coupon: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /customer: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /customer-grid: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /customer-segments: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /customer/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /dashboard: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /deliveryboy: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /deliveryboy-list: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /finance: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /finance-reports: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /finance/unreconciled-captures: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /finance/withdrawals: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /menus: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /merchant-announcements: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /merchant-help: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /merchant-notifications: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /newsletter: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order-country-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order-grid: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order-kanban: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order-reports-data: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /order/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /pages: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /product: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /product-attributes: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /product-brand: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /product-label: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /product-list: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /product-order-sale-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /product/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /profile: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /recovery-queue: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /roles: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /setting: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /shipping: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /shipping-zone: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /stock-report: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /stock-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /stores/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /support-access: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /support_ticket: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /taxes: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /theme-customize: landed on /taxes | data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /top-all-reports: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /user-list: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /users: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css
+   ! dark-en /verification: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /warehouses: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-en /warehouses/stock: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /Brand-order-sale-reports: dir=ltr
+   ! light-ar /Status-reports: dir=ltr
+   ! light-ar /analytics: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /app-setting: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /blog: dir=ltr
+   ! light-ar /blog-category: dir=ltr
+   ! light-ar /category: dir=ltr
+   ! light-ar /category-order-sale-reports: dir=ltr
+   ! light-ar /contacts: dir=ltr
+   ! light-ar /coupon: dir=ltr
+   ! light-ar /customer: dir=ltr
+   ! light-ar /customer-grid: dir=ltr
+   ! light-ar /customer-segments: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /customer/create: dir=ltr
+   ! light-ar /dashboard: dir=ltr
+   ! light-ar /deliveryboy: dir=ltr | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /deliveryboy-list: dir=ltr
+   ! light-ar /finance: dir=ltr
+   ! light-ar /finance-reports: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /finance/unreconciled-captures: dir=ltr
+   ! light-ar /finance/withdrawals: dir=ltr
+   ! light-ar /menus: dir=ltr
+   ! light-ar /merchant-announcements: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /merchant-help: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /merchant-notifications: dir=ltr
+   ! light-ar /newsletter: dir=ltr
+   ! light-ar /order: dir=ltr
+   ! light-ar /order-country-reports: dir=ltr
+   ! light-ar /order-grid: dir=ltr
+   ! light-ar /order-kanban: dir=ltr
+   ! light-ar /order-reports: dir=ltr
+   ! light-ar /order-reports-data: dir=ltr
+   ! light-ar /order/create: dir=ltr
+   ! light-ar /pages: dir=ltr
+   ! light-ar /product: dir=ltr
+   ! light-ar /product-attributes: dir=ltr
+   ! light-ar /product-brand: dir=ltr
+   ! light-ar /product-label: dir=ltr
+   ! light-ar /product-list: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /product-order-sale-reports: dir=ltr
+   ! light-ar /product/create: dir=ltr
+   ! light-ar /profile: dir=ltr
+   ! light-ar /recovery-queue: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /reports: dir=ltr
+   ! light-ar /roles: dir=ltr
+   ! light-ar /setting: dir=ltr
+   ! light-ar /shipping: dir=ltr
+   ! light-ar /shipping-zone: dir=ltr
+   ! light-ar /stock-report: dir=ltr
+   ! light-ar /stock-reports: dir=ltr
+   ! light-ar /stores/create: dir=ltr
+   ! light-ar /support-access: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /support_ticket: dir=ltr
+   ! light-ar /taxes: dir=ltr
+   ! light-ar /theme-customize: landed on /taxes | dir=ltr
+   ! light-ar /top-all-reports: HTTP 500 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /user-list: dir=ltr
+   ! light-ar /users: dir=ltr
+   ! light-ar /verification: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /warehouses: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! light-ar /warehouses/stock: HTTP 404 | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /Brand-order-sale-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /Status-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /analytics: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /app-setting: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /blog: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /blog-category: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /category: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /category-order-sale-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /contacts: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /coupon: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /customer: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /customer-grid: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /customer-segments: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /customer/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /dashboard: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /deliveryboy: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /deliveryboy-list: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /finance: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /finance-reports: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /finance/unreconciled-captures: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /finance/withdrawals: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /menus: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /merchant-announcements: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /merchant-help: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /merchant-notifications: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /newsletter: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order-country-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order-grid: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order-kanban: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order-reports-data: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /order/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /pages: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /product: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /product-attributes: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /product-brand: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /product-label: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /product-list: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /product-order-sale-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /product/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /profile: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /recovery-queue: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /roles: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /setting: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /shipping: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /shipping-zone: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /stock-report: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /stock-reports: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /stores/create: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /support-access: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /support_ticket: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /taxes: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /theme-customize: landed on /taxes | data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /top-all-reports: HTTP 500 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /user-list: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /users: data-ss-theme=null | bodyBg=rgb(249, 250, 251) | mainStyle=http://127.0.0.1:8932/assets/css/style.css | dir=ltr
+   ! dark-ar /verification: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /warehouses: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+   ! dark-ar /warehouses/stock: HTTP 404 | data-ss-theme=null | bodyBg=rgba(0, 0, 0, 0) | mainStyle=null | dir=null | no admin content landmark | empty content landmark (innerText 0, textContent 0)
+contrast findings       266 in 25 groups
+small-target findings   1036
+nameless-control findings 167
+measurements            /tmp/claude-0/-home-user/c6def3f0-c3ea-541f-ab65-5c12c5b0bac9/scratchpad/sweep-before/measurements.json
+FAIL (198 premise, 266 contrast)

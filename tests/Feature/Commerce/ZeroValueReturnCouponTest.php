@@ -5,7 +5,7 @@ namespace Tests\Feature\Commerce;
 use App\Models\Order;
 use App\Models\OrderCouponDetail;
 use App\Models\Product;
-use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -86,11 +86,22 @@ use Tests\TestCase;
  * authorization of the four callers (owning customer, assigned driver, merchant with `Manage
  * Order`, operator) is covered by `OrderReturnOwnershipTest` and
  * `StorefrontOrderMutationAuthorizationTest`, and the defect is arithmetic wholly inside this
- * method. The schema is built here, like that suite's, so the fixture can hold a refund-emptied
- * line without a full storefront checkout and a refund settlement.
+ * method. Driving it directly is what lets the fixture hold a refund-emptied line without a full
+ * storefront checkout and a refund settlement.
+ *
+ * GAP-331 -- THIS SUITE BUILT ITS OWN TABLES TOO, and the sentence above used to say so as though
+ * it were a justification: "the schema is built here, like that suite's". It was the same scaffold
+ * as `SecondReturnTotalTest`'s, copied -- the same six tables and the same invented
+ * `orders.order_status`, which no migration creates. So ten more green cases were green against a
+ * schema that does not ship. Converted to `RefreshDatabase` with no change to any fixture value or
+ * assertion; the three divergences that scaffold carried are set out in that suite's docblock, and
+ * the one that is not inert is NULLABILITY: the hand-built `final_price` was NOT NULL, so the null
+ * total `GAP-294` measured in production could not occur in a suite that computes from it.
  */
 class ZeroValueReturnCouponTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const STORE = 37;
 
     /** The line a refund has already emptied, and the line that still carries value. */
@@ -106,26 +117,47 @@ class ZeroValueReturnCouponTest extends TestCase
     /** 0.00 (emptied) + 40.00 of goods, plus 17.50 of tax. */
     private const ORDER_TOTAL = 57.50;
 
+    /**
+     * The money columns this suite's arithmetic is about -- asserted to exist, never created.
+     *
+     * @var list<string>
+     */
+    private const MONEY_COLUMNS = [
+        'product_price', 'tax_price', 'delivery_price', 'coupon_price',
+        'final_price', 'return_price', 'delivered_status', 'return_status', 'product_json',
+    ];
+
     protected function setUp(): void
     {
         parent::setUp();
 
+        /* `RefreshDatabase` runs `migrate:fresh` on whatever connection it is given, so pointing
+           this suite at a real database would drop it. Kept from the hand-built version. */
         $this->assertSame(
             ':memory:',
             config('database.connections.sqlite.database'),
             'this suite must only ever run against sqlite :memory:'
         );
-
-        $this->createSchema();
     }
 
-    protected function tearDown(): void
+    /** GAP-331's premise: the schema this suite reasons about is the one the migrations ship. */
+    public function test_premise_every_money_column_this_suite_reasons_about_is_in_the_migrated_schema(): void
     {
-        foreach (['order_coupon_details', 'orders', 'product_variants', 'products', 'settings', 'stores'] as $table) {
-            Schema::dropIfExists($table);
-        }
+        $this->assertTrue(Schema::hasTable('orders'), 'premise: `orders` is a migrated table');
 
-        parent::tearDown();
+        $missing = array_values(array_filter(
+            self::MONEY_COLUMNS,
+            static fn (string $column): bool => ! Schema::hasColumn('orders', $column)
+        ));
+
+        $this->assertSame(
+            [],
+            $missing,
+            'this suite computes coupon-clamped returns from columns the migrated `orders` table '
+            . 'does not have: ' . implode(', ', $missing) . '. It used to build the table itself, '
+            . 'which is why a column that does not ship went unnoticed. Do not answer this by '
+            . 'building the table here again.'
+        );
     }
 
     /*
@@ -228,6 +260,75 @@ class ZeroValueReturnCouponTest extends TestCase
             . 'door. Measured before the fix: ' . number_format(self::ORDER_TOTAL + self::COUPON, 2)
             . ' where ' . number_format(self::ORDER_TOTAL, 2) . ' is owed.'
         );
+    }
+
+    /**
+     * THE RESIDUAL THIS ROW RECORDS, NOW PINNED INSTEAD OF ONLY WRITTEN DOWN (2026-11-26).
+     * =============================================================================================
+     *
+     * `GAP-261`'s disposition records that `orders.final_price` CAN STILL END NEGATIVE, by a
+     * different cause, and that it was "reported, not repaired" -- deliberately, because flooring
+     * `final_price` here would hide the recorded-versus-configured coupon disagreement rather than
+     * fix it (`orders.coupon_price` holds the coupon's CONFIGURED number while the child row holds
+     * what was charged -- the P4-F134/F135 question).
+     *
+     * IT WAS RECORDED IN PROSE AND IN NO TEST. So the clamp's own boundary -- "it floors a NEGATIVE
+     * returned total, and this total is positive" -- was not falsifiable: a later change that
+     * floored `final_price` would close this silently, and a regression that widened it would be
+     * equally silent. This case asserts the figure as it is. It is NOT a licence to leave it:
+     * repairing it needs the coupon question settled first, and when it is, INVERT this case.
+     *
+     * THE ARITHMETIC, so a reviewer can check it without running anything. Goods 90.00 + 40.00,
+     * `orders.coupon_price` 100.00 already taken off, so `final_price` is 30.00 at rest. The detail
+     * row's `coupon_discount_number` is 0.00, so the clamp subtracts nothing.
+     *
+     *     first return  (90.00):  original 30.00,  returned max(0, 90-0)  =  90.00  ->  -60.00
+     *     second return (40.00):  original -60.00 + 90.00 = 30.00,
+     *                             returned max(0, 130-0) = 130.00         ->  -100.00
+     *
+     * On this `cod` order -100.00 is an instruction to hand 100.00 over at the door.
+     */
+    public function test_the_recorded_residual_still_drives_final_price_negative(): void
+    {
+        $this->productsFor([self::EMPTIED_PRODUCT => 90.00, self::LIVE_PRODUCT => self::LIVE_PRICE]);
+
+        $order = $this->orderWithLines([
+            [
+                'product_id' => self::EMPTIED_PRODUCT, 'variant_id' => 0,
+                'qty' => 1, 'final_price' => 90.00, 'return' => 0, 'store_id' => self::STORE,
+            ],
+            [
+                'product_id' => self::LIVE_PRODUCT, 'variant_id' => 0,
+                'qty' => 1, 'final_price' => self::LIVE_PRICE, 'return' => 0, 'store_id' => self::STORE,
+            ],
+        ], 130.00, [
+            'coupon_price' => 100.00,
+            'tax_price' => 0,
+            /* The coupon is already off the payable, which is the state a real discounted order is in. */
+            'final_price' => 30.00,
+        ]);
+
+        /* The detail row says the coupon took NOTHING off, which is the disagreement itself. */
+        $this->attachCoupon($order, ['type' => 'flat', 'number' => 0.00]);
+
+        foreach ([self::EMPTIED_PRODUCT, self::LIVE_PRODUCT] as $productId) {
+            $result = Order::product_return([
+                'order_id' => $order->id, 'product_id' => $productId, 'variant_id' => 0,
+            ]);
+
+            $this->assertSame('success', $result['status'] ?? null,
+                'premise: the return was accepted: ' . ($result['message'] ?? ''));
+        }
+
+        $this->assertSame(130.00, $this->returnedOf($order->id),
+            'premise: both lines were counted as returned, without which the total below is not '
+            . 'the figure GAP-261 recorded');
+
+        $this->assertSame(-100.00, $this->totalOf($order->id),
+            'GAP-261\'s recorded residual has moved. It is NOT closed by the clamp -- the clamp '
+            . 'floors a negative RETURNED total and this one is positive (130.00). If the '
+            . 'recorded-versus-configured coupon question has been settled and this is now '
+            . 'floored, INVERT this case and say which decision did it; do not delete it.');
     }
 
     /** AND THE RECORDED RETURNED VALUE IS NOT NEGATIVE EITHER. */
@@ -606,10 +707,10 @@ class ZeroValueReturnCouponTest extends TestCase
     }
 
     /** @param array<int, array<string, mixed>> $lines */
-    private function orderWithLines(array $lines, float $goods): Order
+    private function orderWithLines(array $lines, float $goods, array $overrides = []): Order
     {
         $order = new Order();
-        $order->forceFill([
+        $order->forceFill(array_merge([
             'product_order_id' => 'SS-GAP261-' . uniqid(),
             'customer_id' => 1,
             'store_id' => self::STORE,
@@ -622,97 +723,10 @@ class ZeroValueReturnCouponTest extends TestCase
             'return_price' => 0,
             'payment_type' => 'cod',
             'payment_status' => 'Unpaid',
-            'order_status' => 1,
             'delivered_status' => 1,
             'return_status' => 0,
-        ])->save();
+        ], $overrides))->save();
 
         return $order;
-    }
-
-    private function createSchema(): void
-    {
-        foreach (['order_coupon_details', 'orders', 'product_variants', 'products', 'settings', 'stores'] as $table) {
-            Schema::dropIfExists($table);
-        }
-
-        Schema::create('stores', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('email');
-            $table->string('theme_id');
-            $table->string('slug');
-            $table->unsignedBigInteger('created_by');
-            $table->timestamps();
-        });
-
-        /* Order::order_status_change() reaches Utility::GetValueByName() on the way in, which
-           reads this table; without it the suite errs before its first assertion. */
-        Schema::create('settings', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->text('value')->nullable();
-            $table->unsignedBigInteger('store_id')->nullable();
-            $table->unsignedBigInteger('created_by')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('products', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->integer('track_stock')->default(0);
-            $table->string('stock_order_status')->default('not_allow');
-            $table->decimal('price', 15, 2)->default(0);
-            $table->integer('product_stock')->default(0);
-            $table->integer('variant_product')->default(0);
-            $table->unsignedBigInteger('store_id')->nullable();
-            $table->unsignedBigInteger('created_by')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('product_variants', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('product_id');
-            $table->integer('stock')->default(0);
-            $table->unsignedBigInteger('store_id')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('orders', function (Blueprint $table) {
-            $table->id();
-            $table->string('product_order_id')->nullable();
-            $table->unsignedBigInteger('customer_id')->nullable();
-            $table->unsignedBigInteger('store_id')->nullable();
-            $table->text('product_json')->nullable();
-            $table->decimal('product_price', 15, 2)->default(0);
-            $table->decimal('tax_price', 15, 2)->default(0);
-            $table->decimal('delivery_price', 15, 2)->default(0);
-            $table->decimal('coupon_price', 15, 2)->default(0);
-            $table->decimal('final_price', 15, 2)->default(0);
-            $table->decimal('return_price', 15, 2)->default(0);
-            $table->string('payment_type')->nullable();
-            $table->string('payment_status')->nullable();
-            $table->integer('order_status')->default(0);
-            $table->integer('delivered_status')->default(0);
-            $table->integer('return_status')->default(0);
-            /* An Order observer stamps these on every insert. */
-            $table->string('currency_code')->nullable();
-            $table->string('currency_symbol')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('order_coupon_details', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('order_id');
-            $table->string('product_order_id')->nullable();
-            $table->unsignedBigInteger('coupon_id')->nullable();
-            $table->string('coupon_name')->nullable();
-            $table->string('coupon_code')->nullable();
-            $table->string('coupon_discount_type')->nullable();
-            $table->decimal('coupon_discount_number', 15, 2)->default(0);
-            $table->decimal('coupon_discount_amount', 15, 2)->default(0);
-            $table->decimal('coupon_final_amount', 15, 2)->default(0);
-            $table->timestamps();
-        });
     }
 }

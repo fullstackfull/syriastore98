@@ -1,0 +1,23 @@
+  SS_P3_STORES="p3fixt-no-theme" -- NARROWED RUN over 1 of 5 stores. These figures are NOT the published five-store matrix.
+
+  40 page load(s) over 8 store/locale/appearance combinations
+  1 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8974
+
+  !! 8 combination(s) yielded NO product link from /home, so product detail was NOT scanned for them (not a pass, a gap in this run):
+     fallback/en/light
+     fallback/en/dark
+     fallback/en/auto/os-lt
+     fallback/en/auto/os-dk
+     fallback/ar/light
+     fallback/ar/dark
+     fallback/ar/auto/os-lt
+     fallback/ar/auto/os-dk
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, tags wcag2a/wcag2aa/wcag21a/wcag21aa
+    no violations of the rules axe can automate.
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

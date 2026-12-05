@@ -363,3 +363,104 @@
         transition: none;
     }
 }
+
+/* 7. GAP-273 — THE PDF CONVERSION ACTION HAD NO GLYPH AT ALL, WHICH IS NOT WHAT ITS ROW SAYS.
+      -------------------------------------------------------------------------------------------
+      The row records `ProductsPDF`'s printer icon as "1.00:1 white-on-white in light mode", from
+      an inline `style="color: white"` on the icon. The inline style is real. The reading is not:
+      measured on the rendered card with every storefront stylesheet loaded, the icon computes
+
+          content: none      font-family: Roboto, sans-serif      box: 0 x 0
+
+      because `ti ti-printer` is a TABLER class and no storefront stylesheet declares it. Tabler is
+      a merchant-admin asset; the storefront ships Font Awesome. So there is no glyph to be white,
+      in either theme or either direction, and the 1.00:1 was the element's INHERITED colour read
+      on an element with no painted content — the same false positive this project has recorded
+      before, where a probe measured an anchor's inherited colour on an element that had no text.
+      The control was not illegible. It was empty.
+
+      WHY THIS NEEDS NO `!important`, WHICH THE ROW EXPECTED IT TO.
+      An inline style is a declaration for THE ELEMENT. It is not a declaration for the element's
+      `::before`, which merely INHERITS `color` when nothing else sets it. So an author rule on the
+      pseudo-element wins by being the only declaration there, at (0,3,1) against nothing. This is
+      the same remedy this project already uses when a host rule cannot be out-specified — put the
+      ink somewhere the host declaration cannot reach — applied to a pseudo-element instead of to a
+      wrapper element, because the markup here is vendored and may not be edited.
+
+      THE GLYPH COMES FROM THE FONT THE STOREFRONT ALREADY LOADS. `.fa-print` is declared in
+      `themes/stylique/assets/css/all.min.css` as `--fa: "\f02f"`, and a probe injecting
+      `fas fa-print` into the rendered card paints 16x16 in "Font Awesome 6 Free". No new asset, no
+      new request, and nothing added to the vendored module.
+
+      THE COLOUR IS A TOKEN, NOT A HEX, because the storefront card is white in light and
+      rgb(38,43,51) in dark: a fixed ink would repeat the original defect in the other theme.
+      `--ss-fg-muted` is the family the three sibling actions already sit in. */
+.product-pdf-btn i.ti-printer::before {
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    content: "\f02f";
+    color: var(--ss-fg-muted);
+}
+
+/* ===================================================================================
+   PRODUCT-DETAIL STOCK STATUS — `P03-A-03`, and it failed in BOTH appearances
+   ===================================================================================
+
+   MEASURED by axe over 96 loads, and it was reported in ALL FOUR appearance states, not
+   just light: `text-green-600` (#16a34a) reads 3.30:1 on white and 4.32:1 on
+   rgb(38,43,51), against a 4.5:1 floor for normal text. A first reading of the evidence
+   called this "light only" because 4.31:1 looked like a pass; it is not — 4.5:1 is the
+   floor, and the dark rows are in the same output.
+
+   THE LIGHT FIX IS A UTILITY AND THE DARK FIX CANNOT BE. Light moves to `green-700`
+   (#15803d, 5.02:1) in the view itself, because a Tailwind utility is what paints there
+   and this layer touches no light-mode rule. Dark needs to go the OTHER way — a darker
+   green on a dark surface is worse (green-700 is 2.84:1 on rgb(38,43,51)) — so the dark
+   value is set here, where the two-arm pattern can express it.
+
+   SCOPED TO THE COMPONENT, DELIBERATELY. `text-green-600` appears 10 times and
+   `text-red-500` 51 times across the storefront views, and a blanket override of those
+   utilities would repaint elements nothing in this slice measured. The systemic question
+   is recorded for the owner rather than answered by a wide `!important`.
+
+   AND THE OUT-OF-STOCK BRANCH IS FIXED THOUGH NOTHING MEASURED IT. `text-red-600`
+   (#dc2626) is 4.83:1 on white — a pass, left alone — but 2.95:1 on rgb(38,43,51), a
+   FAIL. axe never saw it because the fixture product was in stock, so that branch never
+   rendered. Fixing the measured twin and leaving this one would have been the defect
+   this project names worst.
+
+   The two dark values: `green-400` (#4ade80) 8.17:1 and `red-400` (#f87171) 5.14:1 on
+   rgb(38,43,51). Both are comfortable enough to hold on the other themes' dark surfaces. */
+[data-ss-theme="dark"] .stock_status_color.text-green-700 { color: #4ade80 !important; }
+[data-ss-theme="dark"] .stock_status_color.text-red-600   { color: #f87171 !important; }
+
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .stock_status_color.text-green-700 { color: #4ade80 !important; }
+    [data-ss-theme="auto"] .stock_status_color.text-red-600   { color: #f87171 !important; }
+}
+
+/* ===================================================================================
+   PRODUCT-DETAIL VERIFIED-PURCHASE MARKER — `CUST-005`
+   ===================================================================================
+
+   The same two-arm problem as the stock status above, and deliberately the same two
+   measured values rather than a second green chosen by eye.
+
+   `front_end/common/product/reviews.blade.php` paints the marker `text-green-700`
+   (#15803d), which `P03-A-03` measured at 5.02:1 on white — a pass. The dark arm cannot
+   be a utility for the reason that block states: a darker green on rgb(38,43,51) is
+   worse, not better (green-700 is 2.84:1 there). `green-400` (#4ade80) is 8.17:1 on the
+   same surface and is what the sibling already uses.
+
+   SCOPED TO THE COMPONENT, for the sibling's reason: `text-green-600` and `text-green-700`
+   appear across the storefront views, and a blanket override would repaint elements
+   nothing in this slice measured. The selector is the marker's own class.
+
+   The marker is the ONLY coloured text this surface adds. Everything else in the review
+   list uses `text-gray-600` / `text-gray-700` / `text-gray-300`, which the layer at the
+   top of this file already remaps, so no further rule is needed. */
+[data-ss-theme="dark"] .storefront-review-verified { color: #4ade80 !important; }
+
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .storefront-review-verified { color: #4ade80 !important; }
+}

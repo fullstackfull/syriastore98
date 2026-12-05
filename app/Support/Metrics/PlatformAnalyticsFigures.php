@@ -28,10 +28,17 @@ use Shetabit\Visitor\Models\Visit;
  *   - `forPlatform()` -- `PlatformAnalyticsController`, behind `PlatformOperatorOnly` ON THE ROUTE,
  *     which answers 403 (never 401 — the shipped Flutter app forces a logout on any 401).
  *   - `topStoresByOrderValue()` and `topStoresByPageViews()` -- `HomeController::
- *     handleSuperAdmin()`, which carries NO route middleware of its own. Its gate is the dispatch in `HomeController::index()`: an exact,
- *     case-sensitive `$user->type == 'super admin'`, stricter than `UserPolicy::isOperator()`.
+ *     handleSuperAdmin()`, which carries NO route middleware of its own. Its gate is the dispatch in `HomeController::index()`: a
+ *     `UserPolicy::isOperator($user)` call -- the SAME definition `PlatformOperatorOnly` uses.
  *     `OperatorDashboardTopStoresTest` holds a merchant out of it, and a mutation that dispatches
- *     every signed-in user there is caught.
+ *     every signed-in user there is caught. THIS CLAUSE WENT STALE A SECOND TIME, in the direction
+ *     that produces a MISSED finding: it named an exact `$user->type == 'super admin'` and called
+ *     it STRICTER than `isOperator()`. That comparison is gone -- `ADM-001`/`GAP-231` replaced it
+ *     with `isOperator()` precisely BECAUSE the two disagreed for `'super admin '` -- and the
+ *     surviving helper lowercases and rtrims, so it ADMITS `'Super Admin'` and a trailing space,
+ *     which `==` refused. Both are operator-only in substance and the looser one is the correct
+ *     one; what was wrong was a paragraph whose whole job is to say which caller is gated by what.
+ *     Found by an independent authorization review, not by a test: nothing reads a docblock.
  *
  * A third caller must bring a third gate. Nothing in this class will refuse it.
  *
@@ -67,6 +74,13 @@ final class PlatformAnalyticsFigures
 
     /**
      * @return array<string, mixed> tiles for resources/views/platform/analytics.blade.php
+     *
+     * GAP-152 / P05-04: `stores`, `orders`, `visits`, `buyers` and `retention` are each a
+     * `CaveatedFigure`, whose words are derived from its caveat list. `payments`, `profit`,
+     * `devices` and `sources` are NOT single figures -- they are `rows` blocks, and the carrier
+     * holds one value -- so they keep the three-key array shape `FigureCsv::currencyRows()` and
+     * `breakdownRows()` read. That remainder is deliberate and is named rather than left to be
+     * rediscovered.
      */
     public static function forPlatform(?CarbonInterface $now = null): array
     {
@@ -86,6 +100,7 @@ final class PlatformAnalyticsFigures
             'profit' => self::profit($coverage),
             'devices' => self::devices($storeIds, $now),
             'sources' => self::sources($storeIds, $now),
+            'loyalty' => self::loyalty($storeIds, $now),
             'coverage' => $coverage,
         ];
     }
@@ -141,19 +156,25 @@ final class PlatformAnalyticsFigures
     }
 
     /** @param array{included: list<int>, excluded: list<int>, verifiedFrom: ?CarbonImmutable, allComplete: bool, undatedWithoutRow: int} $coverage */
-    private static function stores(array $storeIds, array $coverage): array
+    private static function stores(array $storeIds, array $coverage): CaveatedFigure
     {
         $excluded = count($coverage['excluded']);
 
-        return [
-            'value' => self::ltr(number_format(count($storeIds))),
-            'period' => __('now'),
-            'hint' => $excluded === 0
-                ? __('Every store on the platform. All of them have a financial record that can be read.')
-                : __('Every store on the platform. :count of them have no financial record this view can read, so they are left out of the money figures below rather than counted as zero.', [
-                    'count' => self::ltr(number_format($excluded)),
-                ]),
-        ];
+        /* A COUNT OF STORES, so no caveat in the vocabulary describes a known limit of it: every
+           one of the twelve keys qualifies a money or a records-based figure. What this tile has to
+           say is which stores the money figures below it leave out, and that is its meaning. */
+        return CaveatedFigure::of(
+            self::ltr(number_format(count($storeIds))),
+            __('now'),
+            [],
+            [
+                $excluded === 0
+                    ? __('Every store on the platform. All of them have a financial record that can be read.')
+                    : __('Every store on the platform. :count of them have no financial record this view can read, so they are left out of the money figures below rather than counted as zero.', [
+                        'count' => self::ltr(number_format($excluded)),
+                    ]),
+            ],
+        );
     }
 
     /** How many stores each currency's list shows -- the panel has always been a top five. */
@@ -493,7 +514,7 @@ final class PlatformAnalyticsFigures
     }
 
     /** @param list<int> $storeIds */
-    private static function orders(array $storeIds, CarbonImmutable $now): array
+    private static function orders(array $storeIds, CarbonImmutable $now): CaveatedFigure
     {
         if ($storeIds === []) {
             return self::nothingYet(__('No store exists yet, so there is nothing to count.'));
@@ -504,11 +525,24 @@ final class PlatformAnalyticsFigures
             self::recentWindow($now)
         );
 
-        return [
-            'value' => self::ltr(number_format($result->rowCount())),
-            'period' => self::recentPeriod(),
-            'hint' => __('Orders placed in every store, whatever their payment status. A count of orders is not a count of sales: an unpaid or cancelled order is counted here.'),
-        ];
+        /*
+         * GAP-152 — `CaveatedFigure::of()` AND NOT `::from($result, ...)`, WHICH WOULD BE WRONG HERE.
+         *
+         * The figure is `rowCount()`: a COUNT of orders. `GrossMerchandiseValue` attaches
+         * `MetricCaveat::FLOAT_PRECISION` because the SUM it computes comes off `orders.final_price`,
+         * and `MetricResult::make()` adds `MIXED_CURRENCY` when the rows span currencies -- both
+         * qualify the money, neither qualifies the count, and this tile prints no money at all.
+         * `from()` would therefore tell an operator that a whole number of orders "is stored at
+         * limited precision", which is a caveat the figure's own basis does not support. GAP-217
+         * made the same call for `_sales_stats`: "`Orders` and `Items ordered` are counts and
+         * correctly carry no money caveat."
+         */
+        return CaveatedFigure::of(
+            self::ltr(number_format($result->rowCount())),
+            self::recentPeriod(),
+            [],
+            [__('Orders placed in every store, whatever their payment status. A count of orders is not a count of sales: an unpaid or cancelled order is counted here.')],
+        );
     }
 
     /**
@@ -532,7 +566,7 @@ final class PlatformAnalyticsFigures
      *
      * @param  list<int>  $storeIds
      */
-    private static function buyers(array $storeIds, CarbonImmutable $now): array
+    private static function buyers(array $storeIds, CarbonImmutable $now): CaveatedFigure
     {
         if ($storeIds === []) {
             return self::nothingYet(__('No store exists yet, so there is nothing to count.'));
@@ -543,7 +577,8 @@ final class PlatformAnalyticsFigures
             self::recentWindow($now)
         );
 
-        $hint = __('People who can be recognised again, counted once each across the whole platform. Every order is counted whatever its payment status. One person with accounts in two stores is counted in each, because nothing links the two accounts.');
+        $meaning = [__('People who can be recognised again, counted once each across the whole platform. Every order is counted whatever its payment status. One person with accounts in two stores is counted in each, because nothing links the two accounts.')];
+        $statedAs = [];
 
         if (($unattributed = (int) ($figures->notes()['orders_without_identifiable_customer'] ?? 0)) > 0) {
             /*
@@ -563,16 +598,30 @@ final class PlatformAnalyticsFigures
              * declared key rather than fixing the wording of a new one also means the two tiles
              * cannot drift apart again.
              */
-            $hint .= ' '.__('Orders with no customer account, excluded: :count.', [
+            $excluded = __('Orders with no customer account, excluded: :count.', [
                 'count' => self::ltr(number_format($unattributed)),
             ]);
+
+            $meaning[] = $excluded;
+
+            /* GAP-152: `CustomerRetention` attaches `UNIDENTIFIED_CUSTOMERS_EXCLUDED` on exactly
+               this count, and this sentence says HOW MANY where the vocabulary says "some". Guarded
+               because a statement for a caveat the figure does not carry is an exception. */
+            if (in_array(MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED, $figures->caveats(), true)) {
+                $statedAs[MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED] = $excluded;
+            }
         }
 
-        return [
-            'value' => self::ltr(number_format($figures->identifiedCustomers())),
-            'period' => self::recentPeriod(),
-            'hint' => $hint,
-        ];
+        /* The metric's own list, WHOLE -- `CustomerRetention` is not a `MetricResult`, so this is
+           `of()`'s documented second door, and hand-picking a subset here is the per-view omission
+           the carrier exists to prevent. */
+        return CaveatedFigure::of(
+            self::ltr(number_format($figures->identifiedCustomers())),
+            self::recentPeriod(),
+            $figures->caveats(),
+            $meaning,
+            $statedAs,
+        );
     }
 
     /**
@@ -605,14 +654,14 @@ final class PlatformAnalyticsFigures
      *
      * @param  array{included: list<int>, excluded: list<int>, verifiedFrom: ?CarbonImmutable, allComplete: bool, undatedWithoutRow: int}  $coverage
      */
-    private static function retention(array $coverage): array
+    private static function retention(array $coverage): CaveatedFigure
     {
         if ($coverage['included'] === []) {
-            return [
-                'value' => null,
-                'period' => __('not yet available'),
-                'hint' => __('Repeat purchase is measured over the period the financial record can vouch for, and no store has such a period yet. Nothing is reconstructed.'),
-            ];
+            /* No metric ran, so there are no caveats to carry -- only the reason there is no
+               figure, which is itself the whole disclosure. */
+            return CaveatedFigure::of(null, __('not yet available'), [], [
+                __('Repeat purchase is measured over the period the financial record can vouch for, and no store has such a period yet. Nothing is reconstructed.'),
+            ]);
         }
 
         $window = $coverage['verifiedFrom'] === null
@@ -626,12 +675,13 @@ final class PlatformAnalyticsFigures
             ? __('all time')
             : __('from :date', ['date' => $coverage['verifiedFrom']->isoFormat('D MMM YYYY')]);
 
+        /* The metric's own list, WHOLE -- `of()`'s second door, as `buyers()` above. */
+        $caveats = $figures->caveats();
+
         if ($rate === null) {
-            return [
-                'value' => null,
-                'period' => $period,
-                'hint' => __('No order in this period belongs to a customer who could be recognised again, so there is nothing to divide by. Orders placed without a customer account cannot be attributed to a person.'),
-            ];
+            return CaveatedFigure::of(null, $period, $caveats, [
+                __('No order in this period belongs to a customer who could be recognised again, so there is nothing to divide by. Orders placed without a customer account cannot be attributed to a person.'),
+            ]);
         }
 
         $notes = [
@@ -653,23 +703,39 @@ final class PlatformAnalyticsFigures
             $notes[] = __('The period shown is the latest start among the stores included, because a rate across stores is only as complete as its least complete contributor.');
         }
 
+        $statedAs = [];
+
         if (($unattributed = (int) ($figures->notes()['orders_without_identifiable_customer'] ?? 0)) > 0) {
-            $notes[] = __('Orders with no customer account, excluded: :count.', [
+            $excluded = __('Orders with no customer account, excluded: :count.', [
                 'count' => self::ltr(number_format($unattributed)),
             ]);
+
+            $notes[] = $excluded;
+
+            if (in_array(MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED, $caveats, true)) {
+                $statedAs[MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED] = $excluded;
+            }
         }
 
         if (($unrowed = (int) ($figures->notes()['orders_without_ledger_row'] ?? 0)) > 0) {
-            $notes[] = __('Orders with no financial record, which this basis cannot see: :count.', [
+            $missing = __('Orders with no financial record, which this basis cannot see: :count.', [
                 'count' => self::ltr(number_format($unrowed)),
             ]);
+
+            $notes[] = $missing;
+
+            if (in_array(MetricCaveat::ENTITLEMENT_RECORD_INCOMPLETE, $caveats, true)) {
+                $statedAs[MetricCaveat::ENTITLEMENT_RECORD_INCOMPLETE] = $missing;
+            }
         }
 
-        return [
-            'value' => self::ltr(number_format($rate * 100, 2).'%'),
-            'period' => $period,
-            'hint' => implode(' ', $notes),
-        ];
+        return CaveatedFigure::of(
+            self::ltr(number_format($rate * 100, 2).'%'),
+            $period,
+            $caveats,
+            $notes,
+            $statedAs,
+        );
     }
 
     private static function payments(array $coverage): array
@@ -894,8 +960,8 @@ final class PlatformAnalyticsFigures
      *      DISCLOSED rather than folded into the figure -- the same choice `payments()` makes for
      *      a store whose ledger can vouch for nothing.
      *
-     * THE SENTENCES ARE CONDITIONAL, and that is deliberate. `visitCoverageNote()` on the merchant
-     * side records the reasoning: a permanent "data may be incomplete" note on every render is not
+     * THE SENTENCES ARE CONDITIONAL, and that is deliberate. `VisitCoverage::partialPeriodNote()`
+     * on the merchant side records the reasoning: a permanent "data may be incomplete" note on every render is not
      * a disclosure, it is wallpaper -- merchants stop reading it and the real warning loses its
      * meaning. So the attribution sentence appears only when the window actually reaches back past
      * the start, and the never-logged sentence only when such a store exists.
@@ -907,9 +973,8 @@ final class PlatformAnalyticsFigures
      * that ships without one.
      *
      * @param  list<int>  $storeIds
-     * @return array{value: ?string, period: string, hint: string}
      */
-    private static function visits(array $storeIds, CarbonImmutable $now): array
+    private static function visits(array $storeIds, CarbonImmutable $now): CaveatedFigure
     {
         if ($storeIds === []) {
             return self::nothingYet(__('No store exists yet, so there is nothing to count.'));
@@ -963,11 +1028,16 @@ final class PlatformAnalyticsFigures
             ]);
         }
 
-        return [
-            'value' => self::ltr(number_format($visits)),
-            'period' => self::recentPeriod(),
-            'hint' => implode(' ', $notes),
-        ];
+        /* A COUNT OF REQUESTS, so no money caveat applies; the two things that limit it -- when
+           attribution began, and the stores that have logged nothing -- are stated above and are
+           not `MetricCaveat` keys, because the vocabulary has none for page-view coverage. Adding
+           one would be a claim this slice has not measured a basis for. */
+        return CaveatedFigure::of(
+            self::ltr(number_format($visits)),
+            self::recentPeriod(),
+            [],
+            $notes,
+        );
     }
 
     /**
@@ -1226,6 +1296,157 @@ final class PlatformAnalyticsFigures
         ];
     }
 
+    /**
+     * LOYALTY POINT MOVEMENTS, ACROSS TENANTS -- `P05-14` / `P05-11` / `MKT-005`, §17.
+     *
+     * THE FOURTH INSTANCE OF ONE RECORDED OMISSION, AND THE REASON IT IS WORTH NAMING. `P05-14`'s
+     * requirement is *"the SAME metrics across tenants"*, and this pair of screens has lost a
+     * figure at the merchant/operator boundary three times already: the campaign breakdown reached
+     * the screen and not the file, `retention` repeated it, and the operator screen went for two
+     * days without a `retention` counterpart its merchant twin had. `MerchantAnalyticsFigures::
+     * loyalty()` shipped on 2026-11-29 under `P05-11` and `forPlatform()` had no loyalty key, so
+     * the operator could not see across tenants a programme that moves customers' balances.
+     *
+     * WHY THIS COUNTERPART IS BUILDABLE WHILE THREE OTHERS ARE NOT, which is the one judgement in
+     * it. `P05-14`'s Gap splits the groups with no operator counterpart into *owner decision first*
+     * -- `conversion` (`D-N32`: the basis has never been accepted), `channels` and `campaigns`
+     * (`D-N41` / `D-N42`: what a row cap MEANS across tenants decides the SQL) -- and *blocked by a
+     * data gate* (`redemptions`: `order_coupon_details` carries no `store_id`). **Loyalty is in
+     * neither class**, and could not have been: it did not exist when that split was measured.
+     * Nothing here needs a decision, because nothing here is new:
+     *
+     *   - `LoyaltyPointActivity` already takes a {@see MetricScope} as a REQUIRED first parameter
+     *     and applies it in the same expression that names the table, so widening the scope is the
+     *     whole of the change -- no query is written here.
+     *   - The six quantities are COUNTS and POINT TOTALS. There is no currency column on
+     *     `loyalty_point_transactions` at all, so decision 1 of this class (money is reported per
+     *     currency and never summed) does not arise, and no cross-store total can be dishonest for
+     *     want of an exchange rate.
+     *   - §17 already states what the log cannot answer -- gross points redeemed, the money value
+     *     of a point, total points outstanding -- and those statements travel through the metric's
+     *     own caveats rather than being re-worded here. **No figure is redefined on this screen's
+     *     authority**, which is the thing engineering may not do: a figure is a claim, and §17 is
+     *     where the claim is written.
+     *
+     * THE LEDGER IS NOT CONSULTED, AND THAT IS NOT AN OVERSIGHT. `payments()`, `profit()` and
+     * `retention()` take `$coverage` because they read `store_order_financials` and a sum is only
+     * as covered as its least-covered contributor. A loyalty movement is a FOURTH record (§17 /
+     * `LoyaltyPointActivity`'s own docblock on why it is not a `Metric` subclass): it carries no
+     * order total and no payment state, so `LedgerCoverage` says nothing whatever about whether it
+     * was logged. Its coverage question is answered by the log itself, through
+     * `LoyaltyPointFigures::observedFrom()` and the `LOYALTY_LOG_COVERAGE` caveat.
+     *
+     * SO THE SCOPE IS EVERY STORE, NOT THE LEDGER'S INCLUDED SET -- a store excluded from the money
+     * figures for want of a financial record may still run a loyalty programme, and leaving it out
+     * would under-report the platform's movements for a reason that has nothing to do with points.
+     *
+     * NOTHING OBSERVED IS NOT A ZERO, the same distinction the merchant panel draws: a platform
+     * whose log has never seen a movement has no figure, and printing six confident zeroes would
+     * say the programme ran and did nothing. The two zero branches below are the no-store case
+     * (`MetricScope::stores([])` THROWS -- `whereIn('store_id', [])` compiles to `0 = 1`) and the
+     * nothing-ever-logged case, and they are different facts.
+     *
+     * THE ROW LABELS ARE THE MERCHANT PANEL'S OWN STRINGS, deliberately: the same quantity under
+     * the same name on both screens, so the operator and the merchant cannot read two names for
+     * one figure, and so the Arabic is one translation rather than two.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{label: string, count: string}>, period: string, hint: string}
+     */
+    private static function loyalty(array $storeIds, CarbonImmutable $now): array
+    {
+        [$from, $to] = self::recentBounds($now);
+
+        if ($storeIds === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store exists yet, so there is no loyalty programme and nothing to measure.'),
+            ];
+        }
+
+        $figures = (new LoyaltyPointActivity())->for(
+            MetricScope::stores($storeIds),
+            MetricWindow::between($from, $to),
+        );
+
+        if (! $figures->hasObserved()) {
+            /*
+             * TWO CAUSES, TWO SENTENCES, as the merchant twin already does -- this printed ONE for
+             * both, and an independent review of the slice caught it. `balance_observable` is the
+             * vendored `customers.total_club_point` column read through `LoyaltyBalance`: with it
+             * absent, no balance can move and no movement could ever have been logged, so a
+             * sentence about what the log has seen asserts something about a log that is beside the
+             * point. The wording is the merchant sentence with "this store" widened, because
+             * `LoyaltyBalance::available()` is `Schema::hasColumn()` -- an INSTALLATION-wide fact,
+             * not a per-store one, so across tenants the honest subject is the platform.
+             *
+             * ONE RESIDUAL, NAMED RATHER THAN PAPERED OVER: `LoyaltyPointActivity::for()` also
+             * returns the nothing-observed state when the LOG TABLE itself is absent
+             * (`LoyaltyLedger::available()` is `Schema::hasTable()`), and that case still gets the
+             * movement sentence below. It is not folded in here because the metric's `notes()`
+             * exposes the balance substrate only, and asking `LoyaltyLedger` a second time from
+             * this surface would put two answers to "is it installed" in the application -- which
+             * is the thing `notes()`'s own docblock says it exists to prevent. It is bounded: that
+             * table is first-party, so the state is reachable only before its migration has run.
+             */
+            $reason = ($figures->notes()['balance_observable'] ?? false) === true
+                ? __('No loyalty point movement has been recorded for any store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.')
+                : __('The loyalty points programme is not installed on this platform, so there are no points and no history to show.');
+
+            return [
+                'rows' => [],
+                'period' => self::recentPeriod(),
+                'hint' => $reason,
+            ];
+        }
+
+        /*
+         * THE MEANING SENTENCES. The second is the merchant panel's own claim with "this store"
+         * widened to every store and nothing else changed: a point's money value is read from the
+         * store's settings at the moment of an order and recorded against no movement, so across
+         * tenants it is not merely unrecorded but would need a different rate per store. The
+         * conclusion is the same and is §17's, so it is stated in §17's terms.
+         */
+        $notes = [
+            __('Movements of shoppers\' loyalty point balances across every store, read from the movement log.'),
+            __('Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.'),
+            __('A discount applied without reducing a balance moves nothing, so it is not counted as points spent.'),
+        ];
+
+        $statedAs = [];
+
+        /*
+         * ANSWERED WITH THE ACTUAL DATE, and guarded for the reason the merchant panel records at
+         * its own: the carrier REFUSES a statement for a caveat the figure does not carry, and on a
+         * rendered screen that refusal is an HTTP 500. Across tenants the date is the EARLIEST
+         * movement any store logged -- the opposite convention from `payments()`'s latest
+         * `verifiedFrom`, and for a different question: this says from when the log holds anything
+         * at all, not from when every contributor is covered. A store that installed the programme
+         * later contributes nothing before its own first movement, which is what the sentence says.
+         */
+        if ($figures->hasCaveat(MetricCaveat::LOYALTY_LOG_COVERAGE)) {
+            $statedAs[MetricCaveat::LOYALTY_LOG_COVERAGE] = __('Recorded from :date, the earliest movement any store logged; earlier movements are not included and are not reconstructed.', [
+                'date' => self::ltr($figures->observedFrom()->toDateString()),
+            ]);
+        }
+
+        $disclosure = CaveatedFigure::forFigures(self::recentPeriod(), $figures->caveats(), $notes, $statedAs);
+
+        return [
+            'rows' => [
+                ['label' => __('Points awarded'), 'count' => self::ltr(number_format($figures->pointsAwarded(), 2))],
+                ['label' => __('Net change in points'), 'count' => self::ltr(number_format($figures->netMovement(), 2))],
+                ['label' => __('Times points were spent'), 'count' => self::ltr(number_format($figures->spendMovements()))],
+                ['label' => __('Customers whose balance changed'), 'count' => self::ltr(number_format($figures->customers()))],
+                ['label' => __('Movements where an award and a redemption were combined'), 'count' => self::ltr(number_format($figures->movementsWithARedemptionClaim()))],
+                ['label' => __('Changes with no recorded cause'), 'count' => self::ltr(number_format($figures->unexplainedMovements()))],
+            ],
+            'period' => self::recentPeriod(),
+            'hint' => $disclosure->hint(),
+        ];
+    }
+
     private static function recentWindow(CarbonImmutable $now): MetricWindow
     {
         [$from, $to] = self::recentBounds($now);
@@ -1260,9 +1481,16 @@ final class PlatformAnalyticsFigures
         return __('last :count days', ['count' => number_format(self::RECENT_DAYS)]);
     }
 
-    private static function nothingYet(string $why): array
+    /**
+     * GAP-152 / P05-04 — a carrier, like every other single figure on this screen.
+     *
+     * No metric ran, so there are no caveats to carry: only the reason there is no figure, which is
+     * itself the whole disclosure. `FinanceLedgerFigures::tile()` says the same of its own
+     * no-window branch, in those words.
+     */
+    private static function nothingYet(string $why): CaveatedFigure
     {
-        return ['value' => null, 'period' => __('not yet available'), 'hint' => $why];
+        return CaveatedFigure::of(null, __('not yet available'), [], [$why]);
     }
 
     /**

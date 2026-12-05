@@ -1,0 +1,10 @@
+  CAUGHT   stylique gallery thumbnail (1px) back to the raw brand colour (2.64:1 light -- THE ONLY FAILING ARM; caught by the 3:1 ARITHMETIC)  ->  Tests:    1 failed, 5 passed (30 assertions)
+  CAUGHT   techzonix gallery thumbnail (1px) back to the raw brand colour (3.14:1 dark -- it PASSED, so this is hardening; only the TOKEN case can catch it)  ->  Tests:    1 failed, 5 passed (18 assertions)
+  CAUGHT   greentic gallery thumbnail (1px) back to the raw brand colour (3.08:1 dark -- PASSED by 0.08, the narrowest margin; TOKEN case only)  ->  Tests:    1 failed, 5 passed (18 assertions)
+  CAUGHT   stylique tab strip (2px) back to the raw brand colour (2.64:1 light -- THE ONLY FAILING ARM; caught by the 3:1 ARITHMETIC)  ->  Tests:    1 failed, 5 passed (30 assertions)
+  CAUGHT   techzonix tab strip (2px) back to the raw brand colour (3.14:1 dark -- it PASSED, so this is hardening; only the TOKEN case can catch it)  ->  Tests:    1 failed, 5 passed (18 assertions)
+  CAUGHT   greentic tab strip (2px) back to the raw brand colour (3.08:1 dark -- PASSED by 0.08, the narrowest margin; TOKEN case only)  ->  Tests:    1 failed, 5 passed (18 assertions)
+  CAUGHT   the browser instrument stops measuring the gallery thumbnail (leaving a source claim no browser checks)  ->  Tests:    1 failed (5 assertions)
+  CAUGHT   the browser instrument measures an indicator this file does not (leaving a browser figure with no source-level guard)  ->  Tests:    1 failed (8 assertions)
+
+ALL CAUGHT

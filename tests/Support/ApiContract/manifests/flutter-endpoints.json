@@ -154,11 +154,6 @@
             "commented": false
         },
         {
-            "field": "deleteProductUrl",
-            "path": "/deleteproduct",
-            "commented": false
-        },
-        {
             "field": "addProductUrl",
             "path": "/addproduct",
             "commented": false
@@ -462,6 +457,21 @@
             "field": "deleteOrderNoteUrl",
             "path": "/orders/notes/delete",
             "commented": false
+        },
+        {
+            "field": "updateFulfilmentStageUrl",
+            "path": "/orders/fulfilment-stage",
+            "commented": false
+        },
+        {
+            "field": "announcementsUrl",
+            "path": "/announcements",
+            "commented": false
+        },
+        {
+            "field": "helpTopicsUrl",
+            "path": "/help-topics",
+            "commented": false
         }
     ],
     "fragments": [
@@ -480,6 +490,8 @@
         "pageUrl",
         "andPageUrl",
         "customerIdUrl",
-        "deliveryBoyIdUrl"
+        "deliveryBoyIdUrl",
+        "langUrl",
+        "andSurfaceUrl"
     ]
 }

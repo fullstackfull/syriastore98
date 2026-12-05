@@ -3,6 +3,7 @@
 namespace App\Services\Commerce;
 
 use App\Models\Cart;
+use App\Support\Commerce\DiscountStackPolicy;
 
 /**
  * ONE COUPON, ONE BASKET — the bound the two cart readers never had.  P4-F001 / P4-F063 / P4-F062.
@@ -53,10 +54,22 @@ use App\Models\Cart;
  * in `ApiController::apply_coupon`, and a coupon the basket did not qualify for still reduced the
  * cart's figure, and so the order's total, while `orders.coupon_price` stayed 0.
  *
- * The reading of those two columns is `ApiController::couponSpendRefusal()`'s, verbatim: a null or
- * **zero** limit is NO limit. Both columns default to 0, so reading 0 as "a limit of zero" would
- * silently refuse every coupon in the catalogue —
- * `MultiLineCouponArithmeticTest::test_a_zero_spend_limit_is_no_limit` is the guard.
+ * The reading of those two columns is `App\\Support\\Commerce\\CouponSpendRule`'s — asked, not
+ * copied — and owner ruling `J181` (2026-12-03) changed half of it: a null maximum is no maximum,
+ * and a **zero** maximum is no longer unlimited. `CouponSpendLimitRulingTest` drives all three
+ * states through both cart readers.
+ *
+ * **AND THE REASON THE OLD READING WAS DEFENDED WITH WAS FALSE.** This docblock said "both columns
+ * default to 0, so reading 0 as a limit of zero would silently refuse every coupon in the
+ * catalogue", and `MultiLineCouponArithmeticTest`'s zero-limit case repeated it.
+ * `database/migrations/2023_12_29_092412_create_coupons_table.php` declares both columns
+ * `integer()->nullable()` with **no default**, so an unfilled maximum is NULL, not 0 — which is
+ * exactly the distinction the ruling turns on. `CLAUDE.md` §1: the migrations are not the schema
+ * and a migration's wording is not its column, so it was checked against the migration AND against
+ * the booted schema (`PRAGMA table_info('coupons')`: `notnull=0`, `default=NULL` for both) rather
+ * than believed in either direction. That reading is SQLite's, which is the engine the suite runs
+ * on; no MySQL is installed in this container, re-measured 2026-12-03, so the MySQL default is
+ * taken from the same `nullable()` blueprint and not from a server.
  */
 final class CouponBasketAllocator
 {
@@ -133,8 +146,18 @@ final class CouponBasketAllocator
     }
 
     /**
-     * `ApiController::couponSpendRefusal()`'s reading, which this deliberately mirrors rather than
-     * reinterprets: a null limit is no limit, and so is a limit of **0** — the column default.
+     * THE SHARED SPEND PREDICATE, ASKED RATHER THAN MIRRORED — `App\\Support\\Commerce\\CouponSpendRule`.
+     *
+     * This method used to carry a COPY of `ApiController::couponSpendRefusal()`'s two comparisons,
+     * with a comment saying it mirrored them. Owner ruling `J181` (2026-12-03) changed what a
+     * stored zero maximum means, and a copy is how the shopper's refusal and the cart preview's
+     * arithmetic come to disagree — the failure P1-ORD-01 review item (A) already paid for. So the
+     * reading now comes from the one class both readers and the save path ask, and this method is
+     * the boolean the allocator needs.
+     *
+     * A null limit is still no limit. A **zero** maximum is no longer no limit: see
+     * `CouponSpendRule::maximumState()` and its docblock for why it is refused rather than read as
+     * a ceiling of zero, and for why the MINIMUM's zero is untouched.
      */
     public static function spendIsOutOfRange($coupon, float $baseline): bool
     {
@@ -142,18 +165,11 @@ final class CouponBasketAllocator
             return false;
         }
 
-        $maximum = $coupon->maximum_spend;
-        $minimum = $coupon->minimum_spend;
-
-        if ($maximum !== null && (float) $maximum != 0.0 && $baseline > (float) $maximum) {
-            return true;
-        }
-
-        if ($minimum !== null && (float) $minimum != 0.0 && $baseline < (float) $minimum) {
-            return true;
-        }
-
-        return false;
+        return \App\Support\Commerce\CouponSpendRule::spendRangeRefusal(
+            $coupon->minimum_spend,
+            $coupon->maximum_spend,
+            $baseline
+        ) !== null;
     }
 
     /**
@@ -184,6 +200,30 @@ final class CouponBasketAllocator
             return 0.0;
         }
 
+        /*
+         * `PRICE-005` / owner ruling `J18` — THE STORE'S STACKING RULE, asked once per line.
+         *
+         * Under the default (`DiscountStackPolicy::STACK_ALL`, every store until a merchant
+         * configures otherwise) this short-circuits inside `couponIsSuppressedFor()` before any
+         * query, so nothing about the figure below changes for anybody. Under
+         * `HIGHEST_PRIORITY_ONLY` a line already carrying a higher-priority discount — a live
+         * flash sale, or a `sale_price` — gets no share of the coupon, which is *"do not stack
+         * mutually exclusive promotions"* applied where the per-line decision is actually made.
+         *
+         * THE STORE COMES FROM THE COUPON'S OWN ROW, never from request input. `forBasket()`'s
+         * contract is that the coupon was already resolved AND store-scoped by the caller, so
+         * `store_id` here is server-derived; `CLAUDE.md` §1 records that a predicate built from
+         * caller-supplied input is not a tenant check.
+         *
+         * IT RETURNS BEFORE `$this->flatRemaining` IS TOUCHED, which matters: a suppressed line
+         * must not consume part of a flat coupon's budget, or the remaining lines would silently
+         * share less than the coupon is worth. The shares then still sum to at most the coupon's
+         * value — the one direction that cannot overpay a shopper.
+         */
+        if (DiscountStackPolicy::couponIsSuppressedFor($this->coupon->store_id ?? null, $productId)) {
+            return 0.0;
+        }
+
         if ($this->isFlat) {
             if ($this->basketSubtotal <= 0.0) {
                 return 0.0;
@@ -202,7 +242,7 @@ final class CouponBasketAllocator
              * records at `ApiController.php:3555-3565` -- one 1000.00 product plus a 50.00 product
              * at `qty = -5`, subtotal 750.00 -- with a flat 700.00 coupon: the discount came out at
              * **933.33** and `total_sub_price` at **-183.33**. Negative `carts.qty` is reachable
-             * today through two vendored module writers (`GuardsGatewayReturn.php:621-627`, S29).
+             * today through two vendored module writers (`GuardsGatewayReturn.php:622-628`, S29).
              *
              * For a well-formed basket the shares already sum to exactly `$flatDiscount`, so this
              * budget never binds and the allocation stays order-free -- which is what keeps

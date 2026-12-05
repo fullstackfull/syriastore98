@@ -34,6 +34,20 @@
             <i class="ti ti-chart-bar" aria-hidden="true"></i>
             <span class="ss-visually-hidden">{{ __('Radial Bar Chart') }}</span>
         </a>
+        {{-- SECTION 04-D BULLET 10'S CARRIER REPORT, REACHABLE FROM THE SCREEN IT BELONGS WITH.
+             NO PERMISSION GUARD HERE, AND THAT IS AN ARGUMENT RATHER THAN AN OMISSION: both
+             screens are mapped to `Manage Order Reports` in `ReportPermission::ACTIONS`, so
+             anyone who can read THIS page can read that one, and a `ReportAccess::permits()` call
+             would ask a question whose answer is already yes. A link to a screen held to a
+             DIFFERENT permission would need one — `ReportAccess` exists so a view can ask the
+             same question the middleware will answer.
+             The vendored sidebar seeder is not edited for this: the menu is seeded data and a
+             reachability link in the screen's own family is the host-side way. --}}
+        <a href="{{ route('reports.delivery_performance') }}" class="btn btn-sm btn-primary btn-icon"
+            title="{{ __('Delivery Performance Report') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+            <i class="ti ti-truck-delivery" aria-hidden="true"></i>
+            <span class="ss-visually-hidden">{{ __('Delivery Performance Report') }}</span>
+        </a>
     </div>
 @endsection
 @section('content')

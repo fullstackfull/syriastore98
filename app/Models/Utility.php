@@ -279,6 +279,52 @@ class Utility extends Model
     }
 
     /**
+     * The merchant's own TIME format, in the merchant's own language. `J183` / `GAP-531`.
+     *
+     * THIS METHOD DID NOT EXIST, AND THAT WAS THE WHOLE DEFECT. `setting/system_setting.blade.php`
+     * offers three time formats, `SettingController::SystemSettings()` stores the choice and
+     * `defaultSetting()` seeds `g:i A` into every store -- and nothing in `app/`,
+     * `resources/views/` or `packages/workdo/` ever formatted a time with the value. A merchant
+     * could pick the 24-hour clock, save it, and every clock in the panel stayed on whatever
+     * literal its view had been written with. The owner ruled: *"Implement the declared time-format
+     * preference correctly."* (`J183`.)
+     *
+     * IT IS `dateFormat()`'s SIBLING ON PURPOSE, not a second implementation, so a time gets
+     * `formatMomentForLocale()`'s Carbon `translatedFormat()` exactly as a date does. That is not
+     * decoration: `date('g:i A')` emits a LATIN `PM` whatever the locale is, which is the defect
+     * `P2.5-PKG-M` fixed for dates (a Latin `Nov 6, 2026` inside a right-to-left line) and which a
+     * plain `date()` call here would have reintroduced for two of the three offered formats.
+     *
+     * THE DEFAULT IS THE SHIPPED ONE, AND THE FALLBACK MATTERS MORE THAN IT LOOKS.
+     * `formatMomentForLocale('')` answers `''` by design -- an unusable format must not throw --
+     * so without this limb a store with no `site_time_format` row would print a BLANK where a time
+     * used to be, which is every store created before the setting existed. `g:i A` is the value
+     * `defaultSetting()` seeds and `Utility::Setting()`'s own defaults bag carries.
+     */
+    public static function timeFormat($date)
+    {
+        $format = (string) Utility::GetValueByName('site_time_format');
+
+        return self::formatMomentForLocale($date, $format !== '' ? $format : 'g:i A');
+    }
+
+    /**
+     * A date and a time, each with its OWN stored pattern. `J183` / `GAP-531`.
+     *
+     * WHY THIS EXISTS RATHER THAN A VIEW JOINING THE TWO CALLS: two panel views printed
+     * `->format('Y-m-d H:i')` whole, so the DATE half was ignoring `site_date_format` as well --
+     * a second finding from the same census, and one that contradicted the Date Format control's
+     * own instruction ("The pattern every date in this panel is printed with"). One method means
+     * the join is written once and a view carries no literal at all.
+     */
+    public static function dateTimeFormat($date)
+    {
+        $formatted = trim(self::dateFormat($date) . ' ' . self::timeFormat($date));
+
+        return $formatted;
+    }
+
+    /**
      * P2.5-PKG-M -- the merchant's own date format, in the merchant's own language.
      *
      * FOUND BY LOOKING AT THE ORDER LIST at 390px in Arabic: every row read `Nov 6, 2026`, a Latin
@@ -1235,15 +1281,71 @@ class Utility extends Model
         }
     }
 
-    public static function BuyMoreTheme()
+    /**
+     * THE VENDOR'S ADD-ON CATALOGUE, AND IT MUST NOT BE ABLE TO TAKE A SCREEN DOWN. MARKET-001.
+     *
+     * WHAT THIS RETURNED BEFORE, AND WHAT THAT COST. The body was
+     * `json_decode(file_get_contents('https://ecom-demo.workdo.io/cronjob/addon.json'), true)`
+     * inside a `try`, with `return []` in the catch and **no return statement on the fall-through**:
+     *
+     *   - the fetch fails -> Laravel's `HandleExceptions::handleError` turns the warning into an
+     *     `ErrorException`, which IS an `Exception`, so the catch fires -> `[]`;
+     *   - the fetch succeeds but the payload is empty -> falls off the end -> **null**.
+     *
+     * Both values go straight into a view. `resources/views/module/index.blade.php` guards every
+     * use; `addon/index.blade.php` does `@foreach ($theme['theme'] ...)` and `addon/apps.blade.php`
+     * does `@foreach ($apps['apps'] ...)`, neither guarded. MEASURED by rendering those two views
+     * with each value: **"Undefined array key"**, which Laravel raises as an `ErrorException` and
+     * the operator sees as **HTTP 500**. So `GET /addon` and `GET /addon-apps` were down for any
+     * installation whose egress does not reach that host -- which is the normal state of a
+     * restricted production network, and is not an edge case.
+     *
+     * THREE THINGS CHANGE AND NOTHING ELSE:
+     *
+     *  1. THE SHAPE IS GUARANTEED. The three keys every view reads -- `theme`, `apps`, `add_ons` --
+     *     are always present and always arrays, whatever the remote said. The views are guarded as
+     *     well (belt and braces, since either alone would do and neither is where a reader looks).
+     *  2. `\Throwable`, NOT `\Exception`. A PHP `Error` -- `json_decode` on a resource, a TypeError
+     *     from a changed payload -- is not an `Exception` and was not caught at all. The same
+     *     correction `PackageServiceProvider`'s addon loader needed, for the same reason.
+     *  3. A TIMEOUT. `file_get_contents` on a URL uses `default_socket_timeout`, which is **60
+     *     seconds** by default, so a hanging vendor host held the operator's screen for a minute
+     *     before failing. Six seconds is enough for a catalogue nobody is waiting on.
+     *
+     * WHAT DELIBERATELY DOES NOT CHANGE: the call is still made, to the same host. Whether a
+     * first-party catalogue should replace the vendor's is `MARKET-001`'s question and is coupled to
+     * `MARKET-003`'s unapproved commercial model -- an owner decision, not a bug fix. And the result
+     * is still not cached: `Cache::remember` here would need a TTL nobody has chosen, and the
+     * failure mode this closes was a 500, not a slow page.
+     */
+    public static function BuyMoreTheme(): array
     {
+        $empty = ['theme' => [], 'apps' => [], 'add_ons' => []];
+
         try {
-            $json = json_decode(file_get_contents('https://ecom-demo.workdo.io/cronjob/addon.json'), true);
-            if (!empty($json)) {
-                return $json;
+            $raw = @file_get_contents(
+                'https://ecom-demo.workdo.io/cronjob/addon.json',
+                false,
+                stream_context_create(['http' => ['timeout' => 6]])
+            );
+
+            if (! is_string($raw) || $raw === '') {
+                return $empty;
             }
-        } catch (\Exception $e) {
-            return [];
+
+            $json = json_decode($raw, true);
+
+            if (! is_array($json)) {
+                return $empty;
+            }
+
+            foreach (array_keys($empty) as $key) {
+                $json[$key] = isset($json[$key]) && is_array($json[$key]) ? $json[$key] : [];
+            }
+
+            return $json;
+        } catch (\Throwable $e) {
+            return $empty;
         }
     }
 
@@ -2288,7 +2390,7 @@ class Utility extends Model
      * "Attempt to read property \"id\" on null". There is no storefront request on which
      * `getCurrentStore()` CAN resolve, so this was not an edge case.
      *
-     * AND THE ORDER IS ALREADY WRITTEN WHEN IT FIRES (ApiController::place_order:3690), which is
+     * AND THE ORDER IS ALREADY WRITTEN WHEN IT FIRES (ApiController::place_order()), which is
      * what made it worse than a 500: the row exists, the caller is told the request failed, and a
      * client that retries on error places the order twice -- for COD, two deliveries. Measured.
      *
@@ -3148,6 +3250,42 @@ class Utility extends Model
             'Request Finance Withdrawal',
             'View Finance Withdrawal Requests',
             'Edit Finance Payment Status',
+
+            // =====================================================================================
+            // P03-D-04 / GAP-107 -- OWNER RULING I10 + I19, 2026-12-02.
+            //
+            //   "Implement the documentation editorial workflow, role-based reviewer permissions,
+            //    delegation and version history. The owner will assign actual people later. Do not
+            //    invent named personnel."
+            //
+            // PHASE-03-DOCS-EDITORIAL-WORKFLOW.md shipped with this as its third owner question and
+            // said exactly what it needed: "Doing so needs a permission seeded in `Utility.php`,
+            // which is a decision about who may read unreleased platform content." These are those
+            // two names, and seeding them is what makes them GRANTABLE -- addNewData() is the only
+            // host mechanism that creates a Permission row, so a gate naming an unseeded permission
+            // is a permanent 403 for everybody.
+            //
+            // THIS LIST CREATES THE Permission ROWS ONLY -- it does NOT grant them to any role,
+            // which is why they are here and not in $companyNewPermission or
+            // $superadminNewPermission below, both of which also call givePermission(). That is the
+            // same reasoning the six finance names above carry and it matters more here: the ruling
+            // says the owner assigns the people later, so nobody is handed documentation review by
+            // this change.
+            //
+            // AND NEITHER PERMISSION GRANTS ANYTHING ON ITS OWN, WHICH IS THE PART A READER OF THIS
+            // LIST MUST NOT MISS. A merchant mints their own roles through the product, so a
+            // merchant can tick `Review Documentation` on a role and grant it to themselves. The
+            // gate is therefore a CONJUNCTION: the permission AND an unrevoked row in
+            // `documentation_reviewers`, which only the platform operator can write and which has
+            // no merchant-facing writer anywhere in the application. Seeding these names alone
+            // changes nobody's access. App\Support\Docs\DocumentationEditorialAccess has the full
+            // argument, and its test drives all four combinations.
+            //
+            // SAFE FOR THE LIVE DATABASE: the loop below is additive and idempotent -- it creates a
+            // Permission row only when no row of that name exists, and addNewData() runs on every
+            // login, so this converges without a migration and without touching any existing grant.
+            \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_REVIEW,
+            \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_APPROVE,
         ];
 
         $arrPermissions = array_unique($arrPermissions);
@@ -3453,9 +3591,9 @@ class Utility extends Model
 
     public static function city_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         City::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
 
         $csvData = fopen(base_path('country/cities.csv'), 'r');
         $ca = [];
@@ -3478,9 +3616,9 @@ class Utility extends Model
 
     public static function state_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         State::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/states.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             State::create([
@@ -3494,9 +3632,9 @@ class Utility extends Model
 
     public static function country_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         Country::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/countries.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             Country::create([
@@ -3761,35 +3899,51 @@ class Utility extends Model
         }
     }
 
+    /**
+     * `MKT-005` / `J37` — ONE DELEGATION. The reward logic lives in `ReferralRewards` now.
+     *
+     * SEVEN CALL SITES REACH THIS METHOD and the signature is unchanged, which is why the fix is a
+     * delegation rather than a rewrite at each of them. What used to be here was wrong in four
+     * measured ways, all on a money path and none of them visible until `J37` authorised the
+     * development and test migrations that made the referral substrate present at all:
+     *
+     *   1. the referrer was matched with NO store predicate -- and `Customer` being in
+     *      `scoped_models` is why that looked safe: on a storefront request the default guard is
+     *      `web` with nobody in it, so no tenant resolves and `null_tenant => open` adds nothing.
+     *      Another merchant's shopper holding the same six-digit code was credited;
+     *   2. "has this buyer already earned" was asked of a table that is in no scope at all, and
+     *      asked per BUYER rather than per ORDER, so a shopper's second referred order paid nothing;
+     *   3. the balance was a read-modify-write, which loses an increment -- a person's money -- when
+     *      two orders are confirmed close together;
+     *   4. a shopper arriving with their OWN code was paid a percentage of their own order.
+     *
+     * The full reasoning, the recovered reward rules it implements, and what is deliberately NOT
+     * fixed are in {@see \App\Support\Referrals\ReferralRewards}.
+     *
+     * `$customer` KEEPS ITS PLACE AND IS PASSED BY NOBODY — MEASURED, AND THIS DOCBLOCK FIRST SAID
+     * THE OPPOSITE. It claimed three of the seven callers pass the shopper explicitly; a grep for
+     * `affiliateTransaction(` across `app/` and all 70 vendored modules returns **seven calls, every
+     * one with a single argument**, and the only two-argument match is this declaration. So the
+     * buyer is always `auth('customers')->user()` and there is no path by which a request value
+     * becomes the principal. The parameter is kept because the signature is a vendored module's to
+     * call after an update, not because anything calls it that way today.
+     *
+     * The correction is recorded rather than quietly made, because it is the shape the project skill
+     * warns about: *"before writing a claim about what a change does, list EVERY call site and read
+     * how each uses the result."* I wrote the claim from the signature instead, and it was wrong.
+     *
+     * EITHER WAY IT IS A PRINCIPAL AND NEVER A REQUEST VALUE, and the service does not trust it on
+     * its own: it compares the buyer's store with the order's and rewards nobody when they disagree.
+     */
     public static function affiliateTransaction($order, $customer = '')
     {
-        if ($customer != '') {
-            $objUser = $customer;
-        } else {
-            $objUser = auth()->guard('customers')->user();
+        $buyer = ($customer != '') ? $customer : auth()->guard('customers')->user();
+
+        if ($buyer === null) {
+            return;
         }
 
-        $user = AffiliateTransaction::where('company_id', $objUser->id)->first();
-
-        $useradmin = User::where('current_store', $objUser->store_id)->first();
-        $affiliateSetting = AffiliateSetting::where('store_id', $objUser->store_id)->first();
-        if ($objUser->used_affiliate_code != 0 && $user == null && (isset($affiliateSetting) && $affiliateSetting->is_enable == 1)) {
-            $transaction         = new AffiliateTransaction();
-            $transaction->company_id = $objUser->id;
-            $transaction->order_id = $order->id;
-            $transaction->product_order_id = $order->product_order_id;
-            $transaction->final_price = $order->final_price;
-            $transaction->commission = $affiliateSetting->percentage;
-            $transaction->affiliate_code = $objUser->used_affiliate_code;
-            $transaction->store_id            = $objUser->store_id;
-            $transaction->save();
-
-            $commissionAmount  = ($order->final_price * $affiliateSetting->percentage) / 100;
-            $user = Customer::where('affiliate_code', $objUser->used_affiliate_code)->first();
-
-            $user->commission_amount = $user->commission_amount + $commissionAmount;
-            $user->save();
-        }
+        \App\Support\Referrals\ReferralRewards::grantFor($order, $buyer);
     }
 
     public static function jsonUpload_file($request, $key_name, $image, $name, $path, $custom_validation = [])

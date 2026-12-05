@@ -19,7 +19,7 @@
                      view was cut from, and printed for EVERY line of the slide-out basket -- so a screen
                      reader announced a shopper's whole cart as one sourdough loaf, in both languages. Not a
                      translation defect: no `__()` call means no key census could ever see it. --}}
-                <img src="{{ get_file($product->image) }}" alt="{{ $product->name }}"
+                <img loading="lazy" decoding="async" src="{{ get_file($product->image) }}" alt="{{ $product->name }}"
                     class="object-contain h-full w-full" />
             </a>
             <div class="flex-1">
@@ -32,6 +32,7 @@
                 <p class="text-sm text-gray-600">@if ($product->variant_id != 0)
                         {!! \App\Models\ProductVariant::variantlist($product->variant_id) !!}
                     @endif</p>
+                @include('front_end.partials.cart-line-availability')
                 <div class="flex justify-between items-center mt-2 gap-2 flex-wrap">
                     <div class="qty-spinner flex items-center border rounded-md max-w-[90px] w-full">
                         <button

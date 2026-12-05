@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Models\OrderRefund;
 use App\Models\Store;
 use App\Models\StoreNotification;
 use Illuminate\Support\Facades\DB;
@@ -27,10 +28,10 @@ class StoreNotificationService
                 'user_id' => $this->getStoreOwnerId($order->store_id),
 
                 'type' => 'order_created',
-     'title' => __('طلب جديد'),
+     'title' => __('New order'),
 
 'message' => __(
-    'تم استلام طلب جديد رقم #:order_id.',
+    'A new order #:order_id has been received.',
 
                     [
                         'order_id' => $order->product_order_id,
@@ -72,6 +73,103 @@ class StoreNotificationService
     /**
      * حفظ وإرسال إشعار دفع الطلب.
      */
+    /**
+     * `P4-F093` — A SHOPPER ASKED FOR A REFUND, SO TELL THE MERCHANT.
+     * =============================================================================================
+     *
+     * A refund request submitted from the storefront wrote an `order_refunds` row with
+     * `refund_status = 'Processing'` and produced **no merchant signal of any kind** — no row here,
+     * no bell entry, no push, no badge — so a merchant discovered it only by opening the refund
+     * list on their own initiative. That is inconsistent with `orderCreated()` twenty lines above,
+     * which notifies on the comparable shopper-initiated event, and a refund request is the more
+     * urgent of the two: it is a claim on money the merchant already holds.
+     *
+     * THE FINDING'S OWN REVIEWER CUT IT DOWN, and this method is scoped to what survived. The
+     * merchant is NOT unsignalled on `Accept`, `Cancel` or `Refunded` — they are the actor there
+     * and the refund screen shows a toast. And the SHOPPER-facing half is a new platform
+     * capability rather than a defect: this codebase has no customer notification channel for ANY
+     * order transition, because `StoreNotification` is keyed to the store owner. So this notifies
+     * the merchant and nobody else.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * IT CARRIES NO MONEY FIGURE, AND THAT IS A DELIBERATE DEPARTURE FROM `orderCreated()`
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `orderCreated()` puts `final_price` in its payload, so matching the local pattern would have
+     * meant carrying the requested subtotal. It does not, because **what a refund request is worth
+     * is the open owner decision `GAP-398` / `J49`**, and `RefundIntegrityService` is the only
+     * thing permitted to answer it — on the path two independent financial reviews read. A figure
+     * here would be a second, un-reviewed answer to a reserved question, and a merchant would read
+     * it as what they owe.
+     *
+     * An order total is a settled fact; a requested refund amount is the question. So the payload
+     * names the order the way the merchant sees it (`product_order_id`) and the refund's own id,
+     * and the merchant opens the refund screen where every figure is computed server-side.
+     * `RefundRequestNotifiesMerchantTest::test_the_notification_carries_no_money_figure()` asserts
+     * that, so no later edit can add one without someone reading this.
+     *
+     * THE STORE COMES FROM THE REFUND ROW, which came from the ORDER — never from request input.
+     * `StoreNotification` is NOT in `config/tenancy.php`'s `scoped_models` (checked), so no global
+     * scope would catch a wrong `store_id`, and `null_tenant => 'open'` means there would be no
+     * predicate even if it were registered.
+     *
+     * FAILURE IS SWALLOWED AND LOGGED, exactly as `orderCreated()` does it: this runs after the
+     * refund row is committed, and letting a notification failure surface would tell a shopper
+     * their refund request failed when it did not.
+     *
+     * @param  OrderRefund  $refund  the committed request this notification is about
+     * @param  Order  $order  its order, for the reference a merchant recognises
+     */
+    public function refundRequested(OrderRefund $refund, Order $order): ?StoreNotification
+    {
+        try {
+            $notification = StoreNotification::create([
+                'store_id' => $refund->store_id,
+                'user_id' => $this->getStoreOwnerId((int) $refund->store_id),
+
+                'type' => 'refund_requested',
+                'title' => __('Refund requested'),
+                'message' => __(
+                    'A customer has asked to return items from order #:order_id.',
+                    [
+                        'order_id' => $order->product_order_id,
+                    ]
+                ),
+
+                'reference_type' => 'order_refund',
+                'reference_id' => $refund->id,
+
+                /*
+                 * NO AMOUNT, NO STATE, NO ENTITLEMENT -- see the docblock. What is here is what
+                 * identifies the request: enough for the merchant to open it, and nothing that
+                 * asserts what it is worth.
+                 */
+                'data' => [
+                    'refund_id' => $refund->id,
+                    'order_id' => $order->id,
+                    'product_order_id' => $order->product_order_id,
+                    'store_id' => $refund->store_id,
+                ],
+
+                'is_read' => false,
+                'push_sent' => false,
+            ]);
+
+            $this->sendPushNotification($notification);
+
+            return $notification->fresh();
+        } catch (Throwable $exception) {
+            Log::error('Failed to save refund requested notification.', [
+                'refund_id' => $refund->id ?? null,
+                'order_id' => $order->id ?? null,
+                'store_id' => $refund->store_id ?? null,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
     public function orderPaid(Order $order): ?StoreNotification
     {
         try {

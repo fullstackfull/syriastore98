@@ -713,11 +713,19 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
      * AND THE ORDER REALLY IS THE ONE THE CLAUSE MEANS: a storefront order, for this store, for
      * this shopper, holding the seeded line.
      *
-     * `orders.product_price` IS NOT THE 200.00 OF GOODS, and that is measured rather than tolerated:
-     * it is `cart_list`'s `total_final_price`, which is **tax-inclusive** because
-     * `Product::ProductPrice()` adds the exclusive band to the unit price
-     * (`app/Models/Product.php:418-440`). 2 x (100.00 + 10%) = 220.00. The 200.00 of goods is
-     * carried separately, as the cart's `original_price`.
+     * `orders.product_price` IS THE 200.00 OF GOODS SINCE 2026-12-03, and the change is an owner
+     * decision: ruling §1 Q2 APPROVED `net_base` for newly calculated orders, in which
+     * `product_price` is *"net merchandise value before separately recorded tax"*.
+     *
+     * IT WAS THE TAX-INCLUSIVE 220.00, and this case pinned that. It was `cart_list`'s
+     * `total_final_price`, which is tax-inclusive because `Product::ProductPrice()` adds the
+     * exclusive band to the unit price (`App\Models\Product::ProductPrice()`). 2 x (100.00 + 10%)
+     * = 220.00, with the 200.00 of goods carried separately as the cart's `original_price`.
+     *
+     * THE DISPLAYED PRICE HAS NOT MOVED. `original_price` is still 200.00 and
+     * `total_final_price` is still the gross 220.00 the shopper sees; only the stored
+     * representation changed, and `App\Support\Commerce\OrderPriceComponents::productPriceFor()`
+     * derives it from figures the writer already holds so the row reconciles by identity.
      */
     public function test_premise_the_stored_order_is_this_stores_storefront_order(): void
     {
@@ -728,18 +736,28 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
         $this->assertSame((int) $this->shopper->id, (int) $order->customer_id,
             'the order is the signed-in shopper\'s');
         $this->assertEqualsWithDelta(
-            self::UNIT_PRICE * self::QTY * (1 + self::TAX_RATE / 100),
+            self::UNIT_PRICE * self::QTY,
             (float) $order->product_price,
             0.0001,
-            'orders.product_price is not the tax-INCLUSIVE 220.00 this basket prices to, so the '
-            . 'figures reconciled above are not this basket\'s: '
+            'orders.product_price is not the NET 200.00 of goods this basket prices to, so the '
+            . 'figures reconciled above are not this basket\'s. It was the tax-INCLUSIVE 220.00 '
+            . 'until owner ruling 2026-12-03 §1 Q2 approved `net_base`: '
             . var_export($order->product_price, true)
+        );
+
+        $this->assertEqualsWithDelta(
+            self::UNIT_PRICE * self::QTY * self::TAX_RATE / 100,
+            (float) $order->tax_price,
+            0.0001,
+            'orders.tax_price is not the single application of the band on the net goods, so the '
+            . '`net_base` components are not this basket\'s: ' . var_export($order->tax_price, true)
         );
     }
 
     /**
-     * GAP-143's MEASUREMENT THAT IS NOT THE ACCEPTANCE CLAUSE, AND MUST NOT BE READ AS ONE:
-     * **the band is applied twice to what the shopper is charged**, and the row still reconciles.
+     * GAP-143's CHARGE MEASUREMENT, NOW INVERTED BY THE OWNER'S RULING. It is not the acceptance
+     * clause and must not be read as one: **the band was applied twice to what the shopper was
+     * charged**, and the row still reconciled.
      *
      * MEASURED on this fixture through `POST {slug}/process-order`, `payment_type=cod`:
      *
@@ -756,23 +774,27 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
      * is **245.00**. The charge is 267.00 — 22.00 of tax the merchant never configured, collected
      * by the COD driver.
      *
-     * THIS IS THE **SAME** ARITHMETIC AS WORK-QUEUE ITEM S21.4 AND A **DIFFERENT, UNMEASURED
-     * CONSEQUENCE OF IT.** `P01-SECURITY-WORK-QUEUE.md:1246-1247` records the double count in
-     * `total_sub_price` on the API's `place_order`, where `orders.tax_price` is written **0** so the
-     * stored components do NOT add up — which is what
-     * `OrderTotalCouponTest::test_known_bad_a_taxed_order_stores_components_that_do_not_add_up`
-     * pins. The WEB cod writer is the opposite shape: `PaymentService::getProductStatus()` writes
-     * the real 22.00 into `orders.tax_price` and builds `final_price` from `total_sub_price`
-     * (`PaymentService.php:3039`, `:3112`), so the components DO add up and the double count is
-     * **charged**. No existing pin can see that, because every one of them is an "adds up" check.
+     * THIS WAS THE **SAME** ARITHMETIC AS WORK-QUEUE ITEM S21.4 AND A **DIFFERENT, UNMEASURED
+     * CONSEQUENCE OF IT.** `P01-SECURITY-WORK-QUEUE.md` records the double count in
+     * `total_sub_price` on the API's `place_order`, where `orders.tax_price` was written **0** so
+     * the stored components did NOT add up — which is what
+     * `OrderTotalCouponTest::test_a_taxed_order_stores_components_that_add_up` pinned, under its
+     * former name `test_known_bad_a_taxed_order_stores_components_that_do_not_add_up`; the 0.00 is
+     * carried as `GAP-1390` and is fixed in the same change as this one. The WEB cod writer was the
+     * opposite shape: `PaymentService::getProductStatus()` wrote the real 22.00 into
+     * `orders.tax_price` and built `final_price` from `total_sub_price`, so the components DID add
+     * up and the double count was **charged**. No existing pin could see that, because every one of
+     * them is an "adds up" check.
      *
-     * NOT FIXED HERE, AND NOT FIXABLE HERE: it changes what every taxed order is charged, which
-     * CLAUDE.md §2 reserves to the owner ("material changes to prices/payments"). The work queue
-     * already records it as an order-calculation change needing approval. This case exists so the
-     * figure stops being invisible: if it is ever fixed, this case fails with the new total and the
-     * fixer inverts it rather than relaxing it.
+     * **FIXED BY OWNER RULING 2026-12-03 §1 Q1, WHICH APPROVED EXACTLY THIS FIGURE:** *"The
+     * exclusive-tax fixture must charge 245.00, not 267.00."* It was reserved to the owner because
+     * `CLAUDE.md` §2 reserves "material changes to prices/payments", and this case existed so that
+     * the figure stopped being invisible and so that whoever fixed it had to invert this rather
+     * than relax it. That is what has happened: the case now derives BOTH totals from the fixture's
+     * own primitives, asserts the charge is the single-band one, and keeps the double-banded figure
+     * named so the historical population stays identifiable.
      */
-    public function test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision(): void
+    public function test_the_charged_total_applies_the_band_once_per_the_owner_ruling(): void
     {
         $order = $this->checkout();
 
@@ -788,25 +810,40 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
         $this->assertEqualsWithDelta(267.00, $charged, 0.0001,
             'premise: this case\'s own arithmetic says 267.00 is the double-banded figure');
 
-        $this->assertEqualsWithDelta($charged, (float) $order->final_price, 0.0001, sprintf(
-            'THE CHARGED TOTAL IS NO LONGER THE DOUBLE-BANDED %s. It is %s. If it is now %s, the '
-            . 'single-band total, then work-queue item S21.4 has been fixed on the WEB writer: '
-            . 'invert this case, and say which owner decision authorised it. If it is some third '
-            . 'figure, something else moved and this is the place to find out what.',
-            number_format($charged, 2), var_export($order->final_price, true),
-            number_format($correct, 2)
+        $this->assertEqualsWithDelta(245.00, $correct, 0.0001,
+            'premise: this case\'s own arithmetic says 245.00 is the single-band figure the owner '
+            . 'approved');
+
+        $this->assertEqualsWithDelta($correct, (float) $order->final_price, 0.0001, sprintf(
+            'THE CHARGED TOTAL IS NOT THE SINGLE-BAND %s. It is %s. If it is %s again, the '
+            . 'double-banded figure, owner ruling 2026-12-03 §1 Q1 has been undone. If it is some '
+            . 'third figure, something else moved and this is the place to find out what.',
+            number_format($correct, 2), var_export($order->final_price, true),
+            number_format($charged, 2)
         ));
 
-        /* AND THE ROW STILL RECONCILES while being wrong, which is the whole reason this needs its
-           own case beside the acceptance clause. */
+        /* THE ROW RECONCILES, AND NOW FOR THE RIGHT REASON. It reconciled while being wrong too,
+           which is why this case had to exist beside the acceptance clause at all: an "adds up"
+           check cannot tell a correct charge from an overcharge whose components agree. The
+           components are therefore asserted individually below. */
         $this->assertTrue((new OrderTotalReconciler())->reconcile([
             'product_price' => $order->product_price,
             'tax_price' => $order->tax_price,
             'delivery_price' => $order->delivery_price,
             'coupon_price' => $order->coupon_price,
         ], $order->final_price)['matches'],
-            'the double-banded row stopped reconciling, which would make the acceptance case above '
-            . 'and this one disagree about the same order');
+            'the corrected row does not reconcile, which owner ruling §1 Q2 requires of every newly '
+            . 'calculated order');
+
+        $this->assertEqualsWithDelta($goods, (float) $order->product_price, 0.0001,
+            'the merchandise component is not the 200.00 of goods: ' . var_export($order->product_price, true));
+        $this->assertEqualsWithDelta($singleBand, (float) $order->tax_price, 0.0001,
+            'the tax component is not the SINGLE band on the net goods. The pre-correction figure '
+            . 'was ' . number_format($singleBand * (1 + self::TAX_RATE / 100), 2) . ', the band on '
+            . 'the tax-inclusive base: ' . var_export($order->tax_price, true));
+        $this->assertEqualsWithDelta(self::SHIPPING_COST, (float) $order->delivery_price, 0.0001,
+            'the carriage component moved, so this is not the fixture\'s order: '
+            . var_export($order->delivery_price, true));
     }
 
     /*
@@ -970,9 +1007,16 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
     }
 
     /**
-     * A SECOND FINDING IN THE SAME FIELD, FOUND BY REVIEWING THE FIX AND **OLDER THAN IT**: with no
-     * row of its own, this store's checkout reports **ANOTHER TENANT'S** currency symbol to a viewer
-     * who holds a panel session for that tenant.
+     * **INVERTED ON 2026-11-26 BECAUSE GAP-278 IS FIXED.** This case used to be
+     * `test_known_bad_another_tenants_symbol_reaches_this_stores_checkout` and asserted the
+     * neighbour's `€`; its own failure message said to invert it rather than relax it when the
+     * fall-through was closed, and that is what happened. Nothing here is weakened: the fixture,
+     * the dual session and every premise are byte-for-byte the old ones, and only the EXPECTED
+     * symbol moved — from the neighbour's to this store's own default.
+     *
+     * WHAT IT RECORDED, AND IT WAS **OLDER** THAN THE GAP-143 CHANGE THAT FOUND IT: with no symbol
+     * row of its own, this store's checkout reported **ANOTHER TENANT'S** currency symbol to a
+     * viewer who holds a panel session for that tenant.
      *
      * THE MECHANISM. `Utility::GetValueByName($name, $storeId)` reads the named store's rows, but on
      * a MISS falls through to `Utility::Setting($storeId)`, which IGNORES its store-id argument
@@ -981,27 +1025,30 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
      * cookie path of `/`, so a merchant holding a panel login is a populated web-guard principal on
      * every storefront request. The identical fall-through is recorded as `GAP-230` against
      * `OrderCurrencyStamp::codeFor`, and `DocumentDirection::ownRow()` plus
-     * `OrderCurrencyStamp::configuredCodeFor()` are this repository's two existing remedies for it.
+     * `OrderCurrencyStamp::configuredCodeFor()` were this repository's two existing remedies for it.
      *
-     * MEASURED BOTH WAYS, which is what makes the attribution rather than the guess: the neighbour's
-     * `€` arrives at this store's checkout under the fixed code AND under the original
-     * `GetValueByName('defult_currancy_symbol', $store->id)` line, restored and re-run. So this
-     * change neither causes nor cures it; it is reported, pinned, and NOT fixed here, because the
-     * remedy is a new scoped reader in a shared money class and the brief for GAP-143 is the null.
+     * MEASURED BOTH WAYS WHEN IT WAS RAISED, which is what made the attribution rather than the
+     * guess: the neighbour's `€` arrived under the GAP-143 code AND under the original
+     * `GetValueByName('defult_currancy_symbol', $store->id)` line, restored and re-run. So that
+     * change neither caused nor cured it.
      *
-     * THE REMEDY, NAMED SO NOBODY HAS TO RE-DERIVE IT: a `configuredSymbolFor(int $storeId): ?string`
-     * on `App\Support\Money\OrderCurrencyStamp`, mirroring its `configuredCodeFor()` exactly — raw
-     * query, explicit `where('store_id', …)`, `orderByDesc('id')` because `settings` has no unique
-     * index, `CurrencySymbol::cleanSetting()` applied — read here with `?? DEFAULT_SYMBOL`. That
-     * keeps the decision in the one class that owns it and leaves `symbolFor()`, which the order
-     * writers use, byte-for-byte unchanged.
+     * WHICH CHANGE DID IT, as this case's old message demanded be recorded: `CartController:851`
+     * and `:1084` now read `OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ??
+     * DEFAULT_SYMBOL` — the third copy of this repository's standing remedy, a raw query with an
+     * explicit `store_id` predicate and `orderByDesc('id')`, alongside `DocumentDirection::ownRow()`
+     * and `configuredCodeFor()`. `symbolFor()` is UNTOUCHED, because five ORDER writers stamp
+     * `orders.currency_symbol` from it and a stamped currency is recorded financial data (`D-N34`).
+     * The reader is pinned in its own right by `Gap278ConfiguredSymbolReaderTest`, including the
+     * edges no caller can reach.
      *
-     * HOW BAD IT IS, stated rather than implied: a store's currency symbol is printed on every price
-     * of its public storefront, so this is a MISLABELLED price for one viewer, not a disclosure of
-     * anything confidential. It is pinned at the measured behaviour, in the style this repository
-     * already uses for an owner-gated defect — when it is fixed, INVERT this case, do not relax it.
+     * MEASURED BOTH WAYS AGAIN FOR THE FIX: with the two call sites reverted to `symbolFor()` this
+     * case fails with `'€'`, and with them in place it answers `'$'`.
+     *
+     * HOW BAD IT WAS, stated rather than implied: a store's currency symbol is printed on every
+     * price of its public storefront, so this was a MISLABELLED price for one viewer, not a
+     * disclosure of anything confidential.
      */
-    public function test_known_bad_another_tenants_symbol_reaches_this_stores_checkout(): void
+    public function test_another_tenants_symbol_does_not_reach_this_stores_checkout(): void
     {
         foreach (['defult_currancy_symbol', 'currency_symbol'] as $name) {
             DB::table('settings')->insert([
@@ -1018,7 +1065,7 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
             DB::table('settings')->where('store_id', $this->store->id)
                 ->whereIn('name', ['defult_currancy_symbol', 'currency_symbol'])->count(),
             'premise: THIS store still has no symbol row, which is the only state in which the '
-            . 'fall-through is reached'
+            . 'fall-through was reached'
         );
 
         $neighbourOwner = User::findOrFail($this->neighbourStore->created_by);
@@ -1035,7 +1082,107 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
             'premise: getCurrentStore() answers for the OTHER tenant. Without this the case '
             . 'measures nothing -- it is the whole condition of the fall-through.');
 
-        $response = $this->post('/' . $this->store->slug . '/get-tax-data', [
+        /* BOTH SITES, not just the one the finding was raised on. `CartController` emits `CURRENCY`
+           from two reads (`:851` in get_shipping_data and `:1084` in get_tax_data) and each was its
+           own copy of the defect, so a fix applied to one and a test that drives one would leave
+           the other open and look green -- the shape CLAUDE.md records for a print written twice. */
+        foreach ($this->bothCurrencyPayloads() as $endpoint => $payload) {
+            $this->assertSame(
+                \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL,
+                $payload['CURRENCY'] ?? null,
+                sprintf(
+                    'GAP-278 AT `%s`: the neighbour tenant\'s symbol reached this store\'s '
+                    . 'checkout (it answered %s). This store has no symbol row, so the only '
+                    . 'correct answer is the platform default -- never the symbol of whichever '
+                    . 'tenant the viewer happens to hold a panel session for. Payload: %s',
+                    $endpoint, var_export($payload['CURRENCY'] ?? null, true), json_encode($payload)
+                )
+            );
+        }
+    }
+
+    /**
+     * THE OTHER HALF, AND THE ONE THAT SEPARATES A FIX FROM A HARDCODED DEFAULT: two stores whose
+     * configured symbols DIFFER, with the viewer holding the neighbour's panel session.
+     *
+     * The case above cannot tell "read the route store's own row" from "always answer `$`" — this
+     * store has no row in it, so both behaviours give `$`. Here THIS store is configured `£` and
+     * the neighbour `€`, so the three candidate behaviours give three different answers: the
+     * correct one `£`, the defect `€`, and a reader that lost its chain `$`. Without this case a
+     * mutant returning `DEFAULT_SYMBOL` unconditionally survives, and GAP-143's own
+     * `test_a_configured_symbol_still_wins_in_both_payloads` cannot see it either, because that
+     * case has no competing tenant and no panel session.
+     *
+     * **IT IS NOT A PIN ON THE CALL-SITE SWAP, AND SAYING SO IS THE POINT — MEASURED.** With
+     * `CartController:851`/`:1084` reverted to `symbolFor()` this case STILL PASSES, because when
+     * the route store has a row of its own `Utility::GetValueByName()`'s PRIMARY read finds it and
+     * the `Utility::Setting()` fall-through is never reached. The fall-through — and therefore the
+     * defect — exists only for a store with NO row, which is why the inverted case above is the one
+     * that goes red on a revert and this one does not. What this case does buy, and what nothing
+     * else here buys: it kills a `configuredSymbolFor()` that answers the default unconditionally,
+     * and it proves the swap did not regress a store that HAS configured a symbol — the direction a
+     * tenancy fix most easily breaks.
+     */
+    public function test_this_stores_own_symbol_wins_over_a_neighbours_even_for_that_neighbours_merchant(): void
+    {
+        DB::table('settings')->insert([
+            'name' => 'defult_currancy_symbol', 'value' => '€',
+            'store_id' => $this->neighbourStore->id,
+            'created_by' => $this->neighbourStore->created_by,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('settings')->insert([
+            'name' => 'defult_currancy_symbol', 'value' => '£',
+            'store_id' => $this->store->id,
+            'created_by' => $this->store->created_by,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        (new \App\Models\Setting)->flushCache();
+        Cache::flush();
+
+        $neighbourOwner = User::findOrFail($this->neighbourStore->created_by);
+        $neighbourOwner->current_store = $this->neighbourStore->id;
+        $neighbourOwner->save();
+
+        $this->actingAs($neighbourOwner, 'web');
+        $this->actingAs($this->shopper, 'customers');
+        $this->app['auth']->shouldUse('web');
+
+        $this->assertSame((int) $this->neighbourStore->id, (int) getCurrentStore(),
+            'premise: the viewer resolves the OTHER tenant, so a reader that consults the session '
+            . 'answers `€` and one that consults the route store answers `£`.');
+        $this->assertNotSame('£', '€', 'premise: the two symbols differ, which is the point');
+
+        foreach ($this->bothCurrencyPayloads() as $endpoint => $payload) {
+            $this->assertSame('£', $payload['CURRENCY'] ?? null, sprintf(
+                'at `%s` the checkout reported %s where this store is configured `£`. `€` is the '
+                . 'GAP-278 defect (the viewer\'s store); `$` means the reader lost its setting '
+                . 'chain and is answering the default for a store that configured a symbol. '
+                . 'Payload: %s',
+                $endpoint, var_export($payload['CURRENCY'] ?? null, true), json_encode($payload)
+            ));
+        }
+    }
+
+    /**
+     * The `CURRENCY` key from BOTH emitting endpoints, keyed by path so a failure names which one.
+     *
+     * Driven with the session the CALLER has already established — deliberately NOT through
+     * `asAShopper()`, which puts the default guard back on `web` with nobody in it and would
+     * dissolve the dual-session premise these two cases depend on.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function bothCurrencyPayloads(): array
+    {
+        $shipping = $this->post('/' . $this->store->slug . '/get-shipping-data', [
+            'product_id' => $this->product->id,
+            'address_id' => $this->address->id,
+            'countryId' => $this->country, 'stateId' => $this->state, 'cityId' => $this->city,
+            'coupon_code' => '', 'total_coupon_amount' => '',
+        ]);
+
+        $tax = $this->post('/' . $this->store->slug . '/get-tax-data', [
             'product_id' => $this->product->id,
             'billing_address_id' => $this->address->id,
             'countryId' => $this->country, 'stateId' => $this->state, 'cityId' => $this->city,
@@ -1044,16 +1191,27 @@ final class Gap143ShippingTaxOrderTotalsTest extends SecurityTestCase
                 'delivery_state' => $this->state, 'delivery_city' => $this->city],
         ]);
 
-        $this->assertSame(200, $response->status(), 'premise: the endpoint answered');
+        $payloads = [];
 
-        $payload = $this->decode($response->getContent());
+        foreach (['get-shipping-data' => $shipping, 'get-tax-data' => $tax] as $endpoint => $response) {
+            $this->assertNotSame(404, $response->status(),
+                "premise: {$endpoint} is a real route -- a payload assertion is satisfied by a 404");
+            $this->assertSame(200, $response->status(),
+                "premise: {$endpoint} answered 200; every assertion about its payload is vacuous "
+                . 'on a redirect or a 500');
 
-        $this->assertSame('€', $payload['CURRENCY'] ?? null, sprintf(
-            'THE NEIGHBOUR\'S SYMBOL NO LONGER REACHES THIS STORE\'S CHECKOUT (it answered %s). If '
-            . 'that is `$`, the fall-through has been closed -- INVERT this case to assert the '
-            . 'route store\'s own answer, and record which change did it. Payload: %s',
-            var_export($payload['CURRENCY'] ?? null, true), json_encode($payload)
-        ));
+            $payload = $this->decode($response->getContent());
+
+            $this->assertArrayHasKey('CURRENCY', $payload, sprintf(
+                'premise: %s emitted a CURRENCY key at all. Without it `$payload[\'CURRENCY\'] ?? '
+                . 'null` is null and an equality assertion would be measuring the absence of the '
+                . 'field rather than its value. Payload: %s', $endpoint, json_encode($payload)
+            ));
+
+            $payloads[$endpoint] = $payload;
+        }
+
+        return $payloads;
     }
 
     /*

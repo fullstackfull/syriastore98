@@ -114,7 +114,8 @@
 
                             <td>
                                 @if($withdrawal->requested_at)
-                                    {{ $withdrawal->requested_at->format('Y-m-d H:i') }}
+                                    {{-- J183. Was `->format('Y-m-d H:i')`; see finance/index. --}}
+                                    {{ \App\Models\Utility::dateTimeFormat($withdrawal->requested_at) }}
                                 @else
                                     -
                                 @endif
@@ -384,7 +385,13 @@
 
 
         <div class="mt-3">
-            {{ $withdrawals->links() }}
+            {{-- `->links()` WITH NO VIEW NAME RENDERS LARAVEL'S TAILWIND PAGINATOR, AND THIS ADMIN HAS NO
+                     TAILWIND. Measured 2026-12-01 on /warehouses/stock in dark mode: 1.21:1 and 3.07:1,
+                     because Bootstrap shares `bg-white` and `border` with Tailwind so the paginator paints
+                     a WHITE background in both themes while its text colour comes from the dark cascade.
+                     `layouts.global-pagination` is the paginator five other admin screens already name.
+                     `MerchantAdminPaginatorViewTest` is the census. --}}
+                {{ $withdrawals->links('layouts.global-pagination') }}
         </div>
 
     </div>

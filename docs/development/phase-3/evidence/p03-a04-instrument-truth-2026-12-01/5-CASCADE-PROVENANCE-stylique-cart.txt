@@ -1,0 +1,95 @@
+=================================================================================================
+ SS_SF_ONLY=cart-stylique-en SS_SF_EXPLAIN=2 node tests/Support/bin/check-storefront-keyboard-live.cjs
+=================================================================================================
+ THE DIAGNOSTIC RUN THAT FOUND THE SETTLE DEFECT. Read the `UNFOCUSED` / `EXPLAIN` / `LATE (+600ms)`
+ triple under each weak finding: it is the SAME element, one Tab press, at three moments.
+
+ TWO LINES IN THIS TRANSCRIPT NO LONGER EXIST IN THE HARNESS, and that is said here rather than
+ leaving a reader to wonder why they cannot reproduce them:
+
+   `LATE (+600ms)`  came from an UNCONDITIONAL 600ms re-read added for this diagnosis only. It was
+                    removed once the production settle was corrected, because an unconditional
+                    sleep on every stop costs minutes over 84 pages and the corrected settle waits
+                    the element's own declared duration instead.
+   `RAW cssText`    and the rule inventory were a debugging aid for the cascade probe itself, which
+                    was broken twice (see README §1). The probe keeps `RULE`, `PROBE CONTROL`,
+                    `TOKENS`, `ENV` and `STATE`.
+
+ Everything the README quotes from this file is in the `UNFOCUSED` / `EXPLAIN` / `LATE` lines and in
+ `TOKENS` / `ENV`, all of which are reproducible with `SS_SF_EXPLAIN=2` except the `LATE` line.
+=================================================================================================
+
+Capturing the storefront surfaces through the Feature test...
+
+   PASS  Tests\Feature\Storefront\StorefrontKeyboardMeasurementTest
+  ✓ every measured surface is the surface the theme and the direction i… 1.64s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.46s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.72s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.71s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.53s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.43s  
+
+  Tests:    6 passed (210 assertions)
+  Duration: 4.53s
+
+SS_SF_ONLY="cart-stylique-en" -- NARROWED RUN. These figures are not the published set; re-run with the variable unset for that.
+
+1 captures. Self-test: off
+
+  PROBE CONTROL cart stylique/en/light: 17 of 17 stops matched >= 1 author outline rule
+    e.g. a "Skip to main content" -> /themes/stylique/assets/css/main-style.css  {a:focus-visible}  outline: none
+  PROBE CONTROL cart stylique/en/dark: 17 of 17 stops matched >= 1 author outline rule
+    e.g. a "Skip to main content" -> /themes/stylique/assets/css/main-style.css  {a:focus-visible}  outline: none
+
+PER PAGE
+surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre rrad click  minRing
+cart stylique/en/light                  ltr  218  17       17     0     0    0     0     0     0    0    0      4.00:1
+cart stylique/en/dark                   ltr  218  17       17     0     2    0     0     0     0    0    0      1.32:1
+
+WEAKINDICATOR — 2 finding(s), first 12:
+  cart stylique/en/dark: button "Search" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+        EXPLAIN outline="solid|3px|rgb(11, 18, 31)|0px" color=rgb(11, 18, 31) bg=rgb(248, 121, 108) cls="btn-primary px-4 py-2 rounded-l-none rtl:rounded-l-lg rtl:ro"
+          RULE /css/storefront-keyboard.css  {a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, label:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible, [role="tab"]:focus-visible, [tabindex]:focus-visible, .form-input:focus-visible, .select2-container--default .select2-search--dropdown .select2-search__field:focus, .select2-container--default .select2-selection--single:focus}  outline: var(--ss-focus-width, 2px) solid var(--ss-focus-ring, #4f77c0) !important; outline-offset: var(--ss-focus-offset, 2px) !important
+          RULE /css/storefront-keyboard.css @(forced-colors: active)  {a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible, .ss-skip-link:focus}  outline: highlight solid 3px !important; outline-offset: 2px !important
+          UNREADABLE https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap -- SecurityError
+          RAW cssText CONTAINING "outline" (47): /css/store-syria-ds.css >>> .ss-btn:focus-visible, .ss-input:focus-visible, .ss-select:focus-visible, .ss-textarea:focus-visible, .ss-tab:focus-visible, .ss-table__sort:focus-visible, .ss-
+            /css/store-syria-ds.css >>> .ss-choice__input:focus-visible { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-swatch__input:focus-visible + .ss-swatch__label { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-errorsummary:focus-visible { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-chip:focus-visible, .ss-chip__remove:focus-visible { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-switch__input:focus-visible + .ss-switch__track { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+          OUTLINE RULES IN DOCUMENT (42): /css/store-syria-ds.css {.ss-btn:focus-visible, .ss-input:focus-visible, .ss-select:focus-visible, .ss-te} ~ /css/store-syria-ds.css {.ss-choice__input:focus-visible} ~ /css/store-syria-ds.css {.ss-swatch__input:focus-visible + .ss-swatch__label} ~ /css/store-syria-ds.css {.ss-errorsummary:focus-visible} ~ /css/store-syria-ds.css {.ss-chip:focus-visible, .ss-chip__remove:focus-visible} ~ /css/store-syria-ds.css {.ss-switch__input:focus-visible + .ss-switch__track} ~ /css/store-syria-ds.css {.ss-menu__item:focus-visible} ~ /css/store-syria-ds.css {.ss-workspace:focus-visible}
+          UNFOCUSED outline="none|3px|rgb(11, 18, 31)|0px" transition="all|0.5s|0s"
+          LATE (+600ms) outline="solid|2px|rgb(104, 203, 225)|2px"
+          TOKENS --ss-focus-width=[2px] --ss-focus-ring=[#68cbe1] --ss-focus-offset=[2px] --ss-cyan-400=[#68cbe1] --ss-blue-500=[#4f77c0]
+          ENV forced-colors=false prefers-dark=true data-ss-theme=dark
+          STATE :focus=true :focus-visible=true inline="" adopted=0
+  cart stylique/en/dark: button "Browse All Categories" 1.32:1 — outline offset 1 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+        EXPLAIN outline="solid|2px|rgb(11, 18, 31)|1px" color=rgb(11, 18, 31) bg=rgb(248, 121, 108) cls="btn btn-primary px-6 py-3 rounded-none flex items-center"
+          RULE /css/storefront-keyboard.css  {a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, label:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible, [role="tab"]:focus-visible, [tabindex]:focus-visible, .form-input:focus-visible, .select2-container--default .select2-search--dropdown .select2-search__field:focus, .select2-container--default .select2-selection--single:focus}  outline: var(--ss-focus-width, 2px) solid var(--ss-focus-ring, #4f77c0) !important; outline-offset: var(--ss-focus-offset, 2px) !important
+          RULE /css/storefront-keyboard.css @(forced-colors: active)  {a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible, .ss-skip-link:focus}  outline: highlight solid 3px !important; outline-offset: 2px !important
+          UNREADABLE https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap -- SecurityError
+          RAW cssText CONTAINING "outline" (47): /css/store-syria-ds.css >>> .ss-btn:focus-visible, .ss-input:focus-visible, .ss-select:focus-visible, .ss-textarea:focus-visible, .ss-tab:focus-visible, .ss-table__sort:focus-visible, .ss-
+            /css/store-syria-ds.css >>> .ss-choice__input:focus-visible { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-swatch__input:focus-visible + .ss-swatch__label { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-errorsummary:focus-visible { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-chip:focus-visible, .ss-chip__remove:focus-visible { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+            /css/store-syria-ds.css >>> .ss-switch__input:focus-visible + .ss-switch__track { outline: var(--ss-focus-width) solid var(--ss-focus-ring); outline-offset: var(--ss-focus-offset); }
+          OUTLINE RULES IN DOCUMENT (42): /css/store-syria-ds.css {.ss-btn:focus-visible, .ss-input:focus-visible, .ss-select:focus-visible, .ss-te} ~ /css/store-syria-ds.css {.ss-choice__input:focus-visible} ~ /css/store-syria-ds.css {.ss-swatch__input:focus-visible + .ss-swatch__label} ~ /css/store-syria-ds.css {.ss-errorsummary:focus-visible} ~ /css/store-syria-ds.css {.ss-chip:focus-visible, .ss-chip__remove:focus-visible} ~ /css/store-syria-ds.css {.ss-switch__input:focus-visible + .ss-switch__track} ~ /css/store-syria-ds.css {.ss-menu__item:focus-visible} ~ /css/store-syria-ds.css {.ss-workspace:focus-visible}
+          UNFOCUSED outline="none|3px|rgb(11, 18, 31)|0px" transition="all|0.5s|0s"
+          LATE (+600ms) outline="solid|2px|rgb(104, 203, 225)|2px"
+          TOKENS --ss-focus-width=[2px] --ss-focus-ring=[#68cbe1] --ss-focus-offset=[2px] --ss-cyan-400=[#68cbe1] --ss-blue-500=[#4f77c0]
+          ENV forced-colors=false prefers-dark=true data-ss-theme=dark
+          STATE :focus=true :focus-visible=true inline="" adopted=0
+  -- every one of the 2, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+        1  button "Search"
+        1  button "Browse All Categories"
+
+PER APPEARANCE
+  light  pages=1   stops=17    no-indicator=0    weak-indicator=0    offscreen=0    nameless=0    order-inversions=0    click-only=0    unreached=0    roving-radio=0    worst-ring=4.00:1
+  dark   pages=1   stops=17    no-indicator=0    weak-indicator=2    offscreen=0    nameless=0    order-inversions=0    click-only=0    unreached=0    roving-radio=0    worst-ring=1.32:1
+
+51 checks on 2 pages (2 appearances x 1 captures). 0 premise/structural failure(s), of which 0 are captures that did not re-theme. 6 off-origin request(s) aborted.
+FINDINGS  no-indicator=0  weak-indicator=2  offscreen-focus=0  nameless=0  order-inversions=0  click-only=0  unreached=0
+CONFORMANT (not counted above)  roving-radio-group-members=0
+INSTRUMENT  focus stops re-read after their own transition landed, and found to HAVE a ring: 0  (these would have been reported as no-indicator by a same-tick read)

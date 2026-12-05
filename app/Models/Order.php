@@ -74,11 +74,117 @@ class Order extends Model
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_STOREFRONT = 'storefront';
 
+    /**
+     * `DATA-007` — A HISTORICAL ORDER CARRIED IN FROM ANOTHER SYSTEM.
+     *
+     * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» *Historical orders must NOT count as new
+     * sales.* A row with this source is a RECORD of a sale that already happened somewhere else,
+     * so it belongs in the merchant's order history and must never enter a sales figure as demand
+     * the store just received.
+     *
+     * It is a member of the vocabulary like any other -- filterable, labelled, visible -- and it
+     * is in `NON_SALE_SOURCES`, which is where the money rule reads it from. The provenance exists
+     * BEFORE any importer does, deliberately: the `order_source` migration records why an
+     * unstamped writer silently claims a provenance nobody established, and the same argument says
+     * a figure that cannot exclude an import must not be handed one to count.
+     */
+    public const SOURCE_IMPORT = 'import';
+
+    /**
+     * `ORD-007` — THE TWO CHANNELS THE PLAN NAMES AND THE COLUMN COULD NOT TELL APART.
+     *
+     * Plan text, verbatim from `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` §04-C:
+     *
+     *     ORD-007  الطلبات اليدوية من الهاتف والدردشة ونقطة البيع.
+     *              MANUAL ORDERS from THE PHONE, CHAT and POINT OF SALE
+     *
+     * Three channels are named and the vocabulary held two. Point of sale was always separate
+     * (`PosController` writes `SOURCE_POS`), but a phone order and a chat order both landed on
+     * `manual` — so a merchant could see that an order was typed and never which conversation it
+     * came out of. In this market that is not a cosmetic distinction: chat commerce is a primary
+     * channel, and "how many of these came from WhatsApp rather than a phone call" is a question
+     * about where to put staff.
+     *
+     * ADDITIVE AND SAFE BY CONSTRUCTION. Every reader of this column already reads it THROUGH
+     * `SOURCES` or `orderSourceLabel()` — the DataTable's filter ("a value added to `Order::SOURCES`
+     * cannot become filterable in one place and not the other"), `TableFilterMemory`'s receipt, and
+     * both analytics `groupBy('order_source')` figures, which name an unrecognised key as an
+     * absence WITH ITS REASON. So two new values propagate to all of them, and the one place that
+     * needed a decision rather than a constant is the badge variant.
+     */
+    public const SOURCE_PHONE = 'phone';
+    public const SOURCE_CHAT = 'chat';
+
     /** The whole vocabulary, in the order the filter offers it. */
     public const SOURCES = [
         self::SOURCE_POS,
         self::SOURCE_MANUAL,
+        self::SOURCE_PHONE,
+        self::SOURCE_CHAT,
         self::SOURCE_STOREFRONT,
+        self::SOURCE_IMPORT,
+    ];
+
+    /**
+     * THE PARTITION THAT CARRIES THE MONEY RULE: which sources are sales, and which are not.
+     *
+     * `DATA-007`. Every member of `SOURCES` is in exactly one of these two lists, and
+     * `SalesFiguresExcludeOrdersThatAreNotNewSalesTest` asserts that partition rather than either
+     * list's contents -- so a vocabulary widened without deciding whether the new value is a sale
+     * fails a test instead of silently moving a money figure. `Phase 04 has "channels" in scope`,
+     * which is the migration's own reason for expecting the vocabulary to grow.
+     *
+     * NULL IS IN NEITHER LIST AND IS A SALE. `order_source` is NULL on every row written before
+     * the column existed; the migration is explicit that NULL is the ABSENCE of a record rather
+     * than a fourth category. Excluding it would erase the platform's whole pre-column sales
+     * history, which is a far larger error than the one this partition prevents.
+     */
+    public const SALE_SOURCES = [
+        self::SOURCE_POS,
+        self::SOURCE_MANUAL,
+        /* `ORD-007` x `DATA-007`, classified in the merge that brought the two rules together
+           (2026-12-05) and classified DELIBERATELY, because the partition ratchet in
+           `HistoricalOrderImportSalesExclusionTest` refuses a source that is in neither set.
+           A phone order and a chat order ARE new sales: a merchant took an order from a customer
+           who had not bought yet, which is demand this store just received. They are new SPELLINGS
+           of what this column previously recorded as `manual`, not a new kind of row, and that is
+           the whole argument -- an order that used to count must not stop counting because the
+           merchant can now say which conversation it came out of.
+           NO SALES FIGURE MOVES EITHER WAY, AND THAT WAS MEASURED, NOT ASSUMED. `onlyNewSales()`
+           is written as `orWhereNotIn(NON_SALE_SOURCES)` rather than as `whereIn(SALE_SOURCES)`,
+           so an unclassified source is COUNTED, and nothing queries this constant at all -- its
+           two readers are `@see` references. The fail-safe runs the right way round: a source
+           somebody forgets to classify keeps appearing in revenue instead of silently vanishing
+           from it, and the ratchet is what makes the omission visible rather than the money. */
+        self::SOURCE_PHONE,
+        self::SOURCE_CHAT,
+        self::SOURCE_STOREFRONT,
+    ];
+
+    /** @see self::SALE_SOURCES */
+    public const NON_SALE_SOURCES = [
+        self::SOURCE_IMPORT,
+    ];
+
+    /**
+     * `ORD-007` — WHAT A MERCHANT TYPING AN ORDER MAY CLAIM IT CAME FROM.
+     *
+     * **A STRICT SUBSET OF `SOURCES`, AND THAT IS THE WHOLE POINT.** `storefront` and `pos` are
+     * written by their own paths — `PaymentService`, the gateway return handlers, `PosController` —
+     * and each of those writes is a record of something the platform OBSERVED. Letting the manual
+     * form post either would let a merchant label a typed order as a shopper's own checkout or as
+     * a till sale, which is a fabrication of provenance in the one column built to answer
+     * "which path created this order". `order_source`'s own docblock makes the same argument about
+     * NULL: an absence must not become a category somebody can store.
+     *
+     * `manual` stays FIRST and stays the default, so a merchant who does not answer records what
+     * they recorded before this existed: a typed order, channel unstated. That is honest, and it
+     * is why this is not a required field.
+     */
+    public const MANUAL_CHANNELS = [
+        self::SOURCE_MANUAL,
+        self::SOURCE_PHONE,
+        self::SOURCE_CHAT,
     ];
 
     /**
@@ -94,7 +200,16 @@ class Order extends Model
         return match ((string) $source) {
             self::SOURCE_POS => __('Point of sale'),
             self::SOURCE_MANUAL => __('Entered manually'),
+            /* `ORD-007`: the merchant's own words for the two conversations. "Taken by phone" and
+               "Taken in chat" rather than "Phone" and "Chat", because the cell sits beside
+               "Entered manually" and the parallel reading is what makes the three a set. */
+            self::SOURCE_PHONE => __('Taken by phone'),
+            self::SOURCE_CHAT => __('Taken in chat'),
             self::SOURCE_STOREFRONT => __('Storefront'),
+            /* `DATA-007`. Named as what it is, so a merchant reading the list or the channel
+               breakdown can see that these rows are history rather than this period's demand --
+               which is also why it is not called a channel. */
+            self::SOURCE_IMPORT => __('Imported history'),
             default => null,
         };
     }
@@ -156,7 +271,7 @@ class Order extends Model
         'order_status_label',
         'delivered_image',
         'order_id_string',
-        'return_date',
+        // `return_date` stood here: a real column an accessor shadowed. See the note below.
         'delivery_date',
         'user_name'
     ];
@@ -305,29 +420,29 @@ public function getFormattedSubTotalAttribute()
         return '#' . $this->attributes['product_order_id'];
     }
 
-    public function getReturnDateAttribute()
-    {
-        $return = date('Y-m-d', strtotime($this->order_date));
-        $Shipping = Shipping::find($this->delivery_id);
-        if (!empty($Shipping)) {
-            if (!empty($this->order_date)) {
-                $return_date = $Shipping->return_order_dutation * 2;
-                $return_date = date('Y-m-d', strtotime($this->delivery_date . ' + ' . $return_date . ' days'));
-                if ($return_date > date('Y-m-d')) {
-                    $return = $return_date;
-                }
-            }
-
-            if ($this->delivered_status == 1 && !empty($this->delivery_date)) {
-                $return_date = $Shipping->return_order_dutation;
-                $return_date = date('Y-m-d', strtotime($this->delivery_date . ' + ' . $return_date . ' days'));
-                if ($return_date > date('Y-m-d')) {
-                    $return = $return_date;
-                }
-            }
-        }
-        return $return;
-    }
+    /*
+     * `getReturnDateAttribute()` STOOD HERE AND SHADOWED A STAMPED COLUMN. Removed 2026-12-05. The full
+     * account, and every measurement behind it, is in
+     * `tests/Feature/Commerce/ReturnDateIsTheStampedColumnTest`.
+     *
+     * `orders.return_date` is a real column, stamped by the three sites that record a return: this
+     * model's `order_status_change()` `return` arm, `Api\DashboardController`'s status door and
+     * `Api\DeliverySyriaOrderController`'s courier push. An accessor wins over a column --
+     * `transformModelValue()` asks `hasGetMutator()` before casts, and `attributesToArray()` applies it
+     * over the column's own value -- so the stamp landed in the database and nothing could read it
+     * back.
+     *
+     * It answered the ORDER DATE instead: `Shipping::find($this->delivery_id)` reads the wrong table
+     * and is unscoped, `return_order_dutation` is created by no migration anywhere so `null * 2` made
+     * both branches `delivery_date + 0 days`, and both were gated on a FUTURE check a returned order
+     * always fails -- leaving its initialiser. That is what the shopper's *"Returned on"* line, the
+     * merchant's *"Return :"* badge, the order board and the Flutter app all printed.
+     *
+     * The return WINDOW it expressed was never built -- no table carries a return-duration column -- so
+     * it is escalated as an owner decision, not invented here; if built it belongs in its OWN accessor.
+     * This column is deliberately NOT cast: casting would send the Flutter app an ISO-8601 datetime
+     * where its three order models declare `String? returnDate` and expect `Y-m-d`.
+     */
 
     public function getDeliveryDateAttribute()
     {
@@ -695,7 +810,7 @@ $order_array['tax_price_formatted']   = order_currency_format_with_sym($order->t
     public static function order_status_change($date = [])
     {
         $order_id = $date['order_id'];
-        $order_status = $date['order_status'];
+        $order_status = $date['order_status'] = \App\Support\Orders\FulfilmentStateMachine::wordOf($date['order_status']); // GAP-135, the `==` clause. The machine's `governs()` is STRICT while the arms below compare LOOSELY, and under PHP 8 `true == 'cancel'` is TRUE -- so a BOOLEAN ran the cancel arm on a value no transition rule had governed: `cancel_date` stamped, 0 -> 2, the entitlement reversed, while every caller's restock gate (`(string) $x === 'cancel'`) read `'1'` and left the goods off the shelf. Asked HERE, before refuseIllegalTransition(), so the value the machine judges is the value every arm acts on, and `$date` is reassigned too because the two module arms at the end of this method are handed the array rather than this local. The rule lives on the machine so the five doors sharing this writer -- the vendored LotteryPrizes one included, which cannot be given its own fix -- have ONE definition; a string is returned unchanged, so the six governed words and every already-refused value are untouched. Kept to ONE line so no line number in this file moves: four citations elsewhere name `:702`, `:709`, `:1064` and `:1453`. Account and measurement: FulfilmentStateMachine::wordOf(). Pinned by OrderStatusWordIsNotABooleanTest.
         $order = Order::find($order_id);
         if (!empty($order)) {
             /* THE FULFILMENT STATE MACHINE, ASKED ONCE, BEFORE ANY ARM WRITES. GAP-135. The
@@ -804,7 +919,7 @@ if ($order_status == 'cancel') {
                 /* The "not delivered yet" rule that stood here is now one row of
                    `FulfilmentStateMachine::PERMITTED`, asked at the top of this method with the
                    same message. One definition, not two. */
-                $order->return_date = now();
+                $order->return_date = now()->toDateString(); // DATE column: a Carbon binds as 'Y-m-d H:i:s', which MySQL truncates and SQLite keeps. ReturnDateIsTheStampedColumnTest.
                 $order->delivered_status = 3;
                 $order->return_status = 1;
                 $order->save();
@@ -843,13 +958,63 @@ if ($order_status == 'cancel') {
                 $return['message'] = 'Order status changed.';
                 return $return;
             }
+            /*
+             * `#137` AUDIT, 2026-12-04 -- A MODULE ARM MAY ONLY ANSWER FOR A STATUS IT HANDLED.
+             * =====================================================================================
+             *
+             * BOTH ARMS USED TO `return` WHATEVER THE MODULE HANDED BACK, AND BOTH MODULES FALL OFF
+             * THE END OF THEIR OWN METHOD FOR EVERY STATUS THEY DO NOT RECOGNISE. Measured in the
+             * vendored source: `PartialPaymentsController::ManageOrderStatus()` returns `$return`
+             * only inside `if ($order_status == 'partial_paid')`, with no `else` and no trailing
+             * return, so it is `null` for everything else; `PreOrder\PreOrder::ManageOrderStatus()`
+             * has the identical shape around `'pre_order'`.
+             *
+             * THE PARTIAL-PAYMENTS ARM IS NOT GATED ON THE STATUS WORD, so with that module active
+             * it caught EVERY unmatched status and returned `null` -- which is exactly the HTTP 500
+             * `F81` was written to close, arriving by a different route:
+             *
+             *     OrderController::order_status_change()   if ($responce['status'] == 'success')
+             *     Api\ApiController::order_status_change() if ($date['status'] == 'success')
+             *
+             * are both bare dereferences (`Api\DashboardController::statusChange()` was separately
+             * hardened with `?? null` and is unaffected). `F81`'s own default arm, forty lines
+             * below, was therefore UNREACHABLE on any store with PartialPayments enabled -- the
+             * single point of enforcement its closure note relies on ("a return rather than three
+             * guards, because nothing is written on this path").
+             *
+             * AND IT SHADOWED A PAID MODULE'S FEATURE. The `pre_order` arm sits BELOW the
+             * PartialPayments arm, so with both modules active `delivered=pre_order` could never
+             * reach `PreOrder::ManageOrderStatus()` and the Pre Order status was dead -- against
+             * standing principle 2, "preserve existing WorkDo functionality".
+             *
+             * THE FIX IS TO ASK WHETHER THE MODULE ANSWERED, not to guess which words it owns.
+             * Keying on `'partial_paid'` here would put the module's vocabulary in two places and
+             * drift the day the module adds a word; asking the shape of the answer cannot drift,
+             * and a module that starts handling a second status keeps working with no edit here.
+             * Both arms get it, because the second has the same shape and only its position saved
+             * it. Nothing is written on an unanswered path -- the order is read at the top and
+             * every writing branch returns -- so falling through changes nothing but the REPORT,
+             * which is the whole of `F81`.
+             *
+             * Found by the `#137` engineering audit, not by the suite: `OrderStatusUnknownValueTest`
+             * is the `F81` ratchet and inserts no `add_on_managers` row, so `module_is_active()` is
+             * false for the whole file and neither arm is ever entered. That is CLAUDE.md section 1's
+             * structural module blindness, and `Tests\Unit\Commerce\ModuleStatusArmAnswerShapeTest`
+             * now drives both arms with the row present.
+             */
             if (module_is_active('PartialPayments')) {
                 $return = \Workdo\PartialPayments\app\Http\Controllers\PartialPaymentsController::ManageOrderStatus($date);
-                return $return;
+
+                if (is_array($return) && isset($return['status'])) {
+                    return $return;
+                }
             }
             if ($order_status == 'pre_order' && module_is_active('PreOrder')) {
                 $return = \Workdo\PreOrder\app\Models\PreOrder::ManageOrderStatus($date);
-                return $return;
+
+                if (is_array($return) && isset($return['status'])) {
+                    return $return;
+                }
             }
 
             /*
@@ -1034,6 +1199,61 @@ if ($order_status == 'cancel') {
      *
      * @param  array<string, mixed>  $line
      */
+    /**
+     * RET-002 — has a merchant inspected these goods and recorded that they cannot be sold again?
+     *
+     * The plan's 04-F clause is *"فحص حالة المنتج قبل إعادته للبيع"* — inspect the product's
+     * condition before returning it to sale. This is the THIRD of the three restock doors
+     * (`OrderRefundController::RefundStock()` and `OrderController::restoreReturnedStock()` are the
+     * others) and the one with the fewest controls of its own: it marks a line returned AND credits
+     * the goods in the same call, with no per-store toggle, so a damaged return became sellable
+     * inventory on exactly the same evidence as a pristine one.
+     *
+     * **A STATIC HELPER IN THE MODEL, for the reason the `restoreProductStock()` call beside it
+     * already gives:** one of this method's callers is vendored (`packages/workdo/LotteryPrizes`)
+     * and must not be edited, so a control that belongs to every return has to live here rather
+     * than at the call sites.
+     *
+     * TRUE ONLY WHEN A VERDICT EXISTS AND SAYS NOT RESELLABLE. It is ANDed into the existing
+     * restore conditions, so a line it blocks is also left without `LINE_STOCK_RESTORED` — the
+     * same honesty rule `creditableReturnQty()` above was added for: a marker claiming the goods
+     * are back suppresses the legitimate credit once the item is re-inspected. The return itself is
+     * still recorded (`return = 1`, the totals, the audit trail): RET-007 keeps the sales record,
+     * and this decides only the shelf.
+     */
+    /**
+     * `J40` — GUARDED BY THE STATE, NOT THE BOOLEAN. See the matching note on
+     * `OrderController::returnedGoodsAreNotSellable()`: since the owner's ruling of 2026-12-02 a
+     * line can also be withheld because the store REQUIRES an inspection and none is recorded, and
+     * *"its recorded condition"* is not true of that case. `ReturnInspection::restockEligibility()`
+     * logs that one once, naming this door.
+     */
+    public static function returnedGoodsAreNotSellable(self $order, $storeId, $productId, $variantId): bool
+    {
+        $eligibility = app(\App\Services\ReturnInspection::class)
+            ->restockEligibility($storeId, $order->id, $productId, $variantId, 'Order::performProductReturn');
+
+        if ($eligibility['eligible']) {
+            return false;
+        }
+
+        if ($eligibility['state'] === \App\Services\ReturnInspection::INELIGIBLE_RECORDED) {
+            \Illuminate\Support\Facades\Log::warning(
+                'Order return withheld a line from sale: its recorded condition is not resellable',
+                [
+                    'order_id' => $order->id,
+                    'store_id' => $storeId,
+                    'product_id' => $productId,
+                    'variant_id' => $variantId,
+                    'verdict' => $eligibility['verdict'],
+                    'decision' => 'RET-002',
+                ]
+            );
+        }
+
+        return true;
+    }
+
     public static function creditableReturnQty(array $line): int
     {
         $qty = $line['qty'] ?? null;
@@ -1130,6 +1350,86 @@ if ($order_status == 'cancel') {
     }
 
     /**
+     * THE ORDER'S **ORIGINAL** RECORDED TOTAL, reconstructed exactly as `performProductReturn()`
+     * reconstructs it -- the owner's `J39` sentence *"Use the original recorded order amounts, not
+     * current tax settings"*, as a READ.
+     * =============================================================================================
+     *
+     * WHY THIS EXISTS. `product_return()` writes `orders.final_price` DOWN by what came back, so
+     * once a line has been returned the stored total is the amount STILL OWED and not what the
+     * customer was charged. A refund ceiling computed against it is bounded by a post-return
+     * figure: MEASURED on the canonical 500 goods / 20 shipping / 20 tax order whose every line
+     * was returned through that door, `orders.final_price` is **40.00** and the ceiling came out at
+     * **40.00** against a payment of **540.00** -- a 500.00 shortfall to a customer who had
+     * returned everything. `RefundIntegrityService::refundEntitlementLimit()` is the caller this
+     * was written for.
+     *
+     * IT IS THE SAME RECONSTRUCTION, NOT A SECOND ONE. `performProductReturn()` computes
+     * `$original_total = (float) $Order->final_price + $alreadyTakenOff`, where `$alreadyTakenOff`
+     * is `returnedAmountOf()` over the lines whose `return` flag is set. This method is that
+     * expression and nothing else, so there is one formula and `ReturnFlagWholeOrderEntitlementTest`
+     * asserts the two agree. It is deliberately NOT `final_price + return_price`: that premise was
+     * tried, measured wrong and is recorded as wrong in `performProductReturn()`'s own docblock,
+     * because `OrderController::order_return_request` writes `return_price` without reducing
+     * `final_price`. The LINE FLAGS are the authority; the column is not.
+     *
+     * WHAT IT DOES NOT DO, carried forward verbatim in substance from that docblock because it is
+     * the same limitation and not a new one: it does not repair an order already driven negative by
+     * the compounding defect `P4-F082` fixed. For such a row the reconstruction is not the original
+     * total either, and writing a plausible number into a money column is what that note refuses to
+     * do. Reconciling rows already written needs a production read first and is an owner item.
+     *
+     * NULL-PERMISSIVE ON THE LINES AND NEVER ON THE MONEY. Unreadable `product_json`, a non-array
+     * line, or no flagged line at all each answer the order's stored total unchanged -- which is
+     * the figure every caller had before this method existed -- so an order that never went through
+     * the return door is unaffected. A NULL `final_price` stays NULL-shaped (0.0 through the
+     * caller's own coercion) rather than acquiring a total it does not have: `J7` makes that
+     * "unknown", and this method must not turn unknown into a number.
+     *
+     * @param  \App\Models\Order|object  $order  a model, or the engine's own row
+     */
+    public static function originalRecordedTotalFor($order): float
+    {
+        $stored = $order->final_price ?? null;
+
+        /*
+         * `J7` -- AN UNREADABLE TOTAL RECONSTRUCTS NOTHING, AND THIS GUARD WAS MISSING FROM THE
+         * FIRST FORM OF THIS METHOD. The owner: *"A missing `final_price` is **unknown, not zero
+         * and not an unlimited refund entitlement**."* With `$total` floored to 0.00 first and the
+         * flagged lines added afterwards, a NULL total on an order whose every line had been
+         * returned answered **500.00** -- measured by this method's own test, which is how it was
+         * found. That is unknown turned into a number, in a money ceiling, which is the one thing
+         * `J7` names. Returning early keeps the answer 0.00, i.e. the caller's existing
+         * "no recorded total" arm and its refusal.
+         */
+        if (! is_numeric($stored)) {
+            return 0.0;
+        }
+
+        $total = (float) $stored;
+
+        $lines = json_decode((string) ($order->product_json ?? ''), true);
+
+        if (! is_array($lines)) {
+            return $total;
+        }
+
+        $returned = [];
+
+        foreach ($lines as $line) {
+            if (is_array($line) && (int) ($line['return'] ?? 0) === 1) {
+                $returned[] = $line;
+            }
+        }
+
+        if ($returned === []) {
+            return $total;
+        }
+
+        return $total + self::returnedAmountOf($returned, $order->id ?? null);
+    }
+
+    /**
      * The amount a set of RETURNED lines takes off an order: their `final_price` summed, less the
      * order's coupon, once.
      *
@@ -1153,16 +1453,82 @@ if ($order_status == 'cancel') {
     {
         $returned = 0.0;
         foreach ($lines as $line) {
-            $returned += (float) ($line['final_price'] ?? 0);
+            /*
+             * `GAP-1105` -- `is_numeric` RATHER THAN A BARE CAST, AND THE OTHER COPY OF THIS
+             * FORMULA CARRIES THE SAME GUARD.
+             *
+             * This read `(float) ($line['final_price'] ?? 0)`, which casts `"300abc"` to 300.0 --
+             * while `RefundIntegrityService::refundEntitlementLimit()`'s goods arm requires
+             * `is_numeric()` and reads nothing from the same bytes. So ONE line was read two ways
+             * by the reconstruction and by the components that are compared against it. MEASURED on
+             * a two-line order (`"300abc"` and 200.00, both flagged returned, stored total 40.00):
+             * reconstruction **540.00** against goods **200.00**, so the shipping and the tax were
+             * granted on an order whose returned goods are partly unreadable.
+             *
+             * FIXED IN THE WRITER'S COPIES RATHER THAN BY TEACHING THE CEILING TO CAST: a cast that
+             * invents 300.00 out of `"300abc"` is money from nowhere, and the conservative reading
+             * is already the one the ceiling takes. `"1e6"` is NOT this defect -- `is_numeric()`
+             * accepts scientific notation, both paths read 1,000,000, and the magnitude is held by
+             * `store_order_financials.paid_amount`, which is the designed control.
+             */
+            $returned += isset($line['final_price']) && is_numeric($line['final_price'])
+                ? (float) $line['final_price']
+                : 0.0;
         }
 
         $coupon_price = 0.0;
+        /*
+         * `GAP-1228` -- WHY THIS UNSCOPED READ IS SAFE, STATED RATHER THAN LEFT TO BE ASKED.
+         *
+         * `OrderCouponDetail` carries NO global scope at all -- it does not use `BelongsToStore`
+         * and it is not in `config/tenancy.php`'s `scoped_models`, so this is the stronger of the
+         * two absences CLAUDE.md distinguishes and it adds no `store_id` predicate for ANY
+         * principal. Since `J49`(B) its answer feeds a MONEY CEILING:
+         * `RefundIntegrityService::refundEntitlementLimit()` reads
+         * `Order::originalRecordedTotalFor()`, which is this method plus the stored total.
+         *
+         * Three facts make it safe, each checkable rather than assumed. (1) The predicate is an
+         * `orders.id`, which is globally unique -- not a per-tenant number -- so there is no
+         * foreign row for it to match by collision. (2) No door lets a tenant plant a row against
+         * another tenant's order: the table is written from the coupon application on the order the
+         * writer owns. (3) The direction of a wrong answer is a LARGER coupon, which SUBTRACTS from
+         * the reconstruction and therefore from the ceiling -- it withholds money rather than
+         * paying it out, and `max(0.0, ...)` floors it.
+         *
+         * So this is a note, not a finding -- and it is written because "the direction is safe" and
+         * "nobody can reach it" are two different reasons and a reader should be able to check
+         * both. If a door ever writes this table from request input, (2) is the one that goes.
+         */
         $detail = OrderCouponDetail::where('order_id', $order_id)->first();
         if (!empty($detail)) {
             $coupon_price = (float) $detail->coupon_discount_number;
             if ($detail->coupon_discount_type == 'percentage') {
                 $coupon_price = $returned * (float) $detail->coupon_discount_number / 100;
             }
+
+            /*
+             * `GAP-1401` -- AND IT MAY NOT EXCEED WHAT THE ORDER ACTUALLY LOST.
+             *
+             * OWNER AUTHORISATION, 2026-12-04: *"Financial records and payable-total
+             * reconciliation must use the actual applied monetary discount, not the coupon's
+             * configured value."* The figures above are the CONFIGURED value -- a 7.00 flat coupon
+             * reads 7.00 whatever the basket did, and `GAP-1401` measured an order-save order whose
+             * basket lost NOTHING beside a recorded coupon of 7.00. Deducting it gave the shopper
+             * 93.00 back for a 100.00 line.
+             *
+             * A CAP, SO IT MOVES IN ONE DIRECTION ONLY, and a row that establishes no applied
+             * figure (every row written before
+             * `2026_12_04_000100_add_applied_discount_amount_to_order_coupon_details`) keeps the
+             * figure above untouched -- the authorisation's "preserve historical rows". The cap
+             * also takes NO allocation decision: the percentage arm still derives its figure from
+             * the returned subset and the flat arm still does not prorate, which is the narrow
+             * choice `performProductReturn()`'s own note records for the sibling copy.
+             *
+             * See App\Support\Commerce\AppliedCouponDiscount for why it is NOT
+             * `coupon_discount_amount` -- `GAP-413` leaves that column request-writable on one web
+             * branch, and a money ceiling must not read a column a caller can write.
+             */
+            $coupon_price = \App\Support\Commerce\AppliedCouponDiscount::cappedDeduction($coupon_price, $detail);
         }
 
         return max(0.0, $returned - $coupon_price);
@@ -1429,7 +1795,8 @@ if ($order_status == 'cancel') {
                         // and `OrderReturnMarkerHonestyTest`.
                         if (!empty($stockProduct)
                             && self::creditableReturnQty($line) > 0
-                            && ! self::lineStockAlreadyRestored($product_json[$key])) {
+                            && ! self::lineStockAlreadyRestored($product_json[$key])
+                            && ! self::returnedGoodsAreNotSellable($Order, $orderStoreId, $stockProduct->id, 0)) {
                             /* E13-C residual: RECORDED, not merely performed. Threaded INSIDE
                                the model rather than at the three call sites, because one caller is
                                vendored (packages/workdo/LotteryPrizes) and must not be edited.
@@ -1473,7 +1840,8 @@ if ($order_status == 'cancel') {
                         // quantity through the same helper.
                         if (!empty($ProductStock)
                             && self::creditableReturnQty($product) > 0
-                            && ! self::lineStockAlreadyRestored($product_json[$key])) {
+                            && ! self::lineStockAlreadyRestored($product_json[$key])
+                            && ! self::returnedGoodsAreNotSellable($Order, $orderStoreId, $owningProduct->id, $ProductStock->id)) {
                             app(\App\Services\ProductStockService::class)
                                 ->restoreVariantStock($ProductStock->id, (int) $product['qty'], [
                                     'store_id' => $orderStoreId,
@@ -1562,7 +1930,18 @@ if ($order_status == 'cancel') {
                  * Measured, both directions, by `OrderReturnMalformedLineTest`.
                  */
                 if ((int) ($product['return'] ?? 0) === 1) {
-                    $return_price += (float) ($product['final_price'] ?? 0);
+                    /*
+                     * `GAP-1105`: THE GUARD IS IN BOTH COPIES, which is what the paragraph above
+                     * already requires -- *"`?? 0` IS NOT A CHOICE MADE HERE -- IT IS THE
+                     * SIBLING'S ANSWER"*, with `SecondReturnTotalTest` pinning the two so they
+                     * cannot drift. `returnedAmountOf()` now refuses a non-numeric line value
+                     * because the refund ceiling's goods arm always has, and the two readings of
+                     * one line reached a refund. So this copy takes the same guard, in the same
+                     * change, for the same reason the comment above gives.
+                     */
+                    $return_price += isset($product['final_price']) && is_numeric($product['final_price'])
+                        ? (float) $product['final_price']
+                        : 0.0;
                 }
             }
         }
@@ -1592,6 +1971,26 @@ if ($order_status == 'cancel') {
             if ($order_coupon_detail->coupon_discount_type == 'percentage') {
                 $coupon_price = $return_price * $order_coupon_detail->coupon_discount_number / 100;
             }
+
+            /*
+             * `GAP-1401` -- THE SAME CAP AS `returnedAmountOf()`, IN THE SAME CHANGE.
+             *
+             * This is the copy that WRITES the money (`orders.return_price` and `final_price`);
+             * the sibling reconstructs the base for the refund ceiling. The two have drifted
+             * before -- `SecondReturnTotalTest` and `RefundReconstructionConsistencyTest` both
+             * exist because of it -- so the cap lands at both or at neither.
+             * `AppliedCouponDiscountCapTest::test_the_live_return_writer_takes_the_same_cap`
+             * drives this door for real rather than comparing the two fragments as text.
+             *
+             * The note above about prorating stands unchanged: a cap is not an allocation, so the
+             * flat arm still does not prorate and the percentage arm still derives its figure from
+             * the returned subset. What changes is only that neither may exceed the discount the
+             * order actually lost. See App\Support\Commerce\AppliedCouponDiscount.
+             */
+            $coupon_price = \App\Support\Commerce\AppliedCouponDiscount::cappedDeduction(
+                (float) $coupon_price,
+                $order_coupon_detail
+            );
         }
         /*
          * GAP-261 / P04-P6-04 (FIN) -- THE RETURNED TOTAL IS FLOORED AT ZERO, SO A RETURN CAN NEVER
@@ -1828,5 +2227,124 @@ public function ShippingMethod()
     public function replacementOrder()
     {
         return $this->hasOne(self::class, 'replaced_order_id');
+    }
+
+    /**
+     * `DATA-007` — NARROW A QUERY OVER `orders` TO THE ROWS THAT ARE A NEW SALE.
+     *
+     * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» ONE predicate, in ONE place, applied by every
+     * figure that reports what a store SOLD. Two populations are excluded and both are rows that
+     * exist today or will:
+     *
+     *   1. **A REISSUE** — `replaced_order_id IS NOT NULL`. `OrderReplacement::cancelAndReplace()` cancels
+     *      the original and writes a second `orders` row whose every economic value is COPIED from
+     *      it, so the pair is ONE sale in two rows. Measured before this predicate existed: a
+     *      250.00 sale that had been replaced reported 500.00 of gross merchandise value, and
+     *      `replaced_order_id` appeared in **zero** files under `app/Support/Metrics/` or
+     *      `app/Support/Analytics/` — no figure anywhere excluded it.
+     *      THE ORIGINAL IS KEPT. Excluding both rows would report ZERO for a sale the customer
+     *      really made, which is the error a "skip replaced orders" predicate makes.
+     *      It is NOT the cancellations flag in disguise: `GrossMerchandiseValue` defaults to
+     *      INCLUDING cancellations — the conventional GMV reading — and it is with that default
+     *      that a reissue inflates demand by its own value every time an address is corrected.
+     *   2. **AN IMPORTED HISTORICAL ORDER** — `order_source` in {@see self::NON_SALE_SOURCES}.
+     *
+     * THE SOURCE LIMB IS WRITTEN `IS NULL OR NOT IN (...)` AND THAT IS THE LOAD-BEARING PART.
+     * In SQL `NULL NOT IN ('import')` is NULL, which is not true, so a bare `whereNotIn` would
+     * DROP every order written before the column existed — the platform's whole pre-column sales
+     * history — and it would do it silently, as a figure that got smaller.
+     *
+     * TAKES EITHER BUILDER. `Metric::orders()` hands over a `Query\Builder` (`DB::table`) while
+     * the dashboard and report surfaces hand over an `Eloquent\Builder`; both support the two
+     * calls used here, so one function serves both and there is no second copy to drift. The
+     * columns are qualified with the table name so the predicate is safe inside a join.
+     *
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *  DEPLOYMENT DEPENDENCY: THIS PREDICATE NAMES TWO COLUMNS AND DOES NOT GUARD FOR THEM.
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * Found by this change's own authorization and tenancy review, which is where it belongs
+     * rather than in a report nobody reads beside the code.
+     *
+     * `orders.replaced_order_id` (`2026_10_31_000300`) and `orders.order_source`
+     * (`2026_10_28_000001`) are both additive, both guarded in their own migrations, and both in
+     * `database/migrations/` — but this predicate is applied by the merchant dashboard's gross-sale
+     * chart, the operator's order reports, the metric layer and two `api/admin` customer endpoints
+     * the shipped Flutter app calls. So on a database where either column is MISSING, every one of
+     * those surfaces answers **"Unknown column"** rather than a wrong figure.
+     *
+     * THAT MAKES THE ORDERING THE SAME ONE `order_source`'s MIGRATION ALREADY STATES IN CAPITALS:
+     * apply the migrations before, or atomically with, this code. A `Schema::hasColumn()` guard
+     * here was considered and REJECTED for that migration's own reason, which applies unchanged —
+     * it would make a money figure depend on the environment, so the same release would report a
+     * reissue once on one server and twice on another, with nothing to say why. A loud failure on
+     * a mis-sequenced deploy is the better of the two, and this paragraph is how the person
+     * sequencing it finds out.
+     *
+     * NOT A GLOBAL SCOPE, DELIBERATELY. `Order` is not in `config/tenancy.php`'s `scoped_models`
+     * and carries no global scope at all (CLAUDE.md), and the order LIST, the order DETAIL page,
+     * fulfilment, refunds and the Flutter order endpoints must all still see every row: a
+     * replacement and an imported order are real orders a merchant works with. The rule is about
+     * what counts as a SALE, so it is applied by the sales figures and by nothing else.
+     *
+     * @template TQuery of \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function onlyNewSales($query)
+    {
+        self::withoutReissues($query);
+
+        return $query->where(function ($source) {
+            $source->whereNull('orders.order_source')
+                ->orWhereNotIn('orders.order_source', self::NON_SALE_SOURCES);
+        });
+    }
+
+    /**
+     * `DATA-007` — THE REISSUE HALF ALONE: drop the duplicate row, keep imported history.
+     *
+     * The two halves of {@see self::onlyNewSales()} answer different questions and a figure needs
+     * one or the other, never "both or neither":
+     *
+     *   - A REISSUE IS A DUPLICATE ROW. It is never legitimate to count it twice, in ANY figure —
+     *     a sales chart, a customer's lifetime spend, an activity window, an average order value.
+     *     Measured: a customer whose single order had been replaced showed double their lifetime
+     *     spend, and the average order value computed from that sum over a count that included
+     *     both rows was wrong on both inputs.
+     *   - AN IMPORTED HISTORICAL ORDER IS REAL MONEY A CUSTOMER REALLY SPENT. Excluding it from a
+     *     HISTORY figure would make importing a backlog look like losing it, which is the opposite
+     *     of what `DATA-005` approves the import for. The owner's rule is that history must not
+     *     count as a NEW SALE; a lifetime-spend figure is not one.
+     *
+     * So: a SALES figure asks for `onlyNewSales()`; a HISTORY figure asks for this. Choosing is
+     * the caller's and each call site says which it chose and why.
+     *
+     * @template TQuery of \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Eloquent\Relations\Relation
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function withoutReissues($query)
+    {
+        return $query->whereNull('orders.replaced_order_id');
+    }
+
+    /** @param \Illuminate\Database\Eloquent\Builder $query */
+    public function scopeWithoutReissues($query)
+    {
+        return self::withoutReissues($query);
+    }
+
+    /**
+     * The same predicate as an Eloquent local scope, so `Order::newSales()->sum('final_price')`
+     * reads as what it is at the dashboard and report sites.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     */
+    public function scopeNewSales($query)
+    {
+        return self::onlyNewSales($query);
     }
 }

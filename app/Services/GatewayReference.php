@@ -277,6 +277,37 @@ final class GatewayReference
     }
 
     /**
+     * Is this capture already recorded? A READ, with no side effect of any kind.
+     *
+     * WHY A READ EXISTS BESIDE `claimState()`, which already answers "replay" authoritatively.
+     * `GuardsGatewayReturn::claimGatewayReturnDurably()` claims EVERY identity a return can be
+     * known by, and before this method it did so in ONE pass -- so a replay detected on the second
+     * identity had already INSERTED a row for the first. That row can never be bound (the return is
+     * refused, so no order exists) and there is no `settle()` by owner decision D-29.4, so it sat
+     * in `unreconciled()` for ever: one orphan per attempt, attacker-driven. The caller now reads
+     * every identity first and writes nothing when any of them is already there.
+     *
+     * IT IS NOT A REPLACEMENT FOR THE INSERT'S OWN ANSWER. A read then an insert is not atomic, so
+     * `claimState()`'s unique-constraint violation remains the authority on what is a replay; this
+     * only avoids WRITING on a refusal that is already visible.
+     *
+     * FALSE WHEN THE TABLE IS ABSENT, which is production by owner decision -- the same fail-open
+     * posture as every other method here, and it leaves `claimState()` to log and classify.
+     */
+    public static function recorded($storeId, string $gateway, string $reference): bool
+    {
+        if (! self::available() || ! self::usable($storeId, $reference)) {
+            return false;
+        }
+
+        return DB::table(self::TABLE)
+            ->where('store_id', (int) $storeId)
+            ->where('gateway', $gateway)
+            ->where('reference', $reference)
+            ->exists();
+    }
+
+    /**
      * Captures in this store that produced no order — the review queue D-29.4 requires.
      *
      * `rejected` is excluded: the gateway was reachable and said no, so there is nothing to settle

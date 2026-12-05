@@ -79,24 +79,33 @@ final class MerchantAnalyticsFigures
     /**
      * @return array{
      *     coverage: LedgerCoverage,
-     *     payments: array<string, mixed>,
-     *     profit: array<string, mixed>,
-     *     orders: array{value: ?string, period: string, hint: string},
-     *     visits: array{value: ?string, period: string, hint: string},
-     *     conversion: array{value: ?string, period: string, hint: string},
-     *     customers: array{value: ?string, period: string, hint: string},
-     *     redemptions: array{value: ?string, period: string, hint: string},
-     *     retention: array{value: ?string, period: string, hint: string},
+     *     payments: CaveatedFigure,
+     *     profit: CaveatedFigure,
+     *     orders: CaveatedFigure,
+     *     visits: CaveatedFigure,
+     *     conversion: CaveatedFigure,
+     *     customers: CaveatedFigure,
+     *     redemptions: CaveatedFigure,
+     *     retention: CaveatedFigure,
      *     devices: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
      *     channels: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
-     *     sources: array{rows: list<array{label: string, count: string}>, period: string, hint: string}
+     *     sources: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
+     *     loyalty: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
+     *     comparisons: array<string, ?array<string, mixed>>
      * }
      *
-     * THE TWO BREAKDOWNS ARE PART OF THIS CONTRACT, not an extra. They are NOT the figure shape:
-     * a figure is one `value`, a breakdown is a `rows` list, and `FigureCsv::rows()` skips any entry
-     * with no `value` key -- so an export that forgot `breakdownRows()` would drop them in SILENCE
-     * rather than fail. `PlatformAnalyticsFigures` already carries the same three-key shape for its
-     * currency block, and that symmetry is what the Blade and the CSV both rely on.
+     * GAP-152 / P05-04 — EVERY SINGLE FIGURE IS A `CaveatedFigure` AND THE BREAKDOWNS ARE NOT, and
+     * that split is this class's own distinction rather than a half-finished conversion: a figure is
+     * one `value`, a breakdown is a `rows` list, and the carrier holds exactly one value. A
+     * breakdown cannot be a carrier without either losing its rows or making `FigureCsv::rows()`
+     * write a bogus single-figure row for it, so the four `rows` blocks keep the three-key array and
+     * are named here as the deliberate remainder.
+     *
+     * THE BREAKDOWNS ARE PART OF THIS CONTRACT, not an extra. `FigureCsv::rows()` skips any entry
+     * with no `value` SLOT -- it asks `hasValueSlot()`, because `array_key_exists()` is a TypeError
+     * on a carrier -- so an export that forgot `breakdownRows()` would drop them in SILENCE rather
+     * than fail. `PlatformAnalyticsFigures` carries the same three-key shape for its currency
+     * block, and that symmetry is what the Blade and the CSV both rely on.
      */
     public static function forStore(
         int $storeId,
@@ -117,7 +126,8 @@ final class MerchantAnalyticsFigures
          * filter changed no unfiltered figure.
          *
          * `RECENT_DAYS` is still the constant behind that default: `AnalyticsPeriod::DEFAULT` is
-         * `last_30_days`, and `PeriodDefaultMatchesFiguresTest` pins the two together so the
+         * `last_30_days`, and `AnalyticsPeriodFilterTest::test_the_default_period_is_exactly_the_window_the_screen_always_had`
+         * pins the two together so the
          * default cannot drift away from the constant this class documents.
          *
          * THE PERIOD IS CALLER-SUPPLIED AND THE STORE IS NOT. That distinction is the whole safety
@@ -188,8 +198,8 @@ final class MerchantAnalyticsFigures
          * READ ONCE AND SHARED, for the same reason the baseline counts are: the visits tile and
          * the rate derived from it must not disagree about when coverage starts.
          */
-        $visitCoverageStart = self::visitCoverageStart($storeId);
-        $visitCoverageNote = self::visitCoverageNote($visitCoverageStart, $from, $visits);
+        $visitCoverage = VisitCoverage::forStore($storeId);
+        $visitCoverageNote = $visitCoverage->partialPeriodNote($from, $visits);
 
         /*
          * ANA-002 — THE BASELINE, AND WHY ONLY THE TWO COUNTS GET ONE.
@@ -206,8 +216,9 @@ final class MerchantAnalyticsFigures
          *   complete as the 30 days after it". THAT IS FALSE. Visit rows carried no `store_id`
          *   at all until the attribution fix of 2026-11-20 (`SanitisedVisitor`'s docblock), and
          *   nothing is backfilled -- so an earlier window can be partly or wholly outside this
-         *   store's attributed history exactly as the money tiles are. `visitCoverageStart()`
-         *   is what measures it, and the two visit-derived comparisons are now suppressed when
+         *   store's attributed history exactly as the money tiles are. `VisitCoverage::forStore()`
+         *   is what measures it (a private helper of this class until `ANA-004`(f) moved it
+         *   whole), and the two visit-derived comparisons are now suppressed when
          *   the BASELINE window reaches back past coverage, for the same reason the money tiles
          *   were left alone. An independent review caught that the first version of this change
          *   disclosed only the CHOSEN window and left the baseline free to report a false trend.
@@ -259,37 +270,88 @@ final class MerchantAnalyticsFigures
          * its figure is a real non-zero number counted over only part of the window, so the
          * delta looks sound and is not.
          */
-        $baselineCovered = ! self::straddlesCoverage($visitCoverageStart, $baseline->from(), $baseline->to());
+        $baselineCovered = ! $visitCoverage->straddles($baseline->from(), $baseline->to());
 
         return [
             'coverage' => $money['coverage'],
+            /*
+             * `ANA-004`(f) / `GAP-227`(a)(3) — THE VISIT LOG'S OWN COVERAGE, beside the ledger's.
+             *
+             * It is the same KIND of thing as `coverage` above it: a statement about what the
+             * records can vouch for, not a figure. `MerchantAndPlatformFigureParityTest` declares
+             * both in `NOT_A_FIGURE_GROUP` for that reason.
+             *
+             * It travels as the OBJECT and not as a rendered sentence, which is the whole point:
+             * a string in a hint is reachable by one Blade, and an object can be asked. The
+             * screen prints `recordedFromStatement()`; the per-figure warnings it also produces
+             * are already composed into the hints above.
+             */
+            'visitCoverage' => $visitCoverage,
             'payments' => $money['payments'],
             'profit' => $money['profit'],
-            'orders' => [
-                'value' => self::ltr(number_format($orders)),
-                'period' => $period,
-                'hint' => __('Orders placed in this period, whatever their payment status. It is not a money figure and does not exclude orders later cancelled or refunded.'),
-                'comparison' => self::comparison($orders, $baselineOrders, $baselinePeriod),
-            ],
-            'visits' => [
-                'value' => self::ltr(number_format($visits)),
-                'period' => $period,
-                // The count itself is short by whatever happened before logging began, so the note
-                // belongs here too and not only on the rate derived from it.
-                'hint' => self::visitsMeaning().$visitCoverageNote
-                    .($baselineCovered ? '' : ' '.self::baselineUncoveredNote()),
-                'comparison' => $baselineCovered
-                    ? self::comparison($visits, $baselineVisits, $baselinePeriod)
-                    : null,
-            ],
-            'conversion' => self::conversion($orders, $visits, $period, $baselineOrders, $baselineVisits, $baselinePeriod, $visitCoverageNote, $baselineCovered),
+            /*
+             * GAP-152 / P05-04 — EVERY SINGLE-FIGURE TILE IS A `CaveatedFigure`, so its words are
+             * DERIVED from its caveat list and no surface can compose a hint that omits one.
+             *
+             * `orders`, `visits` and `conversion` carry NO caveat, and that is a measurement rather
+             * than an omission: they are COUNTS and a ratio of counts, none of it accumulated off a
+             * money column, so none of the twelve `MetricCaveat` keys describes a known limit of
+             * them. What they do carry is their meaning, which is the other half of what a merchant
+             * reads. `_sales_stats` makes the same call for its own two count tiles, in GAP-217's
+             * words: "`Orders` and `Items ordered` are counts and correctly carry no money caveat".
+             *
+             * THE COMPARISONS MOVE TO THEIR OWN MAP, and that is forced rather than chosen. A
+             * carrier's wire form is `value/period/hint/caveats/authoritative` and nothing else --
+             * `offsetSet()` throws, because a surface that could add a key to a figure would be
+             * back to a per-view caveat with extra steps. An array read for `comparison` on a
+             * carrier answers null, which would have deleted the three trend lines SILENTLY, so the
+             * comparison is returned beside the figure where both the Blade and a test must name it.
+             * `<x-ss.figure>` already has a `:comparison` prop for exactly this shape.
+             */
+            'orders' => CaveatedFigure::of(
+                self::ltr(number_format($orders)),
+                $period,
+                [],
+                /*
+                 * ANA-007(h). ONE DEFINITION OF `Orders` FOR THE TWO SCREENS. This sentence was a
+                 * literal here while the sales report's identically named tile had none; it now
+                 * lives in `ReportFigureNote` and both read it, so the two cannot drift and
+                 * `ReportFigureNoteIsTheOnlySourceTest` refuses a third copy. The words are
+                 * unchanged, so no figure and no translation moves.
+                 */
+                [\App\Support\Reports\ReportFigureNote::ordersPlaced()],
+            ),
+            'visits' => CaveatedFigure::of(
+                self::ltr(number_format($visits)),
+                $period,
+                [],
+                [
+                    self::visitsMeaning(),
+                    // The count itself is short by whatever happened before logging began, so the
+                    // note belongs here too and not only on the rate derived from it.
+                    trim($visitCoverageNote),
+                    $baselineCovered ? '' : self::baselineUncoveredNote(),
+                ],
+            ),
+            'conversion' => self::conversion($orders, $visits, $period, $visitCoverageNote, $baselineCovered),
             'customers' => self::customers($storeId, $from, $to, $period),
             'redemptions' => self::redemptions($storeId, $storeCurrency, $from, $to, $period),
             'retention' => self::retention($storeId),
             'devices' => self::devices($storeId, $from, $to, $period),
             'channels' => self::channels($storeId, $from, $to, $period, $visits),
+            /*
+             * `ANA-004`(f). The CROSS-TAB of the two breakdowns above it -- see `deviceChannels()`
+             * for why the cross-tab is of these two dimensions and not of conversion by either.
+             */
+            'deviceChannels' => self::deviceChannels($storeId, $from, $to, $period, $visits),
             'sources' => self::sources($storeId, $from, $to, $period),
             'campaigns' => self::campaigns($storeId, $from, $to, $period),
+            /*
+             * `P05-11` / §17. A PANEL, not a tile, and its rows are point quantities and counts
+             * rather than money -- see `loyalty()` for why the figure a merchant would most want
+             * (points spent) is reported as not derivable instead of inferred.
+             */
+            'loyalty' => self::loyalty($storeId, $from, $to, $period),
 
             /*
              * ANA-002 — THE PERIOD ITSELF, so the screen and the CSV can both state what was
@@ -304,6 +366,26 @@ final class MerchantAnalyticsFigures
                 'to' => $chosen->to()->toDateString(),
                 'days' => $chosen->days(),
                 'clamped' => $chosen->clampNote(),
+            ],
+
+            /*
+             * THE TRENDS, keyed by the figure each one qualifies. A null entry is the DELIBERATE
+             * suppression described above `$baselineCovered`: the earlier window reaches back past
+             * page-view coverage, so its figure would be understated and the delta would report a
+             * trend that did not happen. The reason is in the figure's own hint, so a reader who
+             * sees no trend is told why a few pixels away.
+             *
+             * The three keys are exactly the three tiles that have a baseline. The money tiles
+             * deliberately have none (see `$baseline` above) and the breakdowns are not figures.
+             */
+            'comparisons' => [
+                'orders' => self::comparison($orders, $baselineOrders, $baselinePeriod),
+                'visits' => $baselineCovered
+                    ? self::comparison($visits, $baselineVisits, $baselinePeriod)
+                    : null,
+                'conversion' => ($baselineCovered && $visits > 0)
+                    ? self::rateComparison(($orders / $visits) * 100, $baselineOrders, $baselineVisits, $baselinePeriod)
+                    : null,
             ],
         ];
     }
@@ -329,7 +411,7 @@ final class MerchantAnalyticsFigures
         CarbonInterface $from,
         CarbonInterface $to,
         string $period,
-    ): array {
+    ): CaveatedFigure {
         $result = (new CouponRedemption())->for(
             MetricScope::store($storeId),
             MetricWindow::between(CarbonImmutable::instance($from), CarbonImmutable::instance($to)),
@@ -338,16 +420,38 @@ final class MerchantAnalyticsFigures
         if (! $result->isAuthoritative()) {
             $coverage = CouponRedemptionCoverage::forStore($storeId);
 
-            return [
-                'value' => null,
-                'period' => $period,
-                'hint' => $coverage->hasNothingComplete()
-                    ? __('No coupon redemption in this store has a complete record, so this figure cannot be shown. Redemptions are recorded in full for orders placed from now on; earlier ones are not reconstructed.')
-                    : __('Coupon redemptions are recorded in full only from :date, which is after this period began, so this figure cannot be shown. Earlier redemptions are not reconstructed. Orders in this store with a discount but no redemption record: :count.', [
-                        'date' => self::day($coverage->completeFrom()),
-                        'count' => number_format($coverage->ordersWithoutRow()),
-                    ]),
-            ];
+            $reason = $coverage->hasNothingComplete()
+                ? __('No coupon redemption in this store has a complete record, so this figure cannot be shown. Redemptions are recorded in full for orders placed from now on; earlier ones are not reconstructed.')
+                : __('Coupon redemptions are recorded in full only from :date, which is after this period began, so this figure cannot be shown. Earlier redemptions are not reconstructed. Orders in this store with a discount but no redemption record: :count.', [
+                    'date' => self::day($coverage->completeFrom()),
+                    'count' => number_format($coverage->ordersWithoutRow()),
+                ]);
+
+            /*
+             * THE METRIC'S OWN LIST, WHOLE, EVEN ON A WITHHELD FIGURE -- and that is the carrier's
+             * rule rather than a preference. `CaveatedFigure::of()`'s docblock: "Hand-picking a
+             * subset per tile is the per-view omission this class exists to prevent, wearing the
+             * carrier's clothes." The blocking caveat is answered by the reason above, which is a
+             * truer sentence than the vocabulary's; the precision caveat the same result carries
+             * then gets its generic sentence, which reads oddly beside "cannot be shown" and is
+             * still the right trade: the KEY has to survive so an export or a gate can see the
+             * figure is qualified and by what, and the carrier refuses silence by design.
+             *
+             * GUARDED, for the reason `FinanceLedgerFigures::tile()` states at its own
+             * `MIXED_CURRENCY` declaration: the carrier REFUSES a statement for a caveat the figure
+             * does not carry, and on a merchant money screen that refusal is an HTTP 500. Only
+             * `COUPON_REDEMPTION_UNRELIABLE` is blocking today, so this branch always carries it --
+             * but a second blocking caveat added tomorrow would otherwise take the screen down.
+             */
+            return CaveatedFigure::from(
+                $result,
+                null,
+                $period,
+                [$reason],
+                $result->hasCaveat(MetricCaveat::COUPON_REDEMPTION_UNRELIABLE)
+                    ? [MetricCaveat::COUPON_REDEMPTION_UNRELIABLE => $reason]
+                    : [],
+            );
         }
 
         /*
@@ -416,14 +520,30 @@ final class MerchantAnalyticsFigures
                 $listed[] = MoneyText::amount((float) $bucketAmount, (string) $bucketCurrency);
             }
 
-            return [
-                'value' => null,
-                'period' => $period,
-                'hint' => __('Coupon discounts in this period are recorded in more than one currency and have not been converted, so no single total can be shown.')
-                    . ' ' . __('These amounts are in more than one currency and are not combined: :amounts.', [
-                        'amounts' => implode(', ', $listed),
-                    ]),
-            ];
+            $listedNote = __('These amounts are in more than one currency and are not combined: :amounts.', [
+                'amounts' => implode(', ', $listed),
+            ]);
+
+            /*
+             * GAP-152: THIS BRANCH USED TO DROP EVERY CAVEAT THE RESULT CARRIED, and it is the
+             * worse half of the omission this conversion closes. It returned two hand-written
+             * sentences, so the coverage caveat AND the precision caveat vanished for exactly the
+             * store the figure is hardest to read for -- one that has changed currency. The
+             * mixed-currency caveat is answered by the listed amounts, as the sibling tile does,
+             * and guarded for the same reason.
+             */
+            return CaveatedFigure::from(
+                $result,
+                null,
+                $period,
+                [
+                    __('Coupon discounts in this period are recorded in more than one currency and have not been converted, so no single total can be shown.'),
+                    $listedNote,
+                ],
+                $result->hasCaveat(MetricCaveat::MIXED_CURRENCY)
+                    ? [MetricCaveat::MIXED_CURRENCY => $listedNote]
+                    : [],
+            );
         }
 
         /*
@@ -488,10 +608,17 @@ final class MerchantAnalyticsFigures
             __('It counts coupons on orders placed in this period whatever their payment status, and does not exclude orders later cancelled or refunded.'),
         ];
 
+        $statedAs = [];
+
         if ($result->hasCaveat(MetricCaveat::CURRENCY_UNRECORDED)) {
-            $notes[] = __('Includes :amount from records that carry no currency, counted in your store currency.', [
+            $assumed = __('Includes :amount from records that carry no currency, counted in your store currency.', [
                 'amount' => MoneyText::amount((float) ($result->notes()['currency_assumed_amount'] ?? 0.0), $currency),
             ]);
+
+            $notes[] = $assumed;
+            /* The vocabulary says "some of these orders predate currency recording"; this says how
+               much money that is, which is the sibling tile's reason for the same declaration. */
+            $statedAs[MetricCaveat::CURRENCY_UNRECORDED] = $assumed;
         }
 
         $settingCode = CurrencySymbol::code($storeCurrency);
@@ -503,11 +630,29 @@ final class MerchantAnalyticsFigures
             ]);
         }
 
-        return [
-            'value' => MoneyText::amount($amount, $currency),
-            'period' => $period,
-            'hint' => implode(' ', $notes),
-        ];
+        /*
+         * GAP-152 / P05-04 — THE CARRIER, AND THE CAVEAT THIS TILE HAD NEVER STATED.
+         *
+         * MEASURED FROM SOURCE before anything changed: `CouponRedemption.php:152` attaches
+         * `MetricCaveat::FLOAT_PRECISION` UNCONDITIONALLY, with its reason on the line above --
+         * "coupon_discount_amount is FLOAT on order_coupon_details". The hint composed here stated
+         * the recording coverage, the payment-status basis, the assumed currency and the bucket /
+         * setting mismatch, and said nothing about precision -- on three surfaces: `/analytics`,
+         * `/analytics/export` and the scheduled-report mail. That is the payment-fee omission
+         * GAP-152 closed on `/finance`, in a second place and on a second money tile.
+         *
+         * `from()` takes the caveats off the result, so the sentence arrives without this method
+         * naming it and a caveat added to `CouponRedemption` tomorrow arrives the same way.
+         *
+         * THE COVERAGE CAVEAT IS ANSWERED BY THE FIRST NOTE, which carries the actual date and the
+         * fact that history is not reconstructed -- strictly more than the vocabulary's "from the
+         * date shown". Declaring it records WHERE it is discharged; `hint()` prints it once.
+         */
+        if ($result->hasCaveat(MetricCaveat::COUPON_REDEMPTION_COVERAGE)) {
+            $statedAs[MetricCaveat::COUPON_REDEMPTION_COVERAGE] = $notes[0];
+        }
+
+        return CaveatedFigure::from($result, MoneyText::amount($amount, $currency), $period, $notes, $statedAs);
     }
 
 
@@ -533,17 +678,18 @@ final class MerchantAnalyticsFigures
      * that costs -- `orders_without_ledger_row` and the unidentified-customer count -- and those
      * disclosures are carried onto the tile rather than summarised away.
      */
-    private static function retention(int $storeId): array
+    private static function retention(int $storeId): CaveatedFigure
     {
         $coverage = LedgerCoverage::forStore($storeId);
         $window = $coverage->window();
 
         if ($window === null) {
-            return [
-                'value' => null,
-                'period' => __('not yet available'),
-                'hint' => __('Repeat purchase is measured over the period the financial record can vouch for, and this store has no such period yet. No order has a financial record, so there is nothing to measure and nothing is reconstructed.'),
-            ];
+            /* No metric ran, so there are no caveats to carry -- only the reason there is no
+               figure, which is itself the whole disclosure. `FinanceLedgerFigures::tile()` says
+               the same of its own no-window branch, in those words. */
+            return CaveatedFigure::of(null, __('not yet available'), [], [
+                __('Repeat purchase is measured over the period the financial record can vouch for, and this store has no such period yet. No order has a financial record, so there is nothing to measure and nothing is reconstructed.'),
+            ]);
         }
 
         $period = $coverage->isComplete()
@@ -553,12 +699,18 @@ final class MerchantAnalyticsFigures
         $figures = (new CustomerRetention())->for(MetricScope::store($storeId), $window);
         $rate = $figures->repeatRate();
 
+        /*
+         * GAP-152 — `CustomerRetention` IS NOT A `MetricResult`, so the list is passed rather than
+         * read off one. That is `CaveatedFigure::of()`'s documented second door, the same one
+         * `StoreInventoryValuation` goes through, and the rule it carries is that the list is the
+         * metric's OWN and WHOLE: `$figures->caveats()`, never a subset chosen here.
+         */
+        $caveats = $figures->caveats();
+
         if ($rate === null) {
-            return [
-                'value' => null,
-                'period' => $period,
-                'hint' => __('No order in this period belongs to a customer who could be recognised again, so there is nothing to divide by. Orders placed without a customer account cannot be attributed to a person.'),
-            ];
+            return CaveatedFigure::of(null, $period, $caveats, [
+                __('No order in this period belongs to a customer who could be recognised again, so there is nothing to divide by. Orders placed without a customer account cannot be attributed to a person.'),
+            ]);
         }
 
         $notes = [
@@ -568,22 +720,182 @@ final class MerchantAnalyticsFigures
             ]),
         ];
 
+        $statedAs = [];
+
         if (($unattributed = (int) ($figures->notes()['orders_without_identifiable_customer'] ?? 0)) > 0) {
-            $notes[] = __('Orders with no customer account, excluded: :count.', [
+            $excluded = __('Orders with no customer account, excluded: :count.', [
                 'count' => self::ltr(number_format($unattributed)),
             ]);
+
+            $notes[] = $excluded;
+
+            /*
+             * `UNIDENTIFIED_CUSTOMERS_EXCLUDED` IS ANSWERED BY THE COUNTED LINE. `CustomerRetention`
+             * attaches the caveat exactly when `orders_without_identifiable_customer > 0`, which is
+             * exactly this condition, so the two cannot come apart -- and if they ever did, the
+             * generic sentence appears instead of nothing. Guarded all the same, because a
+             * statement for a caveat the figure does not carry is an exception on a merchant screen.
+             */
+            if (in_array(MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED, $caveats, true)) {
+                $statedAs[MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED] = $excluded;
+            }
         }
 
         if (($unrowed = (int) ($figures->notes()['orders_without_ledger_row'] ?? 0)) > 0) {
-            $notes[] = __('Orders with no financial record, which this basis cannot see: :count.', [
+            $missing = __('Orders with no financial record, which this basis cannot see: :count.', [
                 'count' => self::ltr(number_format($unrowed)),
+            ]);
+
+            $notes[] = $missing;
+
+            /* Same shape: `ENTITLEMENT_RECORD_INCOMPLETE` is attached on this very count, and this
+               sentence says how many rather than "some orders in this period". */
+            if (in_array(MetricCaveat::ENTITLEMENT_RECORD_INCOMPLETE, $caveats, true)) {
+                $statedAs[MetricCaveat::ENTITLEMENT_RECORD_INCOMPLETE] = $missing;
+            }
+        }
+
+        return CaveatedFigure::of(
+            self::ltr(number_format($rate * 100, 2) . '%'),
+            $period,
+            $caveats,
+            $notes,
+            $statedAs,
+        );
+    }
+
+    /**
+     * `P05-11` / `MKT-005` — WHAT THE LOYALTY PROGRAMME DID. §17's surface.
+     *
+     * `P05-11`'s remaining gap was *"no loyalty metric and no merchant-facing loyalty surface
+     * exists"*. {@see LoyaltyPointActivity} is the metric; this is the surface, and it is a PANEL
+     * rather than a tile for the reason §3 of the definitions document gives of unpaid orders:
+     * loyalty has two opposite sides and *"collapsing them is how a COD book looks like bad debt"*.
+     * A single tile would have to pick one, and the one a merchant would most want -- points spent --
+     * is the one this schema cannot produce.
+     *
+     * THE SHAPE IS THE BREAKDOWN PANELS' OWN (`rows`/`period`/`hint`), so it renders through the
+     * same markup and exports through the same `FigureCsv::breakdownRows()` seam. That seam is not a
+     * detail: this class's own history records a breakdown shipping to the SCREEN and not to the
+     * FILE three times, so the row set lives in `AnalyticsExportRows::breakdownLabels()` where a
+     * test drives `build()`.
+     *
+     * THE DISCLOSURE IS DERIVED AND NOT COMPOSED. `CaveatedFigure::forFigures()` is the set form of
+     * the carrier -- several figures, one caveat list, no single value -- and its `hint()` is built
+     * FROM the metric's own list, so a caveat added to `LoyaltyPointActivity` tomorrow arrives on
+     * this panel and in the export without this method changing. The same door
+     * `StoreFinanceController` uses for the seven inventory figures.
+     *
+     * NOTHING IS CLAMPED AND NOTHING IS INVENTED. The panel reads the merchant's CHOSEN period, like
+     * the four breakdowns beside it, and when that period reaches back past the log's first row the
+     * metric attaches `LOYALTY_LOG_COVERAGE` and this method answers it with the actual date. That
+     * is the `VisitCoverage::partialPeriodNote()` treatment rather than `retention()`'s, deliberately: a repeat
+     * purchase needs two orders and therefore needs the longest honest window, whereas loyalty
+     * activity is a period figure like orders and page views.
+     *
+     * TWO ZEROES THAT ARE NOT THE SAME ZERO. A store whose log has never seen a movement has no
+     * figure at all and gets an empty `rows` -- which the panel markup prints as *Not available* --
+     * with the reason naming either the missing programme or the empty log. A store with movements
+     * outside the chosen period is a real quiet period and its zeros are facts. `hasObserved()` is
+     * what separates them, and printing the first as zeros would be the `(int) null === 0` hazard
+     * on a merchant screen.
+     *
+     * @return array{rows: list<array{label: string, count: string}>, period: string, hint: string}
+     */
+    private static function loyalty(int $storeId, CarbonInterface $from, CarbonInterface $to, string $period): array
+    {
+        $figures = (new LoyaltyPointActivity())->for(
+            MetricScope::store($storeId),
+            MetricWindow::between(CarbonImmutable::instance($from), CarbonImmutable::instance($to)),
+        );
+
+        if (! $figures->hasObserved()) {
+            /*
+             * No metric ran over a period anything can vouch for, so there are no caveats to carry
+             * -- only the reason there is no figure, which is itself the whole disclosure.
+             * `retention()` and `FinanceLedgerFigures::tile()` say the same of their own no-window
+             * branches, in those words.
+             *
+             * THE TWO REASONS ARE DIFFERENT FACTS. `balance_observable` is the vendored
+             * `customers.total_club_point` column, read through `LoyaltyBalance` by the metric: with
+             * it absent the programme is not installed, no balance can move and no movement could
+             * ever have been logged. With it present and the log empty, the programme exists and has
+             * simply never moved a balance. The first sentence is the per-customer loyalty screen's
+             * own, verbatim, so the two surfaces have one wording and one translation.
+             */
+            $reason = ($figures->notes()['balance_observable'] ?? false) === true
+                ? __('No loyalty point movement has been recorded for this store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.')
+                : __('The loyalty points programme is not installed on this store, so there are no points and no history to show.');
+
+            $disclosure = CaveatedFigure::forFigures($period, [], [$reason]);
+
+            return ['rows' => [], 'period' => $period, 'hint' => $disclosure->hint()];
+        }
+
+        /*
+         * THE MEANING SENTENCES, which are passed rather than derived -- that is the carrier's own
+         * split: caveats come off the metric and cannot be shortened, the DEFINITION is the
+         * surface's to word. All three are statements about what the figures are, and none of them
+         * decides an inclusion rule.
+         *
+         * (2) IS THE ONE WORTH READING TWICE. The vendored module converts a balance into a discount
+         *     at `reward_point_price / reward_points`, read from the store's settings at the moment
+         *     of the checkout, and nothing records the result against the movement -- so what these
+         *     points were worth in money is not in this record and no money figure is offered. Half
+         *     a loyalty panel's value to a merchant is "what did this cost me", and saying it is not
+         *     recorded is the honest answer rather than multiplying by today's rate.
+         *
+         * (3) A SPEND THAT NEVER REDUCED A BALANCE IS NOT A MOVEMENT. `P05-11` measured that all
+         *     eleven first-party reads of the balance SPEND it and none writes it, so a discount
+         *     granted without a debit leaves the balance where it was and there is nothing for the
+         *     observer to see. That is `MKT-006` territory -- an open owner decision -- and it is
+         *     stated here rather than quietly narrowing what "times points were spent" means.
+         */
+        $notes = [
+            __('Movements of your shoppers\' loyalty point balances in this period, read from this store\'s own movement log.'),
+            __('Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.'),
+            __('A discount applied without reducing a balance moves nothing, so it is not counted as points spent.'),
+        ];
+
+        $statedAs = [];
+
+        /*
+         * THE COVERAGE CAVEAT IS ANSWERED WITH THE ACTUAL DATE, which is strictly more than the
+         * vocabulary's "from the date shown". Guarded for the reason `FinanceLedgerFigures::tile()`
+         * states at its own declaration: the carrier REFUSES a statement for a caveat the figure
+         * does not carry, and on a merchant screen that refusal is an HTTP 500.
+         */
+        if ($figures->hasCaveat(MetricCaveat::LOYALTY_LOG_COVERAGE)) {
+            $statedAs[MetricCaveat::LOYALTY_LOG_COVERAGE] = __('Recorded from :date; earlier movements are not included and are not reconstructed.', [
+                'date' => self::day($figures->observedFrom()),
             ]);
         }
 
+        $disclosure = CaveatedFigure::forFigures($period, $figures->caveats(), $notes, $statedAs);
+
+        /*
+         * SIX ROWS, EACH ONE A QUANTITY THE LOG REALLY HOLDS. The two exclusion counts are rows
+         * rather than footnotes, because a count a merchant can act on belongs beside the figures it
+         * qualifies: `Changes with no recorded cause` is the row that makes a balance written from
+         * outside the known paths visible, and it is the only one of the six that is an invitation to
+         * investigate.
+         *
+         * POINTS ARE PRINTED TO TWO PLACES because `points_delta` is `decimal(15,2)` and an award is
+         * a division (`product_price * order_points / order_point_price`), so a fractional award is
+         * ordinary rather than exotic. The counts are integers. Both go through `ltr()` so a
+         * Western-digit number does not reorder inside an Arabic paragraph.
+         */
         return [
-            'value' => self::ltr(number_format($rate * 100, 2) . '%'),
+            'rows' => [
+                ['label' => __('Points awarded'), 'count' => self::ltr(number_format($figures->pointsAwarded(), 2))],
+                ['label' => __('Net change in points'), 'count' => self::ltr(number_format($figures->netMovement(), 2))],
+                ['label' => __('Times points were spent'), 'count' => self::ltr(number_format($figures->spendMovements()))],
+                ['label' => __('Customers whose balance changed'), 'count' => self::ltr(number_format($figures->customers()))],
+                ['label' => __('Movements where an award and a redemption were combined'), 'count' => self::ltr(number_format($figures->movementsWithARedemptionClaim()))],
+                ['label' => __('Changes with no recorded cause'), 'count' => self::ltr(number_format($figures->unexplainedMovements()))],
+            ],
             'period' => $period,
-            'hint' => implode(' ', $notes),
+            'hint' => $disclosure->hint(),
         ];
     }
 
@@ -596,87 +908,21 @@ final class MerchantAnalyticsFigures
     }
 
     /**
-     * The first page view this store ever logged, or null if it has never logged one.
+     * `ANA-004`(f) / `GAP-227`(a)(3) — THE THREE COVERAGE HELPERS MOVED TO `VisitCoverage`.
      *
-     * STORE-SCOPED BY HAND, because nothing else will do it. `shetabit_visits` carries `store_id`
-     * but the model is NOT in `config/tenancy.php`'s `scoped_models`, so `StoreScope` adds no
-     * predicate for any principal -- merchant, operator or guest. Without the `where` below, one
-     * tenant's long log would make every other tenant's short one look complete, and a
-     * single-tenant fixture cannot see the difference. Pinned by
-     * `VisitCoverageStartTest::test_the_coverage_start_is_this_stores_own`.
-     */
-    private static function visitCoverageStart(int $storeId): ?CarbonImmutable
-    {
-        $first = Visit::query()
-            ->where('store_id', $storeId)
-            ->min('created_at');
-
-        return $first === null ? null : CarbonImmutable::parse($first);
-    }
-
-    /**
-     * The sentence a figure carries when the window reaches back past the first page view --
-     * EMPTY STRING when it does not, which is most of the time and is the point.
+     * `visitCoverageStart()`, `visitCoverageNote()` and `straddlesCoverage()` were private statics
+     * here, so the knowledge they held was reachable only by this class and only as a string in a
+     * hint. The money tiles beside them have had an OBJECT since D1 (`LedgerCoverage`), which is
+     * why `/finance`, the export and a future figure can all ask it from when the ledger is
+     * complete. `GAP-227`(a)(3) records the asymmetry; `VisitCoverage` closes it and carries all
+     * three bodies, their boundaries and their two sentences verbatim.
      *
-     * THREE WAYS THIS RETURNS NOTHING, each for its own reason:
-     *
-     *   - NO ROWS AT ALL (`$start === null`). That is the no-page-views case, which the figures
-     *     already answer by refusing the division outright. A coverage sentence on top of it
-     *     would answer the same question a second time and differently.
-     *   - THE WINDOW STARTS AT OR AFTER COVERAGE. Nothing is missing, so there is nothing to say.
-     *     A permanent "data may be incomplete" note on every render is not a disclosure, it is
-     *     wallpaper: merchants stop reading it, and the real warning loses its meaning.
-     *   - NO VISITS IN THIS WINDOW (`$visits <= 0`), even though the store has logged some. Same
-     *     reason as the first: the refusal already covers it.
-     *
-     * IT DOES NOT RE-SCOPE THE FIGURES. The window stays exactly as the merchant asked for it,
-     * and the sentence says which part of it has data. Silently narrowing the period to the
-     * covered one would answer a question they did not ask and would make this tile disagree with
-     * the Orders tile beside it. Which of the two is wanted is a product question; saying nothing
-     * is wrong under either answer, which is why this is the part that can ship without one.
-     */
-    private static function visitCoverageNote(?CarbonImmutable $start, CarbonInterface $from, int $visits): string
-    {
-        if ($start === null || $visits <= 0 || ! $start->startOfDay()->greaterThan(CarbonImmutable::parse($from)->startOfDay())) {
-            return '';
-        }
-
-        return ' '.__('Page views are recorded against this store from :date, so this period is only partly covered. Earlier visits were not attributed to any store and cannot be counted here.', [
-            // `isoFormat` over `format` so the month name is translated; the locale is passed
-            // explicitly rather than relying on Carbon's global one being in step with the app's.
-            // `ltr()` because every other date this class prints is isolated, and an unwrapped
-            // Western-digit date reorders itself inside an Arabic sentence.
-            'date' => self::ltr($start->locale(app()->getLocale())->isoFormat('D MMM YYYY')),
-        ]);
-    }
-
-    /**
-     * Does this window BEGIN before page views were attributed to the store and END at or after
-     * that point? That is the case whose count is non-zero and still short.
-     *
-     * Whole days, for the same reason `visitCoverageNote()` uses them: coverage begins at a clock
-     * time while a window begins at midnight.
-     */
-    private static function straddlesCoverage(?CarbonImmutable $start, CarbonInterface $from, CarbonInterface $to): bool
-    {
-        if ($start === null) {
-            return false;
-        }
-
-        $day = $start->startOfDay();
-
-        return $day->greaterThan(CarbonImmutable::parse($from)->startOfDay())
-            && $day->lessThanOrEqualTo(CarbonImmutable::parse($to)->startOfDay());
-    }
-
-    /**
-     * Said when the EARLIER window is the one outside coverage, so its figure is understated and
-     * the delta is withheld. Separate from the note above because the two describe different
-     * windows and a merchant who sees one must not be told the other.
+     * The delegate below keeps this class's own call sites reading as they did; the object itself
+     * is returned to the caller under `visitCoverage`, beside the ledger's `coverage`.
      */
     private static function baselineUncoveredNote(): string
     {
-        return __('No change against the earlier period is shown: that period reaches back before page views were recorded against this store, so its figure would be understated and the comparison would report a trend that did not happen.');
+        return VisitCoverage::baselineUncoveredNote();
     }
 
     /** The one sentence every visit-derived figure has to carry. */
@@ -692,42 +938,41 @@ final class MerchantAnalyticsFigures
      * visit log is empty (a brand-new store, or one whose theme is unset so `ActiveTheme` never logs)
      * would otherwise be told its conversion is 0%, which reads as a failure rather than as no data.
      *
-     * @return array{value: ?string, period: string, hint: string}
+     * GAP-152: a `CaveatedFigure`, and the baseline is no longer computed in here. `forStore()`
+     * holds all four counts and builds the trend beside the figure, so the rate and its comparison
+     * cannot be derived from two different pairs of numbers.
      */
     private static function conversion(
         int $orders,
         int $visits,
         string $period,
-        int $baselineOrders,
-        int $baselineVisits,
-        string $baselinePeriod,
         string $coverageNote = '',
         bool $baselineCovered = true
-    ): array {
-        $meaning = __('Orders divided by storefront page views in this period.').' '.self::visitsMeaning().$coverageNote
-            .($baselineCovered ? '' : ' '.self::baselineUncoveredNote());
+    ): CaveatedFigure {
+        $meaning = [
+            __('Orders divided by storefront page views in this period.'),
+            self::visitsMeaning(),
+            trim($coverageNote),
+            $baselineCovered ? '' : self::baselineUncoveredNote(),
+        ];
 
         if ($visits <= 0) {
-            return [
-                'value' => null,
-                'period' => $period,
-                'hint' => $meaning.' '.__('No page views were recorded in this period, so there is nothing to divide by.'),
-            ];
+            return CaveatedFigure::of(null, $period, [], array_merge($meaning, [
+                __('No page views were recorded in this period, so there is nothing to divide by.'),
+            ]));
         }
 
         $rate = ($orders / $visits) * 100;
 
-        return [
+        return CaveatedFigure::of(
             // Two decimals, because a real storefront rate is commonly under 5% and whole numbers hide it.
-            'value' => self::ltr(number_format($rate, 2).'%'),
-            'period' => $period,
-            'hint' => $orders > $visits
-                ? $meaning.' '.__('There are more orders than recorded page views, so some orders arrived by a route that logs no page view.')
+            self::ltr(number_format($rate, 2).'%'),
+            $period,
+            [],
+            $orders > $visits
+                ? array_merge($meaning, [__('There are more orders than recorded page views, so some orders arrived by a route that logs no page view.')])
                 : $meaning,
-            'comparison' => $baselineCovered
-                ? self::rateComparison($rate, $baselineOrders, $baselineVisits, $baselinePeriod)
-                : null,
-        ];
+        );
     }
 
     /**
@@ -788,9 +1033,14 @@ final class MerchantAnalyticsFigures
      * A guest order with no `customer_id` cannot be attributed to a person and is excluded from both, with
      * the count stated rather than folded into "new".
      *
-     * @return array{value: ?string, period: string, hint: string}
+     * GAP-152: the guest-order exclusion is `MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED` and now
+     * travels as that KEY rather than only as prose. The basis is this method's own second query --
+     * `customer_id IS NULL OR customer_id <= 0`, which is the vocabulary's own definition of
+     * unidentifiable, down to the `<= 0` comparison its docblock insists on -- so the caveat is
+     * attached exactly when those rows exist, and answered by the sentence that says HOW MANY.
+     * `CustomerRetention` attaches the same key on the same condition, so the two agree.
      */
-    private static function customers(int $storeId, CarbonInterface $from, CarbonInterface $to, string $period): array
+    private static function customers(int $storeId, CarbonInterface $from, CarbonInterface $to, string $period): CaveatedFigure
     {
         $buyers = Order::query()
             ->where('store_id', $storeId)
@@ -817,22 +1067,32 @@ final class MerchantAnalyticsFigures
 
         $new = max(0, count($buyers) - $returning);
 
-        $hint = __('Buyers in this period, split by whether they had ordered from this store before it. A buyer is counted once however many orders they placed.');
+        $meaning = [__('Buyers in this period, split by whether they had ordered from this store before it. A buyer is counted once however many orders they placed.')];
+        $caveats = [];
+        $statedAs = [];
 
         if ($guestOrders > 0) {
-            $hint .= ' '.__('Orders placed without a customer account cannot be attributed to a person and are counted in neither: :count.', [
+            $excluded = __('Orders placed without a customer account cannot be attributed to a person and are counted in neither: :count.', [
                 'count' => number_format($guestOrders),
             ]);
+
+            $meaning[] = $excluded;
+            $caveats[] = MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED;
+            /* The vocabulary says "Orders with no customer attached are not counted"; this says how
+               many, which is what lets a merchant judge whether the split is worth reading. */
+            $statedAs[MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED] = $excluded;
         }
 
-        return [
-            'value' => self::ltr(__(':new new · :returning returning', [
+        return CaveatedFigure::of(
+            self::ltr(__(':new new · :returning returning', [
                 'new' => number_format($new),
                 'returning' => number_format($returning),
             ])),
-            'period' => $period,
-            'hint' => $hint,
-        ];
+            $period,
+            $caveats,
+            $meaning,
+            $statedAs,
+        );
     }
 
     /**
@@ -930,7 +1190,7 @@ final class MerchantAnalyticsFigures
          */
         $buckets = [];
         foreach (self::groupedVisits($storeId, $from, $to, 'device') as $row) {
-            $label = trim((string) ($row->bucket ?? ''));
+            $label = self::deviceKey($row->bucket ?? null);
 
             $buckets[$label] = ($buckets[$label] ?? 0) + (int) $row->total;
         }
@@ -941,7 +1201,7 @@ final class MerchantAnalyticsFigures
 
         foreach ($buckets as $label => $count) {
             $rows[] = [
-                'label' => $label === '' ? __('Device not recorded') : (string) $label,
+                'label' => self::deviceLabel((string) $label),
                 'count' => self::ltr(number_format($count)),
             ];
         }
@@ -1171,18 +1431,9 @@ final class MerchantAnalyticsFigures
         $hosts = [];
 
         foreach ($raw as $row) {
-            $referer = trim((string) ($row->bucket ?? ''));
-            $count = (int) $row->total;
+            $key = self::refererHostKey($row->bucket ?? null);
 
-            if ($referer === '') {
-                $key = '';
-            } else {
-                $host = parse_url($referer, PHP_URL_HOST);
-                // An unparseable referer is not a host and must not be printed as one.
-                $key = is_string($host) && $host !== '' ? strtolower($host) : '?';
-            }
-
-            $hosts[$key] = ($hosts[$key] ?? 0) + $count;
+            $hosts[$key] = ($hosts[$key] ?? 0) + (int) $row->total;
         }
 
         arsort($hosts);
@@ -1191,11 +1442,7 @@ final class MerchantAnalyticsFigures
 
         foreach ($hosts as $host => $count) {
             $rows[] = [
-                'label' => match ($host) {
-                    '' => __('No referring page recorded'),
-                    '?' => __('Referring page could not be read'),
-                    default => $host,
-                },
+                'label' => self::refererHostLabel((string) $host),
                 'count' => self::ltr(number_format($count)),
             ];
         }
@@ -1228,6 +1475,162 @@ final class MerchantAnalyticsFigures
 
             $notes[] = __('Only the :count most common referring pages were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.', [
                 'count' => self::ltr(number_format(self::MAX_REFERER_ROWS)),
+                'missing' => self::ltr(number_format($missing)),
+            ]);
+        }
+
+        return [
+            'rows' => $rows,
+            'period' => $period,
+            'hint' => implode(' ', $notes),
+        ];
+    }
+
+    /**
+     * `ANA-004`(f) — THE THREE FOLDING RULES, IN ONE PLACE BECAUSE THEY NOW HAVE TWO CALLERS EACH.
+     *
+     * `devices()` and `channels()` each held their own copy inline, which was right while each had
+     * one caller. The cross-tab below needs BOTH, and a second copy of "an unparseable referer is
+     * not a host" or "NULL and the empty string are one absence" is how two tables on one screen
+     * come to name the same visit differently -- the exact failure `devices()`'s own comment
+     * records SQL `GROUP BY` producing when it emitted two rows both labelled as an absence.
+     *
+     * The bodies are unchanged; only their location is.
+     */
+    private static function deviceKey(mixed $raw): string
+    {
+        return trim((string) ($raw ?? ''));
+    }
+
+    private static function deviceLabel(string $key): string
+    {
+        return $key === '' ? __('Device not recorded') : $key;
+    }
+
+    /** `''` for no referer, `'?'` for one that is not a URL, else the lower-cased host. */
+    private static function refererHostKey(mixed $raw): string
+    {
+        $referer = trim((string) ($raw ?? ''));
+
+        if ($referer === '') {
+            return '';
+        }
+
+        $host = parse_url($referer, PHP_URL_HOST);
+
+        // An unparseable referer is not a host and must not be printed as one.
+        return is_string($host) && $host !== '' ? strtolower($host) : '?';
+    }
+
+    private static function refererHostLabel(string $key): string
+    {
+        return match ($key) {
+            '' => __('No referring page recorded'),
+            '?' => __('Referring page could not be read'),
+            default => $key,
+        };
+    }
+
+    /** Distinct (device, referring page) pairs read before the list is capped; see the note the cap emits. */
+    private const MAX_DEVICE_CHANNEL_ROWS = 500;
+
+    /**
+     * `ANA-004`(f) — THE CROSS-TAB: DEVICE *BY* REFERRING PAGE.
+     *
+     * WHAT THE REQUIREMENT ASKED AND WHAT THE SCHEMA ALLOWS. `ANA-004` is "conversion, device and
+     * channel analysis", and its traceability row's (f) says what keeps it partial: *"the three
+     * named analyses each exist as a store-wide figure and none exists as a CROSS-TAB"*. The
+     * cross-tab a reader first wants is conversion BY device or BY channel, and that is not
+     * buildable here -- NOTHING links a visit row to an order row. Measured, not inherited:
+     * `shetabit_visits` carries `visitable_*` and `visitor_*` morphs and no order reference, and
+     * the only `orders` column that could have been the link is `order_source`, a three-value
+     * sales CHANNEL and not the identity of a visit. `GAP-227`(c) records it as structurally
+     * blocked and `D-N33` is the owner decision that would change it; the register explicitly
+     * refuses to infer attribution by time or address proximity, because that *"would be a guess
+     * presented as a measurement"*. `DeviceByChannelCrossTabTest` asserts the schema fact, so the
+     * day a link arrives this method's own hint is red rather than quietly false.
+     *
+     * SO THE CROSS-TAB IS OF THE TWO DIMENSIONS ON THE SAME ROW, and it is a real one: the joint
+     * distribution of page views over device and referring host. It answers what neither existing
+     * breakdown can -- that the traffic from one referrer is a different device mix from
+     * another's -- and it touches `D-N32` (what conversion counts) not at all.
+     *
+     * ONE ROW PER OBSERVED PAIR, NOT A GRID. A column per referring host is unbounded in width --
+     * a visitor authors the host -- and unreadable at the first long tail. Rows carry `device` and
+     * `channel` separately so the screen can put them in two columns, PLUS a composite `label`,
+     * because `FigureCsv::breakdownRows()` reads `label` and building the composite in the
+     * exporter would be a second definition of what a pair is called.
+     *
+     * THE CAP IS THE REFERRER LIST'S, FOR THE SAME REASON AND WITH THE SAME DISCLOSURE. Pairs are
+     * at least as numerous as hosts, so an uncapped read is strictly worse here; MAX + 1 is read
+     * so "exactly full" is distinguishable from "more than fits", and when the bound is reached
+     * the hint states how many visits are in no row -- a column that silently stops summing to
+     * the page-views tile is the defect this whole screen exists to prevent.
+     *
+     * @return array{rows: list<array{label: string, device: string, channel: string, count: string}>, period: string, hint: string}
+     */
+    private static function deviceChannels(int $storeId, CarbonInterface $from, CarbonInterface $to, string $period, int $visits): array
+    {
+        $raw = self::groupedVisits($storeId, $from, $to, ['device', 'referer'], self::MAX_DEVICE_CHANNEL_ROWS + 1);
+        $capped = count($raw) > self::MAX_DEVICE_CHANNEL_ROWS;
+
+        if ($capped) {
+            $raw = array_slice($raw, 0, self::MAX_DEVICE_CHANNEL_ROWS);
+        }
+
+        /*
+         * FOLDED IN PHP, which is not optional here. SQL groups NULL and the empty string apart on
+         * BOTH columns, so one absence can arrive as up to four rows; and the host is reduced from
+         * a full URL, which SQLite cannot do at all. Two distinct URLs on the same host are one
+         * pair, exactly as they are one row in `channels()`.
+         */
+        $pairs = [];
+
+        foreach ($raw as $row) {
+            $key = self::deviceKey($row->bucket0 ?? null)."\x00".self::refererHostKey($row->bucket1 ?? null);
+
+            $pairs[$key] = ($pairs[$key] ?? 0) + (int) $row->total;
+        }
+
+        arsort($pairs);
+
+        $rows = [];
+
+        foreach ($pairs as $key => $count) {
+            [$deviceKey, $hostKey] = explode("\x00", (string) $key, 2);
+
+            $device = self::deviceLabel($deviceKey);
+            $channel = self::refererHostLabel($hostKey);
+
+            $rows[] = [
+                // The composite is built HERE and nowhere else, so the file and the screen cannot
+                // disagree about what a pair is called.
+                'label' => $device.' — '.$channel,
+                'device' => $device,
+                'channel' => $channel,
+                'count' => self::ltr(number_format($count)),
+            ];
+        }
+
+        if ($rows === []) {
+            return [
+                'rows' => [],
+                'period' => $period,
+                'hint' => __('No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.'),
+            ];
+        }
+
+        $notes = [
+            self::visitsMeaning(),
+            __('Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.'),
+            __('There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.'),
+        ];
+
+        if ($capped) {
+            $missing = max(0, $visits - array_sum($pairs));
+
+            $notes[] = __('Only the :count most common device and referring-page pairs were read, so the counts above do not add up to the page views for this period: :missing visit(s) are not represented in any row.', [
+                'count' => self::ltr(number_format(self::MAX_DEVICE_CHANNEL_ROWS)),
                 'missing' => self::ltr(number_format($missing)),
             ]);
         }
@@ -1398,17 +1801,40 @@ final class MerchantAnalyticsFigures
      *
      * @return list<object>
      */
-    private static function groupedVisits(int $storeId, CarbonInterface $from, CarbonInterface $to, string $column, ?int $limit = null, ?string $contains = null): array
+    private static function groupedVisits(int $storeId, CarbonInterface $from, CarbonInterface $to, string|array $column, ?int $limit = null, ?string $contains = null): array
     {
-        if (! in_array($column, self::GROUPABLE_VISIT_COLUMNS, true)) {
-            throw new \InvalidArgumentException('visits cannot be grouped by ' . $column);
+        /*
+         * `ANA-004`(f) — A LIST OF COLUMNS, SO THE CROSS-TAB IS THE SAME QUERY AND NOT A SECOND
+         * ONE. `deviceChannels()` groups by two dimensions; writing it its own `Visit::query()`
+         * would have added a second builder whose store predicate, window and column allowlist
+         * could drift from this one's, and the tenancy census would have had a second site to
+         * disposition. A single column still arrives as a string and the three existing callers
+         * are unchanged.
+         *
+         * THE BUCKET IS NUMBERED WHEN THERE IS MORE THAN ONE, because `bucket` cannot name two
+         * values: the caller reads `bucket` for one column and `bucket0`, `bucket1` for several.
+         */
+        $columns = is_array($column) ? array_values($column) : [$column];
+
+        if ($columns === []) {
+            throw new \InvalidArgumentException('visits cannot be grouped by nothing');
+        }
+
+        $projection = [];
+
+        foreach ($columns as $index => $name) {
+            if (! in_array($name, self::GROUPABLE_VISIT_COLUMNS, true)) {
+                throw new \InvalidArgumentException('visits cannot be grouped by ' . $name);
+            }
+
+            $projection[] = $name . ' as ' . (count($columns) === 1 ? 'bucket' : 'bucket' . $index);
         }
 
         $query = Visit::query()
-            ->selectRaw($column . ' as bucket, COUNT(*) as total')
+            ->selectRaw(implode(', ', $projection) . ', COUNT(*) as total')
             ->where('store_id', $storeId)
             ->whereBetween('created_at', [$from, $to])
-            ->groupBy($column)
+            ->groupBy($columns)
             ->orderByDesc('total');
 
         /*
@@ -1419,7 +1845,17 @@ final class MerchantAnalyticsFigures
          * comes back.
          */
         if ($contains !== null) {
-            $query->where($column, 'like', $contains);
+            /*
+             * THE FIRST COLUMN, AND THE ONE CALLER THAT USES THIS PASSES EXACTLY ONE. A pre-filter
+             * over several columns would have to decide whether it means any or all of them, and
+             * guessing either is how a campaign read starts silently dropping traffic -- so the
+             * question is refused rather than answered, because no caller asks it yet.
+             */
+            if (count($columns) !== 1) {
+                throw new \InvalidArgumentException('a visit pre-filter names one column, not ' . count($columns));
+            }
+
+            $query->where($columns[0], 'like', $contains);
         }
 
         if ($limit !== null) {

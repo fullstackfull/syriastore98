@@ -115,17 +115,22 @@ class SettingsTabRailKeyboardTest extends TestCase
         );
     }
 
-    public function test_all_twenty_eight_tab_triggers_are_buttons_of_type_button(): void
+    public function test_all_twenty_nine_tab_triggers_are_buttons_of_type_button(): void
     {
         $view = $this->view();
 
         $buttons = preg_match_all('/<button\s[^>]*role="tab"[^>]*>/s', $view, $m);
 
+        /* 28 UNTIL 2026-12-04, when owner ruling `J18`'s discount-stacking rule added the
+           `discount_setting` tab inside the `type == 'admin'` block. So the admin-gated figure
+           rises 15 -> 16 and a merchant sees 22; the operator's 13 is unchanged, because the
+           rule is a store's and the operator has no store. A tab added without this edit would
+           have been caught here, which is the point of a declared population. */
         $this->assertSame(
-            28,
+            29,
             $buttons,
-            'The rail has 28 triggers: 6 unconditional, 7 behind the super-admin gate and 15 '
-            . 'behind the admin gate, so a merchant sees 21 and the operator 13.'
+            'The rail has 29 triggers: 6 unconditional, 7 behind the super-admin gate and 16 '
+            . 'behind the admin gate, so a merchant sees 22 and the operator 13.'
         );
 
         foreach ($m[0] as $tag) {
@@ -148,16 +153,16 @@ class SettingsTabRailKeyboardTest extends TestCase
     {
         $view = $this->view();
 
-        $this->assertSame(28, substr_count($view, 'data-tab='), 'All 28 triggers must keep data-tab.');
-        $this->assertSame(
-            27,
-            substr_count($view, 'data-url='),
-            'Exactly 27 triggers carry data-url; delivery_syria_setting is the one non-AJAX tab, '
-            . 'handled by an early return that shows #delivery-syria-content.'
-        );
-        $this->assertSame(28, substr_count($view, 'role="tab"'));
+        $this->assertSame(29, substr_count($view, 'data-tab='), 'All 29 triggers must keep data-tab.');
         $this->assertSame(
             28,
+            substr_count($view, 'data-url='),
+            'Exactly 28 triggers carry data-url; delivery_syria_setting is the one non-AJAX tab, '
+            . 'handled by an early return that shows #delivery-syria-content.'
+        );
+        $this->assertSame(29, substr_count($view, 'role="tab"'));
+        $this->assertSame(
+            29,
             substr_count($view, 'aria-selected='),
             'aria-selected must keep moving: Bootstrap 5.1.3 writes it on role="tab" elements, '
             . 'and the bespoke JS only partially duplicates that.'

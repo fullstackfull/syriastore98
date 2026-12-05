@@ -995,10 +995,42 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
     }
 
     /**
-     * THE KEY SPELLINGS, driven directly, because the platform's writers do not agree: measured
-     * across `app/` and the vendored modules, `quantity` appears at 33 sites and `qty` at 23, with
-     * `price` at 56 and `final_price` at 37. A reader that knows one spelling silently reports zero
-     * for a third of the platform's orders — which is this card's existing failure mode.
+     * THE KEY SPELLINGS, driven directly, because the platform's writers do not agree.
+     *
+     * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
+     * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
+     * comments do not count): `product_id` = 179, `price` = 77, `final_price` = 60,
+     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (SIX MOVED ON 2026-12-05 ACROSS THREE
+     * LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS. `INV-003`'s warehouse transfer writes a
+     * per-depot HOLDING and no order line; `PRD-003`/`PRD-006` adds four `product_id` sites that
+     * are a field's product, an answer's product and two `casts` entries -- none a line writer --
+     * and three `price` sites that are the FIRST READS this census has counted, a smart
+     * collection's rule vocabulary naming the EXISTING `products.price` rather than a new column.
+     * `PRD-005` adds the last two `product_id` sites, 177 -> 179, and they are the key of a
+     * merchant screen's row shape and the column naming the product a SUGGESTION hangs off -- a
+     * table with no price and no quantity column, so neither can be a line writer.
+     * The reasoning per site is in `App\Support\TopSellersByRevenue`'s docblock, which this one
+     * deliberately does not duplicate.) A reader that knows one spelling silently
+     * reports zero for every line the other spelling's writers emit — this card's old failure mode.
+     *
+     * Four moved on 2026-12-03 with the `GAP-143` single-tax correction -- `product_id`
+     * 163 -> 171, `variant_id` 63 -> 73, `qty` 35 -> 45, `final_price` 59 -> 60 -- and this
+     * time every new site IS a cart- or order-line writer: the line descriptor each cart, till
+     * and API reader now hands `SingleTaxApplication::lineComponents()`. `TopSellersByRevenue`'s
+     * own docblock carries the per-file attribution and the note that `final_price` was stale
+     * by 2 before that branch began.
+     *
+     * Three moved from 152 / 70 / 57 on 2026-12-02 and **not one of the eight new sites writes an
+     * order line**: they are `CHAN-001`…`CHAN-004`'s channel work — log-context keys,
+     * `ChannelOutboundSync`'s own return shape, the JSON body it would send to Shopify, and a column
+     * name in a rule insert. The figures count a SPELLING, which is what makes them the right
+     * instrument for a reader that has to know both and the wrong one for counting writers.
+     *
+     * This docblock used to restate four of those figures from `TopSellersByRevenue`'s own, which
+     * was wrong about its scope AND had drifted. Both copies are now asserted against a freshly
+     * computed census by `Tests\Unit\Metrics\ProductLineKeySpellingCensusTest`, which compares each
+     * file against the census rather than against the other copy — two copies agreeing with each
+     * other is how a duplicated figure survives.
      */
     public function test_a_line_is_read_whichever_spelling_the_writer_used(): void
     {

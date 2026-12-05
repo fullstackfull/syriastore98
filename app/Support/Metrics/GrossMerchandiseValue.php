@@ -53,7 +53,17 @@ final class GrossMerchandiseValue extends Metric implements SingleFigureMetric
             // metric with no DECIMAL alternative, because an order that was never given a
             // financial row has no entitlement figure at all.
             [MetricCaveat::FLOAT_PRECISION],
-            ['cancellations' => $this->includeCancelled ? 'included' : 'excluded'],
+            [
+                'cancellations' => $this->includeCancelled ? 'included' : 'excluded',
+                /*
+                 * `DATA-007`. DECLARED, not applied silently -- the same rule as the line above
+                 * it. The population is narrowed by `Metric::newSales()` to rows that represent a
+                 * sale this store made: a reissue (one sale, two rows) and an imported historical
+                 * order are both left out. A surface that prints this figure without the label is
+                 * the defect this design exists to make visible.
+                 */
+                'not_new_sales' => 'excluded',
+            ],
         );
     }
 
@@ -297,7 +307,14 @@ final class GrossMerchandiseValue extends Metric implements SingleFigureMetric
     /** The orders this metric counts: the scope, the window, and the cancellations choice. */
     private function placedOrders(MetricScope $scope, MetricWindow $window): \Illuminate\Database\Query\Builder
     {
-        $query = $this->orders($scope);
+        /*
+         * `DATA-007`. `newSales()`, not `orders()`: gross merchandise value is the demand measure,
+         * so a row that is not a sale this store received must not be in it. Measured before this
+         * line changed -- a 250.00 sale that had been replaced reported 500.00, because the
+         * replacement path copies every economic value onto a second row and nothing anywhere
+         * excluded it. `Order::onlyNewSales()` carries the full measurement.
+         */
+        $query = $this->newSales($scope);
         $window->applyTo($query, 'orders.order_date');
 
         if (! $this->includeCancelled) {

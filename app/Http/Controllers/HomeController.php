@@ -12,7 +12,7 @@ use App\Models\BlogCategory;
 use App\Models\Blog;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\{FlashSale, ProductQuestion, Testimonial, Wishlist, TaxOption};
+use App\Models\{FlashSale, ProductQuestion, Testimonial, TaxOption};
 use Qirolab\Theme\Theme;
 use App\Http\Controllers\Api\ApiController;
 use Shetabit\Visitor\VisitorFacade as Visitor;
@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Cache;
 use App\Support\Metrics\GrossMerchandiseValue;
 use App\Support\Metrics\MetricScope;
 use App\Support\Metrics\MetricWindow;
+use App\Support\Search\ProductNameIndex;
 
 class HomeController extends Controller
 {
@@ -124,6 +125,41 @@ class HomeController extends Controller
             }
         } else {
             $settings = getSuperAdminAllSetting();
+
+            /*
+             * P03-C-02 — THE FRONT DOOR IS A THREE-WAY QUESTION AND THIS COULD ONLY EXPRESS TWO.
+             *
+             * The requirement is "build the official company/platform website" — the site a
+             * visitor to Store Syria actually reaches. The official site exists, at `/platform`,
+             * and the matrix records it as "an unreferenced island reachable only by typing the
+             * URL". The reason was here: the two states below are the VENDORED WorkDo landing page
+             * and a LOGIN FORM, and neither of them is the official site. Turning the landing page
+             * off did not reveal `/platform`; it sent every anonymous visitor to `/login`.
+             *
+             * So the owner's decision — should the official site be the front door? — could not be
+             * answered in the product at all. There was no value that meant "yes".
+             *
+             * THIS TAKES NO DECISION. `platform_front_door` defaults to `landing`, and absent or
+             * `landing` is byte-for-byte the behaviour above: the two branches below are untouched.
+             * Only the exact string `platform` opts in, so a typo or a stale row cannot move what
+             * every anonymous visitor sees. `PlatformFrontDoorTest` asserts both directions,
+             * including that the default is unchanged and that an unrecognised value changes
+             * nothing.
+             *
+             * IT IS DELIBERATELY INDEPENDENT OF `display_landing`. That flag answers "is the
+             * vendored landing page enabled" and also governs the login fallback; an operator who
+             * chose the official site must not have to disable something else to get it, nor have
+             * the choice silently overridden by a flag about a different page.
+             *
+             * A REDIRECT RATHER THAN RENDERING `/platform`'s VIEW HERE, so the official site keeps
+             * ONE canonical URL. Rendering it at `/` as well would put the same pages at two
+             * addresses, which is the duplicate-content problem `StorefrontSeo`'s canonical work
+             * exists to avoid.
+             */
+            if (($settings['platform_front_door'] ?? 'landing') === 'platform') {
+                return redirect()->route('platform.home');
+            }
+
             if (isset($settings['display_landing']) && $settings['display_landing'] == 'on') {
                 $this->ensureLandingPageInstalled();
 
@@ -211,7 +247,35 @@ class HomeController extends Controller
         $user = auth()->user();
         Utility::userDefaultData($user->id);
 
-        if ($user->type == 'super admin') {
+        /*
+         * ADM-001 / GAP-231 -- ONE DEFINITION OF THE OPERATOR, AND THIS LINE WAS THE SECOND ONE.
+         *
+         * This read `$user->type == 'super admin'` -- a plain PHP string comparison -- while
+         * `handleRegularUser()` immediately below asks `UserPolicy::isOperator()`. Two definitions
+         * on ONE request path, and `GAP-231` records that as a measured property of the dashboard
+         * this requirement is about.
+         *
+         * THEY DISAGREE FOR `'super admin '`, AND THE DATABASE AGREES WITH THE HELPER.
+         * `utf8mb4_unicode_ci` is a PAD SPACE collation, so a TRAILING space is ignored: that row
+         * IS the operator to every SQL comparison in the product, to `PlatformOperatorOnly` and to
+         * `User::isPlatformAdmin()`. It was a stranger only to this line -- which sent it to
+         * `handleRegularUser()`, where `isOperator()` then answered TRUE, skipping the
+         * storeless-merchant logout guard and every `if (! $isOperator)` figure block, and drew the
+         * MERCHANT dashboard, empty, for the platform operator.
+         *
+         * `isOperator()` USES `rtrim`, NOT `trim`, DELIBERATELY: PAD SPACE does not fold a LEADING
+         * space, so `' super admin'` must stay a non-operator -- the opposite failure and a worse
+         * one. `OperatorDashboardOneOperatorDefinitionTest` drives all four spellings, including
+         * that one, so a later `trim()` here fails a test instead of granting the platform
+         * dashboard to a row the engine refuses.
+         *
+         * LATENT RATHER THAN LIVE, established and not assumed: the only writers of `users.type`
+         * are the seeder's exact literal and `UserController`'s role-name path, which normalises
+         * before refusing the reserved names. It needs a hand-edited row. Converted anyway -- the
+         * cost is one call, and a command dashboard that cannot agree with itself about who is
+         * reading it is not the `لوحة قيادة شاملة` the decision asks for.
+         */
+        if (\App\Policies\UserPolicy::isOperator($user)) {
             Utility::defaultEmail();
             $data = $this->handleSuperAdmin($user);
 
@@ -267,81 +331,41 @@ class HomeController extends Controller
 
         $plan_order = Plan::most_purchese_plan();
         /*
-         * ONE QUERY FOR THE COUPON RANKING, NOT ONE PER COUPON -- AND NOT A CACHED AGGREGATE.
+         * J48 -- OWNER DECISION, 2026-11-29. BOTH RANKING CARDS MIRROR `F257`, AND THE ONE
+         * EXCLUSION THAT REMAINS IS DISCLOSED BY COUNT RATHER THAN DROPPED SILENTLY.
          *
-         * This was `PlanCoupon::get()` and then `$coupon->used_coupon()` inside a `foreach`.
-         * `used_coupon()` is `hasMany(PlanUserCoupon::class, ...)->count()` -- it returns an int,
-         * not a relation, so it runs its own `select count(*)` and cannot be eager-loaded.
-         * MEASURED at exactly 12 queries against `plan_user_coupons` for 12 coupons, on every load
-         * of the operator's landing page, unbounded by the number of coupons the platform has.
+         * `F257` is the merchant dashboard's *Order value*: cancelled orders out, every other order
+         * in regardless of `payment_status`. `GAP-231` had narrowed these two cards to SETTLED
+         * purchases -- broader than the one exclusion the owner had approved, since it also dropped
+         * `pending`, `failed` and `rejected` -- and `J48` overrules it. Measured on one fixture of
+         * 5 coupons and 30 redemptions, on MariaDB at the production collation and on SQLite: the
+         * narrowing printed a DIFFERENT coupon, moved the leader's count from 12 to 5, and changed
+         * all five positions.
          *
-         * THE FIRST FIX FOR THAT WAS `PlanCoupon::withCount('planUserCoupons')`, AND IT WAS WRONG.
-         * `PlanCoupon` is `Cachable`, so a `withCount` aggregate is cached under the model being
-         * queried -- `plan_coupons`. A redemption writes `plan_user_coupons`, which invalidates
-         * that model's cache and NOT this one, so the ranking kept naming the previous winner.
-         * MEASURED on MySQL with the array store: after two further redemptions moved the lead,
-         * `withCount` still answered the old coupon at its old count, while the `used_coupon()` it
-         * replaced answered correctly. The old code was accidentally FRESH because its count was a
-         * query on `PlanUserCoupon` itself.
+         * A PLAN PURCHASE HAS NO CANCELLED STATE, so the exclusion has nothing to exclude.
+         * `App\Support\Operator\OperatorPlanRankings` carries that derivation, the two candidate
+         * counterparts it rejects, and the tripwire test for the day one arrives.
          *
-         * So the ranking is grouped on `PlanUserCoupon` -- THE TABLE THE REDEMPTIONS ARE WRITTEN
-         * TO, which is the part that fixes it. A query on that model caches under
-         * `plan_user_coupons`, and a redemption write invalidates exactly that, so the figure
-         * follows the data for the same reason the original loop did.
+         * THE ORPHAN COUNT IS A THIRD FIGURE ON THIS SCREEN, not a footnote in a docblock.
+         * `plan_user_coupons.order` is a string against `plan_orders.order_id` with no foreign key,
+         * so a redemption can name an order that does not exist -- a row that is not an unpaid
+         * purchase but no purchase at all. Those rows are the only thing the coupon ranking still
+         * excludes, and the owner's third sentence is that they must be disclosed. On the J48
+         * fixture one coupon held seven of them, ranked SECOND on the platform, and then vanished
+         * with nothing on the screen telling that exclusion from "unpaid".
          *
-         * `toBase()` IS NOT WHAT MAKES IT FRESH -- measured, because a mutation that removed it
-         * SURVIVED `PlanCouponRankingFreshnessTest`: the tag would be `plan_user_coupons` either
-         * way. It is kept for three other reasons, the third found by independent review:
-         *   - it avoids hydrating an Eloquent `PlanUserCoupon` out of a row holding only
-         *     `coupon_id` and a count;
-         *   - it is the shape `PlatformAnalyticsFigures::topStoresByPageViews()` already uses for
-         *     a ranking on this screen;
-         *   - `CacheKey::make()` composes table, model, columns, wheres, havings, with-models,
-         *     orderBy, offset, limit and bindings, and has NO GROUP BY COMPONENT. Two aggregates
-         *     over the same table with the same select list and ordering but different `groupBy`
-         *     would therefore collide on one cache key. There is no second such query today, so
-         *     this is latent -- but it is a reason to keep `toBase()` rather than treat it as
-         *     removable.
-         *
-         * HOW BAD THE STALENESS WAS IN PRODUCTION, stated so nobody reads the measurement above as
-         * a production data-integrity incident. `Caching::cache()` applies tags only for a
-         * TaggableStore. `ArrayStore` is one and the suite uses it (`phpunit.xml`);
-         * `DatabaseStore` is NOT, and production runs `CACHE_STORE=database`, where
-         * `config/laravel-model-caching.php` records that every model save flushes the whole
-         * store. So the stale window was UNBOUNDED IN THE SUITE and closed in production on the
-         * next save of any `Cachable` model. Still wrong, still worth fixing; not an incident.
-         *
-         * `toBase()` drops Eloquent global scopes, which is safe here and was checked rather than
-         * assumed: `PlanUserCoupon` has NO global scopes and is not in `config/tenancy.php`'s
-         * `scoped_models`, as these SaaS tables are platform-level and this handler is reached only
-         * by the operator. `Plan::most_purchese_plan()` does the same for the card beside this one,
-         * so the two figures on this screen are now the same shape.
-         *
-         * `used_coupon()` IS UNTOUCHED. It is called from about 120 sites -- every payment
-         * controller's exhaustion check -- and `PlanCouponRefusalPersistsNothingTest` and
-         * `verify-plan-coupon-refusal-ordering-on-mysql.php` both pin its platform-wide meaning.
-         *
-         * BOTH SEMANTICS OF THE ORIGINAL ARE PRESERVED, and both are pinned by
-         * `OperatorDashboardCardLabelsTest`:
-         *   - A coupon nobody has redeemed never wins. The loop started `$maxValue = 0` and used
-         *     `>`, so a zero count never set a name; a coupon with no rows is not in the GROUP BY
-         *     at all, which is the same outcome by construction.
-         *   - A tie goes to the lowest id. `>` never displaces an equal count and `get()` returns
-         *     primary-key order, so the FIRST of a tie won; hence `orderBy('coupon_id')`.
-         * `PlanCouponRankingFreshnessTest` pins the staleness this replaced.
+         * THE QUERIES THEMSELVES, AND WHY THEIR SHAPE IS LOAD-BEARING, are in that class: both are
+         * rooted on `PlanUserCoupon` (the table redemptions are written to, so a write invalidates
+         * the cache the figure is served from -- `PlanCouponRankingFreshnessTest` pins the
+         * `withCount`-under-`plan_coupons` staleness this replaced), both use `EXISTS` rather than
+         * a join (the match column carries no foreign key, so a join's correctness would rest on a
+         * unique index the live table may not have), and both aggregate in the database. Two
+         * statements against `plan_user_coupons` per request whatever the number of coupons --
+         * `OperatorDashboardCardLabelsTest::test_the_coupon_ranking_does_not_query_once_per_coupon`
+         * holds the ceiling at two, which these exactly meet.
          */
-        $mostRedeemed = \App\Models\PlanUserCoupon::query()
-            ->selectRaw('coupon_id, COUNT(*) as redemptions')
-            ->groupBy('coupon_id')
-            ->orderByDesc('redemptions')
-            ->orderBy('coupon_id')
-            ->limit(1)
-            ->toBase()
-            ->first();
-
-        $couponName = $mostRedeemed === null
-            ? ''
-            : (string) (PlanCoupon::find((int) $mostRedeemed->coupon_id)?->name ?? '');
+        $couponName = \App\Support\Operator\OperatorPlanRankings::popularCoupon();
+        $orphanedRedemptions = \App\Support\Operator\OperatorPlanRankings::orphanedRedemptionCount();
 
         /*
          * P05-14 / P05-19 (GAP-162, GAP-167). THE ONE DELIBERATELY CROSS-TENANT MONEY FIGURE ON
@@ -382,7 +406,7 @@ class HomeController extends Controller
             );
         $plan_requests = PlanRequest::count();
 
-        $data = compact('user', 'platformTotals', 'chartData', 'couponName', 'plan_order', 'plan_requests', 'topStoresByCurrency', 'popularStores', 'topAdmins');
+        $data = compact('user', 'platformTotals', 'chartData', 'couponName', 'orphanedRedemptions', 'plan_order', 'plan_requests', 'topStoresByCurrency', 'popularStores', 'topAdmins');
         return $data;
     }
 
@@ -512,6 +536,26 @@ class HomeController extends Controller
                 ? ($totalRevenueResult->isSingleCurrency() ? $totalRevenueResult->total() : null)
                 : $totalRevenueResult->totalIn($storeCurrencyCode);
         }
+
+        /*
+         * GAP-152 / P05-04 — THE TILE IS A `CaveatedFigure`, COMPOSED HERE AND NOT IN THE VIEW.
+         *
+         * `dashboard/overview.blade.php` built this hint inside a thirty-line `@php` block from the
+         * result above, consulting its `currencies()` and `totalIn()` and never its `caveats()`.
+         * `GrossMerchandiseValue` attaches `MetricCaveat::FLOAT_PRECISION` unconditionally -- GMV is
+         * the one money metric that cannot read `store_order_financials`' DECIMAL and must come off
+         * `orders.final_price`, which is FLOAT -- so the busiest money figure in the product stated
+         * no precision limit on any screen. The row named this omission rather than leaving it to be
+         * rediscovered; this is the fix.
+         *
+         * The sentences are the view's own, moved byte for byte, owner-decision text included.
+         */
+        $ssRevenueFigure = \App\Support\Metrics\DashboardOrderValueFigure::make(
+            $totalRevenueResult,
+            $storeCurrencyCode,
+            $total_revenues === null ? null : currency_format_with_sym($total_revenues, $ssStoreId),
+            __('all time, gross, excluding cancelled'),
+        );
 
         $topSellingProductIds = (clone $orderQuery)->pluck('product_id')
             ->flatMap(function ($productIds) {
@@ -723,8 +767,11 @@ class HomeController extends Controller
             'topSellingProducts',
             'total_revenues',
             /* P5-R7-C: the view needs the result, not only the one-currency total, so it can say
-               what it cannot state and list what it did not add. */
+               what it cannot state and list what it did not add. GAP-152 moved the COMPOSITION out
+               of the view -- `ssRevenueFigure` is the carrier the tile renders -- and both are kept
+               because other blocks on this screen still read the raw total. */
             'totalRevenueResult',
+            'ssRevenueFigure',
             'storeCurrencyCode',
             'totle_cancel_order',
             'out_of_stock_threshold',
@@ -1166,7 +1213,21 @@ class HomeController extends Controller
             $testimonials = Testimonial::where('store_id', $store->id)->where('status', 1)->get();
             $brands = ProductBrand::where('store_id', $store->id)->where('status', 1)->get();
             $categories = Category::where('store_id', $store->id)->where('status', 1)->take(8)->get();
-            $top_categories = Category::with('product_details')->where('store_id', $store->id)->where('status', 1)->take(3)->get();
+            /*
+             * GAP-356 / CUST-003 — THE HOME-PAGE CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND
+             * ONLY THIS STORE'S. `Category::product_details()` is
+             * `hasMany(Product::class, 'category_id', 'id')` with neither predicate, and
+             * stylique's and greentic's `main_file` iterate it -- so an unpublished product was
+             * listed here with its price and an add-to-cart control.
+             *
+             * CONSTRAINED AT THE CALL SITE, NOT ON THE RELATION: a merchant's own category product
+             * COUNT (`Category::getTotalProductAttribute()`) reads the same relation and must keep
+             * counting everything. The store predicate is a second measured defect, not a
+             * precaution -- `Product` is outside `scoped_models`, so no global scope filters it.
+             */
+            $top_categories = Category::with(['product_details' => function ($query) use ($store) {
+                $query->where('status', 1)->where('store_id', $store->id);
+            }])->where('store_id', $store->id)->where('status', 1)->take(3)->get();
             $bestseller_products = Product::where('store_id', $store->id)->where('status', 1)->take(10)->get();
             $blogs = Blog::where('store_id', $store->id)->take(10)->get();
             $productQuery = Product::where('store_id', $store->id)->where('product_type', null)->where('status', 1);
@@ -1459,7 +1520,43 @@ class HomeController extends Controller
         $productQuery = Product::where('store_id', $store->id)->where('product_type', null)->where('status', 1);
 
         $products = (clone $productQuery)->inRandomOrder()->limit(20)->get();
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products'));
+
+        /*
+         * `CUST-005` — THE REVIEWS THEMSELVES, WHICH THIS PAGE HAS NEVER SHOWN.
+         *
+         * Until now the only rating markup on this view was a five-star block printing
+         * `products.average_rating`, and that block is commented out: a shopper was told a score
+         * and could not read one review. `App\Support\Commerce\ProductReviews` is the store-scoped
+         * read; its docblock carries the whole account, including why the author is never resolved
+         * through `Testimonial::UserData()` (a `users` relation over a column the storefront
+         * writers fill with a `customers.id` — the `GAP-335` cross-tenant PII read).
+         *
+         * `$store` comes from `getStore($storeSlug)` at the top of this method, never from
+         * `getCurrentStore()`: that reads the default `web` guard, which is null for a shopper and
+         * answers for the WRONG store for a shopper who also holds a panel login (`CLAUDE.md` §1).
+         */
+        $reviews = \App\Support\Commerce\ProductReviews::forProduct($product->id, $store->id);
+        $review_count = \App\Support\Commerce\ProductReviews::countForProduct($product->id, $store->id);
+
+        /*
+         * `PRD-005` — THE COMPLEMENTARY PRODUCTS THIS STORE CHOSE FOR THIS PRODUCT («منتجات مكملة»).
+         *
+         * The only "goes together" surface before this was `packages/workdo/FrequentlyProduct`'s
+         * strip, whose members are `inRandomOrder()` over the same category: the heading asserted a
+         * relationship nothing in the system recorded. These rows are the merchant's own statement,
+         * in the merchant's own order.
+         *
+         * `$store->id` and NOT `getCurrentStore()`, for the reason the reviews read above gives:
+         * `getCurrentStore()` reads the default `web` guard, which is null for a shopper and
+         * answers for the WRONG store for a shopper who also holds a panel login. `$store` comes
+         * from `getStore($storeSlug)` at the top of this method — the route's own store.
+         *
+         * `ProductComplements::forStorefront()` answers `[]` where the feature's table has not been
+         * created, so this line is inert until the migration has run and the page is unchanged.
+         */
+        $ssComplementaryProducts = \App\Services\ProductComplements::forStorefront($store->id, $product->id);
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts'));
 
     }
 
@@ -1648,7 +1745,40 @@ class HomeController extends Controller
        
         $search_pro = $request->product;
 
-        $products = Product::where('name', 'LIKE', '%' . $search_pro . '%')->where('store_id', $store->id)->get();
+        /*
+         * CUST-003. `where('status', 1)` — the typeahead must not offer a product the merchant has
+         * unpublished, and then hand back a working link to it.
+         *
+         * `product_page_filter` in this same controller — the storefront's filter panel, the other
+         * half of this requirement's own surface — is already
+         * `Product::where('product_type', null)->where('store_id', …)->where('status', 1)`. So this
+         * applies a rule the sibling door already applies rather than deciding a new one.
+         *
+         * STILL UNBOUNDED (`get()`, no `limit`), deliberately: a cap on a typeahead is a UX decision
+         * about how many suggestions to show and is reported rather than taken here.
+         */
+        /*
+         * CUST-003 / GAP-190 / J38 — THE ARABIC HALF. «بحث ذكي ومرادفات وفلاتر ديناميكية».
+         *
+         * `LIKE` cannot normalise the haystack, so a shopper typing `شاشه` never reached a product
+         * the merchant stored as `شاشة` however the query was cleaned up. The fold is now STORED
+         * (`products.name_normalised`) and `ProductNameIndex::applyNameFilter()` asks both columns
+         * in a PARENTHESISED group.
+         *
+         * THE GROUP IS THE TENANT CONTROL, NOT A TIDINESS CHOICE. `Product` is absent from
+         * `config/tenancy.php`'s `scoped_models`, so `StoreScope` adds no predicate for any
+         * principal and the `store_id` below is the whole isolation. `AND` binds tighter than `OR`,
+         * so an ungrouped second limb would answer with every store's catalogue — the measured
+         * shape of `GAP-341` in the API twin of this door.
+         *
+         * IT ONLY EVER ADDS ROWS. The raw `name LIKE` limb stays first and is the authority, so a
+         * product whose fold is NULL (every row until the owner runs the backfill) or stale is
+         * found exactly as it is found today, and a Latin-script query's answer is unchanged.
+         */
+        $products = ProductNameIndex::applyNameFilter(
+            Product::where('store_id', $store->id)->where('status', 1),
+            $search_pro
+        )->get();
        
         // Check if any matching products were found
         if (!$products->isEmpty()) {
@@ -1907,6 +2037,23 @@ class HomeController extends Controller
 
     public function best_selling_brand_chart(Request $request)
     {
+        /*
+         * `DATA-007` — EVERY `Order::` QUERY IN THIS METHOD IS NARROWED BY `newSales()`.
+         *
+         * «عدم احتساب الطلبات التاريخية كمبيعات جديدة.» This method builds a SALES report, so a
+         * row that is not a sale this store received must not be in any of its series. Two
+         * populations are excluded by `Order::onlyNewSales()`, which carries the measurement: a
+         * REISSUE (`OrderReplacement::cancelAndReplace()` copies every economic value onto a second row, so
+         * the pair is one sale twice — gross merchandise value reported 500.00 for a replaced
+         * 250.00 sale before this predicate existed) and an order whose `order_source` is an
+         * imported history.
+         *
+         * NARROWED UNIFORMLY, INCLUDING THE COUNTS, AND THAT IS NOT OVER-REACH. The averages here
+         * divide a money series by an order count, so narrowing the money and not the denominator
+         * would replace one wrong figure with a different wrong figure. `HistoricalOrderImportSalesExclusionTest`
+         * is the ratchet that required this: it holds this method in `AGGREGATION_SITES` and says
+         * in terms that if a historical-import source is ever added, every entry must exclude it.
+         */
         $store_id = getStoreById(getCurrentStore());
         $currency = Utility::GetValueByName('defult_currancy_symbol', $store_id->id);
         if (empty($currency)) {
@@ -1919,7 +2066,7 @@ class HomeController extends Controller
             $start = strtotime(date('Y-m-01', $prevMonth));
             $end = strtotime(date('Y-m-t', $prevMonth));
 
-            $customer = Order::where('store_id', getCurrentStore())->whereYear('order_date', date('Y'))->get()->count();
+            $customer = Order::newSales()->where('store_id', getCurrentStore())->whereYear('order_date', date('Y'))->get()->count();
             $customer_total = Customer::where('store_id', getCurrentStore())->where('regiester_date', '!=', null)->whereYear('regiester_date', date('Y'))->get()->count();
             $totaluser = 0;
             $guest = '';
@@ -1927,7 +2074,7 @@ class HomeController extends Controller
             $lastDayofMonth = Carbon::now()->subMonthNoOverflow()->endOfMonth();
             $lastday = date('j', strtotime($lastDayofMonth));
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::newSales()->selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
             $orders->where('order_date', '>=', date('Y-m-01', $start))->where('order_date', '<=', date('Y-m-t', $end))->where('store_id', getCurrentStore());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -1989,7 +2136,7 @@ class HomeController extends Controller
             $end = strtotime(date('Y-m-t'));
             $day = (int) date('j', strtotime($end));
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::newSales()->selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
             $orders->where('order_date', '>=', date('Y-m-01', $start))->where('order_date', '<=', date('Y-m-t', $end))->where('store_id', getCurrentStore());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -2076,7 +2223,7 @@ class HomeController extends Controller
                 $previous_week = strtotime(date('Y-m-d', $previous_week) . ' +1 day');
                 $monthList[] = $this->ssDayLabel(strtotime($date));
 
-                $ordersForDate = Order::whereDate('order_date', $date)
+                $ordersForDate = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', getCurrentStore())
                     ->get();
                 $TotalOrder += $ordersForDate->count();
@@ -2093,46 +2240,46 @@ class HomeController extends Controller
                 }
                 $PurchasedItemTotal[] = $totalPurchasedItemsForDate;
 
-                $totalOrdersForDate = Order::whereDate('order_date', $date)
+                $totalOrdersForDate = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', getCurrentStore())
                     ->count();
 
-                $GrossSaleTotal[] = Order::whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('final_price');
+                $GrossSaleTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('final_price');
 
-                $NetSaleTotal[] = Order::whereDate('order_date', $date)
+                $NetSaleTotal[] = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', getCurrentStore())
                     ->get()
                     ->sum(function ($order) {
                         return $order->final_price - $order->delivery_price - $order->tax_price;
                     });
-                $CouponTotal[] = Order::whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('coupon_price');
-                $ShippingTotal[] = Order::whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('delivery_price');
+                $CouponTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('coupon_price');
+                $ShippingTotal[] = Order::newSales()->whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('delivery_price');
                 $TotalOrderCount[] = $totalOrdersForDate;
 
                 $averageGrossSales[] = $totalOrdersForDate > 0 ? ($GrossSaleTotal[count($GrossSaleTotal) - 1] / $totalOrdersForDate) : 0;
                 $averageNetSales[] = $totalOrdersForDate > 0 ? ($NetSaleTotal[count($NetSaleTotal) - 1] / $totalOrdersForDate) : 0;
 
-                $TotalgrossSale += Order::whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('final_price');
-                $TotalNetSale += Order::whereDate('order_date', $date)
+                $TotalgrossSale += Order::newSales()->whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('final_price');
+                $TotalNetSale += Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', getCurrentStore())
                     ->get()
                     ->sum(function ($order) {
                         return $order->final_price - $order->delivery_price - $order->tax_price;
                     });
-                $TotalCouponAmount += Order::whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('coupon_price');
-                $TotalShippingCharge += Order::whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('delivery_price');
+                $TotalCouponAmount += Order::newSales()->whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('coupon_price');
+                $TotalShippingCharge += Order::newSales()->whereDate('order_date', $date)->where('store_id', getCurrentStore())->get()->sum('delivery_price');
                 $TotalOrderCount[] = $totalOrdersForDate;
             }
         } elseif ($request->chart_data == 'year') {
 
-            $TotalOrder = Order::where('store_id', getCurrentStore())->whereYear('order_date', date('Y'))->get()->count();
+            $TotalOrder = Order::newSales()->where('store_id', getCurrentStore())->whereYear('order_date', date('Y'))->get()->count();
 
-            $orders = Order::selectRaw('orders.*,MONTH(order_date) as month,YEAR(order_date) as year');
+            $orders = Order::newSales()->selectRaw('orders.*,MONTH(order_date) as month,YEAR(order_date) as year');
             $start = strtotime(date('Y-01'));
             $end = strtotime(date('Y-12'));
             $orders->where('order_date', '>=', date('Y-m-01', $start))->where('order_date', '<=', date('Y-m-t', $end))->where('store_id', getCurrentStore());
             $orders = $orders->get();
-            $order = Order::where('store_id', getCurrentStore())
+            $order = Order::newSales()->where('store_id', getCurrentStore())
                 ->whereYear('order_date', date('Y'))
                 ->get()->count();
 
@@ -2202,7 +2349,7 @@ class HomeController extends Controller
                 $form_date = date('Y-m-d', strtotime($request->Date));
                 $to_date = date('Y-m-d', strtotime($request->Date));
             }
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::newSales()->selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', getCurrentStore());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -2223,8 +2370,8 @@ class HomeController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
 
-            $monthLists = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
-            $monthLists = Order::whereDate('order_date', '>=', $form_date)
+            $monthLists = Order::newSales()->selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $monthLists = Order::newSales()->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', getCurrentStore());
             $monthLists = $monthLists->get();
 
@@ -2332,14 +2479,42 @@ class HomeController extends Controller
         return view('front_end.pages.error', compact('store'));
     }
 
+    /**
+     * THE PUBLIC WISHLIST PAGE. GAP-286.
+     *
+     * WHAT WAS HERE: a commented-out `auth('customers')` guard, a commented-out scoped query, and
+     * live beneath them `Wishlist::with('ProductData')->get()` -- every wishlist row belonging to
+     * every customer of every store, each with its product eager-loaded, on a route that carries no
+     * `auth` (`routes/customer.php:123`). `Wishlist` is in no `scoped_models` entry and carries no
+     * global scope, so nothing narrowed it.
+     *
+     * MEASURED, on two stores each holding one wishlist row: an anonymous request collected BOTH.
+     *
+     * THE DEAD QUERY IS REMOVED RATHER THAN THE GUARD RESTORED, and that is the part worth reading
+     * before changing this again.
+     *
+     *   - NOTHING EVER READ `$wishlists`. `front_end/pages/wishlist.blade.php` is the only copy of
+     *     that view -- no theme override exists in any of the four theme roots -- and it references
+     *     the variable zero times. The page is a shell: its `.wishlist-table-section` div is empty
+     *     and `public/assets/js/front-theme.js:1108` fills it by AJAX.
+     *   - THAT AJAX PATH IS THE REAL ONE AND IT IS ALREADY CORRECT. `WishlistController` reads
+     *     `where('customer_id', auth('customers')->user()->id)->where('store_id', $store->id)` and
+     *     hands an anonymous caller an empty collection.
+     *   - SO RESTORING THE COMMENTED-OUT GUARD WOULD REMOVE A WORKING PAGE. This route is public by
+     *     design; an anonymous visitor is meant to see the shell and an empty list. A redirect would
+     *     be a user-visible regression dressed as a security fix, and
+     *     `PublicWishlistQueryScopeTest::test_control_an_anonymous_visitor_still_gets_the_page`
+     *     fails if anyone tries it.
+     *
+     * WHAT THE DEFECT ACTUALLY WAS, stated precisely because GAP-286 was dispatched as a cross-tenant
+     * DISCLOSURE: there was no disclosure -- the rows were loaded and discarded. The live problem
+     * was the READ: an unbounded, unauthenticated, platform-wide query with an eager load, on a URL
+     * anyone can request as often as they like, growing with every wishlist ever saved. Removing it
+     * costs nothing a visitor can see, because nothing a visitor sees came from it.
+     */
     public function wishlist(Request $request)
     {
-        // if (! auth('customers')->user()) {
-        //     return redirect()->back()->with('error', __('Permission denied'));
-        // }
-        // $wishlists = Wishlist::with('ProductData')->where('customer_id', auth('customers')->id())->get();
-        $wishlists = Wishlist::with('ProductData')->get();
-        return view('front_end.pages.wishlist', compact('wishlists'));
+        return view('front_end.pages.wishlist');
     }
 
     public function showCategory(Request $request, $slug)

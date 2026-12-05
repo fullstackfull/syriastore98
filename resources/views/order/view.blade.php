@@ -33,6 +33,31 @@
             data-bs-placement="top" title="{{ __('Receipt') }}"><i class="ti ti-receipt" aria-hidden="true"></i>
         </a>
         {{--
+            ORD-008 (GAP-185) -- THE PACKING DOCUMENT WAS BUILT AND NOTHING LINKED IT.
+
+            `order-packing-list/{id}` has a route, a handler (`OrderController::order_packing_list`),
+            a view, an `OrderDocumentAccessGuard` entry of its own and `OrderPackingListScreenTest`
+            driving all three of its answers -- and no screen in the application named it, so the
+            only way to open the picking and packing list was to type the uri. Measured by
+            `Tests\Feature\Ui\DeliveredScreenReachabilityTest`, whose census reads route names
+            out of comment-stripped sources precisely so that a sentence like this one cannot
+            satisfy it.
+
+            It goes HERE, beside its two siblings: the shipping label and the invoice are the other
+            two documents 04-C names (`Picking وPacking والباركود والملصقات والفواتير`), both are
+            already on this screen, and all three take the same `Crypt::encrypt($order['id'])`
+            segment and are guarded by the same middleware entry keyed on the uri.
+
+            `target="_blank"` and `rel="noopener noreferrer"` match the shipping label above rather
+            than the receipt: a picking list is printed while the order screen stays open.
+        --}}
+        <a href="{{ route('order.packing_list', \Illuminate\Support\Facades\Crypt::encrypt($order['id'])) }}"
+            target="_blank" rel="noopener noreferrer"
+            class="ss-btn ss-btn--sm ss-btn--icon ss-btn--secondary" data-bs-toggle="tooltip"
+            aria-label="{{ __('Picking and packing list') }}" data-bs-placement="top"
+            title="{{ __('Picking and packing list') }}"><i class="ti ti-package" aria-hidden="true"></i>
+        </a>
+        {{--
             P2-04-6. THREE THINGS, one of which only breaks in production.
 
             `config('app.url')`, NOT `env('APP_URL')`. `env()` reads `$_ENV`, which
@@ -346,11 +371,18 @@
                                 {{-- P2.5 detail-note-form-labels-unassociated. Unnamed for the same
                                      reason as the driver select above, and it CHANGES THE PAYMENT STATUS.
                                      See that comment for why `aria-label` and not a Blade interpolation. --}}
+                                {{-- `J57`. `data-ss-last-value` carries the STORED value so the script below can put
+                                     the select back when the write is refused. Without it the reset guard
+                                     (`typeof previous !== 'undefined'`) skips the FIRST refusal and the select
+                                     keeps showing a status the column does not hold -- the half-fix is worse
+                                     than none, because the merchant then believes the second state. `data-ss-*`
+                                     is the convention this file already uses (`data-ss-copy`). --}}
                                 {!! Form::select('payment_status', $ssPaymentOptions, $order['payment_status'], [
                                     'class' => 'form-control select category btn-badge h-100 ss-select',
                                     'id' => 'payment_status',
                                     'aria-describedby' => 'order-controls-help',
                                     'aria-label' => __('Payment Status'),
+                                    'data-ss-last-value' => $order['payment_status'],
                                 ]) !!}
                             </div>
                         </div>
@@ -541,6 +573,19 @@
                                                          reliably link to. --}}
                                                     <span class="h6 text-sm ss-text-strong">{{ $item['name'] }}</span> <br>
                                                     <span class="text-sm"> {{ $item['variant_name'] }} </span>
+                                                    {{-- INV-006. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK?
+                                                         `place_order()` writes product_json from the cart list
+                                                         verbatim, so the basket slice's `availability` key is
+                                                         already on every line of every order placed since and
+                                                         nothing read it: a pre-ordered line printed here exactly
+                                                         like one on the shelf. The word, not the colour, carries
+                                                         the meaning, and a line from before that slice has no key
+                                                         at all and is left unmarked rather than called in stock. --}}
+                                                    @if (\App\Support\Commerce\SaleAvailability::lineWasBackorder($item))
+                                                        <br><span class="ss-badge ss-badge--info"
+                                                                  data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
+                                                        <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')
@@ -722,6 +767,35 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     @stack('OrderPartialPaymentView')
                 </div>
                 <div class="col-xxl-5">
+                    {{--
+                        ORD-008 (GAP-185) — THE PICKING AND PACKING STAGE, ABOVE THE ORDER NOTES.
+
+                        THIS IS THE NAVIGATION, and there is deliberately no screen of its own: the
+                        parcel, the picking list, the shipping label, the invoice and the status
+                        menu are all already on this page, so a merchant picking and packing is
+                        standing here. The project's own standard is that *"an unreachable screen
+                        ... is not complete product delivery"*, and the packing DOCUMENT was exactly
+                        that until a link was added a few lines above — built, guarded, tested, and
+                        named by nothing.
+
+                        NOT behind `@permission`, unlike the Order Notes card below it. The CARD is
+                        readable by anyone who may open this screen, because a packer holding `Show
+                        Order` needs to see where the parcel is; the CONTROLS are drawn only from
+                        `$ssFulfilmentTargets`, which `OrderController::order_view()` leaves empty
+                        for a caller the `updateStatus` policy refuses. A Laratrust `@permission`
+                        here would also be the wrong gate: it answers nothing about WHICH store's
+                        order this is, and `Order` is not in `config/tenancy.php`'s `scoped_models`.
+                    --}}
+                    @include('order.partials.delivery-detail-edit')
+
+                    @include('order.partials.fulfilment-stage')
+
+                    {{-- RET-003 / RET-004 / RET-007. Draws nothing when this order records no
+                         exchange, so the common case is unchanged. See the partial's own header
+                         for why a card is needed at all on a screen the exchange deliberately
+                         does not touch. --}}
+                    @include('order.partials.exchange-record')
+
                     @permission('Manage Order Note')
                     <div class="ss-card p-0">
                         <div class="ss-card__header d-flex justify-content-between pb-0">
@@ -786,6 +860,14 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                                 {!! Form::close() !!}
                                                 @endpermission
                                             </div>
+                                            {{-- ORD-005. The "edited" marker for every reader, and
+                                                 the correction form for the note's own author.
+                                                 OUTSIDE `cart-time-wrapper` on purpose: that
+                                                 wrapper is a one-line flex row justified to the
+                                                 end, and a disclosure panel inside it would open
+                                                 into a narrow column. The partial's own docblock
+                                                 carries why its marker uses no `.time` class. --}}
+                                            @include('order.partials.note-edit', ['note' => $note])
                                         </div>
                                     </div>
                             @endforeach
@@ -845,6 +927,10 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                         </div>
                     </div>
                     @endpermission
+                    {{-- ORD-008 (GAP-185). The picking and packing half of
+                         "Picking وPacking والباركود والملصقات والفواتير"; the label and invoice
+                         halves are the two buttons at the top of this page. --}}
+                    @include('order.partials.packing-slip')
                     @stack('showdigitalproductattachment')
                     @stack('CheckoutAttachment')
                     @stack('ViewAdditionalFields')
@@ -1021,6 +1107,25 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 method: 'POST',
                 data: data,
                 context: this,
+                /*
+                 * P4-F040 -- THE SUCCESS TOAST USED TO FIRE ON EVERY OUTCOME, THE REFUSAL INCLUDED.
+                 *
+                 * `show_toastr('Success', 'Order status changed.', 'success')` sat in `complete:`,
+                 * which jQuery runs after `success:` AND after `error:`, unconditionally. The
+                 * branch below was already right -- `data.status == false` is the server's refusal
+                 * -- so a merchant whose move `FulfilmentStateMachine` had REFUSED saw the refusal
+                 * and "Order status changed." side by side, and a merchant whose request failed at
+                 * the network saw an error and a success. The literal was also not translated, so
+                 * it reached an Arabic merchant in English on an otherwise Arabic page.
+                 *
+                 * THIS IS P4-F038 ON THE OTHER SIDE OF THE WIRE: there the admin API wrapped a
+                 * refusal in a success ENVELOPE; here the server was right and the SCREEN overrode
+                 * it. The toast is MOVED, not deleted -- a merchant who sees nothing cannot tell a
+                 * success from a dropped click, and a test asserts it is still shown.
+                 *
+                 * `complete:` keeps the loader hide, which must happen on every outcome.
+                 * Pinned in both directions by OrderStatusToastTellsTheTruthTest.
+                 */
                 success: function(data) {
                     $('#loader').fadeOut();
                     if (data.status == false) {
@@ -1028,6 +1133,7 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     } else {
                         var newStatusText = data.order_status;
                         $('.order_status_btn').text('{{ __('Status') }} : ' + newStatusText);
+                        show_toastr('{{ __('Success') }}', '{{ __('Order status changed.') }}', 'success');
                     }
                 },
                 error: function(xhr, status, error) {
@@ -1036,13 +1142,36 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 },
                 complete: function() {
                     $('#loader').fadeOut();
-                   show_toastr('{{ __('Success') }}', 'Order status changed.', 'success');
                 }
             });
         });
 
+        {{-- `J57` -- THIS HANDLER SHOWED EVERY ANSWER AS A SUCCESS, AND THE NEW REFUSAL MADE THAT
+             A LIE RATHER THAN MERELY UNHELPFUL. Found by the independent review of the J57 change,
+             not by its tests.
+
+             `order_payment_status` answers HTTP 200 for a refusal as well as for a write -- that is
+             deliberate (`ApiResponser`'s shape, and a 401/409 here is a client contract change) --
+             and it now has a refusal to answer: a COD order with no authoritative cash-collection
+             evidence, once the collection mechanism is available. The old `success` callback read
+             only `data.message` and always passed `'success'`, so the merchant would have seen the
+             REFUSAL sentence in a GREEN toast while the select kept showing `Paid` and the column
+             stayed `Unpaid`.
+
+             This is P1-PLT-08's defect in the mirror -- that one showed the merchant NOTHING on a
+             refusal; this one would have shown them a confirmation of something that did not
+             happen. The `error` callback the sibling `#delivery_boy` handler gained for P1-PLT-08
+             is reproduced here for the 403 the policy throws, and `data.status` is read for the
+             in-band refusal.
+
+             LATENT, NOT LIVE, AT THE TIME OF WRITING: `cod_collection_events` has no migration, so
+             `CodSettlementRule::refusalForAssertedSettlement()` answers null and this door still
+             writes. It goes live with the migration, which is the owner's act -- so the branch has
+             to exist before then, or the gate ships a green toast for a refused settlement. --}}
         $(document).on('change', '#payment_status', function() {
             var payment_status = $(this).val();
+            var select = $(this);
+            var previous = select.data('ssLastValue');
             var data = {
                 payment_status: payment_status,
                 order_id: "{{ $order['id'] }}",
@@ -1055,9 +1184,38 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 context: this,
                 success: function(data) {
                     $('#loader').fadeOut();
+
+                    if (data && data.status === false) {
+                        var refusal = data.message
+                            ? data.message
+                            : '{{ __('The payment status could not be changed.') }}';
+
+                        show_toastr('{{ __('Error') }}', refusal, 'error');
+
+                        if (typeof previous !== 'undefined') {
+                            select.val(previous);
+                        }
+
+                        return;
+                    }
+
+                    select.data('ssLastValue', payment_status);
                     show_toastr('{{ __('Success') }}', data.message, 'success')
 
 
+                },
+                error: function(xhr) {
+                    $('#loader').fadeOut();
+
+                    var message = (xhr.responseJSON && xhr.responseJSON.message)
+                        ? xhr.responseJSON.message
+                        : '{{ __('The payment status could not be changed.') }}';
+
+                    show_toastr('{{ __('Error') }}', message, 'error');
+
+                    if (typeof previous !== 'undefined') {
+                        select.val(previous);
+                    }
                 }
             });
         });

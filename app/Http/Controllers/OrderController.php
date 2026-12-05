@@ -135,6 +135,20 @@ public function store(Request $request)
                 }
             },
         ],
+        /*
+         * `ORD-007` — WHICH CONVERSATION THIS ORDER CAME OUT OF.
+         *
+         * `nullable`, because a merchant who does not answer records what they recorded before this
+         * field existed: a typed order, channel unstated. Making it required would force a guess
+         * into a provenance column, which is the fabrication `order_source`'s own docblock forbids.
+         *
+         * `Order::MANUAL_CHANNELS` AND NOT `Order::SOURCES`. The wider list holds `storefront` and
+         * `pos`, each written by a path that OBSERVED the thing it records — so accepting either
+         * here would let a typed order be labelled as a shopper's own checkout or a till sale.
+         * Read from the model rather than written out, so the constraint cannot drift from the
+         * vocabulary.
+         */
+        'order_source' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Models\Order::MANUAL_CHANNELS)],
         'delivery_price' => 'nullable|numeric|min:0',
         'tax_price' => 'nullable|numeric|min:0',
         'final_price' => 'required|numeric|min:0',
@@ -152,6 +166,27 @@ public function store(Request $request)
     if ($validator->fails()) {
         return redirect()->back()->withErrors($validator)->withInput();
     }
+
+    /*
+     * `ORD-007` -- WHICH CONVERSATION THIS ORDER CAME OUT OF.
+     *
+     * READ FROM THE VALIDATOR'S OUTPUT AND NOT FROM `$request`, which matters here for the reason
+     * CLAUDE.md records as `P1-ORD-04`: `Request::__get` reads `all()` BEFORE route parameters, so
+     * reading the request object is reading caller input with no constraint attached.
+     * `validated()` carries only keys the rules named, and this key's rule is
+     * `Rule::in(Order::MANUAL_CHANNELS)` -- so `storefront` and `pos`, each written by a path that
+     * OBSERVED what it records, cannot reach the column from this form at all.
+     *
+     * THE DEFAULT IS SPELLED AT THE WRITE SITE, not here, and that is not decoration.
+     * `OrderSourceWriterCensusTest::test_every_writer_stamps_the_constant_its_path_warrants` reads
+     * a forty-line window around each `Order::create` and requires `Order::SOURCE_MANUAL` inside
+     * it; a default resolved here would satisfy the RULE and not the CENSUS, and the census is
+     * right -- a reader of that array must be able to see what an unanswered select records
+     * without going looking. (Measured: an earlier draft put twenty lines of this prose beside the
+     * write instead, which pushed the constant one line past the window and turned the census red.
+     * The census strips comments but KEEPS their newlines, so prose counts against the window.)
+     */
+    $ssManualChannel = (string) ($validator->validated()['order_source'] ?? '');
 
     /*
      * THE CUSTOMER MUST BE THIS STORE'S.  P4-F025.
@@ -224,6 +259,50 @@ public function store(Request $request)
         return redirect()->back()
             ->with('error', __('Customer not found for this store.'))
             ->withInput();
+    }
+
+    /*
+     * P4-F031 -- AN OPERATOR WHO HAS CHOSEN NO MERCHANT MUST NOT WRITE INTO FALLBACK STORE 1.
+     * =============================================================================================
+     *
+     * `getCurrentStore()` answers the LITERAL `1` for a `super admin` whose `current_store` is
+     * empty -- the helper says so in its own comment, "Default store for super admin". `$storeId`
+     * below comes from it, and this method writes the order, the `order_notes` row, the stock
+     * decrement and (when `payment_status` is `Paid`) the financial rows against that id. So the
+     * platform operator, having selected no merchant, silently acted inside whichever tenant
+     * happens to own store 1.
+     *
+     * OWNER DECISION 7 forbids exactly this, and its second clause -- preserve authorised operator
+     * behaviour AFTER selecting a real store -- is why the predicate is about the CHOICE and not
+     * about the principal: a selected operator keeps working, which
+     * `OrderActionPermissionCensusTest::test_the_operator_can_still_create_an_order()` and a case
+     * in `ManualOrderStoreResolutionTest` both assert.
+     *
+     * WHY NOT `resolvedCurrentStoreId()`, WHICH IS IN THIS VERY FILE AND LOOKS RIGHT. It answers a
+     * different question -- "does the resolved store EXIST" (`empty($storeId) ||
+     * getStoreById($storeId) === null`) -- so for an unselected operator on any deployment where
+     * store 1 exists, which is the whole finding, it returns 1 and refuses nothing. Implementing
+     * the finding's literal wording would have shipped a no-op; its own reviewer caught that.
+     *
+     * THE PREDICATE IS `StoreFinanceController::operatorHasChosenNoStore()`'s: operator AND
+     * `current_store` empty. The same `empty()` on the same column the helper branches on, so it
+     * cannot disagree with the fallback it guards. It is written out here rather than shared
+     * because that controller is held by another lane under re-review; the duplication is two
+     * expressions and is noted at this end.
+     *
+     * BEFORE `DB::beginTransaction()`, for the reason the P4-F025 block above gives: the stock
+     * decrement is inside that transaction and lands before any later refusal could roll it back.
+     */
+    $ssCaller = auth()->user();
+
+    if ($ssCaller !== null
+        && \App\Policies\UserPolicy::isOperator($ssCaller)
+        && empty($ssCaller->current_store)) {
+
+        return redirect()->back()->with(
+            'error',
+            __('Select a store before creating an order.')
+        );
     }
 
     DB::beginTransaction();
@@ -366,15 +445,45 @@ public function store(Request $request)
                  * behind a check-then-act `<` test. `requireAvailability: true`
                  * preserves this writer's unconditional refusal.
                  */
-                $productDecrement = $this->stockService()->decrementProductStock(
-                    $product,
-                    $qty,
-                    false,
-                    true
-                );
+                /*
+                 * P4-F059 -- ONLY A PRODUCT WHOSE STOCK IS MAINTAINED HAS AN AVAILABILITY RULE.
+                 *
+                 * This arm ran unconditionally, and `ProductStockService` knows nothing about
+                 * `track_stock`: under `requireAvailability: true` it adds one predicate,
+                 * `product_stock >= $qty`. So the refusal came from the COLUMN, and on a
+                 * default-configured store that column is 0 for every simple product --
+                 * `stock_management` ships OFF, the product form then renders neither the
+                 * `track_stock` switch nor the `product_stock` field, and `ProductController`
+                 * writes both at 0 with no merchant decision. The manual order screen therefore
+                 * refused every simple-product line with "insufficient stock", for products whose
+                 * stock nobody is counting. The feature was unusable out of the box.
+                 *
+                 * THE SIBLING'S OWN SHAPE, NOT A NEW RULE. `Api\DashboardController::createOrderViaApi()`
+                 * wraps BOTH of its decrement arms in `if ($product->track_stock == 1)`. This
+                 * writer was the only one of the two that did not, so this closes a divergence
+                 * between the two admin writers rather than inventing a policy -- and no stock can
+                 * be lost by not decrementing a column that is not maintained.
+                 *
+                 * A TRACKED SHORTFALL IS STILL REFUSED, unchanged, and an untracked product's
+                 * column is left ALONE rather than driven negative. Both pinned.
+                 *
+                 * WHAT THIS DOES NOT DO, and is an owner question rather than an omission: neither
+                 * admin writer honours the store's `stock_management` setting -- the word appears
+                 * zero times in both files, while the storefront and payment writers do honour it.
+                 * Turning that on would change merchant-visible stock behaviour, so it is raised,
+                 * not inferred.
+                 */
+                if ($product->track_stock == 1) {
+                    $productDecrement = $this->stockService()->decrementProductStock(
+                        $product,
+                        $qty,
+                        false,
+                        true
+                    );
 
-                if (!$productDecrement['applied']) {
-                    throw new \Exception("المخزون غير كافٍ للمنتج: " . e($product->name) . ". المتاح: {$product->product_stock}، المطلوب: {$qty}"); // P1-SEC-80 round 3 (C-4): see the variant branch above
+                    if (!$productDecrement['applied']) {
+                        throw new \Exception("المخزون غير كافٍ للمنتج: " . e($product->name) . ". المتاح: {$product->product_stock}، المطلوب: {$qty}"); // P1-SEC-80 round 3 (C-4): see the variant branch above
+                    }
                 }
 
                 $productJson[] = [
@@ -484,9 +593,11 @@ public function store(Request $request)
             'return_status' => 0,
             'additional_note' => $request->additional_note ?? '',
             'store_id' => $storeId,
-            // P2-04-11. The merchant typed this order into the web form; that is the one fact
-            // this column records, and it is recorded by the writer rather than inferred later.
-            'order_source' => \App\Models\Order::SOURCE_MANUAL,
+            // P2-04-11 / `ORD-007`. The merchant typed this order; WHICH conversation it came
+            // out of is theirs to say, and `manual` is what it means when they do not. See
+            // `$ssManualChannel` above for why the value is read from the validator and the
+            // default is spelled HERE rather than there.
+            'order_source' => $ssManualChannel ?: \App\Models\Order::SOURCE_MANUAL,
             'created_by' => auth()->id(),
             
             'currency_code' => $currentCurrencyCode,
@@ -1004,7 +1115,238 @@ public function store(Request $request)
                     && \App\Services\OrderReplacement::eligibility($ssOrderModel)
                         === \App\Services\OrderReplacement::REPLACED;
 
-                return view('order.view', compact('order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder'));
+                /*
+                 * `RET-003` / `RET-004` / `RET-007` — THE EXCHANGES RECORDED AGAINST THIS ORDER.
+                 *
+                 * `App\Services\OrderExchange` writes NO column of `orders` — owner ruling `J41`'s
+                 * *"do not reopen the delivered order"*, and because a second `orders` row would be
+                 * a second sale in every revenue reader. **That correctness is exactly why this
+                 * read is needed:** because nothing on the order moves, a merchant looking at this
+                 * screen saw no sign at all that goods had been swapped — same status, same total,
+                 * same lines — and the only surface that read `order_exchanges` was the
+                 * refund-details screen of that one order. `RET-007` is *"keep the original order
+                 * and sales record without erasing it"*, and a record no human can see on the order
+                 * meets the column half of that and not the person half.
+                 *
+                 * THE STORE COMES FROM THE ORDER ROW, NEVER FROM REQUEST INPUT. `Order` carries no
+                 * tenant scope and is absent from `config/tenancy.php`'s `scoped_models`, so
+                 * nothing filters this by accident; `forOrder()` applies its own `store_id`
+                 * predicate against the store this order names, and fails soft to an empty list.
+                 *
+                 * THE REPLACEMENT NAMES ARE RESOLVED SEPARATELY AND STORE-SCOPED, because the row
+                 * stores an id and a merchant needs to read what went out. `Product` is NOT in
+                 * `scoped_models` either — `getGlobalScopes()` answering `[StoreScope]` is the
+                 * wrong question — so the predicate is written. An id that resolves to nothing
+                 * renders as a dash rather than taking the screen down.
+                 */
+                $ssExchanges = [];
+                $ssExchangeProductNames = [];
+
+                if ($ssOrderModel !== null) {
+                    $ssExchanges = \App\Services\OrderExchange::forOrder(
+                        $ssOrderModel->store_id,
+                        $ssOrderModel->id
+                    );
+
+                    $ssExchangeProductIds = [];
+
+                    foreach ($ssExchanges as $ssExchange) {
+                        foreach (['product_id', 'replacement_product_id'] as $ssKey) {
+                            if (! empty($ssExchange->{$ssKey})) {
+                                $ssExchangeProductIds[] = (int) $ssExchange->{$ssKey};
+                            }
+                        }
+                    }
+
+                    if ($ssExchangeProductIds !== []) {
+                        $ssExchangeProductNames = \App\Models\Product::whereIn('id', array_unique($ssExchangeProductIds))
+                            ->where('store_id', $ssOrderModel->store_id)
+                            ->pluck('name', 'id')
+                            ->all();
+                    }
+                }
+
+                /*
+                 * ORD-008 — THE FULFILMENT STAGE, AND THE STEPS THIS MERCHANT MAY TAKE FROM IT.
+                 *
+                 * THE WHOLE POINT OF COMPUTING THE TARGETS HERE IS THAT THE SCREEN CANNOT OFFER A
+                 * MOVE THE DOOR THEN REFUSES. `P4-F033` found that exact defect on THIS page: the
+                 * status menu was five hand-written lists of `delivered_status` integers and four
+                 * of its controls could only ever answer with a refusal.
+                 * `FulfilmentStage::targetsFrom()` derives the list from the door's own
+                 * `refusalFor()`, so narrowing the rules narrows the buttons.
+                 *
+                 * AUTHORIZATION IS ASKED SEPARATELY AND IS THE CALLER'S QUESTION, exactly as
+                 * `$ssCanReplaceOrder` above: a merchant who may not change this order's state must
+                 * see no control whatever the order's eligibility. The door re-checks it; this is
+                 * an affordance, never the control — a view that decided authorisation would be the
+                 * defect rather than the fix.
+                 *
+                 * THE STORE COMES FROM THE ORDER, never from `getCurrentStore()`: the operator
+                 * legitimately opens another store's order (the operator limb is first in both
+                 * `mayUseOrderScreen()` and `OrderDocumentAccessGuard`), so scoping this read to
+                 * the caller would show that principal "not started" for a parcel the warehouse has
+                 * already packed. The same argument `$orderSource` above records.
+                 *
+                 * Computed here rather than in Blade because it is two queries, and a query in a
+                 * view is how an N+1 reaches a list later.
+                 */
+                /*
+                 * `ORD-005`. WHETHER TO OFFER THE DELIVERY-DETAIL CORRECTION FORM.
+                 *
+                 * Both halves of «ضمن الصلاحيات والحالة», asked here so the merchant is not shown
+                 * a form whose submission is certain to be refused -- the same affordance
+                 * discipline as `$ssCanReplaceOrder` and `$ssFulfilmentTargets` above and below.
+                 *
+                 * `OrderDeliveryDetailController::update()` RE-CHECKS BOTH. This is an affordance,
+                 * never the control; a view that decided authorisation would be the defect.
+                 *
+                 * The RAW `delivered_status` is handed to the predicate, not a cast: the column
+                 * holds nine values and `Api\ApiController` writes the literal `-` into it, so a
+                 * `(int)` here would answer for Pending on a row nothing can name.
+                 */
+                $ssDeliveryEditOffered = $ssOrderModel !== null
+                    && \Illuminate\Support\Facades\Gate::allows('editDeliveryData', $ssOrderModel)
+                    && \App\Support\Orders\DeliveryDataEdit::permits($ssOrderModel->delivered_status ?? null);
+
+                /*
+                 * The stored values the form must render, THROUGH THE RAW ATTRIBUTES.
+                 *
+                 * `$ssOrderModel->delivery_date` is NOT the stored column:
+                 * `Order::getDeliveryDateAttribute()` answers null unless `delivered_status == 1`.
+                 * That column is a record of delivery and is deliberately NOT in
+                 * `DeliveryDataEdit::EDITABLE` — see its docblock — but the same hazard applies to
+                 * any accessor this model may grow, so the form reads `getAttributes()` and a
+                 * future accessor cannot make the form render something other than what a
+                 * merchant would be editing.
+                 */
+                $ssDeliveryEditValues = [];
+
+                if ($ssOrderModel !== null) {
+                    $ssStored = $ssOrderModel->getAttributes();
+
+                    foreach (\App\Support\Orders\DeliveryDataEdit::EDITABLE as $ssField) {
+                        $ssDeliveryEditValues[$ssField] = (string) ($ssStored[$ssField] ?? '');
+                    }
+                }
+
+                /*
+                 * `ORD-005`, THE NOTES HALF. WHICH OF THIS ORDER'S NOTES MAY THE VIEWER CORRECT?
+                 *
+                 * The ids, not a boolean, because the answer differs PER NOTE: only the author of
+                 * a note may rewrite it (`OrderNotePolicy::update()` argues why -- `order_notes`
+                 * records no editor, so anyone else's edit would attribute their words to the
+                 * person the author line names).
+                 *
+                 * ASKED THROUGH THE POLICY AND NOT RE-DERIVED HERE. Re-stating "author, both
+                 * permissions, same store" in a view or a controller is how a second idea of the
+                 * rule starts; the gate is the only place that decides, and
+                 * `OrderNoteController::update()` asks it again on the POST. This is an
+                 * affordance, never the control.
+                 *
+                 * THE LOOP IS BOUNDED BY ONE ORDER'S NOTES and costs no query per note: Laratrust
+                 * caches a user's permissions, and the other three conditions read columns that
+                 * are already loaded on the row.
+                 */
+                /*
+                 * `INV-006`. CARRY EACH LINE'S RECORDED AVAILABILITY BACK ONTO THE SCREEN'S COPY.
+                 *
+                 * `Api\ApiController::place_order()` writes `orders.product_json` from the cart
+                 * list VERBATIM, so the `availability` the basket slice records is already stored
+                 * on every line of every order placed since --
+                 * `Inv006OrderRecordNamesThePreOrderTest` drives a real checkout and asserts it.
+                 * `Order::order_detail()` then REBUILDS each line into a fixed eleven-key shape
+                 * and drops every other key, so the fact reached no reader at all: a line sold
+                 * beyond available stock printed exactly like one on the shelf, and the packer
+                 * searched the warehouse for a unit that does not exist.
+                 *
+                 * MERGED HERE RATHER THAN WIDENED IN `order_detail()`, which is the precedent this
+                 * file already sets twice (`order_source` above, the ORD-008 stage keys in
+                 * `Api\DashboardController`): that method builds the array for the merchant web
+                 * screen AND the two API payloads, so a key added there is a wire-format change on
+                 * three surfaces. This is the merchant's screen only, and costs no query --- the
+                 * JSON is already decoded.
+                 *
+                 * KEYED ON `product_id|variant_id` AND NOT ON POSITION. `order_detail()` wraps a
+                 * single-line order stored as a bare object into an array, so the indexes of the
+                 * stored lines and the rebuilt ones are not the same list for that shape. Where
+                 * one order carries the same product and variant twice, both entries hold the
+                 * same availability, so a collision answers the same either way.
+                 *
+                 * AN UNMATCHED OR ABSENT VALUE STAYS NULL, which is "the record does not say" and
+                 * not "it was in stock": `product_json` is historical data and every order placed
+                 * before the basket slice has no such key.
+                 */
+                $ssStoredLines = json_decode((string) ($ssOrderModel->product_json ?? ''), true);
+
+                if (is_array($ssStoredLines) && is_array($order['product'] ?? null)) {
+                    $ssAvailabilityByLine = [];
+
+                    foreach ($ssStoredLines as $ssStored) {
+                        if (!is_array($ssStored)) {
+                            continue;
+                        }
+
+                        $ssKey = ($ssStored['product_id'] ?? ($ssStored['id'] ?? ''))
+                            . '|' . ($ssStored['variant_id'] ?? '');
+
+                        $ssAvailabilityByLine[$ssKey] = $ssStored['availability'] ?? null;
+                    }
+
+                    foreach ($order['product'] as $ssIndex => $ssLine) {
+                        $ssKey = ($ssLine['product_id'] ?? '') . '|' . ($ssLine['variant_id'] ?? '');
+
+                        $order['product'][$ssIndex]['availability'] = $ssAvailabilityByLine[$ssKey] ?? null;
+                    }
+                }
+
+                $ssEditableNoteIds = [];
+
+                foreach ($order_notes as $ssNote) {
+                    if (\Illuminate\Support\Facades\Gate::allows('update', $ssNote)) {
+                        $ssEditableNoteIds[] = (int) $ssNote->id;
+                    }
+                }
+
+                $ssFulfilmentAvailable = \App\Services\OrderFulfilment::available();
+                $ssFulfilmentRow = null;
+                $ssFulfilmentStage = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+                $ssFulfilmentTargets = [];
+                $ssFulfilmentWarehouses = [];
+
+                if ($ssFulfilmentAvailable && $ssOrderModel !== null) {
+                    $ssFulfilment = app(\App\Services\OrderFulfilment::class);
+
+                    $ssFulfilmentRow = $ssFulfilment->rowFor($ssOrderModel->store_id, $ssOrderModel->id);
+                    $ssFulfilmentStage = $ssFulfilment->stageFor($ssOrderModel->store_id, $ssOrderModel->id);
+
+                    if (\Illuminate\Support\Facades\Gate::allows('updateStatus', $ssOrderModel)) {
+                        $ssFulfilmentTargets = \App\Support\Orders\FulfilmentStage::targetsFrom(
+                            $ssFulfilmentStage,
+                            $ssOrderModel->delivered_status
+                        );
+
+                        /*
+                         * THE MULTI-WAREHOUSE COORDINATION POINT ON THE SCREEN. Read through
+                         * `WarehouseInventory::warehousesFor()` — that workstream's own
+                         * store-scoped reader — so this page shows the same set its own screens do
+                         * and cannot drift into a second idea of whose warehouses these are. Empty
+                         * where the warehouse tables are not installed, and the picker is then not
+                         * drawn at all.
+                         */
+                        $ssFulfilmentWarehouses = \App\Services\WarehouseInventory::warehousesFor(
+                            (int) $ssOrderModel->store_id
+                        );
+                    }
+                }
+
+                return view('order.view', compact(
+                    'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
+                    'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
+                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
+                    'ssExchanges', 'ssExchangeProductNames',
+                    'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds'
+                ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));
             } catch (\Exception $e) {
@@ -1418,6 +1760,70 @@ public function store(Request $request)
         }
     }
 
+    /**
+     * ORD-008 (GAP-185) — THE PICKING AND PACKING DOCUMENT, as a document.
+     *
+     * Plan text: `docs/development/master-plan/MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md:287`,
+     * section 04-C — «Picking وPacking والباركود والملصقات والفواتير». The label and the invoice
+     * halves of that clause are `shippinglabel()` and `order_receipt()` above; this is the third.
+     *
+     * DERIVED EXACTLY AS `order_receipt()` DERIVES, LINE FOR LINE, and that is the point rather
+     * than a convenience. This route reaches the same document WITHOUT the order screen around it,
+     * so it must not become the one surface that resolves an order differently:
+     *
+     *   - the segment is `Crypt::decrypt()`ed, as the receipt's and the label's are;
+     *   - `Order::order_detail($id)` is the only row read, and its own `message` key is the
+     *     not-found branch;
+     *   - the locale, direction and logo come from the ORDER's store through
+     *     `App\Services\DocumentDirection`, never from `getCurrentStore()` — P1-SEC-11 criterion
+     *     1 and 4, because the platform operator legitimately prints another store's document and
+     *     `Utility::Setting()` would hand them their OWN logo and an `lang="en"` with no `dir`.
+     *
+     * NO OWNERSHIP QUESTION IS ASKED HERE, deliberately: `App\Http\Middleware\OrderDocumentAccessGuard`
+     * owns that for every order document, keyed on the uri, so one rule covers them all and cannot
+     * drift between them. This route is in its `TARGETS` map as of the same change that added the
+     * route — the map is keyed on the URI, so resemblance to a guarded sibling guards nothing.
+     * `OrderPackingListScreenTest` drives all three answers: the owning merchant (200 with the
+     * lines), another store's order (403, which only the guard's `abort(403)` produces) and an id
+     * naming no order (302, which only this handler produces). Those two statuses being different
+     * is what makes "it was refused" mean the guard rather than a missing row.
+     *
+     * THE SLIP CARRIES NO MONEY. `App\Support\Orders\PackingSlip` builds its lines and the view
+     * prints them; the priced document for an order is the receipt. That is the document's
+     * definition, not a simplification, and it is why this needed no pricing decision.
+     */
+    public function order_packing_list($id)
+    {
+        try {
+            $id = Crypt::decrypt($id);
+            $order = Order::order_detail($id);
+
+            if (!empty($order['message'])) {
+                return redirect()->back()->with('error', __('Order Not Found.'));
+            }
+
+            $orderStore = (int) Order::where('id', $id)->value('store_id');
+            $documentLocale = \App\Services\DocumentDirection::localeFor($orderStore);
+            $documentRtl = \App\Services\DocumentDirection::isRtl($orderStore);
+            $invoice_logo = \App\Services\DocumentDirection::invoiceLogoFor($orderStore);
+
+            return view('order.packing-list', compact('order', 'documentLocale', 'documentRtl', 'invoice_logo'));
+        } catch (DecryptException $e) {
+            return redirect()->back()->with('error', __('Something was wrong.'));
+        } catch (\Exception $e) {
+            /* The same argument `order_receipt()`'s catch-all records: a caught exception that
+               leaves no trace is a defect in its own right, and the bindings on this path are an
+               order id and a store id, both already known to a caller the guard has authorised. */
+            \Illuminate\Support\Facades\Log::warning('order packing list could not be rendered', [
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+                'at' => $e->getFile() . ':' . $e->getLine(),
+            ]);
+
+            return redirect()->back()->with('error', __('Something was wrong.'));
+        }
+    }
+
     public function order_return(Request $request)
     {
         /*
@@ -1469,6 +1875,464 @@ public function store(Request $request)
             $return['message'] = $responce['message'];
             return response()->json($return);
         }
+    }
+
+    /**
+     * RET-002 — RECORD THE INSPECTED CONDITION OF ONE RETURNED LINE.
+     *
+     * The plan's 04-F clause is *"فحص حالة المنتج قبل إعادته للبيع"*. The gate that reads this is
+     * `App\Services\ReturnInspection::blocksRestock()`, consulted by all three restock doors; this
+     * is the door that writes the verdict, and without it the gate would be the F237 shape this
+     * repository keeps re-finding — a mechanism recorded as DONE whose production callers never
+     * existed, so a guard that read as working was inert for every real order.
+     *
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     * THE STORE COMES FROM THE ORDER, NOT FROM THE REQUEST
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `$order->store_id` is the tenancy predicate the verdict is filed under. A `store_id` taken
+     * from request input would not be a tenant check at all — it would only compare the caller's
+     * own two values, which CLAUDE.md records as having produced four separate defects — and
+     * `getCurrentStore()` would be wrong for the platform operator, who legitimately acts on
+     * another store's order and whose own `current_store` names a different one (the P1-SEC-71
+     * shape: edits stored in a folder no store's id is part of).
+     *
+     * **AUTHORISED EXACTLY AS THE SIBLING RETURN DOOR IS**, by `OrderPolicy::updateStatus`, which
+     * tests `isPlatformAdmin` FIRST and only then `isAbleTo('Manage Order')` and store ownership —
+     * the operator-first ordering CLAUDE.md requires, since `isAbleTo()` alone REFUSES the platform
+     * operator. Recording the condition of a returned line is part of changing that order's return
+     * state, so this is the existing ability for it and **no new permission is invented**.
+     *
+     * **THE LINE MUST BE ON THE ORDER.** A verdict against a product the order does not carry
+     * would be inert (the gate is keyed on order + product + variant) but it would be junk filed
+     * under a tenant, so it is refused and the reason is named. This is also what stops a verdict
+     * being filed against another store's product id.
+     *
+     * It changes no stock, no money and no order total. It writes one row and one audit entry.
+     */
+    public function order_return_inspection(Request $request)
+    {
+        $order = Order::find($request->id);
+
+        if (empty($order)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Something was wrong.'),
+            ], 404);
+        }
+
+        $this->authorize('updateStatus', $order);
+
+        $verdict = (string) $request->verdict;
+
+        if (! array_key_exists($verdict, \App\Services\ReturnInspection::VERDICTS)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Choose a condition for the returned item.'),
+            ], 422);
+        }
+
+        $productId = $request->product_id;
+        $variantId = is_numeric($request->variant_id) && (int) $request->variant_id > 0
+            ? (int) $request->variant_id
+            : 0;
+
+        if (! $this->orderCarriesLine($order, $productId, $variantId)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('That item is not on this order.'),
+            ], 422);
+        }
+
+        $recorded = app(\App\Services\ReturnInspection::class)->record(
+            $order->store_id,
+            $order->id,
+            $productId,
+            $variantId,
+            $verdict,
+            auth()->id(),
+            $request->units,
+            $request->notes
+        );
+
+        if (! $recorded) {
+            /* `record()` has already logged why. The merchant is told nothing was stored rather
+               than being shown a verdict that does not exist — telling them their inspection was
+               recorded when it was not is how damaged goods reach a shopper. */
+            return response()->json([
+                'status' => 'error',
+                'message' => __('The condition could not be recorded. Nothing was changed.'),
+            ], 500);
+        }
+
+        try {
+            \App\Models\AuditLog::record('order.return_inspection', $order, [], [
+                'order_id' => (int) $order->id,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'verdict' => $verdict,
+                'resellable' => \App\Services\ReturnInspection::VERDICTS[$verdict],
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('A return inspection could not be attributed; the verdict itself stands', [
+                'order_id' => $order->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'verdict' => $verdict,
+            'resellable' => \App\Services\ReturnInspection::VERDICTS[$verdict],
+            'message' => \App\Services\ReturnInspection::VERDICTS[$verdict]
+                ? __('Condition recorded. This item can go back on sale.')
+                : __('Condition recorded. This item will not be returned to sale.'),
+        ]);
+    }
+
+    /**
+     * `ORD-008` — MOVE ONE ORDER THROUGH THE PICKED AND PACKED FULFILMENT STAGES.
+     *
+     * The owner approved *"Add stages, additively"* on 2026-11-29 and ended the decision with *"Do
+     * not close ORD-008 merely because the new status values exist"*. This is the workflow half: the
+     * production caller of {@see \App\Services\OrderFulfilment}, without which the stage would be
+     * the **F237 shape this repository keeps re-finding** — a mechanism recorded as DONE whose
+     * production callers never existed.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * IT WRITES NO COLUMN OF `orders`, AND THAT IS THE WHOLE COMPATIBILITY ARGUMENT
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `orders.delivered_status` is read (to ask whether the order is settled) and never written, so
+     * the shipped Flutter admin app — which reads the INTEGER and renders
+     * `'status_unrecognised'.tr` for anything outside 0..8 — sees exactly the value it would have
+     * seen had this feature never shipped. The response says so explicitly in `order_status` and
+     * `order_status_key`, because a screen that moved a stage and reported nothing about the order
+     * status is how the two representations get confused for each other.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * THE SAME ABILITY ITS SIBLING DOORS USE. IT INVENTS NO PERMISSION.
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `$this->authorize('updateStatus', $order)` — `OrderPolicy::updateStatus`, which is operator
+     * FIRST (there is no super-admin bypass here and `isAbleTo()` alone refuses the platform
+     * operator), then `Manage Order`, then the order's own store. `order_return_inspection()` above
+     * is gated the same way for the same reason: a NEW permission name would be a row no role
+     * holds, and the skill records that gating on one is a permanent 403.
+     *
+     * **OWNERSHIP IS THE POLICY'S `sameStore()` LIMB AND NOTHING ELSE SUPPLIES IT.** `Order` is not
+     * in `config/tenancy.php`'s `scoped_models`, so `Order::find()` below reaches every tenant's
+     * orders; the policy is the only control on the row, and the store the stage is filed under is
+     * taken from `$order->store_id` AFTER the policy has admitted it — never from request input,
+     * which would only compare the caller's own two values.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * EVERY REFUSAL CARRIES ITS OWN REASON
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     *     404  only the missing row
+     *     403  only `OrderPolicy` (as an `AuthorizationException`)
+     *     422  only `FulfilmentStage`, and the SENTENCE says which of its four rules refused
+     *     503  only an environment where the migration has not been run
+     *     500  only a write that was attempted and did not land
+     *
+     * CLAUDE.md: *a refusal asserted without its reason* is satisfied by a crash, by an earlier
+     * rule, or by a gate that refuses everything — so `Ord008FulfilmentStageDoorTest` keys each
+     * hostile case on the sentence rather than on the status.
+     *
+     * **THE OUTCOME IS VERIFIED BY RE-READING THE STORE OF RECORD, not by trusting the writer's
+     * boolean.** `clear()` answers false when it deleted nothing, which is also true of a row that
+     * had already gone — so a merchant would have been shown a 500 for a state that was in fact
+     * correct. The post-state read is the authority, and it goes through the raw table, so no
+     * `Cachable` model can serve a pre-write row to the very screen this redirects back to.
+     */
+    public function order_fulfilment_stage(Request $request)
+    {
+        $order = Order::find($request->id);
+
+        if (empty($order)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Something was wrong.'),
+            ], 404);
+        }
+
+        $this->authorize('updateStatus', $order);
+
+        if (! \App\Services\OrderFulfilment::available()) {
+            /*
+             * THE MIGRATION IS DEVELOPMENT-AND-TEST ONLY UNTIL AN OWNER AUTHORISES IT, so this is
+             * the honest answer in production rather than a 500 from a missing table. Nothing else
+             * about the order screen depends on it.
+             */
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Fulfilment stages are not available on this installation yet.'),
+            ], 503);
+        }
+
+        $fulfilment = app(\App\Services\OrderFulfilment::class);
+
+        $from = $fulfilment->stageFor($order->store_id, $order->id);
+        $to = $request->stage;
+
+        /*
+         * THE RAW COLUMN VALUE, NEVER A `(int)` CAST. `FulfilmentStateMachine::stateOf()`'s
+         * docblock records that casting changes what a `'-'` row may do — `(int) '-'` is 0 while
+         * `'-' == 0` is false under PHP 8 — and `FulfilmentStage` delegates the reading to it.
+         */
+        $refusal = \App\Support\Orders\FulfilmentStage::refusalFor($from, $to, $order->delivered_status);
+
+        if ($refusal !== null) {
+            return response()->json([
+                'status' => 'error',
+                'stage' => $from,
+                'message' => $refusal,
+            ], 422);
+        }
+
+        if ($to === \App\Support\Orders\FulfilmentStage::NOT_STARTED) {
+            $fulfilment->clear($order->store_id, $order->id);
+        } else {
+            $fulfilment->record(
+                $order->store_id,
+                $order->id,
+                $to,
+                auth()->id(),
+                $request->warehouse_id
+            );
+        }
+
+        $landed = $fulfilment->stageFor($order->store_id, $order->id);
+
+        if ($landed !== $to) {
+            /*
+             * The service has already logged why. The merchant is told nothing was stored rather
+             * than being shown a stage the record does not hold — telling them a parcel is packed
+             * when the record says otherwise is how an unpacked parcel reaches a courier.
+             */
+            return response()->json([
+                'status' => 'error',
+                'stage' => $landed,
+                'message' => __('The fulfilment stage could not be recorded. Nothing was changed.'),
+            ], 500);
+        }
+
+        try {
+            \App\Models\AuditLog::record(
+                'order.fulfilment_stage',
+                $order,
+                ['stage' => $from],
+                [
+                    'stage' => $to,
+                    'order_id' => (int) $order->id,
+                    'store_id' => (int) $order->store_id,
+                    'delivered_status_unchanged' => $order->delivered_status,
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::error('An order fulfilment stage change could not be attributed; the stage itself stands', [
+                'order_id' => $order->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'stage' => $to,
+            'stage_label' => \App\Support\Orders\FulfilmentStage::label($to),
+
+            /*
+             * SAID OUT LOUD: the order status did not move. Taken from the row this handler read
+             * and never re-queried, because nothing between here and there writes it.
+             */
+            'order_status' => $order->delivered_status,
+            'order_status_key' => \App\Support\Api\OrderStatusContract::key(
+                $order->delivered_status === null ? null : (int) $order->delivered_status
+            ),
+            'message' => __('Fulfilment stage updated.'),
+        ]);
+    }
+
+    /**
+     * Is `(product_id, variant_id)` really a line of this order?
+     *
+     * Read from the order's own `product_json`, the same place every return door resolves lines
+     * from, with `variant_id` collapsed to 0 for a simple product — the spelling
+     * `restoreReturnedStock()` and `Order::performProductReturn()` already use.
+     */
+    /**
+     * `RET-003` / `RET-004` — RECORD AN EXCHANGE AGAINST A DELIVERED ORDER.
+     *
+     * The owner's `J41` of 2026-12-02: *"Implement exchanges as auditable operations linked to the
+     * original delivered order. Do not reopen the delivered order. Use the actual original
+     * refundable amount and the explicitly quoted replacement price. Any difference must be
+     * collected or refunded through approved financial rails. No fabricated settlement or double
+     * inventory movement."*
+     *
+     * **THIS HANDLER DECIDES NOTHING.** Every rule lives in `App\Services\OrderExchange`, which is
+     * also where the authorisation is asked a second time — the service is a public static method
+     * the whole application can reach, and `OrderReplacement` records why a gate on a door is not a
+     * gate on an operation. This method resolves the order, hands the request through and translates
+     * the service's named state into a status code.
+     *
+     * **WITHOUT IT THE SERVICE WOULD BE THE `F237` SHAPE this repository keeps re-finding** — a
+     * mechanism recorded as DONE whose production callers never existed, so a guard that read as
+     * working was inert for every real order.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * THE STORE COMES FROM THE ORDER, NEVER FROM THE REQUEST
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `Order::find()` has no tenant predicate — `Order` is absent from `config/tenancy.php`'s
+     * `scoped_models` — so the ownership question is `OrderPolicy::updateStatus`'s, which is
+     * operator-FIRST (there is no super-admin bypass here and `isAbleTo()` alone refuses the
+     * platform operator) and then the order's own store. The service then derives the store from
+     * `$order->store_id` and validates the replacement product against it: a `store_id` from request
+     * input would only compare the caller's own two values.
+     *
+     * The same ability as its two sibling doors above, so **no permission is invented**: an exchange
+     * against a delivered order is a change to that order's commercial state, and a new permission
+     * name would be a row no role holds — a permanent 403.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * IT WRITES NO COLUMN OF `orders`, WHICH IS THE RULING'S SECOND CLAUSE
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * Not even `updated_at`. The Flutter admin app reads `delivered_status` as an integer and
+     * renders `'status_unrecognised'.tr` outside 0..8; after an exchange it sees exactly the value
+     * it would have seen had this feature never shipped.
+     */
+    public function order_exchange(Request $request)
+    {
+        $order = Order::find($request->id);
+
+        if (empty($order)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Something was wrong.'),
+            ], 404);
+        }
+
+        $this->authorize('updateStatus', $order);
+
+        [$state, $exchange, $reason] = \App\Services\OrderExchange::record($order, [
+            'product_id' => $request->product_id,
+            'variant_id' => $request->variant_id,
+            'replacement_product_id' => $request->replacement_product_id,
+            'replacement_variant_id' => $request->replacement_variant_id,
+            'replacement_price' => $request->replacement_price,
+            'units' => $request->units,
+            'notes' => $request->notes,
+        ], auth()->user());
+
+        if ($state !== \App\Services\OrderExchange::EXCHANGED) {
+            /*
+             * ONE STATUS PER KIND OF REFUSAL, and the state is returned beside the sentence so a
+             * client can branch on the state rather than on the prose. 403 only for the
+             * authorisation refusal: a 403 for "out of stock" would tell a merchant they lack a
+             * permission they hold.
+             */
+            return response()->json([
+                'status' => 'error',
+                'state' => $state,
+                'message' => $this->exchangeRefusalMessage($state),
+                /*
+                 * **THE SERVICE'S SENTENCE, NEVER AN ENGINE MESSAGE.** This echoed `$reason`
+                 * straight out, and an independent review found that a duplicate-key insert
+                 * reached it as a `QueryException` message carrying the full INSERT statement and
+                 * every bound value — out to the client, over HTTP. `OrderExchange::refusalFor()`
+                 * now returns this class's own wording for every arm and logs the engine text
+                 * instead, so this key is safe; it is kept because a client branches on `state` and
+                 * a human reads `reason` beside it.
+                 */
+                'reason' => $reason,
+            ], $state === \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED ? 403 : 422);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'state' => $state,
+            'exchange_id' => (int) ($exchange->id ?? 0),
+            /*
+             * THE FIGURES, SO THE MERCHANT SEES WHAT WAS RECORDED RATHER THAN BEING TOLD "SAVED".
+             * The difference and its direction are the whole commercial content of an exchange, and
+             * a screen that hid them would leave the merchant to discover later who owes whom.
+             *
+             * **FORMATTED TO TWO PLACES HERE, AND A `(string)` CAST WAS WRONG FOR A MEASURED
+             * REASON.** The columns are `decimal(15,2)`, and the two engines hand them back
+             * differently: MySQL returns the string `"200.00"`, SQLite's type affinity returns the
+             * number `200`, so `(string)` produced `"200.00"` in production and `"200"` under test.
+             * A client formatting money would have been handed two different shapes for one figure
+             * depending on the engine. Caught by
+             * `J41OrderExchangeDoorTest::test_the_owning_merchant_records_an_exchange_and_is_told_the_figures`,
+             * which is SQLite's affinity doing something useful for once rather than hiding a
+             * defect. `number_format` with an explicit decimal point and no thousands separator, so
+             * the answer does not move with the application locale either.
+             */
+            'original_refundable' => number_format((float) ($exchange->original_refundable ?? 0), 2, '.', ''),
+            'replacement_price' => number_format((float) ($exchange->replacement_price ?? 0), 2, '.', ''),
+            'difference' => number_format((float) ($exchange->difference ?? 0), 2, '.', ''),
+            'direction' => (string) ($exchange->direction ?? ''),
+            'settlement_state' => (string) ($exchange->settlement_state ?? ''),
+            'settlement_rail' => $exchange->settlement_rail ?? null,
+            'message' => __('Exchange recorded against this order.'),
+        ]);
+    }
+
+    /**
+     * A sentence per refusal state.
+     *
+     * A `match` with no default, so a state added to `OrderExchange` cannot reach a merchant as its
+     * storage key: PHP raises `UnhandledMatchError` and the next reader has to word it. That is the
+     * opposite trade from the condition select's `@default` arm, deliberately — a verdict printing
+     * its key reads badly, while an unworded refusal on a money path leaves a merchant unable to act.
+     */
+    private function exchangeRefusalMessage(string $state): string
+    {
+        return match ($state) {
+            \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED => __('Permission denied.'),
+            \App\Services\OrderExchange::REFUSED_TABLE_ABSENT => __('Exchanges are not available on this installation.'),
+            \App\Services\OrderExchange::REFUSED_NOT_DELIVERED => __('An exchange can only be recorded for a delivered order.'),
+            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINES => __('This order\'s items could not be read.'),
+            \App\Services\OrderExchange::REFUSED_LINE_NOT_ON_ORDER => __('That item is not on this order.'),
+            \App\Services\OrderExchange::REFUSED_LINE_NOT_RETURNED => __('Mark the item returned first; there is nothing to exchange yet.'),
+            \App\Services\OrderExchange::REFUSED_ALREADY_EXCHANGED => __('This item has already been exchanged.'),
+            \App\Services\OrderExchange::REFUSED_NO_QUOTED_PRICE => __('Enter the price of the replacement item.'),
+            \App\Services\OrderExchange::REFUSED_REPLACEMENT_FOREIGN => __('That replacement item does not belong to this store.'),
+            \App\Services\OrderExchange::REFUSED_REPLACEMENT_MISSING => __('That replacement item could not be found.'),
+            \App\Services\OrderExchange::REFUSED_REPLACEMENT_UNAVAILABLE => __('There is not enough stock of the replacement item.'),
+            \App\Services\OrderExchange::REFUSED_ENTITLEMENT_UNREADABLE => __('What this order has already paid back could not be read. Nothing was changed.'),
+            \App\Services\OrderExchange::REFUSED_REFUND_IN_FLIGHT => __('A refund on this order is approved and not yet paid. Settle or cancel it first.'),
+            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINE_SHAPE => __('This order\'s items could not be read.'),
+            \App\Services\OrderExchange::REFUSED_UNITS_EXCEED_RETURN => __('You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.'),
+            \App\Services\OrderExchange::REFUSED_WRITE_FAILED => __('The exchange could not be recorded. Nothing was changed.'),
+        };
+    }
+
+    private function orderCarriesLine(Order $order, $productId, int $variantId): bool
+    {
+        if (! is_numeric($productId) || (int) $productId <= 0) {
+            return false;
+        }
+
+        $lines = json_decode((string) $order->product_json, true);
+
+        foreach (is_array($lines) ? $lines : [] as $line) {
+            if (! is_array($line) || ! isset($line['product_id'])) {
+                continue;
+            }
+
+            $lineVariant = isset($line['variant_id']) && is_numeric($line['variant_id'])
+                ? (int) $line['variant_id']
+                : 0;
+
+            if ((int) $line['product_id'] === (int) $productId && $lineVariant === $variantId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function order_return_request(Request $request)
@@ -1565,6 +2429,60 @@ public function store(Request $request)
      * The CALLER owns both the transaction and the replay guard; this method
      * only does the arithmetic, so it must not be called without them.
      */
+    /**
+     * RET-002 — has a merchant inspected these goods and recorded that they cannot be sold again?
+     *
+     * The plan's 04-F clause is *"فحص حالة المنتج قبل إعادته للبيع"* — inspect the product's
+     * condition before returning it to sale. Before `App\Services\ReturnInspection` existed this
+     * door credited a damaged return to sellable stock on exactly the same evidence as a pristine
+     * one: nothing on it, nor on the two sibling restock doors, asked what state the goods came
+     * back in.
+     *
+     * TRUE ONLY WHEN A VERDICT EXISTS AND SAYS NOT RESELLABLE. No verdict means no block, so this
+     * changes nothing for a store that has recorded none — which is every store on the platform
+     * today. The gate can only ever credit LESS stock, never more.
+     *
+     * THE CALLER SKIPS THE LINE RATHER THAN STAMPING IT. `restoreReturnedStock()` collects
+     * `$restored` indexes and writes `Order::LINE_STOCK_RESTORED` onto each; stamping a line whose
+     * stock was withheld would be the false "the goods are back" claim `OrderReturnMarkerHonestyTest`
+     * exists to prevent, and it would suppress a legitimate later restock once the item is
+     * re-inspected. So a blocked line is left unmarked and the approval itself still stands: the
+     * return is RECORDED (RET-007), only the shelf is withheld.
+     */
+    /**
+     * `J40` — THE MESSAGE BELOW IS TRUE OF ONE OF THE TWO REASONS A LINE CAN BE WITHHELD, SO IT IS
+     * NOW GUARDED BY THE STATE RATHER THAN BY THE BOOLEAN.
+     *
+     * Since the owner's `J40` of 2026-12-02 there are two independent causes: a recorded verdict
+     * (this message) and a store that requires an inspection with none recorded. The second has no
+     * *"recorded condition"* at all, so logging this sentence for it would be a false statement
+     * about what the merchant did. `ReturnInspection::restockEligibility()` owns that case and logs
+     * it once, naming this door through `$site`, which is why there are not three near-identical
+     * new rows in `docs/security/P01-OBSERVABILITY-INVENTORY.md`.
+     */
+    private function returnedGoodsAreNotSellable(Order $order, $storeId, $productId, $variantId): bool
+    {
+        $eligibility = app(\App\Services\ReturnInspection::class)
+            ->restockEligibility($storeId, $order->id, $productId, $variantId, 'OrderController::restoreReturnedStock');
+
+        if ($eligibility['eligible']) {
+            return false;
+        }
+
+        if ($eligibility['state'] === \App\Services\ReturnInspection::INELIGIBLE_RECORDED) {
+            Log::warning('Return approval withheld a line from sale: its recorded condition is not resellable', [
+                'order_id' => $order->id,
+                'store_id' => $storeId,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'verdict' => $eligibility['verdict'],
+                'decision' => 'RET-002',
+            ]);
+        }
+
+        return true;
+    }
+
     private function restoreReturnedStock(Order $order): void
     {
         $lines = json_decode((string) $order->product_json, true);
@@ -1670,6 +2588,10 @@ public function store(Request $request)
                 /* E13-C residual: RECORDED, not merely performed. Without a context
                    `recordMovement()` writes nothing, so this restore was invisible to the
                    record and `movedOutFor()` could not net it against the placement. */
+                if ($this->returnedGoodsAreNotSellable($order, $storeId, $product->id, 0)) {
+                    continue;
+                }
+
                 $this->stockService()->restoreProductStock($product->id, $qty, [
                     'store_id' => $storeId,
                     'order_id' => $order->id,
@@ -1697,6 +2619,10 @@ public function store(Request $request)
                     'variant_id' => $variantId,
                 ]);
 
+                continue;
+            }
+
+            if ($this->returnedGoodsAreNotSellable($order, $storeId, $product->id, $variant->id)) {
                 continue;
             }
 
@@ -2065,8 +2991,48 @@ public function store(Request $request)
             }
 
             $module = 'Status Change';
-            $store = Store::find(getCurrentStore());
-            $webhook = Utility::webhook($module, $store->id);
+
+            /*
+             * P01-B1 / P01-B2 -- THE SINK IS THE ORDER'S STORE, NOT THE CALLER'S.
+             *
+             * This read `Store::find(getCurrentStore())` and looked the webhook up by that store's
+             * id, OVERWRITING the `$store` resolved from `$d_order->store_id` forty lines above --
+             * which the e-mail template, the review event and the SMS all use correctly. So
+             * everything else on this path already followed the ORDER and only the webhook followed
+             * the ACTOR.
+             *
+             * WHO COULD REACH IT, precisely: `OrderPolicy::allow()` returns true on
+             * `isPlatformAdmin($actor)` BEFORE it compares stores, so the platform operator
+             * legitimately changes any store's order status, and `getCurrentStore()` is whichever
+             * store they have selected (CLAUDE.md records it answering the literal `1` when that is
+             * empty). The order detail -- customer name, street, city, country, postcode, e-mail,
+             * phone, every line item and total -- was then POSTed to a DIFFERENT tenant's configured
+             * endpoint. A merchant could not reach it: for them the two stores are the same one.
+             *
+             * NOT the body-vs-route defect the comment below still warns about. That half is closed:
+             * `$orderId` is `$request->route('id')` and `authorize('updateStatus')` runs on it.
+             *
+             * THE SHAPE IS COPIED FROM `Utility::paymentWebhook()`, given this same repair under
+             * P1-ORD-01 for the New Order webhook -- the order's store first, a `getCurrentStore()`
+             * fallback only when the order carries none, and a log line rather than a fatal when
+             * neither resolves. The Status Change sink beside it was missed. A SEPARATE VARIABLE, so
+             * no later reader inherits a `$store` that is not the order's.
+             */
+            $webhookStoreId = $d_order->store_id ?? null;
+
+            if (empty($webhookStoreId)) {
+                $webhookStoreId = getCurrentStore();
+            }
+
+            $webhookStore = empty($webhookStoreId) ? null : Store::find($webhookStoreId);
+
+            if (empty($webhookStore)) {
+                \Log::warning('Status Change webhook skipped: no store could be resolved for the order', [
+                    'order_id' => $orderId,
+                ]);
+            }
+
+            $webhook = empty($webhookStore) ? null : Utility::webhook($module, $webhookStore->id);
             if ($webhook) {
                 /*
                  * THE WEBHOOK PAYLOAD READS THE ROUTE ORDER. P1-ORD-04, and this sink was a LIVE
@@ -2162,7 +3128,152 @@ public function store(Request $request)
 
         $this->authorize('updatePaymentStatus', $order);
 
-        $order->payment_status = $request->input('payment_status');
+        $newPaymentStatus = $request->input('payment_status');
+        $oldPaymentStatus = (string) $order->payment_status;
+
+        /*
+         * GAP-257 -- A SETTLED ORDER'S PAYMENT EDIT LEAVES A TRACE ON THIS DOOR TOO.
+         * =========================================================================================
+         *
+         * `$order->save()` below reaches `OrderObserver::updated()` ->
+         * `OrderFinancialService::syncFromOrder()`, and a `Paid` there runs
+         * `markFinancialAsPaid()`, which CREDITS the store wallet. P4-F124's guard refuses that
+         * only when the financial row is already `cancelled` or `refunded`, and two states reach
+         * here without being either -- both MEASURED through this route in
+         * `SettledOrderPaymentCreditTest`, not inferred:
+         *
+         *   - A RETURNED order (`delivered_status` 3). Nothing calls `OrderEntitlementReversal`
+         *     for a return; the row is moved to `refunded` only by `OrderRefundController`. So a
+         *     returned-but-not-refunded order's row sits at `unpaid` and a `Paid` here credits the
+         *     full `customer_total`: wallet 0.00 -> 100.00 on a fixture whose goods came back.
+         *   - A CANCELLED order whose row is non-terminal (a reversal that threw, or a
+         *     cancellation predating P4-F124, whose unconditional update wrote the row back after
+         *     the debit). Measured: the ledger ends with TWO `order_paid` credits and one
+         *     `order_cancelled` debit for one order, and the wallet keeps 100.00.
+         *
+         * THIS IS AN AUDIT LINE AND NOT A REFUSAL, and the distinction is the whole point. It was
+         * written while both candidate fixes for the money half -- treating `delivered_status` 2/3
+         * as terminal for the `paid` direction, or routing a settled-order correction through the
+         * finance surface -- were reserved to the owner.
+         *
+         * **THE OWNER TOOK THEM BOTH ON 2026-11-29 AS `J20`: "Terminal for credit, pay what it is
+         * now worth."** THIS LINE IS STILL AN AUDIT LINE AND STILL NOT A REFUSAL, which is exactly
+         * what the ruling asked for: refusing HERE would re-break recording a genuine late payment
+         * on a settled order, the regression the echo fix exists to close. The CREDIT is refused
+         * one layer down, in `OrderFinancialService::markFinancialAsPaid()`, where both callers of
+         * the credit inherit it -- so this handler still writes `payment_status`, still answers
+         * success, and the wallet simply does not move. The deliberate route to the credit is the
+         * existing `StoreFinanceController::addBalance()`, with an explicit amount and a reason.
+         * The two measurements above are therefore the BEFORE figures; both now read 0.00, and
+         * `SettledOrderPaymentCreditTest` carries them inverted.
+         *
+         * WHAT IS FIXED IS THAT ON THIS DOOR NOBODY COULD TELL. The same line has shipped on the
+         * admin API twin (`Api\DashboardController`) since the echo fix, and that site's own
+         * comment names THIS handler as the older and wider one -- behind the same `Manage Order`
+         * ability, with no `delivered_status` predicate of any kind. GAP-257's recorded mitigation
+         * is "an audit line already ships, so a double credit is reconstructible in the meantime";
+         * it shipped on one of the two doors. The predicate is identical to the twin's so the two
+         * traces are comparable. Under `J20` it is no longer duplicated at all: both doors read
+         * the ONE copy, `SettledOrderRule::isSettled()`, and so does the credit guard -- see below.
+         */
+        /*
+         * J20 -- THE PREDICATE IS ONE COPY NOW, AND IT IS WIDER.
+         *
+         * OWNER DECISION 2026-11-29. This read
+         * `in_array((int) $order->delivered_status, [2, 3], true)`, and the same literal list lived
+         * in the twin door -- so the rule had TWO copies, which is the drift this codebase records
+         * as its own defect class. `SettledOrderRule::isSettled()` is the single copy, and the
+         * credit refusal in `OrderFinancialService::markFinancialAsPaid()` reads the same one, so
+         * the trace and the money rule cannot disagree about what "settled" means.
+         *
+         * AND THE WIDENING IS THE POINT, not tidiness. `Order::product_return()` -- the LINE-level
+         * return -- does NOT move `delivered_status`; it stays 1, and writes `return_price` and
+         * `final_price` down. The order-level `3` comes from `order_status_change()`'s `return`
+         * arm, which leaves `final_price` alone. So TWO different things are called a return, and
+         * the old list covered the one that does not touch the money while missing the one that
+         * does. `delivered_status = 3 OR return_price > 0` is the platform's own wider test,
+         * already used by `Api\ApiController`'s returned-orders query.
+         */
+        if (\App\Services\SettledOrderRule::isSettled($order->delivered_status, $order->return_price)
+            && strcasecmp((string) $newPaymentStatus, $oldPaymentStatus) !== 0
+        ) {
+            \Illuminate\Support\Facades\Log::warning('Payment status changed on a settled order', [
+                'order_id' => $order->id,
+                'product_order_id' => $order->product_order_id,
+                'store_id' => $order->store_id,
+                'actor_id' => auth()->id(),
+                'delivered_status' => (int) $order->delivered_status,
+                /* J20: so an operator can tell a LINE-level return (delivered_status 1, a positive
+                   return_price) from an order-level one. The two are different doors. */
+                'return_price' => $order->return_price,
+                'old_payment_status' => $oldPaymentStatus,
+                'new_payment_status' => $newPaymentStatus,
+            ]);
+        }
+
+        /*
+         * `J57` -- AN UNEVIDENCED COD SETTLEMENT, ONCE THE APPROVED MECHANISM EXISTS.
+         * =========================================================================================
+         *
+         * OWNER RULING, verbatim: **"COD payment settlement must not be represented as completed
+         * without authoritative cash-collection evidence. Complete the approved collection and
+         * settlement workflow rather than declaring the functionality complete through a disabled
+         * door alone."** The owner REFUSED the engineering recommendation to leave COD settlement
+         * unavailable and say so here in a comment.
+         *
+         * THE RULE IS ONE COPY AND THE CREDIT READS THE SAME ONE.
+         * {@see \App\Services\CodSettlementRule} is asked here, by the admin API twin, and inside
+         * `OrderFinancialService::markFinancialAsPaid()` -- which is `J20`'s own lesson, recorded
+         * two guards above this one: a predicate written twice drifts, and one written in a single
+         * caller is bypassable through the other.
+         *
+         * **THIS LINE NOW REFUSES, AND THE PARAGRAPH BELOW IS WHY IT DID NOT BEFORE 2026-12-04.**
+         * `P04-COD-01` added `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`,
+         * so `CodSettlementRule::mechanismIsAvailable()` answers true in any environment where that
+         * migration has RUN, and this door then requires an authoritative collection event before it
+         * will record `Paid` on a COD order. **No code here changed to achieve that** -- the rule was
+         * already keyed on the schema, which is what the superseded paragraph predicted and what
+         * `CodPaidAfterCreationTest` was inverted to pin in the promoting commit.
+         *
+         * **IT STILL ANSWERS NULL WHERE THE MIGRATION HAS NOT RUN, AND THAT IS `J20` RATHER THAN A
+         * SOFTENED RULE.** That is not a hypothetical: decision D-15 gates every production
+         * migration on verified backups and a restoration rehearsal, and the 2026-12-04 authorisation
+         * says *"No production execution is authorized"* in terms -- so production is such an
+         * environment until the owner acts. There, a merchant has no route to record a collection and
+         * refusing this write would remove a legitimate action and put nothing in its place;
+         * `OWNER-DECISION-PACKAGE.md`'s own `J57` measurement calls that "a worse product than the
+         * hole". The MONEY is closed in both environments: the credit guard refuses an unevidenced
+         * COD wallet credit whether or not the table exists, because "there is no event" is exactly
+         * what an absent table means. Both halves are tested -- `CodSettlementWorkflowTest` drops the
+         * table inside its own transaction to keep the unmigrated behaviour under measurement rather
+         * than deleting the coverage when the migration landed.
+         *
+         * THE REFUSAL USES THIS DOOR'S OWN ENVELOPE. HTTP 200 with `status => false`, which is what
+         * the detail page's AJAX already reads (`resources/views/order/view.blade.php`) and what
+         * `OrderStatusChangeOwnershipTest` pins for the sibling route's not-found limb. NOT 401 --
+         * the shipped Flutter admin app force-clears its session on any 401 -- and not 409, which
+         * no caller of this route expects; decision `H3` keeps each door in its own client's shape.
+         */
+        $codRefusal = \App\Services\CodSettlementRule::refusalForAssertedSettlement($order, $newPaymentStatus);
+
+        if ($codRefusal !== null) {
+            \Illuminate\Support\Facades\Log::warning('COD settlement refused: no authoritative cash-collection evidence', [
+                'order_id' => $order->id,
+                'product_order_id' => $order->product_order_id,
+                'store_id' => $order->store_id,
+                'actor_id' => auth()->id(),
+                'payment_type' => $order->payment_type,
+                'old_payment_status' => $oldPaymentStatus,
+                'new_payment_status' => $newPaymentStatus,
+            ]);
+
+            return response()->json([
+                'status' => false,
+                'message' => $codRefusal,
+            ]);
+        }
+
+        $order->payment_status = $newPaymentStatus;
         $order->save();
 
         $return['status'] = 'success';
@@ -2602,7 +3713,8 @@ public function store(Request $request)
              * change still replaces the row: the delete removes it, `exists()` is false, and the
              * new driver's earning is written.
              *
-             * `DeliveryEarning` is one of the 16 models that are NOT `Cachable`, so this read sees
+             * `DeliveryEarning` is one of the models that are NOT `Cachable` (CLAUDE.md keeps the
+             * census; this comment deliberately does not restate it), so this read sees
              * the delete above rather than a cached pre-delete row.
              */
             $alreadyRecorded = \App\Models\DeliveryEarning::where('order_id', $order->id)->exists();

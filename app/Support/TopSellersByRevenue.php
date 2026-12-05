@@ -62,10 +62,112 @@ use Illuminate\Support\Facades\DB;
  * WHAT A LINE'S REVENUE IS, and why the reader is defensive
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
- * Measured across `app/` and the vendored modules, the writers do not agree on key names:
- * `product_id` 97 sites, `price` 56, `final_price` 37, `variant_id` 36, **`quantity` 33 and `qty`
- * 23**. So a reader that knows only one spelling returns zero revenue for a third of the platform's
- * orders — silently, which is the failure mode this card already had.
+ * The writers do not agree on key names. Census, 2026-12-01, and **the definition is part of the
+ * claim**: every `*.php` under `app/` and `packages/workdo/`, tokenised, counting each place a
+ * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
+ * because the tokenizer sees them as comments:
+ *
+ *     `product_id` = 179, `price` = 77, `final_price` = 60, `variant_id` = 75,
+ *     **`quantity` = 59 and `qty` = 45**, in 26 and 19 distinct files respectively.
+ *
+ * (FIVE MOVED ON 2026-12-05 ACROSS TWO LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS, as this
+ * docblock's own history twice records having to do after reading figures off successive failing
+ * runs. Measured per key with the census's own definition on the MERGED head, not by counting
+ * either lane's diff: a diff count cannot tell a moved line from a new one, and this file's
+ * history already records a grep over-counting by 3 against the same census. Neither lane's
+ * figures are true of this tree -- `variant_id` and `quantity` moved on one branch and not the
+ * other, `price` on the other and not the first, so the two docblocks disagreed on four of the
+ * six keys and each was right about itself.
+ *
+ * `INV-003` -- NO ORDER LINE. `WarehouseInventory::transfer()` upserts and increments a row of
+ * `product_warehouse_stock`, a per-depot HOLDING -- how many of a product one warehouse has --
+ * which this reader never sees. A transfer moves units between a store's own depots and changes
+ * no order, no cart and no revenue, which is exactly why it needed no owner authority.
+ *
+ * `PRD-005` -- NOR IS THIS, AND IT MOVED ONLY `product_id` (177 -> 179; the other five were
+ * re-measured in the same pass on this tree and none moved). The two sites are both in
+ * `App\Services\ProductComplements`: the `product_id` key of the row shape `chosenFor()` returns
+ * to the merchant's screen, and the `product_id` column of the row `add()` inserts into
+ * `product_complements`. That column names the product a SUGGESTION hangs off. The table has no
+ * price and no quantity column at all -- deliberately, because a complementary product is bought
+ * as an ordinary line at its ordinary price and bundle pricing is `PRICE-003`'s -- so neither site
+ * can be a line writer even in principle. `App\Support\Database\ProductComplementSchema` is the
+ * guard that keeps it that way: a migration adding either column fails it.
+ *
+ * `PRD-003`/`PRD-006` -- NOR ARE THESE. The four new `product_id` sites are
+ * `ProductCustomisationController::store()` and `ProductCustomisations::put()`, which write the
+ * PRODUCT a customisation field belongs to and the product an ANSWER was given for, plus two
+ * `casts` entries on the two new models. A customisation answer is keyed on a cart line or an
+ * order, but it is not a line: it carries no quantity and no money.
+ *
+ * AND THE THREE NEW `price` SITES WRITE NOTHING AT ALL -- they are the only three in this
+ * census's history that are READS, and the distinction is load-bearing because `PRD-004`'s
+ * customisation price is explicitly another lane's (`PRICE-003`). All three are in
+ * `App\Support\Catalogue\CollectionRule`: the operator list a smart collection may use against
+ * `products.price`, that field's KIND, and its label. They name an EXISTING column so a merchant
+ * can write "price at most 50"; no price column was added to any table and no existing one was
+ * touched.)
+ *
+ * (FOUR MOVED ON 2026-12-03 WITH THE `GAP-143` SINGLE-TAX CORRECTION, AND UNLIKE THE
+ * 2026-12-02 BATCH BELOW EVERY ONE OF THE 29 NEW SITES *IS* A CART- OR ORDER-LINE WRITER:
+ * `product_id` 163 -> 171, `variant_id` 63 -> 73, `qty` 35 -> 45 and `final_price` 59 -> 60,
+ * while `price` and `quantity` held. They are the line descriptor each cart, till and API
+ * reader now hands `SingleTaxApplication::lineComponents()` instead of re-deriving the band
+ * from a tax-inclusive figure -- `ProductController` 9, `PosController` 6, `ApiController` 5,
+ * `Cart` 5, `SingleTaxApplication` 3 -- plus one `final_price` in
+ * `HistoricalTaxOverchargeReport`'s read-only row shape. Measured per file with the census's
+ * OWN definition on the merge base and on this head, not by counting the diff's `+` lines:
+ * a diff count cannot tell a moved line from a new one, and this file's history already
+ * records a grep over-counting by 3 against the same census.
+ *
+ * **AND `final_price` WAS ALREADY STALE BEFORE THIS BRANCH, so this ratchet was red on
+ * arrival rather than reddened here:** the merge base `37bd9ac2c` states 57 and measures 59.
+ * `claude/wizardly-turing-yx6ndm` has since corrected that one copy to 59, so an integrator
+ * resolving a conflict on this line reads 60 as that 59 plus this slice's single new site,
+ * and takes 171 / 73 / 45 as final -- the other three base figures did not move.)
+ *
+ * (THREE MOVED AGAIN LATER ON 2026-12-02, AND UNLIKE THE BATCH BELOW SOME OF THESE *ARE*
+ * ORDER-LINE WRITERS, so do not reuse that reassurance: `product_id` 155 → 163,
+ * `final_price` 56 → 57, `variant_id` 58 → 63, while `price`, `quantity` and `qty` held.
+ * Measured with the census's own `census()` rather than a grep, and ALL SIX were re-measured
+ * rather than only the one the test reported — it stops at its first failure, so correcting
+ * just `product_id` would have gone red again on the next run. Tokenised per file, the new
+ * code sites are `OrderExchange` 9 (`product_id` x6, `variant_id` x3) and `ReturnInspection`
+ * +2, both genuine order-line writers from the exchange and inspection work, plus
+ * `ReferralRewards` 1 (`final_price`). **A GREP SAID +17 AND THE CENSUS SAYS +14, AND THE
+ * CENSUS IS RIGHT:** `ProductBundle` holds 0 of these keys in CODE and 2 in COMMENTS, so a
+ * comment-reading probe over-counts — the census-reads-comments trap arriving inside the
+ * probe written to check it, which is this repository's most repeated lesson.)
+ *
+ * (Three of the six moved on 2026-12-02 — `product_id` 152 → 155, `price` 70 → 74, `variant_id`
+ * 57 → 58 — and **not one of the eight new sites is an order-line writer.** They are
+ * `CHAN-001`…`CHAN-004`'s channel work: three `Log::warning` context keys, three keys of
+ * `ChannelOutboundSync`'s own return shape, one key of the JSON body it would send to Shopify, and
+ * one column name in `ChannelCatalogue`'s rule insert. Re-measured and corrected rather than
+ * relaxed, which is what `ProductLineKeySpellingCensusTest`'s message asks for — the census is doing
+ * exactly what its definition says, because the definition is a SPELLING and not a semantics:
+ * *"a quoted literal equal to the key, followed by `=>`"*. **So do not read these six as counts of
+ * code that puts a product line on an order**; they are counts of the SPELLING a reader of such code
+ * has to know about, which is what makes them the right instrument for this card and the wrong one
+ * for anything else.)
+ *
+ * `final_price` went 55 -> 56 on 2026-12-02 (`J57`): the COD credit guard in
+ * `OrderFinancialService::markFinancialAsPaid()` builds the rule's input as an object literal and
+ * names the key. Re-measured by this census, not adjusted by the difference.
+ *
+ * So a reader that knows only one spelling is blind to the other's writers — silently, which is the
+ * failure mode this card already had.
+ *
+ * **THESE SIX FIGURES ARE ASSERTED BY `Tests\Unit\Metrics\ProductLineKeySpellingCensusTest`, and
+ * that exists because the previous version of this sentence was wrong in both available ways.** It
+ * read *"Measured across `app/` and the vendored modules … `product_id` 97 sites, `price` 56,
+ * `final_price` 37, `variant_id` 36, `quantity` 33 and `qty` 23"*. Those six numbers are reproduced
+ * EXACTLY by `grep -roh --include='*.php' "'<key>' *=>" app | wc -l` over **`app/` alone**, at the
+ * commit that wrote them (`59c79155d`, 2026-11-01) — add the vendored modules and not one of the
+ * six matches, so the stated scope described a census that had not been run, and a later reader who
+ * measured the stated scope concluded the figures were invented. They had also drifted: the same
+ * `app/`-only census answers 122, 58, 41, 52, 38, 26 on this head. The numbers above are not safe
+ * because they are freshly measured; they are safe because something re-measures them.
  *
  * The rule: a line's own stated total (`final_price`, then `total_orignal_price`) wins when it is
  * present and numeric, because that is what the line says it was sold for. Otherwise quantity ×

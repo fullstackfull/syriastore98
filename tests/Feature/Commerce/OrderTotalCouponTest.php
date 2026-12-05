@@ -342,11 +342,31 @@ class OrderTotalCouponTest extends SecurityTestCase
      * comment says "logging the mismatch is what produces the evidence for the cutover" -- but it
      * does mean the log is not quiet today, which a reader should know before trusting its volume.
      *
-     * PINNED AS KNOWN-BAD with the exact figures, in the same idiom that handed off
-     * `test_known_bad_a_flat_coupon_is_refused...` successfully: when the components are fixed this
-     * test FAILS and sends the next reader here.
+     * **FIXED 2026-12-03, AND THE HANDOFF WORKED EXACTLY AS WRITTEN: this case failed and sent the
+     * reader here.** Authority: `docs/development/OWNER-RULINGS-2026-12-03.md` §1, Q1 and Q2
+     * APPROVED (`GAP-143` (a), with the always-0.00 `tax_price` carried as `GAP-1390`).
+     *
+     * WHAT MOVED, AND WHAT DID NOT. The CHARGE is unchanged at 220.00 — 200.00 of goods plus a
+     * single 10% band, with no carriage on this fixture — which is the figure this case's own
+     * docblock said must stay right, and the reason the defect was a reporting one. What moved is
+     * the record: `tax_price` is the applicable 20.00 instead of 0.00, `product_price` is the net
+     * 200.00 instead of the compounded 242.00, and the row therefore reconciles.
+     *
+     * THE TWO CAUSES WERE SEPARATE AND BOTH ARE NAMED, because fixing one without the other would
+     * have left the row still not adding up:
+     *
+     *   `GAP-1390`   `place_order` read `$cartlist['tax_info']` — A KEY `cart_list()` NEVER
+     *                RETURNS — so `orders.tax_price` was 0.00 on EVERY API order ever written.
+     *                It now resolves through `App\Services\OrderTaxResolver`.
+     *
+     *   `GAP-143` (a) `product_price` was `$cartlist['total_sub_price']`, which double-counted the
+     *                band (220.00 + 22.00). It is now derived by
+     *                `App\Support\Commerce\OrderPriceComponents::productPriceFor()`.
+     *
+     * P1-ORD-02 criterion 1 and issue #21 are what this case was handing off to; both should now be
+     * read against this file rather than against the figures that used to be here.
      */
-    public function test_known_bad_a_taxed_order_stores_components_that_do_not_add_up(): void
+    public function test_a_taxed_order_stores_components_that_add_up(): void
     {
         [, $store] = $this->tenant();
         $shopper = $this->shopper($store);
@@ -390,21 +410,26 @@ class OrderTotalCouponTest extends SecurityTestCase
         ], $order->final_price);
 
         $this->assertSame(220.0, (float) $order->final_price,
-            'THE CHARGE IS THE PART THAT MUST STAY RIGHT: 200.00 of goods plus 10% tax is 220.00. '
-            . 'If this moves, the defect stopped being a reporting one.');
+            'THE CHARGE IS THE PART THAT MUST NOT MOVE: 200.00 of goods plus a SINGLE 10% band is '
+            . '220.00, and there is no carriage on this fixture. This was already correct before '
+            . 'the GAP-143 (a) correction, which is what made that defect a reporting one HERE and '
+            . 'a charging one on the web writer.');
 
-        $this->assertSame(0.0, (float) $order->tax_price,
-            'tax_price is no longer 0, so place_order now reads a tax key cart_list returns. '
-            . 'Update this test and P1-ORD-02 criterion 1.');
+        $this->assertSame(20.0, (float) $order->tax_price,
+            'orders.tax_price is not the applicable band. It was 0.00 on every API order ever '
+            . 'written, because place_order read `tax_info` -- a key cart_list() never returns '
+            . '(`GAP-1390`). A 0.00 here means that regressed and the VAT record is empty again.');
 
-        $this->assertSame(242.0, (float) $order->product_price,
-            'product_price is no longer the compounded 242. Update this test: the component '
-            . 'arithmetic has been changed.');
+        $this->assertSame(200.0, (float) $order->product_price,
+            'orders.product_price is not the net 200.00 of goods. It was the compounded 242.00 '
+            . '(`total_sub_price`, the band counted twice). Owner ruling 2026-12-03 ' . "\u{00a7}" . '1 Q2 '
+            . 'approved `net_base`: net merchandise before separately recorded tax.');
 
-        $this->assertFalse($result['matches'],
-            'THE TAXED ORDER NOW RECONCILES. That is the fix P1-ORD-02 criterion 1 asks for -- '
-            . 'update this test, the P1-ORD-02 ledger row and issue #21, and assert matches=true '
-            . 'instead. Expected ' . var_export($result['expected'], true)
+        $this->assertTrue($result['matches'],
+            'THE TAXED ORDER STILL DOES NOT RECONCILE. Owner ruling ' . "\u{00a7}" . '1 Q2 requires final_price to '
+            . 'reconcile against the components on every newly calculated order, and '
+            . 'OrderPriceComponents::productPriceFor() makes it an identity. Expected '
+            . var_export($result['expected'], true)
             . ' against final_price ' . $order->final_price . '.');
     }
 
@@ -499,7 +524,7 @@ class OrderTotalCouponTest extends SecurityTestCase
      * `place_order` WRITES THE ORDER AND THEN 500s. Found while building this suite: every
      * assertion about the stored total was unreachable because the request never returns 200.
      *
-     * `ApiController::place_order:3690` calls `Utility::paymentWebhook($order)`, whose first act is
+     * `ApiController::place_order()` calls `Utility::paymentWebhook($order)`, whose first act is
      * `Store::find(getCurrentStore())->id` (Utility.php:2110-2111) with no null check.
      * `getCurrentStore()` resolves through `auth()->user()` -- the **web** guard
      * (app/Helper/helper.php:398). On a storefront API request the shopper is authenticated by a

@@ -220,6 +220,118 @@ class CompanyMenuListener
             'permission' => 'Manage Products'
         ]);
 
+        /*
+         * `P04-P4-02` / `INV-001` — THE WAREHOUSE DIMENSION'S WAY IN.
+         *
+         * Beside Product and on the SAME permission, because this screen says where a product's
+         * units are and the product screen says how many there are. `Manage Products` is one
+         * `Utility::addNewData()` really seeds; a name absent from it can be held by no role and
+         * would hide the item from everybody including the tenant owner.
+         *
+         * A CHILD ENTRY, so `'icon' => 'home'` matches its five siblings rather than introducing a
+         * glyph — `menu-tree.blade.php` emits the `<i>` only for a top-level entry, and
+         * `NavigationIconGlyphsResolveTest` asserts every icon this application asks for exists in
+         * the bundled Tabler font.
+         *
+         * `order` IS 10, THE NEXT FREE SLOT, AND NOT 6 BESIDE Product. `menuTree()` sorts on this
+         * number, so inserting at 6 means renumbering Attributes, Tax, Testimonial and Question
+         * Answer — four unrelated entries moved for a cosmetic gain, and the first attempt at it
+         * put Attributes on 7 where Tax already sat, which `menuTree()` resolves by array position
+         * rather than by anything a reader would predict. The free slot costs nothing and moves
+         * nobody.
+         */
+        $menu->add([
+            'title' => __('Warehouses'),
+            'icon' => 'home',
+            'name' => 'warehouses',
+            'parent' => 'products',
+            'order' => 10,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'warehouses.index',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
+        /*
+         * `INV-002` / `INV-009` — STOCK LEVELS.
+         *
+         * Beside Warehouses and on the SAME permission, for the same reason: this screen says how
+         * many units a product really has (recorded, promised to orders, available to sell) and the
+         * one above says where those units sit. `Manage Products` is one `Utility::addNewData()`
+         * really seeds; a name absent from it can be held by no role and would hide the item from
+         * everybody, the tenant owner included.
+         *
+         * `order` IS 11, THE NEXT FREE SLOT AFTER WAREHOUSES AT 10, which is the pairing this
+         * entry's own argument asks for. `menuTree()` sorts on this number, so inserting beside
+         * Product would renumber four unrelated entries — and the first attempt at that for the
+         * sibling above put two entries on the same number, which `menuTree()` resolves by array
+         * position rather than by anything a reader would predict.
+         *
+         * TWO LANES CLAIMED SLOT 11 ON THE SAME DAY AND THE COLLISION WAS SETTLED HERE, in the
+         * merge, by exactly the rule both of their comments had already written down: a tie is
+         * resolved by array position, so a tie must never be left. This entry keeps 11 because it
+         * pairs with Warehouses at 10; `Sales channels` below takes 12. Neither lane could have
+         * seen the clash -- each read 11 as the next free slot against a tree in which it was.
+         *
+         * `'icon' => 'home'` to match its siblings: `menu-tree.blade.php` emits the `<i>` only for a
+         * top-level entry, and `NavigationIconGlyphsResolveTest` asserts every icon this application
+         * asks for exists in the bundled Tabler font.
+         */
+        $menu->add([
+            'title' => __('Stock levels'),
+            'icon' => 'home',
+            'name' => 'inventory',
+            'parent' => 'products',
+            'order' => 11,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'inventory.index',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
+        /*
+         * `P04-CH-01` / `CHAN-001`…`CHAN-004` — THE CHANNEL DIMENSION'S WAY IN.
+         *
+         * Beside Product and Warehouses and on the SAME permission, for the reason the warehouse
+         * entry above gives: these screens answer questions about one catalogue — Product says what
+         * a store sells, Warehouses says where the units are, Stock levels says how many there are,
+         * and this says which channels may sell it and at what price. `Manage Products` is a name
+         * `Utility::addNewData()` really seeds, and the skill is explicit that gating on a name no
+         * row exists for is a permanent 403 that would hide the item from everybody including the
+         * tenant owner.
+         *
+         * AND IT IS WHAT MAKES THE SCREEN REACHABLE AT ALL. `DeliveredScreenReachabilityTest`
+         * refuses a delivered feature with no entry point from outside itself; it once reported
+         * `merchant.announcements` as a screen that NO FILE IN THE APPLICATION NAMED, with handler,
+         * view, service and tests all passing and the uri the only way in.
+         *
+         * `order` IS 12 AND WAS 11 UNTIL THIS MERGE — see the note on `Stock levels` above, which
+         * arrived on another lane claiming the same slot. Not 6 beside Product: `menuTree()` sorts
+         * on this number, so inserting lower means renumbering Attributes, Tax, Testimonial,
+         * Question Answer and Warehouses — five unrelated entries moved for a cosmetic gain, and
+         * the warehouse entry's own comment records a first attempt at that producing a collision
+         * `menuTree()` resolves by array position.
+         *
+         * A CHILD ENTRY, so `'icon' => 'home'` matches its siblings rather than introducing a
+         * glyph: `menu-tree.blade.php` emits the `<i>` only for a top-level entry, and
+         * `NavigationIconGlyphsResolveTest` asserts every icon this application asks for exists in
+         * the bundled Tabler font.
+         */
+        $menu->add([
+            'title' => __('Sales channels'),
+            'icon' => 'home',
+            'name' => 'salesChannels',
+            'parent' => 'products',
+            'order' => 12,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'merchant.channels',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
         $menu->add([
             'title' => __('Attributes'),
             'icon' => 'home',
@@ -368,12 +480,38 @@ if (
             'permission' => 'Manage Order'
         ]);
 
+        /*
+         * `ORD-009` -- THE "NEEDS FOLLOW-UP" CENTRE, NAMED IN THE MENU.
+         *
+         * Without an entry here the screen is built, guarded, tested and reachable by nobody: the
+         * project's own standard is that *"Backend code, an unreachable screen, or a passing
+         * isolated test is not complete product delivery"*, and `E13`/`D-32` records
+         * `OrderReplacement` shipping fully tested with NO VIEW RENDERING A TRIGGER for any of it.
+         *
+         * `order => 2` puts it directly under Orders, because an order waiting on a decision is
+         * more urgent than the refund queue below it. `Manage Order` is the permission the list
+         * itself carries and the one the handler re-checks, so the menu cannot offer a screen the
+         * controller will refuse.
+         */
+        $menu->add([
+            'title' => __('Needs follow-up'),
+            'icon' => 'briefcase',
+            'name' => 'order-follow-up',
+            'parent' => 'orders',
+            'order' => 2,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'order.followup',
+            'module' => $module,
+            'permission' => 'Manage Order'
+        ]);
+
         $menu->add([
             'title' => __('Order Refund Request'),
             'icon' => 'user',
             'name' => 'order-refund-request',
             'parent' => 'orders',
-            'order' => 2,
+            'order' => 3,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'refund-request.index',
@@ -672,6 +810,42 @@ $menu->add([
             'ignore_if' => [],
             'depend_on' => [],
             'route' => '',
+            'module' => $module,
+            'permission' => 'Manage Marketing'
+        ]);
+
+        /*
+         * `MKT-001` (c). THE SECTION'S OWN LANDING PAGE, as its FIRST CHILD rather than by giving
+         * the parent a route.
+         *
+         * The parent above carries `'route' => ''` and that is left exactly as it was, on purpose:
+         * it is a collapsible with five children, and pointing a parent at a route changes how the
+         * sidebar treats it. An additive first child cannot. It is also the shape every other
+         * WorkDo section uses, so nothing about the menu's behaviour is new.
+         *
+         * `order => 0` so it sorts above Coupon and is the first thing a merchant meets, which is
+         * `MKT-002`'s *«تجربة بسيطة افتراضياً»*.
+         *
+         * `Manage Marketing` -- THE PARENT'S OWN NAME, reused and not invented. The project skill:
+         * *"a permission that no row exists for can be held by no role, so gating on it is a
+         * permanent 403."* This one is seeded by `Utility::addNewData()`, which runs on every
+         * successful login.
+         *
+         * A CHILD AND NOT A TOP-LEVEL ENTRY, which also keeps `MenuZoneCoverageTest` meaningful:
+         * that test filters the registry to `parent => null` (its M3 mutation proves the filter is
+         * what makes the subject set the right one), and `config/merchant-navigation.php` places
+         * parents. A new top-level name would have to be mapped to a zone; a child inherits
+         * `marketing`'s place in `grow`, which is where this requirement wants it.
+         */
+        $menu->add([
+            'title' => __('Overview'),
+            'icon' => 'confetti',
+            'name' => 'marketing_overview',
+            'parent' => 'marketing',
+            'order' => 0,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'marketing.overview',
             'module' => $module,
             'permission' => 'Manage Marketing'
         ]);

@@ -133,10 +133,27 @@ class WoocomProductController extends Controller
                    $category = Category::find($category->id);
                     if ($category['parent'] == 0) {
                         $exitsCategory = (clone $woocommerceConectionQuery)->where('store_id',getCurrentStore())->where('module','=','category')->where('woocomerce_id' , $category['id'])->first();
-                        if($exitsCategory) {
+                        /*
+                         * P1-INV-13 / DATA-001. The mapping query above IS scoped to this store and
+                         * null-guarded, so this was the weakest member of the family -- but
+                         * `woocommerce_conections.original_id` is a bare integer with NO foreign key
+                         * (this controller's own `edit()` says so), and `Category` adds no predicate
+                         * for any principal, so a mapping row this store owns can still name another
+                         * store's category. Taking `original_id` on trust put that foreign
+                         * `category_id` on a product being created in THIS store: a cross-tenant
+                         * foreign key rather than a cross-tenant rewrite, which is why it survived
+                         * the round of fixes that corrected `edit()` twenty lines below.
+                         *
+                         * `owned()` returns null for a foreign or deleted category, `$parent` stays
+                         * false, and the handler takes its existing "Add Woocommerce Product Category."
+                         * refusal -- the correct answer to "import this product into a category you do
+                         * not own", and no new branch.
+                         */
+                        $ownedCategory = \App\Services\ImportMappingOwnership::owned($exitsCategory, \App\Models\Category::class, getCurrentStore());
+                        if($ownedCategory) {
                             $parent = true;
-                            $categoryId = $exitsCategory->original_id;
-                        }                            
+                            $categoryId = $ownedCategory->id;
+                        }                     
                     } 
                 }
                 if(!$parent) {
@@ -327,10 +344,27 @@ class WoocomProductController extends Controller
                    $category = Category::find($category->id);
                     if ($category['parent'] == 0) {
                         $exitsCategory = (clone $woocommerceConectionQuery)->where('store_id',getCurrentStore())->where('module','=','category')->where('woocomerce_id' , $category['id'])->first();
-                        if($exitsCategory) {
+                        /*
+                         * P1-INV-13 / DATA-001. The mapping query above IS scoped to this store and
+                         * null-guarded, so this was the weakest member of the family -- but
+                         * `woocommerce_conections.original_id` is a bare integer with NO foreign key
+                         * (this controller's own `edit()` says so), and `Category` adds no predicate
+                         * for any principal, so a mapping row this store owns can still name another
+                         * store's category. Taking `original_id` on trust put that foreign
+                         * `category_id` on a product being created in THIS store: a cross-tenant
+                         * foreign key rather than a cross-tenant rewrite, which is why it survived
+                         * the round of fixes that corrected `edit()` twenty lines below.
+                         *
+                         * `owned()` returns null for a foreign or deleted category, `$parent` stays
+                         * false, and the handler takes its existing "Add Woocommerce Product Category."
+                         * refusal -- the correct answer to "import this product into a category you do
+                         * not own", and no new branch.
+                         */
+                        $ownedCategory = \App\Services\ImportMappingOwnership::owned($exitsCategory, \App\Models\Category::class, getCurrentStore());
+                        if($ownedCategory) {
                             $parent = true;
-                            $categoryId = $exitsCategory->original_id;
-                        }                            
+                            $categoryId = $ownedCategory->id;
+                        }                     
                     }
                 }
                 if(!$parent) {
@@ -441,10 +475,32 @@ class WoocomProductController extends Controller
                 $product->cover_image_url       = $uplaod['full_url'];
                 $product->category_id       = $categoryId;
                 $product->variant_product       = (count($variations) > 0) ? 1 : 0;
-                $product->product_stock         = !empty($jsonData['stock_quantity']) ? $jsonData['stock_quantity'] : 0;
                 $product->slug                  = str_replace(' ','_', strtolower($jsonData['name']));
-                $product->price                 = $jsonData['price'];
                 $product->attribute_id          = $attribute['id'] ?? null;
+
+                /*
+                 * `CHAN-001`..`CHAN-004` OBLIGATION 2 -- «مزامنة ثنائية محكومة مع ملكية واضحة
+                 * للبيانات.» / GOVERNED two-way sync with CLEAR data ownership.
+                 *
+                 * The same change as `ShopifyProductController::edit()`, for the same reason and
+                 * with the same two columns: this is the RESYNC path, so `product_stock` and
+                 * `price` were being assigned straight from the WooCommerce payload over the
+                 * merchant's own figures, with no rule deciding that they may be.
+                 *
+                 * **TODAY'S BEHAVIOUR IS UNCHANGED.** `UNREGISTERED_AUTHORITY` is `channel` and no
+                 * channel is registered in production, so both columns are still written; a channel
+                 * registered through the registry defaults the other way. The default itself is the
+                 * owner's decision (`J290`), not this lane's.
+                 *
+                 * `show()`'s create path still assigns them directly: ownership governs an
+                 * OVERWRITE, and a first import has no platform value to protect.
+                 */
+                (new \App\Support\Channels\ChannelDataOwnership(\Illuminate\Support\Facades\DB::connection()))
+                    ->applyInbound($product, (int) $product->store_id, 'woocommerce', 'products', [
+                        'product_stock' => !empty($jsonData['stock_quantity']) ? $jsonData['stock_quantity'] : 0,
+                        'price' => $jsonData['price'],
+                    ]);
+
                 /*
                  * store_id AND created_by ARE NO LONGER WRITTEN HERE. P1-INV-04 acceptance:
                  * "no code path reassigns an existing product's store_id".

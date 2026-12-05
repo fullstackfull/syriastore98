@@ -1,5 +1,13 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) ?? 'en' }}">
+{{-- GAP-760 / J197. This FALLBACK storefront layout carried no `dir`, while all three theme copies
+     of this same file carry one, computed from `$currantLang` against `ar` and `he`. (The
+     expression is not quoted here: an echo written inside a Blade comment is a compiler hazard this
+     project has measured three 500s from.) The theme's copy wins via `Theme::set()` -> `prependLocation()`, so this one renders only for a
+     store that resolves to no theme view at all -- which is why the omission was invisible. It is
+     corrected here rather than left, because the same change fixed the missing-stylesheet link two
+     lines below and leaving half of one defect is what "Do not defer known invalid markup
+     indefinitely" (J197) refuses. --}}
+<html lang="{{ \App\Support\Html\DocumentDirection::lang($currantLang ?? null) }}" dir="{{ \App\Support\Html\DocumentDirection::dir($currantLang ?? null) }}">
 
 <head>
   <meta charset="UTF-8">
@@ -10,18 +18,31 @@
   <meta name="base-url" content="{{ URL::to('/') }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
    {!! metaKeywordSetting($metakeyword ?? null,$metadesc ?? null,$metaimage ?? null,$slug) !!}
-  <title>@yield('page-title')</title>
+  <title>{{ storefrontPageTitle($__env->yieldContent('page-title')) }}</title>
   <link
     href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/all.min.css') }}">
   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/swiper-bundle.min.css') }}" />
-   @if($currantLang == 'ar' || $currantLang == 'he')
-   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/rtl-main-style.css') }}">
-   @else
+    {{-- GAP-760. THE CONDITIONAL LINK NAMED A FILE THAT EXISTS IN NO THEME.
+         Measured: `find themes public -name rtl-main-style.css` returns NOTHING; the only RTL
+         stylesheet anywhere is `themes/stylique/assets/css/rtl.css`. So for `ar` and `he` this page
+         loaded NO theme stylesheet at all -- `storefront-powertranz/ar` computed a body background of
+         `rgba(0,0,0,0)` against `/en`'s white. Giving the document `dir` (J197) without this would have
+         MIRRORED an unstyled page, which looks like a new defect rather than the old one.
+    
+         THE ANSWER IS THE PRODUCT'S OWN, not a choice between GAP-760's three candidates. All THREE
+         theme copies of `front_end/layouts/app.blade.php` -- the ones a shopper really loads, since
+         `Theme::set()` -> `prependLocation()` makes the theme's copy win -- link `main-style.css`
+         UNCONDITIONALLY and carry `dir` on `<html>`: one stylesheet for both directions, with `dir`
+         doing the mirroring. That is what the line below now does.
+    
+         AND THE REGISTER'S CELL WAS WRONG ABOUT THIS CANDIDATE, which is why it was safe to take: it
+         called it "recording the present behaviour rather than fixing it". That is true for `en` and
+         FALSE for `ar` -- on `ar` the conditional loaded the missing file and nothing else, so making
+         the link unconditional restores a stylesheet that was absent. Measured both ways in
+         `tests/Support/bin/measure-payment-document-mode.cjs`. --}}
     <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/main-style.css') }}">
-   @endif
-
   {{-- GAP-095. The keyboard layer: the skip link's styling and a visible focus indicator.
        AFTER the theme sheet ON PURPOSE -- the theme sheets set `outline: none` with no replacement
        and Tailwind's runtime CDN injects `outline-none` later still, so an earlier sheet of equal

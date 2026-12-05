@@ -106,6 +106,8 @@
                                         <th>{{ __('Item') }}</th>
                                         <th>{{ __('Quantity') }}</th>
                                         <th>{{ __('Total') }}</th>
+                                        <th>{{ __('Condition') }}</th>
+                                        <th>{{ __('Exchange') }}</th>
                                     </tr>
                                 </thead>
 
@@ -131,6 +133,196 @@
                                                 {{ $data["return_price"] }}
                                             @endif
                                         </td>
+                                        <td class="return-condition-cell">
+                                            <label class="form-label mb-1" for="return_condition_{{ $productRefundId }}">
+                                                {{ __('Condition of the returned item') }}
+                                            </label>
+                                            <select class="form-select form-select-sm return-condition-select"
+                                                    id="return_condition_{{ $productRefundId }}"
+                                                    data-product-id="{{ $productRefundId }}"
+                                                    data-variant-id="{{ $data['variant_id'] ?? 0 }}"
+                                                    aria-describedby="return_condition_{{ $productRefundId }}-help">
+                                                <option value="">{{ __('Not inspected yet') }}</option>
+                                                @foreach (($returnVerdicts ?? []) as $verdict => $isResellable)
+                                                    <option value="{{ $verdict }}"
+                                                            @if (($data['inspection']['verdict'] ?? null) === $verdict) selected @endif>
+                                                        @switch($verdict)
+                                                            @case('resellable')
+                                                                {{ __('Inspected - can go back on sale') }}
+                                                                @break
+                                                            @case('damaged')
+                                                                {{ __('Inspected - damaged, not for sale') }}
+                                                                @break
+                                                            @case('quarantined')
+                                                                {{ __('Held for inspection - not for sale') }}
+                                                                @break
+                                                            @case('not_received')
+                                                                {{ __('Never arrived - nothing to put back') }}
+                                                                @break
+                                                            @default
+                                                                {{ $verdict }}
+                                                        @endswitch
+                                                    </option>
+                                                @endforeach
+                                            </select>
+                                            <x-ss.field-help for="return_condition_{{ $productRefundId }}">{{ __('Only an item inspected and marked as able to go back on sale is returned to stock. Choose a condition, then save it.') }}</x-ss.field-help>
+                                            <button type="button"
+                                                    class="ss-btn ss-btn--secondary ss-btn--sm mt-2 save-return-condition"
+                                                    data-product-id="{{ $productRefundId }}">{{ __('Save Condition') }}</button>
+                                        </td>
+
+                                        {{-- RET-003 / RET-004, owner ruling J41. The exchange a
+                                             merchant could not reach until GAP-1003: the service
+                                             and the route shipped and no view referenced them.
+
+                                             THREE STATES, NEVER A BARE CELL. The panel when the
+                                             engine says this line can be exchanged; the recorded
+                                             figures once one has been; otherwise the reason, in a
+                                             sentence, so a merchant is told why instead of
+                                             guessing. Eligibility is the engine's own answer
+                                             (OrderExchange::eligibilityFor), asked with the
+                                             principal, so the control appears exactly where the
+                                             door would accept it. --}}
+                                        <td class="exchange-cell">
+                                            @if (($data['exchange']['offered'] ?? false) === true)
+                                                <div class="exchange-panel" id="exchange_panel_{{ $productRefundId }}"
+                                                     data-product-id="{{ $productRefundId }}"
+                                                     data-variant-id="{{ $data['variant_id'] ?? 0 }}">
+
+                                                    <label class="form-label mb-1" for="replacement_product_{{ $productRefundId }}">
+                                                        {{ __('Replacement item') }}
+                                                    </label>
+                                                    <select class="form-select form-select-sm exchange-replacement"
+                                                            id="replacement_product_{{ $productRefundId }}"
+                                                            aria-describedby="replacement_product_{{ $productRefundId }}-help">
+                                                        <option value="">{{ __('Choose a replacement item') }}</option>
+                                                        @foreach (($exchangeReplacements ?? []) as $candidate)
+                                                            <option value="{{ $candidate->id }}">{{ $candidate->name }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                    <x-ss.field-help for="replacement_product_{{ $productRefundId }}">{{ __('Only items from this store can be sent as a replacement.') }}</x-ss.field-help>
+
+                                                    <label class="form-label mb-1 mt-2" for="replacement_price_{{ $productRefundId }}">
+                                                        {{ __('Quoted price of the replacement') }}
+                                                    </label>
+                                                    <input type="number" step="0.01" min="0"
+                                                           class="form-control form-control-sm exchange-price"
+                                                           id="replacement_price_{{ $productRefundId }}"
+                                                           aria-describedby="replacement_price_{{ $productRefundId }}-help">
+                                                    <x-ss.field-help for="replacement_price_{{ $productRefundId }}">{{ __('The total for all units being sent, not a per-unit price. It is never taken from the catalogue.') }}</x-ss.field-help>
+
+                                                    <label class="form-label mb-1 mt-2" for="exchange_units_{{ $productRefundId }}">
+                                                        {{ __('Units being replaced') }}
+                                                    </label>
+                                                    <input type="number" step="1" min="1"
+                                                           @if (($data['exchange']['returned_units'] ?? null) !== null) max="{{ $data['exchange']['returned_units'] }}" @endif
+                                                           value="1"
+                                                           class="form-control form-control-sm exchange-units"
+                                                           id="exchange_units_{{ $productRefundId }}"
+                                                           aria-describedby="exchange_units_{{ $productRefundId }}-help">
+                                                    <x-ss.field-help for="exchange_units_{{ $productRefundId }}">
+                                                        @if (($data['exchange']['returned_units'] ?? null) !== null)
+                                                            {{ __('This line records :units unit(s) as returned.', ['units' => $data['exchange']['returned_units']]) }}
+                                                        @else
+                                                            {{ __('Cannot be more than this line records as returned.') }}
+                                                        @endif
+                                                    </x-ss.field-help>
+
+                                                    <label class="form-label mb-1 mt-2" for="exchange_notes_{{ $productRefundId }}">
+                                                        {{ __('Note (optional)') }}
+                                                    </label>
+                                                    <input type="text" maxlength="255"
+                                                           class="form-control form-control-sm exchange-notes"
+                                                           id="exchange_notes_{{ $productRefundId }}">
+
+                                                    <button type="button"
+                                                            class="ss-btn ss-btn--secondary ss-btn--sm mt-2 record-exchange"
+                                                            data-product-id="{{ $productRefundId }}">{{ __('Record Exchange') }}</button>
+
+                                                    {{-- The server's own figures land here. Nothing
+                                                         is computed in this page: the credit, the
+                                                         difference and its direction are the
+                                                         entitlement engine's answer, returned by
+                                                         the door at the moment it commits. --}}
+                                                    <div class="exchange-outcome mt-2" id="exchange_outcome_{{ $productRefundId }}" role="status" aria-live="polite"></div>
+                                                </div>
+                                            @elseif (isset($recordedExchanges[(int) $productRefundId]))
+                                                {{-- NO ONE-LINE RAW-PHP DIRECTIVE HERE, AND THAT IS
+                                                     NOT A STYLE CHOICE. This file carries a PAIRED
+                                                     raw-PHP block further down, and Blade's
+                                                     storePhpBlocks() ignores which form opened a
+                                                     block -- so the one-line form above it opens a
+                                                     raw block running to that closing directive,
+                                                     swallowing this branch's own else and endif.
+                                                     Measured: HTTP 500, "unexpected end of file,
+                                                     expecting elseif or else or endif", naming
+                                                     neither a comment nor a directive.
+
+                                                     AND NO DIRECTIVE NAME IS SPELLED WITH ITS
+                                                     SIGIL IN THIS COMMENT, for a second measured
+                                                     reason: a first draft of these very lines
+                                                     wrote the two directive names out, Blade
+                                                     COMPILED them out of the comment, and the file
+                                                     gained one unmatched closing directive -- a
+                                                     500 whose message named no comment either.
+                                                     CLAUDE.md records both traps; the row is read
+                                                     inline instead. --}}
+                                                <div class="exchange-recorded">
+                                                    <span class="h6 text-sm d-block">{{ __('Exchange recorded') }}</span>
+                                                    <dl class="row mb-0 text-sm">
+                                                        <dt class="col-7">{{ __('Credit for the returned item') }}</dt>
+                                                        <dd class="col-5 text-end">{{ number_format((float) ($recordedExchanges[(int) $productRefundId]->original_refundable ?? 0), 2, '.', '') }}</dd>
+                                                        <dt class="col-7">{{ __('Quoted replacement price') }}</dt>
+                                                        <dd class="col-5 text-end">{{ number_format((float) ($recordedExchanges[(int) $productRefundId]->replacement_price ?? 0), 2, '.', '') }}</dd>
+                                                        <dt class="col-7">{{ __('Difference') }}</dt>
+                                                        <dd class="col-5 text-end">{{ number_format((float) ($recordedExchanges[(int) $productRefundId]->difference ?? 0), 2, '.', '') }}</dd>
+                                                    </dl>
+                                                    <span class="d-block text-sm mt-1">
+                                                        @switch((string) ($recordedExchanges[(int) $productRefundId]->direction ?? ''))
+                                                            @case('even')
+                                                                {{ __('An even swap: nothing to collect or refund.') }}
+                                                                @break
+                                                            @case('collect_from_customer')
+                                                                {{ __('The customer owes the difference.') }}
+                                                                @break
+                                                            @case('refund_to_customer')
+                                                                {{ __('The difference is owed back to the customer.') }}
+                                                                @break
+                                                        @endswitch
+                                                    </span>
+                                                </div>
+                                            @elseif (in_array(($data['exchange']['reason'] ?? null), [
+                                                \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED,
+                                                \App\Services\OrderExchange::REFUSED_TABLE_ABSENT,
+                                            ], true))
+                                                {{-- Deliberately silent. A principal who may not
+                                                     change this order, and an installation with no
+                                                     exchange table, are both told nothing rather
+                                                     than advertised a feature they cannot use. --}}
+                                            @else
+                                                <span class="exchange-not-offered text-sm">
+                                                    @switch(($data['exchange']['reason'] ?? null))
+                                                        @case(\App\Services\OrderExchange::REFUSED_LINE_NOT_RETURNED)
+                                                            {{ __('Mark the item returned first; there is nothing to exchange yet.') }}
+                                                            @break
+                                                        @case(\App\Services\OrderExchange::REFUSED_REFUND_IN_FLIGHT)
+                                                            {{ __('A refund on this order is approved and not yet paid. Settle or cancel it first.') }}
+                                                            @break
+                                                        @case(\App\Services\OrderExchange::REFUSED_NOT_DELIVERED)
+                                                            {{ __('An exchange can only be recorded for a delivered order.') }}
+                                                            @break
+                                                        @case(\App\Services\OrderExchange::REFUSED_ALREADY_EXCHANGED)
+                                                            {{ __('This item has already been exchanged.') }}
+                                                            @break
+                                                        @case(\App\Services\OrderExchange::REFUSED_LINE_NOT_ON_ORDER)
+                                                            {{ __('That item is not on this order.') }}
+                                                            @break
+                                                        @default
+                                                            {{ __('No exchange can be offered for this item.') }}
+                                                    @endswitch
+                                                </span>
+                                            @endif
+                                        </td>
                                     </tr>
                                     @endforeach
                                 </tbody>
@@ -138,7 +330,39 @@
                                     <tr>
                                         <td>  </td>
                                         <td>
-                                            @if ($RefundStatus['shiping_deduct'] ?? '' && $RefundStatus['shiping_deduct'] == '1')
+                                            {{-- GAP-1102. The condition was
+                                                 `$RefundStatus['shiping_deduct'] ?? '' && $RefundStatus['shiping_deduct'] == '1'`
+                                                 -- a SECOND read of the store's deduct-shipping
+                                                 setting, Eloquent and unordered, while the server's
+                                                 refusal read the same rows raw with `orderBy('id')`.
+                                                 Two staff of one store make two rows per name
+                                                 (`updateStatus()` writes one per user), so the two
+                                                 could pick different ones and this screen could
+                                                 render a box the server answers 422 to -- telling a
+                                                 merchant to switch on a setting their own screen
+                                                 shows as on.
+
+                                                 `shipping_offered` is the answer
+                                                 `RefundIntegrityService::refundEntitlementLimit()`
+                                                 actually took, which is the same answer the
+                                                 refusal and the ceiling read. One answer, so the
+                                                 disagreement is unexpressible rather than unlikely.
+                                                 Absent (the order could not be loaded) means no
+                                                 box: the screen has no figures then either.
+
+                                                 GAP-1221 adds the RETURN STATE, which is the axis
+                                                 GAP-1102 did not cover. The ceiling's shipping arm
+                                                 is `$wholeOrderReturned ? ... : 0.0`, so on a
+                                                 PARTIALLY returned order the server pays no
+                                                 shipping whatever the policy says -- and this box
+                                                 was on that screen, offering a control whose only
+                                                 effect is to add a delivery charge the ceiling
+                                                 then clamps away, and whose tick was recorded in
+                                                 audit_logs as a column write that never happened.
+                                                 Both keys are the entitlement's OWN answers, so
+                                                 the box and the payout still cannot disagree. --}}
+                                            @if (($refundEntitlement['shipping_offered'] ?? false)
+                                                && ($refundEntitlement['whole_order_returned'] ?? false))
                                                 @if(isset($plan->shipping_method) && $plan->shipping_method == 'on')
                                                     <div class="col-md-4">
                                                         {{-- GAP-060 / WS I4. TWO THINGS, and only the
@@ -170,10 +394,121 @@
                                         </td>
                                         <input type="hidden" value="{{ $refund_requests->product_refund_price }}" name="refunded_amount" class="refunded_amount">
                                         <td class="refunded_amount"><b>{{ $refund_requests->product_refund_price }}</b></td>
+                                        <td></td>
+                                        {{-- The Exchange column's footer cell. Present so the
+                                             footer row still has one cell per header: a short
+                                             `tfoot` row silently shifts every cell above it. --}}
+                                        <td></td>
                                     </tr>
                                 </tfoot>
                             </table>
                         </div>
+
+                        {{-- J39-a / owner decision 2026-11-30 (batch five).
+
+                             THE MERCHANT COULD NOT SEE WHAT THEY WERE PAYING OUT, AND THAT IS
+                             HALF OF WHY THE TAX RULING WAS NOT MET. Measured before this block:
+                             this file contained ZERO occurrences of `tax` (case-insensitive) and
+                             ZERO editable `refund_amount` inputs, and the figure the refund button
+                             posts is the TEXT of the cell above. So the only figure on the screen
+                             was the goods -- the shopper's own posted sub-total -- and the tax the
+                             platform now pays out appeared nowhere at all.
+
+                             EVERY FIGURE HERE IS SERVER-COMPUTED, by the same method that bounds
+                             the payout (`RefundIntegrityService::refundEntitlementLimit()`), so the
+                             screen cannot disagree with the settlement. Nothing here is posted
+                             anywhere: it is a disclosure, not an input, which is deliberate --
+                             making the tax client-supplied is exactly what the ruling forbids. --}}
+                        @if(! empty($refundEntitlement))
+                            <div class="mt-4" data-ss-refund-breakdown>
+                                <h6 class="mb-2">{{ __('Refund breakdown') }}</h6>
+                                {{-- `aria-describedby`, because the hint below is the TABLE's
+                                     description and the design system's own component docblock
+                                     forbids an orphan: "a hint nothing points at is decoration --
+                                     on screen for a sighted mouse user and absent from the
+                                     accessible description". --}}
+                                <table class="table ss-table mb-0" aria-describedby="refund_breakdown-help">
+                                    <tbody>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Returned goods') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['goods'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            {{-- GAP-1100. This row read `Shipping charged`, and the
+                                                 figure beside it is the entitlement's SHIPPING ARM --
+                                                 what this refund may pay, not what the order charged.
+                                                 The two were the same number until the arm acquired
+                                                 conditions; it is 0.00 on a partial return, and since
+                                                 J1 also 0.00 for a store whose disclosed policy
+                                                 deducts the shipping -- which is every store that has
+                                                 never saved the Refund tab. So a merchant was told
+                                                 `Shipping charged 0.00` about an order that charged
+                                                 20.00. GAP-316's standing rule is that a figure names
+                                                 what it is; the label now does, and the SHARED
+                                                 `Shipping charged` string is left alone because the
+                                                 reports card uses it for the figure it really means
+                                                 (pinned by SalesStatsPassesItsCollectionFigureTest). --}}
+                                            <th scope="row" class="fw-normal">{{ __('Shipping refundable') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['shipping'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Tax paid') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['tax'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">{{ __('Most that can be refunded') }}</th>
+                                            <td class="text-end"><b>{{ $refundEntitlement['limit'] }}</b></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                {{-- `F1` OF THE SECOND INDEPENDENT FINANCIAL REVIEW RESHAPED THIS
+                                     CHAIN, and the reason is worth keeping with it. The clamp and
+                                     the tax used to be ONE arm, keyed on `bounded_by_what_was_paid`
+                                     -- so a couponed order was told "the refund is limited to what
+                                     was paid and no tax is added", and the second half of that
+                                     sentence WAS the defect. They are two independent facts: a
+                                     couponed order is bounded AND carries its tax; an inclusive
+                                     order may be neither. So the chain below answers only the tax
+                                     question, and the bound is a second sentence after it. --}}
+                                {{-- GAP-1224. THREE NIL CAUSES, NOT TWO, AND EACH NAMES A DIFFERENT
+                                     REMEDY. `BASIS_ALREADY_REFUNDED` arrived with GAP-1103 and the
+                                     server got its own refusal for it while this chain did not, so
+                                     a fully refunded order fell through to a TAX arm and the
+                                     merchant read a sentence about the order's decomposition beside
+                                     a 0.00 ceiling. This one's remedy is that there is none -- the
+                                     money has been returned -- which is exactly why it cannot share
+                                     an arm with "record the payment" or "record the total".
+
+                                     `?? false` ON EVERY FLAG. The controller populates all of them
+                                     today, so none of these is a live defect; the reads are one
+                                     missing key away from taking the screen down, and `show()`
+                                     catches every throwable and redirects with "Something Went
+                                     wrong." -- a 500 that reads as a bug rather than as a missing
+                                     disclosure. --}}
+                                <x-ss.field-help for="refund_breakdown">
+                                    @if($refundEntitlement['nothing_paid'] ?? false)
+                                        {{ __('Nothing has been recorded as paid on this order, so no amount can be refunded against it yet.') }}
+                                    @elseif($refundEntitlement['no_recorded_amount'] ?? false)
+                                        {{ __('This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.') }}
+                                    @elseif($refundEntitlement['already_refunded_in_full'] ?? false)
+                                        {{ __('This order has already been refunded in full, so there is nothing left to refund against it.') }}
+                                    @else
+                                        @if($refundEntitlement['tax_inside_the_lines'] ?? false)
+                                            {{ __('The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.') }}
+                                        @elseif($refundEntitlement['tax_not_decomposable'] ?? false)
+                                            {{ __('This order\'s goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.') }}
+                                        @elseif($refundEntitlement['includes_tax'] ?? false)
+                                            {{ __('This is a full return, so the tax on the amount being refunded is added automatically.') }}
+                                        @else
+                                            {{ __('A refund cannot exceed this amount. The tax is added only when the whole order comes back.') }}
+                                        @endif
+                                        @if($refundEntitlement['bounded_by_what_was_paid'] ?? false)
+                                            {{ __('The amount is also limited to what this order records as paid.') }}
+                                        @endif
+                                    @endif
+                                </x-ss.field-help>
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -319,6 +654,128 @@
             $('#manage-button').hide();
             $('#refund-amount').hide();
         }
+    });
+
+    /*
+     * RET-002 -- RECORD THE INSPECTED CONDITION OF ONE RETURNED LINE.
+     *
+     * It posts the product id AND the variant id the SERVER resolved from the order's own
+     * product_json, never 0 for a variant line: the gate the three restock doors consult keys a
+     * verdict on (store, order, product, variant), so a verdict filed under the wrong variant would
+     * show the merchant "damaged" while the goods went back on sale.
+     *
+     * Uses refundAjaxRefusal() like every other call on this screen, so a 403, 404, 422 or 500 is
+     * shown with the server's own reason instead of looking dead. It hides no control and sets no
+     * localStorage key, for the reason that function's own note gives.
+     */
+    $('.save-return-condition').click(function() {
+        var productId = $(this).data('product-id');
+        var $select = $('#return_condition_' + productId);
+        var verdict = $select.val();
+
+        if (!verdict) {
+            show_toastr('{{ __('Error') }}', '{{ __('Choose a condition for the returned item.') }}', 'error');
+            return;
+        }
+
+        $.ajax({
+            type: 'POST',
+            url: '{{ route('order.return.inspection') }}',
+            data: {
+                _token: '{{ csrf_token() }}',
+                id: '{{ $order['id'] }}',
+                product_id: productId,
+                variant_id: $select.data('variant-id'),
+                verdict: verdict
+            },
+            success: function(data) {
+                show_toastr('{{ __('Success') }}', data.message, 'success');
+            },
+            error: function(xhr) {
+                refundAjaxRefusal(xhr);
+            }
+        });
+    });
+
+    /*
+     * RET-003 / RET-004 -- RECORD AN EXCHANGE AGAINST THIS DELIVERED ORDER. Owner ruling J41.
+     *
+     * NOTHING IS COMPUTED HERE. The credit, the difference and its direction come back from the
+     * door, which gets them from RefundIntegrityService at the moment it commits. A page that did
+     * its own arithmetic would be a second answer to a money question, and the two would disagree
+     * the first time a bound moved.
+     *
+     * The variant id is the one the SERVER resolved from the order's own product_json -- the same
+     * value the condition control above posts, and for the same reason: the engine matches a line
+     * on (product_id, variant_id), so posting 0 for a variant line would miss the line entirely.
+     *
+     * Refusals go through refundAjaxRefusal() like every other call on this screen, so the
+     * server's own sentence is shown. The door answers 403 only for the authorisation refusal and
+     * 422 for everything else, each with a `state` a reader can branch on and a worded `message`.
+     */
+    $('.record-exchange').click(function() {
+        var productId = $(this).data('product-id');
+        var $panel = $('#exchange_panel_' + productId);
+        var $button = $(this);
+        var replacement = $('#replacement_product_' + productId).val();
+        var price = $('#replacement_price_' + productId).val();
+
+        if (!replacement) {
+            show_toastr('{{ __('Error') }}', '{{ __('Choose a replacement item.') }}', 'error');
+            return;
+        }
+
+        if (price === '' || price === null) {
+            show_toastr('{{ __('Error') }}', '{{ __('Enter the price of the replacement item.') }}', 'error');
+            return;
+        }
+
+        /* Disabled for the duration, so a second click cannot start a second exchange of one
+           line. The engine refuses the duplicate anyway -- one exchange per returned line, by a
+           unique index -- so this is courtesy, not the control. */
+        $button.prop('disabled', true);
+
+        $.ajax({
+            type: 'POST',
+            url: '{{ route('order.exchange') }}',
+            data: {
+                _token: '{{ csrf_token() }}',
+                id: '{{ $order['id'] }}',
+                product_id: productId,
+                variant_id: $panel.data('variant-id'),
+                replacement_product_id: replacement,
+                replacement_price: price,
+                units: $('#exchange_units_' + productId).val(),
+                notes: $('#exchange_notes_' + productId).val()
+            },
+            success: function(data) {
+                show_toastr('{{ __('Success') }}', data.message, 'success');
+
+                var settled = {
+                    'even': '{{ __('An even swap: nothing to collect or refund.') }}',
+                    'collect_from_customer': '{{ __('The customer owes the difference.') }}',
+                    'refund_to_customer': '{{ __('The difference is owed back to the customer.') }}'
+                };
+
+                /* .text() and not .html(): every value below is a server figure, and building
+                   markup out of a response is how a reflected value becomes script. */
+                $('#exchange_outcome_' + productId).text(
+                    '{{ __('Credit') }}: ' + data.original_refundable +
+                    ' | {{ __('Quoted') }}: ' + data.replacement_price +
+                    ' | {{ __('Difference') }}: ' + data.difference +
+                    ' — ' + (settled[data.direction] || '')
+                );
+
+                /* The panel is spent: one exchange per returned line. The merchant sees the
+                   figures rather than a form that would now be refused. */
+                $panel.find('.exchange-replacement, .exchange-price, .exchange-units, .exchange-notes, .record-exchange')
+                      .prop('disabled', true);
+            },
+            error: function(xhr) {
+                $button.prop('disabled', false);
+                refundAjaxRefusal(xhr);
+            }
+        });
     });
 
     $('.accept-button').click(function() {

@@ -83,6 +83,7 @@ final class SettledOrderPaymentEchoTest extends SecurityTestCase
         return $this->makeOrder($this->store, array_merge([
             'delivered_status' => $status,
             'payment_status' => 'Unpaid',
+            'payment_type' => 'bank_transfer',
         ], $extra));
     }
 
@@ -250,6 +251,71 @@ final class SettledOrderPaymentEchoTest extends SecurityTestCase
             . 'delivered order just extended that window by the order\'s whole age. The write arm '
             . 'must not run when the delivery status did not change.');
     }
+
+    /**
+     * THE SETTLEMENT RULE AT THIS DOOR, WHICH NOTHING ASSERTED UNTIL THIS CASE.
+     * =============================================================================================
+     *
+     * `Api\DashboardController` calls {@see \App\Services\CodSettlementRule::refusalForAssertedSettlement()}
+     * on every payment assertion, for owner ruling `J270` -- *"An unconfirmed collection may remain
+     * pending, but must not be represented as settled. No wallet credit or financial settlement
+     * without authoritative evidence."* Grepping the suite for that refusal found it pinned at the
+     * WEB door (`CodPaidAfterCreationTest`, `CodSettlementWorkflowTest`) and **at this admin-API
+     * door, nowhere**: the branch was live and unmeasured, which is how the shared fixture's `cod`
+     * default came to refuse four cases in this file, this file's siblings in
+     * `AdminApiPiiAndCatalogueRouteGateTest` and `OrderMutationTest`, and nothing said what rule
+     * had refused them.
+     *
+     * DELIVERED IS THE STATE THAT ISOLATES IT. `PERMITTED[STATE_DELIVERED]` holds `delivered`, so
+     * no fulfilment rule can refuse this call; a refusal here is the settlement rule or nothing.
+     *
+     * THE CONTROL IS THE SAME DOOR, THE SAME STATE, THE SAME BODY, ONE FIELD DIFFERENT. Without it
+     * a refusal proves only that something said no. With it, `cod` is refused and `bank_transfer`
+     * is written, so the refusing rule is identified rather than assumed -- and the door is shown
+     * not to be a dead end for every payment.
+     */
+    public function test_a_cod_assertion_with_no_recorded_collection_is_refused_at_this_door(): void
+    {
+        $this->assertTrue(
+            \App\Services\CodSettlementRule::mechanismIsAvailable(),
+            'premise: the collection-events mechanism is available in this environment. With it '
+            . 'unavailable the rule returns null, the write succeeds, and this case would be '
+            . 'measuring the GATE F staging rather than the J270 ruling.'
+        );
+
+        $cod = $this->orderAt(FulfilmentStateMachine::STATE_DELIVERED, ['payment_type' => 'cod']);
+
+        $refused = $this->push($cod, ['payment_status' => 'Paid']);
+
+        $this->assertFalse((bool) $refused->json('success'),
+            'a COD order with no recorded cash collection was marked Paid over the admin API, '
+            . 'which is the settlement J270 forbids. Body: ' . $refused->content());
+
+        $this->assertSame(
+            __(\App\Services\CodSettlementRule::MESSAGE_EVIDENCE_REQUIRED),
+            (string) $refused->json('message'),
+            'the door refused, but not by the evidence rule -- a refusal asserted on `success` '
+            . 'alone cannot tell this rule from a permission, tenancy or fulfilment refusal.'
+        );
+
+        $this->assertSame('Unpaid', $this->storedPaymentStatus($cod->id),
+            'the refusal was reported and the column moved anyway.');
+
+        $control = $this->orderAt(FulfilmentStateMachine::STATE_DELIVERED, [
+            'payment_type' => 'bank_transfer',
+        ]);
+
+        $accepted = $this->push($control, ['payment_status' => 'Paid']);
+
+        $this->assertTrue((bool) $accepted->json('success'),
+            'CONTROL: the same door, the same delivered state and the same body were refused for a '
+            . 'rail that carries no cash collection, so the refusal above is not the evidence rule '
+            . 'and this case proves nothing. Body: ' . $accepted->content());
+
+        $this->assertSame('Paid', $this->storedPaymentStatus($control->id),
+            'CONTROL: the non-COD assertion reported success and did not reach the column.');
+    }
+
 
     /**
      * NOT RELAXED (H2): a REAL backward transition out of a settled order is still refused.

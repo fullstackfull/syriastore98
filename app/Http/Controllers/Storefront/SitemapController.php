@@ -129,7 +129,25 @@ final class SitemapController extends Controller
             ];
         }
 
-        return response($this->toXml($entries), 200)
+        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
+
+        foreach ($this->articlesOf($store, $remaining) as $article) {
+            $entries[] = [
+                'loc' => route('page.article', [$store->slug, $article->slug]),
+                'lastmod' => $article->updated_at?->toAtomString(),
+            ];
+        }
+
+        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
+
+        foreach ($this->customPagesOf($store, $remaining) as $page) {
+            $entries[] = [
+                'loc' => route('page.custom', [$store->slug, $page->page_slug]),
+                'lastmod' => $page->updated_at?->toAtomString(),
+            ];
+        }
+
+        return response($this->toXml($entries, $store), 200)
             ->header('Content-Type', 'application/xml; charset=UTF-8');
     }
 
@@ -220,43 +238,112 @@ final class SitemapController extends Controller
     }
 
     /**
-     * XML, built with an escaper rather than string concatenation.
+     * This store's articles.  P03-MP-01 — the addition this class's own header called "only work".
      *
-     * A `<loc>` is character data, so `&`, `<` and `>` must be entity-encoded or the document is
-     * not well-formed. THIS IS LOAD-BEARING, NOT DEFENSIVE, and the difference was measured rather
-     * than reasoned — the first draft of this comment claimed `route()` encodes everything:
+     * `Blog` IS A HOST MODEL (`app/Models/Blog.php`), imported by `HomeController`, and
+     * `article_page()` already reads it with an explicit `store_id` predicate. The header's earlier
+     * claim that it "lives in a vendored module table that does not load in any test run" was
+     * retracted in the same header as false; nothing blocked this but the work.
      *
-     *     route('page.product', ['amp-store', 'a&b<c>d'])
-     *       => http://localhost/amp-store/product/a&b%3Cc%3Ed
+     * `where('store_id', …)` IS THE WHOLE TENANCY CONTROL. `Blog` carries no global scope and is
+     * absent from `config/tenancy.php`'s `scoped_models` — the same position as `Product` and
+     * `Category` — so an unscoped enumeration here would publish every tenant's articles under
+     * every tenant's slug, in an anonymous public document. There is no `status` column on
+     * `blogs`, so every row the store owns is content the shop shows (`article_page()` applies no
+     * further predicate either): the sitemap claims exactly what the shop claims.
      *
-     * `<` and `>` come back percent-encoded. **`&` DOES NOT.** A bare `&` in XML character data is
-     * not an entity reference, so one product slug containing an ampersand made the WHOLE document
-     * malformed and a crawler rejects the whole file, not the one URL. `products.slug` is a plain
-     * `string` column with no constraint and more than one writer, so that is a reachable state.
+     * `disableCache()` for the reason `categoriesOf()` records: `Blog` is `Cachable`, the
+     * production cache store is not taggable, and serialising up to the cap's worth of rows into
+     * one `cache` row that the next write throws away turns a read amplifier into a write
+     * amplifier.
      *
-     * `ENT_XML1` is the flag that matters: it is XML's entity set, not HTML's — `&apos;` exists in
-     * XML and `&nbsp;` does not. Pinned by
-     * `StorefrontSitemapTest::test_an_ampersand_in_a_slug_does_not_break_the_document`, and every
-     * case in that file parses the response with `loadXML()` and fails on a malformed document.
+     * @return \Illuminate\Support\Collection<int,\App\Models\Blog>
+     */
+    private function articlesOf(Store $store, int $limit)
+    {
+        if ($limit <= 0) {
+            return collect();
+        }
+
+        return \App\Models\Blog::query()
+            ->disableCache()
+            ->where('store_id', $store->id)
+            ->whereNotNull('slug')
+            ->where('slug', '!=', '')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get(['id', 'slug', 'updated_at']);
+    }
+
+    /**
+     * This store's published custom pages.  P03-MP-01.
+     *
+     * THE HEADER'S REASON FOR OMITTING THESE WAS A LIVE LEAK, AND IT IS CLOSED.
+     * `HomeController::customPage()` read `Page` with **no `store_id` predicate**, so any store's
+     * page rendered under any slug; listing them here would have turned an obscure URL into a
+     * document the platform publishes for every store. That handler now carries the predicate
+     * (`->where('store_id', …)->where('page_status', 1)`), so enumerating it is only work — and
+     * this method mirrors both halves of that handler's own predicate.
+     *
+     * `page_status = 1` is not decoration: `customPage()` answers only for a published page, so a
+     * draft listed here would be a published link to a page the handler refuses. `Page` carries no
+     * scope either, so again the explicit `store_id` is the only control there is.
+     *
+     * @return \Illuminate\Support\Collection<int,\App\Models\Page>
+     */
+    private function customPagesOf(Store $store, int $limit)
+    {
+        if ($limit <= 0) {
+            return collect();
+        }
+
+        return \App\Models\Page::query()
+            ->disableCache()
+            ->where('store_id', $store->id)
+            ->where('page_status', 1)
+            ->whereNotNull('page_slug')
+            ->where('page_slug', '!=', '')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get(['id', 'page_slug', 'updated_at']);
+    }
+
+    /**
+     * XML, through the one shared writer.
+     *
+     * THE ESCAPING RULE THAT USED TO LIVE HERE IS NOW `App\Support\Seo\SitemapXml`, verbatim and
+     * with its measurement, because the platform sitemap index and the official site's own sitemap
+     * needed the same rule and a second copy of it is the hazard CLAUDE.md records twice over (a
+     * duplicated figure is only safe if something checks it; the second copy of a brace walk was
+     * wrong AND passing). The short version, for a reader who stops here: `route()` percent-encodes
+     * `<` and `>` and does NOT encode `&`, and one product slug with an ampersand made the WHOLE
+     * document unparseable. The full measurement is in that class.
+     *
+     * EACH ENTRY NOW CARRIES ITS LANGUAGE VERSIONS.  `P03-MP-01(a)`, the owner's ruling. The
+     * `<loc>` values are UNCHANGED — still the bare URLs a crawler may already hold from a
+     * submitted sitemap — and the locale appears only in the `xhtml:link` annotations beside them.
+     * That ordering is the backward-compatible one: had the `<loc>` moved, a merchant's submitted
+     * sitemap would have re-declared its whole catalogue under new addresses, which is the outcome
+     * the ruling's "preserve existing shared URLs" forbids.
+     *
+     * The annotation is how the Arabic set is DISCOVERABLE at all. A page reached as `?lang=ar` goes
+     * on emitting the bare internal links it emits today — rewriting them is precisely the moving of
+     * published links the ruling refuses — so a crawler reaches the Arabic versions through these
+     * annotations and through each page's own `<head>`, and through nothing else.
      *
      * @param array<int,array{loc:string,lastmod:?string}> $entries
      */
-    private function toXml(array $entries): string
+    private function toXml(array $entries, Store $store): string
     {
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
-            . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        $default = \App\Support\Seo\PublicLocales::effectiveDefault($store->default_language);
 
-        foreach ($entries as $entry) {
-            $xml .= '  <url>' . "\n"
-                . '    <loc>' . htmlspecialchars($entry['loc'], ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</loc>' . "\n";
-
-            if ($entry['lastmod'] !== null) {
-                $xml .= '    <lastmod>' . htmlspecialchars($entry['lastmod'], ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</lastmod>' . "\n";
-            }
-
-            $xml .= '  </url>' . "\n";
-        }
-
-        return $xml . '</urlset>' . "\n";
+        return \App\Support\Seo\SitemapXml::urlset(array_map(
+            static fn (array $entry) => [
+                'loc' => $entry['loc'],
+                'lastmod' => $entry['lastmod'],
+                'alternates' => \App\Support\Seo\PublicLocales::alternates($entry['loc'], $default),
+            ],
+            $entries
+        ));
     }
 }

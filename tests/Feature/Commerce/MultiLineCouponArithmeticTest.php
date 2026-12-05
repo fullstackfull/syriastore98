@@ -327,22 +327,47 @@ class MultiLineCouponArithmeticTest extends SecurityTestCase
     }
 
     /**
-     * A zero in either column means "no limit", not "limit of zero" — the reading
-     * `couponSpendRefusal()` already uses (`!= 0.0`). Getting this wrong would refuse every
-     * ordinary coupon, since both columns default to 0.
+     * AN ABSENT LIMIT IS NO LIMIT. A ZERO MAXIMUM IS NOT — OWNER RULING `J181`, 2026-12-03.
+     *
+     * **THIS CASE USED TO ASSERT THE OPPOSITE OF HALF OF ITSELF, AND THE RED TEST WAS THE RULING
+     * TALKING.** It posted `minimum_spend => 0, maximum_spend => 0` and asserted the coupon still
+     * applied, on the ground that "both columns default to 0, so this would silently disable every
+     * coupon in the catalogue". Two things were wrong with that:
+     *
+     *   1. **The premise is false.** `database/migrations/2023_12_29_092412_create_coupons_table.php`
+     *      declares both columns `integer()->nullable()` with **no default**, so an unfilled column
+     *      is NULL and never 0. Measured on the booted schema, both directions.
+     *   2. **The owner has since ruled that zero must NEVER mean unlimited** (`J181`), so the
+     *      reading this case pinned is no longer the product's. `CLAUDE.md` §6 rule 8: before
+     *      rewriting a test that pins a behaviour, look for a ruling — and here the ruling is why.
+     *
+     * **AND THE OLD INPUT COULD NOT TELL THE TWO READINGS APART ANYWAY**, which is `CLAUDE.md` §6
+     * rule 9 exactly: with a non-negative basket, "a minimum of zero" and "no minimum" admit the
+     * same baskets, so the row proved nothing about the minimum either. The case is therefore split
+     * so each column moves on its own, against a basket worth something.
      */
-    public function test_a_zero_spend_limit_is_no_limit(): void
+    public function test_an_absent_spend_limit_is_no_limit_but_a_zero_maximum_is_not(): void
     {
         [, $store] = $this->tenant();
         $customer = $this->shopper($store);
         $this->basketFor($store, $customer, 3);
-        $this->coupon($store, 'NOLIMIT', ['minimum_spend' => 0, 'maximum_spend' => 0]);
+        $this->coupon($store, 'NOLIMIT', ['minimum_spend' => null, 'maximum_spend' => null]);
+        $this->coupon($store, 'ZEROMAX', ['minimum_spend' => 0, 'maximum_spend' => 0]);
 
-        $data = $this->cartList($store, $customer, 'NOLIMIT');
+        $absent = $this->cartList($store, $customer, 'NOLIMIT');
 
-        $this->assertEqualsWithDelta(self::FLAT, (float) ($data['total_coupon_price'] ?? -1), 0.005,
-            'A coupon with minimum_spend = 0 and maximum_spend = 0 was refused. Both columns '
-            . 'default to 0, so this would silently disable every coupon in the catalogue.');
+        $this->assertEqualsWithDelta(120.0, (float) ($absent['total_final_price'] ?? -1), 0.005,
+            'Premise: a 120.00 basket was priced; an empty product_list reports a 0 discount too.');
+        $this->assertEqualsWithDelta(self::FLAT, (float) ($absent['total_coupon_price'] ?? -1), 0.005,
+            'A coupon with NULL in both spend columns was refused. An unfilled limit is no limit, '
+            . 'and that half of the reading is unchanged by J181.');
+
+        $zero = $this->cartList($store, $customer, 'ZEROMAX');
+
+        $this->assertEqualsWithDelta(0.0, (float) ($zero['total_coupon_price'] ?? -1), 0.005,
+            'A coupon whose maximum_spend is 0 discounted a 120.00 basket by '
+            . ($zero['total_coupon_price'] ?? '?') . '. Owner ruling J181: zero must never mean '
+            . 'unlimited. The three states are driven in full by CouponSpendLimitRulingTest.');
     }
 
     // =============================================================================================
@@ -562,7 +587,7 @@ class MultiLineCouponArithmeticTest extends SecurityTestCase
      * do that: its running allowance was a hard cap.
      *
      * NEGATIVE `carts.qty` IS REACHABLE TODAY, which is why this is a live cart-read defect and not
-     * a thought experiment: `GuardsGatewayReturn.php:621-627` names `BoostSalesController` and
+     * a thought experiment: `GuardsGatewayReturn.php:622-628` names `BoostSalesController` and
      * `FrequentlyProductController` writing `$qty = $request->qty` into `carts.qty` with no
      * validation, on plain `web` routes, in vendored code this project must not edit (S29).
      *

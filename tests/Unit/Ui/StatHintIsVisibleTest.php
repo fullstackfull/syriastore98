@@ -208,9 +208,20 @@ class StatHintIsVisibleTest extends TestCase
      * `<span class="ss-stat__value" >` for every tile WITHOUT a hint, which is most of them. That
      * is invisible in a browser and fatal to an exact-markup assertion:
      * `Feature\DesignSystem\SaleByReportHonestyTest::test_the_sales_report_separates_counts_from_money`
-     * asserts the literal `ss-stat__value"> 7 </span>` to prove the order COUNT renders as a bare
+     * asserted the literal `ss-stat__value"> 7 </span>` to prove the order COUNT renders as a bare
      * number rather than as money, and the space broke it. The behaviour was never wrong; the
      * markup was, and the full Feature gate caught it before the push.
+     *
+     * THAT LITERAL IS GONE AS OF 2026-12-01, AND THIS PARAGRAPH IS CORRECTED RATHER THAN DELETED,
+     * because the second break is the more instructive one. `P5-11`'s own `aria-describedby` --
+     * added by this very component and asserted two cases below -- sits BETWEEN the class attribute
+     * and the bracket on any tile with a hint, and every tile on that report has one. So the
+     * literal could never match again and the failure read as a product regression for a day on the
+     * integration branch. It is now
+     * `assertMatchesRegularExpression('/class="ss-stat__value"[^>]*>\s*7\s*<\/span>/', ...)` --
+     * the PROPERTY the pin was written for, indifferent to which attributes the component grows.
+     * THIS CASE IS STILL WORTH KEEPING: the stray space is a real markup defect in its own right
+     * and one character of Blade away, whatever asserts the sales report.
      *
      * Pinned here because the fix is one character of whitespace in a Blade directive, which is
      * exactly the kind of thing a later edit reintroduces without noticing.
@@ -421,8 +432,10 @@ class StatHintIsVisibleTest extends TestCase
         // backfills them, so a total across stores is only as covered as its least-covered
         // contributor; and the count of stores that have never logged one at all, whose zero
         // cannot be told apart from "never recorded". The last two are conditional, for the reason
-        // `MerchantAnalyticsFigures::visitCoverageNote()` records: a permanent "may be incomplete"
-        // note on every render is wallpaper, not a disclosure.
+        // `VisitCoverage::partialPeriodNote()` records: a permanent "may be incomplete" note on
+        // every render is wallpaper, not a disclosure. (Re-pointed 2026-12-05: the reason and the
+        // sentence are unchanged and both moved out of `MerchantAnalyticsFigures` with the method,
+        // under `ANA-004`(f).)
         // The file count stays at ten because this file already carried four hints.
         // 34 -> 35 and 10 -> 11 files [GAP-195 / OPS-002]: `superadmin/platform_resources.blade.php`,
         // the platform operator's resource measurements, carries ONE `:hint` -- inside a `@foreach`
@@ -478,10 +491,66 @@ class StatHintIsVisibleTest extends TestCase
         // The thirteenth file is the component itself, and it is the one entry here that is not a
         // screen: every future carrier-rendered figure adds disclosure WITHOUT moving this count,
         // so a reader comparing figures shipped against hints added should start from that file.
-        $this->assertCount(33, $hits,
+        // 33 -> 21 and 13 -> 10 files [GAP-152 / P05-04, the adoption half]. THE COUNT WENT DOWN
+        // AND THE DISCLOSURE WENT UP AGAIN, for exactly the reason recorded in the entry above, and
+        // this time on TWELVE tiles rather than six. Every `:hint=` removed here moved to a
+        // `<x-ss.figure>` whose figure is a `App\Support\Metrics\CaveatedFigure`:
+        //
+        //   analytics/index.blade.php      6  Orders, Page views, Conversion, Buyers,
+        //                                     Repeat purchase, Coupon discounts given
+        //   platform/analytics.blade.php   5  Stores, Orders, Page views, Buyers, Repeat purchase
+        //   dashboard/overview.blade.php   1  Order value -- the merchant's headline money figure,
+        //                                     whose hint was composed in a thirty-line raw-PHP
+        //                                     block in the view itself
+        //
+        // The three files leave this census entirely, which is why the file count moves by three.
+        //
+        // WHAT WAS ACTUALLY MISSING FROM THOSE TILES, measured from source before the change rather
+        // than assumed: `CouponRedemption.php:152` attaches `MetricCaveat::FLOAT_PRECISION`
+        // unconditionally -- `order_coupon_details.coupon_discount_amount` is FLOAT -- and the
+        // coupon-discount tile's hand-composed hint never stated it, on `/analytics`, in
+        // `/analytics/export` and in the scheduled-report mail. `GrossMerchandiseValue.php:55`
+        // attaches the same caveat and the dashboard's Order value tile never stated it either.
+        // Both now arrive because `<x-ss.figure>` has no `hint` prop to forget and the carrier's
+        // `hint()` is computed from `caveats()`.
+        //
+        // Pinned by `AnalyticsTilesCarryTheirCaveatsTest` (which enumerates each tile's caveats at
+        // run time rather than listing sentences) and
+        // `DashboardOrderValueStatesItsPrecisionTest`.
+        // 21 -> 22 [ANA-007(h) / P05-15]: `reports/_sales_stats` gains a hint on `Orders`, the last
+        // tile on that card without one. GAP-217 measured it and deliberately did NOT add it --
+        // "`Orders` on that card still has no hint; it is a COUNT, so no money caveat applies, and
+        // giving it a DEFINITION is recorded in GAP-217 rather than slipped in here, because it
+        // would move this number again" -- and ANA-007(h) is the row that asks for it: the
+        // identically named `/analytics` tile HAS a definition, so the same word named the same
+        // quantity, defined on one screen and undefined on the other. The sentence is
+        // `MerchantAnalyticsFigures`' own, moved to `ReportFigureNote` and now read from there by
+        // BOTH screens and by the two sales exports, so there is one definition of `Orders` rather
+        // than two literals that can drift; `ReportFigureNoteIsTheOnlySourceTest` refuses a third
+        // copy. Still a COUNT, so it carries no money caveat -- the hint is a definition only.
+        // The file count stays at ten because `_sales_stats` already had hints.
+        // 22 -> 26 and 10 -> 11 files [ANA-007(g)]: `reports/chart_data` -- the customer report --
+        // gains a hint on ALL FOUR of its summary tiles, which had none between them while the two
+        // charts beneath them both carried a `:note`. That is the whole of clause (g): "the customer
+        // report's four summary tiles disclose nothing, and one silently omits rows". It is a new
+        // file in this census, so the file count moves for the first time since the three that LEFT
+        // it for `<x-ss.figure>`.
+        //
+        // THREE OF THE FOUR SENTENCES ARE NOT NEW TEXT. `Orders` reads the same
+        // `ReportFigureNote::ordersPlaced()` that ANA-007(h) made the single definition of that word
+        // for `/analytics` and the sales card, and the two `is_guest` tiles share one new sentence
+        // naming what that column really splits on. The fourth is the one with an omission: it
+        // states the registration-date predicate unconditionally and appends a COUNT of the
+        // customers it drops only when that count is above zero, so a clean store is not shown
+        // "excluded: 0".
+        //
+        // WHY THE COUNT DOES NOT MAKE THIS FOUR-PLUS-A-VARIANT: the census reads `:hint=`
+        // attributes in source, and the conditional is inside one attribute expression, so a store
+        // with nothing omitted and a store with three omitted are the same single hint here.
+        $this->assertCount(26, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(13, array_unique($hits),
-            'x-ss.stat hints should span thirteen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(11, array_unique($hits),
+            'x-ss.stat hints should span eleven files: ' . implode(', ', array_unique($hits)));
     }
 }

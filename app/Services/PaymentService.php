@@ -378,7 +378,7 @@ class PaymentService
 
     public function process($request, $paymentMethod, $slug, $cartList)
     {
-        $request = $this->stampCheckoutNonce($request);
+        $request = $this->stampCheckoutGateway($this->stampCheckoutNonce($request), $paymentMethod);
 
         switch ($paymentMethod) {
             case 'stripe':
@@ -611,8 +611,45 @@ $requestData['store_id'] = $store->id;
             throw new \Exception('Paymera API Error: ' . ($responseData['ErrorMessage'] ?? 'Unknown Error'));
 
         } catch (\Throwable $e) {
-            \Log::error('PAYMERA DEBUG - Final Error: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage());
+            /*
+             * OWNER DECISION `J63` (`GAP-402`) — A PAYER IS NOT SHOWN THE GATEWAY'S OWN WORDS.
+             *
+             * > *"Use generic safe shopper-facing payment refusals with a correlation reference.
+             * > Keep necessary sanitized diagnostic information in authorized operator logs. Never
+             * > expose credentials, sensitive provider payloads or customer payment data."*
+             *
+             * This was two statements, and both were the finding:
+             *
+             *     \Log::error('PAYMERA DEBUG - Final Error: ' . $e->getMessage());
+             *     return redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage());
+             *
+             * The throw above is `'Paymera API Error: ' . ($responseData['ErrorMessage'] ?? ...)`,
+             * so that text is GATEWAY-AUTHORED and of unknown content — and a gateway that echoes
+             * an invalid field back would echo `terminalId`, which with the username used as the
+             * Bearer token IS this merchant's gateway credential. `GAP-402` bounded the exposure
+             * rather than guessing it: `Http::post()` is called without `->throw()`, so a
+             * `RequestException` carrying the response body is never raised here. **The browser was
+             * the worse half** — a log is read by the operator, a flash message by the payer.
+             *
+             * WHY THE FUNNEL RATHER THAN A SENTENCE WRITTEN HERE. `PaymentFailure::redirectBack()`
+             * already is this application's single answer to a payment that could not be started,
+             * and `IntegrationFailureRecordTest` already named these two catches as the unfunnelled
+             * ones — *"routing them through the funnel would change the sentence a merchant is shown
+             * on a payment path, which is a user-visible change to payment behaviour rather than
+             * observability, so it is reported as a finding instead of taken unilaterally."* `J63`
+             * is the owner authorising that change. A second generic-refusal path beside the funnel
+             * would be the divergence `J4` had just finished removing one rail along.
+             *
+             * THE TWO VALUES PASSED TO `$redact` ARE THE ONES THIS METHOD IS HOLDING. Nobody here
+             * knows what Paymera's error field looks like, so no pattern for it could be anything
+             * but a guess — but the credential that must not appear in it is in scope, and is
+             * removed from the logged message by equality.
+             *
+             * The separate `Log::error` is gone: the funnel logs at `warning`, which is INSIDE the
+             * observability inventory's floor (`error` is deliberately outside it), so the refusal
+             * is now a line somebody has stated a destination and a reader for.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'paymera', [$terminal_id, $username]);
         }
     }
 
@@ -651,7 +688,43 @@ private function processPaymera00000($request, $slug)
                 'notes'       => 'Store Purchase - ' . $store->name,
             ];
 
-            \Log::info('PAYMERA DEBUG - Final Payload:', $payload);
+            /*
+             * THE OUTGOING REQUEST IS STILL RECORDED; THE CREDENTIAL IS NOT.
+             *
+             * This read `\Log::info('PAYMERA DEBUG - Final Payload:', $payload)`, which put the
+             * WHOLE array in the log file — including `terminalId`, the merchant's Paymera terminal
+             * identifier. With the username that is used as the Bearer token on the very next
+             * statement, that is the merchant's gateway credential, at rest, in a file whose
+             * retention nobody has reasoned about.
+             *
+             * MEASURED RATHER THAN ASSUMED, because the two cases carry different obligations:
+             * there is NO cardholder data on this path. The shopper pays on Paymera's own page and
+             * this payload carries only `lang`, `terminalId`, `amount`, two callback URLs and a
+             * note. So this is a merchant credential, not a PAN — narrower than the worst case,
+             * and still not something a log file may hold.
+             *
+             * THE PATTERN IS THIS FILE'S OWN. The Delivery Syria hand-off logs
+             * `'authorization' => 'Bearer token exists'` with a `token_length` and never the
+             * secret; the same shape is used here, so a MISCONFIGURED terminal id (empty, or
+             * truncated by a bad copy-paste) is still diagnosable from the log without the value
+             * being in it.
+             *
+             * THE RECORD IS KEPT rather than deleted: it is the reconciliation trail for an
+             * outgoing payment request, and dropping it would trade one gap for another. Pinned by
+             * `PaymentPathLoggingTest::test_the_paymera_payload_log_carries_no_credential`, in both
+             * directions — a log that carried nothing at all would fail it too.
+             */
+            \Log::info('Paymera outgoing request', [
+                'order_id' => $orderId,
+                'store_id' => $store->id ?? null,
+                'terminal_id_present' => $terminal_id !== null && $terminal_id !== '',
+                'terminal_id_length' => strlen((string) $terminal_id),
+                'lang' => $payload['lang'] ?? null,
+                'amount' => $payload['amount'] ?? null,
+                'callbackURL' => $payload['callbackURL'] ?? null,
+                'triggerURL' => $payload['triggerURL'] ?? null,
+                'notes' => $payload['notes'] ?? null,
+            ]);
 
             // إضافة الهيدر هنا
             $paymeraResponse = \Illuminate\Support\Facades\Http::withHeaders([
@@ -669,8 +742,17 @@ private function processPaymera00000($request, $slug)
             throw new \Exception('Paymera API Error: ' . ($responseData['ErrorMessage'] ?? 'Unknown Error'));
 
         } catch (\Throwable $e) {
-            \Log::error('PAYMERA DEBUG - Final Error: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage());
+            /*
+             * THE SAME REPAIR AS THE LIVE ARM ABOVE — owner decision `J63` (`GAP-402`), whose row
+             * names this copy explicitly: *"and the dead `processPaymera00000()` does the same."*
+             *
+             * `PaymentPathLoggingTest` pins the premise that this method is unreachable, so fixing
+             * it changes no behaviour today. It is fixed anyway, for the reason the register row
+             * gives: a leak left in a dormant copy is a leak that comes back the day somebody
+             * revives the method, and it would come back without the paragraph explaining why it
+             * was wrong.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'paymera', [$terminal_id, $username]);
         }
     }
     
@@ -1318,8 +1400,25 @@ private function processPaymera00000($request, $slug)
                     'environment' => $coingate_mode,
                     // sandbox OR live
                     'auth_token' => $coingate_auth_token,
-                    'curlopt_ssl_verifypeer' => FALSE
-                    // default is false
+                    /*
+                     * `#137` / owner ruling 2026-12-04: "Require valid certificate verification for
+                     * payment and settlement channels. Do not disable certificate validation as a
+                     * compatibility workaround."
+                     *
+                     * This passed FALSE, and the comment beside it -- "default is false" -- was wrong
+                     * about the library it configures: `app/Coingate/Coingate.php` declares
+                     * `public static $curlopt_ssl_verifypeer = true`. So the application was overriding
+                     * a SAFE default with an unsafe one on a payment-initiation path. The request
+                     * carries the store's `coingate_auth_token` in an Authorization header and the
+                     * response's `payment_url` is where the buyer is redirected, so an interceptor could
+                     * read the credential and send the buyer elsewhere while this application believed a
+                     * CoinGate order had been created.
+                     *
+                     * Passed explicitly rather than omitted: this census exists to say that a default is
+                     * not evidence. `CURLOPT_SSL_VERIFYHOST` is asserted at the one transport site every
+                     * CoinGate caller shares.
+                     */
+                    'curlopt_ssl_verifypeer' => true
                 )
             );
 
@@ -2093,7 +2192,20 @@ private function processPaymera00000($request, $slug)
 
             curl_setopt($ch, CURLOPT_POSTFIELDS, $fields_string);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER, false`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             $url_forward = str_replace('"', '', stripslashes(curl_exec($ch)));
             curl_close($ch);
             $this->redirect_to_merchant($url_forward);
@@ -2549,20 +2661,103 @@ private function processPaymera00000($request, $slug)
                 }
             }
         }
+        /*
+         * `P4-F064` — THE GUEST PER-USER COUPON CAP CRASHED THIS WRITER IN BOTH DIRECTIONS, AND
+         * COULD THEREFORE NEVER ACTUALLY REFUSE ANYTHING.
+         * =========================================================================================
+         *
+         * This block enforces `coupon_limit_user` for a guest, who has no principal to count uses
+         * on. It read:
+         *
+         *     $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])
+         *         ->where('store_id', $store->id)->first();
+         *     $coupon_email = $coupon->PerUsesCouponCount();
+         *     ...
+         *     return $this->error(['message' => __('This coupon has expired.')]);
+         *
+         * **CRASH 1 — THE EMPTY ARRAY.** `coupon_info` is NOT the caller's here:
+         * `PaymentController::processCoupon()` discards the posted one and substitutes the server's
+         * resolution (`P1-ORD-02` criterion 2), and its REFUSAL arm returns `'coupon_info' => []`
+         * precisely so the caller's array cannot survive a declined coupon. `processOrder()` merges
+         * that, and `$request->coupon_code` is still the code the shopper typed — so this block ran
+         * with a non-null code and an EMPTY `coupon_info`, and `[]['coupon_id']` is
+         * `Undefined array key`, which Laravel raises as an `ErrorException`. Measured: **HTTP 500,
+         * no order, basket intact**, for a guest typing a code the store does not have, an expired
+         * one, or one whose `minimum_spend` they do not meet. `Coupon::where('id', null)` then
+         * resolves nothing and `PerUsesCouponCount()` is a call on null a line later.
+         *
+         * **CRASH 2 — THE REFUSAL ITSELF.** `$this->error()` returns a `JsonResponse`, and the
+         * `cod`/`bank_transfer` arm of `PaymentController::processPayment()` does
+         * `new RedirectResponse($response->getTargetUrl())`. Measured:
+         * `BadMethodCallException: Method Illuminate\Http\JsonResponse::getTargetUrl does not
+         * exist` — **so on the one path where the cap fires, the shopper got a 500 instead of the
+         * message, and the cap has never been able to refuse an order as a refusal.** This one is
+         * now `redirect()->back()->with('error', ...)` and the message string is unchanged, so no
+         * shopper-visible text or translation moves.
+         *
+         * **CORRECTED BY THE INDEPENDENT REVIEW: THIS PARAGRAPH SAID "EVERY OTHER REFUSAL IN THIS
+         * METHOD IS A REDIRECT", WHICH IS FALSE -- AND THE TRUE STATEMENT IS WORSE.** SIX
+         * `$this->error()` returns remain in this method, each handed to the `cod`/`bank_transfer`
+         * arm that calls `getTargetUrl()`, i.e. the exact `BadMethodCallException` fixed above. The
+         * review MEASURED reachability rather than asserting it: three are DEAD
+         * (`decrementStockOrFail()` returns null on every branch while `$rejectOnShortfall` is
+         * false) and a fourth is effectively unreachable, but **three are reachable** -- a product
+         * or variant row vanishing between the pre-flight and the loop, or a cart line with
+         * `product_id = 0`.
+         *
+         * **AND THOSE THREE ARE WORSE THAN A 500.** They sit INSIDE the stock loop and ABOVE
+         * `DB::beginTransaction()`, while `restoreStockDecrements()` runs only from that
+         * transaction's catch -- so lines already decremented are never given back. **Stock
+         * consumed, no order, HTTP 500.** Registered with `GAP-413` rather than widened into this
+         * fix, because the remedy is a give-back question on a money path and not a message
+         * change; what must not happen meanwhile is a reader inferring from the sentence above
+         * that the class is closed.
+         *
+         * **THE COUPON IS RESOLVED FROM THE CODE, WHICH IS WHAT THE RULE IS ABOUT.**
+         * `Coupon::findByExactCode()` is the resolver `apply_coupon()` itself uses — store-scoped,
+         * exact match, and portable (`P01-SEC-14 C4`: a `BINARY` comparison was MySQL-only and
+         * returned 500 on SQLite). Keying the cap on the code rather than on a parallel id means
+         * the cap and the discount cannot disagree about which coupon is in play, and the block no
+         * longer depends on a key whose emptiness is a legitimate server answer.
+         *
+         * **NO COUPON MEANS NO CAP, DELIBERATELY.** A code that resolves to nothing in this store
+         * skips the block: there is no per-user limit to enforce on a coupon that does not exist,
+         * `processCoupon()` has already decided not to discount it, and the shopper pays full price
+         * and gets their order. Refusing the checkout there would be a new business rule.
+         *
+         * **THE E-MAIL COMPARISON IS NOW CASE-INSENSITIVE AND TRIMMED, matching the signed-in arm.**
+         * `Coupon::usesByCustomer()` already normalises both sides; this arm compared raw strings, so
+         * `A@b.test` and `a@b.test` were different shoppers to the guest cap and the same shopper to
+         * the signed-in one. That asymmetry IS the evasion, and the remedy is to make the two arms
+         * agree rather than to invent a third rule.
+         */
         if (!auth('customers')->user()) {
             if ($request->coupon_code != null) {
-                $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])->where('store_id', $store->id)->first();
-                $coupon_email = $coupon->PerUsesCouponCount();
-                $i = 0;
-                foreach ($coupon_email as $email) {
-                    if ($email == $request->billing_info['email']) {
-                        $i++;
-                    }
-                }
+                $coupon = Coupon::findByExactCode(
+                    trim((string) $request->coupon_code),
+                    fn ($query) => $query->where('store_id', $store->id)
+                );
 
-                if (!empty($coupon->coupon_limit_user)) {
+                if ($coupon !== null && !empty($coupon->coupon_limit_user)) {
+                    /* `billing_info` arrives as an array from the storefront form and as a JSON
+                       string from some callers; `handleCustomerRegistration()` normalises the same
+                       way. A missing e-mail counts as no prior use rather than crashing. */
+                    $billing = is_string($request->billing_info)
+                        ? (array) json_decode($request->billing_info, true)
+                        : (array) $request->billing_info;
+                    $buyerEmail = strtolower(trim((string) ($billing['email'] ?? '')));
+
+                    $i = 0;
+                    if ($buyerEmail !== '') {
+                        foreach ($coupon->PerUsesCouponCount() as $used) {
+                            if (strtolower(trim((string) $used)) === $buyerEmail) {
+                                $i++;
+                            }
+                        }
+                    }
+
                     if ($i >= $coupon->coupon_limit_user) {
-                        return $this->error(['message' => __('This coupon has expired.')]);
+                        return redirect()->back()->with('error', __('This coupon has expired.'));
                     }
                 }
             }
@@ -2690,7 +2885,15 @@ private function processPaymera00000($request, $slug)
                 }
             }
         } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
-            $coupon_info = is_object($requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] : $requests_data['cartlist']['coupon_info'];
+            /* `P4-F064`. `cartlist` CAN CARRY A `coupon_code` AND NO `coupon_info`, and the read was
+               unguarded. `PaymentController::processCoupon()`'s refusal arm returns
+               `'coupon_info' => []` (`P1-ORD-02` criterion 2) and the cart payload keeps the code
+               the shopper typed, so a DECLINED coupon reaches here with the key absent or empty:
+               `Undefined array key "coupon_info"`, raised as an `ErrorException`. The guard below
+               makes an absent key mean the same as an empty one, which is the branch already
+               written for it. */
+            $coupon_info = $requests_data['cartlist']['coupon_info'] ?? null;
+            $coupon_info = is_object($coupon_info) ? (array) $coupon_info : $coupon_info;
             if (isset($coupon_info) && $coupon_info) {
                 $coupon_price = ($coupon_info['coupon_final_amount'] ?? 0);
             } else {
@@ -2814,7 +3017,7 @@ $products_weight_array[] = [
                                 }
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $ProductStock, $settings);
                                         }
@@ -2822,7 +3025,7 @@ $products_weight_array[] = [
                                     }
                                 }
                                 if (isset($settings['out_of_stock_threshold']) && $ProductStock->stock <= $settings['out_of_stock_threshold']) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $ProductStock, $settings);
                                         }
@@ -2838,7 +3041,7 @@ $products_weight_array[] = [
                                     return $this->error($stockFailure);
                                 }
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $datas, $settings);
                                         }
@@ -2846,7 +3049,7 @@ $products_weight_array[] = [
                                     }
                                 }
                                 if (isset($settings['out_of_stock_threshold']) && $datas->product_stock <= $settings['out_of_stock_threshold']) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $datas, $settings);
                                         }
@@ -2895,7 +3098,7 @@ $products_weight_array[] = [
                                 return $this->error($stockFailure);
                             }
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
-                                if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock", json_decode($settings['notification']))) {
+                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::low_stock_threshold($Product, $settings);
                                     }
@@ -2903,7 +3106,7 @@ $products_weight_array[] = [
                             }
 
                             if (isset($settings['out_of_stock_threshold']) && $Product->product_stock <= $settings['out_of_stock_threshold']) {
-                                if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock", json_decode($settings['notification']))) {
+                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::out_of_stock($Product, $settings);
                                     }
@@ -3033,10 +3236,17 @@ $products_weight_array[] = [
         $order->is_guest = $is_guest;
         $order->product_id = $prodduct_id_array;
         $order->product_json = json_encode($products);
-        $order->product_price = $product_price;
+        /* GAP-143 (a): `orders.product_price` was assigned here from `$product_price`
+           (`$response['total_final_price']`, the cart's tax-inclusive merchandise figure). It is
+           now derived below the `final_price` branches -- see the note there. */
         $order->coupon_price = $coupon_price;
         $order->delivery_price = $delivery_price;
         $order->tax_price = $tax_price;
+        /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+           where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+           partial-payment arms, where it is not. Null means "final_price is the basket total".
+           Declared before the branches so a new arm has to choose. */
+        $basketTotalOwed = null;
         if (!auth('customers')->user()) {
             if ($planShippingMethod == "on") {
                 $order->final_price = $total_sub_price + $delivery_price;
@@ -3050,6 +3260,10 @@ $products_weight_array[] = [
             // the module's own server-side ManageDeposit(); see
             // PaymentController::resolvePartialPaymentAmounts() for the same
             // repair on the storefront path.
+            /* GAP-1395: `final_price` on this arm is the module's DEPOSIT, not the amount owed for
+               the basket -- the remainder lives in the PartialPayments module's own tables. The
+               basket total is what the plain arm of this writer would have charged. */
+            $basketTotalOwed = $planShippingMethod == "on" ? $total_sub_price + $delivery_price : $total_sub_price;
             $order->final_price = $this->resolvePartialPaymentDeposit(
                 $request,
                 $slug,
@@ -3103,8 +3317,20 @@ $products_weight_array[] = [
                 $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
                 $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                 if ($planShippingMethod == "on") {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $total_sub_price + $delivery_price;
                     $order->final_price = RewardPointDiscount::applyTo($total_sub_price + $delivery_price, $saveRewardPrice);
                 } else {
+                    /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                       component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                       owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                       from that or the stored merchandise (and the vendored reward accrual that reads it)
+                       shrinks by the discount. See OrderPriceComponents' docblock. */
+                    $basketTotalOwed = $total_sub_price;
                     $order->final_price = RewardPointDiscount::applyTo($total_sub_price, $saveRewardPrice);
                 }
             } else {
@@ -3116,6 +3342,17 @@ $products_weight_array[] = [
             }
         }
         event(new AddAdditionalFields($order, $request->all(), $store));
+        /*
+         * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+         * MERCHANDISE, DERIVED SO THE ROW RECONCILES BY IDENTITY.
+         * See `App\Support\Commerce\OrderPriceComponents::productPriceFor()` for why it is
+         * derived rather than threaded through the cart payload, and for exactly what it equals when
+         * a discount is recorded. It cannot move a charge: `final_price` is already decided.
+         */
+        $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+            $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+        );
         $order->payment_comment = !empty($requests_data['payment_comment']) ? $requests_data['payment_comment'] : '';
         $order->payment_type = $requests_data['payment_type'];
         // DERIVED, not asserted — see App\Services\PaymentVerificationService.
@@ -3232,9 +3469,53 @@ $products_weight_array[] = [
        
 
             // add in Order Coupon Detail table start
+            /*
+             * `GAP-413`. `coupon_info` IS THE CALLER'S WHEN NO `coupon_code` IS POSTED, AND THIS
+             * BLOCK WROTE A FOREIGN STORE'S COUPON INTO `user_coupons`.
+             * =========================================================================================
+             *
+             * FOUND BY THE INDEPENDENT REVIEW OF THE `P4-F064` FIX, AND IT CONTRADICTS WHAT THAT FIX
+             * ASSERTS 700 LINES UP. The guest-cap block's comment says *"`coupon_info` is NOT the
+             * caller's here: `processCoupon()` discards the posted one"*. True -- **only when
+             * `coupon_code` is non-empty.** `PaymentController::processCoupon()` returns EARLY with
+             * two keys and **no `coupon_info` at all** when the code is absent, so
+             * `$request->merge((array) $couponData)` has nothing to overwrite it with, the caller's
+             * posted array survives in the request bag, and `$request->all()` at the top of this
+             * method carries it here. The refutation was narrower than its name, which is the
+             * "negative that passes for the wrong reason" shape -- and the test that claimed it
+             * posted a `coupon_code` in every case.
+             *
+             * `Coupon::find()` CARRIED NO STORE PREDICATE and `Coupon` is not in
+             * `config/tenancy.php`'s `scoped_models`, so it reached every tenant's coupons.
+             *
+             * WHAT IT COST, BOUNDED, because the bound decides the severity: **no money moved on the
+             * attacker's own order** -- `$coupon_price` stays 0 on this branch and `final_price`
+             * derives from the server-built `total_sub_price`, so they could not discount themselves.
+             * What they could do is spend ANOTHER STORE'S promotion: exhaust store B's `coupon_limit`
+             * so it reads as used up for every legitimate shopper, and -- with a named store-B
+             * shopper's address in `billing_info`, since `PerUsesCouponCount()` has no store
+             * predicate either -- consume that shopper's `coupon_limit_user`.
+             *
+             * THE IDENTITY FIELDS NOW COME FROM THE RESOLVED ROW, NOT FROM THE REQUEST, so a caller
+             * cannot label their own store's coupon with another's name or code either.
+             *
+             * **THE TWO MONEY COLUMNS DELIBERATELY STILL READ THE REQUEST, GUARDED, AND THAT IS A
+             * BOUNDARY RATHER THAN AN OVERSIGHT.** On the applied branch `coupon_info` IS the
+             * server's own resolution, so those values are correct there; redefining what
+             * `order_coupon_details.coupon_discount_amount` and `coupon_final_amount` MEAN is
+             * `P4-F120`'s subject ("`orders.coupon_price` records the coupon's headline amount, not
+             * the discount given"), which is an open owner decision on another lane's path. So a
+             * caller can still write their own figures into those two columns **for a coupon their
+             * own store owns**, while `orders.coupon_price` stays 0 -- recorded in `GAP-413` rather
+             * than fixed by inventing a money rule here.
+             */
             if (!empty($requests_data['coupon_info'])) {
-                $coupon_data = $requests_data['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                $coupon_data = (array) $requests_data['coupon_info'];
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])
+                        ->where('store_id', $store->id)
+                        ->first()
+                    : null;
                 if ($Coupon) {
                     // coupon stock decrease end
 
@@ -3242,13 +3523,60 @@ $products_weight_array[] = [
                     $OrderCouponDetail = new OrderCouponDetail();
                     $OrderCouponDetail->order_id = $order->id;
                     $OrderCouponDetail->product_order_id = $order->product_order_id;
-                    $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                    $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                    $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                    $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                    $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                    $OrderCouponDetail->coupon_id = $Coupon->id;
+                    /*
+                     * THE IDENTITY FIELDS COME FROM THE RESOLVED ROW, **THROUGH THE SAME
+                     * EXPRESSIONS `apply_coupon()` USES TO BUILD `coupon_info` IN THE FIRST
+                     * PLACE** — `ApiController`'s `$coupon->coupon_name ?? '-'`,
+                     * `$coupon->coupon_type ?? 'percentage'`, `SetNumber($coupon->discount_amount
+                     * ?? 0)`.
+                     *
+                     * **THESE FOUR FIELDS CLOSE A MONEY PATH, AND AN EARLIER VERSION OF THIS NOTE
+                     * CALLED THE CHANGE TIDYING. IT IS NOT** — corrected by the independent
+                     * review, which pointed out that I had UNDER-claimed my own fix.
+                     * `coupon_discount_type` and `coupon_discount_number` are **inputs to the
+                     * REFUND ARITHMETIC**: `Order::returnedAmountOf()` reads the number and
+                     * branches on `$detail->coupon_discount_type == 'percentage'` to compute
+                     * `$returned * number / 100`, and the return writer does the same. So before
+                     * this change an anonymous visitor could post
+                     * `coupon_discount_type=percentage` with any `coupon_discount_number` beside
+                     * their OWN store's `coupon_id` -- no cross-tenant step needed -- and change
+                     * what a later return subtracts from `final_price`. **And nothing failed when
+                     * these four lines were reverted**, because the applied-branch case drives the
+                     * branch where row and request agree and the foreign-coupon case never reaches
+                     * the assignments;
+                     * `GuestCouponRecheckTest::test_posted_identity_fields_cannot_steer_the_recorded_coupon`
+                     * is what closes that, and reverting them now reds three cases.
+                     *
+                     * **THE FORMATTING, SEPARATELY, IS COPIED FOR READABILITY AND NOT FOR
+                     * CORRECTNESS — MEASURED IN BOTH DIRECTIONS.** The
+                     * first version of this fix read the RAW columns, and I suspected that changed
+                     * the record, because `coupon_info['coupon_discount_number']` is
+                     * `SetNumber(...)`. **It does not.**
+                     * `2024_02_07_090758_create_order_coupon_details_table.php` declares
+                     * `$table->float('coupon_discount_number')`, so the column numericises
+                     * whatever string it is handed -- `'10.00'` and `10` store identically, on
+                     * MySQL too (`CLAUDE.md`: `float()` emits a `double`). The suspicion is
+                     * recorded because an unfounded hazard in a comment costs the next reader the
+                     * same as an over-claimed safety does.
+                     *
+                     * So these expressions mirror `apply_coupon()`'s so that a reader comparing
+                     * the two sites sees one shape, and
+                     * `GuestCouponRecheckTest::test_an_applied_coupon_records_the_same_figures_it_always_did`
+                     * pins the figures NUMERICALLY -- which is what the column stores, and what
+                     * `WebCheckoutCouponRedemptionTest` does not cover (it checks that a posted
+                     * payload cannot steer the ROW, not what the row's number is).
+                     *
+                     * So on the applied branch these are byte-identical to the request's values,
+                     * and on the caller-supplied branch they are the row's own — which is the half
+                     * that matters: a caller can no longer label a coupon with another's name.
+                     */
+                    $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                    $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                    $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                    $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
                 
                     $OrderCouponDetail->save();
 
@@ -3256,7 +3584,7 @@ $products_weight_array[] = [
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                     $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 
@@ -3264,22 +3592,56 @@ $products_weight_array[] = [
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                /* `P4-F064`. THE DISPLAY BLOCK IS OUTSIDE `if ($Coupon)` AND READ THREE KEYS
+                   UNGUARDED, so it ran for a DECLINED coupon too — `coupon_data` is then the empty
+                   array `processCoupon()` substitutes, and `['coupon_discount_amount']` is
+                   `Undefined array key`: HTTP 500 after the order row had already been written.
+                   This was the LAST of the three crash sites on that one path and the only one past
+                   the writer.
+
+                   The keys are still set when there is no coupon, with harmless values rather than
+                   left absent, because a consumer reading `coupon.price` unguarded would merely
+                   move the crash. When the keys ARE present the strings are byte-for-byte what they
+                   were. */
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
-                    $discount_string .= $CURRENCY;
+
+                if (!empty($coupon_data)) {
+                    $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0);
+                    if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
+                        $discount_string .= $CURRENCY;
+                    } else {
+                        $discount_string .= '%';
+                    }
+
+                    $discount_string .= ' ' . __('for all products');
                 } else {
-                    $discount_string .= '%';
+                    $discount_string = null;
                 }
 
-                $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
-                $order_array['coupon']['discount_string'] = $discount_string ?? null;
+                $order_array['coupon']['discount_string'] = $discount_string;
                 $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0.00);
             } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
-                $coupon_data = is_object($requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] : $requests_data['cartlist']['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                /* `P4-F064`, and THIS is the site a guest actually reached: with `coupon_info` an
+                   empty array from `processCoupon()`'s refusal, the `if` above is false, this
+                   `elseif` is true because the cart payload still holds the code, and BOTH
+                   `['coupon_info']` and `['coupon_id']` were read unguarded — `Undefined array key`,
+                   i.e. HTTP 500 on an ordinary guest COD checkout with a coupon the server had
+                   already declined. Measured through `POST {slug}/process-order` for an unknown
+                   code, an expired coupon and an unmet `minimum_spend`.
+
+                   No coupon id means no coupon record, which is the correct outcome for a declined
+                   coupon and is what the existing `if ($Coupon)` already does for an id that
+                   resolves to nothing. */
+                $coupon_data = $requests_data['cartlist']['coupon_info'] ?? null;
+                $coupon_data = (array) (is_object($coupon_data) ? (array) $coupon_data : $coupon_data);
+                /* `GAP-410`. THE MIRROR ARM, AND IT WAS MY OWN BLIND SPOT: the `P4-F064` fix added
+                   the id guard here and NOT the store predicate, so the `GAP-413` hole stayed open
+                   on the `cartlist` branch of the same method. Same shape, same remedy. */
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null;
                 if ($Coupon) {
                     // coupon stock decrease end
 
@@ -3287,13 +3649,39 @@ $products_weight_array[] = [
                     $OrderCouponDetail = new OrderCouponDetail();
                     $OrderCouponDetail->order_id = $order->id;
                     $OrderCouponDetail->product_order_id = $order->product_order_id;
-                    $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                    $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                    $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                    $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                    $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                    /*
+                     * `GAP-410`, THIRD PASS ON THESE FIVE LINES, AND THE THIRD TIME THIS ARM WAS
+                     * MISSED BY A CHANGE THAT FIXED ITS FIFTEEN SIBLINGS.
+                     *
+                     * `GAP-413` added the id guard here and not the store predicate. `GAP-410`
+                     * added the predicate here and not the identity fields. So the row's claim
+                     * that *"the recorded identity fields now come off the resolved row at all
+                     * fifteen sites"* was FALSE of exactly the arm its own note labels *"MY OWN
+                     * BLIND SPOT"*. Made identical to its siblings now.
+                     *
+                     * **AND THE "LIVE HOLE" CLAIM FOR THIS ARM IS RETRACTED, which is the honest
+                     * resolution of two of my own statements that could not both be true.**
+                     * `$requests_data['cartlist']` is SERVER-BUILT -- `prepareFinalRequestData()`
+                     * merges the server's own array and this method has no other caller, which is
+                     * what the `GAP-413` note itself relied on when it declined to widen that fix.
+                     * So `GAP-410`'s sentence *"the GAP-413 hole stayed open on the cartlist
+                     * branch"* OVER-CLAIMED: the predicate here is **defence in depth**, not the
+                     * closing of a reachable cross-tenant write. The identity fields are brought
+                     * into line for consistency and for the `??` guards, not because a caller can
+                     * reach them today.
+                     *
+                     * The `??` guards are the P4-F064 crash shape fifteen lines above this: five
+                     * unguarded reads meant a resolvable `coupon_id` arriving without a
+                     * `coupon_name` was an `Undefined array key` -- **a 500 AFTER the order row was
+                     * written.**
+                     */
+                    $OrderCouponDetail->coupon_id = $Coupon->id;
+                    $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                    $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                    $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                    $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
                 
                     $OrderCouponDetail->save();
 
@@ -3301,7 +3689,7 @@ $products_weight_array[] = [
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                     $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 
@@ -3309,18 +3697,35 @@ $products_weight_array[] = [
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                /* `P4-F064`. THE DISPLAY BLOCK IS OUTSIDE `if ($Coupon)` AND READ THREE KEYS
+                   UNGUARDED, so it ran for a DECLINED coupon too — `coupon_data` is then the empty
+                   array `processCoupon()` substitutes, and `['coupon_discount_amount']` is
+                   `Undefined array key`: HTTP 500 after the order row had already been written.
+                   This was the LAST of the three crash sites on that one path and the only one past
+                   the writer.
+
+                   The keys are still set when there is no coupon, with harmless values rather than
+                   left absent, because a consumer reading `coupon.price` unguarded would merely
+                   move the crash. When the keys ARE present the strings are byte-for-byte what they
+                   were. */
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
-                    $discount_string .= $CURRENCY;
+
+                if (!empty($coupon_data)) {
+                    $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0);
+                    if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
+                        $discount_string .= $CURRENCY;
+                    } else {
+                        $discount_string .= '%';
+                    }
+
+                    $discount_string .= ' ' . __('for all products');
                 } else {
-                    $discount_string .= '%';
+                    $discount_string = null;
                 }
 
-                $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
-                $order_array['coupon']['discount_string'] = $discount_string ?? null;
+                $order_array['coupon']['discount_string'] = $discount_string;
                 $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0.00);
             }
 
@@ -3961,7 +4366,20 @@ private function webhook(
             \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachmentStore($slug, $request);
         }
         $ch = curl_init();
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+        /*
+         * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+         * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+         * channels. Do not disable certificate validation as a compatibility workaround. Use
+         * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYHOST, false`, so any interceptor
+         * could present their own certificate and both read the merchant's credential and REWRITE
+         * the answer. libcurl's defaults are already these two values, but a default is not
+         * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+         * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+         * set, so the trust anchor is the operating system's own store -- the provider-supported
+         * configuration, and the one thing a deployment can manage without a code change.
+         */
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $parameters);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -4094,7 +4512,30 @@ private function webhook(
                 ->failUrl(route('store.payment.status', $slug))
                 ->renderView();
         } catch (\Throwable $e) {
-            \Log::debug($e->getMessage());
+            /*
+             * RAISED FROM `debug`, AND THE CONTROL FLOW IS UNTOUCHED.
+             *
+             * This read `\Log::debug($e->getMessage())`. `debug` is BELOW the observability
+             * inventory's floor — `SecurityLogInventoryTest::LEVELS` is literally
+             * `['critical', 'warning']` — so a PayHere checkout that failed on this server left no
+             * record any census reads or any operator looks at, while the payer was redirected
+             * back with the gateway's own message. A payment that fails invisibly is the worst
+             * shape on this path.
+             *
+             * `warning` AND NOT `critical`: nothing was captured and no order was written, so this
+             * is a failed attempt rather than money in an unknown state. The exception is still
+             * SWALLOWED and the redirect is byte-identical — raising a log level is not a licence
+             * to change what a payer sees, and that would be a payment-path change rather than an
+             * observability one.
+             *
+             * THE MESSAGE IS THE CONTEXT, NOT THE TITLE, so the inventory keys on a stable
+             * sentence rather than on whatever the gateway said this time.
+             */
+            \Log::warning('PayHere checkout could not be started; the payer was returned to the checkout.', [
+                'slug' => $slug ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
             return redirect()->back()->with('error', __($e->getMessage()));
         }
     }
@@ -4401,7 +4842,20 @@ private function webhook(
         curl_setopt($ch, CURLOPT_HEADER, FALSE);
         curl_setopt($ch, CURLOPT_POST, TRUE);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, FALSE);
+        /*
+         * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+         * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+         * channels. Do not disable certificate validation as a compatibility workaround. Use
+         * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER, FALSE`, so any interceptor
+         * could present their own certificate and both read the merchant's credential and REWRITE
+         * the answer. libcurl's defaults are already these two values, but a default is not
+         * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+         * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+         * set, so the trust anchor is the operating system's own store -- the provider-supported
+         * configuration, and the one thing a deployment can manage without a code change.
+         */
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         $response = curl_exec($ch);
 
         curl_close($ch);
@@ -4545,7 +4999,20 @@ private function webhook(
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($data),
-            CURLOPT_SSL_VERIFYPEER => 0,
+            /*
+             * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+             * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+             * channels. Do not disable certificate validation as a compatibility workaround. Use
+             * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER => 0`, so any interceptor
+             * could present their own certificate and both read the merchant's credential and REWRITE
+             * the answer. libcurl's defaults are already these two values, but a default is not
+             * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+             * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+             * set, so the trust anchor is the operating system's own store -- the provider-supported
+             * configuration, and the one thing a deployment can manage without a code change.
+             */
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER => array(
                     "content-type:application/json"
                 ),
@@ -4616,7 +5083,17 @@ private function webhook(
             return redirect($senangPay->processPayment());
 
         } catch (\Exception $e) {
-            \Log::debug($e->getMessage());
+            /*
+             * RAISED FROM `debug` for the same reason as the PayHere arm above: below the
+             * observability floor, a failed SenangPay checkout was invisible on the server while
+             * the payer was redirected with the gateway's message. `warning`, because nothing was
+             * captured; the swallow and the redirect are unchanged.
+             */
+            \Log::warning('SenangPay checkout could not be started; the payer was returned to the checkout.', [
+                'slug' => $slug ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
             return redirect()->back()->with('error', $e->getMessage());
         }
     }
@@ -5429,7 +5906,19 @@ private function webhook(
                 'form_params' => $sslcommerz_data,
                 'timeout' => 30,
                 'connect_timeout' => 30,
-                'verify' => false,
+                /*
+                 * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+                 * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+                 * channels. Do not disable certificate validation as a compatibility workaround. Use
+                 * provider-supported trust configuration."* This site set `'verify' => false`, so any interceptor
+                 * could present their own certificate and both read the merchant's credential and REWRITE
+                 * the answer. libcurl's defaults are already these two values, but a default is not
+                 * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+                 * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+                 * set, so the trust anchor is the operating system's own store -- the provider-supported
+                 * configuration, and the one thing a deployment can manage without a code change.
+                 */
+                'verify' => true,
             ]);
 
             $body = $response->getBody();
@@ -5482,5 +5971,34 @@ private function webhook(
                 ]);
             }
         }
+    }
+
+    /**
+     * Record WHICH RAIL this checkout was initiated for, so no other rail's return can claim it.
+     *
+     * GAP-284. Same mechanism as the nonce: one `merge()` before the switch, so all 46
+     * `Session::put('request_data', ...)` sites inherit it and there is no census to keep in step.
+     *
+     * `$paymentMethod` AND NOT `$request->payment_type`, even though that is where it comes from:
+     * it is the value this switch is about to dispatch on, so the stamp cannot disagree with the
+     * arm that actually ran -- the one property the gate on the return side depends on.
+     *
+     * NOT a verification and NOT an authorization: the shopper chose the rail and this records the
+     * choice. What it removes is the CROSS-RAIL path. See
+     * GuardsGatewayReturn::stateBelongsToAnotherRail() and CrossRailCheckoutAdoptionTest.
+     *
+     * DEFINED AT THE END OF THE CLASS DELIBERATELY -- see that method's docblock: an insertion
+     * higher up made 454 file:line citations stale across 86 files.
+     *
+     * @param  \Illuminate\Http\Request|mixed  $request
+     * @return \Illuminate\Http\Request|mixed  the same value, stamped when it can be
+     */
+    private function stampCheckoutGateway($request, $paymentMethod)
+    {
+        if ($request instanceof Request && is_scalar($paymentMethod) && trim((string) $paymentMethod) !== '') {
+            $request->merge([self::CHECKOUT_GATEWAY_KEY => (string) $paymentMethod]);
+        }
+
+        return $request;
     }
 }

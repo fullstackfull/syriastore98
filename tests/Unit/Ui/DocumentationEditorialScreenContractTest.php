@@ -34,6 +34,15 @@ class DocumentationEditorialScreenContractTest extends TestCase
 
     private const CONTROLLER = 'app/Http/Controllers/DocumentationEditorialController.php';
 
+    /**
+     * The article template, which serves BOTH the public reader's page and the editorial preview.
+     *
+     * In scope for this contract since `I19` put the review form on it: a form target here reaches
+     * the public documentation page as well as the operator's preview, so it is the more exposed of
+     * the two views and the needle list this test used to carry never looked at it.
+     */
+    private const ARTICLE_VIEW = 'resources/views/platform/docs/article.blade.php';
+
     #[Test]
     public function test_the_screen_extends_the_workdo_layout_rather_than_yielding_nothing(): void
     {
@@ -50,19 +59,79 @@ class DocumentationEditorialScreenContractTest extends TestCase
     /**
      * NO WRITE AFFORDANCE. Asserted on the view AND on the controller, because either one alone
      * would leave the other free to grow one.
+     *
+     * -----------------------------------------------------------------------------------------------
+     * **THE VIEW HALF WAS A PROXY AND THE PROXY BROKE ON 2026-12-02. THE CONTRACT DID NOT.**
+     *
+     * It banned the spellings `<form`, `@csrf`, `method="post"` and `<button` outright, with the
+     * reasoning kept verbatim below: *"an article changes state through a reviewed commit to its
+     * front matter, and a button here would write to a filesystem the next deploy replaces"*. That
+     * reasoning is still exactly right and is still the contract.
+     *
+     * What the needle list could not express is that owner ruling `I10`/`I19` adds two forms that
+     * write **rows about the process** and nothing about the prose: a review DECISION against a
+     * content hash, and a DELEGATION of the right to read unreleased articles. Neither changes an
+     * article's state, neither touches `resources/docs/`, and the filesystem half of this test —
+     * which is the half that actually defends the corpus — passes unchanged.
+     *
+     * **SO THE SAFE SET IS NOW ENUMERATED RATHER THAN THE DANGEROUS SPELLINGS BANNED.** CLAUDE.md
+     * states the rule and the reason: *"WHEN A CENSUS HUNTS FOR SOMETHING DANGEROUS, ENUMERATE THE
+     * SAFE SET INSTEAD. A list of dangerous spellings is always short by the one nobody thought
+     * of"* — a banned-spelling list is also long by the one that turns out to be legitimate, which
+     * is this case. Every `action=` on the screen must be one of two named process routes, and the
+     * assertion is two-sided: an unknown action fails, and so does a screen with no form at all,
+     * because that would mean the review and delegation affordances had silently gone.
      */
     #[Test]
     public function test_the_screen_offers_no_way_to_change_an_article_state(): void
     {
         $view = $this->sourceWithoutComments(self::VIEW);
 
-        foreach (['<form', '@csrf', 'method="post"', 'method="POST"', '<button'] as $needle) {
-            $this->assertStringNotContainsString($needle, $view,
-                "the editorial screen contains `{$needle}`. The screen is read-only on purpose: an "
-                . 'article changes state through a reviewed commit to its front matter, and a '
-                . 'button here would write to a filesystem the next deploy replaces. If the '
-                . 'workflow is genuinely moving to in-app editing, that is a product decision and '
-                . 'this test is the right place to find out it was made.');
+        /*
+         * EVERY FORM TARGET ON **BOTH** VIEWS, enumerated per view, and the split is the point.
+         *
+         * My first draft asserted one combined set against the LIST and failed, correctly: the
+         * review form is on the ARTICLE view, which is the page a reviewer reads before deciding.
+         * Asserting them separately is strictly stronger than the needle list this replaced, and
+         * stronger than one combined set would have been --
+         *
+         *   - the LIST may reach the delegation route and nothing else;
+         *   - the ARTICLE view may reach the review route and nothing else, **and that view is also
+         *     the PUBLIC reader's page** (`platform/docs/{category}/{article}`), so a third target
+         *     there is a form on a public documentation page. The old needle list did not look at
+         *     this file at all.
+         */
+        $byView = [
+            self::VIEW => ['platform.documentation.delegate'],
+            self::ARTICLE_VIEW => ['platform.documentation.review'],
+        ];
+
+        foreach ($byView as $file => $allowed) {
+            preg_match_all(
+                '#action="\{\{\s*route\(\s*.([a-z._]+).#',
+                $this->sourceWithoutComments($file),
+                $found
+            );
+
+            $targets = array_values(array_unique($found[1] ?? []));
+
+            sort($targets);
+
+            $this->assertSame($allowed, $targets,
+                $file . ' posts to ' . json_encode($targets) . ' and may post only to '
+                . json_encode($allowed) . '. Those write rows about the PROCESS -- a review '
+                . 'decision against a content hash, a delegation of the right to read unreleased '
+                . 'articles -- and nothing about the prose. A different target is either in-app '
+                . 'authoring, which is a product decision and this test is the right place to find '
+                . 'out it was made, or a route that belongs on another screen.');
+        }
+
+        /* AND NO `GET` FORM ON EITHER, because a state-changing GET is reachable from a
+           third-party `<img>` and by link prefetching -- F12 and F14 on this phase's ledger. */
+        foreach ([self::VIEW, self::ARTICLE_VIEW] as $file) {
+            $this->assertStringNotContainsString('method="get"', strtolower($this->sourceWithoutComments($file)),
+                $file . ' carries a GET form. A state-changing GET is reachable from a third-party '
+                . 'image tag and by link prefetching.');
         }
 
         $controller = $this->sourceWithoutComments(self::CONTROLLER);
@@ -73,6 +142,14 @@ class DocumentationEditorialScreenContractTest extends TestCase
                 . 'The documentation corpus is version-controlled content and the application only '
                 . 'reads it.');
         }
+
+        /* AND THE CORPUS PATH ITSELF IS ABSENT FROM THE CONTROLLER, which the needle list above
+           never asserted and which is the claim a reader of this test actually wants: the
+           controller cannot name the directory it is forbidden to write. */
+        $this->assertStringNotContainsString('resources/docs', $controller,
+            'the editorial controller names the documentation corpus directory. Every path into '
+            . 'it is resolved by DocumentationLibrary, which globs and compares slugs -- so the '
+            . 'controller never holds a path at all.');
     }
 
     /**
@@ -99,11 +176,26 @@ class DocumentationEditorialScreenContractTest extends TestCase
                 . 'everybody including the operator.');
         }
 
+        /*
+         * STILL ABSENT FROM THE CONTROLLER, AND THE REASON CHANGED SHAPE ON 2026-12-02 WITHOUT THE
+         * ASSERTION CHANGING.
+         *
+         * The sentence below said the operator is *"the only principal allowed on this screen"*.
+         * That was true and `I10`/`I19` ended it: a delegated reviewer is now admitted. The
+         * assertion stands all the same, and for a sharper reason than before -- `isAbleTo()` ALONE
+         * is still wrong here in BOTH directions, because it refuses the operator (no super-admin
+         * bypass) AND admits any merchant who grants themselves the permission through their own
+         * roles. What admits a delegate is the CONJUNCTION in
+         * `App\Support\Docs\DocumentationEditorialAccess`, and this controller asks it rather
+         * than asking Laratrust directly. So the permission is checked, exactly once, in one place
+         * -- which is what this assertion now pins.
+         */
         $this->assertStringNotContainsString('isAbleTo(', $controller,
-            'the controller uses `isAbleTo()`. There is no super-admin bypass here, so that '
-            . 'refuses the platform operator — the only principal allowed on this screen — while '
-            . 'admitting any merchant who grants themselves the permission through their own '
-            . 'roles.');
+            'the controller uses `isAbleTo()` directly. Alone it is wrong in both directions here: '
+            . 'it refuses the platform operator (there is no super-admin bypass) and it admits any '
+            . 'merchant who grants themselves the permission through their own roles. The '
+            . 'conjunction that admits a delegated reviewer lives in DocumentationEditorialAccess, '
+            . 'and this controller must ask that rather than Laratrust.');
     }
 
     /**

@@ -32,13 +32,39 @@ class OrderDetailContractTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
-    /** Every field name the page posts. A migration must not add to or remove from this set. */
-    private const FIELD_NAMES = ['delivery_boy', 'note', 'note_type', 'order_id', 'payment_status'];
+    /**
+     * Every field name the page posts. A migration must not add to or remove from this set.
+     *
+     * `additional_note` and `delivery_comment` JOINED IT ON 2026-12-04, with `ORD-005`'s
+     * delivery-detail correction form (`order/partials/delivery-detail-edit.blade.php`, posting to
+     * `order-delivery-detail/{id}`). They are the two columns
+     * `App\Support\Orders\DeliveryDataEdit::EDITABLE` permits, and this test is what required
+     * them to be declared here in the same commit rather than appearing unannounced — which is the
+     * whole point of the set, and it worked.
+     *
+     * NOTE that `note` above belongs to the ORDER NOTES card and writes an `order_notes` ROW;
+     * `additional_note` is a column on `orders`. Two different things with similar names, which is
+     * worth knowing before anyone decides the set has a duplicate in it.
+     */
+    private const FIELD_NAMES = [
+        'additional_note', 'delivery_boy', 'delivery_comment', 'note', 'note_type', 'order_id',
+        'payment_status',
+    ];
 
     /** Every route the page targets. */
+    /**
+     * Every route the page targets.
+     *
+     * `order.delivery.detail.update` joined on 2026-12-04 with `ORD-005`'s correction form. Note
+     * that THIS set is asserted one-directionally -- every name must still be referenced -- so
+     * unlike `FIELD_NAMES` above, a new route does NOT fail this test by appearing. It is declared
+     * anyway, because the set's purpose is to say what the page targets, and the value of the
+     * silent half is that a later migration moving this form's target now breaks here instead of
+     * breaking the save.
+     */
     private const ROUTES = [
-        'order.assign', 'order.index', 'order.payment.status', 'order.receipt',
-        'order.return', 'order.status.change', 'shippinglabel.pdf',
+        'order.assign', 'order.delivery.detail.update', 'order.index', 'order.payment.status',
+        'order.receipt', 'order.return', 'order.status.change', 'shippinglabel.pdf',
     ];
 
     private User $merchant;

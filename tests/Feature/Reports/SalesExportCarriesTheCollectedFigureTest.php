@@ -330,9 +330,16 @@ class SalesExportCarriesTheCollectedFigureTest extends SecurityTestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('exports')]
     public function test_the_disclosure_cell_states_no_figure_when_the_ledger_cannot_answer(string $sessionKey, string $uri): void
     {
-        /* A null tile is "the question cannot be asked", not "nothing was collected". The cell
-           must then say exactly what it said before this change -- not "0.00", and not a sentence
-           with an empty value in it. */
+        /* A null tile is "the question cannot be asked", not "nothing was collected". The cell must
+           then state NOTHING about collected money -- not "0.00", and not a sentence with an empty
+           value in it.
+
+           WIDENED BY P05-15(1): this was an identity against the plural precision sentence ALONE,
+           which held because the cell carried nothing else -- and that was the defect, since the
+           file then carried none of the six per-column definitions its screen prints whether or not
+           the ledger answered. The claim this case exists to make is about the COLLECTED figure, so
+           it is now asserted as the absence of one plus the identity against the single source's own
+           null composition, which is the strongest form that is still true. */
         [$merchant] = $this->makeTenant();
 
         Session::put($sessionKey, ['monthList' => ['01-Jan'], 'collection' => null]);
@@ -340,11 +347,20 @@ class SalesExportCarriesTheCollectedFigureTest extends SecurityTestCase
         $note = (string) $this->actingAs($merchant->fresh())->get($uri)->json('figureNote');
 
         $this->assertSame(
-            \App\Support\Metrics\MetricCaveat::message(\App\Support\Metrics\MetricCaveat::MONEY_FLOAT_PRECISION),
+            \App\Support\Reports\ReportFigureNote::salesRowHint(null),
             $note,
             $uri . ': an unavailable ledger figure changed the disclosure cell, so the file says '
             . 'something about collected money that the ledger could not support'
         );
+
+        $this->assertStringContainsString(
+            \App\Support\Metrics\MetricCaveat::message(\App\Support\Metrics\MetricCaveat::MONEY_FLOAT_PRECISION),
+            $note,
+            $uri . ': the row\'s own precision statement is gone'
+        );
+
+        $this->assertStringNotContainsString('payment ledger:', $note,
+            $uri . ': the file states a collected figure the ledger could not support');
     }
 
     public function test_a_tile_present_but_valueless_is_treated_as_unavailable(): void
@@ -366,26 +382,64 @@ class SalesExportCarriesTheCollectedFigureTest extends SecurityTestCase
             'a tile whose value is null produced a sentence promising a figure it does not have');
     }
 
-    public function test_the_two_chart_handlers_are_still_the_unreachable_ones_this_file_declares(): void
+    /**
+     * THE PIN THIS FILE CARRIED IS PROMOTED TO A BEHAVIOURAL CASE, WHICH IS WHAT IT ASKED FOR.
+     *
+     * It used to assert that `order_reports_chart` and `order_reports_chart_data` still contained
+     * `MONTH(` — i.e. that they were still unreachable — and said why:
+     *
+     *     "The split above is load-bearing: the exports are DRIVEN, the chart handlers are PINNED.
+     *      If a later change removes the MySQL-only constructs the handlers become reachable and
+     *      these cases should be promoted to behavioural ones ... This fails then, which is the
+     *      point."
+     *
+     * It failed on 2026-12-01, when the dialect rewrite (`GAP-221`) removed all 43 `MONTH()`/
+     * `YEAR()` projections across the three chart handlers. So the chain is now driven ALL THE WAY:
+     * the chart handler itself writes the session key, and the export reads the figure out of what
+     * the handler really put there rather than out of what this test put there.
+     *
+     * EVERY OTHER CASE IN THIS FILE STILL INJECTS THE SESSION, deliberately. They test what the
+     * export does with a tile that is null, present-but-valueless, or from another store — states
+     * the handler cannot be made to produce on demand. Injection is the right instrument for those
+     * and the wrong one for this, which is the only case that asks whether the two halves are
+     * actually connected.
+     */
+    public function test_the_chart_handlers_themselves_feed_the_export_the_figure_it_prints(): void
     {
-        /*
-         * The split above is load-bearing: the exports are DRIVEN, the chart handlers are PINNED.
-         * If a later change removes the MySQL-only constructs the handlers become reachable and
-         * these cases should be promoted to behavioural ones, exactly as P5-R7-A did for the
-         * product report. This fails then, which is the point.
-         */
-        $src = $this->sourceWithoutComments('app/Http/Controllers/ReportController.php');
+        [$merchant, $store] = $this->makeTenant();
+        $merchant = $merchant->fresh();
 
-        foreach (['order_reports_chart', 'order_reports_chart_data'] as $method) {
-            $at = strpos($src, 'public function ' . $method . '(');
-            $this->assertIsInt($at, $method . ' is gone from the controller');
+        foreach (self::exports() as $label => [$sessionKey, $uri]) {
+            Session::forget($sessionKey);
 
-            $next = strpos($src, 'public function ', $at + 20);
-            $body = substr($src, $at, $next === false ? strlen($src) - $at : $next - $at);
+            $chart = $label === 'line chart' ? '/order-reports-chart' : '/order-reports-chart-data';
 
-            $this->assertGreaterThan(0, preg_match_all('/\bMONTH\s*\(/', $body),
-                $method . ' no longer holds MONTH(, so it may now be suite-reachable -- drive the '
-                . 'screen and promote the source pins in this file to behavioural cases');
+            $chartResponse = $this->actingAs($merchant)->get($chart.'?chart_data=this-month');
+
+            $this->assertSame(200, $chartResponse->status(),
+                $label.': the chart handler did not answer. It was HTTP 500 under this suite until '
+                .'the dialect rewrite, and a MySQL-only construct has probably come back.');
+
+            $this->assertTrue(Session::has($sessionKey),
+                $label.': the handler answered but wrote no `'.$sessionKey.'`, so the export has '
+                .'nothing to replay and would print a file about a window nobody asked for');
+
+            $written = (array) Session::get($sessionKey);
+
+            $this->assertArrayHasKey('collection', $written,
+                $label.': the handler\'s own payload carries no `collection` tile, which is the '
+                .'ledger figure every other case in this file injects by hand');
+            $this->assertSame((int) $store->id, (int) ($written['collection_store_id'] ?? 0),
+                $label.': the handler stamped the tile with another store\'s id');
+
+            $note = (string) $this->actingAs($merchant)->get($uri)->json('figureNote');
+
+            $this->assertStringContainsString(
+                \App\Support\Reports\ReportFigureNote::salesRowHint($written['collection']),
+                $note,
+                $label.': the downloaded file\'s disclosure cell is not the one composed from the '
+                .'figure the handler produced, so the two halves are not connected'
+            );
         }
     }
 }

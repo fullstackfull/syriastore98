@@ -462,6 +462,49 @@ if (! missing('stores')) {
     }
 }
 
+section('P05-19 — products whose store_id is NULL, and what the report repair withholds from them');
+
+/*
+ * ADDED 2026-11-30, ON THE INDEPENDENT REVIEW OF THE P05-19 REPAIR, and it is the one count that
+ * review asked for rather than a defect it found.
+ *
+ * `SalesDownloadableProductDataTable` now confines its `products` reads and its join to the report
+ * store. `products.store_id` is `nullable()` (`create_products_table`), so a product row whose
+ * column was never filled resolves for NOBODY — its own merchant now sees a blank `product_name`
+ * cell and no downloadable link on that report. The ORDER row survives, because the predicate went
+ * into the `ON` clause, so this is a blank cell and not a lost row.
+ *
+ * FAIL-CLOSED, AND THE PREDICATE MUST NOT BE WIDENED. It is also why the sibling `ProductVariant`
+ * read binds by `product_id` instead: `product_variants.store_id` is nullable too, and a predicate
+ * there would silently drop every legitimate variant whose column was never filled. The asymmetry
+ * is deliberate — `products` is the row that SETTLES tenancy, so it is the one that must carry the
+ * predicate; the variant hangs off a product already confined.
+ *
+ * `config/tenancy.php`'s condition 2 names this exact failure mode, "a silent outage that looks
+ * like data loss", which is why it is counted here rather than argued about.
+ */
+if (! missing('products')) {
+    $total = DB::table('products')->count();
+    $nullStore = DB::table('products')->whereNull('store_id')->count();
+    $zeroStore = DB::table('products')->where('store_id', 0)->count();
+
+    printf("  products total            : %d\n", $total);
+    printf("  products with NULL store  : %d\n", $nullStore);
+    printf("  products with store_id 0  : %d\n", $zeroStore);
+
+    if ($nullStore === 0 && $zeroStore === 0) {
+        echo "\n  MEANING: there are none, so the P05-19 repair withholds nothing from any merchant.\n";
+        echo "  Re-run this before concluding the same on a restored production copy -- the suite's\n";
+        echo "  own fixtures always fill the column, so a green reading here says nothing about live\n";
+        echo "  data.\n";
+    } else {
+        echo "\n  MEANING: these products have no resolvable tenant. On the downloadable-sales report\n";
+        echo "  their own merchant now sees a blank name cell and no file link. DO NOT widen the\n";
+        echo "  predicate to admit them -- that reopens the cross-tenant read the repair closed. Fill\n";
+        echo "  the column, or decide deliberately that these rows are retired.\n";
+    }
+}
+
 echo "\n" . str_repeat('=', 78) . "\n";
 echo "Diagnostic complete. Nothing was written.\n";
 

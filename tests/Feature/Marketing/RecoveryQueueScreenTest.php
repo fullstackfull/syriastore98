@@ -97,6 +97,188 @@ final class RecoveryQueueScreenTest extends SecurityTestCase
         $response->assertSee(__('Consent enforcement is off, so no promotional message may be sent automatically.'), false);
     }
 
+    /**
+     * `D1` / `GAP-226` — THE SCREEN SAYS WHETHER AN ACTIVATION POINT HAS BEEN APPROVED.
+     *
+     * *"Release only eligible candidates detected after the approved activation point."* With none
+     * approved — the shipped state — a merchant reading a queue has no way to learn that nothing
+     * below can ever be sent automatically, and would reasonably read the list as a backlog waiting
+     * for a switch. The sentence is the truthful indicator the owner's `D2` asks for, applied here.
+     */
+    public function test_the_screen_says_no_activation_point_is_approved(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $this->candidate($store);
+
+        $this->assertNull(
+            config('marketing_consent.recovery_activation_at'),
+            'premise: an activation point is configured, so this case is measuring the wrong branch'
+        );
+
+        $response = $this->actingAs($this->merchantOn($store, $merchant))->get(self::URI);
+
+        $response->assertOk();
+        $response->assertSee(__('No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.'), false);
+    }
+
+    /**
+     * AND WITH ONE APPROVED IT NAMES IT, AND COUNTS WHAT IT PERMANENTLY EXCLUDES.
+     *
+     * THE COUNT IS THE LOAD-BEARING HALF. `D1` forbids retrospective bulk sending, so the rows
+     * detected before the approval can never go out — and a merchant who is not told will keep
+     * waiting for them. Two rows the wrong side of the line and one the right side, so a count that
+     * read the whole queue would answer 3 and a count that read nothing would answer 0; neither can
+     * be mistaken for 2.
+     *
+     * AND THE OTHER BRANCH's SENTENCE MUST BE GONE, asserted explicitly: a page that printed both
+     * would be telling a merchant that nothing is approved and naming the approval in the same
+     * paragraph.
+     */
+    public function test_the_screen_names_the_activation_point_and_counts_what_it_excludes(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        config(['marketing_consent.recovery_activation_at' => '2026-06-15 11:22:33']);
+
+        $this->candidate($store, RecoveryCandidates::KIND_BASKET, 101)
+            ->forceFill(['detected_at' => '2026-01-01 00:00:00'])->save();
+        $this->candidate($store, RecoveryCandidates::KIND_PAYMENT, 102)
+            ->forceFill(['detected_at' => '2026-02-02 00:00:00'])->save();
+        $this->candidate($store, RecoveryCandidates::KIND_BASKET, 103)
+            ->forceFill(['detected_at' => '2026-11-30 09:00:00'])->save();
+
+        $response = $this->actingAs($this->merchantOn($store, $merchant))->get(self::URI);
+
+        $response->assertOk();
+
+        /*
+         * THE DATE IS SPELLED OUT RATHER THAN COMPUTED FROM THE CODE UNDER TEST. Re-deriving it
+         * with `toDayDateTimeString()` here would assert the view agrees with itself: a mutation
+         * changing the format would change both sides and be invisible. The literal is the format
+         * the merchant reads, and it is the same one the `First seen` column on this screen already
+         * uses, so the two dates on the page cannot be in different styles.
+         */
+        $response->assertSee(
+            __('Automatic follow-up applies only to items first seen after :date.', ['date' => 'Mon, Jun 15, 2026 11:22 AM']),
+            false
+        );
+
+        $response->assertSee(
+            __('Of the items below, :count were first seen before then and will never be followed up automatically. You can still follow them up yourself.', ['count' => '2']),
+            false
+        );
+
+        $response->assertDontSee(
+            __('No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.'),
+            false
+        );
+    }
+
+    /**
+     * AND ANOTHER STORE'S PRE-ACTIVATION ROWS ARE NOT IN THIS MERCHANT'S COUNT.
+     *
+     * The count is a figure on a merchant's own screen and `MarketingRecoveryCandidate` is absent
+     * from `config/tenancy.php`'s `scoped_models`, so no global scope supplies the predicate for
+     * any principal: a reader that forgot it would show one merchant another's numbers, and with
+     * one store in the fixture nothing would say so.
+     */
+    public function test_another_stores_pre_activation_rows_are_not_counted(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        [, $otherStore] = $this->makeTenant();
+
+        config(['marketing_consent.recovery_activation_at' => '2026-06-15 11:22:33']);
+
+        $this->candidate($store, RecoveryCandidates::KIND_BASKET, 201)
+            ->forceFill(['detected_at' => '2026-01-01 00:00:00'])->save();
+
+        foreach ([301, 302, 303] as $subjectId) {
+            $this->candidate($otherStore, RecoveryCandidates::KIND_BASKET, $subjectId)
+                ->forceFill(['detected_at' => '2026-01-01 00:00:00'])->save();
+        }
+
+        $response = $this->actingAs($this->merchantOn($store, $merchant))->get(self::URI);
+
+        $response->assertOk();
+
+        $response->assertSee(
+            __('Of the items below, :count were first seen before then and will never be followed up automatically. You can still follow them up yourself.', ['count' => '1']),
+            false
+        );
+
+        $response->assertDontSee(
+            __('Of the items below, :count were first seen before then and will never be followed up automatically. You can still follow them up yourself.', ['count' => '4']),
+            false
+        );
+    }
+
+    /**
+     * AND THE ARABIC PAGE SAYS IT IN ARABIC.
+     *
+     * COMPARED BETWEEN THE TWO LOCALES AND NOT CHECKED FOR `__()` IN THE SOURCE, for the reason
+     * `EmptyStateTest` records: `__()` falls back to its KEY, so a missing Arabic entry renders
+     * correctly-written English on the Arabic page and every source-level check still passes. That
+     * is the one bilingual failure a source census structurally cannot see.
+     */
+    public function test_the_activation_sentence_is_translated(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $this->candidate($store);
+        $merchant = $this->merchantOn($store, $merchant);
+
+        /*
+         * THE LOCALE IS SET THE WAY THE PRODUCT SETS IT, AND `App::setLocale()` DOES NOT WORK HERE.
+         *
+         * Measured: the first version of this case called `App::setLocale('ar')` before the request
+         * and the page still came back `lang="en" dir="ltr"`. `App\Http\Middleware\SetLocate`
+         * runs on every panel request and re-reads the language from `Session::get('LANGUAGE')`
+         * first, so a locale set in the test body is overwritten before any view renders. That is
+         * the same class of mistake as asserting on a guard a middleware has already answered: the
+         * test was configuring something the request does not read.
+         *
+         * `withSession(['LANGUAGE' => 'ar'])` is what the panel's own language switcher writes, so
+         * this drives the real path.
+         */
+        $en = $this->actingAs($merchant)->withSession(['LANGUAGE' => 'en'])
+            ->get(self::URI)->assertOk()->getContent();
+
+        $ar = $this->actingAs($merchant)->withSession(['LANGUAGE' => 'ar'])
+            ->get(self::URI)->assertOk()->getContent();
+
+        /*
+         * THE PREMISE IS ARABIC SCRIPT ON THE PAGE, AND IT IS NOT `dir="rtl"` — which the first
+         * version of this case asserted and which was the wrong question. Measured:
+         * `layouts/app.blade.php` renders `dir` from `$setting['SITE_RTL']`, a STORE SETTING, not
+         * from the locale, so an Arabic page with that setting off is `dir="ltr"` and correct. A
+         * premise keyed on it would have failed against a working translation.
+         */
+        $this->assertMatchesRegularExpression(
+            '~\p{Arabic}~u',
+            $ar,
+            'premise: the Arabic request rendered no Arabic script at all, so the locale never '
+            . 'changed and the comparisons below are between two identical pages'
+        );
+
+        /*
+         * THE LITERAL AND NEVER `__()` AT ASSERTION TIME, and the first version of this case got it
+         * wrong in a way worth recording: `__()` in the test BODY resolves under whatever locale the
+         * last request left behind, so after the Arabic request it returned the ARABIC string and
+         * the case asserted the Arabic sentence was on the ENGLISH page. The English key IS the
+         * English sentence here (`en.json` maps each key to itself), so the literal is both the key
+         * and the expected English text, and it cannot be moved by a leaked locale.
+         */
+        $english = 'No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.';
+
+        $this->assertStringContainsString($english, $en, 'premise: the English page does not carry the sentence');
+
+        $this->assertStringNotContainsString(
+            $english,
+            $ar,
+            'the Arabic page renders the ENGLISH activation sentence, so `__()` fell back to its key'
+        );
+
+    }
+
     public function test_the_screen_offers_no_control_that_could_send(): void
     {
         [$merchant, $store] = $this->makeTenant();

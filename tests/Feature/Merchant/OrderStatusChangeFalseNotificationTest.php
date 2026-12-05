@@ -172,7 +172,7 @@ class OrderStatusChangeFalseNotificationTest extends SecurityTestCase
             );
         }
 
-        // 79 of 95 models are Cachable and the suite runs on CACHE_STORE=array, so a row written
+        // most models are Cachable and the suite runs on CACHE_STORE=array, so a row written
         // here is invisible to the read inside the controller unless the cache is flushed -- and
         // `getAdminAllSetting()` additionally memoises the owner under `user_<id>`.
         (new EmailTemplate)->flushCache();

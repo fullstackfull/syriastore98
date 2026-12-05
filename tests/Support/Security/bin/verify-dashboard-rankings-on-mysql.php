@@ -23,6 +23,22 @@
  *      grouped or aggregated; `plan_id` is grouped and the other two are aggregates, so it should
  *      be legal -- but "should be" is the thing being tested.
  *
+ * WHAT THIS SCRIPT DOES **NOT** CHECK, SAID PLAINLY BECAUSE ITS COUPON QUERY IS A COPY OF THE
+ * RANKING'S SQL SHAPE AND NOT A CALL INTO THE SHIPPED CODE. It reproduces the `GROUP BY` and the
+ * `ORDER BY` on an aggregate alias, which is its subject and is unaffected by any predicate; it has
+ * never carried the ranking's inclusion rule. That was already true of `GAP-231`'s settled
+ * predicate and it is true of the existence predicate owner decision `J48` (2026-11-29) left in
+ * place, so **the coupon ranking measured here is not the one the screen computes** -- it omits
+ * `EXISTS (plan_orders.order_id = plan_user_coupons.order)`. The plan half DOES call
+ * `Plan::most_purchese_plan()` and is therefore the shipped figure.
+ *
+ * Dated 2026-11-29 rather than silently corrected, because the omission does not weaken the subject:
+ * the rule itself is driven through `App\Support\Operator\OperatorPlanRankings` by
+ * `tests/Support/Security/bin/measure-j48-ranking-rule.php` beside this file, on both engines. This
+ * script was re-run after `J48` on MariaDB 10.11.14 with `ONLY_FULL_GROUP_BY` in force --
+ * **13 checks, 0 failed** -- so the delegation `Plan::most_purchese_plan()` now performs, and the
+ * `GROUP BY` shapes it did not change, are legal on production's engine and mode.
+ *
  * `ONLY_FULL_GROUP_BY` IS SET EXPLICITLY AND THAT IS THE POINT. MySQL 8 enables it by default;
  * MariaDB does not. A probe on a MariaDB default would pass without exercising the restriction and
  * would be worthless as evidence about production. The mode is set on the session and asserted
@@ -72,14 +88,34 @@ function fatal(string $why): never
 
 $database = 'ss_probe_dash_' . bin2hex(random_bytes(4));
 
+/*
+ * A SOCKET IS NOW ACCEPTED, AND WITHOUT IT THIS SCRIPT COULD NOT MEASURE ANYTHING IN A CONTAINER
+ * THAT HAS A PERFECTLY GOOD SERVER. The docblock above explains why this probe uses a TCP
+ * `ssprobe` account rather than root: MariaDB's root authenticates over the unix socket, which
+ * PDO over 127.0.0.1 cannot satisfy. That reasoning is right and the conclusion was wrong -- the
+ * answer is to PASS THE SOCKET, not to require a second account that nothing in this repository
+ * creates. Measured 2026-12-01: with no `ssprobe` user this script printed its PRECONDITION NOT
+ * MET banner against a running 10.11.14-MariaDB; with SS_PROBE_SOCKET it measures.
+ *
+ * `SS_PROBE_SOCKET` (or `DB_SOCKET`) switches to the socket and defaults the account to root with
+ * an empty password, which is what socket authentication means. `SS_PROBE_USER`/`SS_PROBE_PASS`
+ * still override, and with no socket the old TCP `ssprobe` default is untouched.
+ */
+$ssProbeSocket = getenv('SS_PROBE_SOCKET') ?: (getenv('DB_SOCKET') ?: '');
+$ssProbeUser = getenv('SS_PROBE_USER') ?: ($ssProbeSocket !== '' ? 'root' : 'ssprobe');
+$ssProbePass = getenv('SS_PROBE_PASS') !== false
+    ? getenv('SS_PROBE_PASS')
+    : ($ssProbeSocket !== '' ? '' : 'ssprobe');
+
 Config::set('cache.default', 'array');
 Config::set('database.connections.probe', [
     'driver' => 'mysql',
     'host' => '127.0.0.1',
     'port' => 3306,
     'database' => null,
-    'username' => getenv('SS_PROBE_USER') ?: 'ssprobe',
-    'password' => getenv('SS_PROBE_PASS') ?: 'ssprobe',
+    'unix_socket' => $ssProbeSocket,
+    'username' => $ssProbeUser,
+    'password' => $ssProbePass,
     'charset' => 'utf8mb4',
     'collation' => 'utf8mb4_unicode_ci',
     'prefix' => '',
@@ -89,8 +125,11 @@ Config::set('database.connections.probe', [
 try {
     DB::connection('probe')->statement("CREATE DATABASE `{$database}` CHARACTER SET utf8mb4");
 } catch (\Throwable $e) {
-    fatal('could not create a throwaway database on 127.0.0.1:3306 as '
-        . (getenv('SS_PROBE_USER') ?: 'ssprobe') . ' -- ' . $e->getMessage());
+    fatal('could not create a throwaway database over '
+        . ($ssProbeSocket !== '' ? 'socket ' . $ssProbeSocket : '127.0.0.1:3306')
+        . ' as ' . $ssProbeUser . ' -- ' . $e->getMessage()
+        . ($ssProbeSocket === '' ? ' (if this is "Access denied for user \'root\'@\'localhost\'",'
+            . ' set SS_PROBE_SOCKET=/run/mysqld/mysqld.sock)' : ''));
 }
 
 Config::set('database.connections.probe.database', $database);

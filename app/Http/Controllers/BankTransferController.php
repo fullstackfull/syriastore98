@@ -129,7 +129,10 @@ class BankTransferController extends Controller
      * there is no check here. What was missing was everything downstream of it:
      *
      *   - NOT IDEMPOTENT. The handler re-granted the plan on every call regardless of the
-     *     order's current status, and assignPlan() resets plan_expire_date to now()+period
+     *     order's current status, and assignPlan() rewrites plan_expire_date (now()+period, or
+     *     -- since owner ruling J28, 2026-12-02 -- the merchant's own unexpired expiry +period
+     *     when the approved order is for the plan they already hold, so a second approval of the
+     *     same order adds a whole period rather than resetting to the same date)
      *     (User.php). A double-submit, a browser retry or a refresh therefore extended a
      *     subscriber's term for free, as many times as the button was pressed. The status
      *     guard below is the fix; it is the one behaviour change in this method.
@@ -139,8 +142,41 @@ class BankTransferController extends Controller
      *     between them left an order marked Approved with no plan granted.
      *   - Nothing was audited, on the one surface that converts money into entitlement.
      */
+    /**
+     * REFUSE ANYTHING THAT IS NOT THE PLATFORM OPERATOR. GAP-307.
+     *
+     * `orderapprove()`'s own docblock said verbatim that it carried no in-handler check, and it is
+     * the one in this bucket that matters most: it sets `payment_status = 'Approved'` and calls
+     * `assignPlan()`, so it turns money into an entitlement. `PlatformOperatorOnly` was the SOLE
+     * control on it, and neither route uses route-model binding, so `SubstituteBindings` could not
+     * answer 404 ahead of the gate either.
+     *
+     * `instanceof User` BEFORE `isOperator()`, the same order `PlatformOperatorOnly:113` uses:
+     * `isOperator()` reads `->type` off whatever it is handed and `'type'` is in
+     * `Customer::$fillable`. And `isOperator()` rather than a raw `!==` comparison, because it
+     * normalises a trailing space the way MySQL's PAD SPACE comparison does.
+     *
+     * `abort(403)` matches what the middleware already answers, so no principal that succeeds
+     * today sees a different response.
+     */
+    private function refuseUnlessPlatformOperator()
+    {
+        $actor = auth()->user();
+
+        if (! $actor instanceof \App\Models\User || ! \App\Policies\UserPolicy::isOperator($actor)) {
+            abort(403, __('Permission denied.'));
+        }
+
+        return null;
+    }
+
     public function orderapprove($id)
     {
+        // GAP-307: the gate is no longer the only control on this write.
+        if ($refusal = $this->refuseUnlessPlatformOperator()) {
+            return $refusal;
+        }
+
         $order = PlanOrder::find($id);
 
         if (! $order) {
@@ -188,6 +224,11 @@ class BankTransferController extends Controller
      */
     public function orderreject($id)
     {
+        // GAP-307: the gate is no longer the only control on this write.
+        if ($refusal = $this->refuseUnlessPlatformOperator()) {
+            return $refusal;
+        }
+
         $order = PlanOrder::find($id);
 
         if (! $order) {

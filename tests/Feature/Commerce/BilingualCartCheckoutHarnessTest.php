@@ -156,6 +156,32 @@ use Tests\Feature\Security\SecurityTestCase;
  * `test_no_workdo_module_is_loaded_so_these_are_the_first_party_cart_paths` asserts that premise
  * rather than leaving it implicit, because a module silently loading would change which code the
  * rest of the file measures.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE ONE GAP THIS FILE NAMED FOR ITSELF IS NOW CLOSED BY A SECOND HARNESS (2026-11-30).
+ *
+ * `GAP-128`'s remaining entry, verbatim: *"no rendered-browser capture, so **visual** RTL
+ * correctness is not measured — only `dir`, `lang` and string content — which matters because the
+ * storefront loads the runtime Tailwind JIT CDN."* That is now
+ * `tests/Support/bin/measure-bilingual-cart-checkout-live.cjs`, with its server half
+ * `render-bilingual-cart-checkout.php`. It is a script and not a test case deliberately: it needs
+ * Chromium, and a conditionally-skipped test would break the declared known-outcome set.
+ *
+ * MEASURED, 12 configurations (cart and checkout x ar/en x light, dark-by-attribute and
+ * dark-by-OS-preference), `APP_DEBUG=false` with `.phpdebugbar` excluded by ancestor:
+ *
+ *     direction  the DOM-first child of a laid-out basket row is RIGHT of the DOM-last in all six
+ *                Arabic runs and LEFT in all six English runs — geometry, not the attribute
+ *     contrast   26 (cart) and 44 (checkout) text nodes measured per run against their COMPOSITED
+ *                backdrop; 0 below the WCAG 1.4.3 floor
+ *     premises   the design-system stylesheet really loaded, and the basket really rendered (60
+ *                and 48 elements), neither of which this file can see
+ *
+ * The complements are deliberate and neither is sufficient alone: this file reads the LANGUAGE of
+ * what is printed, which a browser harness cannot judge, and it drives all FOUR layouts; the
+ * browser harness reads the PAINT and the LAYOUT of one theme, which no response assertion can
+ * reach. The script's `--self-test` corrupts the capture once per detector and refuses to report
+ * anything if a detector fails to notice.
  */
 class BilingualCartCheckoutHarnessTest extends SecurityTestCase
 {
@@ -559,7 +585,17 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
             'Checkout Page', 'Create an account for faster checkout and to track your orders',
             'Create an account?', 'Customer Information', 'Description', 'Email Address',
             'Enter Your Phone Number', 'Example', 'First Name', 'Last Name', 'Order Notes',
-            'Payment Method', 'Phone Number', 'Ship To A Different Address?', 'Shipping Address',
+            /* `Payment receipt` joined on 2026-12-01, from ANOTHER LANE, and this census is how
+               this file found out -- which is the census working rather than a nuisance. The
+               storefront accessibility work added
+               `<label for="payment-receipt" ...>{{ __('Payment receipt') }}</label>` to the
+               checkout: a file-input label that previously had none, so a screen-reader user met
+               an unnamed control. It arrives already translated in BOTH `ar.json` (إيصال الدفع)
+               and `en.json`, checked rather than assumed, so it is a plain translated key and not
+               a new shadow. Added to the declared set; the translation cases below now cover it
+               for free, which is the point of declaring the set rather than sampling it. */
+            'Payment Method', 'Payment receipt', 'Phone Number', 'Ship To A Different Address?',
+            'Shipping Address',
         ], $this->plainKeysIn('front_end/pages/checkout.blade.php'));
 
         /* `Remove item` likewise -- it was `title="Remove item"`. */
@@ -652,22 +688,43 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
         $this->assertStringContainsString(trans('Payment Method', [], 'ar'), $readable);
     }
 
+    /**
+     * PREMISE INVERTED 2026-12-02, ON THIS CASE'S OWN INSTRUCTION AND NOT TO MAKE IT PASS.
+     *
+     * It used to be `the_fallback_layout_declares_no_direction_and_no_shopper_reaches_it`, and it
+     * asserted the ABSENCE of a `dir` on the `resources/views` copy, with this message: *"the
+     * `resources/views` copy of front_end/layouts/app.blade.php now declares a direction (%s). That
+     * is an improvement, and this premise should be rewritten -- but the four copies still have to
+     * agree."* `GAP-760`'s fix gave that copy a real direction, so the case went red against an
+     * improvement and said so itself. The old reasoning, kept verbatim because it is still why the
+     * theme half matters: *"Every theme's own copy DOES declare one, and the theme's copy wins
+     * through `Theme::set()` -> `prependLocation()`. So a shopper always gets a direction."*
+     *
+     * WHAT CHANGED IN THE PRODUCT, measured by the lane that changed it: all three theme copies
+     * link `main-style.css` unconditionally and carry `dir` on `<html>`, and the fallback was the
+     * one copy of four that did neither. On `ar` its conditional loaded only a file that does not
+     * exist in any theme, so nothing loaded at all -- `rgba(0,0,0,0)` and 7 rules against 124.
+     *
+     * The obligation the old message named is the one kept: **the four copies have to agree**, and
+     * that is now asserted in the direction the product actually ships rather than against the
+     * absence it used to have. A test that had been inverted to match a fix would assert only the
+     * fallback; this asserts all four, so losing the direction from any one of them is still red.
+     */
     #[Test]
-    public function the_fallback_layout_declares_no_direction_and_no_shopper_reaches_it(): void
+    public function the_four_storefront_layout_copies_all_declare_a_direction(): void
     {
         $fallback = file_get_contents(resource_path('views/front_end/layouts/app.blade.php'));
         $openingTag = preg_match('/<html[^>]*>/', $fallback, $matches) ? $matches[0] : '';
 
         $this->assertNotSame('', $openingTag, 'the fallback layout has no <html> element');
-        $this->assertStringNotContainsString('dir=', $openingTag, sprintf(
-            'the `resources/views` copy of front_end/layouts/app.blade.php now declares a '
-            . 'direction (%s). That is an improvement, and this premise should be rewritten -- but '
-            . 'the four copies still have to agree.',
+        $this->assertStringContainsString('dir=', $openingTag, sprintf(
+            'the `resources/views` copy of front_end/layouts/app.blade.php has LOST the direction '
+            . '`GAP-760` gave it (%s). A store with an empty `theme_id` renders a theme copy rather '
+            . 'than this one, so the shopper-facing consequence is narrow -- but the four copies '
+            . 'have to agree, and this is the copy that disagreed before.',
             $openingTag
         ));
 
-        /* Every theme's own copy DOES declare one, and the theme's copy wins through
-           Theme::set() -> prependLocation(). So a shopper always gets a direction. */
         foreach (['stylique', 'greentic', 'techzonix'] as $theme) {
             $this->assertStringContainsString('dir=', (string) file_get_contents(
                 base_path('themes/' . $theme . '/views/front_end/layouts/app.blade.php')

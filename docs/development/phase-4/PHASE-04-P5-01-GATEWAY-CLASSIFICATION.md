@@ -105,9 +105,11 @@ contains exactly five `recordVerification()` call sites, naming four payment typ
 |---|---|
 | `app/Http/Controllers/PaymentController.php:733` | `paymera` |
 | `app/Http/Controllers/PaymentController.php:1689` | `paymera` |
-| `app/Http/Controllers/NMIPayController.php:348` | `nmi` |
-| `app/Http/Controllers/KhaltiPaymnetController.php:1055` | `khalti` |
-| `app/Http/Controllers/AuthorizeNetPaymnetController.php:1206` | `authorizenet` |
+| `app/Http/Controllers/NMIPayController.php:366` | `nmi` |
+| `KhaltiPaymnetController::getOrderPaymentStatus()` → `recordVerification(` | `khalti` |
+| `app/Http/Controllers/AuthorizeNetPaymnetController.php:1216` | `authorizenet` |
+
+**ONE CELL OF THE TABLE ABOVE IS KEYED ON A METHOD AND THE OTHER FOUR ARE NOT, AND THAT IS DELIBERATE RATHER THAN SLOPPY.** `KhaltiPaymnetController.php:1065` went stale on 2026-12-02 when the plan rail in the same class took `GuardsPlanActivation`'s replay guard (`GAP-440`): the call moved to `:1125`, same file, same call, same payment type. Nothing caught it — `GatewayClassificationInventoryTest` asserts the SITE COUNT (five) and the TYPE SET, never the line numbers in this table — so it would have sent the next reader to the wrong place to verify a true statement, which `CLAUDE.md` names as worse than a wrong statement. It is CONVERTED rather than re-pointed, per that file's convention (*"cite the METHOD, not the line"*); the other four are left alone because converting a cell nobody has broken is wasted risk, and they will be converted by whoever next breaks one.
 
 Everything else resolves to `Pending`. That is a deliberate owner decision (Phase 01 final execution
 directive, quoted at `PaymentVerificationService.php:50-60`), **not** a verification. The order is
@@ -142,87 +144,105 @@ hand as an unverified gateway capture. `NO GATEWAY` keeps the five gateway terms
 
 Column notes, so nothing here is read as more than it is:
 
-- **what decides it** — the `file:line` that produces this row's classification. For the four types
-  with a verification path it is the `recordVerification()` call; for the retired two it is the
-  list; for every other gateway it is the central `$verification === null` branch, because that is
-  genuinely where the decision is made.
+- **what decides it** — the **member** that produces this row's classification, written
+  ``Class::method()`` → ``the code fragment in it that carries the claim`` (a class constant is cited
+  on its own, since it IS its anchor). For the four types with a verification path the anchor is the
+  `recordVerification()` call; for the retired two it is the list; for every other gateway it is the
+  central `$verification === null` branch, because that is genuinely where the decision is made.
+  **These were `file:line` citations until 2026-12-02 and the key was changed, not corrected** —
+  see §7.1 for why and for what the new key still fails on.
 - **amount reconciled** — whether the captured amount is compared against the order total, i.e.
   membership of `PaymentVerificationService::ENFORCED_PAYMENT_TYPES`
   (`app/Services/PaymentVerificationService.php:65`).
-- **replay claim** — the `file:line` of the claim that stops one payment producing two orders for
-  *this* row's writer. Class A and B share the generic writer's
+- **replay claim** — the **member and anchor** of the claim that stops one payment producing two
+  orders for *this* row's writer. Class A and B share the generic writer's
   `claimGatewayReturn($request, 'storefront-return', …)`; class C each have their own; `cod` and
   `bank_transfer` are claimed on the way *out* of the checkout by `processOrder`'s basket-fingerprint
   `Cache::add` (P4-F018's fix), not by a gateway-return claim, because there is no gateway return.
 - **own check on the order return** — whether the gateway's own code asks the provider anything on
-  the storefront return. Several do. **None of them records the answer**, so the order is `Pending`
-  either way; "answer discarded" is the precise and uncomfortable statement.
+  the storefront return, written ``Class::method()`` → ``the fragment that does the asking`` and
+  then one of exactly **three** qualifications: `(provider call, answer discarded)`,
+  `(provider call, answer refuses)` or `(request field only)`. Several gateways do ask.
+  **None of them records the answer** — the ratchet asserts that the cited member contains no
+  `recordVerification(` at all, which is what makes "answer discarded" a measured statement rather
+  than a turn of phrase — so the order is `Pending` either way.
+  **THE THIRD QUALIFICATION ARRIVED ON 2026-12-02 WITH ONE ROW IN IT, AND IT IS A DIFFERENT CLAIM
+  FROM THE OTHER TWO.** `tap`'s storefront arm now REFUSES the return when the provider does not
+  answer `CAPTURED` (`GAP-1182`), so its answer is neither discarded nor a request field — but it
+  still records nothing, so the row stays `NO VERIFICATION PATH`. Reading those two facts together
+  is the point of a separate word: the arm went from *no control at all* (`isset($request->tap_id)`,
+  which a shopper defeated by deleting a query parameter) to *a real refusal with no PAID half*. **These 14 cells were `file.php:line` until 2026-12-02 and FOUR of the twelve distinct
+  citations were already pointing at the wrong thing**; see §7.3.
 - **test** — the test that drives the classification. For a `VERIFIED` row it is a test that reaches
-  a `Paid` order; for the rest it is the test that pins the `Pending` outcome.
+  a `Paid` order; for the rest it is the test that pins the `Pending` outcome. A cell naming a
+  *particular* case writes it as ``<Class>::<test_case>()``; a cell naming a class alone means the
+  whole class is the evidence (the 47 `UnverifiedGatewayStaysPendingTest` rows are one
+  provider-driven case over every unverified gateway). **Seven of these were `Class:line` until
+  2026-12-02** — see §7.2.
 - **verification blocker** — what a stronger status would require. `first-party` means **no
   credential is needed**: the provider is already being asked and the answer is thrown away, so the
   work is ours. Otherwise the provider's own verify/status endpoint plus the settings keys named,
   whose exact list per provider is `P01-ORD-13-GATEWAY-TEST-REQUIREMENTS.md` §4.
 
-| # | payment type | kind | class | classification | what decides it (`file:line`) | amount reconciled | replay claim (`file:line`) | own check on the order return | test | verification blocker |
+| # | payment type | kind | class | classification | what decides it (member → anchor) | amount reconciled | replay claim (member → anchor) | own check on the order return (member → anchor) | test (class, or case) | verification blocker |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `aamarpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `aamarpay` keys |
-| 2 | `authorizenet` | gateway | C | EXTERNALLY BLOCKED | `AuthorizeNetPaymnetController.php:1206` | no | `AuthorizeNetPaymnetController.php:280` | — | AuthorizeNetCredentialFailureTest (refusal only) | sandbox authorizenet_login_id + authorizenet_transaction_key (E2) |
-| 3 | `bank_transfer` | offline | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:2169` | — | PaymentStatusDerivationTest:165 | — |
-| 4 | `benefit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `benefit` keys |
-| 5 | `braintree` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | BraintreeController.php:197 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 6 | `cashfree` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cashfree` keys |
-| 7 | `cinetpay` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `CinetPayController.php:455` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cinetpay` keys |
-| 8 | `cod` | cash on delivery | D | NO GATEWAY | `PaymentVerificationService.php:265` | no | `PaymentController.php:2169` | — | CodStateMachineTest | — |
-| 9 | `coingate` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `coingate` keys |
-| 10 | `cybersource` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | CyberSourceController.php:296 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 11 | `dpo` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | DPOPayController.php:521 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
-| 12 | `dpopay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | DPOPayController.php:521 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
-| 13 | `easebuzz` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `EasebuzzController.php:316` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `easebuzz` keys |
-| 14 | `esewa` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `esewa` keys |
-| 15 | `fedpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `fedpay` keys |
-| 16 | `flutterwave` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `flutterwave` keys |
-| 17 | `iyzipay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `iyzipay` keys |
-| 18 | `khalti` | gateway | C | VERIFIED | `KhaltiPaymnetController.php:1055` | yes | `KhaltiPaymnetController.php:332` | — | KhaltiAmountBindingTest:207 + GatewayStockBeforeVerificationTest:371 | test khalti_public_key/khalti_secret_key (E3; provider half only) |
-| 19 | `lottery product` | off-gateway literal | — | NO GATEWAY | `PaymentVerificationService.php:303` | no | `—` | — | PaymentStatusDerivationTest:260 | — |
-| 20 | `mercado` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mercado` keys |
-| 21 | `midtrans` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `midtrans` keys |
-| 22 | `mollie` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mollie` keys |
-| 23 | `myfatoorah` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | MyFatoorahController.php:115 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 24 | `nepalste` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `nepalste` keys |
-| 25 | `nmi` | gateway | C | VERIFIED | `NMIPayController.php:348` | yes | `NMIPayController.php:322` | — | UnguardedOrderWriterTrustBoundaryTest:404 | live nmi_api_private_key (provider half only) |
-| 26 | `other_payment` | not selectable | — | NO GATEWAY | `Models/Setting.php:124` | no | `—` | — | RetiredProviderSurfaceTest:243 | — |
-| 27 | `ozow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | OzowController.php:302 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `ozow` keys |
-| 28 | `paddle` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paddle` keys |
-| 29 | `paiementpro` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaiementProPaymentController.php:399` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paiementpro` keys |
-| 30 | `payfast` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payfast` keys |
-| 31 | `payhere` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3428` | — | RetiredProviderSurfaceTest | — |
-| 32 | `paymentwall` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paymentwall` keys |
-| 33 | `paymera` | gateway | C | VERIFIED | `PaymentController.php:733, :1689` | yes | `PaymentController.php:696` | — | PaymentStatusDerivationTest + PaymeraCallbackVerificationTest + PaymeraStatusPollTest | GATE G(4): live signature field, algorithm, secret, captured-amount field |
-| 34 | `paynow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | PaynowController.php:228 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 35 | `paypal` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paypal` keys |
-| 36 | `paystack` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paystack` keys |
-| 37 | `paytabs` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytabs` keys |
-| 38 | `paytm` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytm` keys |
-| 39 | `paytr` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytr` keys |
-| 40 | `payu` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | PayUPaymentController.php:204 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payu` keys |
-| 41 | `phonepe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | PaymentController.php:3349 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 42 | `pos` | off-gateway literal | — | NO GATEWAY | `PaymentVerificationService.php:303` | no | `—` | — | PaymentStatusDerivationTest:260 | — |
-| 43 | `powertranz` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | PowertranzPaymentController.php:413 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 44 | `razorpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `razorpay` keys |
-| 45 | `senagepay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | SenangPayController.php:122 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
-| 46 | `senangpay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | SenangPayController.php:122 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
-| 47 | `skrill` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `skrill` keys |
-| 48 | `sofort` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sofort` keys |
-| 49 | `sslcommerz` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sslcommerz` keys |
-| 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
-| 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
-| 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | PaymentController.php:3381 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:339` | no | `PaymentController.php:4995` | — | GatewayClassificationInventoryTest | — |
-| 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | PaymentController.php:3367 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
-| 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:4995` | — | PaymentStatusDerivationTest:165 | — |
-| 56 | `xendit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3428` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Xendit` keys |
-| 57 | `yookassa` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3428` | — | RetiredProviderSurfaceTest | — |
+| 1 | `aamarpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `aamarpay` keys |
+| 2 | `authorizenet` | gateway | C | EXTERNALLY BLOCKED | `AuthorizeNetPaymnetController::getOrderPaymentStatus()` → `recordVerification(` | no | `AuthorizeNetPaymnetController::getOrderPaymentStatus()` → `claimGatewayReturn($request, 'authorizenet'` | — | AuthorizeNetCredentialFailureTest (refusal only) | sandbox authorizenet_login_id + authorizenet_transaction_key (E2) |
+| 3 | `bank_transfer` | offline | D | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | `PaymentController::processOrder()` → `Cache::add(` | — | `PaymentStatusDerivationTest::test_offline_and_unseamed_payment_types_keep_their_behaviour()` | — |
+| 4 | `benefit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `benefit` keys |
+| 5 | `braintree` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `BraintreeController::storeGetBraintreeStatus()` → `$gateway->transaction()->sale(` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 6 | `cashfree` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cashfree` keys |
+| 7 | `cinetpay` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `CinetPayController::getProductStatus()` → `claimGatewayReturn($request, 'cinetpay'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cinetpay` keys |
+| 8 | `cod` | cash on delivery | D | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `isCashOnDelivery($type)` | no | `PaymentController::processOrder()` → `Cache::add(` | — | CodStateMachineTest | — |
+| 9 | `coingate` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `coingate` keys |
+| 10 | `cybersource` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `CyberSourceController::storePayWithCyberSourceData()` → `\Http::withHeaders($headers)->post($apiEndpoint, $requestData)` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 11 | `dpo` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `DPOPayController::storeGetDPOStatus()` → `$data['response']['Result']` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
+| 12 | `dpopay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `DPOPayController::storeGetDPOStatus()` → `$data['response']['Result']` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
+| 13 | `easebuzz` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `EasebuzzController::getProductStatus()` → `claimGatewayReturn($request, 'easebuzz'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `easebuzz` keys |
+| 14 | `esewa` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `esewa` keys |
+| 15 | `fedpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `fedpay` keys |
+| 16 | `flutterwave` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `flutterwave` keys |
+| 17 | `iyzipay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `iyzipay` keys |
+| 18 | `khalti` | gateway | C | VERIFIED | `KhaltiPaymnetController::getOrderPaymentStatus()` → `recordVerification(` | yes | `KhaltiPaymnetController::getOrderPaymentStatus()` → `claimGatewayReturn($request, 'khalti'` | — | `KhaltiAmountBindingTest::test_a_confirmed_capture_writes_a_paid_order()` + `GatewayStockBeforeVerificationTest::test_a_verified_guest_capture_completes_and_reports_khaltis_status_code()` | test khalti_public_key/khalti_secret_key (E3; provider half only) |
+| 19 | `lottery product` | off-gateway literal | — | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | — | — | `PaymentStatusDerivationTest::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today()` | — |
+| 20 | `mercado` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mercado` keys |
+| 21 | `midtrans` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `midtrans` keys |
+| 22 | `mollie` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mollie` keys |
+| 23 | `myfatoorah` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `MyFatoorahController::paymentCallback()` → `$mfObj->getPaymentStatus($paymentId, 'PaymentId')` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 24 | `nepalste` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `nepalste` keys |
+| 25 | `nmi` | gateway | C | VERIFIED | `NMIPayController::getNMIProductStatus()` → `recordVerification(` | yes | `NMIPayController::getNMIProductStatus()` → `claimGatewayReturn($request, 'nmi'` | — | `UnguardedOrderWriterTrustBoundaryTest::test_a_legitimate_nmi_charge_still_writes_its_order()` | live nmi_api_private_key (provider half only) |
+| 26 | `other_payment` | not selectable | — | NO GATEWAY | `Models/Setting::paymentList()` → `$Setting_array[2]['status'] = 'off'` | no | — | — | `RetiredProviderSurfaceTest::test_the_storefront_list_loses_exactly_two_gateways_and_keeps_every_other_one()` | — |
+| 27 | `ozow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `OzowController::storeGetOzowStatus()` → `$request['Status'] == 'Complete'` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `ozow` keys |
+| 28 | `paddle` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paddle` keys |
+| 29 | `paiementpro` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaiementProPaymentController::getProductStatus()` → `claimGatewayReturn($request, 'paiementpro'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paiementpro` keys |
+| 30 | `payfast` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payfast` keys |
+| 31 | `payhere` | gateway | B | RETIRED | `RetiredGateways::PROVIDERS` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | RetiredProviderSurfaceTest | — |
+| 32 | `paymentwall` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paymentwall` keys |
+| 33 | `paymera` | gateway | C | VERIFIED | `PaymentController::handlePaymeraCallback()` → `recordVerification(` + `PaymentController::handlePaymeraTrigger()` → `recordVerification(` | yes | `PaymentController::handlePaymeraCallback()` → `Cache::add($ssPaymeraClaim` | — | PaymentStatusDerivationTest + PaymeraCallbackVerificationTest + PaymeraStatusPollTest | GATE G(4): live signature field, algorithm, secret, captured-amount field |
+| 34 | `paynow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaynowController::storeGetPaynowStatus()` → `$this->paynowgetstatus($pay)` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 35 | `paypal` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paypal` keys |
+| 36 | `paystack` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paystack` keys |
+| 37 | `paytabs` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytabs` keys |
+| 38 | `paytm` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytm` keys |
+| 39 | `paytr` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytr` keys |
+| 40 | `payu` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PayUPaymentController::storeGetPayUStatus()` → `$data['status'] == 'true'` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payu` keys |
+| 41 | `phonepe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaymentController::getProductStatus()` → `$phonepe->checkStatus($requests_data['order_id'])` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 42 | `pos` | off-gateway literal | — | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | — | — | `PaymentStatusDerivationTest::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today()` | — |
+| 43 | `powertranz` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PowertranzPaymentController::storeGetPowertranzStatus()` → `->post($url, $request->SpiToken)` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 44 | `razorpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `razorpay` keys |
+| 45 | `senagepay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `SenangPayController::paymentCallback()` → `$request->status_id == 1` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
+| 46 | `senangpay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `SenangPayController::paymentCallback()` → `$request->status_id == 1` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
+| 47 | `skrill` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `skrill` keys |
+| 48 | `sofort` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sofort` keys |
+| 49 | `sslcommerz` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sslcommerz` keys |
+| 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
+| 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
+| 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaymentController::getProductStatus()` → `TapChargeCapture::isCapturedStatus($tapStatus)` (provider call, answer refuses) | UnverifiedGatewayStaysPendingTest + TapStorefrontCaptureVerificationTest | first-party: the refusal is wired, the PAID half is not |
+| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | `PaymentController::whatsapp()` → `Cache::lock('ss_order_intake:` | — | GatewayClassificationInventoryTest + TelegramOrderPaymentStatusTest | — |
+| 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaymentController::getProductStatus()` → `if ($request->status_id == 3)` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
+| 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | `PaymentController::whatsapp()` → `Cache::lock('ss_order_intake:` | — | `PaymentStatusDerivationTest::test_offline_and_unseamed_payment_types_keep_their_behaviour()` | — |
+| 56 | `xendit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Xendit` keys |
+| 57 | `yookassa` | gateway | B | RETIRED | `RetiredGateways::PROVIDERS` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | RetiredProviderSurfaceTest | — |
 
 ---
 
@@ -316,11 +336,22 @@ one thing standing between these 44 and that outcome.
 
 Within the 44 there is a split worth acting on, and it is in the **own check** column:
 
-- **Seven rows already ask the provider and throw the answer away** — `braintree`, `cybersource`,
-  `myfatoorah`, `paynow`, `powertranz` (class A), and `phonepe`, `tap` (the generic writer's own
-  provider-specific blocks), measured as live outbound calls in comment-stripped source. The answer
+- **Six rows already ask the provider and throw the answer away** — `braintree`, `cybersource`,
+  `myfatoorah`, `paynow`, `powertranz` (class A), and `phonepe` (the generic writer's own
+  provider-specific block), measured as live outbound calls in comment-stripped source. The answer
   gates an early return and never reaches `recordVerification()`. **No credential is needed to
   improve these**; the work is first-party.
+- **One row asks the provider and REFUSES on the answer** — `tap`'s block in the generic writer,
+  since `GAP-1182` (2026-12-02). It was the SEVENTH member of the bullet above and was worse than
+  that bullet described: the whole check sat inside `if (isset($request->tap_id))`, so a return with
+  no charge id skipped it entirely and wrote the order -- measured, 1 order and the stock taken. It
+  now fails closed through `App\Support\Payments\TapChargeCapture`, the `J4` predicate the other
+  three Tap-backed rails already share. **It is still `NO VERIFICATION PATH`**, on the same basis as
+  the other 43: nothing records that money moved, because nothing in `app/` calls
+  `recordVerification('Tap', ...)`. Whoever wires that must add `'Tap'` to `ENFORCED_PAYMENT_TYPES`
+  in the same change -- `resolveOrderPaymentStatus()`'s *"not enforced -> Paid"* branch would
+  otherwise make the order Paid with no amount comparison, which is the trap the sibling `benefit`
+  block's docblock records.
 - **`cybersource` is the one of those seven that needs a correction rather than a wiring**, and the
   correction is not this artefact's to make. P4-F048's reviewer measured that the storefront arm has
   **never worked**: the honest initiator supplies no `store_id`, so `CyberSourceController.php:303`
@@ -408,11 +439,23 @@ silently. What it asserts:
 5. **A verification path exists for exactly the rows that claim one.** The `recordVerification()`
    call sites are re-censused from comment-stripped source; `VERIFIED`, `GUARDED, UNVERIFIED` and
    `EXTERNALLY BLOCKED` require one, and `NO VERIFICATION PATH` requires there to be none.
-6. **Each cited `file:line` still holds what the row says it holds** — a `recordVerification(` naming
-   that type, a `claimGatewayReturn(` with that label, or the central branch — read comment-stripped
-   and scoped to that line, never to the file.
+6. **Each cited member still holds the anchor the row names, exactly once** — a
+   `recordVerification(` naming that type, a `claimGatewayReturn(` with that label, the branch
+   predicate, or the fragment of a gateway's own code that asks the provider — read
+   comment-stripped and scoped to that member's brace-matched body, never to the file. Zero
+   occurrences means the construct the row describes is gone; two means the citation no longer
+   names one place. Both fail. **For an own-check row the note is asserted too**: it is one of
+   exactly two strings, the member must hold **no** `recordVerification(` (which is what "answer
+   discarded" asserts), the row must be `NO VERIFICATION PATH`, and the 6 / 1 / 7 / 30 split §4.5
+   publishes is compared against the cells in both directions — so a 15th own-check cell, or a
+   lost one, fails here.
 7. **The offline and COD carve-outs match the constants**, both ways.
-8. **Every test named in the table exists on disk.**
+8. **Every test named in the table exists, and the cited METHOD exists on it.** The class must
+   resolve to exactly one file under `tests/` — `ExampleTest.php` exists twice in this repository,
+   so a basename map that keeps the last wins silently — and where the cell names a
+   ``<Class>::<test_case>()``, that method must be declared in that file **exactly once** and must
+   be a `test_` case. The test cell is parsed **totally**: every ` + `-separated entry has to match the
+   grammar whole, so a leftover `:207` fails by name rather than being skipped by a tolerant regex.
 9. **The derivation is executed, not read**: the service is called for a representative of each
    term and the resulting status is asserted, so a row cannot describe a behaviour the code no
    longer has.
@@ -425,8 +468,147 @@ silently. What it asserts:
 **Scoped and comment-stripped throughout.** Several of these payment files carry long docblocks
 naming *other* gateways — `PaymentVerificationService`'s own comments name `nmi`, `khalti`, `pos`
 and `cod`; `EnforcedPaymentTypesIntegrityTest`'s docblock names `NMIPayController.php:605` — so
-every census uses `Tests\Support\StripsSourceComments::sourceWithoutComments()` and every
-`file:line` assertion reads **that one line**, not the file.
+every census uses `Tests\Support\StripsSourceComments::sourceWithoutComments()` and every member
+assertion reads **that member's body**, never the whole file.
+
+### 7.1 The key is a member, not a line, and that is a deliberate change
+
+**Changed 2026-12-02.** Every citation in §3's two citation columns was a `file:line`, and the
+ratchet's own docblock ACCEPTED the resulting drift by design: *"the thing being ratcheted is a
+DOCUMENT that has to be regenerated when the code moves, so a drift failing this test is the correct
+outcome."* That reasoning is right about a document and wrong about a key. The bill arrived on
+2026-12-02: a merged lane added **190 lines** to `PaymentController.php`, and
+`PaymentController.php:3757` became `:3788` — **43 rows of this table** — while
+`AuthorizeNetPaymnetController.php:1206` became `:1216`, `PaymentController.php:5340` became `:5408`
+and `KhaltiPaymnetController.php:1055` became `:1065`. A full gate cycle went on re-pointing rows
+whose every CLAIM was still true. `CLAUDE.md` §3 states the conclusion from the same class of
+failure elsewhere — *"The entry did not rot; the KEY rotted"* — and the convention that follows from
+it: **cite the METHOD, not the line.**
+
+**A key that cannot fail would be worse than one that drifts**, so the member key is not the whole
+citation. It carries an **anchor**: the code fragment in that member which carries the row's claim.
+The citation goes red when
+
+- the member is renamed or deleted, or declared twice (the span census finds zero or two);
+- the anchor is no longer inside that member (the construct the row describes was removed);
+- the anchor appears more than once, so the citation no longer names a single place;
+- the classification and the anchor disagree (a `VERIFIED` row whose anchor is not a
+  `recordVerification(` call, say);
+
+and it does **not** go red when lines are inserted above it, which was the only failure the old key
+ever actually produced here. Both directions are mutation-proved in
+`GatewayClassificationInventoryTest`, not argued for.
+
+**Three measured facts that make the anchor as precise as the line number was.** All twenty anchors
+occur **exactly once** inside their cited member, and for five of them the member scope is doing the
+work the line number used to do: `recordVerification(` appears **twice** in `PaymentController.php`
+but once in each of the two Paymera handlers; `Cache::add(` appears **four** times in that file and
+once in `processOrder()`; and `OFFLINE_PAYMENT_TYPES` appears twice in
+`PaymentVerificationService.php` but once inside `resolveOrderPaymentStatus()`. The member body is
+brace-matched with PHP's own tokenizer rather than guessed from indentation, because an indentation
+heuristic is a guess about layout and this repository has already measured a layout guess — the
+comment-stripping regex in `StripsSourceComments` — eating seven code tokens out of one file.
+
+**Why the branch anchors were unavoidable.** `PaymentVerificationService.php:265`, `:303` and `:339`
+are three branches of ONE method, so a bare method key would have collapsed 50 rows that say
+different things — cash on delivery, an off-gateway arrangement, no verification record at all —
+into one indistinguishable cell, and silently emptied the two carve-out set comparisons in item 7.
+That is a reduction in what this document states, which §4.1 of `CLAUDE.md` forbids; the anchor is
+what keeps the three distinguishable.
+
+### 7.2 The `test` column is keyed on the method, and carries no anchor
+
+**Changed 2026-12-02**, by the same argument as §7.1 and with one deliberate difference. Seven
+citations in this column were `Class:line`:
+
+| row(s) | was | where that line is today |
+|---|---|---|
+| `bank_transfer`, `whatsapp` | `PaymentStatusDerivationTest:165` | the declaration of `test_offline_and_unseamed_payment_types_keep_their_behaviour` — accurate |
+| `lottery product`, `pos` | `PaymentStatusDerivationTest:260` | the declaration of `test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today` — accurate |
+| `khalti` | `KhaltiAmountBindingTest:207` | an `assertSame('Paid', …)` **inside** `test_a_confirmed_capture_writes_a_paid_order`, 15 lines below its declaration |
+| `khalti` | `GatewayStockBeforeVerificationTest:371` | an `assertSame('Paid', …)` **inside** `test_a_verified_guest_capture_completes_and_reports_khaltis_status_code`, 25 lines below its declaration |
+| `nmi` | `UnguardedOrderWriterTrustBoundaryTest:404` | an assertion **inside** `test_a_legitimate_nmi_charge_still_writes_its_order` |
+| `other_payment` | `RetiredProviderSurfaceTest:243` | an assertion **inside** `test_the_storefront_list_loses_exactly_two_gateways_and_keeps_every_other_one`, whose **three preceding lines are comment prose naming `other_payment`** |
+
+So none of the seven was hard-stale — and five of them pointed at an assertion rather than a
+declaration, which means **a reader had to count braces to learn which test to run.** The last row
+is the measured reason this key is worth changing before it rots: the nearest plausible line to it
+is a comment about the very string the row is pinning, and `CLAUDE.md` §3 records the drifted
+citations of this document's sibling docblock landing on exactly that — on comment prose, on *"would
+have CREATED a live charge where the"*, and on a bare `/*`.
+
+**No anchor, and that is not an inconsistency with §7.1.** An anchor exists there because a
+production method's NAME says nothing about the row's claim: `getProductStatus()` outliving the
+`claimGatewayReturn(` inside it would read as success. A test method's name **is** the claim —
+`test_a_legitimate_nmi_charge_still_writes_its_order` cannot outlive the behaviour it names without
+being renamed, and renaming it is exactly what makes this key go red. Adding an anchor would be a
+second thing to keep true about the same sentence.
+
+**What it fails on**: the class file renamed, moved out of `tests/`, or duplicated by basename; the
+method renamed or deleted; the method declared twice; a name that is not a `test_` case; and any
+cell this grammar cannot read whole. What it does **not** fail on is an insertion above the cited
+method — the only failure the old key could ever have produced here.
+
+**`CitedTestMethodsExistTest` NOW COVERS THIS DOCUMENT — SUPERSEDED 2026-12-02.** It did not when
+this section was written: that gate's doc corpus was the non-recursive glob `docs/development/*.md`,
+so nothing under `docs/development/phase-*/` was in it. Measured here by running that gate's
+own detector over a recursive corpus: **388 further files, 396 citations, 55 findings across 20
+documents in seven directories** (`lynomia-integration`, `phase-1`, `phase-2`, `phase-2.5`,
+`phase-4`, `phase-5`, `phase-6`) — and **zero in this document**. Widening was rejected *here*
+because parking that many foreign findings in `DECLARED_STALE` is what that gate's own docblock
+forbids (*"THIS IS NOT A PARKING SPACE"*). **It has since been done the other way round:** the
+corpus is all 506 documents, every finding was repaired and NO exemption entry was added.
+
+### 7.3 The `own check` column, and the four citations that were already wrong
+
+**Changed 2026-12-02.** This column held **14** `file.php:line` citations (12 distinct, because
+`dpo`/`dpopay` and `senagepay`/`senangpay` share one). The ratchet parsed the cell and asserted
+**nothing** about it — not the file, not the line, not the note — so these were the least guarded
+citations in the document, and they had rotted:
+
+| row(s) | was | what that line holds today | drift |
+|---|---|---|---|
+| `phonepe` | `PaymentController.php:3469` | **docblock prose** inside `getProductStatus()`: *"REFUSED ON THE MARKER, NEVER ON ITS ABSENCE. A return carrying no marker at all is"* — comment-stripped, a BLANK line | +64 |
+| `tap` | `PaymentController.php:3501` | **docblock prose** inside `getProductStatus()` which itself contains a test citation — comment-stripped, BLANK | +64 |
+| `toyyibpay` | `PaymentController.php:3487` | a live statement, but `'payment_type' => $requests_data['payment_type'] ?? null,` — an array key in a payload, not an own check | +64 |
+| `senagepay`, `senangpay` | `SenangPayController.php:122` | **docblock prose at FILE SCOPE**, inside no method at all: *"gate, and it is the reason this provider needs no guesswork."* — comment-stripped, BLANK | +22 |
+
+Three of the four landed on **comment prose**, which is the failure `CLAUDE.md` §3 records eight
+times and which this very document's ratchet docblock had already measured on its own sibling
+citations. The other eight pointed at the `public function …(Request $request)` **declaration** of
+the right handler — correct, but one line above the brace, so they named the method by coordinate
+and said nothing at all about the provider call inside it. All twelve now read
+``Class::method()`` → ``anchor``, with the anchor measured to occur **exactly once** inside that
+member.
+
+**The note is now part of the claim.** It was free text; it is now one of exactly two strings, and
+each carries an assertion:
+
+- `(provider call, answer discarded)` — and the cited member is asserted to contain **no**
+  `recordVerification(` whatever. Measured 2026-12-02 across all twelve: **zero** in every one. So
+  "the answer is discarded" is a measured statement about the member that makes the call, not a
+  turn of phrase, and wiring one up turns the row red here rather than leaving a stale sentence.
+- `(request field only)` — the anchor is the caller-supplied value being judged, which is the
+  uncomfortable fact the row states.
+
+**§4.5's split is ratcheted against the cells, both ways.** That section publishes 6 provider-call
+rows whose answer is discarded, 1 whose answer refuses, 7 request-field rows and 30 with no
+gateway-owned code at all (6 + 1 + 7 + 30 = 44). **It read 7 / 7 / 30 until 2026-12-02**, when
+`tap` moved out of the first class into the second; the ratchet is what required that to be a
+deliberate edit rather than a stale sentence. Those three
+figures are now constants in the ratchet compared with the parsed column, so a 15th own-check cell,
+a lost one, or a row re-noted from one class to the other fails CI instead of leaving the prose
+wrong. Every one of the 14 is also asserted to be `NO VERIFICATION PATH`, because an own check that
+recorded anything would not be one.
+
+**Two line citations in this document's prose were measured and deliberately NOT converted**, so
+the next reader need not re-measure them: `PaymentVerificationService.php:65` (the column note for
+*amount reconciled*) really is the `const ENFORCED_PAYMENT_TYPES` declaration, and
+`CyberSourceController.php:303` (§4.5) really is `$id = $data['store_id'];`, the statement whose
+`ErrorException` that paragraph describes. Both are accurate today. They are prose rather than
+table cells, no assertion reads them, and converting a correct citation is risk without a finding —
+which §7.1's own census concluded about the two inventories that turned out not to be line-keyed
+at all.
 
 ---
 
@@ -436,14 +618,37 @@ Each belongs on its own row; none is fixed here, because `GAP-136` is an artefac
 and `app/` was not touched.
 
 1. **`telegram` orders silently became `Pending` when the default inverted, and nothing records it.**
-   Measured by executing the derivation: `whatsapp` → `Paid`, `telegram` → **`Pending`**. Both are
-   relays with no payment API, both are written by the *same* writer
+   **DECIDED AND CLOSED 2026-11-30 — owner decision `I15`, verbatim: *"Add telegram to the
+   carve-out."*** As found: measured by executing the derivation, `whatsapp` → `Paid`, `telegram` →
+   **`Pending`**. Both are relays with no payment API, both are written by the *same* writer
    (`PaymentController::whatsapp`, route `POST {slug}/telegram`), and
-   `OFFLINE_PAYMENT_TYPES` lists `whatsapp` but not `telegram`. Before the no-unverified-`Paid`
+   `OFFLINE_PAYMENT_TYPES` listed `whatsapp` but not `telegram`. Before the no-unverified-`Paid`
    inversion every unenforced type resolved `Paid`, so the asymmetry was invisible; the constant's
    own docblock records that `pos` and `lottery product` were added *for exactly this reason* and
-   `telegram` was missed. A merchant taking orders over Telegram now has every order sit unpaid. It
-   is a business decision (it governs when a wallet is credited), so it is reported, not changed.
+   `telegram` was missed. A merchant taking orders over Telegram had every order sit unpaid. It was
+   a business decision (it governs when a wallet is credited), so it was reported and not changed.
+   **As decided:** `telegram` is now in the constant, row 53 above cites the offline branch, and the
+   two relays are pinned to ONE outcome as a pair — on the order row, on
+   `store_order_financials` and on the merchant's wallet to the cent — by
+   `TelegramOrderPaymentStatusTest`. The entry was added **without changing
+   `PaymentVerificationService.php`'s line count** (920 lines before and after; the offline branch
+   is still `:303`), because **85** `file:line` citations across this repository point into that
+   file below the constant — **51 of this document's own 55**, plus the two findings documents, the
+   observability inventory, the inventory test's own match arms and five more. Counted, after the
+   first version of this note said 57, which was this document's **payment-type identifier** count
+   from §1 reused from memory for a different question: a figure is only safe if somebody measures
+   it, which is the rule §8's item 3 is about.
+   **Re-measured 2026-12-02, and the sub-figure no longer describes this document:** §7.1's change
+   of key turned 50 of those cells into `resolveOrderPaymentStatus()` member citations, so
+   `PaymentVerificationService.php:<line>` now occurs **6** times here, all in prose, down from
+   **55**; repository-wide across `docs/`, `tests/` and `app/` the count went **90 → 37** (`git grep
+   -o`, both measured, the 90 being the 85 above plus the five `:65` citations at the constant
+   itself). The reason this correction is written down rather than quietly applied is the hazard
+   `CLAUDE.md` §3 names: **a removal breaks a line-keyed inventory too, and it reads as a tidy-up
+   rather than a census edit.** A note that said "85, of which 51 here" while the document held six
+   would send the next reader to count something that is no longer there and conclude the note was
+   never true. The line-count care the original entry describes is still the right practice for the
+   remaining 37.
 2. **`findings/payments-gateways.md` mis-attributes the fifth verification path to PaiementPro.** It
    says "only five code paths produce such a record (Paymera, AuthorizeNet, Khalti, NMI,
    PaiementPro)". There are five paths, but they name **four** types: Paymera has two
@@ -453,8 +658,13 @@ and `app/` was not touched.
    derived claim "43 of 48 providers write Pending orders" is therefore one short: it is **44 of
    50 rows / 44 of 48 providers**.
 3. **The same document says "only `bank_transfer`/`whatsapp`/`telegram` are Paid on arrangement".**
-   `telegram` is not; `pos` and `lottery product` are. The constant has four members and the
-   sentence names three, one of them wrong.
+   When this was written `telegram` was not, while `pos` and `lottery product` were: the constant had
+   four members and the sentence named three, one of them wrong. **Half of it came true on
+   2026-11-30** — `telegram` joined under `I15`, so the constant now has **five** members
+   (`bank_transfer`, `whatsapp`, `telegram`, `pos`, `lottery product`) and the sentence is still
+   wrong, now by omitting two rather than by naming one that was absent. The constant itself is the
+   authority; `GatewayClassificationInventoryTest::test_the_offline_and_cod_rows_are_exactly_the_constants`
+   is what keeps this table equal to it.
 4. **`P01-ORD-13-GATEWAY-TEST-REQUIREMENTS.md` has drifted and now mis-points a reader.** Its §1
    cites `getValidPaymentTypes` at `PaymentController.php:1563-1574` (now `:2584`),
    `getPaymentGateways` at `:183-447` (now `:630`), the generic writer at `:2138` (now `:3274`), and

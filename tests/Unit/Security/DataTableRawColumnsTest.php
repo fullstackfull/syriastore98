@@ -23,6 +23,19 @@ use PHPUnit\Framework\TestCase;
  *
  * Source-level on purpose and limited to what source can say: it reads `rawColumns([...])` and the closures after PHP's own tokenizer has removed the comments, so a column named in a
  * comment is not counted and a commented-out `e(` does not satisfy (3).
+ *
+ * `E` MEANS "THERE IS AN `e(` SOMEWHERE IN THIS CLOSURE", AND A HALF-ESCAPED CLOSURE SATISFIES IT.
+ * Measured 2026-12-03 on the two Marketing badge rebuilds (P1-SEC-98): each closure has an
+ * `if/else` producing two spans, and dropping `e(` from ONE branch leaves the other `e(` in place,
+ * so this test still passes. Two mutants survived it for exactly that reason, and the branch that
+ * went unescaped was the one no payload can reach -- the vendored predicate is `== 'pending'`, and
+ * on PHP 8 a comparison of two strings is a string comparison, so only the exact string `pending`
+ * takes it and there is nothing in that value to escape. A DOM test over the rendered cell cannot
+ * see it either. So for a multi-branch cell, `E` here is necessary and NOT sufficient, and the
+ * structural check belongs beside it:
+ * `MarketingListStatusCellEscapingTest::test_every_badge_branch_in_both_subclasses_escapes_the_stored_status`
+ * requires an `e(` between each badge's own class-list literal and the `</span>` that closes it.
+ * Do not read an `E` entry as a statement that every branch of that cell escapes.
  */
 final class DataTableRawColumnsTest extends TestCase
 {
@@ -36,7 +49,7 @@ final class DataTableRawColumnsTest extends TestCase
         'app/DataTables/AbandonCartDataTable.php' => ['customer_id' => ['E'], 'email' => ['E'], 'product' => ['V']],
         'app/DataTables/BlogDataTable.php' => ['cover_image_path' => ['E']],
         'app/DataTables/CategoryDataTable.php' => ['image_path' => ['E'], 'status' => ['B'], 'icon_path' => ['E'], 'parent_id' => ['E']],
-        'app/DataTables/CouponDataTable.php' => ['discount_amount' => ['E']],
+        'app/DataTables/CouponDataTable.php' => ['discount_amount' => ['E'], 'status' => ['B']],
         'app/DataTables/CustomerDataTable.php' => ['first_name' => ['E'], 'last_active' => ['S'], 'regiester_date' => ['S'], 'orders' => ['S', 'a link built from a route and an integer count'], 'total_spend' => ['S'], 'aov' => ['S'], 'status' => ['V']],
         'app/DataTables/DeliveryBoyDataTable.php' => ['avatar' => ['E']],
         'app/DataTables/FlashSaleDataTable.php' => ['status' => ['V']],
@@ -52,16 +65,32 @@ final class DataTableRawColumnsTest extends TestCase
         'app/DataTables/ProductQuestionDataTable.php' => ['answers' => ['B']],
         'app/DataTables/RoleDataTable.php' => ['permissions' => ['V']],
         'app/DataTables/SafeHelpdeskData.php' => ['ticket_id' => ['E'], 'name' => ['E'], 'created_by' => ['E'], 'subject' => ['E'], 'category_id' => ['E'], 'status_id' => ['E']],
+        // P1-SEC-96 (`name`) and P1-SEC-98 (`status`). The two vendored Marketing lists declare these cells raw and fill
+        // them with strings nobody validates: `appointment_deatails.name` from the module's PUBLIC booking form, and both
+        // `status` columns from `note_store()`'s `$request->status` into a `varchar` behind one edit permission. Each
+        // subclass REBUILDS the vendored `dataTable()` -- the badge and the data come out of the vendored closure as one
+        // string, so there is nothing to escape without re-emitting the markup -- keeping the vendored markup, the
+        // if/else and the raw-column SET, with `e()` round what they interpolate. These two entries are the reason the
+        // rebuild declares `rawColumns()` at all: P1-SEC-96's first form appended one `editColumn` to
+        // `parent::dataTable()` and was therefore invisible to this ratchet, which keys on files that CALL `rawColumns(`.
+        'app/DataTables/SafeMarketingAppointmentData.php' => ['name' => ['E'], 'status' => ['E', 'the vendored badge re-emitted here, two branches and two class lists copied, with the stored status through e()']],
+        'app/DataTables/SafeMarketingContactData.php' => ['status' => ['E', 'the vendored badge re-emitted here, two branches and two class lists copied, with the stored status through e()']],
         'app/DataTables/SalesDownloadableProductDataTable.php' => ['order_id' => ['E'], 'product_name' => ['E'], 'attachment' => ['E']],
         'app/DataTables/StoreDataTable.php' => ['avatar' => ['E'], 'type' => ['E']],
         'app/DataTables/SupportTicketDataTable.php' => ['ticket_id' => ['E'], 'order_id' => ['E'], 'created_at' => ['S'], 'customer_id' => ['E'], 'status' => ['E']],
+        // PRD-005 (GAP-184). The vendored BundleProduct list declared both of these raw and escaped
+        // only one: the MEMBER badge called htmlspecialchars(), the PARENT cell returned the stored
+        // product name as it was. Both are rebuilt by the bound subclass, which also puts a
+        // `store_id` predicate on each product lookup -- a `bundle_products` row written before
+        // BundleProductMemberOwnershipGuard existed can name another tenant's product.
+        'app/DataTables/TenantScopedBundleProductData.php' => ['bundle_products' => ['E', 'the module\'s own badge markup, one per member, with each name through e()'], 'product_id' => ['E']],
         // P1-SEC-69 (d). The vendored Campaigns list declared these four raw and filled three of them
         // with `ucfirst($campaigns->users->name)` / `->stores->name` / `->products->name` -- a user's, a
         // store's and a PRODUCT's name, all merchant-written. The bound subclass keeps the vendored
         // structure and the same `rawColumns` SET, and runs the data through `e()`; the status cell is
         // markup built here from an integer, with the module's own label escaped and a missing-key guard.
         'app/DataTables/TenantScopedCampaignsData.php' => ['product' => ['E'], 'status' => ['E', 'a badge built here from the integer status, with the module\'s own label through e() and a guard for a status outside its four'], 'store' => ['E'], 'user' => ['E']],
-        'app/DataTables/TestimonialDataTable.php' => ['avatar' => ['E'], 'rating_no' => ['S', 'five icons built from an integer']],
+        'app/DataTables/TestimonialDataTable.php' => ['avatar' => ['E'], 'rating_no' => ['S', 'five icons built from an integer'], 'verified_purchase' => ['B', 'CUST-005. DsBadge for the two assessed states; the NULL state is a literal dash with an e()d title, and no stored text reaches either branch -- the cell is built from a 0/1/NULL column alone']],
         'app/DataTables/UserCouponDataTable.php' => ['product_order_id' => ['E']],
         'app/DataTables/UserDataTable.php' => ['avatar' => ['E'], 'type' => ['B']],
         'app/DataTables/WishlistDataTable.php' => ['customer_id' => ['E'], 'email' => ['E'], 'product' => ['V']],

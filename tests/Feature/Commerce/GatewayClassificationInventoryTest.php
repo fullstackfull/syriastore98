@@ -6,6 +6,7 @@ use App\Payments\PaymentTypeLabel;
 use App\Payments\RetiredGateways;
 use App\Services\PaymentVerificationService;
 use RuntimeException;
+use Tests\Support\ScansPhpMethods;
 use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
@@ -41,15 +42,28 @@ use Tests\TestCase;
  *
  *   - `PaymentVerificationService`'s own comments name `nmi`, `khalti`, `pos`, `cod` and
  *     `recordVerification()` repeatedly while explaining why each is or is not enrolled;
- *   - `PaiementProPaymentController.php:315` contains the literal string `recordVerification()`
- *     inside a 70-line comment explaining that this handler deliberately does NOT call it. A
+ *   - `PaiementProPaymentController::getProductStatus()` contains the literal string
+ *     `recordVerification()` inside a 70-line comment explaining that this handler deliberately
+ *     does NOT call it, and the comment-stripped body contains no such call at all. A
  *     census that read comments would classify PaiementPro as verified -- and an existing
  *     document in this repository does exactly that, which is recorded in the document's
  *     section 8;
- *   - `AuthorizeNetPaymnetController.php:1183` and `KhaltiPaymnetController.php:1037` both name
- *     `recordVerification()` in prose about where the call must NOT be placed;
- *   - `PaymentController.php:4958` says "no `claimGatewayReturn`, no `Cache::lock`, no
+ *   - `AuthorizeNetPaymnetController::getOrderPaymentStatus()` and
+ *     `KhaltiPaymnetController::getOrderPaymentStatus()` both name `recordVerification()` in prose
+ *     about where the call must NOT be placed;
+ *   - `PaymentController::whatsapp()` says "no `claimGatewayReturn`, no `Cache::lock`, no
  *     `Cache::add`" -- a sentence that would satisfy a grep for all three.
+ *
+ * THOSE FOUR WERE `file:line` UNTIL 2026-12-02 AND THREE OF THEM WERE ALREADY WRONG, which is the
+ * argument for this whole change in miniature. Measured: `PaiementProPaymentController.php:315`
+ * still landed on its comment, but `AuthorizeNetPaymnetController.php:1183` had drifted onto prose
+ * about `getErrors()`/`getMessages()`, `KhaltiPaymnetController.php:1037` onto a different
+ * sentence, and `PaymentController.php:5303` onto a BLANK LINE. (Where each sentence really is now
+ * is NOT written here: a correction that records the new line number is the shape this file's
+ * section 5 docblock records going stale "once by the edit correcting it". The member keys above
+ * are where to look.) Nothing asserted them,
+ * because they are prose in a docblock -- the silent half of the population the census counted at
+ * 147 hard-stale citations across 104 test files. A member key cannot land on a blank line.
  *
  * So: `sourceWithoutComments()` everywhere, and every `file:line` assertion reads THAT ONE LINE
  * rather than the file, because an assertion over a whole 5,500-line controller answers "does this
@@ -63,6 +77,7 @@ use Tests\TestCase;
  */
 class GatewayClassificationInventoryTest extends TestCase
 {
+    use ScansPhpMethods;
     use StripsSourceComments;
 
     private const DOC = 'docs/development/phase-4/PHASE-04-P5-01-GATEWAY-CLASSIFICATION.md';
@@ -97,6 +112,69 @@ class GatewayClassificationInventoryTest extends TestCase
 
     /** The three terms that REQUIRE a verification path to exist for that payment type. */
     private const TERMS_REQUIRING_A_PATH = ['VERIFIED', 'GUARDED, UNVERIFIED', 'EXTERNALLY BLOCKED'];
+
+    /**
+     * THE ONLY TWO THINGS A GATEWAY'S OWN CODE DOES ON THE RETURN, with the counts section 4.5 of
+     * the document publishes. Both halves are asserted against the parsed column in BOTH
+     * directions, so a 15th own-check cell, a lost one, or a row re-noted from one class to the
+     * other fails here rather than leaving that section's prose wrong.
+     *
+     * The note was FREE TEXT until 2026-12-02 and nothing read it -- nothing read the file or the
+     * line either, which is how four of the twelve distinct citations came to be pointing at
+     * comment prose and at an array key in a payload. See the document's section 7.3.
+     */
+    private const OWN_CHECK_NOTES = [
+        /*
+         * 7 UNTIL 2026-12-02. `tap`'s storefront block moved out of this class and into the one
+         * below when `GAP-1182` made it fail closed, and this ratchet is what required the move to
+         * be a deliberate edit of the document's section 4.5 rather than a sentence going stale.
+         * The failure message two methods down anticipated exactly this: *"saying 'answer
+         * discarded' about a gateway that now verifies is as wrong as one saying the opposite."*
+         */
+        'provider call, answer discarded' => 6,
+
+        /*
+         * THE THIRD NOTE, WITH ONE ROW IN IT, AND IT IS A DIFFERENT CLAIM FROM THE OTHER TWO: the
+         * gateway's own code asks the provider AND refuses the return on the answer — but still
+         * records nothing, so the row stays `NO VERIFICATION PATH`. Both halves have to be sayable
+         * at once or a reader cannot tell "no control" from "a control with no PAID half", which is
+         * the whole distinction `GAP-1182` turned on.
+         */
+        'provider call, answer refuses' => 1,
+
+        'request field only' => 7,
+    ];
+
+    /**
+     * And the rows with no gateway-owned code on the return at all. 7 + 7 + 30 = 44, which is the
+     * arithmetic section 4.5 states; without this third figure the two above could both hold while
+     * a row quietly lost its citation and became a dash.
+     */
+    private const OWN_CHECK_ABSENT = 30;
+
+    /**
+     * THE DERIVATION, AND ITS THREE BRANCHES, AS THE DOCUMENT NOW CITES THEM.
+     *
+     * All three branches live in ONE method, which is precisely why the conversion from line keys
+     * could not stop at the method: `PaymentVerificationService.php:265`, `:303` and `:339` became
+     * one key, and three rows that say DIFFERENT things -- cash on delivery, an off-gateway
+     * arrangement, no verification record at all -- would have collapsed into one indistinguishable
+     * cell. That is a reduction in what the document states, not a change of key, and it would have
+     * silently emptied the two set comparisons below. So a method key carries an ANCHOR: the
+     * branch predicate itself, which is both the discriminator and the thing worth asserting.
+     *
+     * These four strings are spelled here AND in the document, which is a duplicated figure and
+     * therefore only safe because something checks it -- `CLAUDE.md` section 4's rule. The check is
+     * two-directional: the anchor must match one of these for the row's classification to be
+     * accepted, and it must occur exactly once in the named member for the row to pass at all.
+     */
+    private const DERIVATION = 'PaymentVerificationService::resolveOrderPaymentStatus()';
+
+    private const BRANCH_COD = 'isCashOnDelivery($type)';
+
+    private const BRANCH_OFFLINE = 'OFFLINE_PAYMENT_TYPES';
+
+    private const BRANCH_NO_RECORD = '$verification === null';
 
     // ---------------------------------------------------------------------------------------
     // The document side
@@ -148,9 +226,15 @@ class GatewayClassificationInventoryTest extends TestCase
                 'kind' => $cells[0],
                 'class' => $cells[1],
                 'classification' => $cells[2],
-                'decides' => trim($cells[3], '` '),
+                /*
+                 * THE TWO CITATION CELLS ARE KEPT RAW, BACKTICKS AND ALL. They used to be
+                 * stripped to a bare `path.php:line`; a member citation is `Class::member()`
+                 * plus an anchor in its own backticks, so the backticks are part of the grammar
+                 * `memberCitations()` parses and reconstructs rather than noise around one token.
+                 */
+                'decides' => $cells[3],
                 'amount' => $cells[4],
-                'replay' => trim($cells[5], '` '),
+                'replay' => $cells[5],
                 'own_check' => $cells[6],
                 'test' => $cells[7],
                 'blocker' => $cells[8],
@@ -190,22 +274,22 @@ class GatewayClassificationInventoryTest extends TestCase
         };
 
         $add($this->matchesIn(
-            $this->methodBody('app/Http/Controllers/PaymentSettingController.php', 'getPaymentGateways'),
+            $this->memberBody('app/Http/Controllers/PaymentSettingController.php', 'getPaymentGateways'),
             "/'id'\s*=>\s*'([^']+)'/"
         ));
 
         $add($this->matchesIn(
-            $this->methodBody('app/Models/Setting.php', 'paymentList'),
+            $this->memberBody('app/Models/Setting.php', 'paymentList'),
             "/\\\$Setting_array\s*\[\s*\d+\s*\]\s*\[\s*'name'\s*\]\s*=\s*'([^']+)'/"
         ));
 
         $add($this->matchesIn(
-            $this->methodBody('app/Http/Controllers/PaymentController.php', 'getValidPaymentTypes'),
+            $this->memberBody('app/Http/Controllers/PaymentController.php', 'getValidPaymentTypes'),
             "/'([^']+)'/"
         ));
 
         $add($this->matchesIn(
-            $this->methodBody('app/Services/PaymentService.php', 'process'),
+            $this->memberBody('app/Services/PaymentService.php', 'process'),
             "/case\s+'([^']+)'\s*:/"
         ));
 
@@ -219,39 +303,61 @@ class GatewayClassificationInventoryTest extends TestCase
     }
 
     /**
-     * One method's body, comment-stripped.
+     * ONE METHOD'S LINE SPAN, `[firstLine, lastLine]`, FROM THE SHARED SCANNER.
      *
-     * The body ends at the next declaration at method indentation. `PaymentService::process()` is
-     * followed by three blank lines and then a `private function`, and `paymentList()` by a
-     * `public static function`, so both forms have to be recognised.
+     * `Tests\Support\ScansPhpMethods::methodSpansIn()` is what the five inventories converted on
+     * 2026-12-01 are keyed on, and reusing it is not tidiness -- A SECOND COPY OF A SCANNER THAT
+     * MUST AGREE IS THE SAME DRIFT HAZARD AS A SECOND COPY OF A FIGURE, and the first draft of
+     * this method proved it by carrying the exact defect that trait had already found and fixed.
+     *
+     * MEASURED, by that trait's own test: `"a{$x}b"` tokenises as `T_CURLY_OPEN`, an ARRAY token
+     * whose text is `{`, and it closes with a PLAIN `}` string token. A brace walk that counts
+     * `$token === '{'` therefore sees the closer and not the opener, depth reaches zero inside the
+     * string literal, and the method is reported as ending there -- **85 methods truncated and
+     * 157,827 characters of `app/` never scanned** when that was measured. Every anchor assertion
+     * in this file is scoped to a method body, so a short span would move an anchor out of its own
+     * member and the census would still read as a tidy list of symbols with the wrong ones in it.
+     * `MethodSpanScannerTest` pins both interpolation shapes; nothing here needs to.
+     *
+     * The span is asserted UNIQUE: a file declaring the cited name twice makes the citation
+     * ambiguous, which is the file-level `Setting.php` rule one level down.
+     *
+     * @return array{0: int, 1: int}
      */
-    private function methodBody(string $relativePath, string $method): string
+    private function memberSpan(string $relativePath, string $method): array
     {
+        $found = array_values(array_filter(
+            $this->methodSpansIn($relativePath),
+            static fn (array $span): bool => $span['name'] === $method
+        ));
+
+        $this->assertCount(1, $found,
+            $relativePath . ' declares ' . $method . '() ' . count($found) . ' times, so a citation '
+            . 'naming it resolves to ' . count($found) . ' places. A member that was RENAMED OR '
+            . 'REMOVED lands here with zero, and that is this key going red for the right reason: '
+            . 'the document names code that no longer exists. Re-point the row at the member that '
+            . 'carries the claim now -- there is no line number to recompute.');
+
+        return [$found[0]['from'], $found[0]['to']];
+    }
+
+    /**
+     * One member's body, comment-stripped, signature or `const` line included.
+     *
+     * Line numbering survives comment stripping (`StripsSourceComments` replaces each comment with
+     * the newlines it contained), so a span measured on the raw source slices the stripped source
+     * correctly. That property is load-bearing twice over and is pinned by
+     * `StripsSourceCommentsTest`.
+     */
+    private function memberBody(string $relativePath, string $member): string
+    {
+        [$start, $end] = $this->memberSpan($relativePath, $member);
+
         $lines = explode("\n", $this->sourceWithoutComments($relativePath));
 
-        $start = null;
+        $body = implode("\n", array_slice($lines, $start - 1, $end - $start + 1));
 
-        foreach ($lines as $i => $line) {
-            if (preg_match('/function\s+' . preg_quote($method, '/') . '\s*\(/', $line)) {
-                $start = $i;
-                break;
-            }
-        }
-
-        $this->assertNotNull($start, $relativePath . ' no longer declares ' . $method . '().');
-
-        $end = count($lines);
-
-        for ($j = $start + 1; $j < count($lines); $j++) {
-            if (preg_match('/^\s{0,8}(?:public|private|protected)\s+(?:static\s+)?function\s/', $lines[$j])) {
-                $end = $j;
-                break;
-            }
-        }
-
-        $body = implode("\n", array_slice($lines, $start, $end - $start));
-
-        $this->assertNotSame('', trim($body), $relativePath . '::' . $method . ' read as empty.');
+        $this->assertNotSame('', trim($body), $relativePath . '::' . $member . ' read as empty.');
 
         return $body;
     }
@@ -337,83 +443,355 @@ class GatewayClassificationInventoryTest extends TestCase
     }
 
     /**
-     * Resolve a citation like `PaymentController.php:3427` or `Models/Setting.php:124` to one file.
+     * A CITATION CELL, PARSED. One or more member keys, joined by ` + `.
      *
-     * A suffix match under `app/` that must be UNIQUE. `Setting.php` alone is ambiguous
-     * (`app/Models/Setting.php` and `app/Classes/Setting.php`), so an ambiguous citation fails
-     * rather than silently picking one -- a reader sent to the wrong file is the failure this whole
-     * file exists to prevent.
+     * THE GRAMMAR, which the reconstruction below makes exact rather than permissive:
+     *
+     *     `Class::method()` → `anchor`       a method, and the code fragment in it that carries
+     *                                        the claim this row makes
+     *     `Class::CONSTANT`                  a class constant; its anchor is `const CONSTANT`,
+     *                                        derived here so the cell cannot restate it wrongly
+     *
+     * `Class` is as much of the path under `app/` as resolves to exactly one file. The bare name
+     * is normally enough; `Models/Setting` is spelled with its directory because `Setting.php`
+     * alone is ambiguous (`app/Models/Setting.php` and `app/Classes/Setting.php`), and an
+     * ambiguous citation FAILS rather than silently picking one -- a reader sent to the wrong file
+     * is the failure this whole file exists to prevent.
+     *
+     * `paymera` has TWO verification sites (the callback and the trigger) and both are kept,
+     * rather than the cell being narrowed to one so the parser has an easier time: the trigger is
+     * the site a machine caller reaches, and a table citing only the browser callback would
+     * describe half the path.
+     *
+     * THE CELL IS RECONSTRUCTED AND COMPARED, so a cell holding anything this grammar does not
+     * describe -- a leftover line number, a stray word, a lost backtick -- fails here by name
+     * instead of being skipped by a tolerant regex. A census that quietly ignores what it cannot
+     * parse reads exactly like one that found nothing wrong.
+     *
+     * @return list<array{class: string, member: string, kind: string, anchor: string}>
      */
-    /**
-     * A citation cell into one or more single citations.
-     *
-     * `paymera` has TWO verification sites (the callback and the trigger), written
-     * `PaymentController.php:733, :1689` -- the second inherits the first's file. Both are
-     * resolved and both are checked, rather than the cell being narrowed to one so the parser has
-     * an easier time: the trigger site is the one a machine caller reaches, and a table that cited
-     * only the browser-callback site would describe half the path.
-     *
-     * @return list<string>
-     */
-    private function expandCitations(string $cell): array
+    private function memberCitations(string $cell): array
     {
-        $parts = array_map('trim', explode(',', $cell));
-        $file = null;
+        preg_match_all(
+            '/`([A-Za-z0-9_\/]+)::([A-Za-z0-9_]+)(\(\))?`(?:\s*\x{2192}\s*`([^`]+)`)?/u',
+            $cell,
+            $sets,
+            PREG_SET_ORDER
+        );
+
         $out = [];
+        $rebuilt = [];
 
-        foreach ($parts as $part) {
-            if (preg_match('/^([A-Za-z0-9_\/]+\.php):(\d+)$/', $part, $m)) {
-                $file = $m[1];
-                $out[] = $m[1] . ':' . $m[2];
+        foreach ($sets as $set) {
+            $isMethod = ($set[3] ?? '') === '()';
+            $anchor = $set[4] ?? '';
 
-                continue;
+            if ($isMethod) {
+                $this->assertNotSame('', $anchor,
+                    'Citation cell "' . $cell . '" names the method ' . $set[1] . '::' . $set[2]
+                    . '() with no anchor. A method key alone says WHERE to look and not WHAT is '
+                    . 'claimed there -- and a key that cannot fail is worse than one that drifts, '
+                    . 'because the method outliving the construct inside it reads as success. '
+                    . 'Write it as `Class::method()` → `the fragment that carries the claim`.');
+            } else {
+                $this->assertSame('', $anchor,
+                    'Citation cell "' . $cell . '" names the constant ' . $set[1] . '::' . $set[2]
+                    . ' and supplies an anchor as well. A constant IS its own anchor; this test '
+                    . 'derives `const ' . $set[2] . '` so the cell cannot restate it wrongly.');
+
+                $anchor = 'const ' . $set[2];
             }
 
-            if (preg_match('/^:(\d+)$/', $part, $m)) {
-                $this->assertNotNull($file,
-                    'Citation cell "' . $cell . '" begins with a bare line number, so there is no '
-                    . 'file for it to belong to.');
+            $out[] = [
+                'class' => $set[1],
+                'member' => $set[2] . ($isMethod ? '()' : ''),
+                'kind' => $isMethod ? 'method' : 'constant',
+                'anchor' => $anchor,
+            ];
 
-                $out[] = $file . ':' . $m[1];
-
-                continue;
-            }
-
-            $this->fail('Citation cell "' . $cell . '" holds "' . $part
-                . '", which is neither <path>.php:<line> nor a bare :<line> continuation.');
+            $rebuilt[] = '`' . $set[1] . '::' . $set[2] . ($isMethod ? '()' : '') . '`'
+                . ($isMethod ? ' → `' . $anchor . '`' : '');
         }
+
+        $this->assertNotEmpty($out,
+            'Citation cell "' . $cell . '" names no member at all. Every row of ' . self::DOC
+            . ' must cite the member that decides it; a blank cell is not a disposition.');
+
+        $this->assertSame(trim($cell), implode(' + ', $rebuilt),
+            'Citation cell "' . $cell . '" holds text this grammar does not describe. It is read '
+            . 'as: ' . implode(' + ', $rebuilt) . '. The cell is one or more '
+            . '`Class::method()` → `anchor` keys (or a bare `Class::CONSTANT`) joined by " + ", '
+            . 'and NOTHING ELSE -- a line number left in a cell would otherwise be skipped '
+            . 'silently, which is the rot this key shape exists to end.');
 
         return $out;
     }
 
-    private function resolveCitation(string $citation): array
+    /**
+     * Resolve a cited class to exactly one file under `app/`, by unique path suffix.
+     */
+    private function resolveCitedFile(string $class): string
     {
-        $this->assertMatchesRegularExpression('/^[A-Za-z0-9_\/]+\.php:\d+$/', $citation,
-            'Citation "' . $citation . '" in ' . self::DOC . ' is not of the form <path>.php:<line>.');
-
-        [$file, $line] = explode(':', $citation);
-
         $matches = array_values(array_filter(
             $this->phpFilesUnder('app'),
-            static fn (string $candidate): bool => str_ends_with($candidate, '/' . $file)
+            static fn (string $candidate): bool => str_ends_with($candidate, '/' . $class . '.php')
         ));
 
         $this->assertCount(1, $matches,
-            'Citation "' . $citation . '" resolves to ' . count($matches) . ' files under app/: '
-            . implode(', ', $matches) . '. Spell more of the path in the document.');
+            'Citation "' . $class . '" resolves to ' . count($matches) . ' files under app/: '
+            . implode(', ', $matches) . '. Spell more of the path in the document, or -- if the '
+            . 'count is zero -- the file was renamed or moved and the row has to be re-pointed.');
 
-        $source = explode("\n", $this->sourceWithoutComments($matches[0]));
-        $index = (int) $line - 1;
+        return $matches[0];
+    }
 
-        $this->assertArrayHasKey($index, $source,
-            'Citation "' . $citation . '" points past the end of ' . $matches[0] . '.');
+    /**
+     * WHERE THE ANCHOR SITS INSIDE THE CITED MEMBER, and the assertion that it sits there ONCE.
+     *
+     * Returns `[relativePath, body, offsetOfTheAnchorLineWithinTheBody, absoluteLineToday]`.
+     *
+     * WHITESPACE IS NORMALISED ON BOTH SIDES. An anchor is a code fragment, so re-wrapping a call
+     * across lines or re-indenting a block must not read as the construct having been removed --
+     * that would be a false red on a change that altered nothing, and a ratchet that cries wolf
+     * gets re-pointed carelessly, which is how a real drift gets waved through.
+     *
+     * EXACTLY ONE OCCURRENCE IS ASSERTED, AND IT IS MEASURED, NOT HOPED FOR. All twenty anchors in
+     * the table occur exactly once inside their cited member (measured 2026-12-02), and for five
+     * of them the member scope is doing the work the line number used to do: `recordVerification(`
+     * appears twice in `PaymentController` as a file but once in each of the two Paymera handlers;
+     * `Cache::add(` appears four times in that file and once in `processOrder()`; and
+     * `OFFLINE_PAYMENT_TYPES` twice in `PaymentVerificationService` but once inside
+     * `resolveOrderPaymentStatus()`. So this key is AS PRECISE AS THE LINE NUMBER WAS -- it names
+     * one place in the file -- while being immune to every insertion above it.
+     *
+     * The absolute line is reported in failures and in nothing else. It is COMPUTED on each run,
+     * never stored, which is the distinction the census drew between a line that drifts and a line
+     * that cannot.
+     *
+     * @return array{0: string, 1: string, 2: int, 3: int}
+     */
+    private function anchorInMember(array $citation): array
+    {
+        $relative = $this->resolveCitedFile($citation['class']);
+        $member = rtrim($citation['member'], '()');
 
-        return [$matches[0], $source[$index]];
+        /*
+         * A CLASS CONSTANT IS SCOPED TO THE FILE, NOT TO A BODY, because it has none. Its anchor
+         * is `const <NAME>`, derived rather than written in the cell, and the file is a tight
+         * enough scope for it: measured 2026-12-02, `const PROVIDERS` occurs exactly ONCE in
+         * `RetiredGateways.php`. That is the same uniqueness the method scope buys elsewhere, got
+         * from the only scope a constant has.
+         */
+        if ($citation['kind'] === 'constant') {
+            $start = 1;
+            $body = $this->sourceWithoutComments($relative);
+        } else {
+            [$start] = $this->memberSpan($relative, $member);
+            $body = $this->memberBody($relative, $member);
+        }
+
+        $lines = explode("\n", $body);
+
+        $normalise = static fn (string $text): string => (string) preg_replace('/\s+/', ' ', $text);
+
+        $occurrences = substr_count($normalise($body), $normalise($citation['anchor']));
+
+        $this->assertSame(1, $occurrences,
+            $citation['class'] . '::' . $citation['member'] . ' holds the anchor '
+            . $citation['anchor'] . ' ' . $occurrences . ' times in its '
+            . ($citation['kind'] === 'constant' ? 'file' : 'method body')
+            . ', not once. ZERO means the '
+            . 'construct this row describes is gone from that member -- the row is now a claim '
+            . 'about code that does not exist, and re-pointing it is the correct response. MORE '
+            . 'THAN ONE means the citation no longer names a single place, so split the anchor '
+            . 'until it does. Neither can be caused by lines being inserted above it, which is '
+            . 'the entire reason this is not a line number.');
+
+        $offset = 0;
+        $absolute = $start;
+
+        foreach ($lines as $i => $line) {
+            if (str_contains($normalise($line), $normalise($citation['anchor']))) {
+                $offset = $i;
+                $absolute = $start + $i;
+                break;
+            }
+        }
+
+        return [$relative, $body, $offset, $absolute];
+    }
+
+    /**
+     * AN `own check` CELL, PARSED: the member citations, and the NOTE, which is one of exactly two.
+     *
+     * THE GRAMMAR is `memberCitations()`'s, plus a trailing ` (qualification)`:
+     *
+     *     `<Class>::<method>()` -> `the fragment that does the asking` (provider call, answer discarded)
+     *
+     * The note group is lowercase letters, commas and spaces ONLY, which is what lets the greedy
+     * split work on an anchor that itself ends in `(` or contains a parenthesised expression --
+     * `$gateway->transaction()->sale(` and `if ($request->status_id == 3)` are both live cells.
+     * Neither can be mistaken for the note, because neither is spellable in that character set.
+     *
+     * THE CITATION HALF IS HANDED STRAIGHT TO `memberCitations()`, which rebuilds it and compares,
+     * so the total-parse guarantee is inherited rather than re-implemented: a leftover line number
+     * or a stray word in the citation half fails there, by name. A second copy of that parser would
+     * be the same hazard as a second copy of a figure.
+     *
+     * @return array{citations: list<array{class: string, member: string, kind: string, anchor: string}>, note: string}
+     */
+    private function ownCheckCitation(string $type, string $cell): array
+    {
+        if (preg_match('/^(.+) \(([a-z][a-z, ]*[a-z])\)$/', trim($cell), $m) !== 1) {
+            $this->fail(
+                $type . "'s own-check cell is \"" . $cell . '", which this grammar does not '
+                . 'describe. A cell is `Class::method()` -> `the fragment that does the asking` '
+                . 'followed by one of exactly two qualifications in brackets. A BARE `file.php:line` '
+                . 'is the shape all 14 of these carried until 2026-12-02, when four of the twelve '
+                . 'distinct citations were measured pointing at comment prose or at an array key in '
+                . 'a payload -- unnoticed, because nothing in this file read the cell at all.'
+            );
+        }
+
+        $this->assertArrayHasKey($m[2], self::OWN_CHECK_NOTES,
+            $type . "'s own-check note is \"" . $m[2] . '", which is neither of the two things a '
+            . "gateway's own code does on the return. The note is part of the claim, not a comment: "
+            . 'one of them carries an assertion that the cited member records nothing, and the other '
+            . 'that the value judged is the caller\'s own. A third kind is a real finding about this '
+            . 'codebase and needs a disposition in section 4.5, not a new string here.');
+
+        return ['citations' => $this->memberCitations($m[1]), 'note' => $m[2]];
+    }
+
+    /**
+     * A `test` CELL, PARSED TOTALLY. One or more entries joined by ` + `.
+     *
+     * THE GRAMMAR, and both shapes are live in the table today:
+     *
+     *     `<Class>::<test_case>()`          the particular case that is this row's evidence
+     *     ClassName                         the whole class is the evidence (47 rows)
+     *
+     * Either may carry one parenthetical qualification -- `AuthorizeNetCredentialFailureTest
+     * (refusal only)` -- which is CAPTURED rather than tolerated, so a cell cannot gain or lose one
+     * unnoticed.
+     *
+     * EVERY ENTRY MUST MATCH ONE OF THE TWO SHAPES WHOLE. `preg_match` is anchored at both ends, so
+     * there is no text in a cell that this parser passes over: a leftover line number, a stray
+     * word or a lost backtick fails HERE, by name, with the entry quoted. That is the guarantee
+     * `memberCitations()` gets from rebuilding the cell and comparing it; a full-string match is the
+     * same guarantee without the rebuild. A tolerant regex was the previous shape and it is what let
+     * seven `Class:line` citations sit unread -- a census that quietly ignores what it cannot parse
+     * reads exactly like one that found nothing wrong.
+     *
+     * THE CLASS NAME MUST END IN `Test`, which is a safe-set narrowing and not a convenience: every
+     * evidence class in this repository is a PHPUnit case, so a cell naming something else is a cell
+     * naming something that cannot be run, and it has to be admitted here deliberately.
+     *
+     * @return list<array{class: string, method: ?string, note: string}>
+     */
+    private function testCitations(string $type, string $cell): array
+    {
+        $out = [];
+
+        foreach (explode(' + ', trim($cell)) as $entry) {
+            if (preg_match('/^`([A-Za-z0-9_]+Test)::(test_[A-Za-z0-9_]+)\(\)`(?: \(([^)]+)\))?$/', $entry, $m) === 1) {
+                $out[] = ['class' => $m[1], 'method' => $m[2], 'note' => $m[3] ?? ''];
+
+                continue;
+            }
+
+            if (preg_match('/^`?([A-Za-z0-9_]+Test)`?(?: \(([^)]+)\))?$/', $entry, $m) === 1) {
+                $out[] = ['class' => $m[1], 'method' => null, 'note' => $m[2] ?? ''];
+
+                continue;
+            }
+
+            $this->fail(
+                $type . '\'s test cell holds the entry "' . $entry . '", which this grammar does not '
+                . 'describe. An entry is `<Class>::<test_case>()` -- the case that is this row\'s '
+                . 'evidence -- or a bare ClassName when the whole class is, either one optionally '
+                . 'followed by " (a qualification)", and entries are joined by " + " and NOTHING '
+                . 'ELSE. A LINE NUMBER left in a cell is the specific rot this key shape exists to '
+                . 'end: seven cells carried one until 2026-12-02, the digits were never read by any '
+                . 'assertion, and five of them pointed at an assertion rather than a declaration, so '
+                . 'a reader had to count braces to learn which case to run. Cite the METHOD.'
+            );
+        }
+
+        $this->assertNotEmpty($out,
+            $type . '\'s test cell is "' . $cell . '" and names no evidence at all. A blank cell is '
+            . 'not a disposition; the em dash is, and it is handled by the caller.');
+
+        return $out;
+    }
+
+    /**
+     * The refusal message `testCitations()` produces for one cell, so the grammar's NEGATIVE
+     * direction can be asserted rather than argued for.
+     *
+     * A refusal is a PHPUnit assertion failure, which is the right shape for the production path --
+     * it reports by name inside the verdict -- and has to be caught to be measured. A fixture that
+     * does NOT fail returns the empty string and the caller's `assertStringContainsString` then
+     * fails naming what was accepted, so this helper cannot turn a missed refusal into a pass.
+     */
+    private function refusalFor(string $cell): string
+    {
+        try {
+            $this->testCitations('fixture', $cell);
+        } catch (\PHPUnit\Framework\AssertionFailedError $e) {
+            return $e->getMessage();
+        }
+
+        return '';
+    }
+
+    /**
+     * Every test file under `tests/`, as `basename => list of relative paths`.
+     *
+     * THE LIST IS THE POINT. The previous census kept `basename => path`, so two files of the same
+     * name collapsed into one entry and whichever came last in the walk won -- silently. This
+     * repository really has such a pair (`tests/Unit/ExampleTest.php` and
+     * `tests/Feature/ExampleTest.php`), so the hazard is measured rather than hypothetical, and a
+     * citation resolved to the wrong file is the failure this whole inventory exists to prevent.
+     *
+     * @return array<string, list<string>>
+     */
+    private function testFilesByBasename(): array
+    {
+        $files = [];
+
+        foreach ($this->phpFilesUnder('tests') as $relative) {
+            $files[basename($relative, '.php')][] = $relative;
+        }
+
+        return $files;
     }
 
     private function gatewayRows(array $rows): array
     {
         return array_filter($rows, static fn (array $r): bool => $r['kind'] === 'gateway');
+    }
+
+    /**
+     * WHICH BRANCH OF THE CENTRAL DERIVATION A ROW SAYS DECIDES IT, or null if it cites something
+     * else entirely (a gateway's own verification call, the retired list, the off switch).
+     *
+     * This exists because the branch is now an ANCHOR rather than a line number, and the two set
+     * comparisons that use it are the ones that would go VACUOUS if the discriminator were lost:
+     * `assertSame($code, $offlineBranch)` is satisfied by two empty arrays, so a filter that
+     * matched nothing would read as "the constant and the document agree". It is written to return
+     * the anchor only when the member really is the derivation, so a row citing an anchor of the
+     * same spelling in some other method cannot join the set.
+     */
+    private function decidesBranch(array $row): ?string
+    {
+        foreach ($this->memberCitations($row['decides']) as $citation) {
+            if ($citation['class'] . '::' . $citation['member'] === self::DERIVATION) {
+                return $citation['anchor'];
+            }
+        }
+
+        return null;
     }
 
     // =======================================================================================
@@ -618,13 +996,15 @@ class GatewayClassificationInventoryTest extends TestCase
         /*
          * OFFLINE_PAYMENT_TYPES is what resolves to Paid with no gateway involved, so every member
          * must be a NO GATEWAY row and no gateway row may cite the offline branch. This is the
-         * assertion that would have caught the telegram/whatsapp asymmetry the document records in
-         * section 8: `whatsapp` is a member and `telegram` is not, although the two are written by
-         * the same writer.
+         * assertion that would have caught the telegram/whatsapp asymmetry the document recorded in
+         * section 8 -- `whatsapp` was a member and `telegram` was not, although the two are written
+         * by the same writer -- and it is what carried the decision that closed it into the
+         * document: `telegram` joined the constant on 2026-11-30 (I15), so its row had to move off
+         * the no-verification-record branch and onto this one.
          */
         $offlineBranch = array_keys(array_filter(
             $rows,
-            static fn (array $r): bool => $r['decides'] === 'PaymentVerificationService.php:303'
+            fn (array $r): bool => $this->decidesBranch($r) === self::BRANCH_OFFLINE
         ));
 
         $code = array_map('strtolower', PaymentVerificationService::OFFLINE_PAYMENT_TYPES);
@@ -640,7 +1020,7 @@ class GatewayClassificationInventoryTest extends TestCase
 
         $codBranch = array_keys(array_filter(
             $rows,
-            static fn (array $r): bool => $r['decides'] === 'PaymentVerificationService.php:265'
+            fn (array $r): bool => $this->decidesBranch($r) === self::BRANCH_COD
         ));
 
         $this->assertSame(['cod'], $codBranch,
@@ -743,7 +1123,8 @@ class GatewayClassificationInventoryTest extends TestCase
         $this->assertArrayNotHasKey('paiementpro', $paths,
             'The verification census now reports a path for paiementpro. Before changing the '
             . 'table, check whether the handler really calls recordVerification() or whether the '
-            . 'comment at PaiementProPaymentController.php:315 -- which names the function while '
+            . 'comment in PaiementProPaymentController::getProductStatus() -- which names the '
+            . 'function while '
             . 'explaining that it is deliberately NOT called -- has started satisfying the census. '
             . 'The handler logs "this gateway is not provider-verified" on every return.');
 
@@ -764,19 +1145,37 @@ class GatewayClassificationInventoryTest extends TestCase
     }
 
     // =======================================================================================
-    // 5. EVERY CITED LINE STILL HOLDS WHAT THE ROW SAYS IT HOLDS
+    // 5. EVERY CITED MEMBER STILL HOLDS WHAT THE ROW SAYS IT HOLDS
     // =======================================================================================
 
     /**
-     * THE `what decides it` CITATIONS ARE RE-READ, ONE LINE AT A TIME.
+     * THE `what decides it` CITATIONS ARE RE-READ, ONE MEMBER AT A TIME.
      *
-     * Line-number citations drift whenever a comment above them is edited, and that is ACCEPTED
-     * here for the same reason `SecurityLogInventoryTest` accepts it: the thing being ratcheted is
-     * a DOCUMENT that has to be regenerated when the code moves, so a drift failing this test is
-     * the correct outcome. The failure names the line and what was expected there, so a reader can
-     * re-point it rather than re-derive the table.
+     * THE KEY CHANGED ON 2026-12-02, AND THIS IS NOT A BUG FIX -- IT IS A CHANGE OF KEY. What
+     * stood here said that line drift was ACCEPTED, "for the same reason `SecurityLogInventoryTest`
+     * accepts it: the thing being ratcheted is a DOCUMENT that has to be regenerated when the code
+     * moves, so a drift failing this test is the correct outcome". That argument is sound about a
+     * document and wrong about a KEY, and the bill came in: a merged lane added 190 lines to
+     * `PaymentController`, every anchor below it moved by a different amount, and a full gate cycle
+     * went on re-pointing 43 rows whose every CLAIM was still true. `CLAUDE.md` section 3 records
+     * the decisive case -- a `\Log::warning` that moved from `:2014` to `:2096`, same file, same
+     * message, same call, reported by its ratchet as UNDOCUMENTED: *"The entry did not rot; the KEY
+     * rotted."* -- and states the convention this file now follows: cite the METHOD, not the line.
+     *
+     * SO THE NEW KEY HAS TO FAIL FOR THE OLD REASONS AND NOT FOR DRIFT. It is a member plus an
+     * ANCHOR, the code fragment in that member which carries the row's claim, and it goes red when
+     *
+     *   - the member is renamed or deleted (`memberSpan()` finds zero, or two);
+     *   - the anchor is no longer in that member (`anchorInMember()` counts zero), which is the
+     *     construct the row describes having been removed -- the thing worth knowing;
+     *   - the anchor appears twice, so the citation no longer names ONE place;
+     *   - the classification and the anchor disagree, below;
+     *
+     * and it does NOT go red when lines are inserted above it, which was the only failure the old
+     * key ever actually produced here. A key that cannot fail would be worse than one that drifts,
+     * so each of those four is mutation-proved in both directions rather than argued for.
      */
-    public function test_every_cited_deciding_line_still_holds_what_the_row_claims(): void
+    public function test_every_cited_deciding_member_still_holds_what_the_row_claims(): void
     {
         $rows = $this->rowsFromDocument();
         $checked = 0;
@@ -786,48 +1185,55 @@ class GatewayClassificationInventoryTest extends TestCase
                 $this->fail($type . ' cites nothing in its "what decides it" column.');
             }
 
-            foreach ($this->expandCitations($row['decides']) as $citation) {
-            [$file, $line] = $this->resolveCitation($citation);
-            $checked++;
+            foreach ($this->memberCitations($row['decides']) as $citation) {
+                $key = $citation['class'] . '::' . $citation['member'];
+                $anchor = $citation['anchor'];
+                $checked++;
 
-            $expectation = match (true) {
-                in_array($row['classification'], self::TERMS_REQUIRING_A_PATH, true)
-                    => ['recordVerification(', 'a recordVerification() call'],
-                $row['classification'] === 'RETIRED'
-                    => ['const PROVIDERS', "RetiredGateways' own list"],
-                $citation === 'PaymentVerificationService.php:339'
-                    => ['$verification === null', 'the central no-verification-record branch'],
-                $citation === 'PaymentVerificationService.php:303'
-                    => ['OFFLINE_PAYMENT_TYPES', 'the offline-types branch'],
-                $citation === 'PaymentVerificationService.php:265'
-                    => ['isCashOnDelivery', 'the COD branch'],
-                $citation === 'Models/Setting.php:124'
-                    => ["'off'", "paymentList()'s hard-coded off status"],
-                default => [null, null],
-            };
+                $expectation = match (true) {
+                    in_array($row['classification'], self::TERMS_REQUIRING_A_PATH, true)
+                        => ['recordVerification(', 'a recordVerification() call'],
+                    $row['classification'] === 'RETIRED'
+                        => ['const PROVIDERS', "RetiredGateways' own list"],
+                    $key === self::DERIVATION && $anchor === self::BRANCH_NO_RECORD
+                        => [self::BRANCH_NO_RECORD, 'the central no-verification-record branch'],
+                    $key === self::DERIVATION && $anchor === self::BRANCH_OFFLINE
+                        => [self::BRANCH_OFFLINE, 'the offline-types branch'],
+                    $key === self::DERIVATION && $anchor === self::BRANCH_COD
+                        => [self::BRANCH_COD, 'the COD branch'],
+                    $key === 'Models/Setting::paymentList()'
+                        => ["\$Setting_array[2]['status'] = 'off'", "paymentList()'s hard-coded off status"],
+                    default => [null, null],
+                };
 
-            $this->assertNotNull($expectation[0],
-                $type . ' cites ' . $citation . ', which this test does not know how to verify. '
-                . 'Every citation in the table must be checkable; add a rule here or cite a line '
-                . 'that is already covered.');
+                $this->assertNotNull($expectation[0],
+                    $type . ' cites ' . $key . ' -> ' . $anchor . ', which this test does not know '
+                    . 'how to verify. Every citation in the table must be checkable; add a rule '
+                    . 'here or cite a member and anchor that are already covered.');
 
-            $this->assertStringContainsString($expectation[0], $line,
-                $type . ' cites ' . $citation . ' as ' . $expectation[1] . ', and that line of '
-                . $file . ' does not contain "' . $expectation[0] . '". Comment-stripped, the line '
-                . 'reads: ' . trim($line));
+                $this->assertStringContainsString($expectation[0], $anchor,
+                    $type . ' is classified ' . $row['classification'] . ', so its "what decides '
+                    . 'it" anchor must be ' . $expectation[1] . ' -- it reads "' . $anchor . '". '
+                    . 'The CELL is what is wrong here, not the code: the classification and the '
+                    . 'anchor describe different things.');
 
-            // For the four with a path, the cited line must name THIS payment type, not another's.
-            if (in_array($row['classification'], self::TERMS_REQUIRING_A_PATH, true)) {
-                $window = $this->citationWindow($citation);
+                [$file, $body, $offset, $absolute] = $this->anchorInMember($citation);
 
-                $this->assertMatchesRegularExpression(
-                    "/recordVerification\(\s*'" . preg_quote($type, '/') . "'/i",
-                    $window,
-                    $type . ' cites ' . $citation . ' as its verification path, but that call names '
-                    . 'a different payment type. A row pointing at another gateway\'s verification '
-                    . 'is the exact "marked verified without evidence" failure GAP-136 names.'
-                );
-            }
+                // For the four with a path, the cited call must name THIS payment type, not
+                // another's. The window starts at the anchor and is bounded at four lines, because
+                // the first argument may sit on a following line.
+                if (in_array($row['classification'], self::TERMS_REQUIRING_A_PATH, true)) {
+                    $window = implode("\n", array_slice(explode("\n", $body), $offset, 4));
+
+                    $this->assertMatchesRegularExpression(
+                        "/recordVerification\(\s*'" . preg_quote($type, '/') . "'/i",
+                        $window,
+                        $type . ' cites ' . $key . ' as its verification path, but the call there '
+                        . '(' . $file . ':' . $absolute . ' today) names a different payment type. '
+                        . 'A row pointing at another gateway\'s verification is the exact "marked '
+                        . 'verified without evidence" failure GAP-136 names.'
+                    );
+                }
             }
         }
 
@@ -836,23 +1242,8 @@ class GatewayClassificationInventoryTest extends TestCase
             . 'this assertion is partial.');
     }
 
-    /** Four lines from a citation, comment-stripped: a call's arguments may wrap. */
-    private function citationWindow(string $citation): string
-    {
-        [$file, $line] = explode(':', $citation);
-
-        $matches = array_values(array_filter(
-            $this->phpFilesUnder('app'),
-            static fn (string $candidate): bool => str_ends_with($candidate, '/' . $file)
-        ));
-
-        $source = explode("\n", $this->sourceWithoutComments($matches[0]));
-
-        return implode("\n", array_slice($source, (int) $line - 1, 4));
-    }
-
     /**
-     * THE `replay claim` CITATIONS ARE RE-READ TOO.
+     * THE `replay claim` CITATIONS ARE RE-READ TOO, AND ALSO BY MEMBER NOW.
      *
      * Three shapes, and the shape is part of the claim: the seven storefront order writers take a
      * `claimGatewayReturn()` keyed on the checkout nonce; `cod`/`bank_transfer` are claimed on the
@@ -860,6 +1251,16 @@ class GatewayClassificationInventoryTest extends TestCase
      * P4-F018) because there is no gateway return to claim; and the relay writer takes a
      * `Cache::lock`. Asserting the shape is what stops "it has a replay guard" being true of a row
      * whose guard is somewhere else entirely.
+     *
+     * THE SHAPE NOW COMES FROM THE CELL, NOT FROM WHATEVER THE CITED LINE HAPPENED TO SAY, and
+     * that is a strengthening rather than a side effect. The old form read the line, then worked
+     * out which of the three constructs was on it; so a citation that drifted onto a DIFFERENT
+     * claim construct still passed -- it would simply be classified as the other shape. The anchor
+     * is written down, so the claim is now checked against what the document SAYS rather than
+     * against whatever the key currently lands on. The comment trap the old message warned about
+     * is unreachable by construction: a drifted line cannot exist when there is no line, and the
+     * prose in `PaymentController::getProductStatus()` saying "no claimGatewayReturn, no
+     * Cache::lock, no Cache::add" is stripped before the body is searched either way.
      */
     public function test_every_cited_replay_claim_still_exists_in_that_shape(): void
     {
@@ -875,30 +1276,34 @@ class GatewayClassificationInventoryTest extends TestCase
                 continue;
             }
 
-            [$file, $line] = $this->resolveCitation($row['replay']);
-            $checked++;
+            foreach ($this->memberCitations($row['replay']) as $citation) {
+                $key = $citation['class'] . '::' . $citation['member'];
+                $anchor = $citation['anchor'];
+                $checked++;
 
-            $needle = match (true) {
-                str_contains($line, 'claimGatewayReturn') => 'claimGatewayReturn',
-                str_contains($line, 'Cache::add') => 'Cache::add',
-                str_contains($line, 'Cache::lock') => 'Cache::lock',
-                default => null,
-            };
+                $needle = match (true) {
+                    str_contains($anchor, 'claimGatewayReturn') => 'claimGatewayReturn',
+                    str_contains($anchor, 'Cache::add') => 'Cache::add',
+                    str_contains($anchor, 'Cache::lock') => 'Cache::lock',
+                    default => null,
+                };
 
-            $this->assertNotNull($needle,
-                $type . ' cites ' . $row['replay'] . ' as its replay claim, and that line of '
-                . $file . ' holds no claim construct at all. Comment-stripped it reads: '
-                . trim($line) . ' -- note that PaymentController.php:4958 is PROSE saying "no '
-                . 'claimGatewayReturn, no Cache::lock, no Cache::add", so a citation that drifted '
-                . 'onto it would have satisfied a census that read comments.');
+                $this->assertNotNull($needle,
+                    $type . ' cites ' . $key . ' as its replay claim with the anchor "' . $anchor
+                    . '", which is none of the three claim constructs this codebase uses. A row '
+                    . 'whose anchor names no claim is a row asserting a guard it cannot point at.');
 
-            // Class A and B share ONE writer, so their claim must be the generic one by label.
-            if (in_array($row['class'], ['A', 'B'], true)) {
-                $this->assertStringContainsString("'storefront-return'", $line,
-                    $type . ' is class ' . $row['class'] . ', so its order is written by the '
-                    . 'generic storefront return and its claim is that writer\'s '
-                    . "claimGatewayReturn(\$request, 'storefront-return', ...). The cited line is: "
-                    . trim($line));
+                // Class A and B share ONE writer, so their claim must be the generic one by label.
+                if (in_array($row['class'], ['A', 'B'], true)) {
+                    $this->assertStringContainsString("'storefront-return'", $anchor,
+                        $type . ' is class ' . $row['class'] . ', so its order is written by the '
+                        . 'generic storefront return and its claim is that writer\'s '
+                        . "claimGatewayReturn(\$request, 'storefront-return', ...). The cited "
+                        . 'anchor is: ' . $anchor);
+                }
+
+                // And the anchor really is in that member, exactly once, today.
+                $this->anchorInMember($citation);
             }
         }
 
@@ -907,54 +1312,307 @@ class GatewayClassificationInventoryTest extends TestCase
             . ' rows and all but the three non-selectable ones cite a claim.');
     }
 
+    /**
+     * THE `own check on the order return` CITATIONS, WHICH NOTHING READ AT ALL UNTIL 2026-12-02.
+     *
+     * This column held 14 `file.php:line` citations and `rowsFromDocument()` parsed the cell into
+     * `own_check` and then NOTHING used it. Not the file, not the line, not the note. They were the
+     * least guarded citations in the document, and they had rotted exactly as a line key does --
+     * four of the twelve distinct ones measured on 2026-12-02:
+     *
+     *   - `PaymentController.php:3469` (phonepe) and `:3501` (tap): both DOCBLOCK PROSE inside
+     *     `getProductStatus()`, blank once comments are stripped, 64 lines above the real calls.
+     *     One of them is itself a line of prose containing a test citation, so a census that read
+     *     comments would have been satisfied there.
+     *   - `PaymentController.php:3487` (toyyibpay): a live statement, and the wrong one --
+     *     `'payment_type' => $requests_data['payment_type'] ?? null,`, an array key in a payload.
+     *   - `SenangPayController.php:122` (senagepay, senangpay): docblock prose at FILE SCOPE,
+     *     inside no method at all.
+     *
+     * The other eight pointed at the handler's `public function …(Request $request)` DECLARATION:
+     * the right method, one line above its brace, and saying nothing whatever about the provider
+     * call inside it. That is the shape this key replaces -- a coordinate where a claim belongs.
+     *
+     * WHAT THIS ASSERTS, AND WHY THE NOTE IS PART OF IT.
+     *
+     *   1. The cell parses WHOLE, note included, so a leftover line number fails by name.
+     *   2. The anchor occurs EXACTLY ONCE in the cited member -- `anchorInMember()`, the same
+     *      check sections 5's two tests make, on the same tokenizer-cut body.
+     *   3. The cited member contains NO `recordVerification(` at all. This is the column's whole
+     *      claim: *the answer is discarded*. Measured zero in all twelve on 2026-12-02, so the
+     *      sentence is a measurement rather than a turn of phrase -- and the day somebody wires one
+     *      up, this row goes red instead of the document keeping a stale sentence. It is also the
+     *      assertion a bare method key could not have carried.
+     *   4. Every own-check row is `NO VERIFICATION PATH`, because a check that recorded anything
+     *      would not be an own check.
+     *   5. The 7 / 7 / 30 split section 4.5 publishes is compared with the parsed column in BOTH
+     *      directions. A set comparison that can be satisfied by two empty arrays is the failure
+     *      this file's section 5 docblock records, so the totals are asserted as well as the
+     *      membership: a 15th cell, a lost one, or a row re-noted from one class to the other all
+     *      fail, and so does the column going empty.
+     */
+    public function test_every_cited_own_check_is_in_that_member_and_records_nothing(): void
+    {
+        $rows = $this->rowsFromDocument();
+
+        $tally = [];
+        $absent = 0;
+        $checked = 0;
+
+        foreach ($rows as $type => $row) {
+            if ($row['own_check'] === '—') {
+                if ($row['classification'] === 'NO VERIFICATION PATH') {
+                    $absent++;
+                }
+
+                continue;
+            }
+
+            $parsed = $this->ownCheckCitation($type, $row['own_check']);
+            $tally[$parsed['note']] = ($tally[$parsed['note']] ?? 0) + 1;
+
+            $this->assertSame('NO VERIFICATION PATH', $row['classification'],
+                $type . ' carries an own-check citation and is classified '
+                . $row['classification'] . '. The own-check column describes a gateway asking the '
+                . 'provider something and THROWING THE ANSWER AWAY; a row that records an answer '
+                . 'has a verification path, and belongs in the column that cites one.');
+
+            foreach ($parsed['citations'] as $citation) {
+                $checked++;
+
+                $this->assertSame('method', $citation['kind'],
+                    $type . ' cites ' . $citation['class'] . '::' . $citation['member'] . ' as its '
+                    . 'own check. A constant cannot ask a provider anything; this column names the '
+                    . 'method that makes the call and the fragment in it that makes it.');
+
+                [$file, $body] = $this->anchorInMember($citation);
+
+                $this->assertStringNotContainsString('recordVerification(', $body,
+                    $type . ' cites ' . $citation['class'] . '::' . $citation['member'] . ' as an '
+                    . 'own check noted "' . $parsed['note'] . '", and ' . $file . ' now calls '
+                    . 'recordVerification() inside that member. THE ANSWER IS NO LONGER DISCARDED, '
+                    . 'which is the good news this row can no longer state: re-classify it and move '
+                    . 'the citation to the "what decides it" column. This is the only assertion in '
+                    . 'this file that goes red on an IMPROVEMENT, and it is deliberate -- a row '
+                    . 'saying "answer discarded" about a gateway that now verifies is as wrong as '
+                    . 'one saying the opposite.');
+            }
+        }
+
+        ksort($tally);
+        $expected = self::OWN_CHECK_NOTES;
+        ksort($expected);
+
+        $this->assertSame($expected, $tally,
+            'The own-check notes in the table are ' . json_encode($tally) . ' against the '
+            . json_encode($expected) . ' section 4.5 of ' . self::DOC . ' publishes. One of the '
+            . 'two is now wrong, and since that section is the one that says which gateways can be '
+            . 'improved WITHOUT a provider credential, the figure is load-bearing: it is the split '
+            . 'between first-party work and externally blocked work.');
+
+        $this->assertSame(self::OWN_CHECK_ABSENT, $absent,
+            $absent . ' of the NO VERIFICATION PATH rows have no gateway-owned code on the return, '
+            . 'against the ' . self::OWN_CHECK_ABSENT . ' section 4.5 publishes as 7 + 7 + 30 = 44. '
+            . 'Without this third figure a row could quietly lose its citation and become a dash '
+            . 'while the two counts above still held.');
+
+        $this->assertSame(14, $checked,
+            'Only ' . $checked . ' own-check citations were read, against the 14 cells measured on '
+            . '2026-12-02. This assertion is the one that was absent entirely until then, so a '
+            . 'floor that could be satisfied by nothing would be no improvement at all.');
+    }
+
     // =======================================================================================
-    // 6. THE NAMED TESTS EXIST
+    // 6. THE NAMED TESTS EXIST, AND SO DOES THE CITED CASE
     // =======================================================================================
 
     /**
-     * EVERY TEST THE TABLE NAMES AS ITS EVIDENCE EXISTS ON DISK.
+     * EVERY TEST THE TABLE NAMES AS ITS EVIDENCE EXISTS -- AND THE CITED METHOD EXISTS ON IT.
      *
      * "None marked verified without evidence" needs the evidence to be findable. A row naming a
      * test file that was renamed or deleted is a row whose evidence has evaporated, and that reads
      * exactly like a row whose evidence holds.
+     *
+     * WHAT THIS ASSERTED UNTIL 2026-12-02, AND WHY THAT WAS NOT ENOUGH. It ran
+     * `/([A-Za-z0-9_]*Test)\b/` over the cell and checked the CLASS NAME against a basename map.
+     * So seven citations carried a line number -- `KhaltiAmountBindingTest:207` -- and the `:207`
+     * was simply not read: it could rot to any value, or to none, and this test would stay green.
+     * Nobody found out, because nothing looked. Three further holes in the same shape:
+     *
+     *   - THE BASENAME MAP SILENTLY KEPT THE LAST WINNER. `$files[basename(...)] = $relative`
+     *     collapses two test files of the same name into one entry, and this repository really has
+     *     a pair: `tests/Unit/ExampleTest.php` and `tests/Feature/ExampleTest.php`. No row cites
+     *     `ExampleTest`, so nothing was wrong -- but the resolution was one that CAN be wrong, and
+     *     a citation resolved to the wrong file is the failure this whole file exists to prevent.
+     *     It is now `assertCount(1, ...)` over every match.
+     *   - A TOLERANT REGEX SKIPS WHAT IT CANNOT READ, which reads exactly like finding nothing
+     *     wrong. `preg_match_all` over a cell collects the `*Test` names and discards everything
+     *     else in it, so a cell could hold a stray word, a lost backtick or a leftover line number
+     *     and still pass. The cell is now parsed TOTALLY: it is split on ` + ` and every entry has
+     *     to match one of two anchored shapes WHOLE, so anything the grammar cannot read fails by
+     *     name. That is `memberCitations()`'s reconstruct-and-compare rule, got from a full-string
+     *     match instead of a rebuild.
+     *   - IT NEVER ASKED WHICH TEST TO RUN. Five of the seven line citations pointed at an
+     *     assertion rather than a declaration, so a reader had to count braces to find the case.
+     *
+     * NO ANCHOR HERE, AND THAT IS A DELIBERATE DIFFERENCE FROM SECTION 5. An anchor exists there
+     * because a production method's NAME says nothing about the row's claim -- `getProductStatus()`
+     * outliving the `claimGatewayReturn(` inside it would read as success. A test method's name IS
+     * the claim: `test_a_legitimate_nmi_charge_still_writes_its_order` cannot outlive the behaviour
+     * it names without being renamed, and a rename is exactly what makes this key go red. An
+     * anchor would be a second thing to keep true about one sentence.
+     *
+     * A CLASS-ONLY CELL IS STILL ACCEPTED, because for 47 rows the evidence really is the whole
+     * class: `UnverifiedGatewayStaysPendingTest`'s first case is provider-driven over every
+     * unverified gateway. Those rows are not weaker for it -- sections 4 and 5 derive their
+     * classification from the code census independently -- and their conversion is a separate
+     * slice, not an exemption claimed here.
+     *
+     * `CitedTestMethodsExistTest` COVERS THIS DOCUMENT AS OF 2026-12-02, and this paragraph said
+     * the opposite until then. Its doc corpus was the non-recursive glob naming one level of
+     * `docs/development`, which matches no subdirectory, so nothing under the phase folders was in
+     * it: measured by driving that gate's own detector over a recursive corpus, 388 further files
+     * and 55 findings (60 when re-measured on the integration tip), ZERO of them in this one.
+     * Widening was rejected HERE because parking that many foreign findings in its
+     * `DECLARED_STALE` is what its own docblock forbids — and it has since been done the other way
+     * round: the corpus is all 506 documents and every finding was repaired, with no exemption.
      */
-    public function test_every_test_named_in_the_table_exists(): void
+    public function test_every_test_named_in_the_table_exists_and_so_does_the_cited_method(): void
     {
         $rows = $this->rowsFromDocument();
-
-        $files = [];
-
-        foreach ($this->phpFilesUnder('tests') as $relative) {
-            $files[basename($relative, '.php')] = $relative;
-        }
+        $files = $this->testFilesByBasename();
 
         $this->assertGreaterThan(200, count($files), 'The test-file census found almost nothing.');
 
         $named = 0;
+        $methods = 0;
 
         foreach ($rows as $type => $row) {
             if ($row['test'] === '—') {
                 continue;
             }
 
-            // "KhaltiAmountBindingTest:207 + GatewayStockBeforeVerificationTest:371"
-            preg_match_all('/([A-Za-z0-9_]*Test)\b/', $row['test'], $m);
-
-            $this->assertNotEmpty($m[1],
-                $type . '\'s test cell is "' . $row['test'] . '" and names no *Test class.');
-
-            foreach ($m[1] as $class) {
+            foreach ($this->testCitations($type, $row['test']) as $citation) {
                 $named++;
 
-                $this->assertArrayHasKey($class, $files,
-                    $type . ' names ' . $class . ' as its evidence and no such test file exists '
-                    . 'under tests/. A row whose evidence has been renamed or deleted is a row '
-                    . 'with no evidence, and it reads exactly like one that has some.');
+                $candidates = $files[$citation['class']] ?? [];
+
+                $this->assertCount(1, $candidates,
+                    $type . ' names ' . $citation['class'] . ' as its evidence and ' . count($candidates)
+                    . ' files under tests/ carry that name' . ($candidates === [] ? '' : ': '
+                    . implode(', ', $candidates)) . '. ZERO means the evidence was renamed, deleted '
+                    . 'or moved out of tests/, and a row whose evidence has evaporated reads exactly '
+                    . 'like one whose evidence holds. MORE THAN ONE means the citation does not say '
+                    . 'which file, so spell more of the path or rename one of them.');
+
+                if ($citation['method'] === null) {
+                    continue;
+                }
+
+                $methods++;
+
+                $declarations = array_values(array_filter(
+                    $this->methodSpansIn($candidates[0]),
+                    static fn (array $span): bool => $span['name'] === $citation['method']
+                ));
+
+                $this->assertCount(1, $declarations,
+                    $type . ' cites ' . $citation['class'] . '::' . $citation['method'] . '() and '
+                    . $candidates[0] . ' declares it ' . count($declarations) . ' times. ZERO is a '
+                    . 'citation of a case that does not exist -- a reader checks this row by RUNNING '
+                    . 'the test it names, and one that names nothing sends them away believing the '
+                    . 'row is unproven. Grep for the BEHAVIOUR the row describes rather than for the '
+                    . 'old name: a renamed test often means the behaviour changed, so the ROW may be '
+                    . 'wrong and not just the citation.');
             }
         }
 
         $this->assertGreaterThan(55, $named,
             'Only ' . $named . ' test references were checked across ' . count($rows) . ' rows.');
+
+        /*
+         * THE METHOD HALF CANNOT GO VACUOUS. Seven cells name a particular case (measured
+         * 2026-12-02); without this floor, re-keying every one of them back to a bare class name
+         * would leave the loop above checking class names only and reporting success.
+         */
+        $this->assertGreaterThanOrEqual(7, $methods,
+            'Only ' . $methods . ' of the table\'s test citations name a method, against the seven '
+            . 'that did on 2026-12-02. A cell that loses its method key loses the only part of this '
+            . 'assertion that says WHICH case is the evidence -- and this check would stay green.');
+    }
+
+    /**
+     * THE GRAMMAR OF A `test` CELL FIRES AND REFUSES, both directions, so the parse cannot be
+     * trusted on argument alone.
+     *
+     * THE NEGATIVE FIXTURES ARE ASSEMBLED FROM FRAGMENTS AT RUN TIME and never written whole.
+     * `CitedTestMethodsExistTest` reads every `.php` under `tests/`, including this file, and a
+     * literal joining a real test class to an absent `test_` case by a double colon would BE a
+     * citation of a test that does not exist -- a finding in that gate, caused by the fixture that
+     * proves this one works. THAT IS NOT HYPOTHETICAL: the first draft of this docblock wrote the
+     * example out and that gate reported it, along with two placeholders in the grammar above,
+     * which is the cheapest possible demonstration that it works. The three are now spelled with
+     * angle brackets or taken apart. The POSITIVE fixtures are written whole on purpose, because
+     * they name real cases and that gate checking them is a second opinion worth having.
+     */
+    public function test_the_test_cell_grammar_refuses_a_line_number_and_reads_both_live_shapes(): void
+    {
+        $classOnly = $this->testCitations('fixture', 'UnverifiedGatewayStaysPendingTest');
+
+        $this->assertSame(
+            [['class' => 'UnverifiedGatewayStaysPendingTest', 'method' => null, 'note' => '']],
+            $classOnly,
+            'a bare class name -- 47 rows of the table -- is no longer read'
+        );
+
+        $withNote = $this->testCitations('fixture', 'AuthorizeNetCredentialFailureTest (refusal only)');
+
+        $this->assertSame('refusal only', $withNote[0]['note'],
+            'the parenthetical qualification on a cell is dropped rather than carried, so a cell '
+            . 'could gain or lose one unnoticed');
+
+        $pair = $this->testCitations(
+            'fixture',
+            '`PaymentStatusDerivationTest::test_offline_and_unseamed_payment_types_keep_their_behaviour()`'
+            . ' + `PaymentStatusDerivationTest::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today()`'
+        );
+
+        $this->assertCount(2, $pair, 'a two-entry cell joined by " + " is not being split');
+        $this->assertSame('test_offline_and_unseamed_payment_types_keep_their_behaviour', $pair[0]['method']);
+
+        /* THE OLD KEY MUST NOT BE READABLE. This is the shape seven cells carried until 2026-12-02. */
+        $lineKey = 'KhaltiAmountBindingTest' . ':' . '207';
+
+        $this->assertStringContainsString('A LINE NUMBER', $this->refusalFor($lineKey),
+            'a `Class:line` citation is still accepted by the grammar, so re-pointing a line number '
+            . 'rather than converting it would pass this inventory -- which is how it rotted');
+
+        /* And a stray word in a cell is not silently discarded either. */
+        $this->assertStringContainsString(
+            'grammar',
+            $this->refusalFor('UnverifiedGatewayStaysPendingTest and probably others'),
+            'text this grammar cannot read is being skipped rather than reported, and a census that '
+            . 'quietly ignores what it cannot parse reads exactly like one that found nothing wrong'
+        );
+
+        /* A method key naming a case nothing declares reaches the verdict above as a finding. */
+        $absent = '`' . 'GatewayClassificationInventoryTest' . '::' . 'test_'
+            . 'a_case_this_class_most_certainly_does_not_declare' . '()`';
+
+        $parsed = $this->testCitations('fixture', $absent);
+
+        $this->assertSame('test_a_case_this_class_most_certainly_does_not_declare', $parsed[0]['method'],
+            'the grammar did not read a well-formed method key, so the existence check above never '
+            . 'runs and every cited case would read as present');
+
+        $declared = array_filter(
+            $this->methodSpansIn('tests/Feature/Commerce/GatewayClassificationInventoryTest.php'),
+            static fn (array $span): bool => $span['name'] === $parsed[0]['method']
+        );
+
+        $this->assertSame([], $declared,
+            'this fixture was supposed to name a case that does not exist, and it now does exist'
+        );
     }
 
     // =======================================================================================
@@ -969,12 +1627,15 @@ class GatewayClassificationInventoryTest extends TestCase
      * the resulting status asserted. Without this the table could describe a derivation the service
      * no longer performs and every structural assertion would still pass.
      *
-     * `telegram` IS DELIBERATELY HERE, and this is the only test in the repository that pins it.
-     * Section 8 of the document records why that matters: `whatsapp` is in OFFLINE_PAYMENT_TYPES
-     * and `telegram` is not, although both are relays with no payment API written by the same
-     * writer, so Telegram orders are born Pending and WhatsApp orders are born Paid. That is a
-     * business decision for the owner, not something to fix from a test -- but it must not be
-     * invisible, and an unpinned asymmetry is invisible.
+     * `telegram` IS DELIBERATELY HERE. Section 8 item 1 recorded why: `whatsapp` was in
+     * OFFLINE_PAYMENT_TYPES and `telegram` was not, although both are relays with no payment API
+     * written by the same writer, so Telegram orders were born Pending and WhatsApp orders Paid.
+     * That asymmetry was a business decision for the owner rather than something to fix from a
+     * test, and it is now DECIDED -- 2026-11-30, I15, verbatim "Add telegram to the carve-out" --
+     * so this expectation reads STATUS_PAID and no longer records a defect. The pair is pinned
+     * jointly, on the order row and on the merchant's wallet, by
+     * `Tests\Feature\Commerce\TelegramOrderPaymentStatusTest`, which is where a drift between the
+     * two relays fails; this case keeps the DOCUMENT honest about the same fact.
      */
     public function test_the_derivation_the_table_describes_is_what_the_service_does(): void
     {
@@ -1000,8 +1661,9 @@ class GatewayClassificationInventoryTest extends TestCase
             'lottery product' => PaymentVerificationService::STATUS_PAID,
             // NO GATEWAY -- COD has its own state machine and is Pending until collection.
             'cod' => PaymentVerificationService::STATUS_PENDING,
-            // NO GATEWAY -- the asymmetry section 8 item 1 records.
-            'telegram' => PaymentVerificationService::STATUS_PENDING,
+            // NO GATEWAY -- the asymmetry section 8 item 1 recorded, closed by owner decision I15
+            // on 2026-11-30 ("Add telegram to the carve-out"): the two relays now settle alike.
+            'telegram' => PaymentVerificationService::STATUS_PAID,
         ];
 
         foreach ($expected as $type => $status) {
@@ -1050,7 +1712,7 @@ class GatewayClassificationInventoryTest extends TestCase
         $accepted = array_map(
             'strtolower',
             $this->matchesIn(
-                $this->methodBody('app/Http/Controllers/PaymentController.php', 'getValidPaymentTypes'),
+                $this->memberBody('app/Http/Controllers/PaymentController.php', 'getValidPaymentTypes'),
                 "/'([^']+)'/"
             )
         );
@@ -1058,7 +1720,7 @@ class GatewayClassificationInventoryTest extends TestCase
         $dispatched = array_map(
             'strtolower',
             $this->matchesIn(
-                $this->methodBody('app/Services/PaymentService.php', 'process'),
+                $this->memberBody('app/Services/PaymentService.php', 'process'),
                 "/case\s+'([^']+)'\s*:/"
             )
         );
@@ -1099,7 +1761,7 @@ class GatewayClassificationInventoryTest extends TestCase
         $ids = array_map(
             'strtolower',
             $this->matchesIn(
-                $this->methodBody('app/Http/Controllers/PaymentSettingController.php', 'getPaymentGateways'),
+                $this->memberBody('app/Http/Controllers/PaymentSettingController.php', 'getPaymentGateways'),
                 "/'id'\s*=>\s*'([^']+)'/"
             )
         );

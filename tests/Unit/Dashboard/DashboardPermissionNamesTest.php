@@ -22,6 +22,22 @@ use Tests\TestCase;
  *
  * SO THIS CHECKS THE NAME AGAINST THE SEEDER, not against a hand-written list. The seeder is
  * what creates the rows, so it is the only source that can answer "could a role ever hold this".
+ *
+ * ------------------------------------------------------------------------------------------------
+ * THIS FILE'S SUBJECT SET IS EIGHT VIEWS, AND THAT IS NOW DELIBERATE RATHER THAN ALL THERE IS.
+ * ------------------------------------------------------------------------------------------------
+ *
+ * `Tests\Unit\Security\GatedPermissionNamesAreSeededTest` asserts the same property over the WHOLE
+ * first-party tree -- every `.php` under `app/` and every `.blade.php` under `resources/views`.
+ * Measured 2026-12-02 when it was written: **173** distinct permission names are gated on there,
+ * so this file protected the property on eight files and left it unprotected on the rest, which is
+ * CLAUDE.md §7's fourth census failure -- an exemption scoped to the files somebody happened to
+ * look at.
+ *
+ * BOTH ARE KEPT, because they fail on different things. The wide one cannot notice a view being
+ * RENAMED or deleted: a tree walk simply stops finding it. This file pins these eight paths by
+ * name, so the staff-and-permissions screens that produced the two defects above keep a test that
+ * says so when one of them moves.
  */
 class DashboardPermissionNamesTest extends TestCase
 {

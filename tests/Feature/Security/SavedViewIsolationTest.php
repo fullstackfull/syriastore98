@@ -222,12 +222,40 @@ class SavedViewIsolationTest extends SecurityTestCase
             ->getConstant('OWNER_ADMITTED_SCREENS');
 
         $this->assertSame(
-            ['analytics'],
+            [
+                'analytics',
+                /* ANA-002 clause (e), 2026-12-02. The four report screens whose door is
+                   `ReportPermission` ALONE, which is `ReportAccess::permits()` -- operator, then the
+                   tenant OWNER, then the permission. Same reason as `analytics`: the owner reads the
+                   screen, so refusing them its Save button is a control that always answers
+                   "Permission denied". */
+                'report-order-status',
+                'report-order-country',
+                'report-downloadable',
+                'report-top-five',
+            ],
             $admitted,
             'A screen belongs here ONLY if its own door admits the tenant owner without the permission '
             . 'row. Adding one that is gated on isAbleTo() alone makes saving a view more permissive '
             . 'than seeing the list it describes -- state the reason in the policy and here, together.'
         );
+
+        /*
+         * AND THE FIFTH REPORT SCREEN IS EXCLUDED ON PURPOSE, asserted rather than left to the
+         * literal above, because the next reader's instinct will be "the other four are here".
+         *
+         * `finance-reports` carries `finance.permission:View Finance Dashboard` ON TOP of
+         * `ReportPermission`, and that gate (`AuthServiceProvider`'s `finance` ability) is
+         * operator-OR-permission with NO owner limb. Both must pass, so the effective door refuses
+         * an owner holding no row -- and admitting it here would let that owner SAVE a period on a
+         * screen they cannot OPEN. `ReportSavedPeriodTest::test_the_owner_may_save_on_the_four_
+         * screens_their_door_admits_and_not_on_the_finance_one` drives both halves against the real
+         * doors; this assertion is what makes the exclusion a decision rather than an oversight.
+         */
+        $this->assertNotContains('report-finance', $admitted,
+            'report-finance\'s door is `ReportPermission` AND `finance.permission`, and the second has '
+            . 'no tenant-owner limb -- so admitting it makes the Save button reachable for a principal '
+            . 'the screen itself refuses.');
 
         /* And the rule's consequence, so this is not merely a literal: every screen that has filters
            but is NOT admitted must still have a permission, or its Save button is unreachable. */

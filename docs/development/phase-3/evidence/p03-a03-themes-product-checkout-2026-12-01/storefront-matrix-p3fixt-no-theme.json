@@ -1,0 +1,144 @@
+{
+ "store": "p3fixt-no-theme",
+ "guest": false,
+ "customer": "p3-shopper@p3fixt-no-theme.test",
+ "rows": [
+  {
+   "store": "p3fixt-no-theme",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 3623,
+   "images": {
+    "total": 5,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-no-theme",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 3622,
+   "images": {
+    "total": 5,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-no-theme",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 3607,
+   "images": {
+    "total": 5,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-no-theme",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 3607,
+   "images": {
+    "total": 5,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  }
+ ],
+ "negatives": []
+}

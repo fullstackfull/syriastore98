@@ -1,0 +1,28 @@
+  SS_P3_STORES="damascus-textiles,aleppo-soap" -- NARROWED RUN over 2 of 5 stores. These figures are NOT the published five-store matrix.
+
+  96 page load(s) over 16 store/locale/appearance combinations
+  2 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8961
+  every combination yielded a product detail route to scan
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, tags wcag2a/wcag2aa/wcag21a/wcag21aa
+    rule (impact)                       rows  nodes  where
+    color-contrast (serious)               8      8  stylique/en/light stylique/en/auto/os-lt stylique/ar/light stylique/ar/auto/os-lt +4
+
+  nodes:
+    color-contrast stylique/en/light/product/woven-panel-no-17  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique/en/auto/os-lt/product/woven-panel-no-19  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique/ar/light/product/woven-panel-no-23  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique/ar/auto/os-lt/product/silk-wall-hanging  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique-2/en/light/product/p3fixt-olive-pure  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique-2/en/auto/os-lt/product/p3fixt-black-seed  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique-2/ar/light/product/p3fixt-laurel-20  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    color-contrast stylique-2/ar/auto/os-lt/product/p3fixt-olive-pure  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+
+  BY ROUTE -- nodes per rule per page
+    color-contrast       /product/{slug}=8
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

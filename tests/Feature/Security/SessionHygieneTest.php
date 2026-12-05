@@ -54,8 +54,12 @@ use Illuminate\Support\Facades\Hash;
  * `invalidate()` there destroys the merchant's ADMIN session, and the route carries no auth
  * middleware, so a guest or a merchant holding only a `web` session POSTs to it directly. (An
  * earlier draft said the logout BUTTON is rendered to a merchant previewing their storefront. It
- * is not: the form at `front_end/common/account-tab.blade.php:75` sits inside an `@if` at `:73`
+ * is not: the form at `front_end/common/account-tab.blade.php:101` sits inside an `@if` at `:99`
  * requiring `auth('customers')->user()`. The route is the surface, not the button.)
+ * (Those two numbers read `:75` and `:73` until 2026-12-02, when `MKT-009`(d) added a 26-line
+ * block above them -- the link to the communication-preferences page, which nothing linked to.
+ * Re-pointed rather than left stale; the CLAIM was and is true either way, and CLAUDE.md §3's
+ * convention would be to cite the `auth('customers')->user()` condition instead of a line.)
  *
  * The fix is not data minimisation either: `regenerate(true)` MIGRATES `request_data` to the new
  * id rather than dropping it. What it takes away is addressability — the cookie the browser holds

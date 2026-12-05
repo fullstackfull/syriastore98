@@ -35,6 +35,28 @@
         <p class="ss-muted">
             {{ __('Every store on the platform, together. Each figure states the period it covers and what it leaves out.') }}
         </p>
+
+        {{--
+            SAAS-007, THE OTHER HALF OF THE SEPARATION. «فصل إيرادات المنصة MRR/ARR عن GMV
+            ومبيعات التجار» is a separation, so it has two sides, and until this paragraph existed
+            only one side said so: `superadmin/platform_revenue.blade.php` names this screen as
+            where merchant sales live, and this screen said nothing at all about the platform's own
+            revenue. An operator landing here read a cross-tenant money figure with nothing telling
+            them it is not what the platform earns -- which is how the two eventually get added.
+
+            NOTHING ELSE ON THIS SCREEN CHANGES, and in particular no figure from
+            `SaasRevenueFigures` is printed here. The separation is kept by saying where the other
+            kind of money is reported, not by bringing it onto this page.
+        --}}
+        <p class="ss-muted">
+            {{ __('These are MERCHANT sales: what shoppers pay the stores on this platform, in each store\'s own currency. They are NOT Store Syria\'s own revenue — what merchants pay for their subscriptions is a different kind of money, from a different payer, and is reported separately as MRR and ARR on the platform revenue screen.') }}
+        </p>
+
+        <p class="ss-muted">
+            <a class="ss-breadcrumb__link" href="{{ route('platform.revenue') }}">
+                {{ __('Store Syria\'s own revenue (MRR and ARR)') }}
+            </a>
+        </p>
     </div>
 </div>
 
@@ -42,15 +64,10 @@
 <div class="row mb-4">
     <div class="col-12">
         <x-ss.stats :label="__('Across all stores')">
-            <x-ss.stat :label="__('Stores')"
-                       :value="$figures['stores']['value']"
-                       :period="$figures['stores']['period']"
-                       :hint="$figures['stores']['hint']" />
+            {{-- GAP-152: the carrier, not three strings -- see components/ss/figure.blade.php. --}}
+            <x-ss.figure :label="__('Stores')" :figure="$figures['stores']" />
 
-            <x-ss.stat :label="__('Orders')"
-                       :value="$figures['orders']['value']"
-                       :period="$figures['orders']['period']"
-                       :hint="$figures['orders']['hint']" />
+            <x-ss.figure :label="__('Orders')" :figure="$figures['orders']" />
 
             {{-- GAP-162 / P05-14, the third counterpart. It sits beside Orders because the two
                  share this screen's 30-day window and are the pair conversion would divide --
@@ -58,25 +75,16 @@
                  states its own coverage: page views were not attributed to stores at all until
                  2026-11-20 and nothing backfills them, so the hint names the latest start among
                  the stores that have logged one and counts the stores that never have. --}}
-            <x-ss.stat :label="__('Page views')"
-                       :value="$figures['visits']['value']"
-                       :period="$figures['visits']['period']"
-                       :hint="$figures['visits']['hint']" />
+            <x-ss.figure :label="__('Page views')" :figure="$figures['visits']" />
 
-            <x-ss.stat :label="__('Buyers')"
-                       :value="$figures['buyers']['value']"
-                       :period="$figures['buyers']['period']"
-                       :hint="$figures['buyers']['hint']" />
+            <x-ss.figure :label="__('Buyers')" :figure="$figures['buyers']" />
 
             {{-- P5-R13. The first of the nine figures the merchant screen had and this one did not.
                  It sits beside Buyers because it is the same population seen twice -- how many can
                  be recognised again, and how many of those came back -- and its period is the
                  LEDGER's intersection rather than the recent window the two tiles above use, which
                  is why the tile states its own. --}}
-            <x-ss.stat :label="__('Repeat purchase')"
-                       :value="$figures['retention']['value']"
-                       :period="$figures['retention']['period']"
-                       :hint="$figures['retention']['hint']" />
+            <x-ss.figure :label="__('Repeat purchase')" :figure="$figures['retention']" />
         </x-ss.stats>
     </div>
 </div>
@@ -260,6 +268,69 @@
         @endif
 
         <p class="ss-stat__hint">{{ $figures['devices']['hint'] }}</p>
+    </div>
+</div>
+
+{{--
+    LOYALTY POINTS, ACROSS TENANTS -- P05-14 / P05-11, §17.
+
+    THE OPERATOR'S COUNTERPART TO THE MERCHANT PANEL that shipped on 2026-11-29. Same markup as the
+    two breakdowns above rather than the merchant screen's, for the reason the devices block states:
+    this page has one rows-shaped pattern and a second shape would be a second thing to keep
+    accessible.
+
+    THE SECOND COLUMN IS NOT HEADED "Page views" HERE. The two breakdowns above count page views; a
+    loyalty row is a point total or a count of movements, and four of the six rows are counts of
+    things that are not points at all. So the header is the neutral `Value` -- naming it after any
+    one of the six would mislabel the others, and §17's own refusal to offer a money figure is
+    exactly the kind of claim a borrowed column heading makes by accident.
+
+    AND `Measure` / `Value` ARE THE MERCHANT PANEL'S OWN TWO HEADERS, verbatim: the loop in
+    `analytics/index.blade.php` declares this breakdown as
+    `['column' => __('Measure'), 'count' => __('Value')]` for the same stated reason. A draft of
+    this block said `Figure` instead, which is the same quantity under two names on two screens --
+    the drift this slice exists to prevent, arriving in the slice preventing it.
+
+    THE EMPTY CASE prints the words rather than an empty table, as payments and devices do, and the
+    two empty cases have DIFFERENT sentences behind them -- no store at all, and a log that has
+    never seen a movement. The hint below carries whichever applies, so the reader is never shown a
+    blank where a reason belongs.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Loyalty points') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $figures['loyalty']['period'] }}
+        </p>
+
+        @if ($figures['loyalty']['rows'] === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="ss-visually-hidden">
+                        {{ __('Loyalty point movements across all stores, one row per quantity. Points are not money and no money figure is shown.') }}
+                    </caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Measure') }}</th>
+                            <th scope="col">{{ __('Value') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($figures['loyalty']['rows'] as $row)
+                            <tr>
+                                <th scope="row">{{ $row['label'] }}</th>
+                                <td>{{ $row['count'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="ss-stat__hint">{{ $figures['loyalty']['hint'] }}</p>
     </div>
 </div>
 

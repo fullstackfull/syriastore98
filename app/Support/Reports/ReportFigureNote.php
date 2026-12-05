@@ -2,6 +2,7 @@
 
 namespace App\Support\Reports;
 
+use App\Support\Metrics\CaveatedFigure;
 use App\Support\Metrics\MetricCaveat;
 
 /**
@@ -42,6 +43,91 @@ use App\Support\Metrics\MetricCaveat;
 final class ReportFigureNote
 {
     /**
+     * GAP-152 / P05-04 — THE CAVEAT LIST THESE FIGURES CARRY, DECLARED ONCE.
+     * =============================================================================================
+     *
+     * Before this, every one of the five composites below ended with its own
+     * `MetricCaveat::message(MetricCaveat::FLOAT_PRECISION)`. That is five literals naming one
+     * claim, which is the shape GAP-217's own next action warned about in terms -- "never a fresh
+     * literal, since one literal duplicated across four blades is what let two of them diverge in
+     * the first place". The sentences moved here and the CAVEAT did not: it was still composed per
+     * method. Now the list is declared once and the words are DERIVED from it by
+     * `CaveatedFigure`, whose `hint()` is computed from `caveats()`, so a caveat added here reaches
+     * every screen and every export without a composite changing.
+     *
+     * WHY `FLOAT_PRECISION` AND NOTHING ELSE, unchanged and still measured: every money figure on
+     * these report screens is accumulated in PHP as `+= (float) $order->...` off
+     * `orders.final_price`, `delivery_price` and `coupon_price`. `payment_status` appears ZERO
+     * times in the controller's report handlers, so a settlement caveat would be an invented
+     * inclusion rule -- the owner's D1/D2 territory.
+     *
+     * @return list<string>
+     */
+    private static function moneyCaveats(): array
+    {
+        return [MetricCaveat::FLOAT_PRECISION];
+    }
+
+    /**
+     * ONE MONEY FIGURE ON A REPORT SCREEN, as a carrier: its definition, and the caveats derived
+     * from the one list above.
+     *
+     * THE PERIOD IS THE CALLER'S, AND AN EMPTY ONE IS NOT AN OVERSIGHT. The five `*Hint()`
+     * composites are read as TEXT by surfaces that state the period themselves -- `<x-ss.stat>`
+     * makes `period` a required prop, and the exports write a Period column of their own -- so a
+     * carrier built only to be asked for `hint()` makes no period claim, and nothing renders one.
+     * A caller with a real period (`_sales_stats` has `$periodLabel`) passes it and gets a carrier
+     * `<x-ss.figure>` can render whole.
+     */
+    public static function figure(?string $value, string $period, string ...$meaning): CaveatedFigure
+    {
+        return CaveatedFigure::of($value, $period, self::moneyCaveats(), $meaning);
+    }
+
+    /** The "Order value" figure, whole: value, period and the words derived from the caveat list. */
+    public static function orderValueFigure(?string $value, string $period): CaveatedFigure
+    {
+        return self::figure($value, $period, self::orderValue());
+    }
+
+    public static function grossOrderValueFigure(?string $value, string $period): CaveatedFigure
+    {
+        return self::figure($value, $period, self::grossOrderValue());
+    }
+
+    public static function shippingChargedFigure(?string $value, string $period): CaveatedFigure
+    {
+        return self::figure($value, $period, self::shippingCharged());
+    }
+
+    public static function couponValueAppliedFigure(?string $value, string $period): CaveatedFigure
+    {
+        return self::figure($value, $period, self::couponValueApplied());
+    }
+
+    /**
+     * THE NINE-COLUMN ROW'S DISCLOSURE: a set, not a figure, and `CaveatedFigure::forFigures()` is
+     * the carrier shape for exactly that -- caveats qualifying SEVERAL figures, with no value of
+     * its own, so `isSingleFigure()` is false and a tile component refuses it rather than printing
+     * "Not available" where a number belongs.
+     *
+     * `MONEY_FLOAT_PRECISION` rather than `FLOAT_PRECISION`: the same measured claim, pluralised,
+     * because "This figure" leaves the reader of a six-money-column row guessing which.
+     *
+     * @param  list<string>  $meaning
+     * @param  array<string, string>  $statedAs
+     */
+    public static function moneyRowFigures(string $period = '', array $meaning = [], array $statedAs = [], array $extraCaveats = []): CaveatedFigure
+    {
+        return CaveatedFigure::forFigures(
+            $period,
+            array_merge([MetricCaveat::MONEY_FLOAT_PRECISION], $extraCaveats),
+            $meaning,
+            $statedAs,
+        );
+    }
+
+    /**
      * What "Order value" is, and -- the load-bearing half -- what it is not.
      *
      * The literal is kept verbatim from the four blades it replaces so that `en.json` and
@@ -68,13 +154,36 @@ final class ReportFigureNote
      */
     public static function orderValueHint(): string
     {
-        return self::orderValue() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION);
+        return self::orderValueFigure(null, '')->hint();
     }
 
     /** The same composition for the gross figure. */
     public static function grossOrderValueHint(): string
     {
-        return self::grossOrderValue() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION);
+        return self::grossOrderValueFigure(null, '')->hint();
+    }
+
+    /**
+     * P05-15(4). THE PRODUCT REPORT'S OWN CELL: its ONE money figure's definition and caveat, PLUS
+     * the units qualifier its screen prints beside them.
+     *
+     * The product file writes `NetSaleTotal` and `PurchasedItemTotal` -- one money column and one
+     * COUNT -- and its screen carries a hint on each. It was sending `orderValueHint()`, which
+     * covers only the money one, so the count's qualifier was dropped: measured as point (4) of
+     * the row, "the product file has no *units ordered, not delivered or paid for*".
+     *
+     * NOT FOLDED INTO `orderValueHint()`, deliberately. The category and brand screens have no
+     * units tile, so adding the qualifier there would make those two files state a sentence their
+     * screens do not show -- the other direction of the same rule, which
+     * `ReportExportsCarryTheScreensCaveatTest` also asserts. A third composition is the honest
+     * answer; three callers, one source each.
+     *
+     * STILL THE SINGULAR PRECISION SENTENCE, because there is still only ONE money column: the
+     * count is not money and carries no precision claim.
+     */
+    public static function productRowHint(): string
+    {
+        return self::figure(null, '', self::orderValue(), self::itemsOrdered())->hint();
     }
 
     /**
@@ -97,7 +206,7 @@ final class ReportFigureNote
     /** The same composition for shipping: its definition and the one caveat that applies. */
     public static function shippingChargedHint(): string
     {
-        return self::shippingCharged() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION);
+        return self::shippingChargedFigure(null, '')->hint();
     }
 
     /**
@@ -110,8 +219,163 @@ final class ReportFigureNote
      */
     public static function couponValueAppliedHint(): string
     {
-        return __('The amount discounted by coupons, already deducted from order value.')
-            . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION);
+        return self::couponValueAppliedFigure(null, '')->hint();
+    }
+
+    /** The coupon tile's existing definition, kept verbatim so both language files keep resolving it. */
+    public static function couponValueApplied(): string
+    {
+        return __('The amount discounted by coupons, already deducted from order value.');
+    }
+
+    /**
+     * ANA-007(h) / P05-15(4). WHAT THE `Items ordered` COUNT IS, moved here from a literal in
+     * `reports/_sales_stats.blade.php`.
+     *
+     * It is a COUNT, so no money caveat applies to it -- and the row's point (4) is that the
+     * product file "has no *units ordered, not delivered or paid for*", i.e. a qualifier on a count
+     * is dropped by an export just as a money caveat is. Whether a count qualifier is a "caveat"
+     * under the requirement is `D-N38` and the owner's; carrying the sentence the screen already
+     * prints needs no ruling, and dropping it needs one.
+     *
+     * The literal is kept verbatim from the blade it replaces so `en.json` and `ar.json` keep
+     * resolving it; it is an existing translated key, not a new one.
+     */
+    public static function itemsOrdered(): string
+    {
+        return __('How many units were ordered, not how many were delivered or paid for.');
+    }
+
+    /**
+     * ANA-007(h). WHAT THE `Orders` COUNT IS -- the tile on the sales card that had no definition
+     * while the identically named `/analytics` tile did.
+     *
+     * ONE SOURCE FOR THE TWO SCREENS, which is the whole reason this lives here rather than being
+     * written out a second time: `MerchantAnalyticsFigures` built this exact sentence inline for
+     * its own `Orders` tile, and a second literal is the shape that let two of four report blades
+     * carry the precision caveat while the other two silently did not. Both now read it from here,
+     * and `ReportFigureNoteIsTheOnlySourceTest` refuses a third copy.
+     *
+     * The literal is unchanged, so no translation moves and no figure changes.
+     */
+    public static function ordersPlaced(): string
+    {
+        return __('Orders placed in this period, whatever their payment status. It is not a money figure and does not exclude orders later cancelled or refunded.');
+    }
+
+    /**
+     * ANA-007(g). WHAT `From registered customers` / `From guests` REALLY SPLIT ON.
+     * =============================================================================================
+     *
+     * The customer report's two middle tiles are `Order::where('is_guest', 0|1)`, and the labels
+     * invite the reading that one means "a customer we know" and the other "a stranger". MEASURED
+     * against every first-party writer of that column, and it does not:
+     *
+     *   `PaymentService` (the storefront checkout) sets `is_guest = 1` unless
+     *     `auth('customers')->check()` -- AND keeps `$request->customer_id` on that branch, the id
+     *     of the Customer the handler found or created from the billing info. So a `1` can name a
+     *     real account.
+     *   `OrderController::store` (a merchant typing an order in the admin) writes
+     *     `'is_guest' => 0` UNCONDITIONALLY, whatever `customer_id` was posted.
+     *   `Api\DashboardController::createOrderViaApi` (the same thing from the Flutter admin app)
+     *     writes `'is_guest' => 0` unconditionally too.
+     *   `OrderReplacement` copies the original order's flag.
+     *
+     * So `From registered customers` includes every merchant-recorded order on both surfaces, and
+     * `From guests` can include an order attached to an account. The figures are NOT changed -- the
+     * basis is stated, which is this requirement -- and `P05-12` records the same column failing
+     * the same way for retention, where an `is_guest` predicate silently dropped identified repeat
+     * buyers and a mutation caught it.
+     */
+    public static function guestFlagSplit(): string
+    {
+        return __('Split by the flag the order carries from checkout, not by whether a customer account exists: a guest order can still name an account, and an order a merchant records in the admin or the app is always counted as from a registered customer.');
+    }
+
+    /**
+     * ANA-007(g). WHAT `New customer sign-ups` COUNTS -- and the rows it does not.
+     * =============================================================================================
+     *
+     * THIS IS THE TILE THE CLAUSE MEANS BY "one silently omits rows". Every arm of
+     * `ReportController::reports_chart` builds it as
+     * `Customer::where('regiester_date', '!=', NULL)->where...`, and Laravel turns
+     * `where($column, '!=', null)` into `whereNotNull`, so a customer whose `regiester_date` is
+     * NULL -- the column is `$table->date('regiester_date')->nullable()`, so that is an ordinary
+     * value and not a broken row -- is excluded from the figure with nothing saying so.
+     *
+     * THE CLAUSE'S OWN REMEDY WOULD HAVE MADE IT WORSE, and that is why this sentence is the
+     * tile's own rather than the chart's. (g) says to reuse "the sentences the sibling charts
+     * already carry". The `New sign-ups` chart's note is *"Counts accounts registered, and guests
+     * seen for the first time, in the period"* because that chart draws TWO series -- the excluded
+     * undated customers are its second one. Lending that sentence to this tile would state that the
+     * figure includes exactly the rows it drops.
+     */
+    public static function signUpsCounted(): string
+    {
+        return __('Counts customer accounts whose registration date falls in this period. A customer with no recorded registration date is not counted here.');
+    }
+
+    /**
+     * ANA-007(g). HOW MANY ROWS THE SIGN-UPS TILE LEFT OUT, said in the shape this product already
+     * uses for an omission -- `MerchantAnalyticsFigures`' *"Orders with no customer account,
+     * excluded: :count."* -- so a merchant meets one phrasing for one kind of statement.
+     *
+     * THE CALLER MUST ONLY ASK WHEN THERE IS SOMETHING TO SAY. The guarded shape is the house one:
+     * every omission line in `MerchantAnalyticsFigures` sits behind `if ((int) $n > 0)`, because an
+     * "excluded: 0" on a clean store reads as a defect report about nothing.
+     *
+     * NO BIDI ISOLATE, deliberately and consistently with this surface. The three `ltr()` helpers
+     * in `app/Support/Metrics/` are private to their classes, and every number already on the
+     * customer report and the sales card is a bare `number_format()`. Wrapping this one would
+     * isolate a single sentence's number on a screen whose tile VALUES are not isolated, which is
+     * a surface-wide decision and not a one-sentence one.
+     */
+    public static function undatedCustomersExcluded(int $count): string
+    {
+        return __('Customers with no recorded registration date, excluded: :count.', [
+            'count' => number_format($count),
+        ]);
+    }
+
+    /**
+     * P05-15 (1) AND (4) — WHAT EACH COLUMN OF THE SALES ROW IS, LABELLED.
+     * =============================================================================================
+     *
+     * MEASURED, and this is the defect the row records: the two sales files carried the plural
+     * precision sentence and nothing else, while the screen printed six disclosures. "The
+     * nine-column export note is the plural precision sentence and nothing else; the screen says
+     * *this is not payments received, and not profit* and five more."
+     *
+     * EACH DEFINITION IS PREFIXED WITH ITS FIGURE'S OWN LABEL, and that is forced by the shape of
+     * the row rather than chosen for tidiness. `FLOAT_PRECISION` says "This figure", which is why
+     * `MONEY_FLOAT_PRECISION` exists for a six-money-column row -- and an UNLABELLED
+     * "The total value of items ordered…" has the same problem one level up: the reader of a
+     * nine-column row cannot tell which column it describes. The labels are the same keys the
+     * column headers already use, so nothing new is translated.
+     *
+     * WHY NOT A COLUMN PER DEFINITION: the same reason `salesRowHint()` keeps the collected figure
+     * out of one. Every other column in these files is PER PERIOD; a definition is a property of
+     * the column, not of the row, so repeating it on every period row invites it to be read as that
+     * row's value. A sentence can say which figure it is about; a cell in a repeated row cannot.
+     *
+     * THE `Orders` AND `Items ordered` COUNTS ARE IN HERE TOO. They are counts, so no money caveat
+     * applies -- but point (4) of the row is precisely that count QUALIFIERS are dropped by the
+     * exports, and the screen prints both. Including them makes the file say what the screen says,
+     * which is the requirement; whether a count qualifier is a "caveat" is `D-N38` and is not
+     * settled here.
+     *
+     * @return list<string>
+     */
+    public static function salesCardDefinitions(): array
+    {
+        return [
+            __('Order value, including shipping and tax') . ': ' . self::grossOrderValue(),
+            __('Order value') . ': ' . self::orderValue(),
+            __('Orders') . ': ' . self::ordersPlaced(),
+            __('Items ordered') . ': ' . self::itemsOrdered(),
+            __('Shipping charged') . ': ' . self::shippingCharged(),
+            __('Coupon value applied') . ': ' . self::couponValueApplied(),
+        ];
     }
 
     /**
@@ -126,7 +390,7 @@ final class ReportFigureNote
      */
     public static function moneyRowHint(): string
     {
-        return MetricCaveat::message(MetricCaveat::MONEY_FLOAT_PRECISION);
+        return self::moneyRowFigures('')->hint();
     }
 
     /**
@@ -150,21 +414,97 @@ final class ReportFigureNote
      * locale and cannot drift from the page. `$tile['value']` is already a formatted money string
      * carrying its own currency; it is not re-formatted here and no arithmetic is done on it.
      *
-     * @param array{value: ?string, period?: string, hint?: string}|null $tile
+     * GAP-152 / P05-04 — AND THE LEDGER FIGURE'S OWN CAVEATS, WHICH THIS CELL USED TO DROP.
+     *
+     * MEASURED FROM SOURCE before this change: the cell was `moneyRowHint() . ' ' . <the value>`.
+     * It read `$tile['value']` and nothing else -- not `$tile['hint']`, not `$tile['caveats']` --
+     * so the file carried the ledger NUMBER with none of the disclosures the screen prints beside
+     * the same number: the orders with no financial record, the amount assumed into the store
+     * currency, the two-currency refusal. Phase 05's rule is that an export which drops a caveat is
+     * a defect, and `ReportController::salesCollectionTile()` had already flattened a
+     * `CaveatedFigure` with `->toArray()`, whose wire form carries `caveats` for precisely this
+     * reason ("so a gate can assert the mechanism GENERICALLY" -- `CaveatedFigure::toArray()`).
+     * The list was in this method's hand and it composed a sentence instead of deriving one.
+     *
+     * THE TILE'S CAVEATS ARE ANSWERED BY THE TILE'S OWN HINT, which is `FinanceLedgerFigures`'
+     * pattern rather than a shortcut: that hint is itself DERIVED from the same caveat list and
+     * already holds one sentence per caveat, several of them quantified in ways the vocabulary's
+     * generic sentence cannot be ("At least 3 paid orders have no product cost on record"). So
+     * declaring it as the answer to each of the tile's caveats records where they are discharged,
+     * `hint()` collapses the duplicate, and the reader sees the screen's own words once. The
+     * generic sentence would be a second, weaker wording of the same facts.
+     *
+     * A TILE WITH NO `caveats` KEY IS NOT AN ERROR. A session saved before GAP-152, and every
+     * fixture written against the old shape, holds `value`/`period`/`hint` only; the cell then says
+     * what it said before plus whatever hint it was given, and nothing throws.
+     *
+     * @param array{value: ?string, period?: string, hint?: string, caveats?: list<string>}|\App\Support\Metrics\CaveatedFigure|null $tile
      */
-    public static function salesRowHint(?array $tile): string
+    public static function salesRowHint($tile): string
     {
-        $note = self::moneyRowHint();
+        return self::salesRowFigures($tile)->hint();
+    }
 
+    /**
+     * The same disclosure as a carrier, so a caller or a gate can read the caveat KEYS the cell's
+     * words came from rather than matching sentences.
+     *
+     * @param array{value: ?string, period?: string, hint?: string, caveats?: list<string>}|\App\Support\Metrics\CaveatedFigure|null $tile
+     */
+    public static function salesRowFigures($tile = null): CaveatedFigure
+    {
         /* NULL IS "the question cannot be asked" -- no store chosen, or a window the report
            cannot express -- and a null `value` is the same thing one level in. Neither is zero,
            so neither gets a figure: the file simply says what it said before. */
         if ($tile === null || ($tile['value'] ?? null) === null) {
-            return $note;
+            /*
+             * P05-15(1). THE DEFINITIONS DO NOT DEPEND ON THE LEDGER and this branch used to drop
+             * them with the tile. A null is "the question cannot be asked" -- no store chosen, or a
+             * window the report cannot express -- and it says nothing about what the six money
+             * columns beside it are. The screen prints those five definitions whether or not the
+             * ledger answered, so the file must too.
+             */
+            return self::moneyRowFigures('', self::salesCardDefinitions());
         }
 
-        return $note . ' ' . __('Payments received over this report\'s period, from the payment ledger: :value. This is one total for the whole period, not a figure for each row.', [
+        $meaning = array_merge(self::salesCardDefinitions(), [__('Payments received over this report\'s period, from the payment ledger: :value. This is one total for the whole period, not a figure for each row.', [
             'value' => (string) $tile['value'],
-        ]);
+        ])]);
+
+        $tileHint = trim((string) ($tile['hint'] ?? ''));
+        $tileCaveats = [];
+        $statedAs = [];
+
+        foreach ((array) ($tile['caveats'] ?? []) as $caveat) {
+            $caveat = (string) $caveat;
+
+            /* AN UNKNOWN KEY IS SKIPPED RATHER THAN PASSED ON. `CaveatedFigure` throws on one, and
+               this list can come out of a SESSION written by an earlier revision of the product --
+               a stale key would turn a merchant's download into an HTTP 500. */
+            if (! MetricCaveat::exists($caveat)) {
+                continue;
+            }
+
+            $tileCaveats[] = $caveat;
+
+            /*
+             * THE ROW'S OWN CAVEAT KEEPS ITS OWN SENTENCE. If a future ledger metric ever attaches
+             * `MONEY_FLOAT_PRECISION` too, `array_unique` in the carrier would collapse the two
+             * keys into one and this declaration would REPLACE the plural precision statement with
+             * the tile's hint -- silently deleting from the file the one sentence GAP-217 added to
+             * it. Not live today (`CollectedCustomerPayments` attaches no caveat of its own and the
+             * tile's come from `MetricResult::make()` and `assumingUnknownCurrencyIs()`), which is
+             * exactly why it is guarded now rather than after.
+             */
+            if ($tileHint !== '' && $caveat !== MetricCaveat::MONEY_FLOAT_PRECISION) {
+                $statedAs[$caveat] = $tileHint;
+            }
+        }
+
+        if ($tileHint !== '') {
+            $meaning[] = $tileHint;
+        }
+
+        return self::moneyRowFigures('', $meaning, $statedAs, $tileCaveats);
     }
 }

@@ -1,0 +1,30 @@
+{
+  "capture": "variant-panels-rebuild__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:48:44.834Z",
+  "claimed": {
+    "surface": "variant-panels-rebuild",
+    "route": "/product/1/edit",
+    "container": ".attribute_combination",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product/1/edit",
+    "search": "",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": ".attribute_combination",
+    "landmarkFound": true,
+    "contentTextLen": 16767,
+    "contentInnerTextLen": 154,
+    "contentHead": "No variant combinations yet You have chosen an attribute to vary by. Now pick the option values you actually sell, and each combination will",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "d0c03dd00aaa7663214055e7e54a6eb2"
+  }
+}

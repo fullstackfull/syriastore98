@@ -238,6 +238,66 @@ class SettlementEntitlementReconciliation
      * `t.status` is deliberately absent from the join. Every order-tagged row this codebase writes is
      * 'completed' at creation, and filtering on it is one of the two things that makes the existing
      * balance checks report structural false positives.
+     *
+     * -----------------------------------------------------------------------------------------------
+     * THE CURRENCY LIMB OF `HAVING` NAMES THE SELECT ALIASES, NOT `f.currency_code <> w.currency_code`,
+     * AND THAT IS NOT A STYLE CHOICE -- THE QUALIFIED FORM MADE THIS LEG RAISE ON MySQL.
+     * -----------------------------------------------------------------------------------------------
+     *
+     * Measured 2026-12-01 on 10.11.14-MariaDB with `ONLY_FULL_GROUP_BY`, against a database built by
+     * this repository's own migrations and with NO ROWS IN IT:
+     *
+     *     ERROR 1463 (42000): Non-grouping field 'currency_code' is used in HAVING clause
+     *
+     * Both columns ARE in the `GROUP BY`. The trigger is that `currency_code` exists on all THREE
+     * tables in this leg's FROM (`store_order_financials`, `store_wallets`,
+     * `store_wallet_transactions` -- confirmed against `information_schema`), and MariaDB resolves a
+     * field in `HAVING` by its BARE NAME against the grouping list, discarding the table qualifier.
+     * An ambiguous bare name therefore matches nothing in that list and is reported as non-grouping.
+     *
+     * ISOLATED RATHER THAN GUESSED, after three hypotheses were refuted. On a two-table fixture:
+     * the same column name on both tables FAILS whether or not the SELECT aliases it; two DIFFERENT
+     * column names pass; the SELECT aliases in `HAVING` pass; `MAX()` around each side passes; and
+     * comparing one qualified side to a literal still FAILS. So it is name ambiguity, not aliasing,
+     * not the LEFT JOIN, not the aggregate, and not functional dependency on the primary key.
+     *
+     * The aliases are exact here, not a workaround: both columns are in the `GROUP BY`, so each has
+     * one value per group, and the alias names that value. SQLite accepts a result alias in `HAVING`
+     * too, so the one expression still serves the fixture suite and a real restore -- which is the
+     * same constraint `normalisedSettlementSql()` is written to.
+     *
+     * **AND THAT SENTENCE HAD AN UNMEASURED HALF UNTIL AN INDEPENDENT REVIEW FOUND IT.** "SQLite
+     * accepts a result alias" was shown by a green suite -- which proves SQLite ACCEPTS the
+     * statement, because a parse error would redden every D2 test, and proves NOTHING about whether
+     * the alias MATCHES there, because no test made it match. `makeWallet()` and `makeFinancial()`
+     * both defaulted to `'USD'` and no test varied them, so this limb could be reverted to anything
+     * at all and the whole SQLite suite stayed green. Acceptance versus matching is exactly the
+     * distinction drawn correctly for MySQL and then not applied to SQLite.
+     * `SettlementEntitlementReconciliationTest::test_a_financial_row_whose_wallet_holds_another_currency_is_reported`
+     * is the matching half, and it is in a BLOCKING gate rather than in a script nobody runs in CI:
+     * a SYP wallet against a USD financial row with one matching ledger credit, so this limb is the
+     * only one that can report it. Mutation-proved -- neutered, that test fails and the two
+     * pre-existing D2 tests stay green, which is how the hole was invisible.
+     *
+     * SEVERITY, CALIBRATED DOWN AFTER THE INDEPENDENT REVIEW -- THIS WAS NEVER A PRODUCTION FAULT.
+     * `config/database.php` ships `'strict' => false` for mysql, which makes Laravel set the session
+     * mode explicitly and DROP `ONLY_FULL_GROUP_BY`; and this class is `Tests\`-namespaced under
+     * `autoload-dev`, with zero references anywhere in `app/`. So the accurate statement is *"an
+     * operator-run script raised under a mode stricter than the one the product configures"*, not
+     * "production was broken". The fix is still correct and worth having -- the mode is a server
+     * setting a host can change, the reconciler is the tool the owner is being asked to run against
+     * a production replica under `D-N40`, and the claim it discharges was genuinely unverified for
+     * nine days -- but the overstatement is corrected here rather than left to be discovered.
+     *
+     * WHY NOTHING CAUGHT IT FOR NINE DAYS, and the lesson is about the escape rather than the bug.
+     * SQLite has no `ONLY_FULL_GROUP_BY`, so the Feature suite cannot fail on this; and the CLI
+     * wrapper `report-settlement-entitlement.php` ships `'strict' => false`, which on this
+     * connection means the mode is off, so the one tool that runs this against a real server was
+     * ALSO unable to see it. `P05-GATE-01`'s Actual behaviour recorded the symptom correctly on
+     * 2026-11-22 -- *"executed its third leg under ONLY_FULL_GROUP_BY and got a SQL error on an
+     * empty database"* -- and the row then carried it as an unverified claim because nothing in the
+     * repository could test it. `verify-settlement-reconciliation-strict-mode-on-mysql.php` now can,
+     * runs on the roster, and fails if this limb regresses.
      */
     private function ledgerVersusEntitlement(): ?array
     {
@@ -265,7 +325,7 @@ class SettlementEntitlementReconciliation
                        f.currency_code, w.currency_code, f.paid_amount
              HAVING COUNT(DISTINCT t.currency_code) > 1
                  OR SUM(CASE WHEN t.wallet_id <> f.wallet_id THEN 1 ELSE 0 END) > 0
-                 OR f.currency_code <> w.currency_code
+                 OR financial_currency <> wallet_currency
                  OR ABS(COALESCE(SUM(CASE WHEN t.direction = 'credit' THEN t.amount ELSE -t.amount END), 0)
                         - CASE WHEN f.payment_status = 'paid' THEN f.paid_amount ELSE 0 END) > $eps
               ORDER BY f.order_id"

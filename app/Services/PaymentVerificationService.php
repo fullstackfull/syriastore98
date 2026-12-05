@@ -119,26 +119,26 @@ class PaymentVerificationService
         'bank_transfer',
         'whatsapp',
         /*
-         * 'pos' AND 'lottery product' ARE NEW HERE, and they are a correction forced by the owner's
-         * no-unverified-Paid decision rather than a widening of it.
+         * 'pos', 'lottery product' AND 'telegram' ARE CORRECTIONS forced by the owner's no-unverified-Paid decision
+         * rather than widenings of it: each settles OFF-GATEWAY, so "not verified by a gateway" is its normal state
+         * rather than a failure, which is this list's whole meaning. Nor is any of them a hole in that decision, which
+         * governs GATEWAY payments: a counter sale, a lottery settlement and a relay message are not gateway payments,
+         * because no gateway ever confirms one. All lowercase, because the comparison in resolveOrderPaymentStatus() is
+         * `strtolower(trim($paymentType))` with a STRICT in_array -- an entry spelled 'Telegram' would be inert.
          *
-         * Both settle OFF-GATEWAY and both write a literal 'Paid' at their own unwired sites --
-         * PosController for money taken at the counter, and the vendored LotteryResultController
-         * for a lottery settlement. While every unenforced type resolved to Paid the derivation
-         * happened to agree with those literals, and PaymentStatusDerivationTest
-         * ::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today existed
-         * precisely to keep that equivalence falsifiable.
+         * 'pos' and 'lottery product' each write a literal 'Paid' at their own unwired site -- PosController for cash
+         * taken at the counter, the vendored LotteryResultController for a lottery settlement. While every unenforced
+         * type resolved to Paid the derivation agreed with those literals by accident, and PaymentStatusDerivationTest
+         * ::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today existed to keep that falsifiable.
+         * Flipping the default to Pending broke it and the test caught it: POS orders would have been recorded Pending
+         * while the cash was in the drawer. Neither site can be edited from here (one is vendored), so the constant is
+         * where the two are reconciled.
          *
-         * Flipping the default to Pending broke it, and the test caught it: POS orders would have
-         * been recorded Pending while the cash was already in the drawer, and the derivation would
-         * have disagreed with the literal the write site uses. Neither site can be edited from here
-         * (one is vendored), so the constant is where the two are reconciled.
-         *
-         * This is not a hole in the decision. The decision governs GATEWAY payments -- "any
-         * unverified GATEWAY payment must remain Pending" -- and a counter sale is not one: no
-         * gateway ever confirms it, which is exactly what this list means. Lowercase, because the
-         * comparison is against `strtolower(trim($paymentType))`.
+         * 'telegram' JOINS 2026-11-30 -- owner decision I15 / GAP-263, verbatim: "Add telegram to the carve-out." SAME
+         * WRITER as 'whatsapp' (both uris reach PaymentController::whatsapp()) and no Telegram payment API exists here,
+         * so it credits wallets for orders that were Pending before; the pair is pinned by TelegramOrderPaymentStatusTest.
          */
+        'telegram',
         'pos',
         'lottery product',
     ];
@@ -851,7 +851,10 @@ class PaymentVerificationService
      * side effect of a delivery click. When GATE F lands and the table exists, the event becomes
      * the proper path and that manual assertion becomes the exception rather than the only route.
      *
-     * The draft schema is `database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft`.
+     * The schema is `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`
+     * (`P04-COD-01`, 2026-12-04), measured against MariaDB 10.11.14 by
+     * `App\Support\Database\CodCollectionEventSchema`. This line cited the superseded draft under
+     * `_gate_f_pending/` until that promotion; the draft is parked for history only.
      *
      * @param \App\Models\Order $order
      * @param object|null $collectionEvent a verified event, or null -- callers pass what
@@ -859,6 +862,34 @@ class PaymentVerificationService
      */
     public function codMayBeSettled($order, $collectionEvent = null): bool
     {
+        /*
+         * ITS NAME IS THE SETTLEMENT QUESTION AND ITS ANSWER IS ONE LEG OF IT. `J270`, 2026-12-03.
+         *
+         * DO NOT CALL THIS AS THE SETTLEMENT TEST. It asks four things -- the order is COD, it is
+         * not already Paid, the event is for THIS order, and the amount matches what is owed -- and
+         * it asks nothing about WHO attested the collection. The owner's `J270` ruling of 2026-12-03
+         * made that the decisive question (*"Never trust a caller-selected collector type as
+         * authority"*, *"No wallet credit or financial settlement without authoritative
+         * evidence"*), so a true from here is necessary and NOT sufficient.
+         *
+         * THE WHOLE QUESTION IS `App\Services\CodSettlementRule::refusalForCredit()`, which calls
+         * this method as its amount-and-identity leg and then asks the traceable-reference floor
+         * and {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()}. That is the
+         * only `app/` caller of this method, by design, and it is the chokepoint both credit sites
+         * in `OrderFinancialService` go through.
+         *
+         * WHY THE AUTHORITY CHECK IS NOT FOLDED IN HERE. It needs the ORDER's own courier
+         * assignment as well as the event -- a courier's authority is a property of the two
+         * together -- and this class takes an order that is sometimes a raw projection rather than
+         * a model. Putting it here would have made the answer depend on which columns a caller
+         * happened to select, which is how the same change produced a fail-closed defect at the
+         * other credit site before the suite caught it.
+         *
+         * SO A DIRECT CALLER IS ASKING A NARROWER QUESTION THAN THE METHOD NAME SUGGESTS, and
+         * `CodStateMachineTest` is such a caller on purpose: it pins THIS contract. A test that
+         * wants "will this order be credited" must drive `refusalForCredit()` or the real door.
+         */
+
         if ($order === null || !$this->isCashOnDelivery($order->payment_type ?? null)) {
             return false;
         }

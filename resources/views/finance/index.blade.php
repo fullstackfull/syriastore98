@@ -409,7 +409,10 @@
                                     @forelse($transactions as $transaction)
                                         <tr>
                                             <td class="text-nowrap fw-bold text-muted">#{{ $transaction->id }}</td>
-                                            <td class="text-nowrap">{{ optional($transaction->created_at)->format('Y-m-d H:i') }}</td>
+                                            {{-- J183. Was `->format('Y-m-d H:i')`: a literal clock AND a literal date, so neither the
+                                                 merchant's Time Format nor their Date Format choice reached this cell.
+                                                 `Utility::dateTimeFormat()` joins the two stored patterns. --}}
+                                            <td class="text-nowrap">{{ optional($transaction->created_at) ? \App\Models\Utility::dateTimeFormat($transaction->created_at) : '' }}</td>
                                             <td>
                                                 {{-- A TYPE, not a status, so this is the DS chip and not x-ss.status-badge: status-badge.blade.php:3-5 states the dot IS the status signal. The old `badge bg-light text-dark border` measured 1.09:1 in dark mode -- `.bg-light` keeps its near-white #f8f9fa fill while the shipped A-05 block lifts `.text-dark` to #eeeff1 outside `.modal-content`. `.ss-chip` keeps the border (store-syria-ds.css:2058) at 8.12:1 light / 8.98:1 dark. --}}
                                                 <x-ss.chip :interactive="false"
@@ -469,7 +472,14 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div class="mt-3">{{ $transactions->withQueryString()->links() }}</div>
+                        {{-- `->links()` WITH NO VIEW NAME RENDERS LARAVEL'S TAILWIND PAGINATOR, AND THIS ADMIN
+                             HAS NO TAILWIND. Measured 2026-12-01 on /warehouses/stock in dark mode:
+                             1.21:1 and 3.07:1, because Bootstrap shares `bg-white` and `border` with
+                             Tailwind, so the paginator paints a WHITE background in both themes while
+                             its text colour comes from the dark cascade. `layouts.global-pagination`
+                             is the paginator five other admin screens already name.
+                             `MerchantAdminPaginatorViewTest` is the census. --}}
+                        <div class="mt-3">{{ $transactions->withQueryString()->links('layouts.global-pagination') }}</div>
                     </div>
                 </div>
             </div>
@@ -720,7 +730,7 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div class="mt-3">{{ $orderFinancials->withQueryString()->links() }}</div>
+                        <div class="mt-3">{{ $orderFinancials->withQueryString()->links('layouts.global-pagination') }}</div>
                     </div>
                 </div>
             </div>

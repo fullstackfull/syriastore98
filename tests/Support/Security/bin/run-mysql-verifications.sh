@@ -37,6 +37,21 @@
 #   apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mysql-server-8.0
 #   service mysql start
 #
+# ONE PHP PROCESS PER WORKTREE WHILE THIS RUNS -- measured 2026-11-29, and the mistake was the
+# integrator's own. CLAUDE.md states the rule for `php artisan test`; it applies to THIS RUNNER
+# too, and that was not written down anywhere. These scripts boot the application out of the
+# worktree they live in, so they share its `storage/framework/cache/`. Running the Feature suite in
+# the same worktree while this was in the background killed
+# verify-theme-publish-concurrency-on-mysql mid-run: its racing child called
+# `ThemeCustomize->flushCache()` -> `FileStore->flush()` -> `deleteDirectory(.../cache/data/dd)`
+# and got "Failed to open directory", because the other process's flush had already removed it.
+#
+# IT REPORTED AS A FAILED CONCURRENCY TEST, WHICH IS THE WORST POSSIBLE DISGUISE -- a flaky race
+# harness is exactly where a real race would hide, and the same script had PASSED in the previous
+# run an hour earlier. Re-run alone: 21 checks, 0 failed. So read an abort in
+# `FilesystemIterator`/`deleteDirectory` as this collision, not as a finding, and re-run the script
+# on its own before recording anything about it.
+#
 # SAFETY. Every script creates and drops its own database and refuses a database name that does
 # not contain 'verify' (or 'sec13'). NEVER point this at the development or production server.
 # Exit code 0 means every script reported every assertion held.
@@ -44,13 +59,110 @@ set -uo pipefail
 
 cd "$(dirname "$0")/../../../.." || exit 2
 
-SOCK="${MYSQL_SOCK:-/var/run/mysqld/mysqld.sock}"
+# `${MYSQL_SOCK-default}`, NOT `${MYSQL_SOCK:-default}`, AND THE COLON WAS THE WHOLE BUG.
+#
+# This file already implements a complete TCP mode: `CLI_CONN` below branches on `-n "${SOCK}"` and
+# falls back to `--host`/`--port`, and every env-reading harness takes `*_MYSQL_HOST`/`*_MYSQL_PORT`
+# as an alternative to its socket. None of it was reachable. With `:-`, the default is substituted
+# for an UNSET *or EMPTY* value, so `MYSQL_SOCK= run-mysql-verifications.sh` -- the only way to ask
+# for TCP -- still produced `/var/run/mysqld/mysqld.sock`, every harness tried a socket that does
+# not exist on a runner, and the host branch could never be taken. With `-`, an explicitly empty
+# value is respected and an unset one still gets the default, so nothing that worked before changes.
+#
+# THIS IS WHAT KEPT THE ROSTER OUT OF CI. A GitHub Actions service container is reachable only over
+# TCP at 127.0.0.1:3306 with a password; there is no socket to share. Measured 2026-12-04 on
+# 10.11.14-MariaDB: a password-authenticated TCP connection runs the harnesses correctly
+# (verify-sec13-migration-on-mysql, 31 checks, 0 failures, over 127.0.0.1 with MYSQL_SOCK empty),
+# so the server was never the obstacle -- one character was. See the `mysql-verifications` job in
+# .github/workflows/ci.yml, which is the owner-authorised CI service (2026-12-04, P05-03/GAP-151).
+#
+# Locally, keep using the socket: MariaDB's root authenticates by unix socket here, so a TCP
+# connection as root answers "Access denied for user 'root'@'localhost'" and reads like a
+# permissions failure rather than an auth-method one. CLAUDE.md records that trap.
+SOCK="${MYSQL_SOCK-/var/run/mysqld/mysqld.sock}"
 HOST="${MYSQL_HOST:-127.0.0.1}"
 PORT="${MYSQL_PORT_NUM:-3306}"
 USER_NAME="${MYSQL_USER_NAME:-root}"
 PASS="${MYSQL_PASS:-}"
 
 echo "MySQL verification runner"
+
+# ===========================================================================================
+# RESTORED AT INTEGRATION, 2026-12-01. These two entries were lost when the integrator resolved a
+# conflict in this file with `--theirs` -- the money lane had rewritten the duplicate-invocation
+# note above, the premium lane had added these two harnesses, and taking one side dropped the
+# other. `MysqlVerificationRosterIsCompleteTest` named both on the next run, which is the whole
+# argument for its existence: a script nobody runs is not evidence, and a resolution that silently
+# un-invokes one is indistinguishable from never having added it.
+
+
+
+# P05-GATE-01 / GAP-173 -- "the reconciler's strict-mode fault and a MySQL harness for it".
+#
+# The row carries an adversarial review's claim that `SettlementEntitlementReconciliation`'s third
+# leg "got a SQL error on an empty database" under ONLY_FULL_GROUP_BY, and that the CLI wrapper
+# "escapes it only by turning strict mode off". Nothing in this repository could test that: the legs
+# are raw SQL with GROUP BY and HAVING over COUNT(DISTINCT), and ONLY_FULL_GROUP_BY does not exist
+# in SQLite. This script puts every leg to the server under that mode, with a negative control that
+# proves it can SEE the fault class, and one seeded divergence per leg so a statement that parses
+# and reports nothing cannot pass.
+#
+# THE CLAIM WAS TRUE. Leg 3 raised SQLSTATE 1463 "Non-grouping field 'currency_code' is used in
+# HAVING clause" on an EMPTY database -- `currency_code` sits on all three tables in that leg's
+# FROM and MariaDB resolves a HAVING field by its BARE name, so a qualified ambiguous name matches
+# nothing in the grouping list. The limb now names the SELECT aliases, which is exact. And the
+# row's second clause was right too: this reconciler's only real-server tool ships
+# `strict => false`, so the mode was off there, and SQLite has none -- both instruments were blind,
+# which is why a review's finding of 2026-11-22 was still unverified nine days later. This run is
+# now the instrument that is not.
+
+
+# P05-23 / GAP-171 point 6 -- the THREE remaining real-MySQL measurements that row names.
+#
+# Of its five, two were already covered and the row did not say so (the analytics breakdowns by
+# verify-analytics-breakdowns-on-mysql, the loyalty path by
+# verify-loyalty-redemption-currency-on-mysql). This is the other three. Note that
+# verify-metric-layer-on-mysql covers fourteen metric classes and NONE of these -- it does cover
+# `CouponRedemption`, a DIFFERENT class from `CouponRedemptionCoverage`, which is how "the metric
+# layer is covered on MySQL" stayed true in general and false about the two classes a reader would
+# most want it to mean.
+#
+# WHAT IT IS REALLY FOR IS `NudgeLedger::isUniqueViolation()`. That method decides whether a failed
+# insert means "already reserved" (harmless) or "the ledger is broken" (rethrow), and it keys on
+# MySQL driver code 1062 -- a value read out of documentation and committed, because the suite runs
+# on SQLite and takes a different branch. If MariaDB answered any other code, an ordinary
+# double-click would 500 in production and nowhere else. Measured: it does answer 1062, a broken
+# write answers 1364 (not the 1048 the method's own comment names, so that list is incomplete
+# rather than wrong), and the shipped predicate accepts the first and rethrows the second. Section
+# E forks eight children through a filesystem barrier and gets allowed=1 / duplicates=7 / one row,
+# which SQLite cannot show at all.
+#
+# It needs `pcntl` for section E and REFUSES rather than passing without it: a sequential loop
+# proves nothing when the unique index IS the lock, because one connection never contends with
+# itself.
+
+
+# GAP-1142 / GAP-962 -- WHAT AN `integer` REFERRAL BALANCE DOES TO THE `J310` SHORTFALL LEDGER.
+#
+# `customers.commission_amount` is `$table->integer(...)` in both the vendored migration and the
+# host one that deliberately matches it, so MySQL cannot hold cents. `ReferralRewards::reverse()`
+# recomputes the granted amount at FULL precision from `affiliate_transactions.final_price`, a real
+# decimal column, and clamps the recovery against the stored balance -- so a commission of 12.35
+# writes a `referral.commission.shortfall` row for an order that was in substance FULLY recovered.
+# That action is, by its own constant's docblock, the sole evidence behind the owner question
+# `J310`, so the column type salts the one ledger a monetary decision is to be taken on.
+#
+# SQLITE CANNOT SHOW ANY OF IT: its type affinity stores 12.35 in an INTEGER column unchanged, so
+# the suite is blind in BOTH directions and a test there could not fail. This script measures what
+# the engine really does with the fractional increment rather than predicting it, asserts the false
+# shortfall row AND the whole-unit control on the same server, and prints the SQLite answer beside
+# them so the blindness is visible rather than argued.
+#
+# It asserts the DEFECT and exits 0 while it is present: widening the column would give the host
+# and the vendored module different ideas of the same column, which is `GAP-962`'s owner decision
+# and not a lane's. What it catches is the opposite drift -- a whole-unit commission starting to
+# record a shortfall, or a fractional one stopping.
+
 echo "========================="
 echo "socket : ${SOCK}"
 echo "host   : ${HOST}:${PORT}"
@@ -130,8 +242,31 @@ run_one() {
     reason="exit status ${status}"
   elif grep -qE '^[[:space:]]*\[FAIL\]' "${log}"; then
     reason="an assertion reported [FAIL]"
-  elif grep -qE '^[[:space:]]*(ErrorException|Error|Exception|TypeError|ValueError|ParseError|ArgumentCountError|RuntimeException|PDOException)[[:space:]]*$' "${log}"; then
+  elif grep -qE '^[[:space:]]*[A-Za-z_\\][A-Za-z0-9_\\]*(Exception|Error)[[:space:]]*$' "${log}"; then
     # The rendered-exception banner Laravel's handler prints: the class name alone on its own line.
+    #
+    # THIS USED TO BE A LIST OF CLASS NAMES AND THE LIST WAS SHORT BY THE ONE THAT MATTERED.
+    # It named ErrorException|Error|Exception|TypeError|ValueError|ParseError|ArgumentCountError|
+    # RuntimeException|PDOException -- all UNQUALIFIED -- so when three money-path harnesses began
+    # dying on `Illuminate\Database\QueryException`, the banner did not match, the scripts exited 0,
+    # and this roster printed PASS for runs that had stopped: 2 of 13 checks in
+    # verify-coupon-allocation-on-mysql and about 10 of 19 in verify-tax-band-totals-on-mysql, each
+    # with NO checks summary in the log at all (measured 2026-12-04; cause and fix in those two
+    # scripts' own Cache::forgetDriver notes). That is the dangerous-spellings trap CLAUDE.md
+    # records: a deny-list is always missing the spelling nobody thought of, and here the missing
+    # spelling was simply "namespaced".
+    #
+    # Inverted to recognise the SHAPE instead: a line holding nothing but a PHP class name whose
+    # last segment ends in Exception or Error, which is exactly what the renderer prints and what
+    # no script's own prose produces. Measured both ways before being committed: 0 matches across
+    # the whole of the committed all-PASS mysql-roster-2026-12-01.log, 1 match in the crashed log,
+    # 0 in all three repaired logs.
+    #
+    # KNOWN RESIDUAL, stated rather than left to be discovered: a script that stops WITHOUT the
+    # renderer -- an explicit exit, or a fatal before the handler is installed -- still reads as
+    # PASS. Requiring a "N checks, M failures" summary would catch that, and cannot be done here
+    # because the roster's scripts do not share one output format (see the skip-detection comment
+    # above, where matching on prose misclassified two complete runs).
     reason="an uncaught throwable was rendered (the script exited 0 without finishing)"
   fi
 
@@ -147,9 +282,102 @@ run_one() {
   echo
 }
 
+# ------------------------------------------------------------------------------------------
+# MOVED HERE 2026-12-04 (`GAP-1410`). These three sat ABOVE the definition of `run_one`, so bash
+# answered `run_one: command not found` three times and the three harnesses never ran. The runner
+# own INCOMPLETE ROSTER check is what caught it -- it tracks what was actually invoked rather than
+# what the file appears to call, which is the only reason this was visible at all: grepping this
+# file for `run_one <label>` finds all three and reports nothing wrong. A call placed before the
+# function that serves it is not a registration, and "a script nobody runs is not evidence".
+# ------------------------------------------------------------------------------------------
+run_one verify-settlement-reconciliation-strict-mode-on-mysql \
+  "SETTLESTRICT_MYSQL_SOCKET=${SOCK}" "SETTLESTRICT_MYSQL_HOST=${HOST}" "SETTLESTRICT_MYSQL_PORT=${PORT}" \
+  "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
+  "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
+run_one verify-p0523-residual-metrics-on-mysql \
+  "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
+  "P0523_MYSQL_DATABASE=p0523_residual_verify" \
+  "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
+run_one verify-referral-integer-balance-on-mysql \
+  "REFERRAL_MYSQL_SOCKET=${SOCK}" "REFERRAL_MYSQL_HOST=${HOST}" "REFERRAL_MYSQL_PORT=${PORT}" \
+  "REFERRAL_MYSQL_DATABASE=referral_verify" \
+  "REFERRAL_MYSQL_USERNAME=${USER_NAME}" "REFERRAL_MYSQL_PASSWORD=${PASS}"
+
+# `GAP-460`. THE CALL FOR THIS ONE USED TO SIT AT THE VERY BOTTOM OF THIS FILE, BELOW EVERY
+# `exit` PATH -- so on any failing run it never executed, and on a clean run it executed AFTER
+# the summary had already been printed, which means its result could never change the roster's
+# verdict and a failure in it would have been invisible. The runner's own INCOMPLETE ROSTER check
+# reported it as never invoked, and that check was right: it tracks what was actually invoked
+# rather than what the file appears to say. `GAP-1410` first recorded this as "no call at all",
+# which was wrong -- there WAS a call, in a position where it could not count. Moved here, where
+# it is counted, and the duplicate deleted; `MysqlVerificationRosterIsCompleteTest` is what
+# caught the duplicate.
+# GAP-460 / J121. Does the SEEDED platform operator hold `Edit User`? The reported finding was that
+# `StorePolicy::administerIdentity()`'s permission-first limb locks the operator out of the
+# store-identity door, and the supporting claim was that `PermissionTableSeeder` attaches no
+# permission to the `super admin` role. REFUTED HERE, by execution: that seeder calls
+# `Utility::addNewData()`, which grants the role 29 names including `Edit User`, and the same call
+# runs on every successful login. The suite CANNOT ask this question -- it runs under
+# `RefreshDatabase` with the seeders off and its operator fixture has no role at all -- which is why
+# a script is the only instrument for it. It also measures the one state in which the operator IS
+# refused (no `super admin` role row: the grant's null guard makes it a silent no-op) and the FOUR
+# policy abilities whose `isPlatformAdmin()` limb is dead code because the permission they ask for
+# first is never granted, with `RolePolicy::create()` as the opposite-order control.
+run_one verify-operator-edit-user-grant-on-mysql \
+  "GAP460_MYSQL_SOCKET=${SOCK}" "GAP460_MYSQL_HOST=${HOST}" "GAP460_MYSQL_PORT=${PORT}" \
+  "GAP460_MYSQL_DATABASE=gap460_verify" \
+  "GAP460_MYSQL_USERNAME=${USER_NAME}" "GAP460_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-sec13-migration-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=sec13_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
+# J74 / INV-004 -- SEC13's sibling, and the one place in this roster where a PREPARED migration is
+# actually EXECUTED. The suite cannot run it: TestDatabaseGuard aborts any PHPUnit run whose
+# connection is not sqlite, and SQLite is the engine that cannot answer the question, because its
+# string comparison is byte-exact while MySQL's is collation-dependent. The draft's whole safety
+# case is that the reader and the migration pick out the SAME set of rows; those two predicates are
+# written in different languages and disagree about leading whitespace and about case. This drives
+# every stored shape through both, before and after a real up(), and reports each disagreement.
+# It does NOT move the draft into database/migrations/ -- it requires it by path, and re-asserts
+# the undiscoverability afterwards, so a run cannot leave it one `artisan migrate` from a database.
+run_one verify-j74-legacy-backorder-backfill-on-mysql \
+  "J74_MYSQL_SOCKET=${SOCK}" "J74_MYSQL_HOST=${HOST}" "J74_MYSQL_PORT=${PORT}" \
+  "J74_MYSQL_DATABASE=j74_verify" "J74_MYSQL_USERNAME=${USER_NAME}" "J74_MYSQL_PASSWORD=${PASS}"
+
+# GAP-962 -- referral money in `integer` columns. A sibling of SEC13 in the exact sense that
+# matters: both are findings SQLite's type affinity makes structurally invisible, and SEC13 is the
+# one that proves the class is real. This one measures the consequence rather than asserting it --
+# 2.50 -> 3, 0.01 -> 0, and a merchant's 2.5% rate stored as 3% -- and §D writes the same value to
+# BOTH engines in one run so the suite's blindness is evidence. It changes nothing.
+run_one verify-referral-money-integer-columns-on-mysql \
+  "REFMONEY_MYSQL_SOCKET=${SOCK}" "REFMONEY_MYSQL_HOST=${HOST}" "REFMONEY_MYSQL_PORT=${PORT}" \
+  "REFMONEY_MYSQL_DATABASE=referral_money_verify" "REFMONEY_MYSQL_USERNAME=${USER_NAME}" "REFMONEY_MYSQL_PASSWORD=${PASS}"
+
+# GAP-962 -- THE REMEDIATION THE TWO SCRIPTS ABOVE MEASURED THE NEED FOR. Owner-authorised
+# 2026-12-04. This one RUNS the prepared migration
+# (`2026_12_04_000100_widen_referral_money_columns_to_decimal.php`) on a throwaway database and then
+# drives the real `ReferralRewards` grant and reversal across it, so the verdict is about the money
+# and not only about a column type: a fractional commission is recovered in full, the referrer keeps
+# nothing, and no false `referral.commission.shortfall` row is written (which closes GAP-1142).
+# It also drives the historical-evidence GUARD in BOTH directions -- a planted out-of-range rate
+# makes the migration throw and change nothing, and the same migration then proceeds once the row is
+# gone -- because a guard that only ever refuses is indistinguishable from a broken migration.
+# §8 runs the VENDORED module's own arithmetic on what PDO really hands it (a MySQL decimal arrives
+# as a STRING), which is the compatibility half of the authorisation. No production change.
+run_one verify-referral-decimal-precision-on-mysql \
+  "REFPREC_MYSQL_SOCKET=${SOCK}" "REFPREC_MYSQL_HOST=${HOST}" "REFPREC_MYSQL_PORT=${PORT}" \
+  "REFPREC_MYSQL_DATABASE=referral_precision_verify" \
+  "REFPREC_MYSQL_USERNAME=${USER_NAME}" "REFPREC_MYSQL_PASSWORD=${PASS}"
+
+# J8 / GAP-288 -- carts.product_name_snapshot's emitted structure, and the first execution of its
+# GATE F guard against an engine that can hold an incompatible column. SQLite reports any string
+# column as varchar with no enforced length or nullability, so `varchar(191) NULL` and
+# `text NOT NULL` are indistinguishable there. This runs the FULL migration set, so it is slower
+# than its neighbours.
+run_one verify-cart-name-snapshot-migration-on-mysql \
+  "CARTNAME_MYSQL_SOCKET=${SOCK}" "CARTNAME_MYSQL_HOST=${HOST}" "CARTNAME_MYSQL_PORT=${PORT}" \
+  "CARTNAME_MYSQL_DATABASE=cart_name_snapshot_verify" "CARTNAME_MYSQL_USERNAME=${USER_NAME}" "CARTNAME_MYSQL_PASSWORD=${PASS}"
 
 run_one verify-product-ownership-on-mysql \
   "PRODOWN_MYSQL_SOCKET=${SOCK}" "PRODOWN_MYSQL_HOST=${HOST}" "PRODOWN_MYSQL_PORT=${PORT}" \
@@ -179,6 +407,17 @@ run_one verify-order-export-column-order-on-mysql \
 run_one verify-cart-quantity-guard-on-mysql \
   "MYSQL_SOCKET=${SOCK}" "MYSQL_HOST=${HOST}" "MYSQL_PORT=${PORT}" \
   "MYSQL_USER=${USER_NAME}" "MYSQL_PASSWORD=${PASS}"
+
+# P4-F074 -- which tax band `ORDER BY priority ASC` actually CHARGES. `tax_methods.priority` is a
+# VARCHAR, and `Tax::tax_methods()` returns every row at the first row's priority, so the sort does
+# not reorder bands, it selects one and excludes the rest. NOT a convenience: it is a money
+# column's ordering, and the suite-level reading of it was WRONG the first time -- bands 1, 2 and 10
+# AGREE under both orderings (`'1' < '10' < '2'`), so a fixture built that way pins nothing. The
+# discriminating pairs are 2/10, 9/10 and 2/100, and this script measures all of them plus what a
+# numeric cast would charge instead. Measured on this container's MariaDB: 14 checks, 0 failed.
+run_one verify-tax-band-priority-ordering-on-mysql \
+  "TAXPRIORITY_MYSQL_SOCKET=${SOCK}" "TAXPRIORITY_MYSQL_HOST=${HOST}" "TAXPRIORITY_MYSQL_PORT=${PORT}" \
+  "TAXPRIORITY_MYSQL_DATABASE=taxpriority_verify" "TAXPRIORITY_MYSQL_USERNAME=${USER_NAME}" "TAXPRIORITY_MYSQL_PASSWORD=${PASS}"
 
 run_one verify-category-product-cascade-on-mysql \
   "CASCADE_MYSQL_SOCKET=${SOCK}" "CASCADE_MYSQL_HOST=${HOST}" "CASCADE_MYSQL_PORT=${PORT}" \
@@ -284,6 +523,21 @@ run_one verify-settings-name-collation-on-mysql \
 run_one verify-host-claims-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=hostclaims_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# GAP-287 / J24. Whether `MetricCaveat::FLOAT_PRECISION`'s stated basis holds: the docblock said the
+# figure comes off `orders.final_price`, "which is FLOAT -- about seven significant digits". Laravel's
+# `$table->float()` emits a MySQL **double**, so the premise is wrong, and this measures it on a real
+# engine rather than reasoning from the migration's wording -- the exact mistake CLAUDE.md records a
+# caveat being attached and withdrawn on once already (`plan_orders.price`, GAP-192). It builds the
+# columns through the framework's own schema builder, reads `information_schema` back, round-trips
+# five money values, and runs a 10,000-row accumulation against an exact DECIMAL(15,2) ledger.
+# ADDED AT THE 2026-11-26 INTEGRATION because the roster REFUSED the checkpoint over it: the script
+# arrived with the analytics branch and nothing invoked it, and this runner's own words are "a script
+# nobody runs is not evidence". The caveat is NOT withdrawn on the strength of it -- production's
+# column type is unknown and the sentence is merchant-facing -- but the measurement is now repeatable.
+run_one verify-money-column-precision-on-mysql \
+  "MONEYPREC_MYSQL_SOCKET=${SOCK}" "MONEYPREC_MYSQL_HOST=${HOST}" "MONEYPREC_MYSQL_PORT=${PORT}" \
+  "MONEYPREC_MYSQL_DATABASE=moneyprec_verify" "MONEYPREC_MYSQL_USER=${USER_NAME}" "MONEYPREC_MYSQL_PASSWORD=${PASS}"
 
 # P1-SEC-78 (and the review of its first form). The write-side rule for the sign-in image rows (StoredPathPolicy::setting) decided "is this such a row" in PHP,
 # on the name as posted; the vendored lookups compare under the COLUMN's collation and the column keeps a name cut to ITS width. The script asks the engine which of
@@ -410,6 +664,47 @@ run_one verify-gateway-reference-idempotency-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
+# F9 of the same review, and the ONLY instrument for it. `order_gateway_references.reference` is
+# `varchar(191)` and its value comes from the REQUEST (`cpm_trans_id`, `payload.token`, `tap_id`).
+# SQLite's type affinity makes `varchar(191)` advisory, so NEITHER failure mode is reproducible in
+# the suite -- which is the shape that let `P01-SEC-13` survive. On `mysql` (`strict => false`) an
+# over-length value is TRUNCATED and two distinct references sharing 191 characters collide on the
+# unique index, refusing a legitimate payment; on `mariadb` (`strict => true`, and PRODUCTION is
+# MariaDB) the insert RAISES with a SQLSTATE that is not 23000, so `GatewayReference::claimState()`
+# classifies it `CLAIM_UNPROTECTED_STORE_FAULT` and FAILS OPEN -- a shopper could switch the durable
+# claim off for their own return by sending a long reference. It also proves the application bound
+# survives a real column.
+#
+# ADDED 2026-12-01 BECAUSE THE MERGE REVEALED IT WAS MISSING, and the two halves came from different
+# lanes: this harness arrived with the money lane's durable-claim work and
+# `MysqlVerificationRosterIsCompleteTest` arrived separately, so neither lane's own gate could see
+# it. The roster test named it on the first Unit run after the merge -- which is the roster working,
+# not failing. Its sibling two blocks up was already invoked; this one was the gap. A separate
+# database name so the two cannot collide when both run.
+#
+# AND IT WAS REGISTERED TWICE, BY TWO LANES, WITH BYTE-IDENTICAL ARGUMENTS -- removed 2026-12-01 by
+# the analytics lane, which found `MysqlVerificationRosterIsCompleteTest::
+# test_no_harness_is_invoked_more_than_once` RED on the integrated tree. That test's own message
+# predicts this exact cause ("almost always a clean merge of two lanes' identical insertions") and
+# says to keep ONE call next to the sibling it belongs with and fold both provenance notes into it,
+# which is what this paragraph is. The duplicate is invisible to every other check, because the
+# completeness ratchets ask SET MEMBERSHIP and a second identical call satisfies them; and the two
+# calls named the SAME throwaway database (`ogr_length_verify`), so a run would have created,
+# measured and dropped it twice with the second pass measuring whatever the first left.
+#
+# THE SECOND LANE'S REASON IS KEPT RATHER THAN DELETED, because it is the better record of WHY the
+# entry exists at all: the harness arrived on `wk/stage` in `5f3d61b47`, whose own subject says the
+# money lane hit a five-hour account limit mid-task -- the script landed and its roster entry did
+# not, so the roster test was red on the dev tip `ecc2e8498` and every lane tripped on it. Both
+# lanes then fixed the same red independently. The `OGR_` prefix was read off the script's own
+# `getenv()` calls by both, which is why the two insertions are identical. What it measures is its
+# own docblock's claim and nothing more: `F9` of the third independent financial review -- what a
+# real engine does with an over-length gateway reference, which SQLite cannot show because
+# `varchar(191)` is advisory there.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
 # F207 / D-29.2's "test concurrency, failure and retry" condition, which an adversarial sweep found
 # ARGUED RATHER THAN DRIVEN -- the row read VERIFIED while the script it pointed at contained zero
 # occurrences of concurrency, race, lock or a second connection. SQLite cannot answer it:
@@ -530,7 +825,27 @@ run_one verify-consent-ledger-concurrency-on-mysql \
 # is invisible under SQLite), the zero-bucket flag both callers depend on, and MySQL coercing
 # `store_id = '7abc'` to 7 where SQLite matches nothing.
 run_one verify-gap222-wallet-currency-on-mysql \
-  "GAP222_MYSQL_SOCKET=${SOCK}" "GAP222_MYSQL_USERNAME=${USER_NAME}" "GAP222_MYSQL_PASSWORD=${PASS}"
+  "GAP222_MYSQL_SOCKET=${SOCK}" "GAP222_MYSQL_HOST=${HOST}" "GAP222_MYSQL_PORT=${PORT}" \
+  "GAP222_MYSQL_USERNAME=${USER_NAME}" "GAP222_MYSQL_PASSWORD=${PASS}"
+
+# GAP-257 -- the P4-F124 settled-order guard's TERMINAL STATE, on the engine that ships. The guard
+# that stops a late `Paid` crediting a reversed order is a STRICT string comparison against
+# `store_order_financials.payment_status`, which is an ENUM in the migration and has no type at all
+# on SQLite -- so `CancellationLedgerSemanticsTest`'s own premise case for it is close to vacuous:
+# TEXT affinity accepts any string. Three MySQL-only questions, all MEASURED here and all in the
+# safe direction on this server: both terminal members round-trip byte-for-byte; an out-of-enum
+# write ERRORS under STRICT_TRANS_TABLES rather than storing '' (which the guard would read as
+# NON-TERMINAL, disarming it); and 'CANCELLED' is normalised to the declared member while a padded
+# ' refunded ' is REFUSED outright -- I assumed it would normalise and MariaDB 1265 corrected that.
+# The non-strict arms are written to FAIL rather than pass, so running this on a non-strict server
+# produces the finding. It also pins DECIMAL(15,2) on `customer_total`, the column whose value the
+# wallet is credited, so the 100.00 figures in the register are not a SQLite artefact.
+# WHAT IT DOES NOT SAY: anything about production's own column -- the migrations are not the schema,
+# and only `SHOW CREATE TABLE store_order_financials` there closes that. The script prints that
+# query for whoever can run it.
+run_one verify-settled-order-guard-enum-on-mysql \
+  "GAP257_MYSQL_SOCKET=${SOCK}" "GAP257_MYSQL_HOST=${HOST}" "GAP257_MYSQL_PORT=${PORT}" \
+  "GAP257_MYSQL_USERNAME=${USER_NAME}" "GAP257_MYSQL_PASSWORD=${PASS}"
 
 # GAP-223(a) -- the last-month window, selecting real rows on an overflow day. Two reasons it cannot
 # be a test: the bug needs a particular day (33 in every five years, and Carbon::setTestNow() does
@@ -542,14 +857,16 @@ run_one verify-gap222-wallet-currency-on-mysql \
 # inclusive, and are byte-identical to the old ones on every NON-overflow day -- which is what keeps
 # the change bounded. CalendarPeriodTest covers the derivation on all 1,827 days; this covers the rows.
 run_one verify-gap223-lastmonth-window-on-mysql \
-  "GAP223_MYSQL_SOCKET=${SOCK}" "GAP223_MYSQL_USERNAME=${USER_NAME}" "GAP223_MYSQL_PASSWORD=${PASS}"
+  "GAP223_MYSQL_SOCKET=${SOCK}" "GAP223_MYSQL_HOST=${HOST}" "GAP223_MYSQL_PORT=${PORT}" \
+  "GAP223_MYSQL_USERNAME=${USER_NAME}" "GAP223_MYSQL_PASSWORD=${PASS}"
 
 # ANA-009. The alert's dedup key against the column types it lands in: a string in an
 # `unsignedBigInteger` is stored verbatim by SQLite, coerced to 0 by a non-strict MySQL and refused
 # with 1366 by a strict one. The script proves the OLD shape fails both ways and the shipped one
 # round-trips, which is the only engine that can answer it.
 run_one verify-ana009-alert-key-on-mysql \
-  "ANA009_MYSQL_SOCKET=${SOCK}" "ANA009_MYSQL_USERNAME=${USER_NAME}" "ANA009_MYSQL_PASSWORD=${PASS}"
+  "ANA009_MYSQL_SOCKET=${SOCK}" "ANA009_MYSQL_HOST=${HOST}" "ANA009_MYSQL_PORT=${PORT}" \
+  "ANA009_MYSQL_USERNAME=${USER_NAME}" "ANA009_MYSQL_PASSWORD=${PASS}"
 
 # P5-2. THE WHOLE METRIC LAYER.
 #
@@ -602,6 +919,27 @@ run_one verify-ana005-sales-collection-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=ana005_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# P05-02 (1) -- the SAME two chart handlers, for the clause ANA-005's script does not touch: they
+# hold EVERY remaining `+= (float)` money accumulation in `ReportController` (32 of them, measured
+# by the script itself with comments stripped and bodies brace-matched), and the requirement says
+# "no controller computes money inline". A re-point to the metric layer would change the currency
+# handling and the caveats and must change no NUMBER, so this records the baseline the re-point has
+# to reproduce: each handler's six summary figures against an independent recomputation AND against
+# the per-day series in its own response, over all four `chart_data` branches, with `last-month` as
+# the control that reads a window holding none of the fixture.
+#
+# IT ALSO PUTS A NUMBER ON THE INCLUSION QUESTION rather than describing it. On its fixture the
+# money figures exceed the ledger's collected figure by 500.00 of 1,100.00 -- an unpaid and a
+# cancelled order, which no predicate in these handlers excludes. Which figure a report SHOULD show
+# is owner decision D1/D2; the script decides nothing and says so.
+#
+# `SESSION_DRIVER=array` is load-bearing for the same reason as the script above: these handlers
+# write their series into the session for the export to replay.
+run_one verify-p0502-inline-chart-money-on-mysql \
+  "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=p0502_chartmoney_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
 # GAP-154 / GAP-171 -- the merchant analytics screen's three grouped reads, which `GAP-154` asks for
 # as "a MySQL harness for the screen's GROUP BY reads" and `GAP-171` lists among five items with no
 # MySQL evidence at all. It forces `ONLY_FULL_GROUP_BY` on, which this container's server does not
@@ -647,6 +985,25 @@ run_one verify-saas-revenue-on-mysql \
   "SAASREV_MYSQL_SOCKET=${SOCK}" "SAASREV_MYSQL_HOST=${HOST}" "SAASREV_MYSQL_PORT=${PORT}" \
   "SAASREV_MYSQL_DATABASE=saasrev_verify" "SAASREV_MYSQL_USERNAME=${USER_NAME}" "SAASREV_MYSQL_PASSWORD=${PASS}"
 
+# ITS SIBLING, ON THE OTHER HALF OF THE SAME PRODUCER -- GAP-192 / SAAS-007, added 2026-11-30.
+# `verify-saas-revenue-on-mysql` builds `plan_orders` and measures the RECEIPTS query; the query
+# that decides WHICH SUBSCRIPTIONS ARE MRR was never run on MySQL at all. Three things about it
+# are engine-specific and the suite's SQLite cannot see any of them: it groups by `case`-expression
+# SELECT ALIASES (the class docblock claims all three engines accept that and only the OTHER
+# query's aliased GROUP BY had been measured); both expiry comparisons are STRING comparisons on a
+# VARCHAR, so MySQL's collation and PAD SPACE apply where SQLite's bytewise compare does not; and
+# `users.plan_id` comes out of `create_users_table`'s `else` branch as a VARCHAR -- `plans` does not
+# exist yet when it runs -- so the producer's left join is VARCHAR-to-BIGINT, which is what
+# separates a counted subscription from the `plan_missing` bucket.
+#
+# It classifies eleven rows, one per limb plus BOTH SIDES of the owner's grace boundary (`J27`, 14
+# days), on MySQL and SQLite in one run, and requires the two engines to answer identically. 17
+# checks, 0 failures on 10.11.14-MariaDB.
+run_one verify-saas-subscription-buckets-on-mysql \
+  "SESSION_DRIVER=array" \
+  "SAASREV_MYSQL_SOCKET=${SOCK}" "SAASREV_MYSQL_HOST=${HOST}" "SAASREV_MYSQL_PORT=${PORT}" \
+  "SAASREV_MYSQL_DATABASE=saasbuckets_verify" "SAASREV_MYSQL_USERNAME=${USER_NAME}" "SAASREV_MYSQL_PASSWORD=${PASS}"
+
 # GAP-150 / `P05-02` -- the store's inventory valuation, moved out of `StoreFinanceController::index()`
 # into the metric layer. Its precision disclosure is a CLAIM ABOUT COLUMN TYPES, and those differ by
 # engine: `products.cost_price` is `decimal(15,2)` (exact, no caveat) while `products.price`,
@@ -688,20 +1045,80 @@ else
   CLI_CONN=(--host="${HOST}" --port="${PORT}" --user="${USER_NAME}" --pass="${PASS}")
 fi
 
+# GAP-295 -- verify-theme-publish-concurrency-on-mysql WAS THE ONE FLAKY SCRIPT ON THIS ROSTER,
+# and the finding was not a failing assertion but a VARYING one: the same tree and server reported
+# "20 checks, 0 failed" and then "18 checks, 1 failed". MEASURED ROOT CAUSE: its racing child had to
+# boot a Laravel application before parking, and the parent released the barrier after a FIXED
+# usleep(400000). Boot-to-barrier measures 363-476ms on an IDLE machine -- 6 of 10 samples already
+# over the 400ms budget -- and 1997-6592ms under the load of a roster run, 5x to 16x over. So under
+# the very conditions this roster creates the child found `.go` already present, never parked, and
+# the two publishes ran at whatever offset the scheduler produced. The dangerous outcome was the
+# PASS: a late child is usually refused cleanly, so the assertions held while measuring something
+# that was not a race.
+#
+# Now a two-phase handshake (the child writes `.racer-ready` BEFORE waiting; the parent blocks on
+# it), an assertion that the child really was parked, every check unconditional, and the check COUNT
+# declared and asserted so an aborted section is a named shortfall instead of a quieter pass.
+# verify-ord008-migration-on-mysql joins this group on 2026-11-30 because it takes the SAME CLI
+# flags (--socket/--host/--port/--user/--pass) and no environment at all. It answers the owner's
+# five conditions for promoting 2026_11_29_000100_create_order_fulfilment_stages_table into the
+# normal development and test sequence -- fresh installation, upgrade compatibility, rollback
+# safety, existing order integrity, backward API compatibility -- and carries its own NEGATIVE
+# CONTROL, which is why it belongs on a roster rather than in a report: it shows the PRE-PROMOTION
+# revision of the same file accepting four corrupted tables and recording itself as Ran, so a
+# future change that quietly removed the guard would make the control fail instead of the evidence
+# silently becoming a tautology. It was run by hand first (53 checks, 0 failed on 10.11.14-MariaDB)
+# and then wired here. PRODUCTION MIGRATION EXECUTION IS NOT AUTHORISED and the script performs
+# none; every database it touches it created, and its names must contain 'verify'.
+# FOUR LABELS LEFT THIS LIST ON 2026-12-04 BECAUSE THEY NEVER READ A CLI FLAG, AND THE SOCKET HID
+# IT FOR AS LONG AS THE ROSTER HAD ONE.
+#
+# `verify-theme-cache-flush-after-commit`, `verify-pos-sale-claim-concurrency`,
+# `verify-store-wallet-provisioning` and `verify-dashboard-top-sales-scope` read
+# `FRESH_MYSQL_*` / `OGR_MYSQL_*` ENVIRONMENT variables and parse no `--host`, `--user` or `--pass`
+# at all -- measured, 0 CLI-flag references each. Invoked here, every flag was discarded and each
+# fell back to its own defaults: `root` with an EMPTY password. On a developer machine that is
+# exactly what unix-socket authentication accepts, so all four PASSED and nothing said otherwise.
+# Over TCP the same fallback is refused -- `Access denied for user 'root'@'localhost'` -- which is
+# how it finally surfaced, on the first run against a server reached by host rather than by socket.
+#
+# This is GAP-1407's shape again: a harness whose caller passes arguments it does not read measures
+# whatever its defaults happen to reach, and a PASS is the dangerous outcome. They now get the
+# convention they actually read, below the loop.
 for label in \
   verify-gate-f-migrations-on-mysql \
+  verify-ord008-migration-on-mysql \
   verify-interrupted-theme-migration-on-mysql \
-  verify-theme-cache-flush-after-commit-on-mysql \
   verify-theme-order-theme-id-migration-on-mysql \
   verify-theme-publish-concurrency-on-mysql \
   verify-theme-version-concurrency-on-mysql \
-  verify-theme-version-integrity-on-mysql \
-  verify-pos-sale-claim-concurrency-on-mysql \
-  verify-store-wallet-provisioning-on-mysql \
-  verify-dashboard-top-sales-scope-on-mysql
+  verify-theme-version-integrity-on-mysql
 do
   run_one "${label}" "SESSION_DRIVER=array" -- "${CLI_CONN[@]}"
 done
+
+# THE FOUR THAT TAKE ENVIRONMENT VARIABLES. `SESSION_DRIVER=array` is kept from their previous
+# invocation; the database names are each harness's own default, written out so the roster says
+# which database it creates rather than leaving it to a default a reader cannot see.
+run_one verify-theme-cache-flush-after-commit-on-mysql "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=themecache_verify" \
+  "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-pos-sale-claim-concurrency-on-mysql "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=pos_claim_verify" \
+  "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-store-wallet-provisioning-on-mysql "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=store_wallet_verify" \
+  "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-dashboard-top-sales-scope-on-mysql "SESSION_DRIVER=array" \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_verify" \
+  "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
 # Its own CEU_* convention, and it DOES speak unix socket.
 run_one verify-customer-email-uniqueness-on-mysql \
@@ -721,14 +1138,512 @@ run_one verify-customer-email-uniqueness-on-mysql \
 # Verified that way on 10.11.14-MariaDB: rankings 13 checks 0 failed; reserved-role-name all
 # checks passed. Left as a documented SKIP by default rather than creating an account as a side
 # effect of running the suite.
-run_one verify-dashboard-rankings-on-mysql \
-  "SS_PROBE_USER=${SS_PROBE_USER:-ssprobe}" "SS_PROBE_PASS=${SS_PROBE_PASS:-ssprobe}"
+#
+# CORRECTED 2026-12-04 (`GAP-1407`). "Neither accepts a socket" WAS true and is not any more:
+# verify-dashboard-rankings reads `SS_PROBE_SOCKET` (or `DB_SOCKET`) and defaults the account to
+# root with an empty password when one is given -- its own header says "with SS_PROBE_SOCKET it
+# measures". The HARNESS was repaired and this call site was not, so the runner kept forcing a TCP
+# `ssprobe` account that nothing creates and the harness printed PRECONDITION NOT MET against a
+# running server. A repaired instrument whose only caller still passes the broken arguments
+# measures exactly as much as a broken one.
+ss_probe_envs=( "SS_PROBE_SOCKET=${SOCK}" )
+if [[ -n "${SS_PROBE_USER:-}" ]]; then ss_probe_envs+=( "SS_PROBE_USER=${SS_PROBE_USER}" ); fi
+if [[ -n "${SS_PROBE_PASS:-}" ]]; then ss_probe_envs+=( "SS_PROBE_PASS=${SS_PROBE_PASS}" ); fi
+run_one verify-dashboard-rankings-on-mysql "${ss_probe_envs[@]}"
 
 # NOTE: verify-reserved-role-name-collation-on-mysql is NOT added here -- it was already on the
 # roster further up, and adding it again ran it twice and listed it twice in the summary. Its
 # collation fix (it asked for MySQL 8's `utf8mb4_0900_ai_ci`, which MariaDB does not implement,
 # instead of the `utf8mb4_unicode_ci` this application actually configures) is in the script.
 # To make it MEASURE rather than skip on MariaDB, give the run the probe account described above.
+
+# ===========================================================================================
+# GAP-121 / P04-EV-01 -- the four money paths. The row: "Coupon allocation, tax banding, refund
+# totals and the new transaction boundary have no MySQL verification; production is MySQL with
+# CACHE_STORE=database." These four close that, one script per path. Each states in its own header
+# what about its path is GENUINELY engine-specific and what is not, because padding a harness with
+# properties that do not depend on the engine is how a directory of evidence stops being evidence.
+#
+# Two of them MEASURE AND DO NOT FIX, deliberately. The tax band is an open owner decision -- the
+# double-applied band charges 267.00 where 245.00 is correct, pinned by
+# Gap143ShippingTaxOrderTotalsTest so a fix cannot pass unnoticed -- and CLAUDE.md §2 reserves
+# "material changes to prices/payments" to the owner. verify-tax-band-totals also REPORTS a second,
+# separate finding it did not fix: tax_methods.priority is a VARCHAR, so the server's ORDER BY is
+# lexicographic and "10" precedes "9". verify-refund-total-coercion likewise reports that a NULL
+# orders.final_price gives a ZERO refund ceiling.
+run_one verify-coupon-allocation-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=coupon_allocation_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-tax-band-totals-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=tax_band_totals_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-refund-total-coercion-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=refund_total_coercion_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# Two NAMED CONNECTIONS, so there is a real second server session to observe the boundary from --
+# the thing phpunit.xml's SQLite :memory: cannot provide at all, and the reason the suite's own
+# OrderWriteTransactionTest docblock calls its assertions structural.
+run_one verify-order-write-transaction-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=order_write_transaction_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# GAP-294 -- WHAT A NULL `orders.final_price` MEANS. A null gives a ZERO refund ceiling, so every
+# refund on that order is refused 422 (measured by verify-refund-total-coercion). This script
+# MEASURES AND RECOMMENDS; it applies no migration, because the proposed `NOT NULL DEFAULT 0` is not
+# schema-only -- it REWRITES existing NULLs to 0, irreversibly, and a NULL total ("unknown") is a
+# different claim from a 0.00 total ("nothing to pay"). It also establishes that the state is NOT
+# reachable through the application: no first-party line assigns a null to the attribute, and the
+# one function every order write passes its total through cannot return null. The deciding figure --
+# how many production rows carry a NULL -- is NOT measurable in this tree (incident #120 forbids a
+# dump here), so the script prints the query for an operator instead.
+run_one verify-null-final-price-ceiling-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=null_final_price_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# ===========================================================================
+# THE FIVE THIS ROSTER NEVER INVOKED -- added 2026-11-29, and its own closing
+# ratchet is what found them: "A script nobody runs is not evidence."
+#
+# All five were run by hand first and all five PASS on MariaDB 10.11.14, so
+# none is being wired blind: product-name-fold 16 checks, warehouse-allocation
+# 18, plan-order-id-uniqueness 5, support-access-grants 31, ops-measurements 24
+# -- 94 checks, 0 failures.
+#
+# EACH NEEDED SOMETHING DIFFERENT, WHICH IS PRESUMABLY WHY THEY WERE LEFT OFF:
+# three use their own env prefix, and ops-measurements reads NO environment at
+# all and takes `--socket=`/`--user=`/`--pass=` flags -- which is exactly the
+# case run_one's `--` separator exists for.
+# ===========================================================================
+
+run_one verify-product-name-fold-on-mysql \
+  "FOLD_MYSQL_SOCKET=${SOCK}" "FOLD_MYSQL_HOST=${HOST}" "FOLD_MYSQL_PORT=${PORT}" \
+  "FOLD_MYSQL_DATABASE=product_name_fold_verify" "FOLD_MYSQL_USERNAME=${USER_NAME}" "FOLD_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-warehouse-allocation-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=warehouse_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-plan-order-id-uniqueness-on-mysql \
+  "PLANID_MYSQL_SOCKET=${SOCK}" "PLANID_MYSQL_HOST=${HOST}" "PLANID_MYSQL_PORT=${PORT}" \
+  "PLANID_MYSQL_DATABASE=planid_verify" "PLANID_MYSQL_USERNAME=${USER_NAME}" "PLANID_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-support-access-grants-on-mysql \
+  "SUPPORTACCESS_MYSQL_SOCKET=${SOCK}" "SUPPORTACCESS_MYSQL_HOST=${HOST}" "SUPPORTACCESS_MYSQL_PORT=${PORT}" \
+  "SUPPORTACCESS_MYSQL_DATABASE=support_access_verify" "SUPPORTACCESS_MYSQL_USERNAME=${USER_NAME}" "SUPPORTACCESS_MYSQL_PASSWORD=${PASS}"
+
+# NO ENVIRONMENT AT ALL -- flags only, after the `--`.
+run_one verify-ops-measurements-on-mysql \
+  -- "--socket=${SOCK}" "--host=${HOST}" "--port=${PORT}" "--user=${USER_NAME}" "--pass=${PASS}"
+# J39 / RET-005 -- THE REFUND ENTITLEMENT CEILING. The owner's ruling of 2026-11-29 ("goods plus
+# shipping") caps a refund at the returned lines' own `refunded_value` counters plus
+# `orders.delivery_price` when the whole order comes back. Every input comes OUT OF A COLUMN, and
+# three of those columns behave differently here than under SQLite: `delivery_price` is a
+# `float()`, i.e. a MySQL DOUBLE (§C sums a JSON-decoded goods figure with it and requires exact
+# cents, 2500000.49 + 0.07 included); `strict => false` coerces a non-numeric string into it where
+# SQLite stores the text (§E); and `orders.product_json` is `text()`, 65,535 bytes, which this
+# engine TRUNCATES silently -- so past roughly 792 lines the json stops decoding and the ceiling
+# reverts to the ORDER TOTAL (§F). That last one is the finding, and it is REPORTED: the fallback is
+# the deliberate null-permissive branch, and narrowing it would make every legacy refund unpayable.
+run_one verify-refund-entitlement-cap-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=refund_entitlement_cap_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# J20 / GAP-257 -- THE SETTLED-ORDER CREDIT RULE AND ITS FIGURE. The owner's ruling of 2026-11-29
+# ("terminal for credit, pay what it is now worth") refuses a wallet credit for a cancelled or
+# returned order and changes WHICH COLUMN TYPE the credit comes from: `customer_total` is
+# `decimal(15,2)` and `orders.final_price` is a `float()`, i.e. a DOUBLE -- so a figure that could
+# never carry a sub-cent now can, while `paid_amount`, `available_balance` and the ledger's `amount`
+# are all `decimal(15,2)`. §D drives a 60.005 credit through all three and requires them to AGREE,
+# which is what decided that no rounding is needed at the source; SQLite stores 60.005 verbatim in
+# every one of them and cannot ask the question. §C measures the `cascadeOnDelete()` that refuted a
+# Feature test's first premise -- a financial row cannot outlive its order -- and §E measures
+# `strict => false` coercing '90abc' into `return_price`, which decides whether the widened
+# predicate reads it as a return.
+run_one verify-settled-order-credit-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=settled_order_credit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# J57 -- THE COD COLLECTION EVENT'S TWO ENGINE-ONLY BOUNDS. `collected_at` is a `timestamp`
+# (1970..2038) and `evidence` is a `text` (65,535 BYTES), and the service's checks bounded the
+# FORMAT of the first and the CHARACTER count of the second. Both gaps are invisible to the suite:
+# SQLite stores `1900-01-01` in a timestamp column and 80,000 bytes in a text one without
+# complaint. This measures what production's `strict => false` connection really does with each
+# (coercion to a zero date; silent truncation), measures the SAME inserts raising 1292 on a strict
+# connection so the difference is attributable to the setting, and then measures that the new rule
+# refuses both ends while still accepting every representable value -- the inert direction, which
+# would look exactly like the gate working. The table is built by the GATE F draft's own up() inside
+# a throwaway database, so nothing is promoted.
+run_one verify-cod-collected-at-range-on-mysql \
+  "CODAT_MYSQL_SOCKET=${SOCK}" "CODAT_MYSQL_HOST=${HOST}" "CODAT_MYSQL_PORT=${PORT}" \
+  "CODAT_MYSQL_DATABASE=codat_verify" "CODAT_MYSQL_USERNAME=${USER_NAME}" "CODAT_MYSQL_PASSWORD=${PASS}"
+
+# P04-COD-01 -- THE COD COLLECTION-EVENT MIGRATION ITSELF, ADDED 2026-12-04 IN THE COMMIT THAT
+# PROMOTED IT. The owner authorised *"development and test preparation of the COD collection-evidence
+# table and surface ... No production execution is authorized"*, so this is the test preparation: it
+# runs the migration's own up() inside a throwaway database and measures five properties the suite
+# cannot see on SQLite.
+#
+# WHY EACH ONE NEEDS A REAL ENGINE, briefly, because a roster entry that does not say this invites
+# somebody to "simplify" it into a Feature test:
+#
+#   * the live `SHOW CREATE TABLE` must be BYTE-IDENTICAL to `CodCollectionEventSchema::MEASURED`.
+#     That constant is the authority the migration's own guard compares against, so if it were a
+#     transcription of the migration rather than a measurement of a server, every other check would
+#     be comparing the migration with itself.
+#   * `collected_at` must carry no `ON UPDATE`. It is the first `timestamp NOT NULL` column with no
+#     explicit default, and a server with `explicit_defaults_for_timestamp` OFF promotes exactly
+#     that column to `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` -- so any later UPDATE
+#     of the row would rewrite the time the cash changed hands, in the one field reconciliation keys
+#     on, with no error anywhere. The script then INTRODUCES that clause and requires the guard to
+#     catch it, so the agreement above cannot be vacuous.
+#   * the unique key on `order_id` must refuse a second event AT THE ENGINE, on the non-strict
+#     connection too -- *"prevent replay, duplicate collection"* -- and must be on `order_id` ALONE,
+#     because a key on `(store_id, order_id)` would admit a second store's event against the same
+#     order and both readers key on the pair.
+#   * `down()` must leave the table and its rows. Dropping it would destroy cash-collection evidence
+#     AND re-close the settlement gate in one statement.
+#   * section [8] IS THE ONE THAT CORRECTED ITS OWN AUTHOR. It was written expecting production's
+#     `strict => false` connection to coerce a NULL into the NOT NULL attribution columns; measured,
+#     a SINGLE-row insert naming NULL is REFUSED (1048) while OMITTING the columns, a MULTI-row
+#     insert and `INSERT ... SELECT` are all accepted and coerced. The three that get through are
+#     the bulk shapes -- what a COD-statement importer would write -- which is why the service-level
+#     recorder rule is the load-bearing control and not the column.
+#
+# RUN BY HAND FIRST, not wired blind: 41 checks, 0 failed on 10.11.14-MariaDB.
+run_one verify-cod-collection-events-migration-on-mysql \
+  "CODEV_MYSQL_SOCKET=${SOCK}" "CODEV_MYSQL_HOST=${HOST}" "CODEV_MYSQL_PORT=${PORT}" \
+  "CODEV_MYSQL_DATABASE=codev_verify" "CODEV_MYSQL_USERNAME=${USER_NAME}" "CODEV_MYSQL_PASSWORD=${PASS}"
+
+# J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
+# ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
+# 1 and would have made every other result on it ambiguous. Measured against this branch's own base
+# commit: `verify-j17-sale-price-base-on-mysql.php` arrived with `e92d864b5` and the roster was never
+# updated, so the gap is PRE-EXISTING and nothing to do with ORD-008. It went unnoticed because the
+# four blocking CI gates are Unit, Contract, Feature and the known-outcome gate -- THIS RUNNER IS
+# NOT ONE OF THEM, so "all four gates pass on the integrated tree" is true and silent about it.
+#
+# RUN BY HAND FIRST, not wired blind: 25 checks, 0 failed on 10.11.14-MariaDB ("J17's guard holds on
+# this engine"). It reads the `FRESH_MYSQL_*` convention its neighbours use and takes no flags.
+run_one verify-j17-sale-price-base-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=j17_sale_price_base_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# P05-19 -- THE STORE-ANALYTICS SCREEN'S SIX VISIT READS, ADDED 2026-11-30.
+#
+# WHY IT IS A SCRIPT AND NOT A TEST, and it is not the usual reason. `/themean-alytic` is the OTHER
+# member of `KnownUnrenderableRoutesTest`'s "ENVIRONMENT, NOT DEFECTS" pair: its page-URL filter ends
+# in an `orWhere` on the `regexp` OPERATOR, which SQLite does not implement. That statement is the
+# FIRST of the handler's six reads, so under the suite it throws before the device, browser and
+# platform reads ever run -- `ThemeAnalyticVisitPredicateTest` reaches the first read's bindings
+# (via `DB::beforeExecuting`, which fires before the refusal) and the chart's two by a direct call,
+# and the three it cannot reach are measured here with the screen actually rendering.
+#
+# WHAT IT MEASURED. Pre-repair, on 10.11.14-MariaDB: 31 checks, 10 failed -- `4 of 34` statements
+# compiled to `store_id IS NULL` (exactly the four reads in `index()`), the merchant's own four
+# dimensions were ABSENT from their page and the platform's four UNATTRIBUTED ones were present.
+# Post-repair: 31 checks, 0 failed. `shetabit_visits.store_id` is nullable and the application
+# writes null rows (`AppServiceProvider`'s `Visit::creating` hook -> `SanitisedVisitor`), which is
+# why the empty-column predicate selected rows rather than none.
+#
+# IT SETS TWO THINGS FOR ITSELF, both recorded in its own docblock because each one first arrived as
+# a run that reported "all absences green" for a screen it had never rendered: `SESSION_DRIVER=array`
+# (the ANA-005 reason) and a RANDOM per-run `APP_KEY` -- it drives the real route through the HTTP
+# kernel, so the cookie and session middleware need an encrypter and a container with no `.env` has
+# none. Its POSITIVE CONTROLS are what caught both.
+run_one verify-theme-analytic-visit-predicate-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=theme_analytic_visit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# GAP-392, the retro-validation limb. The validator gates WRITES and never retro-validates, so
+# J43's `T` disposition is true of writes made since it landed and unmeasured on any upgraded
+# database. This is the owner's REPORT-ONLY sweep: it judges stored rows with the live validator and
+# WRITES NOTHING, enforced by a handle that whitelists read verbs and latches the MySQL session
+# read-only. `theme_customizes.value` is LONGTEXT and the suite runs on SQLite, which is why the
+# corpus read and the MySQL latch are established here rather than in the Unit suite.
+#
+# RETRO_MYSQL_DATABASE IS DELIBERATELY NOT PASSED. Unset, the script builds, seeds, sweeps and drops
+# its OWN throwaway database, which is the only corpus this container may hold -- incident #120 is an
+# exposed database dump and no production restore belongs here. Given a name, it reads that database
+# as it stands and seeds nothing; the name must contain `verify` or it aborts before connecting, so
+# it cannot be pointed at a live database.
+run_one report-theme-setting-retro-validation-on-mysql \
+  "RETRO_MYSQL_SOCKET=${SOCK}" "RETRO_MYSQL_HOST=${HOST}" "RETRO_MYSQL_PORT=${PORT}" \
+  "RETRO_MYSQL_USERNAME=${USER_NAME}" "RETRO_MYSQL_PASSWORD=${PASS}"
+
+# SAAS-003 / SAAS-006 / EX-011. Both rows were held at `IMPLEMENTED - VERIFICATION INCOMPLETE` for
+# one stated reason: the execution proof that `User::assignPlan()` deletes nothing ran on SQLite,
+# "and a deletion that a MySQL foreign key would cascade is exactly the class of defect SQLite's
+# looser enforcement hides". This drives the downgrade on a real engine and asks that question.
+#
+# ITS SIXTH SECTION IS WHY IT IS NOT A DUPLICATE OF THE SUITE. The first five checks would read
+# identically on SQLite, so the script also DELETES a store and the merchant inside a rolled-back
+# transaction and counts the children: measured on MariaDB 10.11, `store_wallets` and
+# `currency_rates` go 1 -> 0 and deleting the owner takes all three stores with it. That is what
+# makes "no row was removed" a statement about an engine that punishes deletion.
+#
+# It also produced a NARROWING worth keeping: `products`, `orders`, `customers` and
+# `support_tickets` carry NO constraint into `stores` on this schema, so for the merchant's own
+# content the SQLite proof and this one agree. The cascade risk is real for the platform-level
+# child tables and for `stores` itself, which cascades off `users`.
+run_one verify-subscription-downgrade-on-mysql \
+  "SUBDOWN_MYSQL_SOCKET=${SOCK}" "SUBDOWN_MYSQL_HOST=${HOST}" "SUBDOWN_MYSQL_PORT=${PORT}" \
+  "SUBDOWN_MYSQL_DATABASE=subdown_verify" "SUBDOWN_MYSQL_USERNAME=${USER_NAME}" "SUBDOWN_MYSQL_PASSWORD=${PASS}"
+
+# P05-17. THE ONE ROW IN THIS DOCUMENT CLASSIFIED AS A DEPENDENCY RATHER THAN A DECISION.
+#
+# `reports-chart`, `order-reports-chart` and `order-reports-chart-data` answered HTTP 500 in all
+# four combinations during Phase 2.5 and were recorded BLOCKED, because `ReportController` builds
+# raw SQL with `MONTH()`/`YEAR()` which SQLite does not implement. Counted per handler rather than
+# taken from CLAUDE.md's sentence -- which the same file records as once having been too strong --
+# they hold 21, 6 and 16 MySQL-only constructs, so all three are genuinely suite-unreachable.
+#
+# THE NEGATIVE CONTROL IS THE RESULT. This script drives each handler on MySQL *and* on SQLite
+# `:memory:` with the same schema, and the comparison is what proves the DIALECT is the blocker:
+# measured 2026-12-01, all three return rendered chart HTML on MySQL and all three raise
+# `no such function: MONTH` on SQLite. A MySQL pass on its own would have proved only that they
+# work somewhere.
+#
+# It seeds its own minimum fixture -- a type-`admin` merchant with `current_store`, one store, and
+# orders and customers spread across six months so the `MONTH()` grouping has more than one bucket
+# -- because `database/seed-p2dev.php` REFUSES MySQL by design: `DevFixtureDatabaseGuard` rule 2
+# requires a known sqlite fixture filename, and that guard was written after the dev fixture was
+# once emptied. Widening it was not done. Nothing here writes to `uploads/`.
+run_one verify-report-chart-bodies-on-mysql \
+  "P0517_MYSQL_SOCKET=${SOCK}" "P0517_MYSQL_HOST=${HOST}" "P0517_MYSQL_PORT=${PORT}" \
+  "P0517_MYSQL_DATABASE=report_charts_verify" "P0517_MYSQL_USERNAME=${USER_NAME}" "P0517_MYSQL_PASSWORD=${PASS}"
+
+# ---------------------------------------------------------------------------------------------
+# verify-report-chart-dialect-equivalence-on-mysql
+#
+# `P05-05` / `P05-02` / `GAP-221`. The SIBLING of the script above, and it asks the harder question.
+# That one asks whether the three chart bodies RENDER; a render is not a figure, because a handler
+# whose month grouping collapsed to one bucket renders perfectly and answers 200.
+#
+# This one drives all three handlers through every arm of their own period vocabulary -- the default,
+# `this-month`, `last-month`, `seven-day`, `year` and a custom `Date` range, 18 (handler, arm) pairs
+# -- and asserts that MySQL and SQLite return the SAME figures for each. It is what made the removal
+# of the 43 `MONTH()`/`YEAR()` projections safe: run with `--baseline` before the rewrite and
+# `--compare` after, the 18 figures were identical on MariaDB, and in this default mode the two
+# engines agree. It fails if a MySQL-only construct is reintroduced, because SQLite would raise.
+#
+# Its fixture carries one order a month at 23:45 ON PURPOSE: `DATE(order_date)` truncates the time
+# and a PHP read does not, so a fixture at midnight cannot tell the two apart.
+run_one verify-report-chart-dialect-equivalence-on-mysql \
+  "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
+  "SEC13_MYSQL_DATABASE=report_dialect_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
+# ---------------------------------------------------------------------------------------------
+# verify-nudge-ledger-duplicate-and-race-on-mysql
+#
+# `P05-23` / `GAP-219`. The first of the five items `P05-23` lists as having no real-MySQL evidence,
+# and it is first because the MySQL half of the code is UNREACHABLE by the suite:
+# `NudgeLedger::isUniqueViolation()` decides whether a failed insert is the expected duplicate or a
+# genuinely broken write from three disjuncts, and only the SQLite one can ever fire under PHPUnit.
+# So `NudgeLedgerTest` passing proves the limb works on an engine this product does not run on.
+#
+# Five things here cannot be asked on SQLite at all: that MariaDB answers driver code 1062 for THIS
+# composite index; that a NOT NULL violation answers 1048 while sharing SQLSTATE 23000, which is why
+# the narrowing from 23000 to 1062 keeps a broken write from being reported as "already sent"; that
+# eight CONTENDING processes produce exactly one winner; that the same eight with the index DROPPED
+# produce eight winners and eight rows, which is what makes the first result mean something; and that
+# the composite key keeps one merchant's nudge from suppressing another's.
+#
+# IT FORKS. The children are released by a readiness handshake rather than a fixed deadline -- a
+# fixed one let the slowest children enter one at a time and every race check passed on a run where
+# nothing raced -- and contention is measured as the number inside `reserve()` at one instant.
+# Needs `pcntl`/`proc_open`; without them the race section FAILS rather than being skipped.
+run_one verify-nudge-ledger-duplicate-and-race-on-mysql \
+  "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
+  "SEC13_MYSQL_DATABASE=nudge_ledger_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
+# ---------------------------------------------------------------------------------------------
+# verify-coupon-redemption-coverage-on-mysql
+#
+# `P05-23` / `P5-5`. The second of the five items `P05-23` lists as having no real-MySQL evidence,
+# and it FOUND A LIVE DEFECT rather than confirming one.
+#
+# `config/database.php` ships the `mysql` connection with `strict => false`, whose sql_mode is
+# `NO_ENGINE_SUBSTITUTION` (measured here, not assumed -- an earlier draft of this script asserted an
+# EMPTY mode and was wrong), so MariaDB ACCEPTS `0000-00-00 00:00:00` into `orders.order_date`.
+# `MAX()` returns it, `CarbonImmutable::parse()` does NOT throw on it -- it yields `-0001-11-30` --
+# and `CouponRedemptionCoverage::completeFrom()` therefore answered 1 December in the year 2 BC with
+# `hasNothingComplete()` ALSO false. A store with an unrecorded coupon redemption was told its
+# record was sound from before any order existed: a confidently wrong figure, not a missing one.
+# Fixed by `CouponRedemptionCoverage::boundaryAfter()`, which extends the class's existing "no usable
+# date" decision to MySQL's spelling of it; a `strict => true` connection refuses the value on insert
+# and is measured beside it, so the finding is bounded rather than stated as a worst case.
+#
+# It also executes the one tenancy claim the class makes and cannot defend with a predicate --
+# `order_coupon_details` has no `store_id`, so only the join through `orders` keeps another store's
+# detail row out of this store's coverage.
+run_one verify-coupon-redemption-coverage-on-mysql \
+  "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
+  "SEC13_MYSQL_DATABASE=coupon_coverage_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
+
+# ===========================================================================================
+# THE GATEWAY REFERENCE COLUMN, AND WHY A LENGTH NEEDS A REAL SERVER AT ALL
+#
+# The durable gateway reference is the thing that stops a replayed gateway return writing a
+# second order, so a reference the column cannot hold is not a cosmetic truncation -- it is a
+# claim that silently stops being unique. SQLite has no length limit to exceed, which is the
+# whole reason this cannot be a Feature test: on SQLite the over-long value round-trips and the
+# test passes while MySQL would have truncated or refused it.
+#
+# BOTH MODES, because the repository ships both and they fail differently: non-strict MySQL
+# TRUNCATES with a warning (the dangerous one -- two different references become the same
+# stored value), strict REFUSES with an error. The script drives each.
+#
+# ITS `run_one` LIVED HERE TOO UNTIL 2026-12-01 AND THE MERGE MADE THAT A DUPLICATE, NOT A
+# CONFLICT. Two lanes added the IDENTICAL invocation -- same stem, same throwaway database name --
+# at two different places in this file, so git merged both cleanly and the harness was invoked
+# TWICE. Nothing said so: `MysqlVerificationRosterIsCompleteTest` asked set membership ("is every
+# harness invoked or exempt"), which a second copy satisfies rather than violates. The call is now
+# in ONE place, near the sibling it belongs with, and the gate has gained
+# `test_no_harness_is_invoked_more_than_once` so the next identical merge reddens instead of
+# doubling a run. See the invocation above, around the OGR block.
+
+# GAP-440. THE PREMISE OF A REFUTATION, WHICH IS WHY IT HAS TO RUN ON A REAL ENGINE.
+#
+# `PlanReturnReplayCensusTest` puts `PowertranzPaymentController::planGetPowertranzStatus` OUTSIDE
+# the replayable plan-return family, and the whole reason is that it stores the provider's own
+# `OrderIdentifier` in `plan_orders.order_id`, which is UNIQUE -- so a replay collides on the key.
+# A refuted money finding is exactly the kind of claim that must not rest on reading a migration:
+# CLAUDE.md's rule is that the migrations are not the schema, and this project has already attached
+# and withdrawn a caveat over inferring a column's type from `$table->float()`'s wording.
+#
+# It measures the index from `SHOW INDEX`, the duplicate refusal (1062) in BOTH strict and
+# non-strict sessions so the refusal is the index rather than the session's sql_mode, that the key
+# folds case under utf8mb4_unicode_ci -- the one result that could have gone the other way, since a
+# case-sensitive collation would let a replay evade the index by changing a letter -- and, as the
+# control, that two DIFFERENT identifiers both land. Its last section inserts the kind of value each
+# of GAP-440's five rails really writes, twice, and measures that both rows land: the engine does
+# NOT save them, which is the finding rather than the refutation.
+#
+# Two things SQLite had hidden surfaced in writing it, both as red runs: `plan_orders.user_id` is a
+# real foreign key (errno 150, then 1452), and `txn_id` has no default (1364).
+#
+# IT IS NOT THE SAME HARNESS AS `verify-plan-order-id-uniqueness-on-mysql` TWO HUNDRED LINES UP, and
+# this slice very nearly made it so: that file already existed, wired here on 2026-11-29 for GAP-231
+# with 5 checks, and this one was initially written straight over it under that name. The brand-new
+# duplicate-invocation gate caught it on its FIRST run, by reporting this stem twice. Both are kept
+# -- GAP-231 asks "is the column unique" so a join may be used instead of EXISTS; this asks whether
+# the index really refuses a replayed plan return, in both sql_modes, with case folding, and with
+# the five minted-id rails as a control.
+# GAP-440, the Tap half. THE ONE PLACE SQLITE MADE A DEFECT LOOK SMALLER, so the measurement has to
+# happen on the engine production runs.
+#
+# `TapPaymnetController::planGetTapStatus()` skipped its whole verification when the return carried
+# no `tap_id`, falling through to `new PlanOrder` and `assignPlan()`. The Feature test drives the
+# ROW. It cannot drive the ENTITLEMENT, because on SQLite the handler throws first: the coupon
+# lookup is `whereRaw('BINARY `code` = ?')`, `BINARY` is MySQL syntax, and the throw lands in the
+# method's own catch before `assignPlan()`. On MySQL that predicate is valid and nothing interrupts
+# the handler, so the plan IS granted -- which is what this script settles by execution, with the
+# SQLite failure reproduced in the same process as the comparison.
+#
+# `BINARY `code`` appears 61 times across `app/`; on the Tap plan path it is not behind an
+# `if ($coupon)` guard, so it runs on every arrival. This script measures the dialect fact the
+# finding turns on and names the population rather than surveying it.
+run_one verify-tap-plan-free-activation-on-mysql \
+  "TAPFREE_MYSQL_SOCKET=${SOCK}" "TAPFREE_MYSQL_HOST=${HOST}" "TAPFREE_MYSQL_PORT=${PORT}" \
+  "TAPFREE_MYSQL_DATABASE=tapfree_verify" "TAPFREE_MYSQL_USERNAME=${USER_NAME}" \
+  "TAPFREE_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-plan-return-replay-key-on-mysql \
+  "REPLAYKEY_MYSQL_SOCKET=${SOCK}" "REPLAYKEY_MYSQL_HOST=${HOST}" "REPLAYKEY_MYSQL_PORT=${PORT}" \
+  "REPLAYKEY_MYSQL_DATABASE=replaykey_verify" "REPLAYKEY_MYSQL_USERNAME=${USER_NAME}" \
+  "REPLAYKEY_MYSQL_PASSWORD=${PASS}"
+
+# `SUPPORT-001`'s prepared unique index on `support_tickets.ticket_id`.
+#
+# TWO OF ITS ASSERTIONS CANNOT BE MADE ANYWHERE ELSE. The case for a GLOBAL index rather than
+# `(store_id, ticket_id)` rests on MySQL treating NULLs as DISTINCT in a unique index -- the column
+# is nullable and null-store rows demonstrably exist -- and the script measures the composite's
+# behaviour on those rows directly rather than arguing it. It also measures that the migration's own
+# guard fires BEFORE the DDL, keyed on the exception TYPE: with the guard deleted, MySQL's own
+# `Duplicate entry '…' for key` quotes the same reference the guard names, so a message assertion
+# could not tell the two apart and this harness reported 28 PASS / 0 failures until it was fixed.
+#
+# It reads the `SEC13_MYSQL_*` prefix as a fallback, so the roster's own exports reach it even
+# though its primary prefix is its own -- the fault four roster harnesses had was insisting on
+# details the runner never passed.
+run_one verify-support001-ticket-reference-index-on-mysql \
+  "SUPPORT001_MYSQL_SOCKET=${SOCK}" "SUPPORT001_MYSQL_HOST=${HOST}" "SUPPORT001_MYSQL_PORT=${PORT}" \
+  "SUPPORT001_MYSQL_DATABASE=support001_verify" "SUPPORT001_MYSQL_USERNAME=${USER_NAME}" \
+  "SUPPORT001_MYSQL_PASSWORD=${PASS}"
+
+# `INV-003` -- THE WAREHOUSE TRANSFER, WHICH SQLITE CANNOT MEASURE AT ALL.
+#
+# Laravel's SQLite grammar compiles `lockForUpdate()` to NOTHING and SQLite serialises writers, so
+# the suite can prove the arithmetic and not one of this script's claims. What it measures on a
+# real engine: two transfers out of the same explicit warehouse (the second blocks, then affects
+# ZERO rows once the first commits), two out of the DEFAULT (the second blocks on the product row
+# and then refuses, because the default's holding is derived), two onto the same EMPTY destination
+# (both moves survive -- without the lock the second `upsert`'s ON DUPLICATE KEY UPDATE would
+# discard the first), the unsigned column under `strict => false`, and the unique index.
+#
+# Section E is REPORTED AND CANNOT FAIL THE RUN, deliberately: it measures the stated BOUND of the
+# transfer's lock -- `allocate()`'s read-then-write is NOT serialised against a transfer, and the
+# explicit sum reached 150 against a total of 100 on a real engine. That is a pre-existing
+# `allocate()` defect, named rather than silently absorbed.
+run_one verify-warehouse-transfer-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=warehouse_transfer_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
+  "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# -------------------------------------------------------------------------------------------
+# PRD-003 / PRD-006 -- the product-collection and per-product-customisation migrations.
+#
+# WHAT ONLY A REAL ENGINE CAN SAY HERE, and it is the whole reason this harness exists rather
+# than a Feature test: SQLite's type affinity accepts everything the guards declare and reports
+# a different structure back. This one compares the migrated DDL with
+# `ProductCollectionSchema`/`ProductCustomisationSchema` column for column, so a `decimal(15,2)`
+# that MySQL would widen, an `unsignedBigInteger` that arrives signed, or a JSON column that
+# arrives as TEXT is a failure rather than an affinity. It also proves the three things SQLite
+# cannot: that the composite unique keys refuse a duplicate INCLUDING the `NULL != NULL` case on
+# `(cart_id, customisation_id)`, that Arabic survives the `utf8mb4` round trip in a JSON option
+# list, and that `LIKE ... ESCAPE '!'` matches a literal `%` in a merchant's rule value -- the
+# escape character is `!` because `ESCAPE '\'` is an unterminated string on MySQL and `ESCAPE
+# '\\'` is refused by SQLite, so one clause has to be correct on both.
+#
+# AND IT ASSERTS EVERY `down()` IS A NO-OP THAT LEAVES ALL ROWS, which is the rule GATE F wrote
+# in blood: two drafts dropped a column BECAUSE it existed and a rollback destroyed 45 real
+# `cost_price` values.
+run_one verify-prd-catalogue-migrations-on-mysql \
+  "PRDCAT_MYSQL_SOCKET=${SOCK}" "PRDCAT_MYSQL_HOST=${HOST}" "PRDCAT_MYSQL_PORT=${PORT}" \
+  "PRDCAT_MYSQL_DATABASE=prdcat_verify" "PRDCAT_MYSQL_USERNAME=${USER_NAME}" \
+  "PRDCAT_MYSQL_PASSWORD=${PASS}"
+
+
+# -------------------------------------------------------------------------------------------
+# PRD-005 -- the complementary-products migration ("منتجات مكملة").
+#
+# WHAT ONLY A REAL ENGINE CAN SAY HERE. `RepositoryTableSchema::compareWhatThisDriverCanAnswer()`
+# is explicit that on SQLite the comparison falls back to column names, nullability, the primary
+# key and the index set, so the FULL byte comparison between `ProductComplementSchema`'s heredoc
+# and what MySQL really builds runs nowhere else. CLAUDE.md §1 records the general hazard with a
+# measurement: `$table->float()` emits a MySQL `double`, and a money caveat was attached and then
+# withdrawn on exactly that. A predicted DDL is a guess until this has run.
+#
+# AND IT DRIVES THE ONE CLAIM THAT LETS THIS REQUIREMENT BE BUILT WITHOUT AN OWNER DECISION: that
+# the table carries no price and no quantity. `PRD-005` is three nouns -- fixed bundles, FLEXIBLE
+# bundles and complementary products -- and only the third is unowned; bundle pricing is
+# `PRICE-003` and reserved. So the harness ADDS a `price` column and asserts the guard refuses the
+# table and names it, rather than leaving "there is no price column" as a sentence in a docblock
+# that a later migration could quietly falsify.
+#
+# It also proves the pair unique key refuses a duplicate with the engine's own 1062 while leaving
+# the MIRROR pair storable (A-suggests-B and B-suggests-A are different facts a merchant states
+# separately), and that `down()` is a no-op that leaves every row -- these rows are a merchant's
+# own statement about their catalogue and exist in no other table, so nothing reconstructs them.
+run_one verify-prd005-complements-migration-on-mysql \
+  "PRD005_MYSQL_SOCKET=${SOCK}" "PRD005_MYSQL_HOST=${HOST}" "PRD005_MYSQL_PORT=${PORT}" \
+  "PRD005_MYSQL_DATABASE=prd005_verify" "PRD005_MYSQL_USERNAME=${USER_NAME}" \
+  "PRD005_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
@@ -777,3 +1692,4 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
 fi
 echo "every MySQL verification script on disk is accounted for, and every script that measured"
 echo "anything reported all assertions held."
+

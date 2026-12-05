@@ -9,6 +9,15 @@
  * docblock grounds that in: *"The figure comes off `orders.final_price`, which is FLOAT -- about
  * seven significant digits on a currency that runs to millions."*
  *
+ * **THE DOCBLOCK NO LONGER SAYS THAT, as of 2026-11-26 — this script is what corrected it.** The
+ * quotation above is kept verbatim because it is the claim under test and the reason this file
+ * exists; `MetricCaveat::FLOAT_PRECISION`'s docblock now carries the measurement below instead, and
+ * records that the caveat STAYS ATTACHED for a different reason: the migrations are not the schema,
+ * nothing here can read production's `orders` table, and withdrawing a disclosure on the strength of
+ * a FRESH schema would be the same error in the opposite direction. The merchant-facing SENTENCE is
+ * unchanged and escalated as owner decision `J24`, because a more accurate wording is a string on
+ * eleven surfaces with an Arabic translation beside it.
+ *
  * CLAUDE.md §1 records the opposite, and records that a caveat was once attached and then WITHDRAWN
  * on exactly this point: **`$table->float()` emits a MySQL `double`**, so money off such a column is
  * not that caveat's basis. Two documents in this repository disagreed about a sentence merchants
@@ -72,8 +81,21 @@ if (! preg_match('/(fresh|verify)/i', $database)) {
     exit(2);
 }
 
+/*
+ * AUTO-DISCOVERY IS SKIPPED WHEN THE CALLER NAMED A HOST. Laravel's `MySqlConnector::hasSocket()`
+ * is `isset && ! empty`, and `getDsn()` then ignores `host` and `port` ENTIRELY -- so without this
+ * guard, `FRESH_MYSQL_HOST=other-server` on a box that happens to have a local socket connected LOCALLY,
+ * created and dropped its database there, and reported a measurement of the local server while the
+ * operator believed they had measured the remote one. Found by an independent review on 2026-12-01
+ * in two sibling scripts and swept across every script that shares the shape. The direction is safe
+ * -- it cannot reach a remote production by accident, only fail to leave the box -- which is why
+ * this is a correctness fix rather than an alarm. An explicit socket still wins; an explicit host
+ * now suppresses the guess; with neither, the guess stands, which is what keeps these runnable with
+ * no environment at all.
+ */
 $socket = getenv('FRESH_MYSQL_SOCKET');
-if ($socket === false) {
+$hostWasNamed = getenv('FRESH_MYSQL_HOST') !== false && getenv('FRESH_MYSQL_HOST') !== '';
+if ($socket === false && ! $hostWasNamed) {
     foreach (['/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock', '/var/lib/mysql/mysql.sock'] as $candidate) {
         if (file_exists($candidate)) {
             $socket = $candidate;

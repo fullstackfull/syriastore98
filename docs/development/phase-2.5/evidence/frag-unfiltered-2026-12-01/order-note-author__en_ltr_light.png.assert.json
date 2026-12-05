@@ -1,0 +1,30 @@
+{
+  "capture": "order-note-author__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:46:36.610Z",
+  "claimed": {
+    "surface": "order-note-author",
+    "route": "/order-view/eyJpdiI6IjBOekZFdEpDbzl0cmJVR3p4NldyNkE9PSIsInZhbHVlIjoiSWtFeW91N2F5YjAzZHA5b3pTdm90UT09IiwibWFjIjoiZGRiNGI0ZmI0YmI3MmEwOTJhNzk2ODJkZmUzN2M0ZDc4MDMzYzkyODcwMWVlNjljODU4ZjkyOTE4YTU2ZTI1YyIsInRhZyI6IiJ9",
+    "container": ".ss-card__body",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order-view/eyJpdiI6IjBOekZFdEpDbzl0cmJVR3p4NldyNkE9PSIsInZhbHVlIjoiSWtFeW91N2F5YjAzZHA5b3pTdm90UT09IiwibWFjIjoiZGRiNGI0ZmI0YmI3MmEwOTJhNzk2ODJkZmUzN2M0ZDc4MDMzYzkyODcwMWVlNjljODU4ZjkyOTE4YTU2ZTI1YyIsInRhZyI6IiJ9",
+    "search": "",
+    "title": "Ecommercego saas - Order Detail",
+    "status": 200,
+    "landmarkSelector": ".ss-card__body",
+    "landmarkFound": true,
+    "contentTextLen": 2546,
+    "contentInnerTextLen": 204,
+    "contentHead": "The payment status and delivery assignment below save immediately when you change them. There is no Save button for these two and no confirm",
+    "visibleControls": 3,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "35787966dd0f8ddd08bad0a16029eaa9"
+  }
+}

@@ -1,0 +1,427 @@
+# THE HISTORICAL, EXPLICITLY APPROVED TRACKED ROOT-UPLOAD BASELINE.  Owner Decision 11, D11.
+#
+# These are the genuine merchant files the owner's instruction protects: *"Do not delete or rewrite
+# historical user uploads in Git."*  The set is exactly the set tracked on `origin/main`, measured
+# with `git -c core.quotePath=false ls-files 'uploads/*'` -- NOT a count written by hand, because a
+# duplicated figure nothing checks is the failure shape CLAUDE.md records, and the comment in
+# `guard-no-new-root-uploads.sh` said "407" while the real figure was already 413.
+#
+# NO COUNT IS STATED HERE ON PURPOSE.  `Tests\Unit\Security\RootUploadsSetIsFrozenTest` compares
+# this file against the tree in BOTH directions, so the number lives in one place that fails when it
+# moves.
+#
+# THIS FILE IS NOT THE WHOLE TRACKED SET.  `root-uploads-quarantine.txt` beside it holds paths that
+# are tracked but are NOT part of this approved baseline, and the test asserts that the two files
+# together equal the tree exactly -- so nothing is unprotected by being left out of either.
+#
+# TO CHANGE THIS SET DELIBERATELY: `git -c core.quotePath=false ls-files 'uploads/*' | LC_ALL=C sort`
+# and say in the commit message why the baseline moved.  `core.quotePath=false` is not optional --
+# without it git returns octal escapes for the Arabic filenames in this set, and a manifest of
+# escapes can hide a real rename behind an encoding difference.
+uploads/11/13_1783845776_Logo-01.png
+uploads/11/14_1784787577_566.jpg
+uploads/11/15_1784724953_IMG-20260718-WA0003.jpg
+uploads/11/16_1784723443_IMG-20260718-WA0003.jpg
+uploads/11/16_1784725385_IMG-20260718-WA0003.jpg
+uploads/11/18_1784714556_IMG-20260718-WA0003.jpg
+uploads/11/24_1784714556_IMG-20260718-WA0003.jpg
+uploads/11/28_1784787577_566.jpg
+uploads/11/30_1784713985_IMG-20260718-WA0003.jpg
+uploads/11/36_1784787579_566.jpg
+uploads/11/37_1783858780_22-removebg-preview.png
+uploads/11/43_1784787577_566.jpg
+uploads/11/43_1785748131_20260727_214716.jpg
+uploads/11/46_1784715044_IMG-20260718-WA0003.jpg
+uploads/11/48_1784724953_IMG-20260718-WA0003.jpg
+uploads/11/49_1784723443_IMG-20260718-WA0003.jpg
+uploads/11/56_1784789016_518.jpg
+uploads/11/60_1784725385_IMG-20260718-WA0003.jpg
+uploads/11/61_1784787579_566.jpg
+uploads/11/68_1784787576_566.jpg
+uploads/11/72_1784787577_566.jpg
+uploads/11/82_1784713985_IMG-20260718-WA0003.jpg
+uploads/11/83_1784714556_IMG-20260718-WA0003.jpg
+uploads/11/86_1784789018_518.jpg
+uploads/11/90_1784713985_IMG-20260718-WA0003.jpg
+uploads/15/10_1785328827_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/14_1785328842_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/19_1785328814_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/24_1785328822_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/25_1785328832_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/26_1785329660_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٧.jpg
+uploads/15/32_1785328812_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/34_1785328830_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/36_1785328856_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/37_1785326808_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/37_1785328842_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/39_1785326808_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٧.jpg
+uploads/15/39_1785328821_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/42_1785328808_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/50_1785328807_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/50_1785394930_IMG-20260718-WA0003.jpg
+uploads/15/57_1785328818_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/60_1785328830_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/61_1785329660_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/63_1785328805_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/64_1785328807_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/65_1785328856_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/69_1785328818_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/71_1785328811_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/73_1785328814_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/73_1785328832_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/75_1785326710_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/75_1785328812_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/77_1785328812_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/79_1785328805_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/80_1785328811_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/82_1785326710_Screenshot_٢٠٢٦٠٧٢٩_١٠٣١٤٣.jpg
+uploads/15/82_1785328817_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/82_1785328822_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/84_1785328825_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/84_1785394930_IMG-20260718-WA0003.jpg
+uploads/15/87_1785328821_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/88_1785328817_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/88_1785328818_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/95_1785328812_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/97_1785328818_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/99_1785326808_Screenshot_٢٠٢٦٠٧٢٩_١٠٣١٤٣.jpg
+uploads/15/99_1785328808_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٣.jpg
+uploads/15/99_1785328825_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/15/99_1785328827_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٨.jpg
+uploads/16/05120260802_1785667407.jpg
+uploads/16/10_1785415639_IMG-20260511-WA0001.jpg
+uploads/16/13_1785413930_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٧.jpg
+uploads/16/22_1785650301_IMG-20260801-WA0008.jpg
+uploads/16/26_1785414038_IMG-20260511-WA0001.jpg
+uploads/16/28_1785416460_IMG-20260511-WA0001.jpg
+uploads/16/30_1785413971_IMG-20260511-WA0001.jpg
+uploads/16/36_1785413930_IMG-20260511-WA0001.jpg
+uploads/16/36_1785414286_IMG-20260511-WA0001.jpg
+uploads/16/57_1785415179_Screenshot_٢٠٢٦٠٧٢٩_١٠٣١٤٣.jpg
+uploads/16/65_1785415179_IMG-20260511-WA0001.jpg
+uploads/16/68_1785650301_IMG-20260801-WA0008.jpg
+uploads/16/70_1785650491_IMG-20260801-WA0009.jpg
+uploads/16/80_1785650491_IMG-20260801-WA0007.jpg
+uploads/16/87_1785415179_Screenshot_٢٠٢٦٠٧٢٩_١٠٣١٤٣.jpg
+uploads/18/20_1785751748_FB_IMG_1784504590880.jpg
+uploads/18/22_1785751748_image_1783937326083.jpg
+uploads/18/50_1785751507_Screenshot_20260720-152246_Facebook.jpg
+uploads/19/04020260826_1787748629.jpg
+uploads/19/100_1787053229_Home-Smile-2-Line--Streamline-Remix.svg
+uploads/19/100_1788092715_IMG-20260829-WA0007.jpg
+uploads/19/10_1787053229_google (1).png
+uploads/19/33_1787052893_apple-logo.png
+uploads/19/42_1786966312_ChatGPT Image Jul 2, 2026, 08_36_25 AM.png
+uploads/19/48_1787227959_Logo-01 (1).png
+uploads/19/52_1787227959_google (1).png
+uploads/19/65_1786970291_pngtree-beauty-cosmetics-product-design-png-image_3350331.jpg
+uploads/19/74_1786970297_pngtree-beauty-cosmetics-product-design-png-image_3350331.jpg
+uploads/19/77_1787828562_Screenshot_٢٠٢٦٠٨٢٦_١٥١١٤٥.jpg
+uploads/19/80_1786966299_ChatGPT Image Jul 2, 2026, 08_36_25 AM.png
+uploads/19/98_1788092715_IMG-20260829-WA0009.jpg
+uploads/2/07920260903_1788420151.jpg
+uploads/2/10_1787223396_Screenshot_٢٠٢٦٠٨٠٥_١٠١٥٥٩_Zid.jpg
+uploads/2/10_1788248266_Screenshot 2026-07-28 093815.png
+uploads/2/10_1790678823_1466.jpg
+uploads/2/11_1786965576_ChatGPT Image Aug 3, 2026, 09_42_09 AM.png
+uploads/2/12_1788254368_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/13_1788682299_Screenshot 2026-07-28 093815.png
+uploads/2/14_1784196006_Logo-01.png
+uploads/2/15_1788248278_Screenshot 2026-07-28 093815.png
+uploads/2/15_1790603533_1382.jpg
+uploads/2/16_1789653616_Screenshot 2026-07-28 093815.png
+uploads/2/16_1790603686_1489.jpg
+uploads/2/17_1789889077_1239.jpg
+uploads/2/18_1784206492_sociallogo.png
+uploads/2/18_1788254389_logoStore.svg
+uploads/2/18_1788260243_IMG-20260829-WA0009.jpg
+uploads/2/19_1786965580_google (1).png
+uploads/2/21_1789626665_744.jpg
+uploads/2/22_1788181337_Screenshot 2026-08-10 161738.png
+uploads/2/22_1788254286_logoStore.svg
+uploads/2/22_1788254312_logoStore.svg
+uploads/2/22_1788254349_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/23_1785407416_IMG-20260511-WA0001.jpg
+uploads/2/23_1788248278_Screenshot 2026-07-28 093815.png
+uploads/2/23_1788263743_IMG-20260829-WA0008.jpg
+uploads/2/24_1788254378_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/24_1788263495_IMG-20260829-WA0009.jpg
+uploads/2/24_1789393360_Screenshot 2026-08-10 161723.png
+uploads/2/24_1789653616_Screenshot 2026-07-28 093815.png
+uploads/2/24_1790069176_Screenshot 2026-07-28 093815.png
+uploads/2/25_1788263879_IMG-20260829-WA0006.jpg
+uploads/2/25_1788682281_Screenshot 2026-07-28 093815.png
+uploads/2/25_1790071871_cover_1790071866155.png
+uploads/2/25_1790603476_1466.jpg
+uploads/2/27_1787227857_Screenshot_٢٠٢٦٠٨١٨_٠٨٥٩٠٢_Nice One.jpg
+uploads/2/27_1788181338_Screenshot 2026-08-10 161738.png
+uploads/2/27_1788682281_Screenshot 2026-07-28 093815.png
+uploads/2/28_1787223404_Screenshot_٢٠٢٦٠٨٠٥_١٠١٥٥٩_Zid.jpg
+uploads/2/28_1788254488_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/28_1789905050_859.jpg
+uploads/2/28_1790603420_1466.jpg
+uploads/2/29_1788682304_Screenshot 2026-07-28 093815.png
+uploads/2/31_1788248278_Screenshot 2026-07-28 093815.png
+uploads/2/31_1788254305_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/32_1790678790_1509.jpg
+uploads/2/33_1785411327_IMG-20260511-WA0001.jpg
+uploads/2/33_1787223396_IMG-20260805-WA0004.jpg
+uploads/2/33_1788181337_Screenshot 2026-08-10 161738.png
+uploads/2/33_1788248269_Screenshot 2026-07-28 093815.png
+uploads/2/33_1788254356_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/33_1789649996_Screenshot 2026-07-28 093815.png
+uploads/2/34_1789905036_859.jpg
+uploads/2/35_1786965577_google (1).png
+uploads/2/35_1788181347_Screenshot 2026-08-10 161738.png
+uploads/2/35_1788254319_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/36_1789905153_859.jpg
+uploads/2/36_1790069173_Screenshot 2026-07-28 093815.png
+uploads/2/37_1788181344_Screenshot 2026-08-10 161738.png
+uploads/2/37_1788682281_Screenshot 2026-07-28 093815.png
+uploads/2/37_1790678373_1516.jpg
+uploads/2/38_1788679820_Screenshot 2026-07-28 093815.png
+uploads/2/38_1789649943_Screenshot 2026-07-28 093815.png
+uploads/2/39_1789652472_979.jpg
+uploads/2/40_1786965576_google (1).png
+uploads/2/40_1786965624_google (1).png
+uploads/2/40_1788254378_logoStore.svg
+uploads/2/40_1788263378_IMG-20260829-WA0009.jpg
+uploads/2/42_1788254356_logoStore.svg
+uploads/2/42_1789393360_Screenshot 2026-08-10 161738.png
+uploads/2/43_1788254364_logoStore.svg
+uploads/2/43_1789653639_Screenshot 2026-07-28 093815.png
+uploads/2/44_1788258574_IMG-20260829-WA0009.jpg
+uploads/2/44_1788264053_IMG-20260829-WA0007.jpg
+uploads/2/45_1789394662_Screenshot 2026-08-10 161723.png
+uploads/2/46_1788254354_logoStore.svg
+uploads/2/46_1789893172_1239.jpg
+uploads/2/48_1789469843_979.jpg
+uploads/2/49_1788254319_logoStore.svg
+uploads/2/49_1788260382_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/49_1788438489_Screenshot_٢٠٢٦٠٩٠٢_١٣٠٣٥٩.jpg
+uploads/2/49_1789653698_Screenshot 2026-07-28 093815.png
+uploads/2/49_1789887654_1303.jpg
+uploads/2/49_1790678772_818.jpg
+uploads/2/51_1788181338_Screenshot 2026-08-10 161738.png
+uploads/2/51_1788248266_Screenshot 2026-07-28 093815.png
+uploads/2/51_1788438560_Screenshot_٢٠٢٦٠٩٠٢_١٠٠١١٣_Zid.jpg
+uploads/2/51_1788438596_Screenshot_٢٠٢٦٠٩٠٢_١٠٠١١٣_Zid.jpg
+uploads/2/52_1785239517_Screenshot_٢٠٢٦٠٧٢٨_١١٤٤٥١.jpg
+uploads/2/52_1788254328_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/52_1788438489_IMG-20260829-WA0009.jpg
+uploads/2/53_1783940865_Screenshot_٢٠٢٦٠٦٠٦-١٢٥٢٣٣_2-removebg-preview - Copy.png
+uploads/2/53_1788254328_logoStore.svg
+uploads/2/53_1789903142_cover_1789903134385.jpg
+uploads/2/54_1787223399_Screenshot_٢٠٢٦٠٨٠٥_١٠١٥٥٩_Zid.jpg
+uploads/2/56_1787227857_Screenshot_٢٠٢٦٠٨١٨_٠٨٥٩٣٠_Nice One.jpg
+uploads/2/57_1788679811_Screenshot 2026-07-28 093815.png
+uploads/2/58_1787223404_IMG-20260805-WA0004.jpg
+uploads/2/58_1788254429_logoStore.svg
+uploads/2/58_1788263739_IMG-20260829-WA0008.jpg
+uploads/2/58_1790069439_cover_1790069432688.jpg
+uploads/2/59_1785407416_IMG-20260511-WA0001.jpg
+uploads/2/59_1787227903_Screenshot_٢٠٢٦٠٨١٨_٠٨٥٩٣٠_Nice One.jpg
+uploads/2/59_1789394662_Screenshot 2026-08-10 161738.png
+uploads/2/60_1788254286_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/60_1788254389_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/60_1789908344_cover_1789908338668.jpg
+uploads/2/61_1787227903_Screenshot_٢٠٢٦٠٨١٨_٠٨٥٩٣٠_Nice One.jpg
+uploads/2/61_1790603698_1489.jpg
+uploads/2/62_1786965589_google (1).png
+uploads/2/62_1788181344_Screenshot 2026-08-10 161738.png
+uploads/2/63_1786965556_google (1).png
+uploads/2/63_1788248269_Screenshot 2026-07-28 093815.png
+uploads/2/63_1789890495_1303.jpg
+uploads/2/65_1785220752_Screenshot 2026-07-28 093815.png
+uploads/2/65_1786965588_google (1).png
+uploads/2/65_1788254431_logoStore.svg
+uploads/2/65_1788254484_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/65_1788679820_Screenshot 2026-07-28 093815.png
+uploads/2/65_1788682281_Screenshot 2026-07-28 093815.png
+uploads/2/66_1786965577_ChatGPT Image Aug 3, 2026, 09_42_09 AM.png
+uploads/2/66_1788438210_Screenshot 2026-07-28 093815.png
+uploads/2/66_1789902967_cover_1789902943293.jpg
+uploads/2/68_1787223397_Screenshot_٢٠٢٦٠٨٠٥_١٠١٥٥٩_Zid.jpg
+uploads/2/69_1787483262_Screenshot_٢٠٢٦٠٨١٨_١٤٥٧١٢_Zid.jpg
+uploads/2/69_1788254488_logoStore.svg
+uploads/2/70_1787482146_apple (3).png
+uploads/2/71_1788682313_Screenshot 2026-07-28 093815.png
+uploads/2/72_1786965593_google (1).png
+uploads/2/72_1788248271_Screenshot 2026-07-28 093815.png
+uploads/2/72_1788254354_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/72_1788434028_Screenshot_٢٠٢٦٠٩٠٢_١٢٢٦٣٥.jpg
+uploads/2/72_1789455297_mario_PNG125.png
+uploads/2/73_1786965609_google (1).png
+uploads/2/73_1789905020_859.jpg
+uploads/2/74_1788254368_logoStore.svg
+uploads/2/74_1788438451_Screenshot 2026-07-28 093815.png
+uploads/2/74_1788679811_Screenshot 2026-07-28 093815.png
+uploads/2/75_1788254364_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/75_1789649865_Screenshot 2026-07-28 093815.png
+uploads/2/76_1788254324_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/76_1788254378_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/76_1789469843_979.jpg
+uploads/2/76_1789905231_859.jpg
+uploads/2/77_1789909460_cover_1789909453879.jpg
+uploads/2/80_1785411327_Screenshot_٢٠٢٦٠٧٢٨_١٦٠٣٢٧.jpg
+uploads/2/80_1786965556_ChatGPT Image Aug 3, 2026, 09_42_09 AM.png
+uploads/2/80_1787223399_IMG-20260805-WA0004.jpg
+uploads/2/80_1788254431_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/81_1788254312_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/82_1788260382_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/82_1789470899_995.jpg
+uploads/2/83_1788254324_logoStore.svg
+uploads/2/83_1788263799_IMG-20260829-WA0005.jpg
+uploads/2/84_1786965610_google (1).png
+uploads/2/84_1787482146_Logo-01 (1).png
+uploads/2/84_1788248273_Screenshot 2026-07-28 093815.png
+uploads/2/84_1788263936_IMG-20260829-WA0005.jpg
+uploads/2/85_1787227654_Screenshot_٢٠٢٦٠٨١٨_١٤٥٧١٢_Zid.jpg
+uploads/2/86_1788248271_Screenshot 2026-07-28 093815.png
+uploads/2/86_1789653682_Screenshot 2026-07-28 093815.png
+uploads/2/86_1790678362_1509.jpg
+uploads/2/87_1787482132_apple (3).png
+uploads/2/87_1789653639_Screenshot 2026-07-28 093815.png
+uploads/2/88_1788181344_Screenshot 2026-08-10 161738.png
+uploads/2/88_1788248273_Screenshot 2026-07-28 093815.png
+uploads/2/88_1788254305_logoStore.svg
+uploads/2/88_1790678732_1466.jpg
+uploads/2/89_1785239517_Screenshot_٢٠٢٦٠٧٢٨_١١٤٤٥١.jpg
+uploads/2/89_1788433837_Screenshot_٢٠٢٦٠٩٠٢_١٣٠٣٥٩.jpg
+uploads/2/89_1790678247_1509.jpg
+uploads/2/90_1788426996_language-svgrepo-com.svg
+uploads/2/91_1786965621_google (1).png
+uploads/2/91_1788254429_ChatGPT Image Aug 3, 2026, 09_19_55 AM.png
+uploads/2/92_1789469535_1010.jpg
+uploads/2/93_1788438231_Screenshot 2026-07-28 093815.png
+uploads/2/94_1787483258_Screenshot_٢٠٢٦٠٨١٨_١٤٥٧١٢_Zid.jpg
+uploads/2/94_1788252212_Screenshot 2026-07-28 093815.png
+uploads/2/94_1789653682_Screenshot 2026-07-28 093815.png
+uploads/2/95_1788426868_Screenshot_٢٠٢٦٠٩٠٢_١٢٢٦٣٥.jpg
+uploads/2/95_1788937914_whatsapp (1).png
+uploads/2/96_1785314584_Screenshot_٢٠٢٦٠٧٢٩_١٠٣١٤٣.jpg
+uploads/2/96_1787482132_Logo-01 (1).png
+uploads/2/97_1785743883_1000219049.jpg
+uploads/2/97_1789653698_Screenshot 2026-07-28 093815.png
+uploads/2/98_1787223397_IMG-20260805-WA0004.jpg
+uploads/2/98_1788181344_Screenshot 2026-08-10 161738.png
+uploads/2/98_1788248278_Screenshot 2026-07-28 093815.png
+uploads/2/99_1788252212_Screenshot 2026-07-28 093815.png
+uploads/22_1787046827_1000219049.jpg
+uploads/3/32_1784707320_IMG-20260718-WA0003.jpg
+uploads/3/46_1784705973_IMG-20260718-WA0003.jpg
+uploads/3/49_1784708251_IMG-20260718-WA0002.jpg
+uploads/3/55_1784708251_IMG-20260718-WA0003.jpg
+uploads/3/61_1784708251_IMG-20260718-WA0003.jpg
+uploads/3/64_1784707320_IMG-20260718-WA0003.jpg
+uploads/3/65_1784707320_IMG-20260718-WA0002.jpg
+uploads/3/81_1784705973_IMG-20260718-WA0003.jpg
+uploads/68_1789477737_1000219049.jpg
+uploads/profile/avatar.png
+uploads/receipt/icon.png_1783941141
+uploads/stylique/instagram (2)_1788937978.png
+uploads/uploads/11/13_1784713985_scaled_518.jpg
+uploads/uploads/11/52_1784713985_scaled_566.jpg
+uploads/uploads/11/55_1784715044_scaled_518.jpg
+uploads/uploads/11/56_1784714556_scaled_518.jpg
+uploads/uploads/11/60_1784715044_scaled_566.jpg
+uploads/uploads/11/98_1784715044_scaled_517.jpg
+uploads/uploads/15/15_1785394930_scaled_599.jpg
+uploads/uploads/15/82_1785394930_scaled_613.jpg
+uploads/uploads/16/39_1785415179_scaled_86.jpg
+uploads/uploads/16/50_1785415179_scaled_638.jpg
+uploads/uploads/16/58_1785415179_scaled_636.jpg
+uploads/uploads/16/72_1785415179_scaled_644.jpg
+uploads/uploads/16/85_1785416460_scaled_86.jpg
+uploads/uploads/19/13_1787828562_scaled_844.jpg
+uploads/uploads/19/40_1786970292_Logo-02.png
+uploads/uploads/19/49_1787053230_ChatGPT Image Jul 2, 2026, 08_36_25 AM.png
+uploads/uploads/19/59_1786970298_Logo-02.png
+uploads/uploads/19/80_1787052894_logoStore.png
+uploads/uploads/2/11_1788254328_instagram.png
+uploads/uploads/2/13_1788181339_Screenshot 2026-08-10 161738.png
+uploads/uploads/2/13_1789908344_scaled_1303.jpg
+uploads/uploads/2/18_1789906001_scaled_1320.jpg
+uploads/uploads/2/18_1789906294_scaled_1230.jpg
+uploads/uploads/2/19_1788254430_apple (3).png
+uploads/uploads/2/20_1789653682_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/22_1786965556_GPS logo 2-01.png
+uploads/uploads/2/22_1788181346_Screenshot 2026-08-10 161738.png
+uploads/uploads/2/23_1789652472_scaled_1303.jpg
+uploads/uploads/2/25_1788248271_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/25_1789906390_scaled_1230.jpg
+uploads/uploads/2/28_1788254354_instagram.png
+uploads/uploads/2/29_1788181338_Screenshot 2026-08-10 161738.png
+uploads/uploads/2/30_1786965577_GPS logo 2-01.png
+uploads/uploads/2/30_1789903142_scaled_1230.jpg
+uploads/uploads/2/31_1783940866_Screenshot_٢٠٢٦٠٦٠٦-١٢٥٢٣٣_2-removebg-preview - Copy.png
+uploads/uploads/2/31_1789653699_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/31_1789887654_scaled_957.jpg
+uploads/uploads/2/31_1789893172_scaled_1240.jpg
+uploads/uploads/2/31_1789905374_scaled_1230.jpg
+uploads/uploads/2/37_1789652472_scaled_1010.jpg
+uploads/uploads/2/39_1789887910_scaled_1010.jpg
+uploads/uploads/2/41_1788254325_instagram.png
+uploads/uploads/2/42_1786965556_Logo-02.png
+uploads/uploads/2/44_1788434028_scaled_916.jpg
+uploads/uploads/2/45_1789906390_scaled_1303.jpg
+uploads/uploads/2/47_1786965578_Logo-02.png
+uploads/uploads/2/47_1789906063_scaled_744.jpg
+uploads/uploads/2/48_1788254357_instagram.png
+uploads/uploads/2/48_1788254389_apple (3).png
+uploads/uploads/2/50_1788254378_apple (3).png
+uploads/uploads/2/50_1789887654_scaled_963.jpg
+uploads/uploads/2/50_1789905820_scaled_1230.jpg
+uploads/uploads/2/51_1788254378_instagram.png
+uploads/uploads/2/51_1788438596_scaled_885.jpg
+uploads/uploads/2/51_1789652472_scaled_1239.jpg
+uploads/uploads/2/52_1788264053_scaled_865.jpg
+uploads/uploads/2/52_1789652472_scaled_1240.jpg
+uploads/uploads/2/54_1788254287_instagram.png
+uploads/uploads/2/54_1789887992_scaled_909.jpg
+uploads/uploads/2/56_1788254368_apple (3).png
+uploads/uploads/2/57_1788252212_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/58_1789910526_scaled_1230.jpg
+uploads/uploads/2/60_1789626666_scaled_862.jpg
+uploads/uploads/2/61_1788254389_instagram.png
+uploads/uploads/2/61_1789902967_scaled_1303.jpg
+uploads/uploads/2/65_1788254319_instagram.png
+uploads/uploads/2/65_1789653616_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/66_1788181345_Screenshot 2026-08-10 161738.png
+uploads/uploads/2/67_1789904820_scaled_744.jpg
+uploads/uploads/2/68_1786965578_GPS logo 2-01.png
+uploads/uploads/2/69_1789469535_scaled_979.jpg
+uploads/uploads/2/70_1788248274_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/70_1788254432_apple (3).png
+uploads/uploads/2/70_1788679812_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/71_1788263879_scaled_874.jpg
+uploads/uploads/2/72_1788254312_instagram.png
+uploads/uploads/2/72_1788679821_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/74_1789905244_scaled_1303.jpg
+uploads/uploads/2/75_1788254368_instagram.png
+uploads/uploads/2/75_1789903142_scaled_1303.jpg
+uploads/uploads/2/76_1789652472_scaled_995.jpg
+uploads/uploads/2/77_1789887654_scaled_979.jpg
+uploads/uploads/2/78_1789905340_scaled_1320.jpg
+uploads/uploads/2/79_1789887654_scaled_964.jpg
+uploads/uploads/2/82_1788254305_instagram.png
+uploads/uploads/2/82_1788682281_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/82_1789905409_scaled_1320.jpg
+uploads/uploads/2/83_1788248279_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/83_1788254364_instagram.png
+uploads/uploads/2/83_1790069176_Screenshot 2026-08-10 161723.png
+uploads/uploads/2/84_1788248267_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/86_1788438560_scaled_908.jpg
+uploads/uploads/2/87_1788264053_scaled_883.jpg
+uploads/uploads/2/90_1789905615_scaled_1303.jpg
+uploads/uploads/2/91_1788682281_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/92_1788254432_instagram.png
+uploads/uploads/2/93_1789653639_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/94_1786965577_Logo-02.png
+uploads/uploads/2/94_1789652472_scaled_1230.jpg
+uploads/uploads/2/95_1788254430_instagram.png
+uploads/uploads/2/97_1788248270_Screenshot 2026-07-28 093815.png
+uploads/uploads/2/98_1788248279_Screenshot 2026-07-28 093815.png
+uploads/uploads/3/32_1784707320_scaled_566.jpg
+uploads/uploads/3/45_1784708251_scaled_560.jpg
+uploads/uploads/3/61_1784708251_scaled_566.jpg

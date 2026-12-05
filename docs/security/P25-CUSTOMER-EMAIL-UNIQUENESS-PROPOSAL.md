@@ -483,7 +483,7 @@ authentication policy changes"* and all three decide who may hold a **login cred
 
 ### Step 3 — rewrite the pinning test. **DONE**
 
-`CustomerCreateFormTest::test_another_stores_live_email_is_still_refused_which_is_the_open_question`
+`CustomerCreateFormTest`’s former `test_another_stores_live_email_is_still_refused_which_is_the_open_question`
 said in its own message that if it ever started failing the decision had landed and it was what
 should be rewritten. It did, and it is now
 `test_another_stores_live_email_is_now_accepted_because_the_owner_decided`: another store's live
@@ -604,7 +604,7 @@ lose. The rollback still forces a second `COPY` rebuild.
 - **Three storefront authentication paths** still disagree with the policy (Step 2 table). Two are
   looser than it (`AuthController`'s rule is global; the registration check is soft-delete-blind,
   producing a dead end), one is stricter (`AccountProfileController`). Each is an owner decision.
-- **`Api\DashboardController::store()` (line ~6283) is a second, UNROUTED copy of `addCustomer()`**
+- **`Api\DashboardController`'s `store()` (line ~6283) is a second, UNROUTED copy of `addCustomer()`**
   carrying the same ownership-after-validation ordering that was the e-mail oracle. **It is not
   reachable** — 115 `DashboardController` routes and none maps to `store` — so it is a trap for
   whoever routes it, not a live hole. My earlier commit said the oracle was "fixed"; that was true

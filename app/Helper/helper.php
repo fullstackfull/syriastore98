@@ -988,12 +988,32 @@ if (!function_exists('currency')) {
 
 
 if (!function_exists('getProductCategory')) {
+    /**
+     * GAP-356 / CUST-003 — A STOREFRONT CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND ONLY
+     * THIS STORE'S.
+     *
+     * `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with neither
+     * predicate, so both have to be added where the storefront asks the question. They are NOT on
+     * the relation on purpose: `Category::getTotalProductAttribute()` counts the same relation for
+     * a MERCHANT, whose "how many products are in this category" must still include the ones they
+     * have unpublished.
+     *
+     * THE STORE PREDICATE IS NOT A PRECAUTION. `Product` is not in `config/tenancy.php`'s
+     * `scoped_models`, so `StoreScope` adds no predicate for any principal (CLAUDE.md §1), the
+     * relation keys on `category_id` alone, and `products.category_id` carries no foreign key --
+     * measured: a store-B product moved on to a store-A category id was listed on store A's page.
+     * `$storeId` is the caller's own store, already the predicate on the categories themselves.
+     */
     function getProductCategory($categoryId, $storeId, $themeId)
     {
+        $published = function ($query) use ($storeId) {
+            $query->where('status', 1)->where('store_id', $storeId);
+        };
+
         if (count($categoryId) > 0) {
-            $categories = Category::with('product_details')->where('status', 1)->whereIn('id', $categoryId)->where('store_id', $storeId)->get();
+            $categories = Category::with(['product_details' => $published])->where('status', 1)->whereIn('id', $categoryId)->where('store_id', $storeId)->get();
         } else {
-            $categories = Category::with('product_details')->where('status', 1)->where('store_id', $storeId)->get();
+            $categories = Category::with(['product_details' => $published])->where('status', 1)->where('store_id', $storeId)->get();
         }
 
         return $categories;
@@ -1333,9 +1353,39 @@ if (!function_exists('metaKeywordSetting')) {
     function metaKeywordSetting($metakeyword = null, $metadesc = null, $metaimage = null, $slug = null)
     {
         $url = route('landing_page', $slug);
-        $metakeyword = $metakeyword ?? config('app.name');
-        $metadesc = $metadesc ?? config('app.name');
-        $metaimage = $metaimage ?? config('app.name');
+
+        /*
+         * `P03-MP-01`, THE PER-PAGE LIMB — WHAT THIS PARTICULAR PAGE IS ABOUT.
+         *
+         * `GAP-118` made these four values per-STORE. They were still per-store on every page of
+         * the catalogue, which left three measured defects in the output below:
+         *
+         *   * `$url` is `route('landing_page', $slug)` — the shop's FRONT DOOR — so `og:url` and
+         *     `twitter:url` named the home page on every page. A shopper sharing a product link
+         *     published the front door instead of the product.
+         *   * `og:type` was the literal `website` on a product page.
+         *   * `<meta name="description">` carried the store's single configured line on every
+         *     product, and the product's own text reached nothing.
+         *
+         * `App\Support\Storefront\StorefrontPageMeta` answers null for every page that has no
+         * subject of its own and for every render that is not a storefront request, so each `??`
+         * below leaves the existing per-store value exactly where it was — which is what keeps
+         * `P03-MP-02`'s twelve-page assertions measuring what they were written to measure. It
+         * takes its store from the ROUTE, never from this function's arguments and never from the
+         * guard; see that class's docblock for what either would have published.
+         *
+         * NO TAG IS ADDED HERE. The output below is asserted at exactly twelve `<meta>` elements
+         * by `MetaKeywordSettingEscapingTest`, whose cases call this function directly with no
+         * request; only VALUES move. The one extra tag this limb emits — the merchant's own
+         * keywords for a CMS page — is appended at the bottom, where it is conditional.
+         */
+        $pageMeta = \App\Support\Storefront\StorefrontPageMeta::forRequest();
+
+        $metakeyword = $pageMeta?->metaTitle() ?? $metakeyword ?? config('app.name');
+        $metadesc = $pageMeta?->metaDescription() ?? $metadesc ?? config('app.name');
+        $metaimage = $pageMeta?->metaImage() ?? $metaimage ?? config('app.name');
+        $url = $pageMeta?->pageUrl() ?? $url;
+        $ogType = $pageMeta?->ogType() ?? 'website';
         $slug = $slug ?? config('app.name');
         // GAP-118 / P03-MP-02, TWO defects in the statement below. See
         // tests/Unit/Security/MetaKeywordSettingEscapingTest.
@@ -1371,7 +1421,7 @@ if (!function_exists('metaKeywordSetting')) {
         <meta name='title' content='" . e((string) $metakeyword) . "'>
         <meta name='description' content='" . e((string) $metadesc) . "'>
 
-        <meta property='og:type' content='website'>
+        <meta property='og:type' content='" . e((string) $ogType) . "'>
         <meta property='og:url' content='" . e((string) $url) . "'>
         <meta property='og:title' content=' " . e((string) $metakeyword) . "'>
         <meta property='og:description' content='" . e((string) $metadesc) . "'>
@@ -1415,6 +1465,14 @@ if (!function_exists('metaKeywordSetting')) {
          * a storefront request, so a console or panel render emits nothing.
          */
         $script .= \App\Support\Storefront\StorefrontSeo::markupForCurrentRequest();
+
+        /*
+         * `P03-MP-01` — THE MERCHANT'S OWN KEYWORDS FOR THIS PAGE, which the twelve tags above have
+         * no slot for. Conditional: it emits nothing unless the merchant wrote keywords for the CMS
+         * page being rendered, which is why it is here rather than in the block above, whose
+         * element count `MetaKeywordSettingEscapingTest` holds at exactly twelve on a direct call.
+         */
+        $script .= \App\Support\Storefront\StorefrontPageMeta::extraMarkupForCurrentRequest();
 
         return $script;
     }
@@ -1755,13 +1813,21 @@ if (!function_exists('currency_format_with_sym')) {
         if (isset($company_settings['defult_currancy_symbol'])) {
             $currancy_symbol = $company_settings['defult_currancy_symbol'];
         }
-        if (isset($company_settings['currency_format'])) {
-            $format = $company_settings['currency_format'];
-        } else {
-            $format = 2;
-        }
+        // GAP-290. One basis for all four readers -- App\Support\Money\CurrencyDecimals.
+        // `isset()` was not enough: the value that actually reaches here is the EMPTY STRING,
+        // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
+        // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
+        $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
+        /* GAP-528. INITIALISED, AND COMPARED STRICTLY -- as `order_currency_format_with_sym`
+           already did, which is why that one formatter was correct. The comparison here used to
+           parenthesise `isset(...) && $currency_space` as its LEFT OPERAND, making it a BOOLEAN, so
+           PHP cast the right-hand string and every non-empty value matched. MEASURED: a store that
+           chose "without space" rendered a space on BOTH sides of the number, and only a store that
+           had never saved the panel got none -- so the control did nothing in the one direction a
+           merchant would ever set it for. */
+        $currency_space = '';
         if (isset($company_settings['currency_space'])) {
-            $currency_space = isset($company_settings['currency_space']) ? $company_settings['currency_space'] : '';
+            $currency_space = $company_settings['currency_space'];
         }
         if (isset($company_settings['site_currency_symbol_name'])) {
             $defult_currancy = $company_settings['defult_currancy'];
@@ -1769,8 +1835,8 @@ if (!function_exists('currency_format_with_sym')) {
             $currancy_symbol = $company_settings['site_currency_symbol_name'] == 'symbol' ? $defult_currancy_symbol : $defult_currancy;
         }
         $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: whichever branch chose it, the symbol is cleaned where it is printed
-            ($symbol_position == "pre") ? $currancy_symbol : '') . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')
-            . number_format($price, $format, $decimal_separator, $thousand_separator) . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '') .
+            ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
+            . number_format($price, $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
     }
 }
@@ -2449,13 +2515,21 @@ if (!function_exists('default_currency_format_with_sym')) {
         if (isset($company_settings['defult_currancy_symbol'])) {
             $currancy_symbol = $company_settings['defult_currancy_symbol'];
         }
-        if (isset($company_settings['currency_format'])) {
-            $format = $company_settings['currency_format'];
-        } else {
-            $format = 2;
-        }
+        // GAP-290. One basis for all four readers -- App\Support\Money\CurrencyDecimals.
+        // `isset()` was not enough: the value that actually reaches here is the EMPTY STRING,
+        // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
+        // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
+        $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
+        /* GAP-528. INITIALISED, AND COMPARED STRICTLY -- as `order_currency_format_with_sym`
+           already did, which is why that one formatter was correct. The comparison here used to
+           parenthesise `isset(...) && $currency_space` as its LEFT OPERAND, making it a BOOLEAN, so
+           PHP cast the right-hand string and every non-empty value matched. MEASURED: a store that
+           chose "without space" rendered a space on BOTH sides of the number, and only a store that
+           had never saved the panel got none -- so the control did nothing in the one direction a
+           merchant would ever set it for. */
+        $currency_space = '';
         if (isset($company_settings['currency_space'])) {
-            $currency_space = isset($company_settings['currency_space']) ? $company_settings['currency_space'] : '';
+            $currency_space = $company_settings['currency_space'];
         }
         if (isset($company_settings['site_currency_symbol_name'])) {
             $defult_currancy = $company_settings['defult_currancy'];
@@ -2464,8 +2538,8 @@ if (!function_exists('default_currency_format_with_sym')) {
         }
 
         $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: whichever branch chose it, the symbol is cleaned where it is printed
-            ($symbol_position == "pre") ? $currancy_symbol : '') . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')
-            . number_format($price, $format, $decimal_separator, $thousand_separator) . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '') .
+            ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
+            . number_format($price, $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
     }
 }
@@ -2520,11 +2594,11 @@ if (!function_exists('order_currency_format_with_sym')) {
             $currancy_symbol = $company_settings['defult_currancy_symbol'];
         }
 
-        if (isset($company_settings['currency_format'])) {
-            $format = $company_settings['currency_format'];
-        } else {
-            $format = 2;
-        }
+        // GAP-290. One basis for all four readers -- App\Support\Money\CurrencyDecimals.
+        // `isset()` was not enough: the value that actually reaches here is the EMPTY STRING,
+        // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
+        // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
+        $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
 
         $currency_space = '';
         if (isset($company_settings['currency_space'])) {
@@ -4291,5 +4365,188 @@ if (! function_exists('storefront_image')) {
         }
 
         return asset($fallback);
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
+| GAP-274 — responsive, modern-format delivery of a stored storefront image
+|--------------------------------------------------------------------------
+|
+| APPENDED AT THE END OF THIS FILE ON PURPOSE. CLAUDE.md §6b: four inventories are keyed on
+| `file:line` and `docs/security/P01-OBSERVABILITY-INVENTORY.md` names this file twice
+| (`helper.php:444` and `helper.php:687`). An insertion anywhere above those lines moves them and
+| turns a required CI job red for a change that has nothing to do with them; an append moves
+| nothing.
+|
+*/
+
+if (! function_exists('storefront_webp_source')) {
+    /**
+     * THE `<source>` ELEMENT THAT OFFERS A BROWSER NARROWER WEBP COPIES OF A STORED IMAGE.
+     * =============================================================================================
+     *
+     * Returns `''` when the image has no variants, so a `<picture>` built around it collapses to
+     * the `<img>` it already contained and the page renders EXACTLY as it does today. That is the
+     * common case on an installation that has not re-uploaded anything, and it is the contract:
+     * variants are additive and nothing about the existing `src` changes.
+     *
+     * WHY `<picture>` AND A `<source>`, RATHER THAN `srcset` ON THE `<img>`.
+     * `srcset` candidates carry no format negotiation -- a browser that cannot decode WebP would
+     * still pick one and show nothing. A `<source type="image/webp">` is skipped by exactly those
+     * browsers, so the `<img>`'s own `src` stays the fallback: the ORIGINAL, in its original
+     * format, which is what a browser gets today. One mechanism therefore delivers both the modern
+     * format and the responsive widths, and only one extra file per rung is stored.
+     *
+     * The `<img>` is not modified by this. Its `loading`, `decoding` and `fetchpriority` -- the
+     * markup half of GAP-274, landed in `71559a9ca` -- still govern the fetch, because inside a
+     * `<picture>` the `<img>` is still the element that loads.
+     *
+     * EVERY URL IS ESCAPED, and that is not defensive habit. A stored path reaches here from the
+     * database, `StoredPathPolicy` deliberately refuses neither `"` nor `<` (real upload names
+     * contain odd characters, and refusing them broke a product save after its file was written),
+     * and the skill records that a cover image path ends in the CLIENT's file name. The variant's
+     * own FILE name is built from a reduced `[A-Za-z0-9_-]` stem, but the DIRECTORY it sits in is
+     * the original's and is not reduced, so an unescaped interpolation here would be an attribute
+     * injection on every storefront page.
+     *
+     * @param  string|null  $path     the stored path, as held on the model
+     * @param  string       $sizes    how wide the box will be; see App\Support\Storefront\StorefrontImageSizes
+     * @param  int|null     $storeId  the owning store, when the caller knows it: a variant outside
+     *                                its folder is then not offered at all
+     */
+    function storefront_webp_source($path, string $sizes, $storeId = null): string
+    {
+        $variants = \App\Services\ImageVariants::existing(
+            is_string($path) ? $path : null,
+            is_numeric($storeId) && (int) $storeId > 0 ? (int) $storeId : null
+        );
+
+        if ($variants === []) {
+            return '';
+        }
+
+        $candidates = [];
+
+        foreach ($variants as $width => $relative) {
+            /*
+             * PERCENT-ENCODED PER SEGMENT, BEFORE the URL is built.
+             *
+             * `srcset` is a comma-separated list whose entries are separated from their width
+             * descriptor by WHITESPACE, so a URL containing a space or a comma does not merely look
+             * odd -- it splits one candidate into two and the attribute stops parsing as intended.
+             * The variant's own file name is a reduced `[A-Za-z0-9_-]` stem and cannot contain
+             * either, but the DIRECTORY it sits in is the original's: uploads land in
+             * `uploads/<store id>/` under names a client chose, `StoredPathPolicy` refuses neither a
+             * space nor a quote (real upload names carry them, and refusing them broke a product
+             * save after its file had been written), and `get_file()` does no encoding at all --
+             * it answers `url($path)`.
+             *
+             * `rawurlencode` leaves every character a well-formed variant path is made of
+             * untouched (letters, digits, `-`, `_`, `.`), so an ordinary URL is byte-identical to
+             * the one `get_file()` would have produced. It is applied per SEGMENT so the slashes
+             * survive as slashes.
+             */
+            $url = (string) get_file(implode('/', array_map('rawurlencode', explode('/', $relative))));
+
+            // get_file() answers '' from its own catch as well as for an empty argument; a candidate
+            // with an empty URL would be a srcset entry pointing at the current page.
+            if (trim($url) === '') {
+                continue;
+            }
+
+            $candidates[] = e($url) . ' ' . $width . 'w';
+        }
+
+        if ($candidates === []) {
+            return '';
+        }
+
+        return '<source type="image/webp" srcset="' . implode(', ', $candidates) . '" sizes="' . e($sizes) . '">';
+    }
+}
+
+if (!function_exists('platform_feature_decision')) {
+    /**
+     * PHASE 06 `CTRL-001` / `CTRL-002` — does this store have this feature?
+     *
+     * The three-valued answer, so a caller can tell "a flag refuses this" from "no flag governs
+     * this at all". `App\Support\Control\FeatureControl`'s and `FeatureDecision`'s docblocks carry
+     * the resolution order and why the answer is not a boolean.
+     *
+     * THE STORE IS AN EXPLICIT ARGUMENT AND IS NEVER RESOLVED FROM THE SESSION, which is the one
+     * design decision in this helper. CLAUDE.md records that `getCurrentStore()` reads the DEFAULT
+     * guard (`web`): it is null for a shopper, and for a shopper who ALSO holds a panel login it
+     * answers for *that merchant's* store. A helper that resolved its own subject would therefore
+     * decide a storefront request's feature availability from whichever merchant panel the visitor
+     * happens to be signed into — the exact shape CLAUDE.md names as "the single most productive
+     * pattern in the codebase". A storefront caller passes `getStore($slug)->id`; a panel caller
+     * passes `getCurrentStore()`; neither is guessed here.
+     *
+     * AND NEVER `$request->store_id`. CLAUDE.md: a tenant predicate built from caller-supplied
+     * input "is not a tenant check -- it only compares the caller's own two values", recorded
+     * against four separate defects. The subject passed here decides which FEATURES a request
+     * sees, so a caller-supplied one would let the caller choose its own answer. It is a smaller
+     * prize than a cross-tenant read -- nothing is LOADED by this id, the resolver only compares
+     * it against a stored `target_key` -- but it is the same mistake and belongs on the same list.
+     *
+     * @param  string    $key      the feature key, case-insensitive
+     * @param  int|null  $storeId  the subject store, or null for a caller with no store in hand
+     */
+    function platform_feature_decision(string $key, ?int $storeId = null): \App\Support\Control\FeatureDecision
+    {
+        return \App\Support\Control\FeatureControl::decide($key, $storeId);
+    }
+}
+
+if (!function_exists('platform_feature_enabled')) {
+    /**
+     * PHASE 06 `CTRL-001` / `CTRL-002` — the boolean form, for a caller that has a default in mind.
+     *
+     * `$default` is what the answer is when NO flag governs `$key`. It is an argument rather than a
+     * choice made here because both possible choices are wrong for some caller: `false` makes an
+     * undeclared key hide an existing surface, `true` makes a mistyped key enable one. See
+     * `FeatureDecision`'s docblock.
+     *
+     * The store is an explicit argument for the reason `platform_feature_decision()` states.
+     */
+    function platform_feature_enabled(string $key, ?int $storeId = null, bool $default = false): bool
+    {
+        return \App\Support\Control\FeatureControl::enabled($key, $storeId, $default);
+    }
+}
+
+if (!function_exists('storefrontPageTitle')) {
+    /**
+     * `P03-MP-01` — THE STOREFRONT'S `<title>`, WHICH WAS A GENERIC CONSTANT ON EVERY PAGE.
+     *
+     * All four copies of `front_end/layouts/app.blade.php` printed `yield('page-title')` straight
+     * into `<title>`, and every storefront view sets a STATIC string into that section. Measured on
+     * rendered pages before this function existed: the detail page of every product of every store
+     * titled itself `Products`; the listing the same; home `Home Page`; the blog `Blog Page`;
+     * collections `Collections Page`. **The store's own name appeared in no `<title>` anywhere on
+     * the storefront** -- the single most-read line of a search result, identical for every shop on
+     * the platform.
+     *
+     * The section's text is kept as the FALLBACK rather than discarded: a page with no subject of
+     * its own is still that view's page, and 32 views already supply a reasonable label for it.
+     *
+     * THE STORE COMES FROM THE ROUTE. `App\Support\Storefront\StorefrontPageMeta` is the one
+     * authority (see its docblock for why neither the guard nor an argument can be trusted here),
+     * and it answers null for any render that is not a storefront request -- a panel page or a
+     * console render then keeps exactly the title it had.
+     *
+     * Returns PLAIN TEXT. The four call sites print it with `{{ }}`, so there is exactly one
+     * escaping site and a merchant-written product name cannot close the element.
+     */
+    function storefrontPageTitle($sectionTitle = null)
+    {
+        $pageMeta = \App\Support\Storefront\StorefrontPageMeta::forRequest();
+
+        if ($pageMeta === null) {
+            return trim((string) $sectionTitle);
+        }
+
+        return $pageMeta->documentTitle(is_string($sectionTitle) ? $sectionTitle : null);
     }
 }

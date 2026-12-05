@@ -186,7 +186,6 @@ class PaytabsController extends Controller
                             'user_id' => $user->id,
                         ]
                     );
-                    $assignPlan = $user->assignPlan($plan->id);
 
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
                 } else {

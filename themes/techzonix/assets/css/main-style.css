@@ -60,6 +60,19 @@
 
     /* --- brand: unchanged in both appearances --- */
     --primary-color: #9952e0;
+    /* USED TWICE AND NEVER DECLARED -- by
+       `.select2-search__field:focus` and `.select2-container--focus
+       .select2-selection--single`, CITED BY SELECTOR BECAUSE THE LINE NUMBERS WENT STALE
+       THE MOMENT THIS COMMENT WAS WRITTEN: it sits above them, so the eight lines of it
+       pushed both down. stylique's own note still reads `:696 AND :702` for the same
+       reason. CLAUDE.md: cite the symbol, never the line, so both `rgba(var(--primary-color-rgb), 0.1)`
+       box-shadows were invalid at computed-value time and silently did not render -- `!important`
+       included. Both are a `:focus` ring beside `outline: none !important`, so a focused control was
+       left indicated by its border colour alone. `MKT-010`(b), and the same two lines stylique
+       records at `--primary-color-rgb` above its own declaration.
+       THE VALUE IS `--primary-color` IN THE NOTATION `rgba()` NEEDS -- #9952e0 -- AND NOT
+       `--primary-light`, which is the same colour already written longhand as `rgba(153, 82, 224, 0.1)`. */
+    --primary-color-rgb: 153, 82, 224;
     --primary-light: rgba(153, 82, 224, 0.1);
 
     /* --- ink on the violet: white, because it measures 4.53:1 and dark ink measures 3.73:1 --- */
@@ -732,12 +745,35 @@ select {
 }
 
 .tab-button.active {
-    color: var(--primary-color) !important;
-    border-color: var(--primary-color);
+    /* `P03-A-03`, 2026-12-01. WAS `var(--primary-color)`: axe measured this theme's #9952e0 at
+       3.14:1 on the dark card #262b33, in all four DARK states. Section 4b of
+       public/css/storefront-appearance.css already records the general finding on this very
+       colour -- *"its violet #9952e0 carries white ink at 4.53:1 as a BUTTON FILL -- a pass -- and
+       simultaneously fails as TEXT"* -- and the shared layer applies `--brand-ink-on-surface` to
+       `.text-primary`, `.btn-outline` and `.border-[var(--primary-color)]`. The product tab strip
+       was simply never in that set, because the route was never scanned. Reads the lightened text
+       ink this theme already declares, hsl(270 70% 74%) = 5.59:1 dark; the fill and the brand
+       colour are unchanged. `!important` is kept because the markup carries `text-gray-500` from
+       the runtime Tailwind JIT, injected after this sheet. Measured by
+       tests/Unit/Ui/StorefrontProductTabStripInkTest. */
+    color: var(--brand-ink-on-surface, var(--primary-color)) !important;
+    /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11 NON-TEXT CONTRAST. WAS `var(--primary-color)`.
+       THIS THEME WAS NOT FAILING: #9952e0 measures 4.53:1 on white and 3.14:1 on the dark card,
+       both above the 3:1 non-text floor -- so this change is HARDENING, not a defect fix, and it
+       is made for one reason: 3.14 passes by 0.14. A repair applied to part of a duplicated
+       declaration is the exact failure mode the ink defect beside it was an instance of
+       (`.tab-btn.active` fixed, `.tab-button.active` ten lines below it not), and one palette
+       tweak takes 3.14 under the floor silently, because no axe rule measures a border.
+       Reads the same token as the `color` above: 5.32:1 light / 5.58:1 dark. */
+    border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
-    border-color: var(--primary-color)
+    /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11, the gallery thumbnail. WAS `var(--primary-color)`.
+       NOT FAILING: #9952e0 measures 4.53:1 light and 3.14:1 dark, both above the 3:1 non-text
+       floor. HARDENING, for the reason the tab strip's note gives -- 3.14 passes by 0.14 behind a
+       property no axe rule measures. Same token as the tab strip: 5.32:1 / 5.58:1. */
+    border-color: var(--brand-ink-on-surface, var(--primary-color))
 }
 
 /* product-list page css */

@@ -1,0 +1,12 @@
+### THE .cjs HARNESS SHAPE, measured 2026-12-02
+
+-- as shipped: execFileSync with an env object carrying no APP_ENV, stdio 'pipe' --
+execFileSync RETURNED NORMALLY -- the harness carries on
+state after the "re-seed": {"users":0,"stores":0,"variants":0}
+
+-- corrected: APP_ENV:'local' added to the same env object, stdio 'pipe' unchanged --
+execFileSync RETURNED NORMALLY -- the harness carries on
+state after the "re-seed": {"users":6,"stores":2,"variants":8}
+
+Both runs on a freshly migrated throwaway p2dev.sqlite, APP_KEY from the tracked .env.testing
+placeholder, no .env present. The probe reproduces the two harnesses' exact call shape.

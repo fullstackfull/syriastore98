@@ -114,8 +114,9 @@ the other way, so the green journey is discriminating rather than merely green:
   merchant wallet"*);
 * a merchant of another store cannot accept this store's refund.
 
-The ninth, `test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`, is not a control
-on a leg — it pins finding **J-2** in §7.
+The ninth, `test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`, is not a
+control on a leg — it pins finding **J-2** in §7, and was inverted (and renamed) when I17 closed it
+on 2026-11-30.
 
 ---
 
@@ -280,22 +281,67 @@ a production defect: any admin surface that ever resolves a theme inside its own
 render that storefront file and 500. Only `stylique` carries the shadow —
 `ls themes/*/views/layouts/app.blade.php` returns one path.
 
-Pinned by `CustomerJourneyTest::test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme`,
-which asserts both directions: 500 without the reset, 200 with it. If the leak is ever closed that
-test fails and says so, rather than leaving a private helper whose removal produces a message
-pointing at a file neither journey mentions.
+Pinned at the time by `CustomerJourneyTest` → `test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme`,
+which asserted both directions: 500 without the reset, 200 with it, and was written to fail if the leak
+was ever closed. **IT WAS, and the case was renamed: the live one is `CustomerJourneyTest::test_premise_the_admin_panel_layout_is_no_longer_shadowed_by_a_theme`, which asserts the collision is FIXED (re-measured 2026-12-02).** The same inverted sentence is already declared stale
+in the cited-test gate for the gap register's copy, owned by Phase 03 / theme work; this was its second site, and until this corpus was widened nothing could see it.
 
 **Nothing was changed in production code for this.** Both journeys call a private
 `onTheAdminSurface()` that does `Theme::clear()` plus `view()->getFinder()->flush()` before an admin
 request.
 
-### J-2 · `User::assignPlan()`'s seat cascade can deactivate the subject itself
+#### J-1 UPDATE — THE NAME COLLISION IS FIXED (`GAP-265`). The leak is not, and was not the defect.
 
-`app/Models/User.php:487-519`:
+The test above did exactly what its last paragraph promised: it **failed and said so** when the
+collision was closed, which is how this section came to be rewritten rather than left stale.
+
+**What changed.** `themes/stylique/views/layouts/app.blade.php` is now
+`themes/stylique/views/front_end/layouts/app-scaffold.blade.php` — still present, still the unused
+non-functional scaffold it always was (its `<body>` is a `// ... existing code ...` placeholder, so
+it has no `@yield('content')` and no `$slot` and could never have rendered a page), but inside
+`front_end/`, the namespace the storefront renders through and where a theme shadowing a host view
+is the intended mechanism rather than a cross-surface trap. Nothing referenced it: all three
+themes' `main_file.blade.php` `@extends('front_end.layouts.app')`, a different and working file.
+
+**Measured, both directions, two real requests in one process.** With the file moved, a merchant's
+`GET /order` after a storefront request answers **200 without** `onTheAdminSurface()`'s reset. With
+the file copied back to the old path, the same request answers **500**. So the fix is behavioural
+and not merely a filesystem rename.
+
+**The leak itself is untouched and is not a defect to fix.** `Theme::set()` still prepends and
+`FileViewFinder` still memoises, so a theme's `front_end.*` and `components.*` files still bleed
+into a later request in the same process. That remains a harness fact for the reason this section
+already gives. What is fixed is only the part that crossed from the storefront into the **panel**.
+
+**`onTheAdminSurface()` is kept** at its call sites. It is no longer load-bearing for the layout
+name — the premise case asserts precisely that — but it still clears a leak that exists for other
+names, and removing it is a separate change with its own measurement.
+
+**Now pinned in two places, and the second is the stronger one.**
+`CustomerJourneyTest::test_premise_the_admin_panel_layout_is_no_longer_shadowed_by_a_theme` is the
+end-to-end half. `tests/Unit/Ui/ThemeViewsStayInTheStorefrontNamespaceTest` is a **property** test:
+no view under any `themes/<t>/views` may shadow a `resources/views` file outside `front_end/` and
+`components/`. Fixing the one file closed one instance; the hazard was structural, so the next
+`layouts/`, `partials/` or `auth/` file added to a theme would have been the same defect under a
+different name. There is deliberately **no allowlist entry for a single path** — an exception for
+one file is how the next one gets added.
+
+### J-2 · `User::assignPlan()`'s seat cascade could deactivate the subject itself — **CLOSED 2026-11-30, owner decision I17**
+
+`User::assignPlan()`, as found (cited by method: this range moved when it was fixed):
 
 ```php
 $users = User::where('created_by', '=', $this->id)->where('type', '!=', 'super admin')->get();
 // ... foreach: $userCount <= $plan->max_users ? is_active = 1 : is_active = 0
+```
+
+and as it reads now — *"Never select the subject; floor at 1 seat."*:
+
+```php
+$users = User::where('created_by', '=', $this->id)
+    ->whereKeyNot($this->id)->where('type', '!=', 'super admin')->get();
+// ... a plan offering fewer than one seat writes nothing at all
+// ... otherwise foreach: $userCount <= $seatsOffered ? is_active = 1 : is_active = 0
 ```
 
 The predicate selects rows whose `created_by` equals **the subject's own id**, so a user for whom
@@ -321,12 +367,18 @@ operator row was recreated, a tenant-only import — and the `max_users` half is
 whose `max_users` is `0`, which is the column default, so any plan inserted or imported without that
 field.
 
-**Not fixed here**, because `app/Models/User.php` is outside the files this task owns and the fix is
-a product decision as well as a code change: the right predicate is "rows this user created *other
-than itself*", and whether a 0-seat plan should deactivate existing staff at all is the owner's call.
-**Pinned** by `MerchantJourneyTest::test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`,
-which fails in either direction — if the cascade is corrected it says so and tells the reader to
-delete it.
+**Not fixed when this was written**, because `app/Models/User.php` was outside the files that task
+owned and the fix was a product decision as well as a code change: the right predicate is "rows this
+user created *other than itself*", and whether a 0-seat plan should deactivate existing staff at all
+was the owner's call. **Both were decided on 2026-11-30 (I17) and are implemented** — the subject is
+excluded for every principal (`whereKeyNot`, not a wider exemption) and a plan offering fewer than
+one seat writes nothing. **Pinned** by
+`PlanSeatCascadeSelfLockoutTest`, which drives this exact `/register` path and asserts
+`users.is_active = '1'` and `GET /dashboard` = 200, and by the inverted
+`MerchantJourneyTest::test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`.
+Both fail in either direction. **The store half is NOT floored**: a plan offering fewer than one
+STORE still deactivates the subject's stores, which is carried to the owner as a lead rather than
+decided here.
 
 ### J-3 · Observations, not defects
 
@@ -381,21 +433,31 @@ Offered for whoever owns `docs/development/MASTER-PLAN-GAP-REGISTER.md` and
 
 ### Two new rows these exercises produced
 
-> **`GAP-J1`** — `themes/stylique/views/layouts/app.blade.php` shadows the merchant panel's
-> `layouts.app` and prints `$store->name`. Latent in production (one FPM process per request); any
-> admin surface that resolves a theme inside its own request renders it and answers 500. Pinned by
-> `CustomerJourneyTest::test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme`.
-> Owner: Phase 03 / theme work.
+> **`GAP-J1`** — **CLOSED.** `themes/stylique/views/layouts/app.blade.php` shadowed the merchant
+> panel's `layouts.app` and printed `$store->name`. It is now
+> `themes/stylique/views/front_end/layouts/app-scaffold.blade.php`, inside the storefront
+> namespace, so the name no longer collides; measured 200 without the harness reset where it was
+> 500, and 500 again when the file is put back. Pinned by
+> `CustomerJourneyTest::test_premise_the_admin_panel_layout_is_no_longer_shadowed_by_a_theme` and,
+> as a property over every theme and every name, by
+> `tests/Unit/Ui/ThemeViewsStayInTheStorefrontNamespaceTest`. See the J-1 UPDATE above. Carried as
+> `GAP-265`, whose register row still describes the OPEN state and needs updating by whoever owns
+> `docs/development/MASTER-PLAN-GAP-REGISTER.md`.
 >
-> **`GAP-J2`** — `User::assignPlan()`'s seat cascade (`app/Models/User.php:487-519`) selects rows
-> whose `created_by` equals the subject's own id, so a user who is their own `created_by` is their
-> own staff and a plan with `max_users` below 1 deactivates them. Registration hard-codes
-> `created_by => 1`; the existing guard exempts only `type = 'super admin'`. Measured: a registered
-> merchant who is id 1 came out of `/register` with `is_active = '0'` and was signed out of
-> `/dashboard`. Latent on a seeded install, live wherever the first `users` row is a merchant or a
-> plan carries the column-default `max_users`. Pinned by
-> `MerchantJourneyTest::test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`.
-> Needs an owner decision on the 0-seat rule plus a one-predicate fix.
+> **`GAP-J2`** — **CLOSED 2026-11-30 by owner decision I17 (`GAP-266`).** As found:
+> `User::assignPlan()`'s seat cascade selected rows whose `created_by` equals the subject's own id,
+> so a user who is their own `created_by` was their own staff and a plan with `max_users` below 1
+> deactivated them. Registration hard-codes `created_by => 1`; the existing guard exempts only
+> `type = 'super admin'`. Measured: a registered merchant who is id 1 came out of `/register` with
+> `is_active = '0'` and was signed out of `/dashboard`. Latent on a seeded install, live wherever
+> the first `users` row is a merchant or a plan carries the column-default `max_users`. The owner's
+> words, verbatim: *"Never select the subject; floor at 1 seat."* Both halves are implemented in
+> `User::assignPlan()` — `whereKeyNot($this->id)` for every principal rather than a wider
+> exemption, and a sub-one allowance that writes nothing — and both are isolated from each other
+> and from the cascade that must keep working by
+> `PlanSeatCascadeSelfLockoutTest` (9 cases, which also drives this same `/register` path end to
+> end) plus the inverted
+> `MerchantJourneyTest::test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`.
 
 ---
 
@@ -417,8 +479,16 @@ Stated so no reader takes these exercises for more than they are.
 4. **§G step 3** — a cross-tenant attempt at *every* step of both journeys with a merchant, a
    customer **and a driver** token. The journeys make tenant assertions at several legs (the refund
    row's `store_id`, the ledger row's `store_id`, the foreign-merchant refund control, another
-   shopper's history) but do not sweep all three token classes at every step. `P01-G3` stays
-   PARTIALLY IMPLEMENTED. The per-leg structure here is what it would be built on.
+   shopper's history) but do not sweep all three token classes at every step. The per-leg structure
+   here is what it would be built on.
+   **BUILT 2026-12-01, ON EXACTLY THAT STRUCTURE** — `tests/Feature/Journeys/
+   JourneyCrossTenantSweepTest`, which reads its population out of these two files' own `leg()`
+   labels so that "every step" is a measurement rather than a claim, and fails in both directions.
+   `P01-G3` STAYS PARTIALLY IMPLEMENTED, and the reason is now a different and much narrower one:
+   not "per endpoint rather than per step", but the one step of these two journeys that does not
+   exist — the online-gateway leg of §5 above. The full account, the measurements and the mutation
+   results are on the `P01-G3` row in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`; they are not
+   restated here, because a duplicated figure is only safe if something checks it.
 5. **The storefront API journey.** Both exercises drive the **web** storefront, which is the surface
    a shopper's browser actually uses. The API has its own equivalents —
    `POST api/{slug}/place-order`, `POST api/{slug}/product-return`,

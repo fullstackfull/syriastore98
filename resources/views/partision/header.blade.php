@@ -233,6 +233,27 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                         </a>
                     </li>
 
+                    {{-- PHASE 06 SUPPORT-002 -- «مساعدة سياقية»: help for the screen you are on.
+                         A LINK, not a dropdown, for the reason the bell above records in full. The
+                         component resolves the surface from the current route name; everything it
+                         says is in the component so this partial gains one line. --}}
+                    <x-ss.contextual-help-link />
+
+                    {{-- PHASE 06 SUPPORT-002, the other half -- «إعلانات المنصة»: what the platform
+                         tells its merchants. Added 2026-11-29 because the consolidated gates
+                         reported `merchant.announcements` as a delivered screen NO file named, so
+                         the only way to open it was to type its uri. The component carries the
+                         reasoning; this partial gains one line, as its sibling above did. --}}
+                    <x-ss.announcements-link />
+
+                    {{-- SUPPORT-004 / J30: the merchant's support-access consent screen was the
+                         THIRD delivered screen in this project reachable only by typing its uri.
+                         The component gates itself on `SupportAccessConsent::permits()` -- the same
+                         predicate the handler refuses 403 on -- so the link never advertises a
+                         screen that would refuse the reader. The gate is still the handler's; this
+                         is a courtesy. One line here, as its two siblings above. --}}
+                    <x-ss.support-access-link />
+
                     @if (auth()->user() && auth()->user()->type == 'admin')
                     <li class="web-browse-icon">
                         {{-- `rel="noopener noreferrer"`: this opens the merchant's own storefront

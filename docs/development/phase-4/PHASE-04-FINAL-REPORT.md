@@ -228,3 +228,66 @@ eighteen HIGH confirmed findings are still open, and both are owner decisions ra
 wallet is deliberately not created) and **P4-F046's live half** (the Benefit callback destination and
 the absent Benefit capture verification). The P4-F134 / P4-F135 coupon-recording pair is **done**
 (2026-11-20), which leaves P4-F138's `cart_id` contract.
+
+---
+
+## 9. What this report did not account for — added 2026-12-01
+
+**This section exists because `P04-GOV-01` named three things missing from this document, and the
+omissions were in a report whose own value is that it is honest about what it did not do.** They are
+added here rather than in the traceability matrix because the matrix is the audit's record and this
+is the closure document a reader opens first. Nothing below is new work; it is three statements this
+report should always have carried.
+
+### 9.1 `P4-1` — Storefront commerce correctness — is an OPEN package
+
+`PHASE-04-EXECUTION-PLAN.md` §6 carries it as **`### P4-1 — Storefront commerce correctness *(in
+progress)*`**, and it is the only one of the ten packages still so marked. This report reads as a
+closure and never says so.
+
+What is done inside it is real and is listed in the plan's own falsification table — the locale
+defect (`073de166`), `P4-F119` (editing a variant product stopped it selling), `P4-F004` (the guest
+basket keyed two different ways by its writer and its readers), the basket count with no store
+predicate, and the 61 undeclared storefront messages. What its own acceptance criterion still asks
+for is **"a storefront harness driving cart and checkout in BOTH languages, asserting the message
+language matches the page"**, and the variant-control question of plan §4.
+
+**So Phase 04 has nine closed packages and one in progress.** A reader who takes §1's one-line
+answer as "the phase is finished" is reading something this report does not say and should have
+denied explicitly.
+
+### 9.2 The six end-to-end journeys A–F are not accounted for, and five of them have no recoverable definition
+
+The plan's `P4-9` asks for **"End-to-end journeys A–F"** and this report never mentions them.
+`P04-P9-01` in the traceability matrix records why that is worse than an omission: a repo-wide grep
+for `Journey [A-F]` in `docs/` and `tests/` returns exactly one hit — the plan's own reference to
+*"Journey C in the directive"* — so **the lettered list came from an owner directive that is not in
+this repository, and five of the six letters have no definition anybody can recover.** Journey C is
+the exception: the plan names it outright.
+
+What exists instead is `tests/Feature/Journeys/CommerceJourneyTest`, which drives the journeys that
+ARE recoverable over real routes and **deliberately does not claim to be A–F**, because putting a
+fabricated scope under a real requirement id is the thing `CLAUDE.md` §4.1 forbids in its second
+direction. `docs/development/phase-4/evidence/journey-2026-12-01/` captures the rendered half.
+
+**The honest statement, which is what was missing: five of the six named journeys cannot be
+delivered until the owner supplies their definitions, and no engineering effort closes that.**
+
+### 9.3 Every one of the 94 confirmed findings now has a disposition — and a disposition is not a closure
+
+This report's headline counts only the HIGH set (*"sixteen of the eighteen HIGH confirmed findings
+are now closed"*). The other 76 were neither fixed nor individually dispositioned here.
+
+`docs/development/phase-4/PHASE-04-FINDINGS-DISPOSITIONS.md` now covers all 94, and it is
+**generated** by `tools/render-findings-dispositions.php` from the register's own confirmed sections
+plus where each id is actually named — not typed, because 94 hand-written lines would be 94 figures
+nobody checks. `tests/Unit/Governance/Phase04FindingDispositionsAreGeneratedTest` asserts the
+committed file is the generator's output.
+
+**Read its own warning before quoting it.** The document knows exactly one thing: WHERE each finding
+id is named. A test naming a finding proves somebody drove it; **it does not prove the finding is
+closed**, and several of these ids are named by tests that PIN a defect deliberately while an owner
+decision waits — `P4-F124`/`P4-F115` (the app-side cancel and the wallet credit), `P4-F126` (COD
+asserted `Paid` at creation), `P4-F080`'s stored-choice overwrite, `P4-F116`'s stale `stock_status`.
+The value is the inverse: an id named nowhere has no disposition at all, which is the condition
+`P04-GOV-01` existed to make visible, and that set is now **empty**.
