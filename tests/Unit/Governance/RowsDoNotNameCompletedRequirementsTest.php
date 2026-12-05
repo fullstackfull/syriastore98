@@ -203,6 +203,15 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
            claim about `P06-08`'s own state. */
         'OPS-001' => ['P06-08' => 'cites it for why human acceptance of /platform/operations stays owed — "which `P06-08`\'s rule keeps owed"'],
 
+        /* ADDED 2026-12-05 WITH THE ALERT LIMB (`OPS-003`). The same shape as the three above it,
+           and the sentence was read before this entry was written, as this file's own instruction
+           requires: the row records that threshold evaluation and automatic incident opening are
+           now built, and then cites `P06-08` for the one thing engineering cannot discharge — "`P06-08`
+           bars a VERIFIED COMPLETE here on the ordered reading alone". A plain reference to a rule,
+           not a claim about `P06-08`'s own state, and the row deliberately does NOT move: the
+           notification clause is still absent by `D2`'s ruling and no human acceptance exists. */
+        'OPS-003' => ['P06-08' => 'cites it as the rule barring promotion while the notification clause and acceptance are both still owed — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone"'],
+
         /* ADDED 2026-12-01 WITH THE PROMOTION OF `SAAS-003` AND `SAAS-006`. Promoting two rows in a
            family that cross-reference each other makes every neighbour's mention of them a new
            entry here, which is this census working rather than noise: ONE of the seven really had

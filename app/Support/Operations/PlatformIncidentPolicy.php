@@ -8,9 +8,19 @@ namespace App\Support\Operations;
  *
  * "إدارة الحوادث والتنبيهات والتشخيص" — incident, ALERT and diagnostics management. The incident
  * record is built (`PlatformIncidentLog`, `IncidentState`, `/platform/incidents`) and the
- * diagnostics are measured (`SaasPlatformResources`, `SaasPlatformOperations`). The ALERT is not,
- * and this class is the reason, written down where an engineer looking for it will find it rather
- * than only in a document that may not be read.
+ * diagnostics are measured (`SaasPlatformResources`, `SaasPlatformOperations`).
+ *
+ * THE ALERT LIMB IS NOW PART-BUILT, AND THE PART THAT IS MISSING IS THE PART THIS CLASS IS ABOUT.
+ * `App\Support\Operations\OperationalThresholdEvaluation` reads each configured figure and compares
+ * it with its line, and `App\Services\OperationalThresholdWatch` opens an incident for a figure past
+ * one. Both are inert as shipped, because both inputs they need are answers to the questions below
+ * and `config/platform_operations.php` holds none of them.
+ *
+ * WHAT IS STILL ABSENT IS NOTIFICATION — telling a human — and that is a ruling and not an
+ * omission: `D2` keeps outbound delivery disabled until approved configuration exists, and
+ * `openDecisions()['recipients']` is the question that would have to be answered first. So this
+ * class remains the reason the alert limb is incomplete, written down where an engineer looking for
+ * it will find it rather than only in a document that may not be read.
  *
  * ──────────────────────────────────────────────────────────────────────────────────────────────────
  * WHY A CLASS AND NOT A COMMENT
@@ -151,6 +161,55 @@ final class PlatformIncidentPolicy
         }
 
         return __('No threshold is applied to any figure here and nothing on this platform sends an alert: what counts as too deep a queue, too full a disk or too many failures, and who should be told, are decisions that have not been taken.');
+    }
+
+    /**
+     * HOW A ROW GETS INTO THE INCIDENT LOG — the long form, for the log's own screen.
+     *
+     * IT USED TO BE A CONSTANT IN THE VIEW AND IT HAD TO STOP BEING ONE, for exactly the reason
+     * {@see self::noAlertingNotice()} records of its own sentence: the state behind it became
+     * variable. `OperationalThresholdWatch` can open an incident for a figure whose line AND
+     * severity the owner has recorded, so *"Nothing opens an incident by itself. There is no
+     * threshold anywhere in this product"* is false the moment both are written — and it was sitting
+     * in `platform_incidents/index` as a literal, with nothing able to go red.
+     *
+     * IT BRANCHES ON {@see PlatformOperationsControls::anythingCanOpenAnIncident()} AND NOT ON
+     * WHETHER A THRESHOLD IS CONFIGURED. Those are different questions and the difference is a
+     * false claim in the dangerous direction: a line with no severity beside it files nothing, so a
+     * notice keyed on the threshold alone would tell an operator the platform was watching itself
+     * when all it was doing was showing them a number.
+     *
+     * THE UNCONFIGURED BRANCH IS THE OLD STRING, BYTE FOR BYTE. It is what the shipped product
+     * does, the existing screen tests assert those words, and a translation already exists for them.
+     *
+     * AND BOTH BRANCHES SAY NOTHING IS SENT, which no configuration changes — `D2` keeps outbound
+     * delivery disabled until approved configuration exists. `IncidentOpeningNoticeTest` drives
+     * both branches and the third state between them, because a one-branch test cannot tell a
+     * function of the state from a constant.
+     */
+    public static function howIncidentsAreOpenedNotice(): string
+    {
+        if (PlatformOperationsControls::anythingCanOpenAnIncident()) {
+            return __('A threshold and a severity are configured for at least one figure, so the platform can open a row here by itself when that figure reaches its line. Everything else here was written by a person who noticed something, and nothing is sent to anybody either way: no recipient or channel has been approved and nothing is built to deliver one.');
+        }
+
+        return __('Nothing opens an incident by itself. There is no threshold anywhere in this product and nothing sends an alert, so every row here was written by a person who noticed something.');
+    }
+
+    /**
+     * THE SAME FACT IN ONE LINE, for the operator dashboard's link to the log.
+     *
+     * A SECOND METHOD AND NOT A PARAMETER, on the same reasoning as the two no-alerting notices:
+     * the two are two sentences a translator has to be given whole, and one of them has to fit
+     * under a link.
+     */
+    public static function howIncidentsAreOpenedSummary(): string
+    {
+        if (PlatformOperationsControls::anythingCanOpenAnIncident()) {
+            return __('What went wrong with the platform, what was done about it, and by whom. Written by hand, and by the platform itself for a figure past its configured threshold — nothing is sent to anybody either way.');
+        }
+
+        return __('What went wrong with the platform, what was done about it, and by whom. Written by hand: nothing opens an incident by itself.');
     }
 
     /**

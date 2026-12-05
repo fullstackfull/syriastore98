@@ -142,6 +142,20 @@ final class PlatformOperationsControls
     }
 
     /**
+     * The key a paired threshold entry records its line under.
+     *
+     * TWO FORMS, AND THE BARE NUMBER IS STILL THE CONSERVATIVE ONE. An entry may be a plain number
+     * — *watch this figure and show it* — or `['value' => n, 'severity' => s]`, which additionally
+     * says what kind of incident a breach is. Both halves of that pair are the owner's answer to
+     * one question, which is why they live in one entry rather than in a sixth control: `J42` names
+     * five and the register names the same five, and a key with no question was invented.
+     */
+    public const THRESHOLD_VALUE_KEY = 'value';
+
+    /** The key a paired threshold entry records the severity of its breach under. */
+    public const THRESHOLD_SEVERITY_KEY = 'severity';
+
+    /**
      * The threshold for one figure, or null when none is set.
      *
      * NULL FOR AN UNKNOWN FIGURE, not for an unset one only: a caller asking about a figure this
@@ -151,8 +165,63 @@ final class PlatformOperationsControls
      * A value is a threshold only if it is numeric and not negative. A negative threshold on any of
      * the five figures is unsatisfiable or always satisfied, and either way it is a typo rather than
      * a decision; the conservative reading of a typo is UNSET.
+     *
+     * AN ENTRY WITH NO LINE IN IT IS NOT A THRESHOLD, which is what keeps `[]` refused in both
+     * forms: the empty array carries no {@see self::THRESHOLD_VALUE_KEY}, so it is read exactly as
+     * a missing key is.
      */
     public static function thresholdFor(string $figure): ?float
+    {
+        $value = self::thresholdEntryValue($figure);
+
+        if (! is_int($value) && ! is_float($value)) {
+            return null;
+        }
+
+        return $value < 0 ? null : (float) $value;
+    }
+
+    /**
+     * THE SEVERITY A BREACH OF THIS FIGURE OPENS AN INCIDENT AT, or null — which means NO INCIDENT.
+     *
+     * The second half of the thresholds answer, and the half that decides whether
+     * {@see \App\Services\OperationalThresholdWatch} may write anything at all. Null is the shipped
+     * answer and the conservative one: `IncidentSeverity` deliberately attaches no default to
+     * anything, so choosing one here on an owner's behalf would be inventing the operations policy
+     * that `J42`'s second sentence declines to invent.
+     *
+     * THREE REFUSALS, EACH IN THE DIRECTION THAT REFUSES:
+     *
+     *   - an undeclared severity is not a severity — a typo must not file incidents under a word no
+     *     screen can render — while the LINE it sits beside survives, because refusing to watch a
+     *     figure over a typo in a different field would be a wider failure than ignoring the typo;
+     *   - a severity on an entry whose line is unusable is refused too, or a figure nothing watches
+     *     could still open incidents;
+     *   - a severity for a figure this platform does not measure is refused with the figure.
+     */
+    public static function incidentSeverityFor(string $figure): ?string
+    {
+        if (self::thresholdFor($figure) === null) {
+            return null;
+        }
+
+        $entry = self::thresholdEntry($figure);
+
+        if (! is_array($entry) || ! array_key_exists(self::THRESHOLD_SEVERITY_KEY, $entry)) {
+            return null;
+        }
+
+        $severity = $entry[self::THRESHOLD_SEVERITY_KEY];
+
+        if (! is_string($severity) || ! IncidentSeverity::exists($severity)) {
+            return null;
+        }
+
+        return $severity;
+    }
+
+    /** One figure's configured entry, in whichever of the two forms it was written. */
+    private static function thresholdEntry(string $figure): mixed
     {
         if (! in_array($figure, self::THRESHOLD_FIGURES, true)) {
             return null;
@@ -164,13 +233,47 @@ final class PlatformOperationsControls
             return null;
         }
 
-        $value = $configured[$figure];
+        return $configured[$figure];
+    }
 
-        if (! is_int($value) && ! is_float($value)) {
-            return null;
+    /** The line out of either form, untyped — {@see self::thresholdFor()} decides whether it is one. */
+    private static function thresholdEntryValue(string $figure): mixed
+    {
+        $entry = self::thresholdEntry($figure);
+
+        if (is_array($entry)) {
+            return array_key_exists(self::THRESHOLD_VALUE_KEY, $entry)
+                ? $entry[self::THRESHOLD_VALUE_KEY]
+                : null;
         }
 
-        return $value < 0 ? null : (float) $value;
+        return $entry;
+    }
+
+    /**
+     * THE FIGURES THAT CAN REALLY MAKE THE PLATFORM OPEN AN INCIDENT: both halves answered.
+     *
+     * A SEPARATE QUESTION FROM "IS A THRESHOLD CONFIGURED", AND KEEPING THEM SEPARATE IS THE WHOLE
+     * POINT. A line with no severity beside it is watched, compared and shown, and files nothing —
+     * so a surface keyed on {@see self::isConfigured()} would start telling an operator that the
+     * platform opens its own incidents while it still could not open one. Two operator screens say
+     * in words that nothing opens an incident by itself, and this is the one reader both of their
+     * sentences branch on.
+     *
+     * @return list<string>
+     */
+    public static function figuresThatCanOpenAnIncident(): array
+    {
+        return array_values(array_filter(
+            self::THRESHOLD_FIGURES,
+            static fn (string $figure): bool => self::incidentSeverityFor($figure) !== null
+        ));
+    }
+
+    /** Can anything at all? A BOOLEAN AND NEVER A COUNT — a count in a sentence puts a digit in a notice. */
+    public static function anythingCanOpenAnIncident(): bool
+    {
+        return self::figuresThatCanOpenAnIncident() !== [];
     }
 
     /**
