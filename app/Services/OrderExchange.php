@@ -129,19 +129,41 @@ use Illuminate\Support\Facades\Log;
  * own cause for that gateway and no reference. *"Missing credentials or provider capabilities are
  * genuine dependencies, not authorization to fabricate functionality."*
  *
- * **THE COLLECTION DIRECTION HAS NO PLATFORM RAIL AT ALL, AND THIS FILE SAYS SO INSTEAD OF
- * PRETENDING.** Measured over `app/`: nothing first-party can charge a customer for an amount owed on
- * an already-delivered order. The nearest two are not it — the `PartialPayments` module's
- * `pending_payment` is a VENDORED table driven by the shopper at a checkout, and
- * `CodCollectionService::record()` records cash a courier **already took** rather than requesting
- * any. So the amount is recorded as `COLLECTION_DUE` with {@see RAIL_NO_PLATFORM_COLLECTION}, and
- * **nothing in this class can ever mark a collection settled**: there is no code path that writes
- * `SETTLEMENT_SETTLED` for the collect direction.
+ * **THE COLLECTION DIRECTION NOW HAS A RAIL. `J330` WAS ANSWERED ON 2026-12-05 AND THE TWO
+ * PARAGRAPHS THAT USED TO BE HERE SAID THE OPPOSITE** — *"THE COLLECTION DIRECTION HAS NO PLATFORM
+ * RAIL AT ALL"* and *"nothing in this class can ever mark a collection settled"*. Both were true
+ * when written, both are now false, and leaving them would have been the document-contradicts-the-
+ * code hazard rather than a stale aside: a reader would have concluded that
+ * {@see settleCollectionFrom()} was dead code.
  *
- * **WHETHER AN EXCHANGE SHOULD INSTEAD BE REFUSED while no rail can settle its difference is an
- * OWNER question, raised as `J330`** in `docs/development/phase-4/PHASE-04-J40-J41-J74-EXCHANGE-AND-RESTOCK.md`.
- * Recording it is the option that removes no functionality and fabricates nothing; refusing it would
- * make exchanges unusable on this platform today. Engineering does not get to pick which.
+ * **WHAT WAS MEASURED, AND IT STILL HOLDS AS THE REASON THE QUESTION WAS RAISED.** Over `app/`:
+ * nothing first-party could charge a customer for an amount owed on an already-delivered order. The
+ * nearest two were not it — the `PartialPayments` module's `pending_payment` is a VENDORED table
+ * driven by the shopper at a checkout, and `CodCollectionService::record()` records cash a courier
+ * **already took** rather than requesting any. The owner's answer was to BUILD the rail
+ * (option C) rather than refuse the exchange (option B) or leave it uncollectable (option A).
+ *
+ * So:
+ *
+ *   * **{@see ExchangeDifferenceCollection} is the rail** — request, customer acceptance, provider
+ *     confirmation — and {@see settleCollectionFrom()} is the ONE door from `COLLECTION_DUE` to
+ *     `SETTLEMENT_SETTLED` in the collect direction. It is unreachable without a provider reference
+ *     by TYPE, not by discipline: `ExchangeCollectionOutcome::settled()` throws without one.
+ *   * **NAMING A RAIL IS NOT COLLECTING.** Birth still writes `COLLECTION_DUE`; what changed is
+ *     which rail is named — {@see RAIL_PLATFORM_COLLECTION_REQUEST} where the mechanism's table
+ *     exists, {@see RAIL_NO_PLATFORM_COLLECTION} where it does not. **Production execution of that
+ *     migration is NOT authorised**, so every live environment still reports the absent rail, and
+ *     `J41OrderExchangeTest` drives BOTH worlds rather than whichever one the test tree happens to
+ *     be in.
+ *   * **NO SHIPPED GATEWAY RETURN CALLS `confirm()` YET**, which is a genuine dependency and is
+ *     stated as one here as well as in the service: this platform has no first-party endpoint that
+ *     charges a card for an amount owed on an already-delivered order, and inventing one is a
+ *     gateway integration with credentials. Until one exists the rail reaches `accepted` and stops,
+ *     which is an honest pending state and not a settlement.
+ *
+ * The full resolution, including what each of the ruling's six obligations is satisfied by, is the
+ * dated `J330` subsection of
+ * `docs/development/phase-4/PHASE-04-J40-J41-J74-EXCHANGE-AND-RESTOCK.md`.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  * 6. "NO DOUBLE INVENTORY MOVEMENT" — TWO MOVEMENTS FOR THE PAIR, AND THE OTHER ONE IS NOT OURS
