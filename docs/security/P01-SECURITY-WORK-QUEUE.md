@@ -9125,6 +9125,124 @@ which a harmless value proves exactly as well, and both repositories are public.
 
 ---
 
+## P1-SEC-102 — the two storefront **price-quote** endpoints price **any tenant's** product for an **anonymous** caller, through any store's slug — **FIXED on the branch 2026-12-05 by a host route-level rule; found by `P05-09`'s authenticated-route inventory; nothing is deployed**
+
+**THE SHAPE.** `BoostSalesController::product_price()` and `FrequentlyProductController::product_price()` are the same
+vendored handler to the byte apart from one body key (`product_id_selected` / `product_selected`). Both open:
+
+```php
+$product_id = Product::find($request->product_id);                  // no tenant predicate anywhere
+$store      = Store::where('slug', request()->segment(1))->first();
+...
+$subtotal   = $request->price +/- $product_id->sale_price;           // and it is RETURNED
+```
+
+`Product` carries `StoreScope` and is **absent from `config/tenancy.php` `scoped_models`**, so `StoreScope::isActiveFor()`
+short-circuits and the model adds **no predicate for any principal** — the same column as the S19 stock drain and
+`GAP-234`. `$request->price` is the caller's own, so the answer discloses the foreign `sale_price` by subtraction, and with
+`price = 0` it discloses it outright. Both routes are `POST {storeSlug}/...` in the module's bare `['web']` group: no
+authentication, no `PlanModuleCheck`.
+
+**MEASURED BEFORE THE FIX**, anonymously, through store A's slug, on both routes:
+
+| input | answer |
+|---|---|
+| store A's own product (`status 1`, `sale_price 10.00`) | `200 {"subtotal":10,...}` |
+| store B's product, **`status 0`** (`sale_price 777.00`) | `200 {"subtotal":777,...}` |
+| an id no product has | **`500`** |
+
+So three findings in one handler, and the fix closes all three: **(a)** a cross-tenant read of commercially sensitive
+pricing — the product driven is `status = 0`, i.e. published on no storefront, so this is not public data reached by an odd
+route but another merchant's unreleased price for a caller with no credential; **(b)** an **enumeration oracle** over
+`products`, a valid id answering 200 against 500 for an absent one; **(c)** an anonymous 500 on a bare guess, which is (b)'s
+log-flooding half.
+
+**THE MIS-CLASSIFICATION IS PART OF THE FINDING.** `App\Support\Modules\VendoredMarketingRouteInventory` had dispositioned
+the BoostSales route `storefront`, which in that vocabulary means *acting inside the tenant the slug resolves to* — taken
+from the slug prefix rather than from the body. It is now `guarded`, with the measurement in its note. A `storefront`
+disposition is a classification and not a clean bill; this is the first case where the distinction was load-bearing.
+
+**THE FIX, HOST-SIDE** (`packages/workdo/` is not edited): `App\Http\Middleware\ModuleStorefrontInputGuard` already owns
+storefront routes whose body names a product and already carries the predicate (`productOfStoreOrAbsent()`, P1-SEC-34), so
+the two route names were added to its `ROUTE_NAMES` with a `priceQuote()` arm, and both manifest keys became
+`guarded:ModuleStorefrontInputGuard` — a category `RouteCensusGateTest` verifies against that guard's own constant, so a
+rule claimed and not on the route is a red build. Three deliberate choices:
+
+* **THE SLUG IS RESOLVED THROUGH THE SHARED HELPER `getRouteStoreId()`**, which is what `ModuleCartWriteGuard` — the
+  already-merged sibling on the CART half of these same two vendored handlers — uses, so the two guards on the same two
+  routes cannot drift. The guard additionally requires the route parameter and `request()->segment(1)` to **agree**, because
+  the handlers read the segment and not the parameter: `ComparesRowOwnership`'s standing error is a guard that authorises one
+  row while the handler acts on another, and `P1-SEC-97` is the collation half of the same lesson. **A first version used
+  `DB::table('stores')` here and that was measured costing four red census assertions across three files** — the app-side
+  raw-entry-point total moved 361 → 362 — for a lookup the host already had; the helper resolves through Eloquent and the
+  censuses do not move.
+* **AN ABSENT `product_id` IS NOT REFUSED**, for `ModuleCartWriteGuard`'s measured reason: turning a handler's own
+  missing-input error into a 403 is a visible regression for an ordinary mis-click, and absence discloses nothing — the
+  handler answers the same way for every caller, which is not an oracle.
+* **NOBODY IS EXEMPT, THE OPERATOR INCLUDED** (`P1-SEC-68`'s shape-before-whose rule): the question is what *this shop*
+  charges for a product, and a shop cannot answer it for a product it does not sell whoever is asking.
+
+**THE TWIN IS COVERED IN THE SAME CHANGE**, which is this repository's own precedent and not scope creep: `ModuleCartWriteGuard`
+already covers **both** modules' `product_cartlist` for exactly this reason — *"a guard that covered only the reachable one
+would make that a silent regression"*.
+
+**WHAT THIS DOES NOT CLOSE, AND WHY THE LINE IS WHERE IT IS — MEASURED, NOT ARGUED.** The rule is store membership, not
+publication, so an anonymous caller can still learn an **unpublished price of the shop they are browsing** by walking ids
+within that one store. That axis is a visibility question about a single tenant's own data rather than the cross-tenant one,
+and it is deliberately left open because closing it would break the module: both modules' own `ViewComposer` offers the
+popup's products as `Product::whereIn('id', $boost_sale_product_id)->where('store_id', $store->id)->where('variant_product', 0)`
+with **no `status` predicate**, so the popup can display a `status = 0` product and a guard demanding `status = 1` would
+refuse a quote for a product the shop is showing — the live-UI regression `LotterySettingProductOwnershipGuard` had to be
+corrected for. The sibling `ModuleCartWriteGuard` draws the same line. The residual is real: the storefront's own catalogue
+reads DO carry `where('status', 1)` (`HomeController`, and `CUST-003` records the typeahead case). **It is a product
+decision about what a shop's own popup may offer, not a tenancy hole**, and
+`StorefrontPriceQuoteTenantScopeTest::test_the_rule_is_store_membership_and_not_publication_status` pins today's behaviour
+in both modules so it cannot move without somebody reading this paragraph.
+
+**ONE REVIEW POINT ON THE FIX ITSELF, measured and clean today.** `FrequentlyProduct`'s route name is the generic
+`get.sale.price`, and this guard keys on route names — so a future route reusing that name would be judged by the price-quote
+arm. Measured on the booted table: both names resolve to exactly **one** uri each, no collision. And the failure direction is
+closed, not open: the arm refuses a route that has no `storeSlug` parameter or whose slug is not the first path segment,
+rather than passing it through unchecked.
+
+**EVIDENCE, DRIVEN FAILING-FIRST.** `tests/Feature/Security/StorefrontPriceQuoteTenantScopeTest` — **14 passed, 52
+assertions**, 7 cases on each of the two routes through a data provider. **RED first: 12 failed, 2 passed**, the two that
+passed being the positive controls (so the fixture was proved to reach the handler before anything was asserted about
+refusals), and the failures reading `Answer: {"subtotal":777,...}` and *"an id no product has answers 500"*. **Reverting
+the fix** — removing the two names from `ROUTE_NAMES` — returns **exactly 12 failed, 2 passed**, and restoring it returns
+46 passed with `ModuleStorefrontInputGuardTest`. The four token classes are driven separately: anonymous, a signed-in
+shopper of the *other* store, a merchant session and the platform operator. `ModuleStorefrontInputGuardTest` now loads
+`BoostSales` and `FrequentlyProduct` so its premise loop — every name in `ROUTE_NAMES` is a registered route — still covers
+the guard's whole rule set rather than exempting the new names.
+
+**A CENSUS FIGURE MOVED, AND THIS LANE DELIBERATELY DID NOT EDIT IT.** The fix re-categorises two keys in
+`App\Support\ModuleRouteManifest::ANONYMOUS_BY_DESIGN` — `POST {storeSlug}/boost-sales-price` and
+`POST {storeSlug}/frequently_product_price` — from `storefront` to `guarded:ModuleStorefrontInputGuard`, which is the
+established vocabulary for a route this guard acts on (three keys already carried it, and `RouteCensusGateTest` verifies a
+`guarded:<Class>` category against the named guard's real rule set). **Measured on the booted constant: `storefront` 100 → 98,
+`guarded:ModuleStorefrontInputGuard` 3 → 5, total 243 unchanged.** Leaving the two keys as `storefront` would have kept the
+number still while understating the containment — the ratchet evasion CLAUDE.md §1 names — so the categorisation is right and
+the figure is what moved.
+
+**The one live assertion of the old figure is RED on the branch and is left red on purpose:**
+`tests/Unit/Modules/ModulePaymentFlowsTest::test_the_manifest_keys_the_payment_rule_reaches_are_exactly_these`, whose last
+statement is a premise `assertSame(100, …)` over the `storefront` category — *"premise: the storefront category is the 100 keys
+the boundary document says it is / Failed asserting that 98 is identical to 100"*. The same figure is restated in that method's
+own docblock (*"24 of its 100 keys are a payment"*). The method's SUBJECT assertion — which manifest keys the payment rule
+reaches, by category and by role — passes unchanged, so what moved is the premise count and nothing about payments. This
+lane's dispatch forbids editing a census figure and requires the delta and its causing file to be reported instead, so the
+integrator re-measures and owns the number; the causing file is `app/Support/ModuleRouteManifest.php` (two keys) in the commit
+that carries this entry.
+
+**Two further restatements of that figure were ALREADY stale before this change**, and are historical audit records rather than
+live ratchets — `docs/development/phase-1/P01-IN-REVIEW-AUDIT-FINDINGS.md` quotes the category census twice as *"storefront 100,
+payment-callback 93, oauth 16, guarded 16, inert 8, own-credential 6, webhook 2, owner-exemption 2"* against a live
+`payment-callback` of **87** and a guarded total of **22** before this change (**24** after it). Nothing asserts either copy. They are named here so the
+integrator's re-measurement is one pass over all of them rather than three discoveries, and as one more instance of the rule
+that a duplicated figure is only safe if something checks it.
+
+---
+
 ## P1-SEC-100 — **WITHDRAWN on 2026-12-03, the same day it was raised, by the lane that raised it.** It claimed the two Marketing `note_store()` handlers were a cross-tenant write. **Both routes were already guarded, already fixed, and already covered by passing tests** — the claim was an artefact of three instrument errors, and it is kept because each is a trap this project keeps paying for
 
 **There is no finding here.** `App\Support\ModuleRouteManifest` carries

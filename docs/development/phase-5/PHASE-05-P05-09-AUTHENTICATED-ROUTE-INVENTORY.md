@@ -285,10 +285,10 @@ Re-measured by the evidence script rather than restated, and these are the figur
 
 | module | routed | route-authenticated | authenticated | ownership-gated | plan-checked |
 |---|---|---|---|---|---|
-| BoostSales | 11 | 0 | 9 | 1 | 0 |
+| BoostSales | 11 | 0 | 9 | 2 | 0 |
 | Campaigns | 81 | 0 | 55 | 25 | 36 |
 | Marketing | 76 | 62 | 62 | 41 | 62 |
-| **total** | **168** | **62** | **126** | **67** | **98** |
+| **total** | **168** | **62** | **126** | **68** | **98** |
 
 Handlers unaccounted for: **0**, in all three modules. Declared residuals: **1** (Marketing's, which
 is `P1-SEC-77` (d), the owner's).

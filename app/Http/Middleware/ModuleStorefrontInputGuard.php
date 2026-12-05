@@ -44,7 +44,21 @@ use Symfony\Component\HttpFoundation\Response;
 class ModuleStorefrontInputGuard
 {
     /** The route NAMES this guard acts on (RouteCensusGateTest reads it to prove a manifest `guarded:ModuleStorefrontInputGuard` key is really covered). */
-    public const ROUTE_NAMES = ['spamprevent.store', 'fetch.comments', 'spamprevent.admin.store', 'spamprevent.edit', 'spamprevent.destroy', 'product_review.store', 'skip.cart.empty'];
+    public const ROUTE_NAMES = ['spamprevent.store', 'fetch.comments', 'spamprevent.admin.store', 'spamprevent.edit', 'spamprevent.destroy', 'product_review.store', 'skip.cart.empty',
+        'boost.sales.get.sale.price', 'get.sale.price'];
+
+    /**
+     * The two price-quote routes, and the slug parameter each declares.  P1-SEC-102.
+     *
+     * Kept as a map rather than a second `match` arm list so that the handler's own store resolution
+     * and this guard's cannot drift: both routes are declared `{storeSlug}/...`, and the vendored
+     * handlers resolve the store from `request()->segment(1)`, which for these two uris IS that
+     * parameter. `priceQuote()` asserts the two agree rather than assuming it.
+     */
+    private const PRICE_QUOTE_ROUTES = [
+        'boost.sales.get.sale.price' => 'storeSlug',
+        'get.sale.price' => 'storeSlug',
+    ];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -62,7 +76,93 @@ class ModuleStorefrontInputGuard
             'spamprevent.edit', 'spamprevent.destroy' => $this->threadOfOwnCustomer($request, $next, $route->parameter('spamprevent')),
             'product_review.store' => $this->review($request, $next, $route->parameter('storeSlug')),
             'skip.cart.empty' => $this->emptyOwnCart($request, $next),
+            'boost.sales.get.sale.price', 'get.sale.price' => $this->priceQuote($request, $next, $route),
         };
+    }
+
+    /**
+     * A SHOP QUOTES FOR WHAT IT SELLS.  P1-SEC-102, found by P05-09's authenticated-route inventory.
+     *
+     * `BoostSalesController::product_price()` and `FrequentlyProductController::product_price()` are
+     * the same handler to the byte apart from one body key, and both open
+     *
+     *     $product_id = Product::find($request->product_id);   // no tenant predicate anywhere
+     *     $subtotal   = $request->price +/- $product_id->sale_price;   // and it is RETURNED
+     *
+     * with `Product` absent from `config/tenancy.php` `scoped_models`, so `StoreScope` adds nothing
+     * for any principal. MEASURED before this arm existed, anonymously through store A's slug: a
+     * store-B product with `status = 0` came back as `{"subtotal":777}`, and an id no product has
+     * came back 500 -- a cross-tenant read of unpublished pricing plus an enumeration oracle over
+     * the whole table, with no credential at all.
+     *
+     * THE RULE IS THE SAME ONE `productOfStoreOrAbsent()` ALREADY ENFORCES for the review and
+     * comment doors (P1-SEC-34), and it is reused rather than copied: a second copy of a predicate
+     * is the hazard this repository has measured being wrong AND passing.
+     *
+     *   - the slug must resolve a store, through the same shared helper the sibling cart guard uses,
+     *     so that what is AUTHORISED here and what the handler ACTS ON cannot be two different rows
+     *     -- which is `ComparesRowOwnership`'s standing error and `P1-SEC-97`'s collation lesson. A
+     *     slug the helper cannot resolve is refused;
+     *   - a `product_id` that is PRESENT must name a product of that store;
+     *   - ABSENT is not refused, for the reason `ModuleCartWriteGuard` records: turning a handler's
+     *       own missing-input error into a 403 is a visible regression for an ordinary mis-click,
+     *       and an absent key discloses nothing -- the handler answers the same 500 for every
+     *       caller, which is not an oracle.
+     *
+     * NOBODY IS EXEMPT, THE PLATFORM OPERATOR INCLUDED: `P1-SEC-68`'s shape-before-whose rule. The
+     * question is what THIS shop charges for a product, and a shop cannot answer it for a product
+     * it does not sell whoever asks. `StorefrontPriceQuoteTenantScopeTest` pins that decision.
+     *
+     * NOT A `status` CHECK, AND THAT IS MEASURED RATHER THAN CONCEDED: both modules' own
+     * `ViewComposer` offers the popup's products with no `status` predicate, so a rule demanding
+     * `status = 1` would refuse a quote for a product the shop's popup is DISPLAYING. The sibling
+     * `ModuleCartWriteGuard` draws the line in the same place. The residual -- an anonymous caller
+     * can price an unpublished product of the shop they are browsing -- is recorded under
+     * `P1-SEC-102` as a product decision, and pinned in both modules so it cannot move silently.
+     *
+     * ON THE ROUTE-NAME KEY: `FrequentlyProduct`'s name is the generic `get.sale.price`. Measured on
+     * the booted table, both names resolve to exactly one uri, and the failure direction is closed
+     * rather than open -- a route with no `storeSlug`, or whose slug is not the first segment, is
+     * REFUSED here rather than passed through unchecked.
+     */
+    private function priceQuote(Request $request, Closure $next, \Illuminate\Routing\Route $route): Response
+    {
+        $parameter = self::PRICE_QUOTE_ROUTES[(string) $route->getName()] ?? 'storeSlug';
+        $slug = $route->parameter($parameter);
+
+        /*
+         * WHICH SLUG THE HANDLER WILL USE. Both vendored handlers read `request()->segment(1)`, not
+         * the parameter -- `ComparesRowOwnership`'s standing error is a guard that authorises one
+         * row while the handler acts on another -- so the two are required to agree. For these uris
+         * they do by construction; a module update that moves the slug out of the first segment
+         * makes this refuse rather than silently check the wrong store.
+         */
+        if (! is_string($slug) || $slug === '' || $slug !== (string) $request->segment(1)) {
+            return $this->deny($request);
+        }
+
+        /*
+         * `getRouteStoreId()`, THE SHARED HELPER, AND NOT A LOOKUP OF THIS GUARD'S OWN.
+         *
+         * `ModuleCartWriteGuard` -- the already-merged sibling on the CART half of these same two
+         * vendored handlers -- resolves the slug's store with it, so guard and guard cannot drift on
+         * the same two routes. It reads the `storeSlug` parameter, falls back to `{slug}`, memoises
+         * per request and resolves through Eloquent (`Store::where('slug', $slug)->value('id')`),
+         * which is the same row the handlers' own `->first()` takes: `Store` is absent from
+         * `config/tenancy.php` `scoped_models` and carries no scope, so neither form adds a
+         * predicate and the two cannot disagree.
+         *
+         * It also keeps this guard out of the raw-query censuses. A `DB::table('stores')` here was
+         * measured moving `RawQueryTenancyInventoryTest`'s app total by one and reddening four
+         * assertions across three files -- a real cost for a lookup the host already had.
+         */
+        $storeId = getRouteStoreId();
+
+        if ($storeId === null || ! $this->productOfStoreOrAbsent($request, (int) $storeId)) {
+            return $this->deny($request);
+        }
+
+        return $next($request);
     }
 
     /**
