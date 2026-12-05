@@ -270,6 +270,11 @@
     </section>
 
     @endif
+     {{-- PRD-005 — the merchant's own complementary products, ABOVE the vendored
+          "Frequently bought together" strip the hook renders. Order matters: what the merchant
+          stated comes before what a random same-category query produced. The include renders
+          nothing at all when the merchant has chosen none. --}}
+     @include('front_end.pages.complementary-products')
      @include('front_end.hooks.product_detail_slider')
     {{-- tab section. --}}
     @include('front_end.pages.bestseller')

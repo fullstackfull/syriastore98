@@ -1618,6 +1618,33 @@ run_one verify-prd-catalogue-migrations-on-mysql \
   "PRDCAT_MYSQL_PASSWORD=${PASS}"
 
 
+# -------------------------------------------------------------------------------------------
+# PRD-005 -- the complementary-products migration ("منتجات مكملة").
+#
+# WHAT ONLY A REAL ENGINE CAN SAY HERE. `RepositoryTableSchema::compareWhatThisDriverCanAnswer()`
+# is explicit that on SQLite the comparison falls back to column names, nullability, the primary
+# key and the index set, so the FULL byte comparison between `ProductComplementSchema`'s heredoc
+# and what MySQL really builds runs nowhere else. CLAUDE.md §1 records the general hazard with a
+# measurement: `$table->float()` emits a MySQL `double`, and a money caveat was attached and then
+# withdrawn on exactly that. A predicted DDL is a guess until this has run.
+#
+# AND IT DRIVES THE ONE CLAIM THAT LETS THIS REQUIREMENT BE BUILT WITHOUT AN OWNER DECISION: that
+# the table carries no price and no quantity. `PRD-005` is three nouns -- fixed bundles, FLEXIBLE
+# bundles and complementary products -- and only the third is unowned; bundle pricing is
+# `PRICE-003` and reserved. So the harness ADDS a `price` column and asserts the guard refuses the
+# table and names it, rather than leaving "there is no price column" as a sentence in a docblock
+# that a later migration could quietly falsify.
+#
+# It also proves the pair unique key refuses a duplicate with the engine's own 1062 while leaving
+# the MIRROR pair storable (A-suggests-B and B-suggests-A are different facts a merchant states
+# separately), and that `down()` is a no-op that leaves every row -- these rows are a merchant's
+# own statement about their catalogue and exist in no other table, so nothing reconstructs them.
+run_one verify-prd005-complements-migration-on-mysql \
+  "PRD005_MYSQL_SOCKET=${SOCK}" "PRD005_MYSQL_HOST=${HOST}" "PRD005_MYSQL_PORT=${PORT}" \
+  "PRD005_MYSQL_DATABASE=prd005_verify" "PRD005_MYSQL_USERNAME=${USER_NAME}" \
+  "PRD005_MYSQL_PASSWORD=${PASS}"
+
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then

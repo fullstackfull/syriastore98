@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,401 Blade
+ * **2,002 of the 2,379 raw-print sites are safe by shape. 377 are named here**, out of 1,404 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1058,7 +1058,52 @@ final class UnescapedOutputCensusTest extends TestCase
            both, not assumed: every interpolation is `{{ }}`, the two `Form::` calls return
            `Htmlable` and are escaped-safe, and the only `{{--` matches are the files' own comment
            delimiters -- so the other five figures did NOT move: 500, 2,356, 377, 1,979, 1,883. */
-        $this->assertSame(1401, count(Census::bladeFiles($this->root())),
+
+        /* A TENTH MOVE, AND THE THIRD CONSECUTIVE ONE SETTLED IN A MERGE RATHER THAN IN A LANE.
+           TWO lanes each measured 1,402 from DIFFERENT bases and neither number is true here:
+           the q-comm lane went 1,399 -> 1,402 on three views, this tree already stood at 1,401
+           having taken two views from the a-price lane, and 1,401 + 3 is neither of the figures
+           either lane recorded. The figure below was measured by calling `Census::bladeFiles()`
+           on THIS merged checkout, and so were all five figures under it -- each lane's claim
+           that its own views moved none of the other five is a claim about ITS tree and is
+           re-measured here rather than inherited. Both lanes' paragraphs are kept verbatim
+           above and below, because their reading of those five files is the evidence and is not
+           reproducible from the number. The pattern is now worth naming: a lane CANNOT state
+           this figure correctly, because it is a property of the integrated tree. */
+
+        /* THE q-comm LANE'S OWN PARAGRAPH, KEPT VERBATIM. It called this the ninth move and the
+           only figure that moved, which was true OF ITS TREE and is not true of this one -- the
+           note above is the merged measurement. Its reading of the three files is the evidence.
+           [2026-12-05, `PRD-005` and section 04-D
+           bullet 10, one lane]: THREE first-party Blade files --
+           `resources/views/product_complement/index` (the merchant's complementary-products
+           screen), `resources/views/front_end/pages/complementary-products` (the storefront
+           section that prints them) and `resources/views/reports/delivery_performance` (the
+           carrier-performance report). NONE holds a raw print -- read, not inferred: every
+           interpolation in all three is `{{ }}`, a `trans_choice()` or a
+           `<x-ss.*>`/`<x-product-card>` component attribute, and the only `{{--` matches are
+           their own comment delimiters. ALL SIX were re-measured in ONE pass on this tree by
+           calling the census helpers directly, which is the discipline the entry above records
+           having to learn four times, and five did not move:
+
+             bladeFiles      1,399 -> 1,402   the three views named above
+             scannableFiles    503 ->   503   UNCHANGED
+             sites           2,379 -> 2,379   UNCHANGED
+             unsafe            377 ->   377   UNCHANGED
+             safe by shape   2,002 -> 2,002   UNCHANGED
+             Form::/Html::   1,906 -> 1,906   UNCHANGED
+
+           NONE OF THE THREE ADDS A `Form::` SITE, which is why the 1,906 did not move either and
+           is worth stating rather than leaving to an unchanged total. The merchant screen builds
+           its two forms as plain HTML rather than with the collective builder -- the reorder
+           form's inputs are `<input type="number">` with `{{ }}` values and the remove forms
+           carry nothing but `@csrf` and `@method('DELETE')`. The storefront section renders each
+           suggestion through the SAME `<x-product-card>` every other storefront grid uses, so it
+           introduces no new print of a product's own fields at all. The report screen's only
+           control is the shared `<x-ss.analytics-period-filter>` component, which already
+           existed and is counted where it lives. */
+
+        $this->assertSame(1404, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

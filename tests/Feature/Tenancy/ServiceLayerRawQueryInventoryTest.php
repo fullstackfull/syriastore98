@@ -900,7 +900,36 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                which is the half worth reading, because it is the evidence that the collections
                feature added no store-less reach. The store id is `getCurrentStore()`, taken from
                the authenticated principal, never `$request->store_id`. */
-            143,
+            /* 143 -> 153 on 2026-12-05 [`PRD-005`, complementary products]: all ten of
+               `ProductComplements`' statements, and the figure to read beside it is `$storeLess`,
+               which did NOT move -- it stays at 57, so the feature added no store-less reach.
+
+               ONE OF THE TEN SATISFIED THIS CENSUS BY A STRING MATCH RATHER THAN A PREDICATE, AND
+               IT WAS FIXED AT INTEGRATION (2026-12-05) RATHER THAN DECLARED. The lane's own note
+               here recorded the hazard honestly and then accepted it: this census asks whether the
+               statement CONTAINS `store_id`, and `ProductComplements::isProductOfStore()` was
+               `DB::table('products')->where('id', $productId)->first(['store_id'])`, which SELECTS
+               the column and filters on nothing -- so it landed in `$scoped` while being
+               deliberately unfiltered, which is exactly the hazard the `settings` note above
+               records and exactly what CLAUDE.md §3 means by a census satisfied by prose about the
+               thing it measures.
+
+               An independent authorization review refuted the rationale for leaving it. The claim
+               was that an unfiltered read keeps *"no such product"* distinguishable from *"another
+               tenant's product"*, which `add()` would refuse with its own reason. **`add()`
+               collapses them anyway** -- it answers `NOT_THIS_STORE` whenever the method is false,
+               which is equally true of an absent row; no outcome in the vocabulary distinguishes
+               the two and no test asserted the distinction. The collation argument did not apply
+               either: `products.store_id` is `unsignedBigInteger` and the comparison was integer.
+               So the statement is now `->where('store_id', $storeId)->where('id', $productId)
+               ->exists()`, which gives the IDENTICAL answer in all four states -- own product,
+               foreign product, absent id, orphan null `store_id` -- and the figure below is now
+               true rather than true-by-coincidence. `ProductComplementsTest::
+               test_another_stores_product_cannot_be_made_a_complement` and
+               `::test_a_product_with_no_store_cannot_be_suggested_or_offered` still drive both
+               directions. The lesson to carry: when a census credits a statement, read the
+               statement -- the figure cannot tell a predicate from a projection. */
+            153,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -973,7 +1002,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            collections feature that reached a reference table without a tenant
                            predicate would have moved that one, and the total alone would have
                            risen either way. */
-                        $this->assertSame(86, $scoped, 'statements naming store_id');
+                        /* 86 -> 96 [2026-12-05, `PRD-005`]: the whole of the +10 above lands
+                           here and `$storeLess` is UNCHANGED at 57. Nine of the ten really do
+                           predicate on `store_id`; the tenth only SELECTS it, and the total's own
+                           note says which and why that one is deliberate. */
+                        $this->assertSame(96, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

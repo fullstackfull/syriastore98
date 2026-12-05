@@ -55,6 +55,13 @@ class ReportAuthorizationTest extends SecurityTestCase
             'downloadable sales' => ['/order-downloadable-reports', 'Manage Order Reports'],
             'order status' => ['/Status-reports', 'Manage Order Reports'],
             'country orders' => ['/order-country-reports', 'Manage Order Reports'],
+            /* Section 04-D bullet 10's carrier-performance screen. Added to THIS provider
+               rather than re-tested elsewhere: the three cases below are the ones every
+               sibling report gets -- a staff member with no permission is refused, the
+               matching permission opens it while a different report permission does not,
+               and the owner and the operator are admitted -- and a second copy of them
+               in the screen's own suite would drift from these. */
+            'carrier performance' => ['/delivery-performance-reports', 'Manage Order Reports'],
             'stock report' => ['/stock-reports', 'Manage Stock Reports'],
             'stock report (short)' => ['/stock-report', 'Manage Stock Reports'],
             'low stock' => ['/stock-report/low-stock', 'Manage Stock Reports'],

@@ -999,13 +999,16 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 177, `price` = 77, `final_price` = 60,
-     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (FIVE MOVED ON 2026-12-05 ACROSS TWO
+     * comments do not count): `product_id` = 179, `price` = 77, `final_price` = 60,
+     * `variant_id` = 75, `quantity` = 59, `qty` = 45. (SIX MOVED ON 2026-12-05 ACROSS THREE
      * LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS. `INV-003`'s warehouse transfer writes a
      * per-depot HOLDING and no order line; `PRD-003`/`PRD-006` adds four `product_id` sites that
      * are a field's product, an answer's product and two `casts` entries -- none a line writer --
      * and three `price` sites that are the FIRST READS this census has counted, a smart
      * collection's rule vocabulary naming the EXISTING `products.price` rather than a new column.
+     * `PRD-005` adds the last two `product_id` sites, 177 -> 179, and they are the key of a
+     * merchant screen's row shape and the column naming the product a SUGGESTION hangs off -- a
+     * table with no price and no quantity column, so neither can be a line writer.
      * The reasoning per site is in `App\Support\TopSellersByRevenue`'s docblock, which this one
      * deliberately does not duplicate.) A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.

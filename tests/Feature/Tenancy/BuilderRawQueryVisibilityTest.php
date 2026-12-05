@@ -411,7 +411,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                figures below and add one DYNAMIC_RAW_FRAGMENTS declaration. */
             /* 349 -> 351 [2026-12-05, the `n-catalog` merge]: the premise follows the live
                census, where the two collections reference-table reads are attributed. */
-            ['app' => 351, 'packages' => 45],
+            /* 351 -> 361 [2026-12-05, `PRD-005`]: the premise follows the live census, where the
+               ten `ProductComplements` sites are attributed. RELEVANT TO THIS FILE'S OWN SUBJECT:
+               NONE of the ten is builder-raw -- every one is plain `where`/`pluck`/`get`/`insert`/
+               `update`/`delete`/`leftJoin` with bound parameters and no `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw` anywhere in the class -- so the invisible-site figures
+               below do NOT move and no `DYNAMIC_RAW_FRAGMENTS` declaration is needed. That is the
+               half worth stating: a premise that moves while the subject figures do not is the
+               evidence that the new statements added no raw SQL at all. */
+            ['app' => 361, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

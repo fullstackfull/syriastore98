@@ -1538,7 +1538,25 @@ class HomeController extends Controller
         $reviews = \App\Support\Commerce\ProductReviews::forProduct($product->id, $store->id);
         $review_count = \App\Support\Commerce\ProductReviews::countForProduct($product->id, $store->id);
 
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count'));
+        /*
+         * `PRD-005` — THE COMPLEMENTARY PRODUCTS THIS STORE CHOSE FOR THIS PRODUCT («منتجات مكملة»).
+         *
+         * The only "goes together" surface before this was `packages/workdo/FrequentlyProduct`'s
+         * strip, whose members are `inRandomOrder()` over the same category: the heading asserted a
+         * relationship nothing in the system recorded. These rows are the merchant's own statement,
+         * in the merchant's own order.
+         *
+         * `$store->id` and NOT `getCurrentStore()`, for the reason the reviews read above gives:
+         * `getCurrentStore()` reads the default `web` guard, which is null for a shopper and
+         * answers for the WRONG store for a shopper who also holds a panel login. `$store` comes
+         * from `getStore($storeSlug)` at the top of this method — the route's own store.
+         *
+         * `ProductComplements::forStorefront()` answers `[]` where the feature's table has not been
+         * created, so this line is inert until the migration has run and the page is unchanged.
+         */
+        $ssComplementaryProducts = \App\Services\ProductComplements::forStorefront($store->id, $product->id);
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts'));
 
     }
 

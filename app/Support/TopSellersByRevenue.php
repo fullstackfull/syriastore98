@@ -67,7 +67,7 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 177, `price` = 77, `final_price` = 60, `variant_id` = 75,
+ *     `product_id` = 179, `price` = 77, `final_price` = 60, `variant_id` = 75,
  *     **`quantity` = 59 and `qty` = 45**, in 26 and 19 distinct files respectively.
  *
  * (FIVE MOVED ON 2026-12-05 ACROSS TWO LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS, as this
@@ -83,6 +83,16 @@ use Illuminate\Support\Facades\DB;
  * `product_warehouse_stock`, a per-depot HOLDING -- how many of a product one warehouse has --
  * which this reader never sees. A transfer moves units between a store's own depots and changes
  * no order, no cart and no revenue, which is exactly why it needed no owner authority.
+ *
+ * `PRD-005` -- NOR IS THIS, AND IT MOVED ONLY `product_id` (177 -> 179; the other five were
+ * re-measured in the same pass on this tree and none moved). The two sites are both in
+ * `App\Services\ProductComplements`: the `product_id` key of the row shape `chosenFor()` returns
+ * to the merchant's screen, and the `product_id` column of the row `add()` inserts into
+ * `product_complements`. That column names the product a SUGGESTION hangs off. The table has no
+ * price and no quantity column at all -- deliberately, because a complementary product is bought
+ * as an ordinary line at its ordinary price and bundle pricing is `PRICE-003`'s -- so neither site
+ * can be a line writer even in principle. `App\Support\Database\ProductComplementSchema` is the
+ * guard that keeps it that way: a migration adding either column fails it.
  *
  * `PRD-003`/`PRD-006` -- NOR ARE THESE. The four new `product_id` sites are
  * `ProductCustomisationController::store()` and `ProductCustomisations::put()`, which write the

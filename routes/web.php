@@ -108,6 +108,7 @@ use App\Http\Controllers\PayHerePaymnetController;
 use App\Http\Controllers\ProductBrandController;
 use App\Http\Controllers\ProductCollectionController;
 use App\Http\Controllers\ProductCustomisationController;
+use App\Http\Controllers\ProductComplementController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2129,6 +2130,13 @@ Route::get(
     Route::get('Status-reports', [ReportController::class, 'showOrderStatusReport'])->name('reports.orderStatusReport');
     Route::get('order-country-reports', [ReportController::class, 'showCountryOrderReport'])->name('reports.orderCountryReport');
 
+    /* Section 04-D bullet 10 -- «تقارير أداء لشركات التوصيل من بيانات فعلية». Inside the
+       reports group, so `ReportPermission` gates it from `ReportController`'s constructor;
+       its action is mapped to `Manage Order Reports` there, and `ReportAuthorizationTest`
+       fails if a routed report action is ever left out of that map. */
+    Route::get('delivery-performance-reports', [ReportController::class, 'deliveryPerformanceReport'])
+        ->name('reports.delivery_performance');
+
     Route::resource('wishlist', WishlistController::class);
     Route::post('abandon-wish-emailsend', [WishlistController::class, 'abandon_wish_emailsend'])->name('wish.emailsend');
     Route::post('abandon-wishlist-message-send', [WishlistController::class, 'abandonWishlistMsgSend'])->name('wishlist.message.send');
@@ -2798,6 +2806,34 @@ Route::get(
         ->name('product-customisation.update');
     Route::delete('product/{product}/customisation/{id}', [ProductCustomisationController::class, 'destroy'])
         ->name('product-customisation.destroy');
+
+    /*
+     * PRD-005 — complementary products («منتجات مكملة»), the half of that decision that was
+     * assigned to no owner decision and to no other workstream.
+     *
+     * Nested under the product for the same reason the customisations are: a suggestion has no
+     * meaning without the product it appears on, and the id in the path is checked against the
+     * caller's store IN THE HANDLER — `Product` is registered with `StoreScope` and is NOT in
+     * `config/tenancy.php`'s `scoped_models`, so the scope adds no predicate and route-model
+     * binding would hand over any tenant's product.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET. Four handlers on the product pages were once
+     * GETs that wrote a column from query input, so an `<img src>` on any page a signed-in
+     * merchant visited flipped a row with no token and no click — see the note on
+     * `product-brand-status` above.
+     *
+     * `order` is declared BEFORE the `{complementId}` DELETE and on a different verb, so neither
+     * can shadow the other: `RouteCollection` keys on method+domain+uri and a later declaration
+     * for the same pair silently replaces the earlier one along with its middleware.
+     */
+    Route::get('product/{product}/complement', [ProductComplementController::class, 'index'])
+        ->name('product-complement.index');
+    Route::post('product/{product}/complement', [ProductComplementController::class, 'store'])
+        ->name('product-complement.store');
+    Route::post('product/{product}/complement/order', [ProductComplementController::class, 'reorder'])
+        ->name('product-complement.reorder');
+    Route::delete('product/{product}/complement/{complementId}', [ProductComplementController::class, 'destroy'])
+        ->name('product-complement.destroy');
 
     // Product Label
     Route::resource('product-label', ProductLabelController::class);

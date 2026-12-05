@@ -46,6 +46,19 @@
     aria-label="{{ __('Edit :name', ['name' => $product->name]) }}">
     <i class="ti ti-pencil" aria-hidden="true"></i>
 </a>
+{{-- PRD-005 — the way into this product's complementary products («منتجات مكملة»).
+     A SCREEN WITH NO LINK IS NOT A FEATURE. The products a merchant says go with this one are
+     per-product, so the only place the entry point belongs is this row -- there is no sensible
+     top-level menu item for "complements of which product".
+     `aria-label` and not `title`: once `data-bs-toggle="tooltip"` moves `title` into
+     `data-bs-original-title` it is no longer an accessible name, which is how Edit and Delete
+     spent this whole feature's life as unnamed controls wrapping unlabelled icons. --}}
+<a href="{{ route('product-complement.index', $product->id) }}" class="ss-btn ss-btn--sm ss-btn--icon ss-btn--ghost"
+    data-title="{{ __('Complementary Products') }}" data-bs-toggle="tooltip"
+    title="{{ __('Complementary products') }}"
+    aria-label="{{ __('Complementary products for :name', ['name' => $product->name]) }}">
+    <i class="ti ti-puzzle" aria-hidden="true"></i>
+</a>
 {!! Form::open([
     'method' => 'DELETE',
     'route' => ['product.destroy', $product->id],
