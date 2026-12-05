@@ -47,10 +47,7 @@
         "Yookassa": "app/Http/Controllers/SettingController.php",
         "fail": "app/Http/Controllers/Api/DashboardController.php",
         "status_unrecognised": "app/Support/Api/OrderStatusContract.php",
-        "yookassa": "app/Http/Controllers/YookassaController.php",
-        "تم استلام طلب جديد رقم #:order_id.": "app/Services/StoreNotificationService.php",
-        "تم تعيين طلبية جديدة لك برقم #:order_id": "app/Services/DeliveryBoyNotificationService.php",
-        "طلب جديد": "app/Services/DeliveryBoyNotificationService.php"
+        "yookassa": "app/Http/Controllers/YookassaController.php"
     },
     "missing_from_en": {
         "#": "app/DataTables/ShippingMethodDataTable.php",
@@ -58,9 +55,6 @@
         "PAYMERA_USERNAME": "app/Http/Controllers/SettingController.php",
         "Paymera": "app/Http/Controllers/SettingController.php",
         "fail": "app/Http/Controllers/Api/DashboardController.php",
-        "status_unrecognised": "app/Support/Api/OrderStatusContract.php",
-        "تم استلام طلب جديد رقم #:order_id.": "app/Services/StoreNotificationService.php",
-        "تم تعيين طلبية جديدة لك برقم #:order_id": "app/Services/DeliveryBoyNotificationService.php",
-        "طلب جديد": "app/Services/DeliveryBoyNotificationService.php"
+        "status_unrecognised": "app/Support/Api/OrderStatusContract.php"
     }
 }

@@ -28,10 +28,10 @@ class StoreNotificationService
                 'user_id' => $this->getStoreOwnerId($order->store_id),
 
                 'type' => 'order_created',
-     'title' => __('طلب جديد'),
+     'title' => __('New order'),
 
 'message' => __(
-    'تم استلام طلب جديد رقم #:order_id.',
+    'A new order #:order_id has been received.',
 
                     [
                         'order_id' => $order->product_order_id,

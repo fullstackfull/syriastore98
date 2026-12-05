@@ -318,6 +318,47 @@ final class RefusalReasonsAreTranslatedTest extends TestCase
     }
 
     /**
+     * A TRANSLATION KEY MUST BE WRITTEN IN ENGLISH, BECAUSE THE KEY IS WHAT ENGLISH RENDERS AS.
+     *
+     * `en.json` in this project is keyed by its own English text and `__()` falls back to the
+     * key, so the key IS the English rendering. A key written in Arabic therefore inverts the
+     * defect this whole file is about: the Arabic reader is served correctly by the fallback and
+     * the ENGLISH reader is shown Arabic.
+     *
+     * Three existed, measured 2026-12-05 — `__('طلب جديد')` in two notification services and the
+     * two order-notification messages beside it. A merchant or driver working in English was
+     * pushed an Arabic notification title, and no gate could see it: `TranslationFileIntegrityTest`
+     * compares the two files, and the repo-wide gate above asks whether a key RESOLVES, which an
+     * Arabic key with an Arabic value does perfectly.
+     *
+     * The fix is at the source, not in the language files: the keys are now English and both
+     * files carry a row. Adding `'طلب جديد' => 'طلب جديد'` to `ar.json` would have made the gate
+     * green while leaving the English reader exactly as badly served, and would have pushed
+     * `ArabicInventoryRatchetTest`'s pinned key-identical count from 26 to 29 for nothing.
+     */
+    public function test_no_translation_key_is_written_in_arabic(): void
+    {
+        $arabicKeys = [];
+
+        foreach ($this->applicationKeys() as $key => $files) {
+            if (preg_match('/\p{Arabic}/u', $key)) {
+                $arabicKeys[] = sprintf('%s  [%s]', $key, $files[0]);
+            }
+        }
+
+        sort($arabicKeys);
+
+        $this->assertSame([], $arabicKeys, sprintf(
+            "%d translation key(s) in app/ are written in Arabic. __() falls back to its key, so "
+            . "these render as Arabic for an ENGLISH reader however complete the language files "
+            . "are — the mirror image of the defect this file exists to catch, and invisible to "
+            . "every other gate because an Arabic key with an Arabic value resolves perfectly. "
+            . "Make the key English and put the Arabic in ar.json.\n\n  %s",
+            count($arabicKeys), implode("\n  ", $arabicKeys)
+        ));
+    }
+
+    /**
      * A DECLARED ROW MUST STILL NAME A STRING THE APPLICATION CAN EMIT.
      *
      * The two directions above keep the baseline honest about the LANGUAGE FILES. This one keeps
