@@ -93,6 +93,16 @@ final class ProductNameIndexCoverageTest extends TestCase
          * `products.name`.
          */
         'slugs', 'ProductPrice', 'productSalesTag', 'Sub_image', 'productImageDelete',
+        /*
+         * `activeFlashSaleFor()` (`PRICE-001`/`J18`, 2026-12-04) is the ONE flash-sale window
+         * predicate the four former copies collapsed into. It is a pure READ: a `Product::find()`
+         * with a store cross-check and a `FlashSale` select, no write of any kind, so
+         * `products.name_normalised` cannot go stale through it. It is listed because
+         * `PriceExplanation` and `DiscountStackPolicy` call it from outside the model -- and
+         * because this census is a SAFE-set census, so anything unlisted is a problem by default,
+         * which is exactly how it reported two new call sites rather than missing them.
+         */
+        'activeFlashSaleFor',
         /* Framework and package plumbing: the observer registration itself, and model caching. */
         'observe', 'disableCache', 'withCacheCooldownSeconds', 'flushCache',
     ];

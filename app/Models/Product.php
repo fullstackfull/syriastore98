@@ -202,115 +202,72 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
     }
 
 
+    /**
+     * The storefront's flash-sale label for one product, rendered.
+     *
+     * `PRICE-001` — IT ASKS THE ONE PREDICATE. This method and `productSalesTag()` below each
+     * carried their own copy of the window loop, which with `ProductPrice()`'s two made FOUR
+     * copies of one comparison in this file alone. What is SHOWN and what is CHARGED were
+     * therefore decided by different code, which is the disagreement `PRICE-001` exists to
+     * prevent — and `productSalesTag()` had already drifted (see its own note).
+     *
+     * ONE DIFFERENCE IS DELIBERATE AND IS NOT A BEHAVIOUR CHANGE. The removed loop compared
+     * `Carbon` objects and called `$currentDateTime->setTimezone($startDate->getTimezone())`
+     * inside the loop; the predicate compares the `Y-m-d H:i:s` STRING `ProductPrice()` has
+     * always used. Both run after `date_default_timezone_set('Asia/Kolkata')`, so `Carbon::now()`
+     * and every `Carbon::parse()` here are already in that zone and the `setTimezone()` call was
+     * a no-op; `Y-m-d H:i:s` sorts lexicographically exactly as it sorts chronologically, so the
+     * two comparisons select the same campaigns. The point of saying so is that a reader seeing
+     * object comparison replaced by string comparison would reasonably suspect a boundary change.
+     */
     public static function productSalesPage($slug, $productId, $details = false)
     {
         $storeId = getCurrenctStoreId($slug);
-        date_default_timezone_set('Asia/Kolkata');
-        $currentDateTime = \Carbon\Carbon::now();
-        $sale_product = FlashSale::where('store_id', $storeId)
-            ->where('is_active', 1)
-            ->get();
 
         $latestSales = [];
+        $ssActiveFlashSale = self::activeFlashSaleFor($storeId, $productId);
 
-        if(module_is_active('PreOrder')){
-            $customer = auth('customers')->user() ?? null;
-            $pre_order_detail = \Workdo\PreOrder\app\Models\PreOrder::where('store_id', $storeId)->first();
-            $product = Product::find($productId);
-            if (isset($customer) && isset($product) && isset($pre_order_detail) && $pre_order_detail->enable_pre_order == 'on' && (($product->track_stock == 0 && $product->stock_status == 'out_of_stock') || ($product->variant_product == 0 && $product->product_stock <= 0) || ($product->variant_product == 1))) {
-            }else{
-                foreach ($sale_product as $flashsale) {
-                    $saleEnableArray = json_decode($flashsale->sale_product, true);
-                    $startDate = \Carbon\Carbon::parse($flashsale->start_date . ' ' . $flashsale->start_time);
-                    $endDate = \Carbon\Carbon::parse($flashsale->end_date . ' ' . $flashsale->end_time);
-
-                    if ($endDate < $startDate) {
-                        $endDate->addDay();
-                    }
-                    $currentDateTime->setTimezone($startDate->getTimezone());
-
-                    if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                        if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                            $latestSales[$productId] = [
-                                'discount_type' => $flashsale->discount_type,
-                                'discount_amount' => $flashsale->discount_amount,
-                                'start_date' => $flashsale->start_date,
-                                'end_date' => $flashsale->end_date,
-                                'start_time' => $flashsale->start_time,
-                                'end_time' => $flashsale->end_time,
-                            ];
-                        }
-                    }
-                }
-            }
-        }else{
-            foreach ($sale_product as $flashsale) {
-                $saleEnableArray = json_decode($flashsale->sale_product, true);
-                $startDate = \Carbon\Carbon::parse($flashsale->start_date . ' ' . $flashsale->start_time);
-                $endDate = \Carbon\Carbon::parse($flashsale->end_date . ' ' . $flashsale->end_time);
-    
-                if ($endDate < $startDate) {
-                    $endDate->addDay();
-                }
-                $currentDateTime->setTimezone($startDate->getTimezone());
-    
-                if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                    if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                        $latestSales[$productId] = [
-                            'discount_type' => $flashsale->discount_type,
-                            'discount_amount' => $flashsale->discount_amount,
-                            'start_date' => $flashsale->start_date,
-                            'end_date' => $flashsale->end_date,
-                            'start_time' => $flashsale->start_time,
-                            'end_time' => $flashsale->end_time,
-                        ];
-                    }
-                }
-            }
+        if ($ssActiveFlashSale !== null) {
+            $latestSales[$productId] = $ssActiveFlashSale;
         }
 
         if ($details) {
             return view('front_end.sections.product_detail_sale_lable', compact('latestSales'))->render();
         }
-        
+
         return view('front_end.sections.product_sales', compact('latestSales'))->render();
     }
 
+    /**
+     * The storefront's flash-sale label for one product, as data.
+     *
+     * `PRICE-001` / `PRICE-006` — THIS ONE HAD DRIFTED, AND THE DRIFT WAS A SALE BADGE ON A
+     * PRODUCT SOLD AT FULL PRICE.
+     *
+     * Its copy of the loop had NO `PreOrder` arm, while `productSalesPage()` above, the
+     * product-detail controller and `ProductPrice()` itself all suppress the campaign for a
+     * signed-in customer looking at an out-of-stock or variant line while pre-ordering is on. So
+     * for a caller that did not carry its own guard — `ProductQuickView`'s view is one, and it is
+     * vendored, so the correction has to be here — the quick view announced a flash sale while
+     * the price beside it had none applied.
+     *
+     * Asking the shared predicate fixes that by construction rather than by adding a FIFTH copy
+     * of the guard, and it brings the tenancy check with it: the predicate refuses a product that
+     * does not belong to the slug's store, which this method never checked, so a campaign naming
+     * another store's product id could previously label it.
+     */
     public static function productSalesTag($slug, $productId)
     {
         $storeId = getCurrenctStoreId($slug);
-        date_default_timezone_set('Asia/Kolkata');
-        $currentDateTime = \Carbon\Carbon::now();
-        $sale_product = FlashSale::where('store_id', $storeId)
-            ->where('is_active', 1)
-            ->get();
+
         $latestSales = [];
+        $ssActiveFlashSale = self::activeFlashSaleFor($storeId, $productId);
 
-        foreach ($sale_product as $flashsale) {
-            $saleEnableArray = json_decode($flashsale->sale_product, true);
-            $startDate = \Carbon\Carbon::parse($flashsale->start_date . ' ' . $flashsale->start_time);
-            $endDate = \Carbon\Carbon::parse($flashsale->end_date . ' ' . $flashsale->end_time);
-
-            if ($endDate < $startDate) {
-                $endDate->addDay();
-            }
-            $currentDateTime->setTimezone($startDate->getTimezone());
-
-            if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                    $latestSales[$productId] = [
-                        'discount_type' => $flashsale->discount_type,
-                        'discount_amount' => $flashsale->discount_amount,
-                        'start_date' => $flashsale->start_date,
-                        'end_date' => $flashsale->end_date,
-                        'start_time' => $flashsale->start_time,
-                        'end_time' => $flashsale->end_time,
-                    ];
-                }
-            }
+        if ($ssActiveFlashSale !== null) {
+            $latestSales[$productId] = $ssActiveFlashSale;
         }
 
-       return $latestSales;
+        return $latestSales;
     }
 
     /**
@@ -409,9 +366,19 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
             }
             if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
                 if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
+                    /*
+                     * THE WINDOW TRAVELS WITH THE DISCOUNT, because the two DISPLAY callers need
+                     * it for their countdown and the two PRICE callers ignore it. One predicate
+                     * that answers both is the point of `PRICE-001`; a second one returning four
+                     * more keys would be the fourth copy coming back by another name.
+                     */
                     $latest = [
                         'discount_type' => $flashsale->discount_type,
                         'discount_amount' => $flashsale->discount_amount,
+                        'start_date' => $flashsale->start_date,
+                        'end_date' => $flashsale->end_date,
+                        'start_time' => $flashsale->start_time,
+                        'end_time' => $flashsale->end_time,
                     ];
                 }
             }
