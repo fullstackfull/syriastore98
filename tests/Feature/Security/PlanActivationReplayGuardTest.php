@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Http\Controllers\TapPaymnetController;
 use App\Models\PlanOrder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -66,6 +67,40 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
     {
         parent::setUp();
         Log::spy();
+    }
+
+    /**
+     * ASK NOBODY WHETHER THE CHARGE WAS CAPTURED — THE ONE RAIL HERE THAT REACHED A LIVE PROVIDER.
+     *
+     * `App\Package\Payment::getCharge()` is a raw `curl_init()` on `api.tap.company`, constructed
+     * with `new` inside `TapPaymnetController`. `TapPaymnetController::tapChargeStatus()` exists
+     * precisely so a test can replace it — its own docblock says so, and sets the rule this
+     * follows: *"no property, no setter and NO production container binding, so the only way to
+     * replace it is to subclass — which is what a test double does and what nothing in production
+     * does."* Binding the SUBCLASS in the container is how a route-dispatched controller is given a
+     * double; Laravel resolves the controller through `Container::make()`.
+     *
+     * **ONLY THE FIRST-ARRIVAL CASE REACHES IT**, which is a measurement: every other case seeds a
+     * prior `plan_orders` row, so the guard answers above the lookup, and a zero-egress probe over
+     * this class recorded exactly one attempt. It is bound only here so that a future case which
+     * reaches the provider fails loudly in `Tests\Support\Security\StrayOutboundCall` instead of
+     * being absorbed by a blanket double in `setUp()`.
+     *
+     * `false` IS A REAL ANSWER FROM THAT METHOD — `getCharge()` returns it for a null id — and
+     * `TapChargeCapture::isCaptured()` is default-deny, so the handler lands in its own named
+     * refusal (`UNVERIFIABLE_TAP_RETURN`) rather than in the `catch` that a thrown provider error
+     * would reach. That is the handler's own error handling, which is what this case measures, and
+     * it is a cleaner landing than the unhandled 401 the live call really produced.
+     */
+    private function doubleTapsChargeLookup(): void
+    {
+        $this->app->bind(TapPaymnetController::class, fn () => new class extends TapPaymnetController
+        {
+            protected function tapChargeStatus(string $chargeId, string $secretKey)
+            {
+                return false;
+            }
+        });
     }
 
     /**
@@ -1263,9 +1298,16 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
      * THE POSITIVE CONTROL, and without it every case above is satisfied by a handler that
      * refuses everything.
      *
-     * With no prior row the guard must not fire. What happens next is the provider call, which
-     * cannot succeed from this container — so the measurement is that the handler got PAST the
-     * guard and into its own error handling, not that it activated a plan.
+     * With no prior row the guard must not fire. What happens next is the provider call — so the
+     * measurement is that the handler got PAST the guard and into its own error handling, not that
+     * it activated a plan.
+     *
+     * **"WHICH CANNOT SUCCEED FROM THIS CONTAINER" WAS IN THAT SENTENCE AND WAS FALSE.** Measured
+     * 2026-12-05 with a zero-egress probe: the Tap arm of this very case POSTed to
+     * `https://api.tap.company/v2/charges/REF-…` carrying `authorization: Bearer
+     * sk_test_not_a_real_key` on every run of the required Feature gate. The container has egress
+     * (CLAUDE.md §3), and the same measurement found three more in `PlanActivationRailguardTest`.
+     * `doubleTapsChargeLookup()` is what makes the sentence true for this file.
      *
      * @dataProvider providers
      */
@@ -1277,6 +1319,25 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
         $this->seedProviderSettings();
         $merchant = $this->makeMerchant();
         $plan = $this->makePlan('499');
+
+        /*
+         * BOUND BEFORE THE REQUEST, AND THIS CALL IS WHAT MAKES THE DOCBLOCK ABOVE TRUE.
+         *
+         * `doubleTapsChargeLookup()` was WRITTEN AND NEVER CALLED on the branch this was recovered
+         * from, so *"`doubleTapsChargeLookup()` is what makes the sentence true for this file"* was
+         * itself false: measured 2026-12-05 on the recovered tree, the Tap arm of this case still
+         * opened `https://api.tap.company/v2/charges/REF-…` (`app/Package/Payment.php:169`) on
+         * every run. The shim refused the packet, so nothing left the container, but the ATTEMPT is
+         * the defect and `Tests\Support\Security\StrayOutboundCall` is what said so.
+         *
+         * UNCONDITIONAL rather than keyed on `$paymentType`, because the binding is inert for the
+         * other two arms -- neither dispatches `TapPaymnetController` -- and a condition here would
+         * be a second place that has to learn about a new Tap-reaching arm. The helper's own
+         * docblock keeps the narrower rule that matters: it is bound in THIS case only, not in
+         * `setUp()`, so a future case that reaches a provider fails by name rather than being
+         * absorbed.
+         */
+        $this->doubleTapsChargeLookup();
 
         $response = $this->callReturn($route, $how, 'REF-' . strtoupper(uniqid()), $plan->id, $merchant);
 

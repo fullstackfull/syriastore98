@@ -48,6 +48,41 @@ class GatewayReturnTrustBoundaryTest extends SecurityTestCase
     use RefreshDatabase;
 
     /**
+     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * =============================================================================================
+     *
+     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
+     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
+     * with no seam a test can replace.
+     *
+     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
+     * reading the ledger. The recovered branch that added the harness asserted *"the 25
+     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
+     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
+     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
+     * classes reach six sites, and every one of them is an initiation or a verification written as
+     * a raw handle INSIDE its handler:
+     *
+     *   `App\Services\PaymentService::processPaiementpro()`  ->  `www.paiementpro.net`   (5 cases)
+     *   `App\Khalti\Khalti::verifyPayment()`                 ->  `khalti.com`            (4 cases)
+     *
+     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
+     *   PaiementPro is an initiation written inline in its own handler: no seam exists, and adding
+     *   one is a separate production-confirmed slice.
+     *
+     *   KHALTI IS DIFFERENT AND THE DIFFERENCE IS RECORDED RATHER THAN GLOSSED: it DOES have a seam
+     *   (`KhaltiPaymnetController` resolves `app(Khalti::class)`), so remedy 1 is available for those
+     *   four data-set arms and is the better end state. It is not taken here because the arms are
+     *   data-provided over every gateway and their subject is what a REPLAYED or ADOPTED return does
+     *   after verification -- so what the double must answer is part of each case's claim, not a
+     *   detail. Changing nine cases' subjects inside a recovery is the wrong place for it. Declared
+     *   instead, which keeps the attempt visible and ratcheted; the follow-up is named in the register.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['khalti.com', 'www.paiementpro.net'];
+
+    /**
      * The guard's own refusal text, from GuardsGatewayReturn::gatewayReturnRefusal().
      *
      * WHY EVERY TEST BELOW ASSERTS THIS and not only "no order was written": the no-order

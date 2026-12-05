@@ -56,6 +56,26 @@ use Tests\Support\TestStorageIsolation;
  */
 TestStorageIsolation::isolateFakeDisksPerProcess(dirname(__DIR__));
 
+/**
+ * LAYER 0d -- NO RAW `curl_exec()` IN `app/` LEAVES THIS CONTAINER DURING A TEST.
+ *
+ * Measured 2026-12-05: the five plan-rail Security classes alone reached `api-checkout.cinetpay.com`,
+ * `khalti.com` and `api.tap.company` on every run, each carrying a fabricated credential, and all
+ * 147 tests passed with and without the answers -- so not one was load-bearing. CLAUDE.md §3 records
+ * the same class of incident reaching `api.paystack.co` after a document claimed this container had
+ * no egress. It has egress.
+ *
+ * This file declares a `curl_exec()` inside each `app/` namespace that holds a raw curl site; PHP
+ * resolves an unqualified call against the current namespace first, so those shadow the real
+ * function. The attempt is RECORDED and refused -- no packet leaves -- and `Tests\TestCase::tearDown()`
+ * fails the test that caused it. See `Tests\Support\Security\StrayOutboundCall` for the full
+ * derivation and for what this cannot see.
+ *
+ * HERE RATHER THAN IN `Tests\TestCase` because a function declaration is once per PROCESS, and
+ * because it must be in place before the first test class is loaded.
+ */
+require __DIR__ . '/Support/Security/outbound-curl-shims.php';
+
 $fail = static function (string $detail, ?string $connection, ?string $database): void {
     fwrite(STDERR, PHP_EOL . str_repeat('=', 78) . PHP_EOL);
     fwrite(STDERR, 'ABORTING TEST RUN BEFORE ANY TEST LOADED.' . PHP_EOL);
