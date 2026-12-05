@@ -121,8 +121,23 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * `Tests\Feature\Commerce\CodCourierConfirmationTest`, including the two cases that matter
      * here -- a merchant's token and a shopper's token both pass `custom.auth` and must still
      * write nothing.
+     *
+     * **200 -> 201 ON 2026-12-05**, for the same `J270` ruling and read the same way:
+     * `api/admin/orders/cod-collection` (`Api\CodCollectionRecordingController::store()`) is the
+     * MERCHANT recording door, declared with `custom.auth`, so it enters this safe set whatever
+     * its own gate decides. The reading this census exists for: it does NOT enter the state-writer
+     * set below, because `delivered_status` appears nowhere in that controller -- it writes
+     * `cod_collection_events` only, so no courier can reach a return through it. A `DeliveryBoy`
+     * token is in fact refused outright at it, which is asserted rather than assumed by
+     * `Tests\Feature\Commerce\CodCollectionApiDoorTest::test_a_driver_token_passes_the_middleware_and_is_still_refused()`
+     * -- the case name states the trap: the token PASSES the middleware and must still write
+     * nothing, so a census that stopped at the middleware would have mis-read this door.
+     *
+     * THE TWO COD ROUTES ARRIVED IN SEPARATE CHANGES AND ONLY THE FIRST UPDATED THIS FIGURE, which
+     * is why this red landed on the integrator rather than in the lane: `tests/Feature/Security`
+     * is in no lane's per-slice set.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 200;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 201;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

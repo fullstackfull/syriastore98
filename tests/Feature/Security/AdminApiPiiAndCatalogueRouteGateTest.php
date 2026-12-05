@@ -853,9 +853,16 @@ class AdminApiPiiAndCatalogueRouteGateTest extends SecurityTestCase
         $merchant = $this->permittedMerchant();
 
         foreach ([self::PENDING, self::CANCELLED, self::RETURNED, self::DELIVERED] as $from) {
+            // NOT COD, DELIBERATELY. The shared fixture defaults `payment_type` to `cod`, and
+            // since owner ruling `J270` a COD order is refused at this door until a cash
+            // collection is recorded -- a SETTLEMENT rule, not the FULFILMENT rule this case is
+            // about, and it refused all four legs. The COD refusal at this same admin-API door is
+            // pinned by `SettledOrderPaymentEchoTest::test_a_cod_assertion_with_no_recorded
+            // _collection_is_refused_at_this_door()`.
             $order = $this->makeOrder($this->store, [
                 'delivered_status' => $from,
                 'payment_status' => 'Unpaid',
+                'payment_type' => 'bank_transfer',
             ]);
 
             $response = $this->postStatus($merchant, $order, ['payment_status' => 'Paid']);

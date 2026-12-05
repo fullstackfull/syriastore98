@@ -196,7 +196,25 @@ class OrderMutationTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $this->grantPermission($merchant, 'Manage Order');
-        $order = $this->makeOrder($store, ['payment_status' => 'Unpaid']);
+        /*
+         * NOT COD, DELIBERATELY -- AND THIS CASE WENT RED WHEN IT WAS.
+         *
+         * `SecurityTestCase::makeOrder()` defaults `payment_type` to `cod`, so this case was a
+         * COD order by accident of the shared fixture rather than by subject. Since owner ruling
+         * `J270` a COD order cannot be marked Paid until a cash collection is recorded
+         * ({@see \App\Services\CodSettlementRule::refusalForAssertedSettlement()}), so the
+         * positive case this block exists to protect -- TENANCY AND PERMISSION on the payment
+         * column -- was being refused by a settlement rule it is not about.
+         *
+         * The rail named here carries no collection step, so the settlement rule stands down and
+         * this case measures what it is for. The COD refusal AT THIS SAME WEB DOOR is pinned by
+         * `Tests\Feature\Commerce\CodPaidAfterCreationTest` and `CodSettlementWorkflowTest`, so
+         * narrowing the fixture here drops no coverage.
+         */
+        $order = $this->makeOrder($store, [
+            'payment_status' => 'Unpaid',
+            'payment_type' => 'bank_transfer',
+        ]);
 
         $this->actingAs($merchant)->post('/order-payment-status', [
             'order_id' => $order->id,

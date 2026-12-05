@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 379 lines
+### `warning` — 383 lines
 > **[2026-12-03, same day] 375 -> 376. THE INDEPENDENT FINANCIAL REVIEW OF `J49-A` FOUND THE
 > RULING'S OWN NAMED REGRESSION STILL REACHABLE**, through the coupon arm: `taxable_base` is
 > `goods - coupon` under the tax-on-top identity, so a coupon approaching the goods value drives the
@@ -321,6 +321,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/CodCollectionController.php` | COD collection could not be written although the event was verifiable |
 | `app/Http/Controllers/Api/CodCourierConfirmationController.php` | COD courier confirmation attempted while the mechanism is unavailable |
 | `app/Http/Controllers/Api/CodCourierConfirmationController.php` | COD courier confirmation could not be written although the event was verifiable |
+| `app/Http/Controllers/Api/CodCollectionRecordingController.php` | COD collection recording attempted over the admin API while the mechanism is unavailable |
+| `app/Http/Controllers/Api/CodCollectionRecordingController.php` | COD collection could not be written over the admin API although the event was verifiable |
 | `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
 | `app/Http/Controllers/OrderController.php` | COD settlement refused: no authoritative cash-collection evidence |
 | `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
@@ -587,6 +589,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
+| `app/Support/Events/FinancialEventClaim.php` | a financial event claim could not be completed |
+| `app/Support/Events/FinancialEventClaim.php` | a financial event claim was released after a failed effect |
 | `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not read a feature flag; treating it as not controlled. |
@@ -1266,6 +1270,56 @@ mechanism is unavailable* and *COD collection could not be written although the 
 verifiable*.
 
 `app/Services/CodCollectionService.php` — *COD collection refused: the event could not be written*.
+
+### The four rows added 2026-12-05 (`J270`'s merchant door, and the financial-claim ledger), with their destination and reader
+
+**THIS SECTION EXISTS BECAUSE THE GATE WENT RED ON THE INTEGRATOR, NOT IN THE LANE.** Both pairs
+below were written on branches that merged cleanly and whose own slices were green;
+`tests/Feature/Security` is in no lane's per-slice set, so the first run that saw them was the
+integration gate, two merges later. That is now the third recorded instance of the same shape in
+this document — an addition, a removal and now a merge — and it is the argument for the rule rather
+than for the rule's wording: **a `Log::` call added anywhere under `app/` is an edit to this file**,
+and a lane that cannot run `tests/Feature/Security` should say so rather than assume its slice
+covers the ratchets.
+
+**TWO FOR THE MERCHANT RECORDING DOOR OVER THE ADMIN API** (`J270`).
+`app/Http/Controllers/Api/CodCollectionRecordingController.php` is the merchant's own app reaching
+the surface `CodCollectionController` gives the panel, and its two `warning` lines are the exact
+counterparts of that controller's two, for the third door:
+
+- *COD collection recording attempted over the admin API while the mechanism is unavailable* —
+  **destination:** the default `stack` channel, as every row here. **Reader: the platform operator,
+  with a reader TODAY rather than in principle**, for the same reason its courier counterpart has
+  one: `cod_collection_events` exists in no environment, so every merchant who tries gets this
+  refusal and the count of these lines is the measure of demand for the GATE F promotion. It
+  carries the order, the store, the acting merchant and the gate by name. Unlike the courier door
+  it uses the PANEL's sentence rather than the driver's short one, because the principal here is a
+  merchant who can act on "GATE F" and a driver is not.
+- *COD collection could not be written over the admin API although the event was verifiable* —
+  **reader: the platform operator.** The rules passed and the INSERT did not, the designed cause
+  being the table's `unique('order_id')` already holding an event — which is what makes a REPLAYED
+  recording a refusal rather than a second collection. **The sentence the merchant is shown is now
+  chosen by a READ rather than assumed**: until 2026-12-05 every failed write here answered *"This
+  order already has a recorded cash collection"*, which is false in the cross-store case, where the
+  index holds a row for the same `order_id` under a different store and this door's own lookup
+  (order AND store) finds nothing. `CodCollectionService::writeFailureMessage()` is the single
+  definition, so the log line and the merchant's sentence cannot drift apart.
+
+**TWO FOR THE FINANCIAL EVENT CLAIM LEDGER.** `app/Support/Events/FinancialEventClaim.php` is the
+once-only guard in front of effects that move money, and both lines fire on the paths where the
+guard itself could not finish:
+
+- *a financial event claim could not be completed* — **destination:** the `stack` channel.
+  **Reader: the platform operator, as a reconciliation signal.** The effect ran and the ledger row
+  could not be stamped `completed_at`, so the claim stays open: a replay of the same event will be
+  refused rather than re-applied, which is the safe direction, but it means an operator reading a
+  run of these on one event type is looking at effects that happened and are not recorded as
+  having happened. It carries the event type, the key and the driver's message.
+- *a financial event claim was released after a failed effect* — **reader: the platform operator.**
+  The complement: the effect failed, so the claim was deliberately released to let a retry through.
+  This one is not an error — it is the compensating action succeeding — and it is logged at
+  `warning` rather than `info` on purpose, because a release is the only moment at which a
+  money-moving event becomes repeatable, and the operator should be able to find every one of them.
 
 ### The three rows added 2026-12-03, with their destination and reader
 

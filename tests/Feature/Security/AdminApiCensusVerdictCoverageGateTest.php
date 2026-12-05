@@ -135,6 +135,29 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
      * @var array<string,array{file:string,class:class-string,verdict:string,owner:string,tenancy:string,reason:string}>
      */
     private const VERDICT_OUTSIDE_THE_CENSUSES = [
+        'orders/cod-collection' => [
+            'file' => 'tests/Feature/Commerce/CodCollectionApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\CodCollectionApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_a_merchant_records_a_collection_over_the_api_and_can_then_settle',
+            'tenancy' => 'test_a_merchant_cannot_record_against_another_stores_order',
+            'reason' => '2026-12-05. The MERCHANT half of the `J270` pair, added alongside '
+                . '`cod-collection-confirm` but in a later change that did not reach this list; '
+                . 'both censuses went red on the integrator because `tests/Feature/Security` is in '
+                . 'no lane\'s per-slice set. THIS ONE IS AN ORDINARY PERMISSION VERDICT, unlike '
+                . 'its courier sibling: the principal is a `users` row, so `Manage Order` is a '
+                . 'question that can be asked of it, and the verdict case is exactly the census '
+                . 'shape -- an unpermissioned staff member OF THE OWNING STORE, refused. The owner '
+                . 'leg is a positive control that goes all the way through: it records a '
+                . 'collection and THEN settles, so it proves the door is not merely unrefused but '
+                . 'actually unlocks the settlement `CodSettlementRule` otherwise withholds. The '
+                . 'tenancy leg is a refusal, and the door resolves the order by id AND store from '
+                . 'the SESSION rather than from the body, which is the predicate four defects in '
+                . 'this codebase were missing. Three further principals are driven beyond the '
+                . 'census\'s three because `custom.auth` admits them all: a shopper token, a '
+                . 'driver token and a non-`User` principal on the default guard are each refused '
+                . 'by name.',
+        ],
         'cod-collection-confirm' => [
             'file' => 'tests/Feature/Commerce/CodCourierConfirmationTest.php',
             'class' => \Tests\Feature\Commerce\CodCourierConfirmationTest::class,
