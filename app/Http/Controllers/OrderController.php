@@ -1429,13 +1429,86 @@ public function store(Request $request)
                     }
                 }
 
+                /*
+                 * `P04-COD-01` -- WHAT THE CASH-COLLECTION CARD NEEDS, AND WHY EACH VALUE IS A
+                 * SEPARATE QUESTION RATHER THAN ONE FLAG.
+                 *
+                 * The owner's authorisation of 2026-12-04 requires that *"recording and settlement
+                 * must become available coherently"*. Once `cod_collection_events` existed the
+                 * `payment_status` door began refusing `Paid` on a COD order with no authoritative
+                 * collection -- and nothing in `resources/views/` posted to the door that satisfies
+                 * it. These five values are what let the screen offer that door; the card decides
+                 * nothing and re-derives nothing.
+                 *
+                 * FOUR SEPARATE FACTS, because collapsing any two of them makes the card lie:
+                 *
+                 *   - `$ssCodApplies`    -- is there cash to collect at all. A card-paid order must
+                 *                           draw no card.
+                 *   - `$ssCodMechanism`  -- can this installation hold a collection event. "The
+                 *                           platform cannot accept one" and "the merchant has not
+                 *                           recorded one" are opposite facts.
+                 *   - `$ssCodMayRecord`  -- may THIS reader record one. An affordance, never the
+                 *                           control: `CodCollectionController` and
+                 *                           `OrderPolicy::recordCashCollection()` re-ask it.
+                 *   - `$ssCodCollection` -- is one already recorded. `order_id` is UNIQUE on that
+                 *                           table, so offering the form again would be a control
+                 *                           that can only refuse, which is the `P4-F033` defect
+                 *                           found on this very screen.
+                 *
+                 * THE STORE COMES FROM THE ORDER, never from `getCurrentStore()` -- the same
+                 * position `$ssShipping` and `$ssFulfilmentTargets` take above, and for the same
+                 * reason: the platform operator legitimately opens another store's order, so
+                 * scoping the READ to the caller would show them an empty card for an order that
+                 * has a collection. `verifiedCollectionFor()` carries the `store_id` predicate
+                 * itself, from the order's own row. Authorization is the separate question above.
+                 *
+                 * THE REFUSAL SENTENCE IS THE DOOR'S OWN, asked with the status the merchant would
+                 * be reaching for, so the card cannot invent a reason or go stale against the rule.
+                 */
+                $ssCodApplies = $ssOrderModel !== null
+                    && app(\App\Services\PaymentVerificationService::class)
+                        ->isCashOnDelivery($ssOrderModel->payment_type ?? null);
+
+                $ssCodMechanism = \App\Services\CodSettlementRule::mechanismIsAvailable();
+                $ssCodMayRecord = false;
+                $ssCodCollection = null;
+                $ssCodSettlementRefusal = null;
+                $ssCodCollectorTypes = \App\Services\CodCollectionService::SELF_SELECTABLE_COLLECTOR_TYPES;
+                $ssCodAmountDue = null;
+
+                if ($ssCodApplies && $ssCodMechanism) {
+                    $ssCodMayRecord = \Illuminate\Support\Facades\Gate::allows(
+                        'recordCashCollection',
+                        $ssOrderModel
+                    );
+
+                    $ssCodCollection = app(\App\Services\CodCollectionService::class)
+                        ->verifiedCollectionFor($ssOrderModel);
+
+                    $ssCodSettlementRefusal = \App\Services\CodSettlementRule::refusalForAssertedSettlement(
+                        $ssOrderModel,
+                        \App\Services\PaymentVerificationService::STATUS_PAID
+                    );
+
+                    /*
+                     * THE AMOUNT THE RULE WILL COMPARE AGAINST, formatted to the money scale the
+                     * event column really uses (`decimal(15,2)`), so the prefilled value cannot
+                     * itself be the thing that fails the 0.005 tolerance. It is a convenience and
+                     * never the check: `PaymentVerificationService::codMayBeSettled()` compares the
+                     * recorded amount with `orders.final_price` whatever this field held.
+                     */
+                    $ssCodAmountDue = number_format((float) ($ssOrderModel->final_price ?? 0), 2, '.', '');
+                }
+
                 return view('order.view', compact(
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
                     'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
                     'ssExchanges', 'ssExchangeProductNames', 'ssExchangeRequests',
                     'ssShipping', 'ssShipments', 'ssShipmentTargets', 'ssShipmentWarehouses', 'ssCanShip',
-                    'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds'
+                    'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds',
+                    'ssCodApplies', 'ssCodMechanism', 'ssCodMayRecord', 'ssCodCollection',
+                    'ssCodSettlementRefusal', 'ssCodCollectorTypes', 'ssCodAmountDue'
                 ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));

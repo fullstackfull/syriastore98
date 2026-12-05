@@ -1,11 +1,38 @@
-# INV-008 — PREPARED, NOT APPLIED. THE DECISION IS `H4` AND IT IS THE OWNER'S.
+# INV-008 — ONE DRAFT SUPERSEDED, ONE STILL PREPARED. THE OPEN DECISION IS `H4` AND IT IS THE OWNER'S.
 
-Two drafts, which together are what `INV-008` needs and nothing more:
+| draft | what it adds | state |
+|---|---|---|
+| `0001_draft_create_shipments_table.php.draft` | a `shipments` entity, plus `shipment_lines` | **SUPERSEDED — DO NOT PROMOTE IT** |
+| `0002_draft_add_warehouse_id_to_stock_movements.php.draft` | `stock_movements.warehouse_id` | prepared, not applied |
 
-| draft | what it adds |
+## DRAFT 0001 IS SUPERSEDED, AND PROMOTING IT WOULD BUILD A SECOND SHIPMENT ENTITY
+
+The half of `INV-008` this draft prepared — a record of what physically left the building — has
+since been **built**, under an authorisation of 2026-12-05 that is quoted in full in the commit
+message of `47969a416`, and it was built to a **different shape and different names**:
+
+| this draft would have created | what the repository now really has |
 |---|---|
-| `0001_draft_create_shipments_table.php.draft` | a `shipments` entity, plus `shipment_lines` |
-| `0002_draft_add_warehouse_id_to_stock_movements.php.draft` | `stock_movements.warehouse_id` |
+| `shipments` | `order_shipments` (`2026_12_05_000100_create_order_shipments_table.php`) |
+| `shipment_lines` | `order_shipment_lines` (`2026_12_05_000200_create_order_shipment_lines_table.php`) |
+
+Those are real migrations in `database/migrations/`, not drafts, with `App\Support\Database\
+OrderShipmentSchema` carrying the measured structure, `App\Services\OrderShipments` as the only
+writer, and an over-ship bound held inside a transaction. **Development and test only; no
+production run is authorised and none has happened.**
+
+So this file is kept as the historical record of what was prepared before that, and for one
+practical reason: **if it were promoted, `migrate` would create a `shipments` table alongside
+`order_shipments`, and the application would then have two shipment entities, one of which nothing
+reads.** That is a worse outcome than the GATE F hazard the directory was built to avoid, because it
+is additive and silent. `Inv008ShipmentEntityIsPreparedTest` asserts the supersession is recorded
+here, so this warning cannot be deleted without a red test.
+
+**`H4` IS STILL OPEN AND NOTHING ABOVE TOUCHES IT.** What was built is the shipment RECORD. `H4`
+asks whether `orders.delivered_status` should become a value DERIVED from that record, with every
+existing reader re-pointed — and the lane that built the record left that question exactly where it
+found it, reconciling the two states and reporting the disagreement rather than repairing it. The
+question is restated unchanged below.
 
 ## The requirement, verbatim
 
@@ -71,9 +98,12 @@ on them quietly), and asserts that this README names the decision rather than re
 
 ## What the drafts deliberately do NOT do
 
-- **No reader is re-pointed.** Not one line of `app/` reads these tables, and that is asserted. The
-  decision above is what chooses who reads what, so writing a reader now would be choosing for the
-  owner in code while the document says the question is open.
+- **No reader is re-pointed.** Not one line of `app/` reads `shipments` or `shipment_lines` — the
+  names in these drafts — and that is asserted, in a census that was corrected on 2026-12-05 after
+  it mistook `ShipmentPayload`'s JSON response keys and a `$request->input('shipment_lines')` field
+  name for table reads. Those three sites belong to the entity that WAS built and touch neither
+  draft. The open question below is what chooses who reads `delivered_status` and from where, so
+  re-pointing a reader now would be choosing for the owner in code.
 - **No backfill.** `stock_movements.warehouse_id` is nullable with no default and no backfill:
   every existing row's sourcing warehouse is genuinely unknown, and `CLAUDE.md` forbids inventing
   historical values. NULL is the absence of a record, not a fourth category — the same rule

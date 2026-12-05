@@ -268,8 +268,19 @@ class RequiredFieldMarkerTest extends TestCase
            THE STOREFRONT HALF CONTRIBUTES NOTHING AND IS NOT COUNTED EITHER WAY:
            `resources/views/front_end/pages/complementary-products.blade.php` is under `front_end/`,
            which this census excludes by directory, and it holds no form. */
-        $this->assertSame(185, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 185 after '
+        /* 185 -> 190 ON 2026-12-05 [`P04-COD-01`, the cash-collection card]: FIVE, the whole of
+           the recording form -- the collector, which collector, the amount, when the cash changed
+           hands and the supporting evidence. Every one of the five is genuinely required by
+           `CodCollectionService::refusalFor()`, which is the owner's wording of 2026-10-24, so
+           none of them is a marker added to satisfy this census: an event missing any of the five
+           is refused by name.
+
+           ALL FIVE SHIPPED UNMARKED AND THIS RATCHET IS WHAT CAUGHT THEM, which is the third time
+           this file records that happening (see the notes above). They now carry the marker AND
+           `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
+           announced as well as drawn. */
+        $this->assertSame(190, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 190 after '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '

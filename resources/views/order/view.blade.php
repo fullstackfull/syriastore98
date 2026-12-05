@@ -863,6 +863,20 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                          does not touch. --}}
                     @include('order.partials.exchange-record')
 
+                    {{-- `P04-COD-01`. THE CASH COLLECTION, AND THE FORM THAT RECORDS IT.
+
+                         HERE, BENEATH THE FULFILMENT CARDS, because the sequence a merchant works
+                         in is pack, hand over, then take the money -- and because the payment
+                         control at the top of this screen now REFUSES `Paid` on a COD order with
+                         no authoritative collection. Until this card there was nothing anywhere in
+                         `resources/views/` that posted to the door which satisfies that refusal:
+                         the merchant was refused the status and offered no way to earn it.
+
+                         DRAWS NOTHING on an order that is not cash-on-delivery, so the common case
+                         is unchanged -- and when it does draw, it says WHICH of five situations it
+                         is in rather than going blank. See the partial's own header. --}}
+                    @include('order.partials.cod-collection')
+
                     @permission('Manage Order Note')
                     <div class="ss-card p-0">
                         <div class="ss-card__header d-flex justify-content-between pb-0">
@@ -1283,6 +1297,79 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     if (typeof previous !== 'undefined') {
                         select.val(previous);
                     }
+                }
+            });
+        });
+
+        /*
+         * `P04-COD-01` -- RECORDING A CASH COLLECTION.
+         *
+         * AJAX AND NOT A PLAIN FORM POST, because `CodCollectionController::store()` answers a
+         * `JsonResponse` for every outcome and has tests pinning that shape; a browser-navigated
+         * POST would render raw JSON at the merchant. The handler sits HERE, beside the
+         * `#payment_status` handler immediately above, because the refusal this form satisfies is
+         * the one that handler reports -- and a reader looking for "why can I not mark this paid"
+         * finds both in one place.
+         *
+         * EVERY REFUSAL IS THE SERVER'S SENTENCE. `CodCollectionService::refusalFor()` names the
+         * field and the rule that refused, and `record()` answered a bare `false` for five
+         * different reasons before the door started reporting them. Replacing that with a generic
+         * message here would undo the thing that made the door usable; the fallback below is only
+         * for a response that carries no message at all.
+         */
+        $(document).on('submit', '#ss-cod-collection-form', function(event) {
+            event.preventDefault();
+
+            var form = $(this);
+            var submit = form.find('#ss-cod-collection-submit');
+
+            /* The submit is disabled for the round trip. `cod_collection_events.order_id` is
+               UNIQUE, so a double submission is refused at the engine -- but the merchant would
+               read that refusal as a failure rather than as their own second click. */
+            submit.prop('disabled', true);
+            $('#loader').fadeIn();
+
+            $.ajax({
+                type: 'POST',
+                url: '{{ route('cod.collection.store') }}',
+                data: form.serialize(),
+                success: function(data) {
+                    $('#loader').fadeOut();
+
+                    if (data && data.status === false) {
+                        submit.prop('disabled', false);
+
+                        show_toastr(
+                            '{{ __('Error') }}',
+                            data.message ? data.message : '{{ __('The cash collection could not be recorded.') }}',
+                            'error'
+                        );
+
+                        return;
+                    }
+
+                    show_toastr(
+                        '{{ __('Success') }}',
+                        data && data.message ? data.message : '{{ __('The cash collection has been recorded.') }}',
+                        'success'
+                    );
+
+                    /* RELOADED RATHER THAN PATCHED IN PLACE. A recorded collection changes three
+                       things on this screen at once -- this card becomes a record, the payment
+                       control stops refusing `Paid`, and the wallet credit is released -- and all
+                       three are computed server-side. Re-rendering is the only way the screen
+                       cannot disagree with the rule. */
+                    location.reload();
+                },
+                error: function(xhr) {
+                    $('#loader').fadeOut();
+                    submit.prop('disabled', false);
+
+                    var message = (xhr.responseJSON && xhr.responseJSON.message)
+                        ? xhr.responseJSON.message
+                        : '{{ __('The cash collection could not be recorded.') }}';
+
+                    show_toastr('{{ __('Error') }}', message, 'error');
                 }
             });
         });
