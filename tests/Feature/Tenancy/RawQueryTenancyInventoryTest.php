@@ -1012,8 +1012,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            in `OwnedPathRawQueryInventoryTest` (47 -> 49), which is where the reasoning lives.
            MEASURED AT INTEGRATION rather than noticed by the lane: `tests/Feature/Tenancy` is in no
            lane's per-slice set, so the red landed on the integrator two merges later -- exactly the
-           hazard CLAUDE.md records for this directory. */
-        $this->assertSame(['app' => 331, 'packages' => 45], $perDir,
+           hazard CLAUDE.md records for this directory.
+
+           331 -> 332 on 2026-12-04 [`GAP-962`]: ONE `DB::table()` entry point in
+           `App\Support\Referrals\ReferralPrecisionSchema::assertNoRowWouldLoseItsValue()`, the guard
+           the prepared referral money-precision migration calls BEFORE it narrows a column. It has
+           NO `store_id` predicate and must not have one: the question is "does any row ANYWHERE
+           hold a value the narrower type cannot carry", and a tenant predicate would let the
+           migration clamp another store's row while answering clean for this one. The table name is
+           an element of `ReferralPrecisionSchema::TARGETS`, a class constant. The two builder-raw
+           fragments in the same method are declared in `BuilderRawQueryVisibilityTest`'s
+           `DYNAMIC_RAW_FRAGMENTS`, which is where their safety mechanism is read out.
+           NOTICED BY THE LANE AND NOT BY THE INTEGRATOR, which is the point of the note above: this
+           directory is in no lane's per-slice set, so it was run deliberately. */
+        $this->assertSame(['app' => 332, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1206,8 +1218,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            delta above and for the reason recorded there.
            374 -> 376 [2026-12-03, P1-SEC-97/99]: the two `stores`-by-slug reads in
            `ModuleAdministrativeRouteGuard`, the same two sites as the per-directory delta above
-           and for the reason recorded there. */
-        $this->assertSame(376, array_sum($perDir));
+           and for the reason recorded there.
+           376 -> 377 [2026-12-04, `GAP-962`]: the one `DB::table()` entry point in
+           `ReferralPrecisionSchema::assertNoRowWouldLoseItsValue()`, the same single site as the
+           per-directory delta above and for the reason recorded there. */
+        $this->assertSame(377, array_sum($perDir));
     }
 
     /**

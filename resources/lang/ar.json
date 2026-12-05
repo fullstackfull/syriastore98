@@ -5780,5 +5780,18 @@
     "The discount must be less than the maximum spend.": "يجب أن يكون الخصم أقل من الحد الأقصى للإنفاق.",
     "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.": "الحد الأقصى للإنفاق بقيمة صفر ليس حدًا. أدخل حدًا أقصى أكبر من الصفر، أو اتركه فارغًا لعدم وجود حد أقصى.",
     "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "لا يحمل هذا الكوبون حدًا أقصى صالحًا للإنفاق، لذلك لا يمكن تطبيقه. اطلب من المتجر تصحيحه.",
-    "Pre-order settings are managed from the Pre Order screen.": "تُدار إعدادات الطلب المسبق من شاشة الطلب المسبق."
+    "Pre-order settings are managed from the Pre Order screen.": "تُدار إعدادات الطلب المسبق من شاشة الطلب المسبق.",
+    "Customer segments": "شرائح العملاء",
+    "Recovery queue": "قائمة الاستعادة",
+    "Abandoned baskets": "السلات المتروكة",
+    "Everything that brings shoppers back. Only the tools you can open are listed.": "كل ما يعيد المتسوقين إلى متجرك. تُعرض فقط الأدوات التي يمكنك فتحها.",
+    "No marketing tools are available to you": "لا تتوفر لك أي أدوات تسويق",
+    "Your role does not include any of the marketing capabilities. Ask the store owner to grant the ones you need.": "لا يتضمّن دورك أي من قدرات التسويق. اطلب من مالك المتجر منحك ما تحتاجه.",
+    "Discount codes a shopper types at checkout.": "رموز خصم يكتبها المتسوّق عند إتمام الشراء.",
+    "A price reduction that runs for a fixed window.": "خفض سعر يسري خلال فترة محدّدة.",
+    "Static and dynamic groups of shoppers to act on.": "مجموعات متسوّقين ثابتة وديناميكية للعمل عليها.",
+    "Baskets and payments that were left unfinished.": "سلات ومدفوعات لم تُكتمل.",
+    "Which baskets were left, and what was sent about them.": "أي السلات تُركت، وما أُرسل بشأنها.",
+    "Saved items a shopper never bought.": "عناصر محفوظة لم يشترها المتسوّق.",
+    "Addresses collected from the storefront.": "عناوين بريد تم جمعها من واجهة المتجر."
 }

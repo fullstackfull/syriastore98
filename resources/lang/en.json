@@ -5815,5 +5815,18 @@
     "The discount must be less than the maximum spend.": "The discount must be less than the maximum spend.",
     "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.": "A maximum spend of zero is not a limit. Enter a maximum spend above zero, or leave it empty for no maximum.",
     "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.": "This coupon has no usable maximum spend, so it cannot be applied. Ask the store to correct it.",
-    "Pre-order settings are managed from the Pre Order screen.": "Pre-order settings are managed from the Pre Order screen."
+    "Pre-order settings are managed from the Pre Order screen.": "Pre-order settings are managed from the Pre Order screen.",
+    "Customer segments": "Customer segments",
+    "Recovery queue": "Recovery queue",
+    "Abandoned baskets": "Abandoned baskets",
+    "Everything that brings shoppers back. Only the tools you can open are listed.": "Everything that brings shoppers back. Only the tools you can open are listed.",
+    "No marketing tools are available to you": "No marketing tools are available to you",
+    "Your role does not include any of the marketing capabilities. Ask the store owner to grant the ones you need.": "Your role does not include any of the marketing capabilities. Ask the store owner to grant the ones you need.",
+    "Discount codes a shopper types at checkout.": "Discount codes a shopper types at checkout.",
+    "A price reduction that runs for a fixed window.": "A price reduction that runs for a fixed window.",
+    "Static and dynamic groups of shoppers to act on.": "Static and dynamic groups of shoppers to act on.",
+    "Baskets and payments that were left unfinished.": "Baskets and payments that were left unfinished.",
+    "Which baskets were left, and what was sent about them.": "Which baskets were left, and what was sent about them.",
+    "Saved items a shopper never bought.": "Saved items a shopper never bought.",
+    "Addresses collected from the storefront.": "Addresses collected from the storefront."
 }

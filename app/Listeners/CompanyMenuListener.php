@@ -709,6 +709,42 @@ $menu->add([
             'permission' => 'Manage Marketing'
         ]);
 
+        /*
+         * `MKT-001` (c). THE SECTION'S OWN LANDING PAGE, as its FIRST CHILD rather than by giving
+         * the parent a route.
+         *
+         * The parent above carries `'route' => ''` and that is left exactly as it was, on purpose:
+         * it is a collapsible with five children, and pointing a parent at a route changes how the
+         * sidebar treats it. An additive first child cannot. It is also the shape every other
+         * WorkDo section uses, so nothing about the menu's behaviour is new.
+         *
+         * `order => 0` so it sorts above Coupon and is the first thing a merchant meets, which is
+         * `MKT-002`'s *«تجربة بسيطة افتراضياً»*.
+         *
+         * `Manage Marketing` -- THE PARENT'S OWN NAME, reused and not invented. The project skill:
+         * *"a permission that no row exists for can be held by no role, so gating on it is a
+         * permanent 403."* This one is seeded by `Utility::addNewData()`, which runs on every
+         * successful login.
+         *
+         * A CHILD AND NOT A TOP-LEVEL ENTRY, which also keeps `MenuZoneCoverageTest` meaningful:
+         * that test filters the registry to `parent => null` (its M3 mutation proves the filter is
+         * what makes the subject set the right one), and `config/merchant-navigation.php` places
+         * parents. A new top-level name would have to be mapped to a zone; a child inherits
+         * `marketing`'s place in `grow`, which is where this requirement wants it.
+         */
+        $menu->add([
+            'title' => __('Overview'),
+            'icon' => 'confetti',
+            'name' => 'marketing_overview',
+            'parent' => 'marketing',
+            'order' => 0,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'marketing.overview',
+            'module' => $module,
+            'permission' => 'Manage Marketing'
+        ]);
+
         $menu->add([
             'title' => __('Coupon'),
             'icon' => 'home',

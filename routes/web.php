@@ -1315,6 +1315,33 @@ Route::get(
         ->name('analytics.index');
 
     /**
+     * `MKT-001` (c). THE MARKETING SECTION'S LANDING PAGE.
+     *
+     * `CompanyMenuListener` registered `marketing` with `'route' => ''` -- a sidebar parent that was
+     * a container and nothing else, so "marketing" had nowhere to go. This is where it goes.
+     *
+     * NO middleware of its own -- WHICH IS NOT THE SAME AS NO MIDDLEWARE, and the distinction is
+     * spelled out because CLAUDE.md records this codebase misreading it repeatedly (a `-guest`
+     * route suffix that is not public). This declaration sits inside the
+     * `['auth', 'xss', 'setlocate', 'verified']` group, so `route:list -v` shows `web`,
+     * `Authenticate`, `XSS`, `SetLocate` and `EmailIsVerified` on it: an anonymous visitor never
+     * reaches the handler. What it adds NOTHING of is a marketing gate.
+     *
+     * AND THAT IS DELIBERATE, as the opposite of the `/analytics` line
+     * above. `ReportPermission` exists because the report screens are a family with an action map;
+     * the marketing screens are gated INSIDE their handlers by the one shared predicate
+     * `MarketingScreenAccess::refusal()`, and all five of them do it that way. A new middleware here
+     * would be a second place the question is asked -- and CLAUDE.md records that a handler-level
+     * check behind an `abort()`ing middleware is invisible to an HTTP test, which is how a gateless
+     * handler passed a green suite. One question, in the handler, callable directly by a test.
+     *
+     * NO PARAMETER, so there is no identifier for the request to supply. The store is never read.
+     */
+    Route::get('marketing', [\App\Http\Controllers\MarketingOverviewController::class, 'index'])
+        ->name('marketing.overview');
+
+
+    /**
      * P5-8. The same figures as a file. SAME middleware as the screen -- an export with a weaker
      * guard than the surface it exports is how a control gets lost. `ReportPermission::ACTIONS`
      * maps `export` to the same seeded `Manage Reports` as `index`, so no new permission name is

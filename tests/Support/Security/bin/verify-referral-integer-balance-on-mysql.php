@@ -85,12 +85,21 @@
  * NEVER POINT IT AT THE DEVELOPMENT OR PRODUCTION SERVER. It issues CREATE DATABASE and
  * DROP DATABASE, and it REFUSES a database name containing neither 'referral' nor 'verify'.
  *
- * IT ASSERTS THE DEFECT RATHER THAN THE FIX, and exits 0 when the defect is present — because
- * widening the column is not this lane's to do (`GAP-962`: a host column wider than the vendored
- * module's gives the two code paths different ideas of the same column, which is an owner decision).
- * The failure mode worth catching is the opposite one: if a whole-unit commission ever starts
- * recording a shortfall, or a fractional one stops, the engine or the reversal has changed and
- * somebody must read this again. Both directions are checked, so a silent change says so.
+ * IT MEASURED THE DEFECT AND NOW MEASURES THE FIX AS WELL — the header below said the first half
+ * only, and leaving it that way is the staleness §[7] exists to name. Sections [1]–[6] load just the
+ * `2026_12_02_*` creation migrations and are the BEFORE; §[7] applies
+ * `2026_12_04_000100_widen_referral_money_columns_to_decimal.php`, which the owner authorised on
+ * 2026-12-04, and re-drives the same fractional order on the same server.
+ *
+ * THE OLD REASONING FOR NOT FIXING IT IS KEPT BECAUSE ITS PREMISE WAS WRONG: *"a host column wider
+ * than the vendored module's gives the two code paths different ideas of the same column"*. The
+ * module's OWN payout table is already `$table->decimal('req_amount', 15, 2)`, and
+ * `ProductAffiliateController::requestedAmount()` subtracts the two — so the `integer` balance WAS
+ * the divergence, and widening it removes one. No vendored file was changed.
+ *
+ * Both directions are still checked, which is the point of the control in §[5]: if a whole-unit
+ * commission ever starts recording a shortfall, or a fractional one stops being fully recovered, the
+ * engine, the column or the reversal has changed and somebody must read this again.
  *
  * Exit 0 = every assertion held. 2 = refused on the database name. 3 = no server reachable.
  */
@@ -470,6 +479,75 @@ check((float) $affinity === 12.35,
     . 'replaced by one');
 
 // ---------------------------------------------------------------------------------------
+// [7] AND NOW THE REMEDIATION, ON THE SAME SERVER AND THE SAME ROWS
+// ---------------------------------------------------------------------------------------
+
+/*
+ * WHY THIS SECTION HAD TO BE ADDED, AND IT IS THE MORE IMPORTANT HALF OF WHAT THIS FILE RECORDS.
+ *
+ * Sections [1]-[6] load only the `2026_12_02_*` creation migrations, which is what the substrate
+ * looked like when `GAP-962` was recorded. The owner authorised the remediation on 2026-12-04 and
+ * `2026_12_04_000100_widen_referral_money_columns_to_decimal.php` now exists -- so WITHOUT this
+ * section the script went on passing while measuring a state `php artisan migrate` no longer
+ * produces, and its own closing disposition told a reader the defect was open. **A roster script
+ * whose verdict contradicts the repository is worse than no script**, and it is a staleness no
+ * registration census can see, because the script runs and exits 0.
+ *
+ * SO EVERYTHING ABOVE IS NOW EXPLICITLY THE *BEFORE*, and this is the *after*: the same engine, the
+ * same service, the same fractional commission. The historical measurement is kept rather than
+ * deleted because it is why `J310`'s ledger has to be read with a correction for every reversal that
+ * predates the change -- and the owner's authorisation forbids inventing a compensation amount, so
+ * the figure above is the only honest basis anybody has for that reading.
+ */
+
+echo "\n[7] THE REMEDIATION -- apply the prepared migration and re-drive the same order\n";
+
+config(['database.default' => 'referral']);
+DB::setDefaultConnection('referral');
+Schema::clearResolvedInstances();
+DB::clearResolvedInstances();
+app()->forgetInstance('db.schema');
+
+(require $migrations . '2026_12_04_000100_widen_referral_money_columns_to_decimal.php')->up();
+
+$columnAfter = DB::selectOne(
+    "SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'customers' AND COLUMN_NAME = 'commission_amount'",
+    [$database]
+);
+
+echo '    commission_amount is now: ' . ($columnAfter->t ?? '(absent)') . "\n";
+
+check(strtolower((string) ($columnAfter->t ?? '')) === 'decimal(15,2)',
+    'the prepared migration gives the balance column `decimal(15,2)` -- the same type the VENDORED '
+    . 'module already uses for `transaction_orders.req_amount`, which is the money this balance is '
+    . 'drawn against',
+    'COLUMN_TYPE is ' . ($columnAfter->t ?? 'null'));
+
+// The SAME basket and rate as section [4]: 123.50 at 10% = 12.35, the amount that recovered as 12.
+$remediated = $driveOneOrder(123.50, 444400);
+
+echo '    the same order, after: granted ' . $remediated['granted']
+    . ', recovered ' . $remediated['recovered']
+    . ', balance ' . var_export($remediated['balance'], true)
+    . ', shortfall rows ' . $remediated['shortfalls'] . "\n";
+
+check($remediated['granted'] === 12.35 && $remediated['recovered'] === 12.35,
+    'THE FULL 12.35 IS NOW RECOVERED where section [4] measured 12.00 -- the fractional recovery '
+    . 'the owner\'s authorisation names',
+    'granted ' . $remediated['granted'] . ', recovered ' . $remediated['recovered']);
+
+check((float) $remediated['balance'] === 0.0,
+    'and the referrer keeps nothing from a reversed order, where the 0.35 used to stay behind',
+    'balance ' . var_export($remediated['balance'], true));
+
+check($remediated['shortfalls'] === 0,
+    'AND THE FALSE SHORTFALL ROW IS GONE. `GAP-1142` is closed: the `J310` ledger is no longer '
+    . 'salted with rows recording a policy gap that did not happen, so a reader totalling '
+    . '`referral.commission.shortfall` from here on gets the real figure',
+    $remediated['shortfalls'] . ' shortfall row(s) totalling ' . $remediated['shortfall']);
+
+// ---------------------------------------------------------------------------------------
 // TEARDOWN
 // ---------------------------------------------------------------------------------------
 
@@ -482,9 +560,18 @@ foreach ($failures as $failure) {
     echo "  - {$failure}\n";
 }
 
-echo "\nDISPOSITION. The defect is RECORDED, not fixed: widening `customers.commission_amount` would\n";
+echo "\nDISPOSITION, REWRITTEN 2026-12-04 WHEN THE OWNER AUTHORISED THE REMEDIATION.\n";
+echo "\nThis file used to end: \"the defect is RECORDED, not fixed: widening commission_amount would\n";
 echo "give the host and the vendored module different ideas of the same column, which is an owner\n";
-echo "decision (`GAP-962`). What this script buys is that `J310`'s shortfall ledger can be read with\n";
-echo "a known correction, and that a change in the engine or the reversal says so instead of passing.\n";
+echo "decision\". The owner settled it -- and the premise was wrong anyway, which is worth keeping:\n";
+echo "the VENDORED module's own payout table is already decimal(15,2), so the integer balance was\n";
+echo "the divergence and section [7] REMOVES one rather than creating one. No vendored file changed.\n";
+echo "\nSections [1]-[6] are now the BEFORE and are kept deliberately: every reversal that predates\n";
+echo "the change recovered whole units only, so `J310`'s shortfall ledger must be read with a\n";
+echo "correction of up to 1.00 per reversed order for that period. That figure is the only honest\n";
+echo "basis for such a reading, and the authorisation forbids inventing a compensation amount.\n";
+echo "\nTHE MIGRATION IS PREPARED AND VERIFIED HERE ON A THROWAWAY DATABASE. It has not been run\n";
+echo "against production, no historical balance has been recomputed, and independent financial\n";
+echo "review is required before any production change -- which the owner reserves.\n";
 
 exit($failures === [] ? 0 : 1);

@@ -1,0 +1,155 @@
+<?php
+
+use App\Support\Referrals\ReferralPrecisionSchema;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * `GAP-962` — REFERRAL MONEY AND REFERRAL RATES GET DECIMAL PRECISION. DEVELOPMENT AND TEST ONLY.
+ * =================================================================================================
+ *
+ * The owner authorised this on 2026-12-04: *"Authorize development and test implementation of
+ * correct decimal precision for referral reward rates and monetary balances. Preserve legitimate
+ * fractional rewards. Do not round a 2.5% configured rate into 3%. Do not lose fractional
+ * recoveries. Maintain consistent semantics between host and vendored-module consumers. Do not
+ * introduce unauthorized vendor modifications. Prepare the correct migration and compatibility
+ * approach. Preserve historical financial evidence. Do not invent historical compensation amounts."*
+ * **Independent financial review is required, and no production migration or retrospective
+ * adjustment is authorised.** Nothing in this change has been run against any production database.
+ *
+ * WHICH COLUMNS, WHAT THEY BECOME, WHY EACH TARGET TYPE IS DERIVED RATHER THAN CHOSEN, AND WHY THE
+ * GUARD REFUSES INSTEAD OF CLAMPING are all in {@see ReferralPrecisionSchema} — one table of
+ * targets, read by this migration and by `verify-referral-decimal-precision-on-mysql.php`, because
+ * a duplicated figure is only safe when something checks it.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHY A SEPARATE MIGRATION RATHER THAN CORRECTING THE THREE `2026_12_02_*` FILES
+ * -------------------------------------------------------------------------------------------------
+ *
+ * Those three files guard on `hasTable()` / `hasColumn()`, so in any environment where they have
+ * already run — or where the VENDORED module created the tables first — editing them changes
+ * nothing at all: the guard returns early and `migrate:status` still reports "Ran". A new migration
+ * is the only form that reaches an environment whose tables already exist, whichever migration built
+ * them. It is also the only form that can carry the historical-evidence guard, which is a question
+ * about ROWS and therefore cannot live in a `create`.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE VENDORED MIGRATIONS DO NOT UNDO IT — CHECKED, NOT ASSUMED, BECAUSE IT IS THE WHOLE COMPATIBILITY CLAIM
+ * -------------------------------------------------------------------------------------------------
+ *
+ * A host column wider than the module's would be worthless if the module's own migration narrowed it
+ * back on the next `migrate`. It cannot, and the reason is in each vendored file's own guard:
+ *
+ *   - `2024_09_18_033247_create_affiliate_settings_table.php` — `if (!Schema::hasTable(...))`
+ *   - `2024_09_18_033330_create_affiliate_transactions_table.php` — `if (!Schema::hasTable(...))`
+ *   - `2024_09_18_033433_add_affiliate_code_to_customers_table.php` — `if (!Schema::hasColumn('customers', 'affiliate_code'))`
+ *     around the `Schema::table` block that declares all three columns
+ *
+ * Each returns early once the structure exists, so none of them re-declares a type. `migrate` is
+ * forward-only and these are `create`/`add` migrations; there is no path by which they run against
+ * a table they already built. Pinned by hash in
+ * `tests/Support/Database/referral-substrate-hashes.json`, so an upstream change that added a
+ * `->change()` would fail the build and send a reader here rather than quietly narrowing a balance.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * AND NO VENDORED **CODE** NEEDED CHANGING, WHICH IS THE OTHER HALF OF "CONSISTENT SEMANTICS"
+ * -------------------------------------------------------------------------------------------------
+ *
+ * Every vendored reader of these four columns was read before this was written. All of them do PHP
+ * arithmetic or print the value, and PHP 8 compares and multiplies numeric strings numerically, so a
+ * `decimal` arriving as `"12.35"` behaves exactly as the `12` did — only correctly:
+ *
+ *   - `ProductAffiliateController::affiliateTransactionData()`  `$currency . ($t->final_price * $t->commission) / 100`
+ *   - `ProductAffiliateController::store()`                     `$setting->percentage = $request->percentage`
+ *   - `ProductAffiliateController::requestedAmountSent()`       `$user->commission_amount - $paidAmount`
+ *   - `ProductAffiliateController::requestedAmount()`           `$user->commission_amount - $paidAmount`, then
+ *                                                               `$transaction->req_amount <= $minAmount`
+ *   - `resources/views/pages/tabs_view.blade.php`                prints the balance, the net and the minimum
+ *   - `resources/views/index.blade.php`                          the settings form's two text inputs
+ *
+ * `store()` is the one that carries the owner's clause directly: it assigns the merchant's posted
+ * text straight to the column with no numeric rule, so `2.5` became `3` in the engine. After this
+ * migration the same unmodified vendored line stores `2.50`. **The merchant's 2.5% stops becoming 3%
+ * without a single byte of `packages/workdo/` changing.**
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE DEPLOY-ORDER QUESTION, ASKED AND ANSWERED BY MEASUREMENT RATHER THAN BY AN INSTRUCTION
+ * -------------------------------------------------------------------------------------------------
+ *
+ * A two-part change invites one obvious question, and the independent authorization review of this
+ * slice asked it: **what happens if the code half reaches a MySQL environment before this migration
+ * does?** {@see \App\Support\Referrals\ReferralRewards::grant()} no longer casts the rate to
+ * `int`, so on an unmigrated engine it would hand `2.5` to an `integer`
+ * `affiliate_transactions.commission`, which this engine ROUNDS to `3` — and `reverse()` recomputes
+ * the granted amount from that row, so it would recover 30.00 against a 25.00 grant. That is the
+ * OPPOSITE direction from the defect being fixed, and the worse one: it debits a referrer who was
+ * credited less.
+ *
+ * **It is not reachable, and the reason is one column upstream rather than a rule anybody has to
+ * follow.** `affiliate_settings.percentage` is an `integer` in the same *before* schema, so a
+ * merchant posting 2.5 has **3** stored and `rewardRule()` can read only a whole number out of it.
+ * On an unmigrated engine there is no fractional rate for `grant()` to write. Both consistent
+ * states are internally consistent — integer+integer grants and reverses at the rounded rate, which
+ * is `GAP-962`'s recorded loss and not a new one; decimal+decimal grants and reverses at the
+ * configured rate — and this migration moves all four columns in one pass, so a half-state is not
+ * something an operator can be in.
+ *
+ * Measured, not argued: `verify-referral-decimal-precision-on-mysql.php` §[1] writes `2.5` to the
+ * unmigrated settings column on the real engine and asserts it does not survive, with a failure
+ * message saying what would become true if that column were ever widened on its own. So there is no
+ * deployment-ordering constraint to enforce — which is the useful form of the answer, since nobody
+ * could have enforced one.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * `down()` IS A DOCUMENTED NO-OP, AND HERE THE REASON IS SHARPER THAN USUAL
+ * -------------------------------------------------------------------------------------------------
+ *
+ * A `down()` that restored `integer` would be the data-destroying rollback this project has already
+ * paid for once — Gate F's two drafts and the 45 lost `cost_price` values — except that here the
+ * engine would not even error: it would round every referrer's balance to whole units and warn.
+ * A rollback must never be the thing that loses the cents this migration exists to keep.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        foreach (ReferralPrecisionSchema::TARGETS as $target) {
+            if (! ReferralPrecisionSchema::isPresent($target)) {
+                /*
+                 * NOT AN ERROR. The referral substrate is vendored, so in an environment where
+                 * neither the module nor the host's own `2026_12_02_*` migrations have created a
+                 * table there is simply nothing to widen. `available()` in
+                 * {@see \App\Support\Referrals\ReferralRewards} already treats a partial substrate
+                 * as "no referral programme", and per-column is how that class asks.
+                 */
+                continue;
+            }
+
+            // THROWS, naming the rows, rather than letting the engine clamp them. See the guard.
+            ReferralPrecisionSchema::assertNoRowWouldLoseItsValue($target);
+
+            Schema::table($target['table'], function (Blueprint $table) use ($target) {
+                $column = $table->decimal($target['column'], $target['precision'], $target['scale']);
+
+                /*
+                 * THE DEFAULT IS RESTATED BECAUSE `change()` REPLACES THE WHOLE DEFINITION.
+                 * Laravel 11 drops any modifier the new definition does not carry, so omitting
+                 * `->default(0)` here would leave `customers.commission_amount` NOT NULL with no
+                 * default — and every `Customer::create()` in the product omits the column.
+                 */
+                if ($target['default'] !== null) {
+                    $column->default($target['default']);
+                }
+
+                $column->change();
+            });
+        }
+    }
+
+    /** A DOCUMENTED NO-OP. See the class docblock: a rollback must not round away the cents. */
+    public function down(): void
+    {
+        // Intentionally empty.
+    }
+};

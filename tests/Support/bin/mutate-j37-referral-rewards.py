@@ -161,7 +161,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 SVC = 'app/Support/Referrals/ReferralRewards.php'
 OBS = 'app/Observers/OrderObserver.php'
@@ -172,19 +172,30 @@ REFUND = 'tests/Feature/Marketing/ReferralReversalReachesTheRefundRoutesTest.php
 
 MUTATIONS = [
     # ---- THE REWARD RULE --------------------------------------------------------------------
+    # THE ANCHOR IS THE REFUSAL AND NOTHING ELSE, AND IT WAS NOT ALWAYS.
+    #
+    # It used to carry the `$percentage = ...` assignment two lines below as well, for no reason
+    # except that it was adjacent. `GAP-962` then rewrote that line -- `(float) (...)` became
+    # `round((float) (...), self::RATE_SCALE)`, a money-precision fix with nothing to do with this
+    # refusal -- and the anchor silently went to `x0`. This mutation, the one that asks whether a
+    # merchant who configured NO reward rule gets a 10% one invented for them, printed
+    # "anchor appears 0 times -- NOT APPLIED, proves nothing" and was counted as a survivor.
+    #
+    # Nothing in the suite says so: `mutate.py`'s own docblock records this as the fifth way a run
+    # lies, and no test runs `--check` over this roster. It was found by running the roster.
+    #
+    # So the anchor is now the three lines the mutation is ABOUT. An unrelated edit anywhere else
+    # in `rewardRule()` cannot kill it, which is the same rule as citing a method rather than a
+    # line number.
     Mutation(
         name='1. a missing settings row is read as a rule',
         path=SVC,
         old="""        if ($row === null) {
             return null;
-        }
-
-        $percentage = (float) ($row->percentage ?? 0);""",
+        }""",
         new="""        if ($row === null) {
             $row = (object) ['percentage' => 10, 'minimum_threshold_amount' => 0];
-        }
-
-        $percentage = (float) ($row->percentage ?? 0);""",
+        }""",
         test_file=TEST,
         filter='test_nothing_is_rewarded_until_a_merchant_configures_a_rule',
     ),
@@ -424,4 +435,7 @@ MUTATIONS = [
 ]
 
 if __name__ == '__main__':
-    sys.exit(run(MUTATIONS))
+    # `main`, not `run`: it accepts `--check`, which asks the two questions `run()` asks at
+    # run time without running anything. Calling `run` directly made `--check` silently
+    # execute the whole roster, which is how a dead anchor in this file stayed unseen.
+    sys.exit(main(MUTATIONS))

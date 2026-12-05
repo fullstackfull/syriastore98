@@ -186,6 +186,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /* 331 -> 332 in app/ on 2026-12-04 [`GAP-962`]: ONE `DB::table()` entry point, the
+               `DB::table($target['table'])` / `DB::connection($connection)->table(...)` pair that
+               opens `ReferralPrecisionSchema::assertNoRowWouldLoseItsValue()` -- the guard the
+               prepared referral-precision migration calls before it narrows a money column. The
+               table name is an element of a class constant and the query is a schema-wide count,
+               so it carries no `store_id` predicate ON PURPOSE: the question it asks is "does ANY
+               row in this platform hold a value the narrower type cannot carry", and a tenant
+               predicate would make it answer yes-for-this-store while the migration still clamped
+               somebody else's. Stated here rather than left to be inferred, because this file's
+               rule is that a new raw entry point needs an explicit predicate or a reason.
+               AND THE TWO BUILDER-RAW FRAGMENTS IN THE SAME METHOD DO move the invisible-site
+               count and the classification below, and are declared in DYNAMIC_RAW_FRAGMENTS. */
             /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
@@ -349,7 +361,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `ModuleAdministrativeRouteGuard`, which are security controls rather than new
                exposure. The reasoning is in `OwnedPathRawQueryInventoryTest`'s 47 -> 49 note and
                the sibling total's own note; it is not restated here. */
-            ['app' => 331, 'packages' => 45],
+            ['app' => 332, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -434,8 +446,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    above, is the surviving half of the same idiom.
 
                    The same withdrawal applies to the `blind` total and the `refusal` bucket
-                   below. */
-                'app builder-raw' => 72,
+                   below.
+
+                   72 -> 74 on 2026-12-04 [`GAP-962`]: the `selectRaw` and the `whereRaw` of
+                   `ReferralPrecisionSchema::assertNoRowWouldLoseItsValue()`. BOTH ARE NEW RAW SQL
+                   IN A GUARD, which is the direction this ratchet is easiest to misread -- raw
+                   exposure added by a refusal, as the ModuleAdministrativeRouteGuard pair was.
+                   Each is classified below and both are declared in DYNAMIC_RAW_FRAGMENTS with the
+                   validator that fixes their text at compile time in everything but form. The
+                   `whereRaw` interpolates its BOUND rather than binding it, and that is measured
+                   rather than careless: a bound float is `PDO::PARAM_STR`, and SQLite orders every
+                   number before every text value, so the bound form refused on MySQL and admitted
+                   every row on the engine this suite runs on. */
+                'app builder-raw' => 74,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -464,9 +487,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
 
         /* 117 WAS PROPOSED AND IS WITHDRAWN: see the withdrawal note above. The duplicate
            operator desk is not on the integration branch, so the site it declared does not exist
-           and this total returns to 116. */
+           and this total returns to 116.
+
+           116 -> 118 on 2026-12-04 [`GAP-962`]: the SAME two sites as the `app builder-raw` delta
+           above, counted here because this total is `array_sum($actual)` over that very array.
+           Nothing new is being claimed; this is the derived half moving with its source, and it is
+           listed because a reader who finds only one of the two edits cannot tell which is the
+           cause. */
         $this->assertSame(
-            116,
+            118,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -639,6 +668,50 @@ class BuilderRawQueryVisibilityTest extends TestCase
         'app/Support/Metrics/UnpaidOrders.php' => [
             'count' => 1,
             'mechanism' => 'column/expression parameter; every caller passes a literal; NO guard',
+        ],
+
+        /* VALIDATED AT THE CONCATENATION, WHICH IS THE REMEDY THE METRIC-LAYER ENTRIES ABOVE SAY
+           ALREADY EXISTS ONE FILE AWAY, APPLIED. [`GAP-962`, 2026-12-04.]
+
+           Two fragments in `assertNoRowWouldLoseItsValue()`, the migration guard that refuses to
+           narrow a referral money column while a row still holds a value the narrower type cannot
+           carry:
+
+               ->selectRaw('MAX(ABS(' . $column . ')) AS referral_precision_magnitude')
+               ->whereRaw('ABS(' . $column . ') > ' . self::numericLiteral($limit, $target['scale']))
+
+           WHERE EACH PIECE COMES FROM, read rather than assumed:
+
+             - `$column` is `$query->getGrammar()->wrap(self::plainColumnName($target['column']))`.
+               `$target` is an element of `ReferralPrecisionSchema::TARGETS`, a class constant;
+               `plainColumnName()` THROWS unless the name matches `/^[A-Za-z_][A-Za-z0-9_]*$/`; and
+               the grammar then quotes it for the connection in hand. The validator is belt and
+               braces over a constant, and it is there because the first draft of this guard quoted
+               the column BY HAND as `'"' . $column . '"'`, which MySQL reads as a string literal
+               unless `ANSI_QUOTES` is set -- `ABS('commission')` is 0, a predicate matching nothing
+               inside a guard whose whole job is to refuse. Fixed before it ever ran.
+
+             - the bound is `self::numericLiteral()`, which formats the float with
+               `number_format(..., $scale, '.', '')` and THROWS unless the result matches
+               `/^-?[0-9]+(\.[0-9]+)?$/`. A bare numeral, or an exception; there is no third
+               outcome, so no caller can put text here.
+
+           WHY A LITERAL RATHER THAN A BINDING, which is the one place this file's usual advice is
+           deliberately not followed: Laravel binds a PHP float as `PDO::PARAM_STR`, and SQLite
+           orders every number before every text value, so `5000 > '999.99'` is FALSE. The bound
+           form therefore refused correctly on MySQL and admitted EVERY row on the engine the whole
+           suite runs on -- measured in one run, bound 0 rows against literal 2 -- which is
+           CLAUDE.md's SQLite-affinity hazard running the other way: SQLite hid a defect in the
+           GUARD, not in the product. `ReferralPrecisionSchemaGuardTest` holds both directions.
+
+           NEITHER FRAGMENT CAN WIDEN. `selectRaw` is a projection over the already-filtered query
+           and cannot add a row; `whereRaw` is conjunctive (`->whereNotNull()` precedes it) and only
+           narrows. And no request reaches either: the caller is a migration, which takes no
+           `Request`, and both are counted in the classification below. */
+        'app/Support/Referrals/ReferralPrecisionSchema.php' => [
+            'count' => 2,
+            'mechanism' => 'class-constant column through a throwing validator and the grammar\'s '
+                . 'own quoting; the bound is a validated bare numeral',
         ],
     ];
 
@@ -915,7 +988,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
            sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
-                'projection' => 78,
+                /* 78 -> 79 on 2026-12-04 [`GAP-962`]: `ReferralPrecisionSchema`'s
+                   `selectRaw('MAX(ABS(<col>)) AS referral_precision_magnitude')`. A projection
+                   cannot add a row to any result whatever its text says, which is this bucket's
+                   whole definition, and the column name comes from a class constant through a
+                   throwing validator and the grammar's own quoting. */
+                'projection' => 79,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
@@ -932,8 +1010,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    The cause is unidentified and that is worth stating: nothing in this file or its
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
-                   rather than as a census edit. */
-                'conjunctive filter' => 82,
+                   rather than as a census edit.
+
+                   82 -> 83 on 2026-12-04 [`GAP-962`]: `ReferralPrecisionSchema`'s
+                   `whereRaw('ABS(<col>) > <numeral>')`. It follows `->whereNotNull($column)` on
+                   the same builder, so it narrows and cannot introduce a row; `can widen` stays at
+                   2, which is the reading that matters -- a site that had changed CLASS would show
+                   here as 82 and 3. */
+                'conjunctive filter' => 83,
                 'can widen' => 2,
             ],
             $counts,
