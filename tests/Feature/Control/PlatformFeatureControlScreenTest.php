@@ -684,6 +684,78 @@ class PlatformFeatureControlScreenTest extends SecurityTestCase
     }
 
     /**
+     * `GAP-371` — THE SAME EXEMPTION ON THE `target` AND `pilot` ROUTES, WHICH WAS UNPINNED IN
+     * BOTH DIRECTIONS UNTIL NOW.
+     *
+     * The route block says `withoutMiddleware('xss')` is on all THREE write routes and names a
+     * pilot group called `stock-alerts` and a target naming one as the cases that need it. Only
+     * `state` was ever driven: `GAP-371` recorded that *"revert either and the suite stays green"*,
+     * so the exemption on the other two was decoration — a reader could delete it and nothing would
+     * say so, and the first symptom would be an operator declaring a pilot group that silently
+     * became `stock-s`.
+     *
+     * AND THE CROSS-ROUTE AGREEMENT IS THE POINT, not the two writes separately. `GAP-371`:
+     * *"the cross-route agreement (a pilot group named `stock-alerts` and a target naming it must
+     * match) is currently asserted only by a route comment."* Two routes normalise independently;
+     * if one strips and the other does not, the stored group and the stored target disagree and the
+     * deny-list the operator believes they wrote matches nothing. So this drives BOTH routes with
+     * the same mangle-prone name and asserts the DECISION, which is the only place the disagreement
+     * shows up.
+     */
+    #[Test]
+    public function test_a_pilot_group_and_a_target_naming_it_survive_the_same_request(): void
+    {
+        $operator = $this->operator();
+        $store = $this->makeStore($this->makeMerchant());
+
+        /* READ, NOT RETYPED. `CredentialSanitisationTest`'s docblock records the trap: a premise
+           that re-declares those four strings stays green while the thing it guards stops being
+           guarded, because there is nothing left to mangle. */
+        $this->assertContains('alert', \App\Http\Middleware\XSS::STRIPPED_SUBSTRINGS,
+            'The XSS sweep no longer strips `alert`, so this case measures nothing. Check whether '
+            . 'the `withoutMiddleware(\'xss\')` on the three write routes is needed at all before '
+            . 'deleting it.');
+
+        $group = 'stock-alerts';
+
+        $this->actingAs($operator)->post(route('platform.feature_control.pilot'), [
+            'action' => 'add', 'group' => $group, 'store_id' => $store->id,
+        ]);
+
+        $this->assertSame([$store->id], FeatureControl::pilotGroupMembers($group),
+            "The pilot group `{$group}` holds no members. The XSS sweep mangled the group name on "
+            . 'the way in, so the operator created `stock-s` and every later reference to the name '
+            . 'they typed resolves to nothing.');
+
+        $this->actingAs($operator)->post(route('platform.feature_control.state'), [
+            'action' => 'declare', 'key' => self::FEATURE, 'label' => 'Premium insights',
+        ]);
+        $this->actingAs($operator)->post(route('platform.feature_control.state'), [
+            'action' => 'release_fully', 'key' => self::FEATURE,
+        ]);
+
+        $this->actingAs($operator)->post(route('platform.feature_control.target'), [
+            'action' => 'add',
+            'key' => self::FEATURE,
+            'axis' => PlatformFeatureFlagTarget::TYPE_PILOT_GROUP,
+            'effect' => PlatformFeatureFlagTarget::EFFECT_DENY,
+            'value' => $group,
+        ]);
+
+        FeatureControl::forget();
+
+        $this->assertSame(
+            FeatureDecision::Denied,
+            FeatureControl::decide(self::FEATURE, $store->id),
+            "The operator quarantined the pilot group `{$group}` and the store in it still has the "
+            . 'feature. The two writes went through different routes, so either one of them '
+            . 'mangled the name or they disagree about it — and the operator is shown a deny rule '
+            . 'that matches nothing. This is the cross-route agreement `GAP-371` recorded as '
+            . 'asserted by a route comment only.'
+        );
+    }
+
+    /**
      * AND DROPPING `xss` DID NOT OPEN AN OUTPUT HOLE, which is the other half of that decision.
      *
      * `XSS` is an INPUT sanitiser, not an output encoder: what stops markup reaching a reader is

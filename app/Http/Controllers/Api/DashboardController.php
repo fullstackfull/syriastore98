@@ -4256,6 +4256,21 @@ public function DeleteProduct(Request $request)
 
         DB::commit();
 
+        /*
+         * PHASE 06 `IAM-004` — AFTER THE COMMIT, NOT INSIDE THE TRANSACTION.
+         *
+         * This door's `catch (\Throwable)` rolls back and answers *"Unable to delete the
+         * product."*, so an audit call inside the transaction could undo a deletion the merchant
+         * was told nothing about. `CatalogueAudit` swallows its own failures for the same reason —
+         * the trail is a record, not a control — and placing it after the commit means a row exists
+         * only for a deletion that really stuck. `$product` keeps its attributes after `delete()`,
+         * which is where the destroyed name, price and stock come from.
+         *
+         * The within-tenant comment above records *"no audit row on this path"* as part of its
+         * measurement; that half is now closed, and the permission axis it names is not.
+         */
+        \App\Support\Audit\CatalogueAudit::deleted($product);
+
         return $this->success([
             'message' => __('Product deleted successfully!'),
         ]);
@@ -4479,6 +4494,15 @@ public function AddProduct(Request $request)
             }
         }
 
+        /*
+         * PHASE 06 `IAM-004` — THE ADMIN API'S CREATE REACHES THE CENTRAL AUDIT LOG.
+         *
+         * This is the door the shipped Flutter app calls, so a merchant who only uses the app was
+         * previously invisible in the trail entirely. One name here (`$Product`), unlike the web
+         * editor's two.
+         */
+        \App\Support\Audit\CatalogueAudit::created($Product);
+
         return $this->success(['message' => __('Product added successfully!')]);
     } else {
         return $this->error(['message' => __('Your Product limit is over, Please upgrade plan')]);
@@ -4586,6 +4610,19 @@ public function UpdateProduct(Request $request)
         return $this->error(['message' => __('Product not found!')]);
     }
 
+    /*
+     * PHASE 06 `IAM-004` — THE "BEFORE" HALF, TAKEN BEFORE ANYTHING BELOW MUTATES `$product`.
+     *
+     * `save()` runs `syncOriginal()`, so a snapshot read after the save returns the NEW values and
+     * records a change of nothing to nothing — which reads exactly like a correct row. Taken after
+     * every refusal above, so a refused write never reaches a recording path.
+     *
+     * This door is the one the within-tenant comment above calls *"a money write by a principal
+     * granted nothing"*: `price`, `sale_price`, `cost_price` and `product_stock`. The permission
+     * axis is settled above; this records WHO moved them.
+     */
+    $ssCatalogueBefore = \App\Support\Audit\CatalogueAudit::snapshot($product);
+
     $old_data = '';
     if (!empty($product->other_description_api)) {
         $old_data = json_decode($product->other_description_api, true);
@@ -4691,6 +4728,9 @@ public function UpdateProduct(Request $request)
             $ProductImage->save();
         }
     }
+
+    /* PHASE 06 `IAM-004` — the diff against the snapshot taken before the mutations above. */
+    \App\Support\Audit\CatalogueAudit::updated($product, $ssCatalogueBefore);
 
     return $this->success(['message' => __('Product Updated Successfully!')]);
 }

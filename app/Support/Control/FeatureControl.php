@@ -127,8 +127,58 @@ final class FeatureControl
         $subject = self::subject($storeId);
         $targets = self::targets((int) $flag->getKey());
 
+        /*
+         * `GAP-371`. STEP 2b -- THE DENY LIST COULD NOT BE READ, SO IT IS NOT KNOWN TO BE EMPTY.
+         *
+         * `targets()` answers `null` and not `[]` for a failed read, precisely so that this step
+         * can tell "the operator set no targets" from "nobody knows what the operator set". With
+         * `[]` for both, step 3 below found no `deny`, step 4 read `state = on`, and a store the
+         * operator had EXPLICITLY DENIED was Allowed -- a fail-open on the one step this class
+         * describes as `CTRL-002`'s safe disable.
+         *
+         * Found by the independent review the CTRL workstream asked for and could not run itself.
+         * The direction had been inherited rather than decided: `flag()`'s fail-open to
+         * `NotControlled` is argued in its own comment, and `targets()`'s catch discussed only the
+         * log wording. The rule this restores is the class docblock's own: fail closed INSIDE a
+         * declared flag; fail `NotControlled` when no flag is declared.
+         *
+         * PLACED AFTER THE `off` CHECK AND BEFORE STEP 3, so the kill switch still answers without
+         * reading a target at all, and so `enabled()`'s caller-supplied default -- which applies to
+         * `NotControlled` only -- cannot hand the failure back as a grant.
+         */
+        if ($targets === null) {
+            return FeatureDecision::Denied;                  // step 2b -- the deny list is unknown
+        }
+
         if (self::matches($targets, PlatformFeatureFlagTarget::EFFECT_DENY, $subject)) {
             return FeatureDecision::Denied;                  // step 3 -- deny beats on
+        }
+
+        /*
+         * `GAP-371`. STEP 3b -- THE SAME SHAPE IN `subject()`, AND NARROWER ON PURPOSE.
+         *
+         * `subject()`'s catch leaves `plan = null, groups = []`, so a plan- or pilot-axis **deny**
+         * silently stopped applying and every store on an excluded plan was admitted. Its docblock
+         * claimed that *"narrowing the subject is the only direction that changes nothing the
+         * operator did not ask for"*, which is true for `allow` and false for `deny`.
+         *
+         * WHY THIS IS NOT "DENY ON ANY SUBJECT FAILURE", which would be the one-line version and is
+         * wrong: `subject()`'s catch exists so that an unreadable table does not switch every
+         * controlled feature off, and that reasoning is sound wherever no `deny` rides on an axis
+         * the failure could have hidden. So the test is exactly that -- a `deny` on the plan or
+         * pilot axis, the two the failure blinds. The store axis is the ARGUMENT and never read, so
+         * a subject failure cannot hide a store deny and does not trigger this.
+         * `FeatureControlFailsClosedInsideAFlagTest` asserts both halves, including the case where a
+         * feature released to everybody must stay released through a failed plan lookup.
+         */
+        if (
+            ($subject['resolved'] ?? true) === false
+            && self::carries($targets, PlatformFeatureFlagTarget::EFFECT_DENY, [
+                PlatformFeatureFlagTarget::TYPE_PLAN,
+                PlatformFeatureFlagTarget::TYPE_PILOT_GROUP,
+            ])
+        ) {
+            return FeatureDecision::Denied;                  // step 3b -- a deny may be hidden
         }
 
         if ($state === PlatformFeatureFlag::STATE_ON) {
@@ -136,6 +186,7 @@ final class FeatureControl
         }
 
         // step 5 -- limited
+        /** @var array<int, PlatformFeatureFlagTarget> $targets */
         if (self::matches($targets, PlatformFeatureFlagTarget::EFFECT_ALLOW, $subject)) {
             return FeatureDecision::Allowed;
         }
@@ -255,7 +306,15 @@ final class FeatureControl
      * announcements*, so the distinction is load-bearing: a store with no plan must still match a
      * store-targeted announcement, while a principal with no store must match neither.
      *
-     * @return array{store: int, plan: ?string, groups: array<int, string>}|null
+     * THE ARRAY ALSO CARRIES `resolved`, AND THIS CALLER IGNORES IT DELIBERATELY. `GAP-371` made
+     * `decide()` fail closed when a subject read failed and a `deny` rode on an axis it blinds;
+     * `AnnouncementAudience::reaches()` is the other consumer and its failure direction is
+     * NARROWING -- a reader is shown fewer announcements, never somebody else's. That is not a
+     * security property and not a capability the operator withdrew, so it is left alone rather than
+     * changed in passing; `CTRL-003` owns the announcement audience. Named here because an
+     * unexamined difference between two consumers of one predicate is how `GAP-371` happened.
+     *
+     * @return array{store: int, plan: ?string, groups: array<int, string>, resolved: bool}|null
      */
     public static function subjectAxesFor(?int $storeId): ?array
     {
@@ -842,17 +901,25 @@ final class FeatureControl
      * `DB::table()` rather than Eloquent so the answer cannot be served from a `Cachable` model's
      * memo, which CLAUDE.md records as three measured false readings.
      *
-     * @return array{store: int|null, plan: string|null, groups: array<int, string>}
+     * `resolved` SAYS WHETHER THE AXES WERE READ WITHOUT FAILURE, and it is read by `decide()`'s
+     * step 3b. `GAP-371`: a store with no plan and a store whose plan could not be READ were the
+     * same array, so a plan-targeted `deny` silently stopped applying. It is `true` for the
+     * no-subject early return below, because a caller that names no store is a legitimate state
+     * and not a failure -- CLAUDE.md records `getCurrentStore()` answering null for a merchant with
+     * no store as a supported product state.
+     *
+     * @return array{store: int|null, plan: string|null, groups: array<int, string>, resolved: bool}
      */
     private static function subject(?int $storeId): array
     {
         if ($storeId === null || $storeId <= 0) {
-            return ['store' => null, 'plan' => null, 'groups' => []];
+            return ['store' => null, 'plan' => null, 'groups' => [], 'resolved' => true];
         }
 
         return self::memo('subject.' . $storeId, static function () use ($storeId): array {
             $plan = null;
             $groups = [];
+            $resolved = true;
 
             try {
                 $ownerId = DB::table('stores')->where('id', $storeId)->value('created_by');
@@ -882,21 +949,36 @@ final class FeatureControl
                 }
             } catch (\Throwable $failure) {
                 /*
-                 * FAIL WITHOUT A SUBJECT RATHER THAN WITHOUT AN ANSWER. A database that cannot be
-                 * read leaves the plan and groups unknown, so plan- and group-targeted rules simply
-                 * do not match -- the feature stays at whatever its state says. Refusing outright
-                 * would make an unreachable table switch every controlled feature off; granting
-                 * would make it switch every one on. Narrowing the subject is the only direction
-                 * that changes nothing the operator did not ask for. `ModuleAvailability` records
-                 * the same balance, and logs rather than swallows for the same reason.
+                 * FAIL WITHOUT A SUBJECT RATHER THAN WITHOUT AN ANSWER, AND SAY SO.
+                 *
+                 * A database that cannot be read leaves the plan and groups unknown, so plan- and
+                 * group-targeted rules do not match and the feature stays at whatever its state
+                 * says. Refusing outright would make an unreachable table switch every controlled
+                 * feature off; granting would make it switch every one on. `ModuleAvailability`
+                 * records the same balance, and logs rather than swallows for the same reason.
+                 *
+                 * THIS COMMENT USED TO CLAIM THAT NARROWING THE SUBJECT IS *"the only direction
+                 * that changes nothing the operator did not ask for"*, AND `GAP-371` REFUTED IT:
+                 * that is true for `allow` and false for `deny`. Narrowing a subject removes it
+                 * from a deny-list the operator wrote, which is the one change they would most
+                 * object to. The balance above is kept and the exception is named: `resolved`
+                 * travels with the array, and `decide()`'s step 3b fails CLOSED when -- and only
+                 * when -- a `deny` rides on one of the two axes this failure blinds.
                  */
+                $resolved = false;
+
                 Log::warning('FeatureControl could not resolve a subject; plan and pilot targeting will not match.', [
                     'store_id' => $storeId,
                     'exception' => $failure->getMessage(),
                 ]);
             }
 
-            return ['store' => $storeId, 'plan' => $plan, 'groups' => array_values(array_unique($groups))];
+            return [
+                'store' => $storeId,
+                'plan' => $plan,
+                'groups' => array_values(array_unique($groups)),
+                'resolved' => $resolved,
+            ];
         });
     }
 
@@ -925,10 +1007,21 @@ final class FeatureControl
         });
     }
 
-    /** @return array<int, PlatformFeatureFlagTarget> */
-    private static function targets(int $flagId): array
+    /**
+     * The flag's targets, or `null` WHEN THEY COULD NOT BE READ.
+     *
+     * `GAP-371`. THE NULL IS THE WHOLE POINT AND IT USED TO BE `[]`. An empty array says "the
+     * operator set no targets"; a failed read says "nobody knows what the operator set". Answering
+     * `[]` for both made `decide()` step 3 find no `deny`, step 4 read `state = on`, and a store the
+     * operator had EXPLICITLY DENIED came back Allowed. See `decide()`'s step 2b for the argument;
+     * the asymmetry with `flag()`, which fails open to `NotControlled` on purpose, is the class
+     * docblock's stated rule rather than an inconsistency.
+     *
+     * @return array<int, PlatformFeatureFlagTarget>|null
+     */
+    private static function targets(int $flagId): ?array
     {
-        return self::memo('targets.' . $flagId, static function () use ($flagId): array {
+        return self::memo('targets.' . $flagId, static function () use ($flagId): ?array {
             try {
                 return PlatformFeatureFlagTarget::query()
                     ->where('feature_flag_id', $flagId)
@@ -948,9 +1041,31 @@ final class FeatureControl
                     'exception' => $failure->getMessage(),
                 ]);
 
-                return [];
+                return null;
             }
         });
+    }
+
+    /**
+     * Does this target set carry `$effect` on any of `$types`?
+     *
+     * `GAP-371`'s step 3b asks a question `matches()` cannot: not *does a rule apply to this
+     * subject* but *could a rule the operator set have been hidden by a failed subject read*. The
+     * subject is exactly what is unavailable, so the subject cannot be part of the question — which
+     * is why this is a second predicate rather than a flag on the first one.
+     *
+     * @param  array<int, PlatformFeatureFlagTarget>  $targets
+     * @param  array<int, string>  $types
+     */
+    private static function carries(array $targets, string $effect, array $types): bool
+    {
+        foreach ($targets as $target) {
+            if ((string) $target->effect === $effect && in_array((string) $target->target_type, $types, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
