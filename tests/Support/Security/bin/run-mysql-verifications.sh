@@ -1193,6 +1193,43 @@ run_one verify-cod-collected-at-range-on-mysql \
   "CODAT_MYSQL_SOCKET=${SOCK}" "CODAT_MYSQL_HOST=${HOST}" "CODAT_MYSQL_PORT=${PORT}" \
   "CODAT_MYSQL_DATABASE=codat_verify" "CODAT_MYSQL_USERNAME=${USER_NAME}" "CODAT_MYSQL_PASSWORD=${PASS}"
 
+# P04-COD-01 -- THE COD COLLECTION-EVENT MIGRATION ITSELF, ADDED 2026-12-04 IN THE COMMIT THAT
+# PROMOTED IT. The owner authorised *"development and test preparation of the COD collection-evidence
+# table and surface ... No production execution is authorized"*, so this is the test preparation: it
+# runs the migration's own up() inside a throwaway database and measures five properties the suite
+# cannot see on SQLite.
+#
+# WHY EACH ONE NEEDS A REAL ENGINE, briefly, because a roster entry that does not say this invites
+# somebody to "simplify" it into a Feature test:
+#
+#   * the live `SHOW CREATE TABLE` must be BYTE-IDENTICAL to `CodCollectionEventSchema::MEASURED`.
+#     That constant is the authority the migration's own guard compares against, so if it were a
+#     transcription of the migration rather than a measurement of a server, every other check would
+#     be comparing the migration with itself.
+#   * `collected_at` must carry no `ON UPDATE`. It is the first `timestamp NOT NULL` column with no
+#     explicit default, and a server with `explicit_defaults_for_timestamp` OFF promotes exactly
+#     that column to `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` -- so any later UPDATE
+#     of the row would rewrite the time the cash changed hands, in the one field reconciliation keys
+#     on, with no error anywhere. The script then INTRODUCES that clause and requires the guard to
+#     catch it, so the agreement above cannot be vacuous.
+#   * the unique key on `order_id` must refuse a second event AT THE ENGINE, on the non-strict
+#     connection too -- *"prevent replay, duplicate collection"* -- and must be on `order_id` ALONE,
+#     because a key on `(store_id, order_id)` would admit a second store's event against the same
+#     order and both readers key on the pair.
+#   * `down()` must leave the table and its rows. Dropping it would destroy cash-collection evidence
+#     AND re-close the settlement gate in one statement.
+#   * section [8] IS THE ONE THAT CORRECTED ITS OWN AUTHOR. It was written expecting production's
+#     `strict => false` connection to coerce a NULL into the NOT NULL attribution columns; measured,
+#     a SINGLE-row insert naming NULL is REFUSED (1048) while OMITTING the columns, a MULTI-row
+#     insert and `INSERT ... SELECT` are all accepted and coerced. The three that get through are
+#     the bulk shapes -- what a COD-statement importer would write -- which is why the service-level
+#     recorder rule is the load-bearing control and not the column.
+#
+# RUN BY HAND FIRST, not wired blind: 41 checks, 0 failed on 10.11.14-MariaDB.
+run_one verify-cod-collection-events-migration-on-mysql \
+  "CODEV_MYSQL_SOCKET=${SOCK}" "CODEV_MYSQL_HOST=${HOST}" "CODEV_MYSQL_PORT=${PORT}" \
+  "CODEV_MYSQL_DATABASE=codev_verify" "CODEV_MYSQL_USERNAME=${USER_NAME}" "CODEV_MYSQL_PASSWORD=${PASS}"
+
 # J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
 # ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
 # 1 and would have made every other result on it ambiguous. Measured against this branch's own base

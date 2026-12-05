@@ -851,7 +851,10 @@ class PaymentVerificationService
      * side effect of a delivery click. When GATE F lands and the table exists, the event becomes
      * the proper path and that manual assertion becomes the exception rather than the only route.
      *
-     * The draft schema is `database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft`.
+     * The schema is `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`
+     * (`P04-COD-01`, 2026-12-04), measured against MariaDB 10.11.14 by
+     * `App\Support\Database\CodCollectionEventSchema`. This line cited the superseded draft under
+     * `_gate_f_pending/` until that promotion; the draft is parked for history only.
      *
      * @param \App\Models\Order $order
      * @param object|null $collectionEvent a verified event, or null -- callers pass what

@@ -76,7 +76,11 @@ use Illuminate\Support\Facades\Schema;
 class CodCollectionService
 {
     /**
-     * The table this writes. Declared by NO migration -- see the draft under _gate_f_pending/.
+     * The table this writes. **Declared by `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php` since `P04-COD-01`, 2026-12-04** --
+     * this line said "Declared by NO migration" until that promotion, and the superseded draft is
+     * parked under `_gate_f_pending/` for history only. `isAvailable()` still asks the SCHEMA and
+     * not the migration file, because an unmigrated environment is production's real state until
+     * the owner runs it: *"No production execution is authorized."*
      *
      * AND THE TWO `DB::table()` CALLS BELOW SPELL IT OUT AS A LITERAL RATHER THAN USING THIS
      * CONSTANT, WHICH IS DELIBERATE DUPLICATION. `RawQueryTenancyInventoryTest`'s per-table
@@ -416,6 +420,38 @@ class CodCollectionService
                 . 'of: ' . implode(', ', self::RECORDER_TYPES);
         }
 
+        /*
+         * AND THE RECORDER'S ID, WHICH THE KIND ALONE DOES NOT CARRY. `J270`; added 2026-12-04 when
+         * the table was promoted and the column became `NOT NULL`.
+         *
+         * THE GAP THIS CLOSES WAS IN THE *MERCHANT* ARM AND NOWHERE ELSE, which is why reading the
+         * rules together found it and reading either alone did not.
+         * `CodSettlementRule::collectorAuthorityRefusal()` requires `recorded_by > 0` on the COURIER
+         * arm -- it has to, because a courier confirmation is defined as the collector confirming
+         * their own collection, so the id is compared. The merchant arm asks only whether a PANEL
+         * principal entered the event, i.e. the KIND. So an event with `recorded_by_type = 'user'`
+         * and no recorder id satisfied every rule and settled with **nobody named** -- in the
+         * collector-liability trail the 2026-10-24 decision exists to preserve.
+         *
+         * NOT REACHABLE THROUGH EITHER SHIPPED DOOR, and that is stated rather than left for a
+         * reader to assume a hole was live: `CodCollectionController::store()` is behind `auth` and
+         * writes `auth()->id()`, and `Api\CodCourierConfirmationController::confirm()` writes the
+         * courier's own id. `record()`'s own fallback (`$event['recorded_by'] ?? auth('web')->id()
+         * ?: null`) is what could produce it, from a context with no web session. So this is a
+         * LATENT defect, closed at the rule and at the schema together.
+         *
+         * REQUIRED RATHER THAN DEFAULTED, for the reason the kind above gives: the unique index
+         * means an unattributable event occupies the order's one slot for ever, so a sentence
+         * naming the field is the only shape in which the caller can fix it. And a default would be
+         * worse here than for the kind -- there is no id that could stand in for "whoever did this".
+         */
+        $recordedBy = (int) ($event['recorded_by'] ?? 0);
+
+        if ($recordedBy <= 0) {
+            return 'recorded_by must name the principal who entered this event; a collection '
+                . 'attributable to nobody is not evidence that cash was collected';
+        }
+
         return null;
     }
 
@@ -686,14 +722,22 @@ class CodCollectionService
             Log::critical('COD collection cannot be recorded: cod_collection_events has no table', [
                 'order_id' => $order->id ?? null,
                 'store_id' => $order->store_id ?? null,
-                'gate' => 'GATE F -- promote the draft under database/migrations/_gate_f_pending/',
+                /*
+                 * THE SENTENCE AN OPERATOR READS DURING AN INCIDENT, so it names the act that is
+                 * actually outstanding. It said "promote the draft under _gate_f_pending/" until
+                 * 2026-12-04; the migration exists now, so the remaining act is RUNNING it, and
+                 * sending an operator to a parked draft would have them promote a superseded file
+                 * alongside the real one.
+                 */
+                'gate' => 'the cod_collection_events migration has not been run in this environment'
+                    . ' -- database/migrations/2026_12_04_000100_create_cod_collection_events_table.php',
             ]);
 
             return false;
         }
 
         /*
-         * THE INSERT IS GUARDED BECAUSE THE DRAFT SCHEMA HAS A UNIQUE INDEX ON `order_id`, AND THIS
+         * THE INSERT IS GUARDED BECAUSE THE SCHEMA HAS A UNIQUE INDEX ON `order_id`, AND THIS
          * METHOD'S OWN DOCBLOCK PROMISES IT NEVER THROWS. `J57`.
          *
          * One event per order is deliberate -- the draft says so in terms, because a second

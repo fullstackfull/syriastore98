@@ -59,6 +59,14 @@ final class CodCollectionEventRulesTest extends TestCase
              * `recorded_by`, and `CodCollectorAuthorityTest` for what it then permits.
              */
             'recorded_by_type' => 'deliveryboy',
+            /*
+             * AND THE RECORDER'S ID, REQUIRED SINCE 2026-12-04 -- the same class of fixture repair
+             * `GAP-1406` records, found the same way: the premise case failed and the five refusal
+             * cases below would otherwise have been passing on a MISSING FIELD rather than on the
+             * bound each one names. `7` matches this fixture's `collector_id`, which is what the
+             * courier door really writes (the courier is both collector and recorder there).
+             */
+            'recorded_by' => 7,
         ], $overrides);
     }
 
@@ -96,6 +104,65 @@ final class CodCollectionEventRulesTest extends TestCase
         $this->assertStringContainsString('recorded_by_type', (string) $reason,
             'the refusal does not name the field, so a caller cannot act on it. Measured reason: '
             . (string) $reason);
+    }
+
+    /**
+     * AND THE RECORDER'S *ID* IS REQUIRED, WHICH THE KIND DOES NOT CARRY. Added 2026-12-04 with the
+     * table's promotion.
+     *
+     * THE GAP WAS IN THE MERCHANT ARM ONLY, and it took reading two rules together to see.
+     * `CodSettlementRule::collectorAuthorityRefusal()` requires `recorded_by > 0` on the COURIER arm
+     * -- it compares the id, because a courier confirmation is that courier confirming their own
+     * collection. The merchant arm asks only whether a PANEL principal entered the event, i.e. the
+     * KIND. So `recorded_by_type = 'user'` with no id satisfied every rule and settled with
+     * **nobody named**, in the collector-liability trail the 2026-10-24 decision exists to keep.
+     *
+     * LATENT, NOT LIVE, and said so rather than left for a reader to assume: both shipped doors are
+     * behind `auth` and write a real id. What could produce it is `record()`'s own fallback from a
+     * context with no web session.
+     *
+     * THE PROMOTED COLUMN IS `NOT NULL` AS WELL, and the two are not redundant. Under production's
+     * `strict => false` connection a NULL is coerced rather than refused, so the engine alone would
+     * write `0`; and a refusal at the write door is the only shape that tells the caller which field
+     * is missing while the order's one slot is still free.
+     */
+    #[Test]
+    public function test_an_event_that_names_no_recorder_is_refused(): void
+    {
+        foreach ([null, 0, '', '0', -1, 'nobody'] as $recordedBy) {
+            $event = $this->event();
+
+            if ($recordedBy === null) {
+                unset($event['recorded_by']);
+            } else {
+                $event['recorded_by'] = $recordedBy;
+            }
+
+            $reason = $this->service()->rejectionReason($event);
+
+            $this->assertNotNull($reason, sprintf(
+                'an event whose recorder is %s was accepted for writing, so a collection can be '
+                . 'settled with nobody named -- and the unique index means it holds the order\'s '
+                . 'only slot while doing it.',
+                $recordedBy === null ? 'ABSENT' : var_export($recordedBy, true)
+            ));
+
+            $this->assertStringContainsString('recorded_by', (string) $reason, sprintf(
+                'the refusal for %s does not name the field, so a caller cannot act on it. '
+                . 'Measured reason: %s',
+                $recordedBy === null ? 'an absent recorder' : var_export($recordedBy, true),
+                (string) $reason
+            ));
+        }
+
+        /*
+         * AND THE CONTROL, without which every assertion above would pass against a rule that
+         * refused everything: a real id is accepted. The fixture carries one, so this also pins
+         * that the requirement is satisfiable by what the doors really write.
+         */
+        $this->assertNull($this->service()->rejectionReason($this->event(['recorded_by' => 7])),
+            'a complete event with a real recorder id was refused, which would close the recording '
+            . 'workflow entirely.');
     }
 
     /**

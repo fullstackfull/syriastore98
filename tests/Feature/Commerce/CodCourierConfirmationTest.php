@@ -44,12 +44,23 @@ use Tests\Feature\Security\SecurityTestCase;
  * the whole question, which is the same mistake `PlatformUploaderDoorsTest` records for shoppers.
  *
  * -------------------------------------------------------------------------------------------------
- *  THE TABLE IS A GATE F DRAFT, SO IT IS PROMOTED PER TEST
+ *  THE TABLE IS MIGRATED (2026-12-04, `P04-COD-01`), SO EACH CASE ASSERTS IT RATHER THAN BUILDS IT
  * -------------------------------------------------------------------------------------------------
- * `cod_collection_events` exists in no environment. Each case that needs it runs the
- * owner-reconciled draft inside its own transaction, which `RefreshDatabase` rolls back — the same
- * device `CodSettlementWorkflowTest` uses, and for the same reason: it makes these cases a
- * measurement of the real mechanism rather than of columns a test typed.
+ * Until 2026-12-04 `cod_collection_events` existed in no environment and each case that needed it
+ * ran the GATE F draft inside its own transaction. The table now has a real, discoverable migration
+ * (`database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`), so
+ * `RefreshDatabase` builds it for the whole suite and running the draft again raises *"table
+ * cod_collection_events already exists"*.
+ *
+ * The calls were kept and turned into an assertion rather than deleted, because the mechanism being
+ * AVAILABLE is the shared premise of every case here: `CodSettlementRule::mechanismIsAvailable()`
+ * is keyed on this table, and without it this door answers `MESSAGE_MECHANISM_UNAVAILABLE_FOR_A_COURIER`
+ * to everything — so "the door refused the unassigned courier" would pass by refusing for the wrong
+ * reason. That is the shape this file's own docblock calls a test passing for the wrong reason.
+ *
+ * ONE CASE DELIBERATELY DROPS THE TABLE: `test_the_door_reports_the_absent_mechanism_rather_than_blaming_the_courier`.
+ * The 2026-12-04 authorisation says *"No production execution is authorized"*, so production is the
+ * unmigrated environment and that sentence is live product behaviour there.
  *
  * @see \App\Http\Controllers\Api\CodCourierConfirmationController
  * @see \Tests\Unit\Commerce\CodCollectorAuthorityTest  the same rule, every refusal by name
@@ -63,11 +74,13 @@ final class CodCourierConfirmationTest extends SecurityTestCase
      * absent, and every wallet assertion here would have compared 0.00 against 0.00 and passed --
      * fourteen green tests measuring nothing. The premise turned that into fourteen red ones.
      *
-     * It is also what lets `promoteTheDraftForThisTestOnly()` create `cod_collection_events` for one
-     * test: the draft is promoted inside the per-test transaction and rolled back with it.
+     * It is also what builds `cod_collection_events` for every case here, from the live migration;
+     * and what lets the one case that measures the UNMIGRATED environment drop the table inside its
+     * own transaction and have it rolled back.
      */
     use RefreshDatabase;
-    private const DRAFT = 'database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft';
+    /* The live, discoverable migration, promoted 2026-12-04 under `P04-COD-01`. */
+    private const MIGRATION = 'database/migrations/2026_12_04_000100_create_cod_collection_events_table.php';
 
     private const PATH = '/api/admin/cod-collection-confirm';
 
@@ -81,16 +94,18 @@ final class CodCourierConfirmationTest extends SecurityTestCase
         }
     }
 
-    private function promoteTheDraftForThisTestOnly(): void
+    private function assertTheMechanismIsMigrated(): void
     {
-        $this->assertFileExists(base_path(self::DRAFT),
-            'the draft migration is gone, so the surface this ruling asked for has lost the table '
-            . 'it writes to. That is a bigger finding than anything in this file.');
-
-        (require base_path(self::DRAFT))->up();
+        $this->assertFileExists(base_path(self::MIGRATION),
+            'the collection-events migration is gone, so the surface this ruling asked for has lost '
+            . 'the table it writes to. Every case here would then be refused with '
+            . '`MESSAGE_MECHANISM_UNAVAILABLE_FOR_A_COURIER` instead of by the rule it is about, '
+            . 'while still passing. That is a bigger finding than anything in this file.');
 
         $this->assertTrue(Schema::hasTable(CodCollectionService::TABLE),
-            'the draft ran and the table is still absent.');
+            'the migration exists and the table does not, so `RefreshDatabase` is not running it. '
+            . 'Laravel globs `database/migrations/*_*.php` NON-recursively, which is why the GATE F '
+            . 'draft under `_gate_f_pending/` never ran.');
     }
 
     /**
@@ -181,7 +196,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_premise_the_surface_exists_and_refuses_an_anonymous_caller(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, , $order] = $this->assignedCodOrder();
 
@@ -210,7 +225,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_the_assigned_courier_confirms_their_own_collection(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, $store, $order, $courier] = $this->assignedCodOrder();
 
@@ -245,7 +260,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_courier_confirmation_lets_the_merchants_credit_complete(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, $store, $order, $courier] = $this->assignedCodOrder();
 
@@ -284,7 +299,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_merchants_token_cannot_confirm_a_courier_collection(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $order] = $this->assignedCodOrder();
 
@@ -304,7 +319,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_customers_token_cannot_confirm_a_courier_collection(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, $store, $order] = $this->assignedCodOrder();
 
@@ -336,7 +351,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_courier_cannot_confirm_another_couriers_order(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, $store, $order] = $this->assignedCodOrder();
 
@@ -356,7 +371,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_an_unassigned_order_cannot_be_confirmed(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, , $order, $courier] = $this->assignedCodOrder();
 
@@ -385,7 +400,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_courier_of_another_store_is_refused_even_when_assigned(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, , $order] = $this->assignedCodOrder();
 
@@ -420,7 +435,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_posted_collector_identity_is_ignored(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [$merchant, , $order, $courier] = $this->assignedCodOrder();
 
@@ -459,7 +474,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_replayed_confirmation_records_one_collection(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, $store, $order, $courier] = $this->assignedCodOrder();
 
@@ -486,7 +501,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_short_collection_is_refused_by_name(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, , $order, $courier] = $this->assignedCodOrder();
 
@@ -511,7 +526,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_evidence_with_no_traceable_reference_is_refused_at_the_write(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, , $order, $courier] = $this->assignedCodOrder();
 
@@ -534,7 +549,7 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     #[Test]
     public function test_a_gateway_order_has_no_cash_collection_to_confirm(): void
     {
-        $this->promoteTheDraftForThisTestOnly();
+        $this->assertTheMechanismIsMigrated();
 
         [, , $order, $courier] = $this->assignedCodOrder(['payment_type' => 'stripe']);
 
@@ -551,16 +566,26 @@ final class CodCourierConfirmationTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * WHILE THE TABLE IS ABSENT THE DOOR SAYS SO, naming GATE F — not "your event is invalid",
-     * which would be a lie, and not success, which would be worse. The draft is deliberately NOT
-     * promoted in this case, which is this surface's real shipped state today.
+     * WHERE THE MIGRATION HAS NOT RUN THE DOOR SAYS SO, naming GATE F — not "your event is
+     * invalid", which would be a lie, and not success, which would be worse.
+     *
+     * **THE TABLE IS DROPPED HERE, AND UNTIL 2026-12-04 IT WAS SIMPLY NEVER CREATED.** The case
+     * that preceded this one asserted the table was absent and said in its own message: *"If the
+     * owner has promoted it, invert this case naming the promotion rather than deleting it."*
+     * `P04-COD-01` promoted it, so the premise is inverted in exactly that way: the table is
+     * dropped inside this test's transaction to reproduce an environment whose migrations have not
+     * been run — which the 2026-12-04 authorisation (*"No production execution is authorized"*)
+     * makes production's real state, not a contrivance.
      */
     #[Test]
     public function test_the_door_reports_the_absent_mechanism_rather_than_blaming_the_courier(): void
     {
-        $this->assertFalse(Schema::hasTable(CodCollectionService::TABLE),
-            'premise: the collection-events table is still a GATE F draft. If the owner has '
-            . 'promoted it, invert this case naming the promotion rather than deleting it.');
+        Schema::drop(CodCollectionService::TABLE);
+
+        $this->assertFalse(CodSettlementRule::mechanismIsAvailable(),
+            'premise: the rule still reports the mechanism as available after its table was '
+            . 'dropped, so this case would be measuring the migrated state instead of the '
+            . 'unmigrated one.');
 
         [, , $order, $courier] = $this->assignedCodOrder();
 

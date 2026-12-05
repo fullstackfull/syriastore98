@@ -3020,17 +3020,26 @@ public function store(Request $request)
          * two guards above this one: a predicate written twice drifts, and one written in a single
          * caller is bypassable through the other.
          *
-         * **IT ANSWERS NULL WHILE THE MECHANISM IS UNAVAILABLE, AND THAT IS `J20` RATHER THAN A
-         * SOFTENED RULE.** `cod_collection_events` is still a draft under `_gate_f_pending/`
-         * (decision D-15 gates every production migration on verified backups and a restoration
-         * rehearsal), so today a merchant has NO route to record a collection and refusing this
-         * write would remove a legitimate action and put nothing in its place --
+         * **THIS LINE NOW REFUSES, AND THE PARAGRAPH BELOW IS WHY IT DID NOT BEFORE 2026-12-04.**
+         * `P04-COD-01` added `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`,
+         * so `CodSettlementRule::mechanismIsAvailable()` answers true in any environment where that
+         * migration has RUN, and this door then requires an authoritative collection event before it
+         * will record `Paid` on a COD order. **No code here changed to achieve that** -- the rule was
+         * already keyed on the schema, which is what the superseded paragraph predicted and what
+         * `CodPaidAfterCreationTest` was inverted to pin in the promoting commit.
+         *
+         * **IT STILL ANSWERS NULL WHERE THE MIGRATION HAS NOT RUN, AND THAT IS `J20` RATHER THAN A
+         * SOFTENED RULE.** That is not a hypothetical: decision D-15 gates every production
+         * migration on verified backups and a restoration rehearsal, and the 2026-12-04 authorisation
+         * says *"No production execution is authorized"* in terms -- so production is such an
+         * environment until the owner acts. There, a merchant has no route to record a collection and
+         * refusing this write would remove a legitimate action and put nothing in its place;
          * `OWNER-DECISION-PACKAGE.md`'s own `J57` measurement calls that "a worse product than the
-         * hole". The MONEY is already closed regardless: the credit guard refuses an unevidenced
+         * hole". The MONEY is closed in both environments: the credit guard refuses an unevidenced
          * COD wallet credit whether or not the table exists, because "there is no event" is exactly
-         * what an absent table means. The moment the owner promotes the migration, the recording
-         * surface (`CodCollectionController`) becomes functional and this line starts refusing,
-         * with no further code change.
+         * what an absent table means. Both halves are tested -- `CodSettlementWorkflowTest` drops the
+         * table inside its own transaction to keep the unmigrated behaviour under measurement rather
+         * than deleting the coverage when the migration landed.
          *
          * THE REFUSAL USES THIS DOOR'S OWN ENVELOPE. HTTP 200 with `status => false`, which is what
          * the detail page's AJAX already reads (`resources/views/order/view.blade.php`) and what

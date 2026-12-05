@@ -93,11 +93,15 @@ namespace App\Services;
  *     `OWNER-DECISION-PACKAGE.md`'s `J57` entry measured that trade and called it *"a worse
  *     product than the hole"*.
  *
- * The moment the draft migration is promoted — the owner's single remaining act, and a persistent
- * migration on a money path, so not this lane's — the recording surface becomes functional and the
- * same method starts refusing an unevidenced assertion, with no further code change. The staging is
- * a property of the rule rather than a flag somebody has to remember to flip, which is why it is
- * expressed as `Schema::hasTable()` and not as configuration.
+ * **THAT MIGRATION NOW EXISTS — `P04-COD-01`, 2026-12-04 — AND THIS PARAGRAPH PREDICTED WHAT
+ * HAPPENED WHEN IT LANDED.** `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`
+ * made the recording surface functional and the same method started refusing an unevidenced
+ * assertion, with **no change to either payment-status door** — measured, by inverting
+ * `CodPaidAfterCreationTest` in the promoting commit and nothing else. The staging is a property of
+ * the rule rather than a flag somebody has to remember to flip, which is why it is expressed as
+ * `Schema::hasTable()` and not as configuration — and that is still load-bearing rather than
+ * historical, because an environment where the migration has not RUN is production's real state
+ * until the owner runs it: *"No production execution is authorized."* So both halves stay tested.
  *
  * -------------------------------------------------------------------------------------------------
  *  WHAT THIS CLASS DELIBERATELY DOES NOT DECIDE

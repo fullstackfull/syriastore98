@@ -121,7 +121,7 @@ MUTATIONS = [
             return null;
         }""",
         test_file=WORKFLOW,
-        filter='test_while_the_mechanism_is_unavailable_the_column_write_is_preserved',
+        filter='test_where_the_migration_has_not_run_the_column_write_is_preserved',
     ),
     Mutation(
         name='J57-9 the door gate fires on Unpaid as well as Paid',
@@ -198,7 +198,7 @@ MUTATIONS = [
         old='        if (! $collections->isAvailable()) {',
         new='        if (false) {',
         test_file=WORKFLOW,
-        filter='test_the_recording_door_refuses_legibly_while_the_table_is_absent',
+        filter='test_the_recording_door_refuses_legibly_where_the_migration_has_not_run',
     ),
 
     # =============================================================================================

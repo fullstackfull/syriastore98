@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\CodCollectionRecordingController;
 use App\Http\Controllers\Api\CodCourierConfirmationController;
 use App\Http\Controllers\CouponController;
 use Illuminate\Http\Request;
@@ -278,6 +279,41 @@ Route::post(
 Route::post(
     '/orders/fulfilment-stage',
     [DashboardController::class, 'updateFulfilmentStage']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+/*
+ * `P04-COD-01` -- THE MERCHANT'S CASH-COLLECTION RECORDING, FOR THE SHIPPED APP.
+ *
+ * OWNER AUTHORISATION, 2026-12-04: *"Development and test preparation of the COD collection-evidence
+ * table and surface is authorized. No production execution is authorized."*
+ *
+ * WHY IT HAD TO BE DECLARED HERE AND NOT ONLY IN `routes/web.php`. Migrating
+ * `cod_collection_events` flipped `CodSettlementRule::mechanismIsAvailable()` to true, which turns
+ * BOTH payment-status doors from permissive to requiring an authoritative collection event -- the
+ * panel's `order_payment_status` AND this family's `orders/update-status`. The recording surface
+ * that resolves that refusal was a `routes/web.php` door inside the `auth` group, i.e. session-only,
+ * so a merchant in the Flutter app would have been told to record the cash collection in an app with
+ * nowhere to record it. Owner ruling `J57` refuses exactly that: *"Complete the approved collection
+ * and settlement workflow rather than declaring the functionality complete through a disabled door
+ * alone."*
+ *
+ * `ORD-008` ABOVE IS THE PRECEDENT, for the same reason in the same words: the write half had
+ * shipped on the web door only, so the app could see a thing and not change it.
+ *
+ * A SEPARATE ROUTE AND NOT A NEW FIELD ON `update-status`, following ORD-008's argument: that
+ * handler writes `orders` columns and its switch stamps dates, restocks and reverses wallet
+ * entitlement, while this one writes `cod_collection_events` and NEVER touches `orders`. Adding a
+ * collection payload to the shipped endpoint would put two axes behind one request shape the
+ * installed app already sends.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling. **`custom.auth` IS NOT THE GATE**: it admits
+ * a `Customer` and a `DeliveryBoy` token while the `web` guard stays null, so the handler requires
+ * a `User` principal and asks `OrderPolicy::recordCashCollection` -- the SAME ability the web door
+ * uses, not a new permission name, which would be a row no role holds and therefore a permanent 403.
+ */
+Route::post(
+    '/orders/cod-collection',
+    [CodCollectionRecordingController::class, 'store']
 )->middleware(['custom.auth', 'AdminApiLog']);
 
 
