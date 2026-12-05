@@ -693,6 +693,125 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
     }
 
     /**
+     * THE SAME DEFECT IN A FOURTH SYNTAX -- a CLI FLAG, which the sibling census above cannot see.
+     *
+     * The case above enumerates the ENVIRONMENT-VARIABLE spellings of "an explicitly empty socket
+     * became a path". It was written alongside the repair of twelve harnesses, and it is keyed on
+     * `getenv(...) ?: '<path>.sock'`. Ten scripts in this directory take `--socket=` as a COMMAND
+     * LINE FLAG instead, with `null` as the sentinel for absent, and an empty flag value sets the
+     * empty STRING -- which is not null. The DSN then reads `mysql:unix_socket=` and PDO answers
+     * `SQLSTATE[HY000] [2002] No handler for this scheme`, a message that names neither the socket
+     * nor the flag. In five of those scripts an empty string ALSO skips the socket auto-detection,
+     * because that is guarded by `=== null`.
+     *
+     * This is not hypothetical and it is not a tidy-up. `verify-ops-measurements-on-mysql` is
+     * registered with `--socket="${SOCK}"` passed UNCONDITIONALLY -- outside the `CLI_CONN` branch
+     * that omits the flag in TCP mode -- and it is the ONE failure of the first TCP-mode roster
+     * run, on 2026-12-04: 100 passed, 1 failed, and this was the one. The other six carried the
+     * same parser latently, reachable the moment anyone registers them the way that one was
+     * registered, or runs them by hand with `--socket=`.
+     *
+     * The lesson is the project's own and it was committed by the change that was teaching it: the
+     * repair enumerated the dangerous spellings it had thought of, and the spelling nobody thought
+     * of was a different kind of input altogether.
+     *
+     * WHAT THIS CASE IS, STATED PLAINLY: a SOURCE check. The behavioural proof is a roster run on
+     * a machine with no mysqld socket, which is what CI is and what `unshare -m` with a tmpfs over
+     * `/run/mysqld` reproduces here; a PHPUnit case cannot do it, because on a developer machine
+     * the socket auto-detection finds the real socket and the probe is inconclusive.
+     */
+    public function test_no_harness_lets_an_empty_socket_FLAG_become_a_socket_path(): void
+    {
+        $offenders = [];
+        $scanned = 0;
+
+        foreach ($this->harnessesOnDisk() as $stem) {
+            $relative = self::BIN . '/' . $stem . '.php';
+
+            if (! is_file($this->root() . '/' . $relative)) {
+                continue;
+            }
+
+            $code = $this->sourceWithoutComments($relative);
+
+            /* Only the scripts this is about: they declare `null` as the absent-socket sentinel
+               AND they parse `--flag=value` arguments. A harness that reads only the environment
+               is the sibling case's subject, not this one. */
+            if (! str_contains($code, "'socket' => null") || ! str_contains($code, '--([a-z]+)=')) {
+                continue;
+            }
+
+            $scanned++;
+
+            if (! self::emptinessSelectsTcp($code)) {
+                $offenders[] = $stem;
+            }
+        }
+
+        /* PREMISE: a census that reads nothing passes. */
+        $this->assertGreaterThan(5, $scanned,
+            'no flag-parsing harness was scanned, so a clean result here would mean nothing');
+
+        sort($offenders);
+
+        $this->assertSame([], $offenders,
+            "A MySQL harness takes `--socket=` as a flag and does NOT normalise an empty value to "
+            . "its null sentinel:\n  " . implode("\n  ", $offenders) . "\n"
+            . "Write `\$opt[\$m[1]] = (\$m[1] === 'socket' && \$m[2] === '') ? null : \$m[2];` so an "
+            . "absent flag still auto-detects on a developer machine and an EMPTY one selects TCP. "
+            . 'Without it the harness builds `mysql:unix_socket=` and answers [2002] No handler for '
+            . 'this scheme on every runner the mysql-verifications job uses.');
+
+        /* BOTH DIRECTIONS. The bad fixture must be caught and the good one must not, or the clean
+           result above is a statement about the detector rather than about the harnesses. */
+        $bad = "<?php\n\$opt = ['socket' => null];\n"
+            . "preg_match('/^--([a-z]+)=(.*)\$/', \$a, \$m);\n\$opt[\$m[1]] = \$m[2];\n";
+        $good = [
+            'normalise at the parse' => "<?php\n\$opt = ['socket' => null];\n"
+                . "\$opt[\$m[1]] = (\$m[1] === 'socket' && \$m[2] === '') ? null : \$m[2];\n",
+            'guard at the DSN' => "<?php\n\$opt = ['socket' => null];\n"
+                . "\$dsn = \$opt['socket'] !== null && \$opt['socket'] !== '' ? 'unix' : 'tcp';\n",
+            'truthiness' => "<?php\n\$opt = ['socket' => null];\n"
+                . "\$dsn = \$opt['socket'] ? 'unix' : 'tcp';\n",
+        ];
+
+        $this->assertFalse(self::emptinessSelectsTcp($bad),
+            'the detector no longer recognises the unsafe shape, so the clean result above proves nothing');
+
+        /* EVERY safe spelling that really occurs in this directory, each exercised. The first
+           version of this case accepted only the first of the three and condemned TWO CORRECT
+           harnesses -- `verify-ord008-migration` (which guards at the DSN) and
+           `verify-gate-f-schema` (which relies on an empty string being falsy). That is the
+           direction a safe-set census is allowed to fail in: loudly, on a correct subject, rather
+           than silently on a defective one. It is recorded here because the fixtures alone would
+           not have caught it -- the real population did. */
+        foreach ($good as $spelling => $fixture) {
+            $this->assertTrue(self::emptinessSelectsTcp($fixture),
+                "the detector no longer recognises the safe spelling '{$spelling}', so it would "
+                . 'condemn a correct harness');
+        }
+    }
+
+    /**
+     * Does this source make an EMPTY socket value select TCP?
+     *
+     * Three spellings do it and all three occur in `tests/Support/Security/bin/`. The property is
+     * "emptiness selects TCP"; which of the three a file uses is style.
+     */
+    private static function emptinessSelectsTcp(string $code): bool
+    {
+        return
+            /* 1. Normalise at the parse: an empty `--socket=` becomes the null sentinel, which
+                  also re-enables the socket auto-detection those files guard with `=== null`. */
+            preg_match("/'socket'.*===\s*''.*\?\s*null/", $code) === 1
+            /* 2. Guard at the DSN: `!== null && !== ''` before interpolating `unix_socket=`. */
+            || preg_match("/\\\$opt\\['socket'\\]\s*!==?\s*''/", $code) === 1
+            /* 3. Truthiness: `$opt['socket'] ? unix_socket : host`. An empty string is falsy, so
+                  this is correct; `??` is excluded because it is a null-coalesce, not a test. */
+            || preg_match("/\\\$opt\\['socket'\\]\s*\?(?!\?)/", $code) === 1;
+    }
+
+    /**
      * A CI JOB RUNS THE ROSTER — and the class docblock above used to say, correctly, that none
      * did. That is now this test's job to keep true.
      *
