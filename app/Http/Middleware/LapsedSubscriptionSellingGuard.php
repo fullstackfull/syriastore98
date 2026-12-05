@@ -106,7 +106,33 @@ class LapsedSubscriptionSellingGuard
          */
         $message = __('This store is not accepting new orders at the moment.');
 
-        if ($request->expectsJson() || $request->ajax()) {
+        /*
+         * THE MEDIUM IS CHOSEN BY THE ROUTE FIRST, AND BY THE CALLER'S HEADER ONLY AFTERWARDS.
+         * `GAP-1403` item (g), closed 2026-12-05.
+         *
+         * This read `if ($request->expectsJson() || $request->ajax())` alone, so an `api/` caller
+         * that sent no `Accept: application/json` fell through to `redirect()->back()`. The `api`
+         * middleware group has no `StartSession`, so what that caller got was a **302 to `/` and a
+         * flash nobody can read** -- measured, on a path where every other answer in the product is
+         * JSON.
+         *
+         * Asking the route is the same rule `CLAUDE.md` §1 records for `P1-SEC-73`: *"decide
+         * 'panel' by the route (`PlatformUploadPolicy::panelSession()`), never by
+         * `auth('web')->check()`"*. An `Accept` header is caller-supplied in exactly that way, and
+         * *"is this an API door"* has an answer nothing outside the application can influence --
+         * the path the router matched. The header still decides for the storefront's own doors,
+         * where a browser and an XHR both legitimately arrive and only the caller knows which.
+         *
+         * WHAT IS DELIBERATELY NOT CHANGED. The status stays 403 -- never 401, for the reason in
+         * this class's docblock -- and the envelope stays `{status: false}` rather than
+         * `ApiResponser`'s `{status: 0}` at 200. That difference is the other half of `GAP-1403`
+         * (g) and is a public API compatibility question, which `CLAUDE.md` §2 reserves to the
+         * owner; it is restated in `PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` rather than
+         * decided here. Latent either way: no endpoint in
+         * `tests/Support/ApiContract/manifests/flutter-endpoints.json` names any of the three API
+         * doors.
+         */
+        if ($this->isApiDoor($request) || $request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'status' => false,
                 'message' => $message,
@@ -115,6 +141,20 @@ class LapsedSubscriptionSellingGuard
         }
 
         return redirect()->back()->with('error', $message);
+    }
+
+    /**
+     * Is this one of the API doors, as the ROUTER sees it rather than as the caller claims?
+     *
+     * `$request->is('api/*')` is matched against the decoded path of the request the router already
+     * dispatched, so it cannot be set by a header. It covers all three gated API doors
+     * (`api/{slug}/place-order`, `place-order-guest` and `order-save`) and no storefront one, which
+     * is why the prefix is the whole question and no list of route names is kept here -- a list of
+     * names is the "dangerous spellings" shape this repository records as always short by one.
+     */
+    private function isApiDoor(Request $request): bool
+    {
+        return $request->is('api/*');
     }
 
     /**

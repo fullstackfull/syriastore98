@@ -125,6 +125,37 @@ It is a commercial question, and each candidate answer harms someone:
 - A merchant whose subscription has lapsed is also still subject to the pre-existing
   `assignPlan(1)` downgrade at next login, which is unrelated to this guard and unchanged.
 
+## 4a. A SECOND, SMALLER QUESTION — the API refusal's ENVELOPE (added 2026-12-05)
+
+`GAP-1403` item (g) was recorded as **OPEN, RECORD ONLY** and had two halves. **The first is now
+closed in code and needed no decision:** on an `api/` route the guard chose its medium from the
+caller's `Accept` header, so a caller that sent none got `redirect()->back()` — and the `api`
+middleware group has no `StartSession`, so that is a **302 to `/` and a flash nobody can read**, on
+a path where every other answer in the product is JSON. Measured, then fixed: the guard now asks the
+**route** (`LapsedSubscriptionSellingGuard::isApiDoor()`), which is the same rule `CLAUDE.md` §1
+records for `P1-SEC-73` — decide by the route, never by something the caller supplies. Driven over
+HTTP in both directions by
+`LapsedSubscriptionSellingGuardTest::test_an_api_door_answers_in_json_even_when_the_caller_sends_no_accept_header`
+and `::test_a_storefront_browser_door_still_gets_a_redirect_with_the_flash`, and the browser doors
+keep their redirect.
+
+**The second half is yours, and it is small.** The JSON envelope is `{status: false, message, data}`
+at HTTP **403**, where this codebase's own `ApiResponser::error()` ships `{status: 0, …}` at HTTP
+**200**. Changing it is a public API compatibility change, which `CLAUDE.md` §2 reserves to you, and
+the 403 is deliberate rather than accidental: it must never be a **401**, because the shipped Flutter
+client force-clears its session on any 401 (`lib/network/network.dart`'s `_handleUnauthorized`).
+
+| | option | what it costs |
+|---|---|---|
+| **A** | **Keep `{status: false}` at 403** (what ships). | A storefront API client has to handle one answer shape that differs from every other endpoint's. Nothing breaks today. |
+| **B** | **Move to `{status: 0}` at 200**, matching `ApiResponser`. | One consistent envelope, and a refusal that a client checking only the HTTP status would read as a success — which is how a lapsed store's refusal could be mistaken for an accepted order. |
+| **C** | **`{status: 0}` at 403** — the envelope of B with the status of A. | Consistent body, honest status, and still different from `ApiResponser`'s own pairing, so the inconsistency moves rather than going away. |
+
+**It is latent either way, which is why it is not urgent and is stated rather than decided.**
+Verified in this pass rather than inherited: `tests/Support/ApiContract/manifests/flutter-endpoints.json`
+names none of `place-order`, `place-order-guest` or `order-save` — every path in it is an
+`/api/admin` one — so no shipped client sees either shape today.
+
 ## 5. Evidence
 
 | Claim | Where |
@@ -135,3 +166,5 @@ It is a commercial question, and each candidate answer harms someone:
 | the `PlanOrder::create(` substring collision — 39 reported for 18 real | `…::test_premise_the_substring_form_of_this_signal_over_reports()` |
 | `get-payment-status` is the generic gateway return | `app/Services/PaymentService.php`, 48 `store.payment.status` URL builds |
 | the three doors closed today | `routes/customer.php`, `routes/api.php`, and `…::test_every_new_order_door_carries_the_guard()` |
+| the api/ refusal is JSON regardless of `Accept`, and web doors still redirect | `LapsedSubscriptionSellingGuard::isApiDoor()`; `…::test_an_api_door_answers_in_json_even_when_the_caller_sends_no_accept_header()`, `…::test_a_storefront_browser_door_still_gets_a_redirect_with_the_flash()` |
+| no shipped Flutter endpoint names the three storefront API doors | `tests/Support/ApiContract/manifests/flutter-endpoints.json` (read 2026-12-05) |
