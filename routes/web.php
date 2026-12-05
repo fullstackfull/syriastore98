@@ -26,6 +26,7 @@ use App\Http\Controllers\ToyyibpayController;
 use App\Http\Controllers\PaytabsController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\OrderDeliveryDetailController;
+use App\Http\Controllers\OrderShipmentController;
 use App\Http\Controllers\OrderFollowUpController;
 use App\Http\Controllers\IyziPayController;
 use App\Http\Controllers\BankTransferController;
@@ -3210,6 +3211,35 @@ Route::get(
    * finds it, so there is no screen of its own for `DeliveredScreenReachabilityTest` to ask about.
    */
   Route::post('order-fulfilment-stage', [OrderController::class, 'order_fulfilment_stage'])->name('order.fulfilment.stage')->middleware('themelanguage');
+
+  /*
+   * `INV-008` — THE MERCHANT'S DISPATCH DOOR. Owner ruling 2026-12-05: *"Approve implementing
+   * proper recorded shipments with an independent shipment data model. [...] Complete the intended
+   * merchant-facing workflow"*.
+   *
+   * TWO WRITES AND NO GET, like `ORD-008`'s stage door above: the parcels are listed and recorded on
+   * the order detail screen, which is where a human finds them, so there is no screen of its own for
+   * `DeliveredScreenReachabilityTest` to ask about — and a second place to go for one fact about the
+   * order in front of you is what that test records the cost of.
+   *
+   * **THE ORDER ID IS A ROUTE SEGMENT ON BOTH**, because `Request::__get` reads `all()` before the
+   * route parameters, so a posted `id` would win over the URL — measured on `order-status-change`,
+   * where a POST carrying a victim's id acted on the victim (`P1-ORD-04`).
+   *
+   * NOT ON `OrderController`, for two reasons: `Ord004Ord005OrderEditContractTest` asserts that
+   * controller declares no `edit`/`update` and that its resource keeps excluding both verbs, and
+   * `Feature\Merchant\OrderActionPermissionCensusTest` enumerates every `OrderController@` route and
+   * fails for one that is neither censused nor declared guarded elsewhere. `ORD-005`'s
+   * `order-delivery-detail/{id}` is the precedent in both respects.
+   *
+   * Authorization is `OrderPolicy::updateStatus` INSIDE each handler — the same ability as the status
+   * door and the stage door, because a new permission name would be one `Utility::addNewData()` does
+   * not seed and therefore one nobody holds.
+   */
+  Route::post('order-shipment/{id}', [OrderShipmentController::class, 'store'])
+      ->name('order.shipment.store')->middleware('themelanguage');
+  Route::post('order-shipment/{id}/state/{shipment}', [OrderShipmentController::class, 'transition'])
+      ->name('order.shipment.state')->middleware('themelanguage');
 
   Route::post('update-refund-status', [OrderRefundController::class, 'updateRefundStatus'])->name('update-refund-status')->middleware('themelanguage');
   Route::post('cancel-refund-status', [OrderRefundController::class, 'CancelRefundStatus'])->name('cancel.refund.status')->middleware('themelanguage');

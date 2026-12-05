@@ -848,6 +848,15 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
 
                     @include('order.partials.fulfilment-stage')
 
+                    {{-- INV-008. THE RECORDED SHIPMENTS, WHAT IS STILL TO SHIP, AND THE FORM THAT
+                         RECORDS A PARCEL. Beneath ORD-008's card because the sequence a merchant
+                         works in is pick, pack, then hand over -- and because the two are separate
+                         additive dimensions: neither writes the other, and an order may be packed
+                         with nothing shipped or shipped with nothing recorded as packed. The card
+                         states its own unavailability rather than drawing nothing, because the
+                         migrations are development-and-test only until an owner authorises them. --}}
+                    @include('order.partials.shipments')
+
                     {{-- RET-003 / RET-004 / RET-007. Draws nothing when this order records no
                          exchange, so the common case is unchanged. See the partial's own header
                          for why a card is needed at all on a screen the exchange deliberately

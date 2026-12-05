@@ -1362,11 +1362,79 @@ public function store(Request $request)
                     }
                 }
 
+                /*
+                 * `INV-008` — THE RECORDED SHIPMENTS, WHAT IS STILL TO SHIP, AND THE RECONCILIATION.
+                 *
+                 * Owner ruling 2026-12-05: *"Approve implementing proper recorded shipments with an
+                 * independent shipment data model. [...] Derive or reconcile order-level fulfilment
+                 * status from authoritative shipment transitions so the two cannot silently
+                 * disagree."*
+                 *
+                 * **THE ORDER-LEVEL SHIPPING STATE IN `$ssShipping['fulfilment']` IS DERIVED ON THIS
+                 * READ AND IS STORED NOWHERE**, which is the strongest available reading of that
+                 * clause: there is no second representation, so a disagreement is not a state the
+                 * schema can hold. `$ssShipping['reconciliation']` is the OTHER pair — this record
+                 * against `orders.delivered_status`, which nine other doors write — and the card
+                 * PRINTS the verdict rather than repairing it, because choosing which side is
+                 * authoritative is open question `H4` and the owner's.
+                 *
+                 * THE STORE COMES FROM THE ORDER, never from `getCurrentStore()`, for the reason
+                 * `$ssFulfilmentTargets` records above: the platform operator legitimately opens
+                 * another store's order, so scoping this read to the caller would show that
+                 * principal an empty dispatch record for an order with parcels out.
+                 *
+                 * AUTHORIZATION IS ASKED SEPARATELY AND IS THE CALLER'S QUESTION, exactly as
+                 * `$ssCanReplaceOrder` and `$ssFulfilmentTargets`: a merchant who may not change this
+                 * order's state must see no control whatever the order's state. `OrderShipmentController`
+                 * re-checks it; this is an affordance, never the control.
+                 *
+                 * THE PER-PARCEL TARGETS ARE COMPUTED HERE AND NOT IN BLADE, from
+                 * `ShipmentState::targetsFrom()` — the door's own `refusalFor()` asked in a loop — so
+                 * the screen cannot offer a move the door declines. `P4-F033` found that exact defect
+                 * on this page, and the loop is bounded by one order's parcels and costs no query.
+                 *
+                 * Two queries for the whole card, and they are the same two the door takes, so a
+                 * list screen never pays for this: it is not included there.
+                 */
+                $ssShipping = app(\App\Services\OrderShipments::class)
+                    ->remainingFor($ssOrderModel->store_id ?? null, $ssOrderModel->id ?? null);
+                $ssShipments = [];
+                $ssShipmentTargets = [];
+                $ssShipmentWarehouses = [];
+                $ssCanShip = false;
+
+                if ($ssOrderModel !== null && ! empty($ssShipping['available'])) {
+                    $ssShipments = app(\App\Services\OrderShipments::class)
+                        ->forOrder($ssOrderModel->store_id, $ssOrderModel->id);
+
+                    $ssCanShip = \Illuminate\Support\Facades\Gate::allows('updateStatus', $ssOrderModel);
+
+                    if ($ssCanShip) {
+                        foreach ($ssShipments as $ssShipmentRow) {
+                            $ssShipmentTargets[(int) $ssShipmentRow->id] =
+                                \App\Support\Orders\ShipmentState::targetsFrom($ssShipmentRow->state ?? null);
+                        }
+
+                        /*
+                         * ITS OWN VARIABLE AND NOT `$ssFulfilmentWarehouses`, which is a coupling
+                         * worth avoiding rather than a duplication: that one is populated only when
+                         * `OrderFulfilment::available()` is true, so reusing it would hide the
+                         * shipment card's warehouse picker on an installation that ran THIS
+                         * migration and not `ORD-008`'s. The two dimensions are independent and the
+                         * screen has to stay independent of which of them is installed.
+                         */
+                        $ssShipmentWarehouses = \App\Services\WarehouseInventory::warehousesFor(
+                            (int) $ssOrderModel->store_id
+                        );
+                    }
+                }
+
                 return view('order.view', compact(
                     'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
                     'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
                     'ssFulfilmentTargets', 'ssFulfilmentWarehouses',
                     'ssExchanges', 'ssExchangeProductNames', 'ssExchangeRequests',
+                    'ssShipping', 'ssShipments', 'ssShipmentTargets', 'ssShipmentWarehouses', 'ssCanShip',
                     'ssDeliveryEditOffered', 'ssDeliveryEditValues', 'ssEditableNoteIds'
                 ));
             } catch (DecryptException $e) {
