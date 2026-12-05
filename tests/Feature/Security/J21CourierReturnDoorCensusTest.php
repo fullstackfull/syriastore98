@@ -169,11 +169,18 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
         'api/admin/orders/update-status' => 'guard: `case 3` writes 3 and `return_status = 1`, but '
             . '`getCurrentStore()` reads the `web` guard and answers null for a driver',
 
-        // --- CANCEL, NOT RETURN. `delivered_status = 2`. The courier's cancel is `GAP-255`/`H4`,
-        //     an OPEN OWNER QUESTION that `J21`'s own "Not taken" row calls the same family and
-        //     already the owner's. Deliberately not gated here. ----------------------------------
-        'api/admin/order-cancel' => 'cancel: writes 2, never 3 — GAP-255 is the owner\'s',
-        'api/{slug}/order-cancel' => 'cancel: writes 2, never 3 — GAP-255 is the owner\'s',
+        // --- CANCEL, NOT RETURN. `delivered_status = 2`. Deliberately not gated by `J21`, whose
+        //     rule is about a courier declaring a RETURN. `GAP-255`/`H4` -- the courier cancelling
+        //     an order still in transit -- WAS an open owner question when this census was written
+        //     and is NOT one now: the owner ruled `H4` on 2026-12-02 and it is built. Corrected
+        //     2026-12-05, because a stale "the owner's" here invites a reader to re-open a settled
+        //     question. The closure needs no rule at THESE doors: both URIs share one handler,
+        //     `Api\DashboardController::orderCancel`, gated on `$order->delivered_status == '0'`,
+        //     so neither can act on an in-flight order at all; what made the waypoint reachable
+        //     was a move TO Pending at the two integer doors, now refused by
+        //     `FulfilmentStateMachine::UNWRITABLE_TARGETS`. ---------------------------------------
+        'api/admin/order-cancel' => 'cancel: writes 2, never 3 — Pending-only; GAP-255 closed by H4',
+        'api/{slug}/order-cancel' => 'cancel: writes 2, never 3 — Pending-only; GAP-255 closed by H4',
 
         // --- ORDER BIRTH. Writes the INITIAL state (0, or the literal `-`), so it cannot express
         //     a return at all; `FulfilmentStateMachine::BIRTH_PERMITTED` is the rule there. ------
