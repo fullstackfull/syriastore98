@@ -103,6 +103,13 @@ branch name does not narrow it.
 > **`syriastore98` at `d127682a9`, `StoreSyria_app98` unchanged at `142c526`.** The Flutter gates
 > from the previous candidate stand because that repository was not touched in this stretch.
 >
+> **THE BRANCH TIP IS AHEAD OF THE CANDIDATE AND THAT IS NOT A GAP — it is this block.** A candidate
+> record moves the tip by existing, so every such block is either one commit stale the moment it is
+> written or it names a sha that does not include it. The rule here, stated so it cannot go stale
+> whatever the shas are: **the candidate names the last commit that changes CODE.** Commits after it
+> change only `PROJECT-STATE.md`, and are verified against `tests/Unit/Governance`, which is the
+> suite that reads this file. Anything else arriving after the candidate needs its own entry.
+>
 > | gate | result | tree it was measured on |
 > |---|---|---|
 > | Unit | **9,491 passed, 1 skipped, 0 failed** (164,477 assertions) — exit 0 | **`d127682a9`** |
