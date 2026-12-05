@@ -70,10 +70,30 @@ use Illuminate\Support\Facades\Schema;
  *     correct    fold is present and agrees
  *     written    rows actually saved (always 0 in a dry run)
  *
- * `stale` exists because the column can only disagree if something wrote the name without going
- * through Eloquent. Nothing in the codebase does today — `ProductNameIndexObserver`'s docblock
- * carries that census and `ProductNameIndexCoverageTest` re-runs it — so a non-zero `stale` on a
- * real environment is itself a finding and the command says so.
+ * `stale` HAS TWO CAUSES AND THIS DOCBLOCK NAMED ONLY ONE UNTIL 2026-12-05, WHICH WOULD HAVE SENT
+ * AN OPERATOR AFTER THE WRONG ONE.
+ *
+ *   **1. Something wrote the name without going through Eloquent.** Nothing in the codebase does
+ *   today — `ProductNameIndexObserver`'s docblock carries that census, `ProductNameIndexCoverageTest`
+ *   re-runs it, and it was re-measured on 2026-12-05 and still holds — so a `stale` from THIS cause
+ *   is a finding and the command says so.
+ *
+ *   **2. THE FOLD ITSELF CHANGED, which is the likely cause of the first non-zero `stale` you see.**
+ *   `App\Support\Search\ArabicSearchText::fold()` was widened on 2026-12-05: it now removes EVERY
+ *   Arabic nonspacing mark (its range had stopped at `U+0652`, leaving the three marks a decomposed
+ *   `أ` is built from) and every `\p{Cf}` format character. A fold computed before that date is
+ *   **correct for the algorithm that wrote it and stale for the one reading it** — only for names
+ *   that actually carry such a character; a name without one folds byte-identically and stays
+ *   `correct`. **So this command is not run-once: a change to the fold makes a re-run the remedy,
+ *   and anyone who has already applied a backfill should apply it again.**
+ *
+ * Nothing breaks while it is stale, which is why this is an operational note and not an incident:
+ * `ProductNameIndex::applyNameFilter()` keeps the raw `name LIKE` limb first and the authority, so a
+ * stale fold loses no row — it only fails to add the new orthographic matches for that row.
+ *
+ * **The two causes are not distinguishable from the counts alone**, so a non-zero `stale` after a
+ * fold change is not evidence of cause 1. The way to tell them apart is `updated_at`: a row whose
+ * fold predates the fold change and whose name has not been touched since is cause 2.
  */
 final class BackfillProductNameNormalised extends Command
 {
@@ -178,9 +198,16 @@ final class BackfillProductNameNormalised extends Command
 
         if ($counts['stale'] > 0) {
             $this->warn(sprintf(
-                '%d row(s) hold a fold that disagrees with the current name. Nothing in this '
-                . 'codebase writes products.name outside Eloquent, so a non-zero figure here means '
-                . 'something does — worth finding before trusting the column.',
+                '%d row(s) hold a fold that disagrees with the fold of their current name. TWO '
+                . 'things cause that and the counts cannot tell them apart. (1) The fold itself '
+                . 'changed — it was widened on 2026-12-05 to strip every Arabic combining mark and '
+                . 'every invisible formatting character — so a fold written before then is stale '
+                . 'for any name carrying one. This is expected, harmless (the raw name LIKE limb '
+                . 'stays the authority, so no row is lost) and re-running with --apply is the '
+                . 'remedy. (2) Something wrote products.name outside Eloquent, which nothing in '
+                . 'this codebase does, and which would be a real finding. Tell them apart by '
+                . 'updated_at: a row whose name has not been touched since the fold changed is '
+                . 'cause 1.',
                 $counts['stale']
             ));
         }

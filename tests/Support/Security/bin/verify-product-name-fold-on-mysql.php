@@ -350,9 +350,155 @@ try {
         'every Latin-script term returns EXACTLY the rows the old single-limb predicate returned',
         implode(' | ', $latinProblems));
 
+    // ----------------------------- 4b — the two strips added 2026-12-05, ON THE REAL ENGINE
+
+    /*
+     * WHY THESE BELONG HERE AND NOT ONLY IN THE SUITE.
+     *
+     * `ArabicSearchText::fold()` now also removes EVERY Arabic nonspacing mark (the range it used
+     * to carry stopped at `U+0652` and left `U+0653..U+0655`, which is how a DECOMPOSED `أ` is
+     * spelled) and every `\p{Cf}` format character (bidi marks, the zero-width set, `U+FEFF`).
+     *
+     * Three of the four questions that decides are engine questions that SQLite cannot answer:
+     *
+     *   (a) Does this collation ALREADY ignore a combining mark or a bidi control inside a `LIKE`?
+     *       If it did, the strips would be redundant and the honest thing would be to say so.
+     *       `utf8mb4_unicode_ci` is accent-insensitive for LATIN — section 5 measures `e` = `é` as
+     *       TRUE — so "it ignores combining marks" is a perfectly reasonable guess, and guessing it
+     *       either way would have been wrong about one of the two scripts.
+     *   (b) Does a four-byte-adjacent, zero-width character survive an `utf8mb4` write and read at
+     *       all, or does the connector mangle it? A fold computed in PHP is worthless if the engine
+     *       does not keep the bytes the fold was computed from.
+     *   (c) And does the LATIN control still hold once a format character is in the catalogue?
+     *       Section 4 proves it for ordinary Latin names; a Latin name carrying a soft hyphen is
+     *       the case the `\p{Cf}` strip touches, and it must not acquire or lose a row either.
+     */
+
+    echo "\n4b. THE MARK AND FORMAT-CHARACTER STRIPS, ON THE REAL ENGINE\n";
+
+    DB::connection('fold')->table('products')->truncate();
+
+    /* `ا` + U+0654 + `طفال` — a decomposed `أطفال`, and `شاشة` + U+200F + ` 32` with an RLM. */
+    $decomposed = $insert("\u{0627}\u{0654}طفال");
+    $withRlm = $insert("شاشة\u{200F} 32");
+    $plainLatin = $insert('Soft Hyphen Lamp');
+    $latinWithFormat = $insert("Soft\u{00AD} Hyphen Lamp");
+
+    /* (b) the bytes survived the round trip, so the stored fold was computed from real input. */
+    $readBack = DB::connection('fold')->table('products')->where('id', $withRlm)->value('name');
+    check($readBack === "شاشة\u{200F} 32",
+        'an invisible U+200F survives an utf8mb4 write and read unchanged',
+        'read back: ' . bin2hex((string) $readBack));
+
+    $readBackMark = DB::connection('fold')->table('products')->where('id', $decomposed)->value('name');
+    check($readBackMark === "\u{0627}\u{0654}طفال",
+        'a combining U+0654 survives an utf8mb4 write and read unchanged',
+        'read back: ' . bin2hex((string) $readBackMark));
+
+    /*
+     * (a) DOES THE ENGINE ALREADY IGNORE THEM?  `=` SAYS YES AND `LIKE` SAYS NO, ON THE SAME
+     *     COLLATION — WHICH IS THE WHOLE REASON THIS SECTION IS HERE AND NOT A `SELECT ? = ?`.
+     *
+     * Measured on MariaDB 10.11.14 / `utf8mb4_unicode_ci`, with the decomposed name in a real
+     * column:
+     *
+     *     n =    'اطفال'     ->  1 row     the `=` operator treats U+0654 as IGNORABLE
+     *     n LIKE 'اطفال'     ->  0 rows    no wildcard at all, and it still does not match
+     *     n LIKE '%اطفال%'   ->  0 rows
+     *
+     * and identically for a name carrying `U+200F`. So **a reviewer who probed this with `=` would
+     * conclude the engine handles it and the strip is redundant, and would be wrong**, because
+     * every search door in this codebase is `LIKE`. `LIKE` matching is positional: a character with
+     * an ignorable collation weight still has to be THERE. Latin accents are the opposite case and
+     * behave as section 5's `=` suggests — `LIKE '%cafe%'` really does reach `Café` and a
+     * decomposed `Cafe` + `U+0301` — because base-plus-accent is one collation element of the same
+     * weight rather than an ignorable one.
+     *
+     * Both halves are asserted below, so the divergence cannot decay into the assumption either
+     * way: the `=` answer is recorded as a NOTE, and the `LIKE` answer — the one the product
+     * depends on — is a check.
+     */
+    foreach ([
+        ["\u{0627}\u{0654}", 'ا', 'bare alef vs alef + U+0654 (decomposed hamza)'],
+        ["شاشة\u{200F}", 'شاشة', 'arabic word vs the same word + U+200F (RLM)'],
+        ["Soft\u{00AD}", 'Soft', 'latin word vs the same word + U+00AD (soft hyphen)'],
+    ] as [$left, $right, $label]) {
+        $engineEqual = (bool) DB::connection('fold')
+            ->selectOne('SELECT ? = ? AS eq', [$left, $right])->eq;
+
+        note(sprintf('%-52s engine says %s', $label, $engineEqual ? 'EQUAL' : 'DIFFERENT'));
+
+        check(! $engineEqual || ProductNameIndex::normalise($left) === ProductNameIndex::normalise($right),
+            'the PHP fold is at least as wide as the engine for: ' . $label,
+            'the engine folds this and the PHP fold does not, so the stored limb is narrower than '
+            . 'the raw one for it');
+    }
+
+    /* (a), the part that decides whether the strips are needed at all. */
+    $rawOnly = function (string $term): array {
+        return array_map('intval', DB::connection('fold')->table('products')
+            ->where('store_id', 1)->where('status', 1)
+            ->where('name', 'LIKE', '%' . $term . '%')
+            ->orderBy('id')->pluck('id')->all());
+    };
+
+    /* THE DIVERGENCE ITSELF, ASSERTED: `=` folds it, `LIKE` does not. */
+    $eqDecomposed = (bool) DB::connection('fold')
+        ->selectOne('SELECT ? = ? AS eq', ["\u{0627}\u{0654}طفال", 'اطفال'])->eq;
+
+    check($eqDecomposed && $rawOnly('اطفال') === [],
+        'THE `=` / `LIKE` DIVERGENCE: this collation calls the decomposed name EQUAL to the plain '
+        . 'term, and `LIKE` still does not match it. A probe written with `=` would have called '
+        . 'the mark strip redundant',
+        sprintf('= says %s; LIKE returned [%s]',
+            $eqDecomposed ? 'equal' : 'different', implode(',', $rawOnly('اطفال'))));
+
+    check($rawOnly('اطفال') === [],
+        'PREMISE, and the whole reason the mark strip exists: the engine does NOT reach a '
+        . 'decomposed name from the plainly typed term on the raw limb alone',
+        'the raw limb already matched, so this strip would be redundant: '
+        . implode(',', $rawOnly('اطفال')));
+
+    check($rawOnly('شاشة 32') === [],
+        'PREMISE for the format strip: the engine does NOT reach a name carrying an RLM from the '
+        . 'same text without one',
+        'the raw limb already matched: ' . implode(',', $rawOnly('شاشة 32')));
+
+    /* And the feature: both are now reachable, through the folded limb. */
+    check(in_array($decomposed, $search('اطفال'), true),
+        'a name carrying a DECOMPOSED hamza is reached by the plainly typed term');
+
+    check(in_array($withRlm, $search('شاشة 32'), true),
+        'a name carrying an invisible RLM is reached by the same text typed without one');
+
+    /* (c) the Latin control, extended to a name the format strip really touches. */
+    $softHyphenHits = $search('Soft Hyphen Lamp');
+
+    check(in_array($plainLatin, $softHyphenHits, true),
+        'the ordinary Latin name is still returned (premise: the raw limb works)');
+
+    check(in_array($latinWithFormat, $softHyphenHits, true),
+        'and the Latin name carrying a soft hyphen is now returned too -- the only Latin change '
+        . 'this slice makes, and it is confined to names holding a character nobody can type');
+
+    DB::connection('fold')->table('products')->truncate();
+    $written = $insert('شاشة ذكية');
+    $plain = $insert('شاشه ذكيه');
+    $insert('شاشة ذكية', 2);
+    $insert('شاشة ذكية', 1, 0);
+
     // ---------------------------------------------------- information: what the SERVER itself folds
 
-    echo "\n5. INFORMATION, NOT A VERDICT: WHAT THIS COLLATION FOLDS THAT THE PHP FOLD DOES NOT\n";
+    /*
+     * READ THIS SECTION WITH SECTION 4b IN HAND. It probes with the `=` OPERATOR, and section 4b
+     * measured that `=` and `LIKE` disagree on this very collation for an ignorable-weight
+     * character: `=` folds `U+0654` and `U+200F` away, `LIKE` does not. So a YES here does NOT
+     * license "the engine already handles it" for a door that searches with `LIKE` — which is every
+     * door in this codebase. For the Latin accent pair the two operators do agree, and that was
+     * measured too rather than assumed.
+     */
+    echo "\n5. WHAT THIS COLLATION'S `=` FOLDS THAT THE PHP FOLD DOES NOT -- INFORMATION, NOT A VERDICT\n";
+    echo "   (`=`, NOT `LIKE`: section 4b measured that the two disagree here. See its comment.)\n";
 
     foreach ([
         ['ا', 'أ', 'alef / hamza-on-alef'],

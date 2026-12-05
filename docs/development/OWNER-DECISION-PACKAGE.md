@@ -1786,12 +1786,52 @@ query alone is insufficient — `LIKE` cannot normalise the haystack"*, and the 
 (`DocumentationSearch::normalise()`, verified present at `app/Support/Docs/DocumentationSearch.php:208`), so the
 search half has a known shape while the filter half is *"two different projects"*. **The consequence, with its
 cost:** the column is a persistent migration and therefore yours to authorise — recommended on the same
-isolated dev-and-test-only footing as your 2026-10-27 `merchant_favourite_pages` decision; the writer hook
+isolated dev-and-test-only footing as your 2026-10-27 `merchant_favourite_pages` decision; ~~the writer hook
 cannot reach the product writers inside `packages/workdo/`, which this project may not edit as a shortcut, so
 the column will be absent for module-created products and Arabic search will be right for most of the catalogue
-rather than all of it; and until it lands an Arabic shopper's query still misses every spelling variant.
-`Blocks: IMPLEMENTATION` — `CUST-003`'s filter half entirely, in either reading; the search half the moment the
-column is authorised.
+rather than all of it~~; and until it lands an Arabic shopper's query still misses every spelling variant.
+
+**ONE COST IN THE PARAGRAPH ABOVE IS STRUCK THROUGH BECAUSE IT WAS MEASURED FALSE, AND IT IS STRUCK THROUGH
+RATHER THAN DELETED BECAUSE IT IS A COST YOU WERE ASKED TO WEIGH.** It assumed a PER-WRITER hook. The build
+keyed on the DATA instead — one `Product::saving` observer — and a model event fires for a vendored writer
+exactly as it does for a first-party one, so `packages/workdo/` needs no edit and module-created products are
+NOT missing from normalised search. Verified by execution, not by reading: the auction and digital-product
+modules assign `$product->name = $request->name` on an Eloquent model, the ImportExport CSV importer uses
+`new Product([...])->save()`, and `ProductNameIndexObserverTest::test_a_mass_assigned_name_is_folded_too`
+drives that same mass-assignment shape and asserts the fold was written. The inverted census behind it — every
+`DB::table('products')` statement in `app/` and `packages/` is a READ, and there is no `Product::insert`,
+`::upsert` or `Product::where(...)->update(...)` anywhere — was re-run on 2026-12-05 and still holds, and
+`ProductNameIndexCoverageTest` re-runs it so a raw writer added later fails a test rather than quietly
+producing stale folds. **So the search half is cheaper than this entry priced it: there is no "most of the
+catalogue rather than all of it".**
+
+**AND THE SEARCH HALF IS NOW BUILT, WHICH CHANGES WHAT YOU ARE BEING ASKED.** It landed on 2026-11-27 and was
+extended on 2026-12-05; `GAP-190` and the `CUST-003` traceability row carry the detail, and both had been stale
+for eight days. The column migration exists and is additive, nullable, with a documented no-op `down()`, and
+**has not been run against production** — that run, and the separate dry-run-by-default backfill command, are
+still yours. Nothing degrades meanwhile: the predicate keeps the raw `name LIKE` limb first and omits the
+folded limb entirely when the column is absent, so a database the migration has not reached answers exactly
+today's query.
+
+**WHAT IS STILL GENUINELY YOURS, AND IT IS NARROWER AND SHARPER THAN "HOW FAR SHOULD ARABIC SEARCH
+NORMALISE".** The build took the floor that needs no decision — removing characters **nobody can type**:
+every Arabic combining mark, tatweel, and the invisible bidi and zero-width controls. That changes which
+SPELLINGS match, never which WORDS do. Three things above it are decisions, not engineering:
+
+  1. **«فلاتر ديناميكية» — unanswered, and the two readings are still different projects.** Untouched.
+  2. **A curated synonym dictionary** — «مرادفات»'s other reading. A list of which words mean the same thing
+     is a merchandising artefact, and who maintains it (you, each merchant, or nobody) is part of the question.
+  3. **Persian/Urdu LETTER variants — the one concrete case where "how far" really bites, and it is cheap to
+     answer.** `ک` (`U+06A9`) and `ی` (`U+06CC`) are visually indistinguishable from the Arabic `ك` and `ي` in
+     most fonts, and a supplier's sheet typed on a Persian or Urdu keyboard carries them. Folding them is two
+     map entries. It is left to you because it is a ruling that **one letter of one language is the same letter
+     as another's** — which can be wrong in a way a shopper cannot see — and because the fold is shared with
+     the documentation centre, so it would change what that matches too. The same question covers the extended
+     Arabic-Indic digits `۰-۹`.
+
+`Blocks: IMPLEMENTATION` — `CUST-003`'s filter half entirely, in either reading; the synonym-dictionary
+reading; and the Persian-variant ruling. **No longer the orthographic search half**, which is built and whose
+only remaining dependency on you is the migration run and the backfill.
 
 ---
 
