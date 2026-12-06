@@ -486,6 +486,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
 
         $this->assertSame(
             [
+                /* 87 -> 88 on 2026-12-06 [lane I, `IAM-003`]: ONE builder-raw line,
+                   `App\Support\Iam\ApprovalEligibility::approvers()`'s
+                   `whereRaw('LOWER(type) LIKE ?', ['super admin%'])`, classified as a
+                   `conjunctive filter` below. It is a PRE-FILTER and not the decision: the
+                   authority is `UserPolicy::isOperator()` applied in PHP to each row, and the SQL
+                   exists only to keep the candidate set small on a platform with many merchants.
+                   RAW RATHER THAN `where('type', 'like', ...)` DELIBERATELY: that predicate
+                   lowercases and right-trims SPACES ONLY, so `'Super Admin '` IS an operator, and
+                   a non-raw LIKE would inherit the column's COLLATION — case-insensitive on this
+                   project's MySQL and on SQLite, but case-SENSITIVE under a `_bin`/`_cs` column,
+                   where the pre-filter would silently become NARROWER than the predicate and drop
+                   an account the capability door admits. `LOWER()` makes the comparison the
+                   engine-independent one. The bind is a parameter, so nothing is concatenated and
+                   the site is STATIC by this file's whitelist. */
                 /* 69 -> 71 on 2026-11-26 [the integration reconciliation]. TWO builder-raw lines,
                    from two branches, and each is classified below rather than counted here:
 
@@ -635,7 +649,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                'app builder-raw' => 88,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -688,8 +702,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
            map, so it is its sum and must never be reconciled on its own. */
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 132 [2026-12-06, lane I / `IAM-003`]: the one `ApprovalEligibility` conjunctive
+           filter. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
-            131,
+            132,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1234,6 +1250,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
            sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
+                /* conjunctive filter 85 -> 86 on 2026-12-06 [lane I, `IAM-003`]: the single
+                   `ApprovalEligibility` site itemised in the blind-spot note above. `LIKE` with a
+                   bound prefix, ANDed against nothing else on one column of the same table, so it
+                   can only shrink the candidate set — and the set it shrinks is then filtered
+                   AGAIN in PHP by the authorization predicate, so even a wrongly-widened SQL set
+                   could not widen the ANSWER. `projection`, `refusal` and `can widen` are
+                   UNCHANGED, and `can widen` is the figure that would have needed an argument. */
                 /* projection 78 -> 79 and conjunctive filter 82 -> 83 [2026-12-05, the `f-mkt`
                    integration merge]: the two `ReferralPrecisionSchema` lines above, one each. The
                    `selectRaw` cannot add a row to any result, so it is a projection; the `whereRaw`
@@ -1281,7 +1304,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                'conjunctive filter' => 86,
                 'can widen' => 2,
             ],
             $counts,
