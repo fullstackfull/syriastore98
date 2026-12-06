@@ -11103,40 +11103,80 @@ public function indexAllPlan(Request $request)
             ->where('is_disable', 1)
             ->first();
 
-        $usedProducts = \App\Models\Product::where('created_by', $user->id)->count();
-        $usedStores = \App\Models\Store::where('created_by', $user->id)->count();
-        $usedUsers = \App\Models\User::where('created_by', $user->id)
-            ->where('type', '!=', 'super admin')
-            ->count();
+        /*
+         * `GAP-353` -- EVERY SUBSCRIPTION FACT ON THIS SCREEN IS NOW READ FROM AN AUTHORITY.
+         * ---------------------------------------------------------------------------------------
+         *
+         * THIS HANDLER WAS THE SEVENTH SPELLING OF EXPIRY, and it disagreed with the merchant's own
+         * web screen in three measured places, all of them in front of real merchants:
+         *
+         *   (1) A merchant INSIDE THE GRACE PERIOD read `expired` here while `stateFor()` answered
+         *       `in_grace` and `restrictsNewSelling()` was still false -- the product telling a
+         *       paying merchant they had lost a service they still had. The old vocabulary
+         *       (`active|expiring_soon|expired|unlimited`) had no word for "ended, still selling",
+         *       so the payload could not express the state even in principle.
+         *   (2) `days_remaining` was 0 on the expiry date, where the web screen says 1. The expiry
+         *       date is the LAST DAY of the subscription; three auth sites got that wrong in the
+         *       direction that cut merchants off, which is why `GAP-353` exists.
+         *   (3) The usage figures were not the figures any DOOR enforces: products counted the
+         *       whole tenant's catalogue where all six product-creation doors count
+         *       `created_by` AND `store_id`, and staff counted the merchant's own `admin` rows
+         *       where the seat door excludes them.
+         *
+         * NO MAPPING LAYER, deliberately: `status` now carries the lifecycle state itself rather
+         * than a local word derived from it, because a vocabulary translated at one site is a
+         * vocabulary that drifts at the other.
+         *
+         * `is_expired` KEEPS ITS MEANING AND ITS VALUE -- it is "the paid period has ended", which
+         * is `hasLapsed()`, and the old `$today->greaterThan($expireDate)` is that same boundary.
+         * CLAUDE.md records that the shipped app forces a logout on any 401 and that a key a client
+         * reads must not change meaning under it; `LoginExpiryBoundaryTest` pins this one false on
+         * the expiry day and stays green.
+         *
+         * THE SUBJECT STAYS THE TOKEN HOLDER AND IS NOT RESOLVED TO THE TENANT ROOT. `forOwner()`
+         * rather than `forActor()` keeps the counting basis identical to what this handler already
+         * used (`created_by = $user->id`) -- and routing the subject to the merchant would hand a
+         * STAFF member their merchant's subscription figures through a door that has no permission
+         * check at all, where the web screen requires `Manage Plan`. That is a widening, not a fix,
+         * and it belongs in a change that adds the permission check rather than in this one.
+         */
+        $entitlements = \App\Support\Saas\PlanEntitlements::forOwner($user);
+
+        $usedProducts = (int) ($entitlements->usedInStore(\App\Support\Saas\PlanEntitlements::PRODUCTS, $storeId) ?? 0);
+        $usedStores = (int) ($entitlements->usedInStore(\App\Support\Saas\PlanEntitlements::STORES, $storeId) ?? 0);
+        $usedUsers = (int) ($entitlements->usedInStore(\App\Support\Saas\PlanEntitlements::STAFF, $storeId) ?? 0);
+
+        /*
+         * STORAGE IS A QUOTA ROW, NOT A BROCHURE LINE, and that is a decision rather than a tidy-up.
+         * `Utility::updateStorageLimit()` refuses an upload that would pass `plans.storage_limit`,
+         * so it is enforced on every file a merchant adds -- while this payload printed it only as
+         * the string "100 MB" under `features`, beside three real quota rows. A merchant could
+         * therefore fill their storage with nothing on the screen to say how full it was, and then
+         * meet the cap as a failed upload. `users.storage_limit` holds CONSUMED mebibytes
+         * (`StorageUsage`), which is why the used figure comes from the authority and not from the
+         * column name.
+         */
+        $usedStorage = round((float) ($entitlements->usedInStore(\App\Support\Saas\PlanEntitlements::STORAGE, $storeId) ?? 0), 2);
 
         $maxProducts = $currentPlan ? (int) $currentPlan->max_products : 0;
         $maxStores = $currentPlan ? (int) $currentPlan->max_stores : 0;
         $maxUsers = $currentPlan ? (int) $currentPlan->max_users : 0;
+        $maxStorage = $currentPlan ? (float) $currentPlan->storage_limit : 0;
 
         $remainingProducts = $maxProducts == -1 ? -1 : max(0, $maxProducts - $usedProducts);
         $remainingStores = $maxStores == -1 ? -1 : max(0, $maxStores - $usedStores);
         $remainingUsers = $maxUsers == -1 ? -1 : max(0, $maxUsers - $usedUsers);
+        $remainingStorage = $maxStorage == -1 ? -1 : max(0, round($maxStorage - $usedStorage, 2));
 
         $planExpireDate = $user->plan_expire_date;
-        $isExpired = false;
-        $daysRemaining = null;
-        $planStatus = 'active';
-
-        if ($planExpireDate) {
-            $today = now()->startOfDay();
-            $expireDate = \Carbon\Carbon::parse($planExpireDate)->startOfDay();
-            $daysRemaining = $today->diffInDays($expireDate, false);
-
-            if ($today->greaterThan($expireDate)) {
-                $isExpired = true;
-                $planStatus = 'expired';
-                $daysRemaining = 0;
-            } elseif ($daysRemaining <= 7) {
-                $planStatus = 'expiring_soon';
-            }
-        } else {
-            $planStatus = 'unlimited';
-        }
+        $planStatus = \App\Support\Saas\SubscriptionLifecycle::stateFor($user, $currentPlan);
+        $isExpired = \App\Support\Saas\SubscriptionLifecycle::hasLapsed($user);
+        $restrictsNewSelling = \App\Support\Saas\SubscriptionLifecycle::restrictsNewSelling($user, $currentPlan);
+        $sellingMessage = \App\Support\Saas\SubscriptionStateText::sellingSentence(
+            $restrictsNewSelling,
+            \App\Support\Saas\SubscriptionLifecycle::whyNotRestricted($user, $currentPlan)
+        );
+        $daysRemaining = \App\Support\Saas\SubscriptionLifecycle::daysRemaining($planExpireDate);
 
         $planData = null;
         if ($currentPlan) {
@@ -11181,6 +11221,19 @@ public function indexAllPlan(Request $request)
                         'remaining' => $remainingUsers == -1 ? 'Unlimited' : $remainingUsers,
                         'percentage' => $maxUsers > 0 ? round(($usedUsers / $maxUsers) * 100, 2) : 0,
                     ],
+                    /*
+                     * ADDED 2026-12-06. The fourth quota, in mebibytes, with the same shape as the
+                     * other three so a client reads it the same way. ADDITIVE: `features
+                     * .storage_limit` is still sent, because the shipped `PlanFeatures.storageLimit`
+                     * reads it and removing it would blank a line a merchant is looking at today.
+                     */
+                    'storage' => [
+                        'max' => $maxStorage == -1 ? 'Unlimited' : $maxStorage,
+                        'used' => $usedStorage,
+                        'remaining' => $remainingStorage == -1 ? 'Unlimited' : $remainingStorage,
+                        'percentage' => $maxStorage > 0 ? round(($usedStorage / $maxStorage) * 100, 2) : 0,
+                        'unit' => 'MB',
+                    ],
                 ],
 
                 'features' => [
@@ -11198,15 +11251,39 @@ public function indexAllPlan(Request $request)
                 'description' => strip_tags($currentPlan->description),
 
                 'plan_status' => [
+                    /*
+                     * `status` IS THE LIFECYCLE STATE ITSELF (`active`, `in_grace`, `past_grace`,
+                     * `trialling`, `no_expiry`, ...). `lib/view/screen/plans/my_plan_screen.dart`
+                     * prints this value RAW in its status row, so the Flutter lane moves that row
+                     * to `state_label` -- the same state in the merchant's own language. Named in
+                     * the handoff rather than left to be noticed.
+                     */
                     'status' => $planStatus,
+                    'state_label' => \App\Support\Saas\SubscriptionStateText::label($planStatus),
                     'is_expired' => $isExpired,
+                    /*
+                     * THE TWO KEYS THAT ANSWER THE QUESTION THE OLD PAYLOAD COULD NOT: has the
+                     * platform actually stopped this merchant from selling, and why not. A merchant
+                     * in the grace period has `is_expired: true` and `restricts_new_selling: false`,
+                     * which is the truthful pair -- the paid period ended, the store still sells.
+                     */
+                    'restricts_new_selling' => $restrictsNewSelling,
+                    'selling_message' => $sellingMessage,
                     'plan_expire_date' => $planExpireDate ? $user->dateFormat($planExpireDate) : null,
                     'days_remaining' => $daysRemaining,
+                    /*
+                     * THE LAPSED BRANCH IS THE AUTHORITY'S SENTENCE and no longer a local one.
+                     * "Your plan has expired on X" is true during the grace period and still
+                     * misleads, because it omits the half the merchant needs: whether the store is
+                     * still selling. The selling sentence says both, and the operator reads the
+                     * same words on Store 360, so a support call cannot start from two accounts of
+                     * one state.
+                     */
                     'expire_message' => $isExpired
-                        ? 'Your plan has expired on ' . ($planExpireDate ? $user->dateFormat($planExpireDate) : '')
+                        ? $sellingMessage
                         : ($daysRemaining !== null && $daysRemaining > 0
                             ? $daysRemaining . ' days remaining'
-                            : ($planStatus === 'unlimited' ? 'Unlimited plan' : '')),
+                            : ($planStatus === \App\Support\Saas\SubscriptionLifecycle::NO_EXPIRY ? 'Unlimited plan' : '')),
                 ],
 
                 'user_subscription' => [

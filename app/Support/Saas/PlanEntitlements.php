@@ -281,6 +281,32 @@ final class PlanEntitlements
      */
     public function used(string $quota): ?float
     {
+        return $this->usedInStore($quota, getCurrentStore());
+    }
+
+    /**
+     * The same figures, for a NAMED store rather than the caller's resolved one.
+     *
+     * WHY THIS EXISTS, AND WHY IT IS NOT A SECOND IMPLEMENTATION. `getCurrentStore()` reads
+     * `users.current_store`, which is whatever the merchant's WEB PANEL last set -- so a client
+     * that names the store in its request (the admin app sends `store_id`, ownership-checked by
+     * `Api\DashboardController::resolveOwnedStore()`) would otherwise get the products figure for
+     * a different store than the one it asked about, or null when the column is empty. That is how
+     * the app came to report the whole tenant's catalogue instead: the handler gave up on this
+     * class and counted by `created_by` alone.
+     *
+     * `used()` IS NOW THIS METHOD with the resolved store, so there is one count per quota and the
+     * door, the web screen and the app cannot drift. Only the PRODUCTS figure is per-store at all;
+     * stores, staff and storage are per account and ignore the argument, which is stated here
+     * rather than left for a caller to assume.
+     *
+     * THE STORE ID IS NOT A TENANT PREDICATE HERE. It narrows a count that is ALREADY predicated on
+     * the owner, so an id from another tenant answers 0 and never another tenant's catalogue.
+     * CLAUDE.md records four defects from a predicate built out of caller input; this is why the
+     * owner term stays and the store term is only ever an additional `where`.
+     */
+    public function usedInStore(string $quota, mixed $storeId): ?float
+    {
         if (! $this->owner instanceof User) {
             return null;
         }
@@ -292,8 +318,6 @@ final class PlanEntitlements
                 return (float) Store::where('created_by', '=', $ownerId)->count();
 
             case self::PRODUCTS:
-                $storeId = getCurrentStore();
-
                 /* An unresolved store would count the whole tenant's catalogue, which is a
                    different figure from the one the door enforces. Say so instead. */
                 if ($storeId === null || $storeId === '') {

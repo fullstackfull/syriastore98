@@ -282,6 +282,49 @@ final class SubscriptionLifecycle
     }
 
     /**
+     * WHOLE DAYS OF SERVICE LEFT, COUNTING THE EXPIRY DATE ITSELF. Null when nothing is recorded.
+     *
+     * ONE COUNTER FOR BOTH CLIENTS, and it is here because there were TWO. `SubscriptionController`
+     * counted inclusively -- a merchant whose plan expires today has **1** day left, because the
+     * expiry date is the last day of the subscription -- while `Api\DashboardController::indexAllPlan()`,
+     * which answers the shipped admin app, counted `diffInDays(..., false)` and sent **0** on the
+     * same day to the same merchant. `GAP-353` exists because six surfaces each did their own
+     * expiry arithmetic and three of them cut merchants off on a day they had paid for; a web
+     * screen and a phone screen disagreeing by one day is the same defect with a smaller blast
+     * radius, and the fix is the same: one implementation, called twice.
+     *
+     * A LAPSED SUBSCRIPTION ANSWERS `0`, NOT A NEGATIVE NUMBER. "How many days of service are
+     * left" has no negative answer, and a client that renders the figure would print `-3 days
+     * remaining`. How long ago it ended is a different question, and `stateFor()` answers the one
+     * that matters (`in_grace` or `past_grace`).
+     *
+     * AN UNREADABLE EXPIRY ANSWERS NULL rather than 0: `readableExpiryDate()` rejects MySQL's
+     * zero-date sentinel and anything Carbon cannot parse, and "we cannot read the date" is not
+     * "no days left". `EXPIRY_UNREADABLE` is the state that says so.
+     *
+     * `mixed` RATHER THAN A DATE TYPE, because the two callers hold different things: the web
+     * screen holds the parsed `CarbonImmutable` it already printed, and the API handler holds the
+     * raw `users.plan_expire_date` string column. `normalise()` inside `readableExpiryDate()` takes
+     * both, so neither caller parses anything of its own -- which is the whole point.
+     */
+    public static function daysRemaining(mixed $expiry, ?CarbonImmutable $now = null): ?int
+    {
+        $end = self::readableExpiryDate($expiry);
+
+        if ($end === null) {
+            return null;
+        }
+
+        $today = ($now ?? CarbonImmutable::now())->startOfDay();
+
+        if ($end->lessThan($today)) {
+            return 0;
+        }
+
+        return (int) $today->diffInDays($end) + 1;
+    }
+
+    /**
      * THE PREDICATE THE THREE AUTH SITES CALL, which is NOT `hasLapsed()`.
      *
      * It differs in exactly one case, deliberately: a RECURRING plan whose `plan_expire_date` is

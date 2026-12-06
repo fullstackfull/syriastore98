@@ -290,18 +290,15 @@ class SubscriptionController extends Controller
      */
     private function daysRemaining(mixed $expiry): ?int
     {
-        if ($expiry === null) {
-            return null;
-        }
-
-        $today = \Carbon\CarbonImmutable::now()->startOfDay();
-        $end = \Carbon\CarbonImmutable::parse($expiry->format('Y-m-d'))->startOfDay();
-
-        if ($end->lessThan($today)) {
-            return 0;
-        }
-
-        return (int) $today->diffInDays($end) + 1;
+        /*
+         * DELEGATED 2026-12-06, and the counter moved rather than being copied. The shipped admin
+         * app's plan screen was counting the same thing EXCLUSIVELY -- 0 on the expiry date where
+         * this screen said 1 -- so the merchant's phone and the merchant's browser disagreed by a
+         * day about how long they had left. A second implementation on an API handler is the same
+         * `GAP-353` shape as the six expiry spellings this class was built to replace, so the
+         * arithmetic now lives in the authority and both callers ask it.
+         */
+        return SubscriptionLifecycle::daysRemaining($expiry);
     }
 
     /**
