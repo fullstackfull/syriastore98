@@ -343,7 +343,11 @@ Counted as first-party files that would have to change, in the ten audited areas
 `PHASE-06-SUPER-ADMIN-UX.md` §17 records that the admin chrome "reaches off-origin on every page"
 (366–367 aborted requests per browser pass) and concludes the operator admin "is not self-contained".
 Censused from source instead — `(?:src|href)="https?://` over all 683 first-party Blade views, Blade
-comments stripped — that splits into three groups that want three different decisions, so **the single
+comments stripped — and now **re-derived on every CI run rather than quoted here**
+(`tests/Unit/Ui/OffOriginAssetHostCensusTest`, added 2026-12-06: the three groups below are the
+test's own `CANNOT_BE_LOCAL` / `POLICY_DECISION` / `MARKETING` constants, every host a first-party
+view references must appear in one of them, and a new CDN in the shared chrome therefore fails a
+required gate until somebody classifies it) — that splits into three groups that want three different decisions, so **the single
 finding is not actionable as one repair**:
 
 * **Cannot be made self-contained, by design.** The payment SDKs: `js.stripe.com`,
