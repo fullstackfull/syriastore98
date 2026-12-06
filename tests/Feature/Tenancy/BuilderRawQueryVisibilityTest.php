@@ -455,6 +455,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
+            /* HAND-OFF, 2026-12-06 [lane I, re-derivation asked for at the `D-29` hand-off]:
+               the integrator reports this premise re-pointed to **437** for `app/` on the
+               integration tree, after folding in five deltas from two lanes that are not on this
+               branch. 427 is the MEASURED reading of THIS branch and is left standing, because the
+               merge resolution is a re-measurement and not `437 + 23`: the paragraph four comments
+               above records a lane doing exactly that arithmetic and being wrong, and the two
+               readings BRACKET rather than add whenever any delta is shared. What the integrator
+               needs from here is the attribution, which arithmetic cannot recover: this branch adds
+               **23** `app/` entry points, all named above (17 in `app/Services/SupportTeams.php`,
+               6 in `app/Support/Iam/OperatorDelegations.php`), and **one** builder-raw site, the
+               `ApprovalEligibility` conjunctive `whereRaw` that moves the three figures below by one
+               each. `D-29` adds none: `App\Services\Kyc\KycWithdrawalRestriction` holds no `DB::`
+               entry point and no raw fragment at all -- measured, not assumed. */
             ['app' => 427, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
