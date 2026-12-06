@@ -3593,7 +3593,8 @@ narrowed; no new permission was invented.
 - **Evidence:** PHASE-2.5-BLOCKED-DISPOSITIONS.md "Final dispositions" row 8; owner sentence quoted at PHASE-2.5-BLOCKED-DISPOSITIONS.md:10-12 — "scheduling inactive/new functionality in its appropriate future phase"; grep of the three Flutter screen files (run by me)
 - **Gap:** Reviving them exposes financial configuration, which Phase 2.5 reserved; the Phase 06 commitment is recorded in a Phase 2.5 document, not in a Phase 06 plan.
 - **Responsible:** owner dependency / Phase 06
-- **Next action:** Carry this into the Phase 06 scope document so the deferral has a receiving home.
+- **2026-12-06 — THE RECEIVING HOME EXISTS AND IS NAMED: `docs/development/phase-6/PHASE-06-SCOPE-RECONCILIATION.md` carries it as `P06-07`, "carried-in item — Flutter payment-gateway configuration".** Measured by reading that file, not inferred. So this row's next action is DONE and nothing is owed against it in Phase 2.5; the deferral is tracked where it will be executed. No status was promoted.
+- **Next action:** Carry this into the Phase 06 scope document so the deferral has a receiving home. **(Satisfied — see the 2026-12-06 measurement above. This bullet must not dispatch the work again.)**
 
 ### `P2.5-I-04` — I. Web / Flutter parity
 
@@ -3607,7 +3608,8 @@ narrowed; no new permission was invented.
 - **Evidence:** PHASE-2.5-BLOCKED-DISPOSITIONS.md "Final dispositions" row 9; the owner sentence at :10-12
 - **Gap:** The Phase 04 execution plan was not checked for a row receiving this commitment; if it has none, the deferral has nowhere to land.
 - **Responsible:** owner dependency / Phase 04
-- **Next action:** Confirm docs/development/phase-4/PHASE-04-EXECUTION-PLAN.md carries the Edit-customer web screen; add it if not.
+- **2026-12-06 — CONFIRMED ABSENT, AND THIS ONE IS A REAL RESIDUAL RATHER THAN A BOOKKEEPING ONE.** Measured: `PHASE-04-EXECUTION-PLAN.md` names no Edit-customer web screen (every `customer` mention in it is about order/cart tenancy or the storefront), and the only Phase 04 document that discusses `updateCustomerInfo` is `findings/flutter-contract.md`, which is about the **API handler's** 401-versus-403 refusal and its disclosure of exception text — not about the missing web screen. So the parity gap deferred here has **no receiving home**, which is exactly the silent scope reduction §4.1 forbids. **Not fixed from this lane deliberately:** adding a requirement row to another phase's live execution plan is a collision risk while that branch is in flight, so it is recorded here and flagged to the integrator as a one-line addition to make at reconciliation. No status was promoted.
+- **Next action:** Confirm docs/development/phase-4/PHASE-04-EXECUTION-PLAN.md carries the Edit-customer web screen; add it if not. **(Confirmed ABSENT 2026-12-06 — the addition is still owed; see above.)**
 
 ### `P2.5-I-05` — I. Web / Flutter parity
 
@@ -3692,7 +3694,8 @@ narrowed; no new permission was invented.
 - **Evidence:** PHASE-2.5-BLOCKED-DISPOSITIONS.md Final dispositions row 10
 - **Gap:** Two write endpoints that render nothing remain registered. The recommendation to unregister them regardless of the feature decision was absorbed into the deferral rather than actioned or explicitly declined.
 - **Responsible:** owner dependency / Phase 04
-- **Next action:** Confirm whether the routes were unregistered; if not, raise it as its own item for Phase 04.
+- **2026-12-06 — CONFIRMED UNREGISTERED, measured across every route file.** `grep -rn 'ishlist' routes/*.php` returns only the storefront and API wishlist endpoints — `POST {slug}/product-wishlist`, `POST {storeSlug?}/wish-list`, `POST {storeSlug?}/wish-list-count`, `GET {storeSlug?}/wishlist` and the two `api.php` ones — and **no** `create`, `store`, `edit` or `update` route for `WishlistController`. The condition this row recorded (four routes resolving and rendering nothing) no longer exists, so nothing is owed to Phase 04 for it. No status was promoted.
+- **Next action:** Confirm whether the routes were unregistered; if not, raise it as its own item for Phase 04. **(Confirmed unregistered — see above.)**
 
 ### `P2.5-K-01` — K. Security items the directive named
 
