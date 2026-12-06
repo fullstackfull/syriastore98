@@ -508,6 +508,27 @@ class ShippingLabelStoreSettingsTest extends SecurityTestCase
             $checked++;
         }
 
+        /* 3 -> 4 [2026-12-06 integration, ORD-008]: `order/pick-list.blade.php`, the wave pick
+           list, added by `df1bde86f` -- WHICH DID NOT TOUCH THIS FILE, and that is the whole of
+           why the red landed on the integrator rather than on the lane. The figure was right for
+           the tree it was written against and wrong one commit later, which is the duplicated-
+           figure hazard arriving in a count rather than in a line number.
+
+           LOOKED AT, in the three places the loop above cannot see, because a source census over
+           an attribute cannot tell you the attribute is FED:
+             - the tag is byte-identical to the receipt's and the packing list's, the same
+               `lang="{{ $documentLocale ?? app()->getLocale() }}"` and conditional `dir`;
+             - `OrderPickListController::print()` derives all three of `$documentLocale`,
+               `$documentRtl` and `$invoice_logo` from `DocumentDirection::*For((int) $storeId)`,
+               so the `??` fallback is not what paints -- a document whose expressions are right
+               and whose handler passes nothing would satisfy this census and still print the
+               VIEWER's language, which is the defect the file exists for;
+             - and it is driven behaviourally by `Ord008PickListDoorTest`, which asserts both
+               attributes AND the distinction this test's own neighbours record -- a store with
+               `default_language = 'ar'` renders `lang="ar" dir="ltr"` until the RTL flag is set.
+           So the number follows the codebase, and the thing the number stands for is verified
+           somewhere a count cannot be. */
+
         /* 2 -> 3 [2026-11-26 integration, ORD-008 / GAP-185]: `order/packing-list.blade.php`
            is the third standalone order document, added with the picking and packing list. It was
            LOOKED AT rather than counted: its `<html>` carries the same
@@ -521,10 +542,10 @@ class ShippingLabelStoreSettingsTest extends SecurityTestCase
            label open with a note quoting the defect they fixed -- a hardcoded `lang="en"` with no
            `dir` -- so an ad-hoc check reports exactly the fault that was repaired. The loop above
            strips comments first, which is why it was right and my grep was not. */
-        $this->assertSame(3, $checked,
-            'three host order documents open their own <html> (shippinglabel, receipt and the '
-            . 'packing list). A different number means one was added or removed -- look at it '
-            . 'rather than changing this number.');
+        $this->assertSame(4, $checked,
+            'four host order documents open their own <html> (shippinglabel, receipt, the packing '
+            . 'list and the wave pick list). A different number means one was added or removed -- '
+            . 'look at it rather than changing this number.');
     }
 
     public function test_a_store_without_settings_does_not_print_the_platform_users_last_configured_address(): void
