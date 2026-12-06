@@ -4,8 +4,8 @@
 nothing here is authorised to merge or release, and `CLAUDE.md` §4.1 names the four states that
 must never be collapsed into one label.
 
-The approved texts, verbatim from `docs/development/master-plan/DECISION-ID-REGISTER.md:237-240`
-(plan section **06-G — الهوية والصلاحيات المؤسسية**, base plan line 436 / with-amendments line 450):
+The approved texts, verbatim from `docs/development/master-plan/DECISION-ID-REGISTER.md` §2, the IAM table
+(plan section **06-G — الهوية والصلاحيات المؤسسية**; the register's §2 IAM table):
 
 | id | approved text | English gloss |
 |---|---|---|
@@ -33,12 +33,20 @@ subset of it. `CLAUDE.md` §1 records the two halves and both were re-measured h
 - **`isAbleTo()` alone REFUSES the platform operator** — there is no super-admin bypass.
 
 `App\Http\Middleware\PlatformOperatorOnly` is therefore the gate on every operator surface, and it
-is binary. **Its blast radius is 62 routes, re-measured 2026-12-02 by running
+**was binary until 2026-12-06** — `IAM-001` is built, and §3 records what changed and what it cost.
+Operator IDENTITY is still a string comparison and nothing grants a subset of it; what is now
+divisible is the operator SURFACE, by area, which is a different thing and is why the two halves
+below are still true as written. **Its blast radius is 67 routes, re-measured 2026-12-06 by
+running
 `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one` against the
 booted route table (1 passed, 2 assertions).** This document said **40**, then **57**, and both went
 stale, which is the drift a count in prose always has: each was true when it was written, and
 workstreams keep adding to the same gate independently. The number lives in that test's METHOD NAME
-and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and is dated for that reason.
+and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and is dated for that
+reason. **The method name no longer carries the number either (2026-12-06):** a figure in a cited
+method name is a duplicated figure, and renaming it when the radius moved to 67 broke ten citations
+across two source files and seven documents, this one included. The figure is asserted three times
+inside that test instead.
 
 ---
 
@@ -46,7 +54,7 @@ and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and
 
 | id | bucket | what exists now |
 |---|---|---|
-| `IAM-001` | **MISSING FUNCTIONALITY** (large; contains an owner decision) + **MISSING VERIFICATION** (done) | The gap is now an asserted property in both directions. The mechanism is **not** built. |
+| `IAM-001` | **MISSING FUNCTIONALITY** (BUILT 2026-12-06) + **MISSING VERIFICATION** (done) + **OWNER DECISION** (answered under the Phase 06 delegated authority, not left open) | An operator account can be scoped to named AREAS of the operator surface, fail-open by default so nothing changed for any existing operator. `App\Support\Iam\OperatorAreas`, `App\Support\Iam\OperatorAreaAccess`, `platform/operator-access`, `tests/Feature/Iam/`. Human acceptance is absent and the two stated residuals are in §3. |
 | `IAM-002` | **partly MISSING FUNCTIONALITY** (done, operator half) + **EXTERNALLY BLOCKED** (token half) | Operator sign-in, sign-out and failed sign-in now reach the central audit log. Token lifetime is untouched. |
 | `IAM-003` | **MISSING FUNCTIONALITY** (built) + **OWNER DECISION** (the action list, the quorum, provisioning) | A complete two-person approval mechanism, wired to **two** actions, **off by default**. Both of the 2026-11-30 findings in §4.1 are closed. |
 | `IAM-004` | **partly MISSING FUNCTIONALITY** (done for the operator's sessions, for every approval transition, and — 2026-12-04 — for ATTRIBUTION under impersonation) + **MISSING FUNCTIONALITY** (remaining: catalogue writes) | Every transition of an approval, and every operator session event, is an `audit_logs` row. **And every row written while an operator impersonates a merchant now names the operator** — §9. |
@@ -57,7 +65,11 @@ and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and
 
 ### What was measured
 
-**Operator access is all-or-nothing, and that is now asserted from both sides**
+**Operator access WAS all-or-nothing** — the measurement below is what the gap looked like before
+2026-12-06, and it is kept because it is the argument for the shape of the fix rather than a current
+state. What is still true, and still asserted from both sides by the same test, is the narrower
+claim: **permissions neither grant nor withhold operator powers**, which is why the fix is an area
+and not a `permissions` row
 (`tests/Feature/Security/OperatorStaffPermissionGranularityTest`):
 
 - a `User` holding **every** `Permission` row in the database, who is not type `super admin`, is
@@ -91,21 +103,62 @@ sentence is corrected, the count is asserted against the config, and a comment c
 fails if any prose beside that config states a different number — the correction cannot silently
 un-correct itself.
 
-### What `IAM-001` would need (not built, and why)
+### What `IAM-001` needed — and what was built on 2026-12-06
 
-A **capability namespace a tenant cannot reach at all** — not a `permissions` row. Concretely: a
-first-party list of operator capabilities, a grant table keyed on `users.id`, and `PlatformOperatorOnly`
-re-expressed as "operator AND holds this capability", with the owner (a full operator) holding every
-capability implicitly so the control cannot lock the platform out.
+This section said *"not built, and why"*. It is now built, and the design is the one this section
+specified, with one deliberate substitution and the three stated reasons answered rather than
+dropped.
 
-**Not built in this slice for three reasons, each of them real:**
+**What was specified here:** a capability namespace a tenant cannot reach at all — not a
+`permissions` row — with the owner holding everything implicitly so the control cannot lock the
+platform out.
 
-1. **It re-gates 57 routes** (the figure measured above, not the 40 this list used to carry).
-   That is the single largest blast radius in the operator surface, and
-   `CLAUDE.md` records that reversing the operator-first ordering is a lockout rather than a
-   tightening — `FinancePermission` has done it once already.
-2. **There is no second operator account to grant anything to.** See §5.
-3. **Which subsets exist is a policy question** (§5, question 1), and the plan does not state it.
+**What was built:** exactly that. The namespace is the **operator surface's own first path segment**
+(`OperatorAreas::AREAS`, 18 of them, plus a `SEGMENT_AREAS` map for the operator routes that are not
+under `platform/`); the grant lives in a `settings` row keyed on the subject's `users.id` with a
+**NULL `store_id`**, which no merchant-facing settings writer can produce because each pins
+`store_id` to the acting store; and `PlatformOperatorOnly` now asks, after its unchanged identity
+test, whether this account may reach this area. **The substitution is the storage**: a `settings`
+row rather than a new grant table, because the population is a handful of staff accounts and
+`App\Support\Platform\PlatformContentStore` had already established that pattern for
+platform-level key/value state — a table, a schema guard and a model would be three artefacts
+carrying no information the row does not.
+
+**The three reasons it was not built, each answered:**
+
+1. **"It re-gates 57 routes"** — it re-gates **67**, and the lockout risk the reason names is
+   answered by the DEFAULT rather than by care: an account with **no restriction row reaches
+   everything**, so the control only ever subtracts and installing it changed nothing for anybody.
+   The owner-holds-everything-implicitly property this section asked for is that default, and it
+   needs no list of implicit grants to go stale. The lockout direction is a mutation on the roster
+   ("the default inverts"), caught by the case that drives an unrestricted operator across every
+   declared area.
+2. **"There is no second operator account to grant anything to"** — true of this container's
+   fixtures and not a property of the product; a platform with one operator simply never writes a
+   row, which is the shipped state. The feature is what makes a second account WORTH creating, and
+   the tests create them.
+3. **"Which subsets exist is a policy question"** — answered, under the Phase 06 delegated
+   authority over administrative controls, by making the answer **measurable instead of asserted**:
+   the subsets are the operator surface's own path segments, censused against the booted router in
+   both directions, so a new operator route in an undeclared area fails a test rather than being
+   silently ungoverned. *Who may grant them* is answered too: an unrestricted operator and nobody
+   else, with the managing area itself un-grantable and self-restriction refused.
+
+**The census changed the design on its first run**, which is the part worth carrying: it was RED,
+naming **eight** operator-gated routes outside `platform/` — `plan-disable`, `plan-coupon` and its
+four CRUD siblings, `refund/{id}/{user_id}`, `order_approve/{id}` and `order_reject/{id}`. Those are
+the consequential ones, so declaring them a residual would have shipped a control whose most
+dangerous doors were the open ones. They are areas (`plans`, `payments`) keyed by first path
+segment. The two families that remain ungoverned — `super-admin/lynomia-integration/*` and `zid/*` —
+are **declared**, with both directions asserted.
+
+**Two residuals, stated:** (a) a restriction governs route-gated areas, so a handler that tests
+operator status in its own body is not area-governed — the second-door shape `GAP-198` paid for;
+(b) a restriction row is honoured whoever wrote it, so a forged row could DENY an operator, though
+it could never widen one. The asymmetry is the point: this control can only subtract.
+
+**Human acceptance is absent.** Nobody has looked at the screen with a real second operator account
+on it.
 
 ---
 
