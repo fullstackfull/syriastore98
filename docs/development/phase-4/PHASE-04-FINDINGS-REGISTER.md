@@ -1988,25 +1988,38 @@ means nothing to them.
 
 #### Two things escalated rather than guessed
 
-**(1) THE UNIT OF THE LIMIT — AND THIS FIXTURE CANNOT SETTLE IT.** The column is
+**(1) THE UNIT OF THE LIMIT — ESCALATED, THEN RULED THE SAME DAY: UNITS.** The column is
 `coupon_limit_x_item`, the label says *items*, and the only shipped implementation summed
-`$item->qty`, so **units** is what the product says and that is what is implemented. But the owner's
-amount ruling made the discount **per LINE**, not per unit — so the two readings diverge on a
+`$item->qty`, so **units** is what the product says and that is what was implemented. But the
+owner's amount ruling had made the discount **per LINE**, so the two readings diverge on a
 qualifying line of quantity 2 with a limit of 1:
 
 ```
-reading "units":  2 qualifying units > 1  ->  the coupon keeps 1/2  ->  5.00
-reading "lines":  1 qualifying line  <= 1  ->  no cap at all        -> 10.00
+reading "units":  2 qualifying units > 1  ->  the coupon keeps 1/2  ->   5.00   <- RULED
+reading "lines":  1 qualifying line  <= 1  ->  no cap at all        ->  10.00
 ```
 
-Both are defensible and they differ by the whole of the cap. A ruling flips one expression
-(`itemLimitFactor()`'s denominator) and one test expectation. **Noted with the figures because a
-basket of qty-1 lines makes the two readings coincide**, which is this family's standing lesson: a
-fixture whose two candidate bases agree cannot test which one a call site uses.
+**RULED 2026-12-06, verbatim:** *"`coupon_limit_x_item` counts UNITS, not lines … a merchant reading
+'Limit usage to X items' on a qty-2 line expects one item discounted, not two."* With the ground that
+settles the apparent conflict: *"My earlier per-LINE amount ruling was about where the discount
+ATTACHES, not about what the cap COUNTS; it does not extend here."* So the implementation stands and
+the **reasons** were added to `FixedProductDiscountScope::itemLimitFactor()`'s docblock, including
+that per-line was considered and that the two differ by the whole cap — **because a basket of qty-1
+lines makes the readings coincide**, and the ruling was made explicit so whoever meets such a fixture
+does not re-litigate it. That is this family's standing lesson again: a fixture whose two candidate
+bases agree cannot test which one a call site uses.
 
 **(2) THE `D-18` BOGO ORDERING, AND THE ENGINE IT NAMES IS VENDORED.** There is no buy-X-get-Y
 feature of this project's own; the engine is **`packages/workdo/ProductPricing`**, whose rules carry
-`buy_quantity` / `get_quantity`, and it is the same module `P4-F069` is about. It rewrites the LINE
+`buy_quantity` / `get_quantity`, and it is the same module `P4-F069` is about.
+
+**A NAMING MISMATCH, REPORTED AND NOT RESOLVED HERE, BECAUSE RESOLVING IT WOULD MEAN INVENTING
+SOMETHING.** The BOGO ordering was handed to this lane as decision **`D-18`**, while `D-18` in this
+repository's own registers names a different decision entirely — the `$plan` fix hold. So the
+ordering decision is real and was quoted verbatim, but its id does not resolve against the registers
+here, and nothing in this entry depends on which id it carries. Recorded so that a reader who greps
+`D-18` and lands on the `$plan` hold knows the two are not the same decision, rather than concluding
+one of them is misfiled. It rewrites the LINE
 PRICE inside both cart readers and leaves the cart row's `qty` unchanged, so a unit it has made free
 is still a unit. With the limit counted in units, **a free unit consumes part of the merchant's
 per-item coupon allowance**:
@@ -2018,25 +2031,42 @@ one qualifying line, qty 2, BOGO makes the 2nd unit free, coupon limit 1 item
 ```
 
 So `coupon_limit_x_item` and *"BOGO resolves BEFORE a coupon"* can disagree on a real basket.
-**NOT DRIVEN, BUT READ-VERIFIED AT BOTH ENDS BY CENSUS, WHICH IS STRONGER THAN THE "REASONED FROM
-THE MECHANISM" THIS ENTRY FIRST CLAIMED.** Over the comment-stripped vendored
-`ProductPricingRule.php`, `productPricingApply()` assigns exactly **two** keys — `final_price` and
-`product_discount_price` — and writes a quantity **nowhere**: zero occurrences of `$item->qty =`,
-`$cart_value->qty =`, any `$product_list_values['...qty...']` target, and zero `->update(`. At the
-other end, `ApiController::cart_list()` consumes only `product_discount_price`, `final_price`,
-`sale_price`, `apply_conditions`, `qty_json` (published to the client as display metadata) and
-`totalQtyDiscount` — **never the line's `qty`** — and `qualifyingUnits()` reads `qty` off the cart
-line. So a unit the engine has made free is still a unit to the limit, by reading, at both ends.
-**AND IT IS DRIVABLE, CONTRARY TO WHAT THIS ENTRY FIRST SAID:** `loadAddons()` loads the module and
-a sibling test already drives it (see the `P4-F069` premise section), so whoever rules on this can
-have it measured rather than read. It is flagged rather than resolved because the ruling is the
-owner's, not because the measurement is out of reach.
+**ESCALATED ON A CENSUS, THEN RULED AND THEN DRIVEN — in that order, and the order matters because
+this entry twice claimed the measurement was out of reach.** The census, over the comment-stripped
+vendored `ProductPricingRule.php`: `productPricingApply()` assigns exactly **two** keys —
+`final_price` and `product_discount_price` — and writes a quantity **nowhere** (zero `$item->qty =`,
+zero `$cart_value->qty =`, zero `$product_list_values['...qty...']` targets, zero `->update(`). At
+the other end `ApiController::cart_list()` consumes only `product_discount_price`, `final_price`,
+`sale_price`, `apply_conditions`, `qty_json` (client display metadata) and `totalQtyDiscount` —
+**never the line's `qty`** — while `qualifyingUnits()` reads `qty` off the cart line.
 
-**Pinned by** `PreviewAndChargeAgreePerCouponTypeTest` — six new cases: the limit binding on the
+**RULED 2026-12-06: the free unit DOES consume the allowance**, on two grounds, the second of which
+is the census above. *"(a) The cap is the merchant's limit on how many items one coupon may discount;
+a unit the pricing engine made free is still an item in the basket the coupon would otherwise have
+discounted. (b) There is no authoritative 'units bought' figure to read … counting units-bought would
+mean DERIVING a second quantity basis beside the cart's — a parallel pricing engine, which §9
+forbids."* Both are in `itemLimitFactor()`'s docblock.
+
+**AND NOW DRIVEN RATHER THAN READ**, per the instruction, using the premise work below:
+`PricingModulePremiseTest::test_a_bogo_free_unit_still_consumes_the_per_item_coupon_allowance()`
+loads `ProductPricing`, runs the module's own migration, sets `all_rules_condition` and fires a
+`buy_x_get_x` rule making the second unit free. MEASURED: `product_discount_price` **100.00**,
+`sub_total` **220.00 → 120.00**, the line's `qty` still **2**, and the coupon at **5.00** of its
+10.00 — the ruling, on a real basket. **Three ways that case could have passed for the wrong reason
+are each closed by an assertion of its own:** the engine not firing (proved load-bearing — setting
+`all_rules_condition` to `none` reads 0.00 against the expected 100.00), the line's quantity having
+been rewritten after all, and the unit count being a line count (mutating `qualifyingUnits()` to
+`$units += 1` reddens it). **A fourth was met while building it and is recorded in the case:** listing
+BOTH modules in the plan column opens the `WholesaleProduct` gate too and the reader answers HTTP 500
+on a class that is not loaded — leg 4 of the premise arriving as an obstacle in the first real use of
+the premise.
+
+**Pinned by** `PreviewAndChargeAgreePerCouponTypeTest` — eight new cases: the limit binding on the
 charge, the halving on two qualifying units, the unrelated product that must not move the figure, the
 **doubling** a limit larger than the basket would produce without the clamp, a **no-limit control**
-proving the new expression bought nothing, and a comment-stripped census asserting that only
-`CouponController` and `FixedProductDiscountScope` may name the column. The
+proving the new expression bought nothing, a comment-stripped census asserting that only
+`CouponController` and `FixedProductDiscountScope` may name the column, and **two on the guest
+reader** (see below). The
 `sale_items` referrer census moved 4 → 5 files **and said so**, which is the guard working:
 `FixedProductDiscountScope` now asks the exclusion predicate, as a consumer rather than a second
 copy — it names no column of its own, so the writer census still reads exactly two.
@@ -2058,9 +2088,21 @@ That is the second time in two days a mutation which cannot fail read as a caugh
 was `(array) $decoded` — and the first time the response was to remove the thing that could not
 fail rather than to find a sharper mutation.
 
-**One honest coverage limit:** the test drives the **signed-in** reader
-(`ApiController::cart_list()`), so the guest twin in `Cart::cart_list_cookie()` is wired identically
-and is **not** driven by these cases — mutating the guest call site alone reddens nothing here.
+**THE GUEST TWIN IS NOW DRIVEN, AND "WIRED IDENTICALLY" IS WHY IT HAD TO BE.** The first version of
+this entry recorded the guest reader as a coverage limit: `Cart::cart_list_cookie()` takes the same
+fourth argument, and the only thing said about it was that it LOOKS like the path next door — which
+is a money path whose evidence is a resemblance. Two cases now drive the guest reader itself: the
+limit binding (**5.00** on two qualifying units against a limit of one) and the unrelated guest line
+that must not move the figure (**10.00**). **Mutating the guest call site ALONE — dropping its unit
+count and leaving the signed-in one intact — reddens exactly one case and nothing in the signed-in
+set**, which is the proof that the two readers are each covered by their own evidence rather than one
+covering for the other. The unrelated-line case does **not** redden under that mutation, correctly:
+with one qualifying unit the factor is 1.0 either way, so it guards the divisor rather than the
+pass-through, and that is stated rather than left as an apparent gap. **And its premise assertion
+earned its place immediately:** the helper first read `product_list` off the top level, where
+`cart_list_cookie()` returns the WRAPPED `{status, message, data}` payload, so both cases were
+reading a key that does not exist — the premise check failed instead of agreeing with the
+expectation.
 
 ### P4-F152 — the first `sale_items` arm still spreads an unguarded `array_merge`
 
@@ -2085,7 +2127,7 @@ as a mutation. Restoring the real pre-fix expression, `array_merge($ids, ...[$de
 row, reddens that case with a `TypeError`. **A mutation that does not redden is not evidence until
 you have checked it is actually a mutation.**
 
-**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **20 cases / 167
+**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **22 cases / 177
 assertions** (13 / 112 before `P4-F153` and `D-28`; 8 / 71 when the three divergences were still
 measurements): the type enumeration, the
 three agreements, the `sale_items` two-file census, the three ruled cases above with their post-fix
@@ -2154,5 +2196,5 @@ this same directory. An earlier draft of this entry said the opposite, that the 
 be driven here at all; it was refuted by running the directory rather than the file, and the
 refutation is kept because a disposition that overstates an obstacle parks a buildable requirement.
 
-**5 cases / 20 assertions.** Built with `SecurityTestCase` for `satisfyUpdaterGate()`, per the
+**6 cases / 29 assertions.** Built with `SecurityTestCase` for `satisfyUpdaterGate()`, per the
 instruction.

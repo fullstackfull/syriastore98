@@ -162,6 +162,58 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
         return $data;
     }
 
+    /**
+     * THE GUEST TWIN OF `charge()`, AND IT EXISTS BECAUSE "WIRED IDENTICALLY" IS NOT EVIDENCE.
+     *
+     * `Cart::cart_list_cookie()` is the reader a shopper with no account is charged through, and it
+     * takes the same `qualifyingUnits()` fourth argument as the signed-in reader. Until this helper
+     * existed, the only thing said about it was that it LOOKS like the path next door — and a money
+     * path whose evidence is a resemblance is the shape this project keeps paying for: mutating the
+     * guest call site alone reddened nothing.
+     *
+     * A guest basket is REAL `carts` rows whose identity is `cookie_session_id`, not cookie-encoded
+     * data, so the rows are created here and the cookie is set on the current request, which is
+     * where `Cookie::get()` resolves from.
+     *
+     * @param  array<int, array{0: \App\Models\Product, 1: int}>  $lines  product and quantity
+     */
+    private function guestCharge(string $code, array $lines): array
+    {
+        $sid = 'sweep-guest-' . uniqid();
+
+        foreach ($lines as [$product, $qty]) {
+            Cart::forceCreate([
+                'customer_id' => 0, 'product_id' => $product->id, 'variant_id' => 0,
+                'qty' => $qty, 'price' => self::UNIT, 'store_id' => $this->ssStore->id,
+                'cookie_session_id' => $sid,
+            ]);
+        }
+        (new Cart)->flushCache();
+
+        request()->cookies->set('cart', $sid);
+
+        /*
+         * `cart_list_cookie()` returns the WRAPPED responder payload -- `{status, message, data}`
+         * -- not the basket. The first version of this helper read `product_list` off the top
+         * level, got an empty array, and the premise assertion below said so instead of agreeing
+         * with the expectation. That is the premise check doing its job: unwrapped, the two guest
+         * cases would have asserted against a key that does not exist.
+         */
+        $payload = json_decode(json_encode(Cart::cart_list_cookie(
+            ['slug' => $this->ssStore->slug, 'coupon_code' => $code],
+            $this->ssStore->id
+        )), true);
+
+        $data = (array) ($payload['data'] ?? []);
+
+        $this->assertCount(count($lines), $data['product_list'] ?? [],
+            'premise: the GUEST reader saw the basket this case built. A guest resolves no tenant '
+            . 'and `null_tenant => open` adds no predicate, so an empty read here would agree with '
+            . 'any expectation rather than failing.');
+
+        return $data;
+    }
+
     /** What the PREVIEW reports for the same basket, accepted or refused. */
     private function preview(string $code): array
     {
@@ -1108,5 +1160,51 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
         }
 
         return $out;
+    }
+
+    // =============================================================================================
+    //  THE GUEST READER, DRIVEN RATHER THAN ASSUMED
+    // =============================================================================================
+
+    /**
+     * THE GUEST CHARGE HONOURS THE MERCHANT'S PER-ITEM LIMIT, MEASURED ON THE GUEST READER ITSELF.
+     *
+     * Same basket shape as `::test_two_qualifying_units_against_a_limit_of_one_halves_the_discount`
+     * and the same figure — a qualifying line of two units against a limit of one keeps half, so
+     * **5.00** — but taken through `Cart::cart_list_cookie()`, which is what a shopper with no
+     * account is charged through. Mutating the guest call site's fourth argument reddens this case
+     * and nothing in the signed-in set, which is the whole point: the two readers are now each
+     * covered by their own evidence instead of one covering for the other.
+     */
+    public function test_the_guest_charge_honours_the_item_limit_too(): void
+    {
+        $this->limitedCoupon(1);
+
+        $data = $this->guestCharge('SWXITEM', [[$this->second, 2]]);
+
+        $this->assertSame(5.0, round((float) ($data['total_coupon_price'] ?? -1), 2),
+            'THE GUEST READER TAKES THE SAME HALF. 10.00 here is the pre-fix reading in which the '
+            . 'guest path ignored `coupon_limit_x_item` exactly as the signed-in one did — and '
+            . 'before this case the guest half of that defect rested on the two readers looking '
+            . 'alike.');
+    }
+
+    /**
+     * AND THE GUEST READER CANNOT HAVE ITS LIMIT MOVED BY AN UNRELATED LINE EITHER.
+     *
+     * The second defect in this family was that the divisor was the WHOLE basket's quantity, so a
+     * shopper's other purchase shrank the merchant's allowance. Driven on the guest reader with one
+     * qualifying unit and one unrelated unit: the figure is the whole coupon, 10.00, not 5.00.
+     */
+    public function test_an_unrelated_guest_line_cannot_move_the_merchants_limit(): void
+    {
+        $this->limitedCoupon(1);
+
+        $data = $this->guestCharge('SWXITEM', [[$this->second, 1], [$this->ssProduct, 1]]);
+
+        $this->assertSame(10.0, round((float) ($data['total_coupon_price'] ?? -1), 2),
+            'ONE QUALIFYING UNIT IS WITHIN A LIMIT OF ONE. 5.00 here is the whole-basket divisor '
+            . 'reading, in which buying something else cost the merchant half the discount they '
+            . 'had authorised on a different product.');
     }
 }
