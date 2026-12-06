@@ -45,15 +45,32 @@ use Tests\Support\StripsSourceComments;
  * 100.00 each, qty 1, with the coupon configured at 10.00 per product.
  *
  * -------------------------------------------------------------------------------------------------
- * WHAT IS STILL TWO ANSWERS, MEASURED HERE AND NOT DECIDED BY THIS RULING
+ * AND THE AMOUNT, WHICH WAS STILL TWO ANSWERS UNTIL A SECOND RULING THE SAME DAY
  * -------------------------------------------------------------------------------------------------
  *
- * The scope is one rule. The **AMOUNT** is not: the preview subtracts `$amount * $item->qty` (per
- * UNIT) and the charge subtracts `discount_amount` once per LINE, so on a line with qty > 1 the two
- * still report different money — measured below as a figure rather than asserted away. The ruling
- * is about WHICH products a coupon is for; what a per-product discount means on a quantity is a
- * separate product question, and `FixedProductDiscountScope`'s docblock lists it among the things
- * deliberately left where they were.
+ * **THIS SECTION USED TO END HERE, verbatim:** *"The scope is one rule. The AMOUNT is not: the
+ * preview subtracts `$amount * $item->qty` (per UNIT) and the charge subtracts `discount_amount`
+ * once per LINE, so on a line with qty > 1 the two still report different money — measured below as
+ * a figure rather than asserted away. The ruling is about WHICH products a coupon is for; what a
+ * per-product discount means on a quantity is a separate product question."*
+ *
+ * It is no longer separate. OWNER RULING, 2026-12-06: *"the CHARGE is correct and the PREVIEW is
+ * wrong. Fix the preview."* Per line is the established semantic — pinned by name in
+ * `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line` — and the preview's
+ * `x quantity` was the outlier on the side that OVERSTATES what the shopper receives. Both sides
+ * now ask `FixedProductDiscountScope::lineTotalAfter()`, which carries the charge's subtraction and
+ * the charge's floor, so the pair has one scope and one amount:
+ *
+ * | case                                   | asserted before                      | asserts now |
+ * |---|---|---|
+ * | the amount on a two-unit line          | charge 10.00, preview 20.00          | both 10.00  |
+ * | a coupon worth more than the line      | (no case; the preview had no floor)  | both cap at the line |
+ * | one predicate or two                   | scope only                           | scope AND amount |
+ *
+ * WHAT IS STILL NOT MEASURED, and is this row's next work rather than a claim: the preview carries
+ * a flash-sale exemption (`! in_array($item->product_id, $saleproduct)`) that the charge has no
+ * counterpart for. That is a FOURTH candidate divergence in the same pair of handlers, and it is
+ * named here rather than assumed either way.
  */
 class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
 {

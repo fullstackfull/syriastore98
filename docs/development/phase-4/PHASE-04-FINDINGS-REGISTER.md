@@ -1677,3 +1677,117 @@ reason) and its gated set to twenty-eight. Each inverted pin asserts the refusal
 subject of the door read back — the product name, the category name and the variant name absent from
 the refusal and present for the owner — so neither case can pass on a payload that never carried the
 data.
+
+## P04-P2-03 — preview versus charge, swept across every coupon type (2026-12-06)
+
+Owner instruction, after three divergences had been found in this one pair of handlers — scope,
+exclusions and amount, each invisible until both sides were driven on the same basket:
+
+> for each coupon type the product supports, drive `apply_coupon()` and the charge path on one
+> identical basket and assert they agree, on both the figure and which lines carry it. Enumerate the
+> types from their own definition rather than a list you write by hand … Where a type diverges,
+> report the figures before changing anything … Where a type agrees, the agreement is the deliverable
+> and a passing case is the evidence.
+
+**THE ENUMERATION.** There is no `Coupon` constant and no enum column — `coupons.coupon_type` is a
+`string` whose migration comment says *"percentage / flat"* and is already short by one. What a
+merchant can create is the `Form::select('coupon_type', [...])` option list in
+`coupon/create.blade.php` and `coupon/edit.blade.php`, so **both** are parsed by balanced brackets,
+compared with each other, and compared with the test's own case map:
+**`percentage`, `flat`, `fixed product discount`** — three, confirmed against a census of every
+`coupon_type ==` arm in `app/` and `packages/workdo/`, which recognises no fourth string. A type
+added to either form now reddens `PreviewAndChargeAgreePerCouponTypeTest::test_premise_the_types_are_enumerated_from_the_merchant_forms_and_not_by_hand`
+(mutation-proved: a fourth option in the create form fails it, naming the type and the form that
+disagrees). **The first version of that parser took a fixed-length window after `'coupon_type'` and
+read the control's ATTRIBUTE array too, reporting `class`, `id` and `data-role` as coupon types** —
+a census matching more than its subject, caught by its own form-against-form comparison.
+
+**THE BASKET, identical for every row below:** two 100.00 lines at quantity 1, 10% tax exclusive, so
+the pre-coupon basket is **220.00**. The charge is `POST api/{slug}/cart-list`'s
+`total_coupon_price` (what every order writer reduces the basket by); the preview is
+`POST api/{slug}/apply-coupon`'s `amount` (what the shopper and the shipped Flutter app are shown).
+
+### The three agreements — the deliverable
+
+| type | coupon | charge | preview | note |
+|---|---|---|---|---|
+| `percentage` | 10% | **22.00** | **22.00** | and the BASE agrees: both take 10% of 220.00, tax inside. A preview taking 10% of the 200.00 of goods would read 20.00 |
+| `flat` | 30.00 | **30.00** | **30.00** | once per basket, where the basket can afford it |
+| `fixed product discount` | 10.00, one line named | **10.00** | **10.00** | bought by the two rulings of 2026-12-06 rather than found |
+
+Falsified: dividing the preview's percentage base by 200 instead of 100 reddens two cases.
+
+### P4-F149 — a `flat` coupon larger than the basket: the charge caps it, the preview does not, and the preview publishes a negative figure
+
+MEASURED on a 5000.00 flat coupon against the 220.00 basket:
+
+```
+charge  total_coupon_price      220.00    the P4-2 cap, min(basket, discount_amount)
+preview amount                 5000.00
+preview coupon_discount_amount 5000.00
+preview discount_price        -4780.00    (220.00 - 5000.00)
+preview final_price               0.00    in the same payload as the -4780.00
+```
+
+So the response contradicts the charge **and itself**: it says the shopper pays nothing and that the
+discount is negative four thousand. This is **`P4-F120`'s first half arriving on the preview** — same
+root expression, the raw `$coupon->discount_amount` — and the owner's 2026-12-06 `F120` ruling was
+about the ORDER columns and does not reach this payload. The charge is safe (`P4-2`'s cap holds, and
+`ordersave()` refuses a figure larger than the basket), so no money moves wrongly; what is wrong is
+what the shopper is told and a negative money field reaching the shipped app. **Reported with its
+figures, not fixed** — the figure a shopper is shown is a product decision and the payload is one
+the app decodes.
+
+### P4-F150 — on a `percentage` coupon the preview publishes the configured RATE in a money-named field, beside the money
+
+MEASURED, same basket, 10% coupon: `amount` **22.00** (agrees with the charge) while
+`coupon_discount_amount` is **10.00** — the percent. Both are true to their own source:
+`apply_coupon()` assigns `$coupon_array['coupon_discount_amount'] = $coupon->discount_amount` on the
+non-fixed arm and `$coupon_array['amount']` after the percentage has been resolved to money, so one
+response carries two different numbers for one discount. `coupon_info.coupon_discount_amount` is
+built from the same value and **that is the field a client posts back to `order-save`** — harmless
+for the charge, because `P01-SEC-14` D1 writes the money from the server's own verdict, and a
+display question otherwise. **Reported, not fixed:** which field a client should read is a contract
+question about a payload the shipped app decodes.
+
+### P4-F151 — `coupons.sale_items`, the merchant's "do not stack on flash-sale products" switch, is honoured by the PREVIEW ALONE
+
+**CENSUS, not a reading of one handler:** with comments stripped, `sale_items` occurs in `app/` in
+exactly two files — `Api\ApiController::apply_coupon()` (five arms) and `CouponController`'s two
+writers. **`Cart`, which is the whole of the charge arithmetic for every order writer, never
+mentions it.** `DiscountStackPolicy` calls the flag *"the approved business flag"* for precisely this
+purpose. The set of two is asserted, so a third file — the fix, or a second copy of the flag's
+meaning — reddens it.
+
+MEASURED on this basket with `sale_items = 1` and an active flash sale:
+
+| flash sale covers | coupon | preview | charge |
+|---|---|---|---|
+| both lines | `flat` 30.00 | **REFUSED**, *"This coupon has expired."* | **30.00** |
+| both lines | `fixed product discount` 10.00 | **REFUSED**, same message | **10.00** |
+| the named line only | `fixed product discount` 10.00 | **REFUSED**, *" Sorry, this coupon is not applicable to selected products."* | **10.00** |
+| the named line only | `flat` 30.00 | 30.00 | 30.00 (agrees — the flat arm uses the sale set only for the whole-basket refusal) |
+
+**THE DIRECTION IS THE OPPOSITE OF THE OTHER THREE DIVERGENCES AND THAT IS WHY IT IS ITS OWN
+FINDING:** here the shopper is told the coupon is dead and is then charged as though it applied, so
+the **MERCHANT** pays a discount their own coupon excluded. Scope, exclusions and amount all
+overstated what the shopper would receive; this one understates it and costs the merchant. The
+refusal wording is reported with the figures because *"This coupon has expired."* is what the
+shopper actually reads about a coupon that is live. **Reported, not fixed:** making the charge honour
+`sale_items` changes what every such coupon takes off a live basket, which is the re-pricing class
+the owner has ruled on twice already.
+
+### P4-F152 — the first `sale_items` arm still spreads an unguarded `array_merge`
+
+`apply_coupon()`'s earliest flash-sale block builds `array_merge(...$saleEnableArray)` from
+`json_decode($sale->sale_product, true)` with no `is_array()` guard, so a `flash_sales` row whose
+`sale_product` is null or not a JSON array is a **TypeError**, not a refused coupon. The same
+expression inside the `fixed product discount` arm was guarded while unifying the scope rule; this
+copy was not, because it is in a different arm of the same method. Not a divergence and not a figure
+— a crash — so it is recorded here for routing rather than fixed inside a ruling about numbers.
+
+**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — 8 cases / 71
+assertions: the type enumeration, the three agreements, the three divergences as measurements that
+say what a change in them would mean, and the `sale_items` file census. Every divergence case states
+*"MEASURED, NOT WANTED"* and names the figure a fix would produce, so closing one reddens it with
+the ruling in hand rather than silently.
