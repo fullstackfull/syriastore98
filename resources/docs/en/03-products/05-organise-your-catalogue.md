@@ -3,7 +3,7 @@ title: Organise your catalogue
 order: 5
 summary: Categories, brands, tags, labels, collections and attributes — which to use for what.
 related: products/add-a-product, products/variants-and-options, your-storefront/choose-a-theme
-updated: 2026-12-05
+updated: 2026-12-06
 status: published
 ---
 
@@ -45,6 +45,25 @@ you need them.
 A bundle does not set a price. It says what the bundle contains, and you name which of your own
 pricing rules applies to it; the shop works the price out from that rule. If you name no rule, each
 member is priced as it always was.
+
+## Product templates
+
+If every product you add starts with the same category, the same taxes, the same brand and the same
+shipping method, say so once. A **template** is a saved set of those defaults with a name you choose.
+Open **Product templates** from the product list, pick what is always the same, and leave the rest
+alone.
+
+Starting a product from a template opens the ordinary new-product form with those fields already
+filled in, and a note at the top saying which template filled them. Nothing is locked: change
+anything before you save. A template holds no name, no price and no stock figure — those differ on
+every product, which is the point of the ones it does hold.
+
+Removing a template changes nothing about the products already created from it. A template is a
+starting point, not a link.
+
+Your shop may also have a **business type**. That list is set by the platform rather than by you, and
+where one exists, choosing it suggests template names suited to that kind of trade. Your own
+templates work whether or not a type is set.
 
 ## The practical advice
 

@@ -28,6 +28,7 @@ use App\DataTables\ProductDataTable;
 use App\Models\FlashSale;
 use Illuminate\Support\Facades\Cache;
 use App\Models\TaxOption;
+use App\Services\Catalogue\ProductTemplates;
 use Illuminate\Http\Request;
 
 class ProductController extends Controller
@@ -595,9 +596,34 @@ class ProductController extends Controller
         ];
         $tag = Tag::where('store_id', getCurrentStore())->pluck('name', 'id');
         $ProductAttribute = ProductAttribute::where('store_id', getCurrentStore())->pluck('name', 'id');
-        
-        
-        return view('product.create', compact('link', 'categoryTree', 'ProductAttribute', 'Tax', 'Tax_status', 'Shipping', 'preview_type', 'tag', 'brands', 'labels'));
+
+        /*
+         * PRD-002 — APPLYING A REUSABLE PRODUCT TEMPLATE, which is a READ and writes nothing.
+         *
+         * `product-template.index` links here as `product.create?template=<key>`, so the whole of
+         * "spawn a product from a template" is this form opening already filled in. There is no
+         * second write path into `products` and no new route: `store()` below is still the only
+         * writer, and it sees an ordinary posted form whose values the merchant can change before
+         * submitting.
+         *
+         * THE KEY IS CALLER-SUPPLIED AND THE TEMPLATE IS NOT. `ProductTemplates::forKey()` reads
+         * the per-store `settings` document for the store THIS caller resolved, so a key naming
+         * another merchant's template answers null rather than their defaults -- the template store
+         * is not a shared namespace, and the id is not a row id that could be guessed across
+         * tenants. Every id inside the template was already checked against this store's own rows
+         * when it was saved (`ProductTemplates::remember()`), and the selects below only ever offer
+         * this store's rows, so a stale default simply fails to match an option and the form opens
+         * with that field unset.
+         *
+         * `$templateDefaults` IS THE EMPTY ARRAY WHEN THERE IS NO TEMPLATE, which is what makes the
+         * view's `array_key_exists` reads say "the merchant stated nothing" rather than "the
+         * merchant stated a zero" -- the distinction `ProductTemplate` exists to preserve.
+         */
+        $appliedTemplate = (new ProductTemplates())->forKey(getCurrentStore(), request()->query('template'));
+        $templateDefaults = $appliedTemplate?->defaults() ?? [];
+        $templateLabel = $appliedTemplate?->label();
+
+        return view('product.create', compact('link', 'categoryTree', 'ProductAttribute', 'Tax', 'Tax_status', 'Shipping', 'preview_type', 'tag', 'brands', 'labels', 'templateDefaults', 'templateLabel'));
     }
 
 

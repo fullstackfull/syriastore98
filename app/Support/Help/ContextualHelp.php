@@ -464,6 +464,13 @@ final class ContextualHelp
                mattered: padding this map with a surface that does not answer the screen is worse
                than declaring the screen unhelped. */
             'product-bundle' => 'products',
+            /* `product-template` (`PRD-002`) joins the catalogue group for the same reason the
+               bundle did, and the guide was read before this line was written: a template is a set
+               of catalogue defaults — category, tags, taxes, brand, label, shipping — so the
+               screen's whole subject matter is `organise-your-catalogue`'s. That guide gained a
+               section on templates in BOTH languages with this line, rather than this map being
+               padded with a surface that does not answer the screen. */
+            'product-template' => 'products',
             'product-question' => 'products',
 
             'order' => 'orders',

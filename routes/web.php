@@ -111,6 +111,7 @@ use App\Http\Controllers\ProductCollectionController;
 use App\Http\Controllers\ProductCustomisationController;
 use App\Http\Controllers\ProductBundleDefinitionController;
 use App\Http\Controllers\ProductComplementController;
+use App\Http\Controllers\ProductTemplateController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2876,6 +2877,39 @@ Route::get(
         ->name('product-bundle.store');
     Route::delete('product/{product}/bundle', [ProductBundleDefinitionController::class, 'destroy'])
         ->name('product-bundle.destroy');
+
+    /*
+     * PRD-002 (`GAP-183`) — REUSABLE PRODUCT TEMPLATES, and the store's business type.
+     *
+     * NOT nested under `product/`, unlike the bundle, the complements and the customisations above:
+     * a template exists BEFORE any product does and is the thing a new product is spawned FROM, so
+     * hanging it off `product/{product}` would make it unreachable in the one state a merchant most
+     * needs it — an empty catalogue.
+     *
+     * `product-template` IS ITS OWN FIRST SEGMENT and that is load-bearing twice over.
+     * `ContextualHelp::surfaceForRoute()` compares the whole first dot segment of the route NAME,
+     * so `product` does not claim this and the mapping is declared for it explicitly; and
+     * `RouteCollection` keys on method+domain+uri, so `product-template` cannot shadow — or be
+     * shadowed by — the `product` resource, whatever order they are declared in.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET — see the note on `product-brand-status` above:
+     * four handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no click.
+     * `business-type` is declared on POST and the key DELETE is on a different verb, so neither can
+     * take the other's slot.
+     *
+     * APPLYING a template is NOT a route here. It is `product.create?template=<key>`, read by
+     * `ProductController::create()` — a GET that writes nothing, so the create form is the one place
+     * a product is written from and there is no second write path into `products`.
+     */
+    Route::get('product-template', [ProductTemplateController::class, 'index'])
+        ->name('product-template.index');
+    Route::post('product-template', [ProductTemplateController::class, 'store'])
+        ->name('product-template.store');
+    Route::post('product-template/business-type', [ProductTemplateController::class, 'businessType'])
+        ->name('product-template.business-type');
+    Route::delete('product-template/{key}', [ProductTemplateController::class, 'destroy'])
+        ->name('product-template.destroy');
 
     // Product Label
     Route::resource('product-label', ProductLabelController::class);
