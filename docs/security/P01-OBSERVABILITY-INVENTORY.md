@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 418 lines
+### `warning` — 419 lines
 > **[2026-12-06] 416 -> 417. ONE LINE, FROM THE GATEWAY-SETTINGS SLICE (`P04-P5-02`), AND IT IS
 > THE AUDIT TRAIL THE DEFECT DID NOT HAVE.** `Api\DashboardController::StripePayment()` wrote each
 > credential as `!empty($request->stripe_secret) ? $request->stripe_secret : ''`, so a save that
@@ -382,6 +382,17 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon was redeemed beyond its limit |
+
+> **[2026-12-06] 418 -> 419. ONE LINE, FROM `F-2`, AND IT RECORDS A DISCOUNT THAT WAS GIVEN AND
+> SHOULD NOT HAVE BEEN.** `GuardsPlanActivation::recordPlanCouponRedemption()` is the shared
+> recorder three plan-payment handlers now use. It runs AFTER the capture, so it never refuses: the
+> money has already moved and the discount has already been given, and refusing to record would
+> hide it. The cap belongs at the initiator, which checks `limit == used_coupon()` before the
+> charge — a plain count with no lock, so a concurrent pair can both pass it. This line is the only
+> statement that a plan coupon paid for more purchases than it was issued for, and it names the
+> coupon, the limit, the count before the redemption and the purchasing merchant. It fires on no
+> ordinary redemption; a run of them is an over-redemption and a figure to reconcile, not noise.
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
 | `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Pending partial payment lookup failed; the payment is refused. |

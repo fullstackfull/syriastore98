@@ -1,10 +1,8 @@
 <?php
 
 namespace App\Http\Controllers;
-use App\Models\Coupon;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\UserCoupon;
 use App\Models\PlanCoupon;
 use Exception;
 use Illuminate\Http\Request;
@@ -40,7 +38,7 @@ class ToyyibpayController extends Controller
 
 
                 if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    $coupons = $this->planCouponForRecording($request->coupon); // portable; see the callback's note
                     if (!empty($coupons)) {
                         $usedCoupun     = $coupons->used_coupon();
                         $discount_value = ($plan->price / 100) * $coupons->discount;
@@ -113,12 +111,13 @@ class ToyyibpayController extends Controller
         // (:55-56), and the plan and price are route parameters. See config/payments.php.
         $this->assertPlanActivationEnabled('toyyibpay', $planId);
 
-        if ($couponCode != 0) {
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$couponCode])->where('is_active', '1')->first();
-            $request['coupon_id'] = $coupons->id;
-        } else {
-            $coupons = null;
-        }
+        /*
+         * PORTABLE AND CASE-EXACT -- `GuardsPlanActivation::planCouponForRecording()`. The
+         * `BINARY` form is MySQL-only (a hard syntax error on SQLite) and runs BEFORE this
+         * method's `try`, so the coupon arm of a Toyyibpay plan return could not be driven at all;
+         * it also dereferenced `->id` on a null coupon, making an unknown code a 500.
+         */
+        $coupons = $couponCode != 0 ? $this->planCouponForRecording($couponCode) : null;
 
         $plan = Plan::find($planId);
         $user = auth()->user();
@@ -129,6 +128,27 @@ class ToyyibpayController extends Controller
         // 1=success, 2=pending, 3=fail
         try {
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
+
+            /*
+             * `plan_orders.txn_id` IS `NOT NULL` AND THIS HANDLER NEVER SET IT [2026-12-06, found
+             * while fixing `F-2`].
+             *
+             * Not a live production defect and the distinction is the point: the `mysql` connection
+             * ships `'strict' => false`, so MySQL silently stored the empty string. But the
+             * `mariadb` connection ships `'strict' => true` and the suite's SQLite rejects it
+             * outright -- MEASURED: *"NOT NULL constraint failed: plan_orders.txn_id"*, which
+             * `catch (Exception $e)` turned into a raw SQL message flashed at a merchant who had
+             * just paid, with no PlanOrder and no plan. So the whole success arm of this return,
+             * the coupon redemption below included, was unreachable from any test.
+             *
+             * The PROVIDER'S OWN REFERENCE is preferred over the empty string the house default
+             * (`PaytrController`) uses, because it is what `existingPlanOrderForProviderTxn()`
+             * keys replay detection on and an empty reference can never match a prior row. The
+             * minted order id is the fallback so the column is never empty and never null.
+             */
+            $providerTxn = $request->input('transaction_id', $request->input('billcode'));
+            $providerTxn = is_scalar($providerTxn) ? trim((string) $providerTxn) : '';
+            $txnId = $providerTxn !== '' ? $providerTxn : $orderID;
             if ($request->status_id == 3)
             {
                 $statuses = 'Fail';
@@ -145,6 +165,7 @@ class ToyyibpayController extends Controller
                 $order->payment_type   = __('Toyyibpay');
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
+                $order->txn_id        = $txnId;
                 $order->user_id        = $user->id;
                 $order->save();
                 return redirect()->route('plan.index')->with('success', __('Your Transaction is fail please try again.'));
@@ -165,6 +186,7 @@ class ToyyibpayController extends Controller
                 $order->payment_type   = __('Toyyibpay');
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
+                $order->txn_id        = $txnId;
                 $order->user_id        = $user->id;
                 $order->save();
                 return redirect()->route('plan.index')->with('success', __('Your transaction on pending'));
@@ -185,26 +207,22 @@ class ToyyibpayController extends Controller
                 $order->payment_type   = __('Toyyibpay');
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
+                $order->txn_id        = $txnId;
                 $order->user_id        = $user->id;
                 $order->save();
                 $assignPlan = $user->assignPlan($plan->id);
-                $coupons = Coupon::find($request->coupon_id);
-                if (!empty($request->coupon_id))
-                {
-                    if (!empty($coupons))
-                    {
-                        $userCoupon         = new UserCoupon();
-                        $userCoupon->user_id   = $user->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order_id  = $orderID;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
-                }
+                /*
+                 * `F-2` [2026-12-06, from an independent review] -- A PLAN COUPON IS NOT A
+                 * STOREFRONT COUPON. `Coupon::find($request->coupon_id)` + `new UserCoupon()`
+                 * recorded an operator plan-coupon redemption against whatever shopper-facing
+                 * coupon shared that id, spending an unrelated store's allowance, and then died on
+                 * `Coupon::used_coupon()` after the insert had committed. Identical block to
+                 * `SspayController`'s and `PaymentWallPaymentController`'s; the account is at
+                 * {@see \App\Http\Controllers\Concerns\GuardsPlanActivation::recordPlanCouponRedemption()}.
+                 * `$coupons` is the `PlanCoupon` resolved above from the route's CODE, so the
+                 * round-trip through request input is gone with it.
+                 */
+                $this->recordPlanCouponRedemption($coupons, $user, $orderID);
                 if ($assignPlan['is_success']) {
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                 } else {

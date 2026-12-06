@@ -3,10 +3,8 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use App\Models\Coupon;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\UserCoupon;
 use App\Models\PlanCoupon;
 use Exception;
 use Illuminate\Support\Facades\Auth;
@@ -38,7 +36,7 @@ class SspayController extends Controller
                 $get_amount = $plan->price;
 
                 if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    $coupons = $this->planCouponForRecording($request->coupon); // portable; see the callback's note
                     if (!empty($coupons)) {
                         $usedCoupun = $coupons->used_coupon();
                         $discount_value = ($plan->price / 100) * $coupons->discount;
@@ -113,12 +111,15 @@ class SspayController extends Controller
         // and the price are both route parameters. See config/payments.php.
         $this->assertPlanActivationEnabled('sspay', $planId);
 
-        if ($couponCode != 0) {
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$couponCode])->where('is_active', '1')->first();
-            $request['coupon_id'] = $coupons->id;
-        } else {
-            $coupons = null;
-        }
+        /*
+         * PORTABLE AND CASE-EXACT -- `GuardsPlanActivation::planCouponForRecording()`, the same
+         * conversion `TapPaymnetController` records. `PlanCoupon::whereRaw('BINARY `code` = ?')`
+         * is MySQL-only: on SQLite it is a hard syntax error (`near "`code`": syntax error`), and
+         * it runs here BEFORE this method's `try`, so the coupon arm of an Sspay plan return could
+         * not be driven at all and the defect below was invisible. It also dereferenced `->id` on
+         * a null coupon, so an unknown code was a 500 rather than a plan bought at full price.
+         */
+        $coupons = $couponCode != 0 ? $this->planCouponForRecording($couponCode) : null;
 
         $plan = Plan::find($planId);
         $user = auth()->user();
@@ -129,6 +130,27 @@ class SspayController extends Controller
         // 1=success, 2=pending, 3=fail
         try {
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
+
+            /*
+             * `plan_orders.txn_id` IS `NOT NULL` AND THIS HANDLER NEVER SET IT [2026-12-06, found
+             * while fixing `F-2`].
+             *
+             * Not a live production defect and the distinction is the point: the `mysql` connection
+             * ships `'strict' => false`, so MySQL silently stored the empty string. But the
+             * `mariadb` connection ships `'strict' => true` and the suite's SQLite rejects it
+             * outright -- MEASURED: *"NOT NULL constraint failed: plan_orders.txn_id"*, which
+             * `catch (Exception $e)` turned into a raw SQL message flashed at a merchant who had
+             * just paid, with no PlanOrder and no plan. So the whole success arm of this return,
+             * the coupon redemption below included, was unreachable from any test.
+             *
+             * The PROVIDER'S OWN REFERENCE is preferred over the empty string the house default
+             * (`PaytrController`) uses, because it is what `existingPlanOrderForProviderTxn()`
+             * keys replay detection on and an empty reference can never match a prior row. The
+             * minted order id is the fallback so the column is never empty and never null.
+             */
+            $providerTxn = $request->input('transaction_id', $request->input('billcode'));
+            $providerTxn = is_scalar($providerTxn) ? trim((string) $providerTxn) : '';
+            $txnId = $providerTxn !== '' ? $providerTxn : $orderID;
             if ($request->status_id == 3) {
                 $statuses = 'Fail';
                 $order = new PlanOrder();
@@ -144,6 +166,7 @@ class SspayController extends Controller
                 $order->payment_type = __('Sspay');
                 $order->payment_status = $statuses;
                 $order->receipt = '';
+                $order->txn_id = $txnId;
                 $order->user_id = $user->id;
                 $order->save();
                 return redirect()->route('plan.index')->with('success', __('Your Transaction is fail please try again.'));
@@ -162,6 +185,7 @@ class SspayController extends Controller
                 $order->payment_type = __('Sspay');
                 $order->payment_status = $statuses;
                 $order->receipt = '';
+                $order->txn_id = $txnId;
                 $order->user_id = $user->id;
                 $order->save();
                 return redirect()->route('plan.index')->with('success', __('Your transaction on pending'));
@@ -180,24 +204,32 @@ class SspayController extends Controller
                 $order->payment_type = __('Sspay');
                 $order->payment_status = $statuses;
                 $order->receipt = '';
+                $order->txn_id = $txnId;
                 $order->user_id = $user->id;
                 $order->save();
                 $assignPlan = $user->assignPlan($plan->id);
-                $coupons = Coupon::find($request->coupon_id);
-                if (!empty($request->coupon_id)) {
-                    if (!empty($coupons)) {
-                        $userCoupon = new UserCoupon();
-                        $userCoupon->user_id = $user->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order_id = $orderID;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
-                }
+                /*
+                 * `F-2` [2026-12-06, from an independent review] -- A PLAN COUPON IS NOT A
+                 * STOREFRONT COUPON, AND THIS RESOLVED ONE AS THE OTHER.
+                 *
+                 * This was `Coupon::find($request->coupon_id)` followed by `new UserCoupon()`.
+                 * `$request['coupon_id']` is overwritten above with a **`PlanCoupon`** id, and
+                 * `plan_coupons` and `coupons` both start at id 1, so the row landed against
+                 * whatever STOREFRONT coupon shared that id -- guaranteed to be a real one,
+                 * because `user_coupons.coupon_id` is foreign-keyed to `coupons.id`. Every coupon
+                 * cap in this application counts `user_coupons` by `coupon_id` alone, so a SaaS
+                 * plan purchase spent an unrelated store's shopper allowance, and the request then
+                 * DIED on `Coupon::used_coupon()`, which does not exist -- after the insert had
+                 * committed and after `assignPlan()` had granted the plan.
+                 *
+                 * `$coupons` here is the `PlanCoupon` already resolved above from the route's
+                 * CODE, so the request round-trip through `coupon_id` is gone as well: the subject
+                 * is derived from the server-resolved row, never re-read from request input.
+                 * {@see \App\Http\Controllers\Concerns\GuardsPlanActivation::recordPlanCouponRedemption()}
+                 * carries the full account and is shared with the two sibling handlers that had
+                 * the identical block.
+                 */
+                $this->recordPlanCouponRedemption($coupons, $user, $orderID);
                 if ($assignPlan['is_success']) {
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                 } else {

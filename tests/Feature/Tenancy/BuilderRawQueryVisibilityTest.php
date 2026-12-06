@@ -1339,7 +1339,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                /* 85 -> 80 ON 2026-12-06 [`GAP-446`, the money lane]: FIVE REMOVED, all five the
+                   same MySQL-only `whereRaw('BINARY `code` = ?')` coupon lookup -- two in
+                   `SspayController`, two in `ToyyibpayController` and one in
+                   `PaymentWallPaymentController` -- now `GuardsPlanActivation::planCouponForRecording()`,
+                   a portable equality plus a strict PHP comparison that restores exactly what
+                   `BINARY` gave. A removal is the only direction this bucket can move without an
+                   argument, and these five removals REDUCE reach rather than only the count: the
+                   PaymentWall one was looking a PLAN coupon code up in the shopper-facing `coupons`
+                   table, which has neither `code` nor `is_active`. `projection`, `refusal` and
+                   `can widen` did not move -- `can widen` being the only one of the four whose
+                   movement would be a finding. Recorded here BY the change that caused it, which
+                   is what the note above says nobody did last time. */
+                'conjunctive filter' => 80,
                 'can widen' => 2,
             ],
             $counts,

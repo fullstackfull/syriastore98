@@ -1105,15 +1105,21 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
      * made portable and this leg should assert the row instead"* — and that is exactly what
      * happened and what is done below.
      *
-     * `cod-payment` and `bank-payment` now persist through `Setting::putForStore()`, the house
-     * idiom: portable, landing on the row readers serve, flushing the `Cachable` model's cache and
-     * passing the four `saving` guards. `emailsetting` and `loyalitysetting` are UNCHANGED and
-     * still carry the raw MySQL-only statement, so the provider carries a per-route `$portable`
-     * flag and this case asserts the stronger thing where it can.
+     * **AND NOW ALL FOUR CAN, which is the second inversion of this case in one day.** The note
+     * above was written when two of the four had moved; `emailsetting` and `loyalitysetting`
+     * followed the same afternoon, and the one-word edit this case asked for — *"pass `true` as the
+     * provider's fifth element"* — is made. All four persist through `Setting::putForStore()`, the
+     * house idiom: portable, landing on the row readers serve, flushing the `Cachable` model's
+     * cache and passing the four `saving` guards.
      *
-     * THE FLAG IS NOT A CONVENIENCE: it is the list of handlers whose write is still untestable on
-     * this engine, which is the same list as the handlers where a blanking defect would still be
-     * invisible. Making one portable is a one-word edit here and turns the row assertion on.
+     * THE `$portable` FLAG IS KEPT WITH AN EMPTY POPULATION, DELIBERATELY. It is not a convenience
+     * and never was: it is the list of handlers whose write is untestable on this engine, which is
+     * the same list as the handlers where a blanking defect would still be invisible. That list is
+     * now empty, and the weak branch is kept below so that a NEW settings writer arriving with the
+     * raw statement has somewhere honest to go, and so that the 500 it would produce is recorded as
+     * a blind spot rather than read as a gate failure. Both halves of `emailsetting`'s write are
+     * asserted for real by `MailAndLoyaltySettingsWriteTest`, including the one the move bought:
+     * a save that omits `mail_password` keeps the stored one byte for byte.
      */
     #[DataProvider('theSettingsWriters')]
     public function test_GATED_settings_writers(string $route, array $payload, string $witnessSetting, string $witnessValue, bool $portable = false): void
@@ -1133,6 +1139,20 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
         );
 
         $owner = $this->as($this->merchant)->postJson('/api/admin/' . $route, $payload);
+
+        /*
+         * THE OUTSIDER LEG RUNS FOR EVERY ROUTE, AND IT DID NOT BEFORE. The `$portable` branch
+         * below used to `return` before reaching it, so each route that became portable silently
+         * STOPPED asserting that another tenant is refused — a reduction in what this census
+         * states, arriving as a side effect of an unrelated improvement. Hoisted here on
+         * 2026-12-06, when the last two routes became portable and the branch would otherwise have
+         * carried the whole provider.
+         */
+        $outsiderFirst = $this->as($this->outsider)->postJson('/api/admin/' . $route, $payload);
+        $this->assertSame(200, $outsiderFirst->status());
+        $this->assertSame(0, $this->envelope($outsiderFirst), $route . ': another tenant was admitted');
+        $this->assertSame('Store not found!', $outsiderFirst->json('data.message'),
+            $route . ': another tenant got past resolveOwnedStore()');
 
         if ($portable) {
             /* THE STRONG FORM: the owner is admitted AND the row they asked for is written. This
@@ -1171,11 +1191,7 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
             $route . ': the owner\'s 500 is no longer the MySQL-only statement, so it is no longer '
             . 'evidence that the gate admitted them. Body: ' . $this->body($owner));
 
-        $outsider = $this->as($this->outsider)->postJson('/api/admin/' . $route, $payload);
-        $this->assertSame(200, $outsider->status());
-        $this->assertSame(0, $this->envelope($outsider), $route . ': another tenant was admitted');
-        $this->assertSame('Store not found!', $outsider->json('data.message'),
-            $route . ': another tenant got past resolveOwnedStore()');
+        /* The outsider leg ran above, for every route rather than only this branch. */
     }
 
     public static function theSettingsWriters(): array
@@ -1194,10 +1210,10 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
                 'mail_username' => 'census', 'mail_password' => 'CENSUS-SMTP-SECRET',
                 'mail_encryption' => 'tls', 'mail_from_address' => 'a@example.test',
                 'mail_from_name' => 'Census',
-            ], 'MAIL_PASSWORD', 'CENSUS-SMTP-SECRET'],
+            ], 'MAIL_PASSWORD', 'CENSUS-SMTP-SECRET', true],
             'loyalitysetting' => ['loyalitysetting', [
                 'loyality_program_enabled' => 'on', 'reward_point' => '99999',
-            ], 'reward_point', '99999'],
+            ], 'reward_point', '99999', true],
         ];
     }
 
@@ -2052,12 +2068,14 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
 
         /*
          * THE FOUR SETTINGS WRITERS. The grant must change the answer from the gate's 403 to
-         * EVIDENCE THAT THE HANDLER RAN, and since 2026-12-06 the evidence differs by route: two
-         * of the four persist through `Setting::putForStore()` and answer 200 with the row
-         * written, and two still carry the raw MySQL-only statement and answer 500 at it. Both are
-         * proof that the gate let the caller through, which is all this census claims; the
-         * portable pair additionally proves what was stored, and `test_GATED_settings_writers`'s
-         * own note says why that distinction cost a live money defect.
+         * EVIDENCE THAT THE HANDLER RAN, and as of 2026-12-06 **all four** persist through
+         * `Setting::putForStore()` and answer 200 with the row written, so all four take the strong
+         * form: the grant is proved by what was STORED and not merely by a status code. The weak
+         * branch below (a 500 inside the raw MySQL-only statement, which is also proof the gate let
+         * the caller through) is kept for a new writer that arrives with that statement, and
+         * `test_GATED_settings_writers`'s own note says why the distinction cost a live money
+         * defect. It changed twice in one day: two routes became portable in the morning and the
+         * last two in the afternoon.
          */
         foreach (self::theSettingsWriters() as $case) {
             [$route, $payload, $witnessSetting, $witnessValue] = $case;

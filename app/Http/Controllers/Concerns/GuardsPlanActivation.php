@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Concerns;
 use App\Models\Plan;
 use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
+use App\Models\PlanUserCoupon;
 use App\Support\Saas\PaidPeriod;
 use App\Support\Saas\SubscriptionLifecycle;
 use Illuminate\Support\Facades\Log;
@@ -288,6 +289,111 @@ trait GuardsPlanActivation
     protected function planCouponForRecording($code): ?PlanCoupon
     {
         return $this->findPlanCouponExact($code, true);
+    }
+
+    /**
+     * RECORD A PLAN-COUPON REDEMPTION WHERE PLAN REDEMPTIONS BELONG, AND CLOSE THE COUPON AT ITS
+     * LIMIT. One recorder, because three handlers had three copies and all three were wrong.
+     * =============================================================================================
+     *
+     * FOUND BY AN INDEPENDENT REVIEW (`tenant-authz-reviewer`, finding `F-2` on the coupon-cap
+     * slice). `SspayController`, `ToyyibpayController` and `PaymentWallPaymentController` resolved
+     * the id of an operator's **plan** coupon against the shopper-facing `coupons` table and then
+     * wrote an `App\Models\UserCoupon` row:
+     *
+     *     $coupons = Coupon::find($request->coupon_id);   // the STOREFRONT table
+     *     $userCoupon = new UserCoupon();                 // the STOREFRONT redemption table
+     *
+     * `plan_coupons` and `coupons` are separate tables that both start at id 1, so the collision is
+     * ordinary rather than exotic — and `user_coupons.coupon_id` carries a foreign key to
+     * `coupons.id`, so the row that lands is *guaranteed* to point at a real storefront coupon.
+     *
+     * **WHAT IT COST.** Every coupon cap in this application is a count on `user_coupons`:
+     * `Coupon::coupon_uses()` and `::UsesCouponCount()` both count by `coupon_id` alone, with no
+     * store predicate and no scope to lean on (`Coupon` is in neither `scoped_models` nor
+     * `BelongsToStore`). So a merchant redeeming a PLAN coupon spent an unrelated store's
+     * shopper-facing allowance; with `coupon_limit = 1` that store's discount campaign then read as
+     * fully redeemed for every shopper and `apply_coupon()` refused it. The same row wrote a
+     * `users.id` into a column the storefront compares against `customers.id`, and a uniqid STRING
+     * into `order_id`, which is an `unsignedBigInteger`.
+     *
+     * **AND THE REQUEST DIED AFTER THE INSERT HAD COMMITTED.** `App\Models\Coupon` has no
+     * `used_coupon()` — that is `PlanCoupon`'s — so the next line threw `BadMethodCallException`
+     * into each handler's own `catch (Exception $e)`, which flashed a raw *"Call to undefined
+     * method"* at a merchant who had just paid and whose plan `assignPlan()` had already granted.
+     * The bogus row persisted and nothing reported it.
+     *
+     * **NO NEW TABLE, BECAUSE THE PLAN SYSTEM ALREADY HAS ONE.** `plan_user_coupons` is foreign-keyed
+     * to `plan_coupons`, its `order` column holds the `PlanOrder` reference (`PlanUserCoupon::order_detail()`
+     * joins on it), `PlanCoupon::used_coupon()` counts exactly that table, and twenty-eight other
+     * plan-payment controllers already write to it — so the three outliers simply join them, and the
+     * operator's own redemption report (`PlanCouponDetailDataTable`) starts showing these three
+     * gateways' redemptions, which it never could before.
+     *
+     * **WHY A REDEMPTION PAST THE LIMIT IS RECORDED AND WARNED ABOUT RATHER THAN REFUSED.** By the
+     * time this runs the capture is already upstream and the discount has already been given, so
+     * refusing to record would hide money that moved. The cap belongs at the INITIATOR, which checks
+     * `limit == used_coupon()` before the charge; this end tells the truth. That initiator check is
+     * a plain count with no lock, so a concurrent pair can both pass it — recorded as a residual on
+     * `P04-P2-02` rather than fixed in three of twenty-eight handlers, and it is the same unlocked
+     * count `CouponRedemptionGuard` restates on the storefront side.
+     *
+     * @param  \App\Models\PlanCoupon|null  $coupon  the resolved PLAN coupon, or null for no coupon
+     * @param  \App\Models\User|null  $user  the purchasing merchant
+     * @param  string  $planOrderReference  the `plan_orders.order_id` this redemption paid for
+     * @return bool  whether a redemption row was written
+     */
+    protected function recordPlanCouponRedemption($coupon, $user, string $planOrderReference): bool
+    {
+        if (! $coupon instanceof PlanCoupon || $user === null || trim($planOrderReference) === '') {
+            /* NO RESOLVED COUPON, NO ROW — `GAP-410`'s rule, which the storefront writers already
+               follow: a redemption recorded for a coupon that did not resolve is a redemption
+               attributed to whatever shares its id. */
+            return false;
+        }
+
+        $limit = (int) $coupon->limit;
+        $alreadyUsed = (int) $coupon->used_coupon();
+
+        PlanUserCoupon::create([
+            'user_id' => $user->id,
+            'coupon_id' => $coupon->id,
+            'order' => $planOrderReference,
+        ]);
+
+        if ($alreadyUsed >= $limit) {
+            /* The initiator's pre-charge check should have refused this. It is recorded because the
+               money has already moved: a discount was given that the coupon did not have left. */
+            Log::warning('A plan coupon was redeemed beyond its limit', [
+                'coupon_id' => $coupon->id,
+                'limit' => $limit,
+                'redemptions_before_this_one' => $alreadyUsed,
+                'user_id' => $user->id,
+                'plan_order_reference' => $planOrderReference,
+                'controller' => static::class,
+            ]);
+        }
+
+        /*
+         * `(int)` because `plan_coupons.limit` is a STRING column defaulting to '0', so a
+         * non-numeric value would otherwise be compared as a string. Closing at `>=` rather than
+         * `==` keeps a coupon that somehow passed its limit closed instead of reopening it.
+         *
+         * NO `is_active` PRE-CHECK, AND THE REASON IS A MEASURED FALSE NEGATIVE RATHER THAN
+         * TIDINESS. A first draft guarded this with `&& (int) $coupon->is_active === 1`, which
+         * reads as a harmless short-circuit and is not: `is_active` is absent from
+         * `PlanCoupon::$fillable`, so a model built by `create()` never has the attribute loaded
+         * and `$coupon->is_active` is NULL on that instance even though the column is 1. The
+         * guard therefore skipped the deactivation for exactly the coupons whose limit had just
+         * been reached. Setting it unconditionally is idempotent and depends on no loaded
+         * attribute.
+         */
+        if ($alreadyUsed + 1 >= $limit) {
+            $coupon->is_active = 0;
+            $coupon->save();
+        }
+
+        return true;
     }
 
     /**

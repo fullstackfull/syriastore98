@@ -159,9 +159,13 @@ class PaytabsController extends Controller
 
             }
             if ($price <= 0) {
-                $user->plan = $plan->id;
-                $user->save();
-
+                /*
+                 * `$user->plan = $plan->id; $user->save();` IS GONE [2026-12-06] -- `users` has no
+                 * `plan` column, only `plan_id`, so that pair was *"Unknown column 'plan'"* and a
+                 * 500 in the middle of a free-plan purchase; and it was redundant, because
+                 * `assignPlan()` below sets `plan_id` itself. The full account is at the identical
+                 * site in `PaymentWallPaymentController`, where it was measured.
+                 */
                 $assignPlan = $user->assignPlan($plan->id);
 
                 if ($assignPlan['is_success'] == true && !empty($plan)) {

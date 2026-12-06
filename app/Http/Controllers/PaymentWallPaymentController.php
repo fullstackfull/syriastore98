@@ -4,8 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Utility;
 use App\Models\Plan;
-use App\Models\Coupon;
-use App\Models\UserCoupon;
 use Illuminate\Support\Facades\Auth;
 use App\Models\Order;
 use App\Models\PlanOrder;
@@ -65,7 +63,18 @@ class PaymentWallPaymentController extends Controller
             $price                  = $plan->price;
             if (isset($request->coupon) && !empty($request->coupon)) {
                 $request->coupon = trim($request->coupon);
-                $coupons         = Coupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                /*
+                 * `F-2` [2026-12-06, from an independent review] -- THIS IS A PLAN PURCHASE AND IT
+                 * WAS LOOKING THE CODE UP IN THE SHOPPER-FACING `coupons` TABLE. Worse than the
+                 * two sibling handlers: `coupons` has NEITHER `code` NOR `is_active` -- it has
+                 * `coupon_code` and `status` -- so on MySQL this was *"Unknown column 'code'"* and
+                 * on SQLite a syntax error, and the plan-coupon feature was not merely wrong here
+                 * but UNUSABLE: any coupon at all produced a 500, uncaught, in the middle of a
+                 * subscription checkout. `GuardsPlanActivation::planCouponForRecording()` is the
+                 * portable, case-exact lookup against `plan_coupons`, and `is_active` is still
+                 * required -- matching this branch's own `where('is_active', '1')`.
+                 */
+                $coupons         = $this->planCouponForRecording($request->coupon);
 
                 if (!empty($coupons)) {
 
@@ -84,10 +93,16 @@ class PaymentWallPaymentController extends Controller
                 }
             }
             if ($price <= 0) {
-
-                $user->plan = $plan->id;
-                $user->save();
-
+                /*
+                 * `$user->plan = $plan->id; $user->save();` IS GONE [2026-12-06, found while fixing
+                 * `F-2`] -- `users` HAS NO `plan` COLUMN. It has `plan_id`. So this pair was a hard
+                 * *"Unknown column 'plan' in 'field list'"* on every engine, not only a strict one:
+                 * MEASURED on SQLite as *"no such column: plan"*, a 500 in the middle of a free-plan
+                 * purchase. It was also REDUNDANT -- `assignPlan()` on the next line sets
+                 * `$this->plan_id = $plan->id` itself -- so deleting it both removes the error and
+                 * changes nothing that was ever stored. The identical line stands in
+                 * `PaytabsController` and is removed in the same change.
+                 */
                 $assignPlan = $user->assignPlan($plan->id, $request->paymentwall_payment_frequency);
 
                 if ($assignPlan['is_success'] == true && !empty($plan)) {
@@ -145,21 +160,35 @@ class PaymentWallPaymentController extends Controller
                 $response = $charge->getPublicData();
                 if ($charge->isSuccessful() and empty($responseData['secure'])) {
                     if ($charge->isCaptured()) {
+                        /*
+                         * `F-2` [2026-12-06] -- THE RECORDING HALF, AND IT WAS WRONG IN A THIRD WAY
+                         * THE SIBLINGS WERE NOT. `Coupon::find($request->coupon_id)` resolved a
+                         * plan-coupon id against the storefront table, `new UserCoupon()` spent an
+                         * unrelated store's allowance with it, `Coupon::used_coupon()` then threw
+                         * after the insert had committed -- AND `$userCoupon->order` is not a
+                         * column on `user_coupons` at all (it is `plan_user_coupons`'), so the
+                         * reference tying the redemption to the purchase was silently dropped.
+                         * {@see \App\Http\Controllers\Concerns\GuardsPlanActivation::recordPlanCouponRedemption()}.
+                         *
+                         * WHAT CHANGES HERE IS THE TABLE, NOT WHERE THE ID COMES FROM, and that is
+                         * said plainly rather than overclaimed. This gateway's checkout is a
+                         * two-step form: the initiator publishes `coupon_id` and the browser posts
+                         * it back, so the id is request input both before and after this change --
+                         * a pre-existing property of PaymentWall's flow that the siblings do not
+                         * share (they carry a CODE in the route and re-resolve it server-side).
+                         * The fix is that it now resolves against `plan_coupons`, where the id
+                         * came from, instead of against the storefront `coupons` table, where it
+                         * meant something else entirely; and `recordPlanCouponRedemption()`
+                         * refuses anything that is not a `PlanCoupon`, so an id that resolves to
+                         * nothing records nothing instead of attributing the redemption to
+                         * whatever shares the number.
+                         */
                         if ($request->has('coupon_id') && $request->coupon_id != '') {
-                            $coupons = Coupon::find($request->coupon_id);
-                            if (!empty($coupons)) {
-                                $userCoupon         = new UserCoupon();
-                                $userCoupon->user_id   = $user->id;
-                                $userCoupon->coupon_id = $coupons->id;
-                                $userCoupon->order  = $orderID;
-                                $userCoupon->save();
-
-                                $usedCoupun = $coupons->used_coupon();
-                                if ($coupons->limit <= $usedCoupun) {
-                                    $coupons->is_active = 0;
-                                    $coupons->save();
-                                }
-                            }
+                            $this->recordPlanCouponRedemption(
+                                \App\Models\PlanCoupon::find($request->coupon_id),
+                                $user,
+                                (string) $orderID
+                            );
                         }
 
                         $user->is_plan_purchased = 1;

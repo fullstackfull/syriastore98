@@ -328,8 +328,6 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
             'IyziPay (no gate; user from request)',
             'PaymentWall (SDK absent, contract unreadable)',
             'Razorpay (verifies, then discards it)',
-            'Sspay (gate is status_id)',
-            'Toyyibpay (gate is status_id)',
         ];
     }
 
@@ -373,13 +371,19 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
     }
 
     /**
-     * THE ATTRIBUTION HALF FOR THE FIVE THAT CANNOT FINISH HERE.
+     * THE ATTRIBUTION HALF FOR THE THREE THAT CANNOT FINISH HERE.
      *
      * A 403 is only evidence about the guard if the guard is the only thing that produces one.
-     * These five fail later for reasons that have nothing to do with activation -- a NOT NULL
-     * column, a MySQL-only query, an absent SDK, an unreachable provider -- so the proof is that
-     * enabling the provider changes the 403 into that later failure. If the response were still
-     * 403 with the provider enabled, the refusal test would be measuring something else.
+     * These three fail later for reasons that have nothing to do with activation -- a MySQL-only
+     * query, an absent SDK, an unreachable provider -- so the proof is that enabling the provider
+     * changes the 403 into that later failure. If the response were still 403 with the provider
+     * enabled, the refusal test would be measuring something else.
+     *
+     * **FIVE UNTIL 2026-12-06.** Sspay and Toyyibpay left this weaker form for the positive proof
+     * when their `plan_orders.txn_id` omission was fixed; the case below the provider records what
+     * that omission was and why it was an instrument defect rather than a safety property. A row
+     * LEAVING this list is the direction that needs no argument: it means the damage can now be
+     * asserted rather than inferred.
      */
     #[DataProvider('unfinishableProviders')]
     public function test_an_enabled_provider_gets_past_the_guard(
@@ -483,32 +487,49 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
     }
 
     /**
-     * SSPAY AND TOYYIBPAY CANNOT RECORD AN ORDER ON THIS CONNECTION AT ALL.
+     * SSPAY AND TOYYIBPAY NOW RECORD THEIR ORDER, SO THEY ARE IN THE POSITIVE PROOF.
+     * =============================================================================================
      *
-     * Neither handler sets txn_id, and plan_orders.txn_id is NOT NULL
-     * (2023_12_11_102124_create_plan_orders_table.php). So the INSERT fails here with
-     *   SQLSTATE[23000]: NOT NULL constraint failed: plan_orders.txn_id
-     * which their `catch (Exception)` turns into a redirect. MySQL outside strict mode
-     * substitutes '' and the free activation completes, which is the configuration this product
-     * ships on -- so this is a portability defect, NOT a reason to think the handlers are safe.
+     * **INVERTED 2026-12-06, NOT RESYNCED, AND THIS CASE ASKED FOR IT IN TERMS.** What it used to
+     * assert was the ABSENCE of `$order->txn_id` from both controllers, with the message *"now sets
+     * txn_id, so its INSERT should succeed on sqlite and it belongs in the end-to-end positive
+     * proof (activatableProviders()) instead of in unfinishableHere()"*. Both handlers now set it,
+     * so both are out of `unfinishableHere()` and into the strong form: with the provider enabled,
+     * a forged return really activates the plan and really writes a `plan_orders` row. That is
+     * strictly more than the weak attribution form they had, which only showed that enabling the
+     * provider changed the 403 into some later failure.
      *
-     * Recorded as a test rather than a comment because it is the reason those two are excluded
-     * from the end-to-end positive proof, and an unexplained exclusion is how a positive test
-     * quietly stops covering something.
+     * WHAT THE OLD NOTE SAID AND WHY IT STILL MATTERS: `plan_orders.txn_id` is `NOT NULL` and
+     * neither handler set it, so the INSERT failed on this connection with *"NOT NULL constraint
+     * failed: plan_orders.txn_id"*, which their `catch (Exception)` turned into a redirect. The
+     * `mysql` connection ships `'strict' => false` and substitutes `''`, so **the free activation
+     * completed on the configuration this product ships on** — the old exclusion was a portability
+     * defect in the INSTRUMENT, never evidence that the handlers were safe. The fix (`GAP-446`'s
+     * slice) records the provider's own reference instead, which `existingPlanOrderForProviderTxn()`
+     * keys replay detection on, and the column's NOT NULL declaration is still asserted below
+     * because it is what made the omission fatal.
      */
-    public function test_sspay_and_toyyibpay_omit_the_not_null_txn_id_column(): void
+    public function test_sspay_and_toyyibpay_now_record_the_not_null_txn_id_column(): void
     {
         foreach (['SspayController', 'ToyyibpayController'] as $controller) {
             $src = $this->codeWithoutComments(
                 (string) file_get_contents(app_path('Http/Controllers/' . $controller . '.php'))
             );
 
-            $this->assertStringNotContainsString(
+            $this->assertStringContainsString(
                 '$order->txn_id',
                 $src,
-                $controller . ' now sets txn_id, so its INSERT should succeed on sqlite and it '
-                . 'belongs in the end-to-end positive proof (activatableProviders()) instead of '
-                . 'in unfinishableHere().'
+                $controller . ' no longer sets txn_id. `plan_orders.txn_id` is NOT NULL, so its '
+                . 'INSERT fails on this connection and silently stores the empty string on the '
+                . "`mysql` connection this product ships -- which is why this provider's rows "
+                . 'belong in unfinishableHere() again if that is a deliberate revert.'
+            );
+
+            $this->assertStringNotContainsString(
+                '$order->txn_id = null',
+                $src,
+                $controller . ': a null txn_id is the defect this case exists for, written out '
+                . 'longhand.'
             );
         }
 
@@ -519,8 +540,8 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
         $this->assertStringContainsString(
             "\$table->string('txn_id', 100);",
             $migration,
-            'plan_orders.txn_id is no longer declared NOT NULL, so the exclusion above has lost '
-            . 'its reason.'
+            'plan_orders.txn_id is no longer declared NOT NULL, so the reason the omission above '
+            . 'was fatal has gone and this case should be re-read rather than adjusted.'
         );
     }
 
