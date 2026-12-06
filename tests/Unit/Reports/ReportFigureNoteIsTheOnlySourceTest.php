@@ -127,6 +127,38 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
                 'Your store currency is not set, so these amounts are counted in :code because '
                 . 'that is what your orders recorded, not because it was chosen. Nothing is '
                 . 'converted. You can set your store currency in Settings.',
+
+            /*
+             * `ANA-007`(f), 2026-12-06. THE FOUR DASHBOARD SENTENCES, ENROLLED FROM THE START.
+             *
+             * These are born single-homed and are listed here before any copy exists, which is the
+             * lesson the two entries above record: the denomination sentence was enrolled only
+             * AFTER it had been written out twice, and nothing failed in between. The transport is
+             * `App\Support\Api\DashboardFigureNotes`, which calls them rather than restating
+             * them — so a future handler that inlines one of these for a second endpoint fails
+             * here instead of drifting.
+             *
+             * THE `order` KEY IS DELIBERATELY ABSENT from this list and from the sentences above:
+             * it reuses the `Orders definition` already enrolled, because `ANA-007`(h) was exactly
+             * the defect of that word being defined on one surface and undefined on another, and a
+             * third definition for the app would reopen it one surface further out.
+             */
+            'the delivered-orders definition' =>
+                'Orders marked delivered, counted whatever their payment status. It is a count of '
+                . 'orders and not a money figure.',
+            'the catalogue-products definition' =>
+                'Every product row in your catalogue as it stands now, not a figure for a period. '
+                . 'Variant rows are counted as well, so a product sold in several variants can '
+                . 'count more than once.',
+            'the daily-order-counts definition' =>
+                'One count for each of the last seven days, dated by when the order was recorded '
+                . 'rather than by the order date shown on it, and counting orders whatever their '
+                . 'status or value.',
+            'the daily-store-visits definition' =>
+                'One count for each of the last fifteen days of visits recorded on your '
+                . 'storefront. A visit is not a customer: the same person returning counts again, '
+                . 'and the unique figure beside it counts distinct network addresses for that day, '
+                . 'which is not the same as distinct people.',
         ];
     }
 

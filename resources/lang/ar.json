@@ -6769,5 +6769,12 @@
     "Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.": "لم يتم تعيين عملة متجرك، لذلك تُحسب هذه المبالغ بـ :code لأن هذا ما سجّلته طلباتك، وليس لأنه تم اختياره. لا يتم تحويل أي مبلغ. يمكنك تعيين عملة متجرك من الإعدادات.",
     "Set your store currency": "تعيين عملة متجرك",
     "Points taken back when an order was undone": "نقاط مستردة بعد إلغاء الطلب",
-    "Times points were taken back": "عدد مرات استرداد النقاط"
+    "Times points were taken back": "عدد مرات استرداد النقاط",
+    "Orders marked delivered, counted whatever their payment status. It is a count of orders and not a money figure.": "الطلبات المُعلَّمة كمُسلَّمة، وتُحسب أيًّا كانت حالة الدفع. هذا عدد طلبات وليس رقمًا ماليًّا.",
+    "Every product row in your catalogue as it stands now, not a figure for a period. Variant rows are counted as well, so a product sold in several variants can count more than once.": "كل سجل منتج في كتالوجك كما هو الآن، وليس رقمًا لفترة زمنية. وتُحسب سجلات المتغيرات أيضًا، فقد يُحسب منتج يُباع بعدة متغيرات أكثر من مرة.",
+    "One count for each of the last seven days, dated by when the order was recorded rather than by the order date shown on it, and counting orders whatever their status or value.": "عدد لكل يوم من الأيام السبعة الأخيرة، بتاريخ تسجيل الطلب لا بتاريخ الطلب المعروض عليه، ويُحسب الطلب أيًّا كانت حالته أو قيمته.",
+    "One count for each of the last fifteen days of visits recorded on your storefront. A visit is not a customer: the same person returning counts again, and the unique figure beside it counts distinct network addresses for that day, which is not the same as distinct people.": "عدد لكل يوم من الأيام الخمسة عشر الأخيرة للزيارات المسجَّلة على متجرك. الزيارة ليست عميلًا: عودة الشخص نفسه تُحسب مرة أخرى، والرقم الفريد بجانبها يحسب عناوين الشبكة المختلفة في ذلك اليوم، وهو ليس عدد الأشخاص المختلفين.",
+    "as it stands now": "كما هو الآن",
+    "the last 7 days": "آخر ٧ أيام",
+    "the last 15 days": "آخر ١٥ يومًا"
 }

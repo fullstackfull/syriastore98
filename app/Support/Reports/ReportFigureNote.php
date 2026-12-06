@@ -426,6 +426,53 @@ final class ReportFigureNote
     }
 
     /**
+     * `ANA-007`(f) — THE FOUR DASHBOARD SENTENCES THE ADMIN APP HAD NO FIELD FOR.
+     * =============================================================================================
+     *
+     * Clause (f) measured it: *"POST api/admin/dashboard returns products, sales, order, product,
+     * recent_order, coupons, orderchart, visitorchart as bare values with no caveat field, no
+     * period label and no omission field."* The transport is
+     * {@see \App\Support\Api\DashboardFigureNotes}; these are the sentences, here rather than
+     * there because `ReportFigureNoteIsTheOnlySourceTest` is what stops a definition being written
+     * out twice and drifting — the defect that let two of four report screens carry a caveat while
+     * the other two silently did not.
+     *
+     * THE `order` KEY HAS NO SENTENCE OF ITS OWN: it reuses {@see self::ordersPlaced()}, deliberately.
+     * It is the same quantity the web sales card and `/analytics` both label `Orders`, and
+     * `ANA-007`(h) was precisely the defect of that word being defined on one screen and undefined
+     * on the other. A third definition for the app would reopen it one surface further out. Its
+     * *"in this period"* resolves against the `period` field beside it, which says `all time`.
+     *
+     * EVERY SENTENCE BELOW WAS MEASURED OFF THE HANDLER, not inferred from the key's name, because
+     * a confidently wrong definition beside a figure is worse than no definition — which is the
+     * whole of `ANA-007`. Two of the four say something a reader of the key name would get wrong:
+     * the product count includes variant rows while the `product` LIST beside it filters them out
+     * (`variant_product = 0`), and both charts are dated by `created_at` and not by `order_date`.
+     */
+    public static function deliveredOrdersCounted(): string
+    {
+        return __('Orders marked delivered, counted whatever their payment status. It is a count of orders and not a money figure.');
+    }
+
+    /** `ANA-007`(f). Measured: `Product::where(store_id)->count()`, with no `variant_product` predicate. */
+    public static function catalogueProductsCounted(): string
+    {
+        return __('Every product row in your catalogue as it stands now, not a figure for a period. Variant rows are counted as well, so a product sold in several variants can count more than once.');
+    }
+
+    /** `ANA-007`(f). Measured: seven `whereDate(created_at)` counts over `orders`. */
+    public static function dailyOrderCountsCounted(): string
+    {
+        return __('One count for each of the last seven days, dated by when the order was recorded rather than by the order date shown on it, and counting orders whatever their status or value.');
+    }
+
+    /** `ANA-007`(f). Measured: fifteen `whereDate(created_at)` counts over `shetabit_visits`. */
+    public static function dailyStoreVisitsCounted(): string
+    {
+        return __('One count for each of the last fifteen days of visits recorded on your storefront. A visit is not a customer: the same person returning counts again, and the unique figure beside it counts distinct network addresses for that day, which is not the same as distinct people.');
+    }
+
+    /**
      * ANA-007(g). WHAT `From registered customers` / `From guests` REALLY SPLIT ON.
      * =============================================================================================
      *

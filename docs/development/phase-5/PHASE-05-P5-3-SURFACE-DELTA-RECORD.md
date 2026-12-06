@@ -368,3 +368,30 @@ new rows instead.
 new event in the product, so the first reversal row a panel shows is also the first cancellation
 that reversed any points; nothing recomputes history, and §3d's reservation against touching
 historical balances is why.
+
+### 6.6 `ANA-007`(f) — one key joins the admin app's dashboard contract
+
+**Surface touched:** `POST api/admin/dashboard`, the Flutter admin app's dashboard payload. Not a
+rendered screen in this repository. Full record: the `ANA-007`(f) clause on the traceability row.
+
+**ONE ADDITIVE KEY, `figure_notes`, AND NOTHING ELSE MOVES.** Every published key keeps its name,
+its position and its type. The notes are a **sibling** object describing the figures, never a wrapper
+around them, and that is the boundary the whole change rests on rather than a style preference: the
+shipped client declares `int? products; int? sales; int? order;` and assigns each with a bare
+`json['sales']` out of a `dynamic` with **no type check**, so an object where a scalar is declared is
+a Dart `TypeError` at parse time and the merchant's dashboard stops rendering — and the app cannot be
+redeployed alongside this server.
+
+**NO MERCHANT SEES ANYTHING DIFFERENT TODAY**, which is why this is a contract delta and not an
+appearance one. `DashboardData.fromJson` reads named keys only and ignores the new one, so every
+installed build renders exactly what it rendered before. The merchant-visible half arrives when
+`StoreSyria_app98` gains the widget slot, and that is recorded as outstanding.
+
+**A FIGURE THE CALLER WAS REFUSED GETS NO NOTE.** The notes are built from the payload that is about
+to be returned, so a staff member without `Manage Products` receives neither the `products` figure
+nor a note for it — otherwise the note set would publish which figures exist to somebody refused the
+figures themselves.
+
+**No new 401 and no new refusal shape**, asserted rather than assumed: the shipped app force-logs-out
+on any 401, so a refusal path is the one place where an additive change could still be a user-visible
+regression.

@@ -2484,6 +2484,33 @@ public function logouto(Request $request)
             $DashboardData['visitorchart'] = $arrTask;
         }
 
+        /*
+         * `ANA-007`(f) — THE PERIOD, BASIS AND OMISSION FIELDS THIS CONTRACT HAD NO PLACE FOR.
+         *
+         * Clause (f) measured this endpoint as returning its figures "as bare values with no caveat
+         * field, no period label and no omission field", while every merchant-facing WEB figure had
+         * been given a visible definition. This is that, for the app.
+         *
+         * **A SIBLING KEY, AND NEVER A WRAPPER. DO NOT FOLD THESE INTO THE FIGURES.** Measured in
+         * the shipped client: `lib/core/model/dashboard_model.dart` declares `int? products`,
+         * `int? sales` and `int? order`, and assigns each with a bare `sales = json['sales'];` out
+         * of a `dynamic` with no type check. An object where a scalar is declared is a Dart
+         * `TypeError` at parse time, so the merchant's dashboard stops rendering — and the app
+         * cannot be redeployed alongside this server. `DashboardData.fromJson` reads named keys
+         * only and ignores what it does not know, which is what makes THIS addition inert for
+         * every installed build.
+         *
+         * LAST, AND BUILT FROM THE PAYLOAD ITSELF, so it describes exactly the figures the
+         * permission gates above actually let through: `products`, `sales` and `order` are behind
+         * `Manage Products` and `Manage Order`/`Show Order`, the charts behind those and
+         * `Manage Store Analytics`. A note for a figure the caller was refused would publish which
+         * figures exist to a principal who may not read them.
+         *
+         * @see \App\Support\Api\DashboardFigureNotes
+         */
+        $DashboardData[\App\Support\Api\DashboardFigureNotes::KEY] =
+            \App\Support\Api\DashboardFigureNotes::forServedFigures($DashboardData);
+
         return $this->success($DashboardData);
     }
 
