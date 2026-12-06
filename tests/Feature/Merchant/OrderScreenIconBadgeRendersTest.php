@@ -33,11 +33,14 @@ use Tests\Feature\Security\SecurityTestCase;
  *   - IT MEASURES NO PIXEL AND NO CONTRAST. The tile's colour comes from `--ss-info-bg` /
  *     `--ss-danger-bg` through a stylesheet this harness does not execute; the arithmetic over the
  *     declared token values is in `OrderScreenIconBadgeTest`, and no capture was taken.
- *   - `resources/views/order/refund_details.blade.php` IS NOT DRIVEN HERE. Nothing in the suite
- *     renders it over HTTP — every reference to it in `tests/` is a source census — and reaching
- *     `OrderRefundController`'s detail handler needs a refund row with its settlement columns, which
- *     is a fixture this slice does not own. That screen's badges are covered by the source census
- *     only, and saying so is more useful than a leg that renders a 302.
+ *   - `resources/views/order/refund_details.blade.php` IS NOT DRIVEN HERE. Its four legs are in
+ *     `RefundDetailsScreenRendersTest`, which also corrects what this paragraph first said. It
+ *     claimed *"nothing in the suite renders it over HTTP — every reference to it in `tests/` is a
+ *     source census"*, and that was wrong: `RefundSettlementCarriesTheTaxTest` drives the real
+ *     route and asserts 200 on it, naming the view only in a comment. **I had grepped `tests/` for
+ *     the VIEW NAME, and a census keyed on the name of the thing rendered cannot see a test that
+ *     renders it by ROUTE.** The true version of the claim was "no test renders it in four
+ *     combinations and none looks at the badges", which is now closed.
  */
 class OrderScreenIconBadgeRendersTest extends SecurityTestCase
 {

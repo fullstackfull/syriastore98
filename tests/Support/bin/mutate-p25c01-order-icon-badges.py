@@ -49,6 +49,7 @@ TEST = 'tests/Unit/Ui/OrderScreenIconBadgeTest.php'
 # and lose it here, and a region moved inside an `@permission` would satisfy both until the
 # permission changed.
 RENDER = 'tests/Feature/Merchant/OrderScreenIconBadgeRendersTest.php'
+REFUND_RENDER = 'tests/Feature/Merchant/RefundDetailsScreenRendersTest.php'
 
 VIEW = 'resources/views/order/view.blade.php'
 REFUND = 'resources/views/order/refund_details.blade.php'
@@ -134,6 +135,22 @@ MUTATIONS = [
         new='25.9175 10.98Z" fill="#D80027 !important" stroke="currentColor" stroke-width="0.04" />',
         test_file=RENDER,
         filter='test_both_glyph_tiles_render_in_both_directions_and_both_schemes',
+    ),
+    Mutation(
+        name='11. the refund screen loses a tile, measured on the RENDERED page in four legs',
+        path=REFUND,
+        old='<div class="ss-iconbadge ss-iconbadge--info" aria-hidden="true">',
+        new='<div class="ss-iconbadge" aria-hidden="true">',
+        test_file=REFUND_RENDER,
+        filter='test_the_refund_screen_renders_its_glyph_tiles_in_both_directions_and_schemes',
+    ),
+    Mutation(
+        name='12. a refund-screen region heading goes untranslated, so the Arabic legs are English',
+        path=REFUND,
+        old="<h5 class=\"d-flex align-items-center mb-0\">{{ __('Billing Information') }}</h5>",
+        new='<h5 class="d-flex align-items-center mb-0">Billing Information</h5>',
+        test_file=REFUND_RENDER,
+        filter='test_the_refund_screen_renders_its_glyph_tiles_in_both_directions_and_schemes',
     ),
 ]
 
