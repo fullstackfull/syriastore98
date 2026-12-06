@@ -19,7 +19,7 @@
         THE RECIPIENT TABLE SHOWS MASKED ADDRESSES BECAUSE IT HOLDS NO OTHERS. The migration's own
         docblock gives the reason: a per-recipient outcome table carrying real addresses would be
         the exported mailing list the guide article calls the commonest way a small shop loses its
-        customers' data, readable by every staff member holding `Manage Marketing`.
+        customers' data, readable by every staff member holding `Manage Campaigns`.
 
         A FAILURE IS LABELLED AS NOT A REFUSAL, in words, on the row. Those are the two things a
         merchant must not confuse, and the sentence is the one the outcome vocabulary carries so

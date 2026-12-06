@@ -918,7 +918,8 @@ $menu->add([
             'depend_on' => [],
             'route' => 'marketing.campaigns.index',
             'module' => $module,
-            'permission' => 'Manage Marketing'
+            /* See `MarketingCampaignController::PERMISSION` for why this is not `Manage Marketing`. */
+            'permission' => 'Manage Campaigns'
         ]);
 
         $menu->add([

@@ -132,6 +132,15 @@ final class RecoveryRelease
     /** A channel whose identity cannot be keyed, so consent cannot be verified. See the docblock. */
     public const VERDICT_CHANNEL_NOT_VERIFIABLE = 'channel_identity_not_verifiable';
 
+    /**
+     * MKT-007 RELEASE — THIS STORE HAS NOT SWITCHED THIS KIND OF RECOVERY ON.
+     *
+     * Only reachable when an `AutomationPolicy` is supplied, i.e. on the automated release path.
+     * The one-click merchant path does not consult it, because a merchant pressing a button on a
+     * single basket IS the decision this verdict is about.
+     */
+    public const VERDICT_KIND_NOT_ENABLED = 'kind_not_enabled';
+
     public function __construct(
         private readonly MarketingSendGate $gate,
         private readonly NudgeThrottle $throttle,
@@ -239,12 +248,45 @@ final class RecoveryRelease
      * @param  ?string  $address  the shopper's address, from the principal's own data and never
      *                            from request input
      */
+    /*
+     * -------------------------------------------------------------------------------------------
+     * MKT-007 RELEASE — `$policy` IS THE PARAMETER THAT LETS A MERCHANT TURN THIS ON, AND WITH IT
+     * NULL EVERY BRANCH BELOW IS BYTE-FOR-BYTE WHAT IT WAS. That is deliberate and is the reason
+     * this is one method and not two.
+     * -------------------------------------------------------------------------------------------
+     *
+     * Three limbs of this chain were global `config()` values -- activation point, send-gate mode,
+     * cadence -- all unset or `off` in the shipped state, so no store could ever release anything.
+     * `AutomationPolicy`'s docblock records why that is the wrong owner for the decision rather
+     * than the wrong decision. When a policy is supplied, those three limbs are answered from the
+     * store's own rows, and in each case the global value is kept as a FLOOR THAT CAN ONLY NARROW:
+     * the activation point is the LATER of the two, the cadence the LONGER.
+     *
+     * THE SEND-GATE LIMB IS THE ONE THAT IS REPLACED RATHER THAN NARROWED, so it is stated here in
+     * full. `$gate->mode()` ships `off`, which ALLOWS, and the limb below demands `enforce` -- i.e.
+     * on this path the gate's default is read as a refusal, which is the opposite of what it means
+     * everywhere else. That inversion was right while there was no sender and no per-store opt-in:
+     * it made the absent decision visible. With a policy supplied it would make the merchant's own
+     * decision unactionable, so the automated path instead requires what `enforce` requires and
+     * more: an explicit, current `granted` event for this exact address in this store, read from
+     * `ConsentLedger::stateOf()` further down and never skipped. That is the same reasoning the
+     * campaign composer records -- the `off` default exists to protect dozens of pre-existing
+     * senders, and a surface that is new has no such legacy to protect -- and the gate still
+     * applies independently at the `MessageSending` seam, where it can only narrow the result.
+     */
     public function verdictFor(
         MarketingRecoveryCandidate $candidate,
         ?string $address,
         Channel $channel = Channel::Email,
+        ?AutomationPolicy $policy = null,
     ): string {
-        $activation = self::activationPoint();
+        if ($policy !== null && ! $policy->isEnabledFor((string) $candidate->kind)) {
+            return self::VERDICT_KIND_NOT_ENABLED;
+        }
+
+        $activation = $policy === null
+            ? self::activationPoint()
+            : $policy->activationFloorFor(self::activationPoint());
 
         if ($activation === null) {
             return self::VERDICT_NO_ACTIVATION_POINT;
@@ -262,11 +304,11 @@ final class RecoveryRelease
             return self::VERDICT_BEFORE_ACTIVATION;
         }
 
-        if ($this->gate->mode($channel) !== MarketingSendGate::MODE_ENFORCE) {
+        if ($policy === null && $this->gate->mode($channel) !== MarketingSendGate::MODE_ENFORCE) {
             return MarketingRecoveryCandidate::HELD_CONSENT_OFF;
         }
 
-        if ($this->throttle->minIntervalSeconds() === null) {
+        if ($policy === null && $this->throttle->minIntervalSeconds() === null) {
             return MarketingRecoveryCandidate::HELD_NO_CADENCE;
         }
 
@@ -320,8 +362,22 @@ final class RecoveryRelease
         MarketingRecoveryCandidate $candidate,
         ?string $address,
         Channel $channel = Channel::Email,
+        ?AutomationPolicy $policy = null,
     ): bool {
-        return $this->verdictFor($candidate, $address, $channel) === self::VERDICT_ELIGIBLE;
+        return $this->verdictFor($candidate, $address, $channel, $policy) === self::VERDICT_ELIGIBLE;
+    }
+
+    /**
+     * MKT-007 RELEASE — THE EFFECTIVE CADENCE IN SECONDS for a store running automation.
+     *
+     * One reading of "the longer of the store's rule and the platform floor", so the releaser and
+     * any screen reporting it cannot disagree. {@see AutomationPolicy::effectiveCadenceSeconds()}
+     * holds the rule; this is where the platform floor is fetched, because this class is already
+     * the one that owns reading `NudgeThrottle`.
+     */
+    public function effectiveCadenceSecondsFor(AutomationPolicy $policy): int
+    {
+        return $policy->effectiveCadenceSeconds($this->throttle->minIntervalSeconds());
     }
 
     /**
@@ -335,9 +391,18 @@ final class RecoveryRelease
      * THE STORE IS STATED. This model is not in `scoped_models`, so no global scope supplies a
      * predicate for any principal, and the caller must derive the id from the principal.
      */
-    public static function permanentlyIneligibleCount(int $storeId): int
+    public static function permanentlyIneligibleCount(int $storeId, ?AutomationPolicy $policy = null): int
     {
-        $activation = self::activationPoint();
+        /*
+         * MKT-007 RELEASE — WITH A POLICY THE ACTIVATION POINT IS THE STORE'S OWN, which is what
+         * makes this count non-zero and therefore worth showing: a store that switched automation
+         * on today has a queue of baskets that can never be chased automatically, and the whole
+         * purpose of this figure is to say so before the merchant assumes otherwise. With no policy
+         * the behaviour is exactly what it was.
+         */
+        $activation = $policy === null
+            ? self::activationPoint()
+            : $policy->activationFloorFor(self::activationPoint());
 
         if ($activation === null || $storeId <= 0) {
             return 0;

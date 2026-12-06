@@ -76,7 +76,15 @@ use Illuminate\Support\Facades\Validator;
  */
 class MarketingCampaignController extends Controller
 {
-    private const PERMISSION = 'Manage Marketing';
+    /*
+     * `Manage Campaigns`, NOT `Manage Marketing`, and the reason is recorded where the name is
+     * seeded -- `Utility::addNewData()`'s `$companyNewPermission` list, which grants it to every
+     * merchant's `admin` role on every successful login, so no existing merchant is locked out by
+     * its arrival. In short: `Manage Marketing` gates the marketing OVERVIEW, so gating a tile on
+     * it made the overview's honest empty state unreachable, and mass mail is the one capability in
+     * this section a merchant should be able to withhold from a delegate who may edit coupons.
+     */
+    private const PERMISSION = 'Manage Campaigns';
 
     /** @return int|\Illuminate\Http\RedirectResponse the store, or the refusal */
     private function resolveStore()

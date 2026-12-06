@@ -49,7 +49,7 @@ final class CampaignScreenTest extends SecurityTestCase
 
     private const PREVIEW = '/marketing/campaigns/preview';
 
-    private const PERMISSION = 'Manage Marketing';
+    private const PERMISSION = 'Manage Campaigns';
 
     private RecordingCampaignTransport $transport;
 
@@ -132,20 +132,35 @@ final class CampaignScreenTest extends SecurityTestCase
         $this->assertNotSame(404, $this->actingAs($merchant)->get(self::INDEX)->status());
 
         /*
-         * `Manage Marketing` MUST BE A ROW SOMETHING CAN GRANT. The project skill: *"a permission
-         * that no row exists for can be held by no role, so gating on it is a permanent 403"* --
-         * and that exact lockout has happened in this repository for six finance names.
+         * `Manage Campaigns` MUST BE A ROW SOMETHING CAN GRANT, AND MUST BE GRANTED TO THE
+         * MERCHANT'S OWN ROLE. The project skill: *"a permission that no row exists for can be held
+         * by no role, so gating on it is a permanent 403"* -- and that exact lockout has happened in
+         * this repository for six finance names.
+         *
+         * THE SUBSTRING IS CHECKED AGAINST `$companyNewPermission` AND NOT AGAINST THE WHOLE FILE,
+         * which is the stronger and the correct question. `Utility::addNewData()` holds several
+         * permission lists and only that one is iterated against the `admin` role
+         * (`$companyRole->givePermission($op)`); a name present anywhere else in the file creates a
+         * row that nothing grants, which looks identical on screen to the name being absent. This
+         * name is new in `P05-09`, so the premise it rests on is new too and is measured here rather
+         * than inherited from the older screens' argument.
          */
-        $this->assertStringContainsString('"Manage Marketing"',
-            (string) file_get_contents(base_path('app/Models/Utility.php')),
-            'the permission these screens gate on is no longer seeded, so no role can hold it');
+        $utility = (string) file_get_contents(base_path('app/Models/Utility.php'));
+        $companyList = strstr($utility, '$companyNewPermission = [');
+        $companyList = is_string($companyList) ? strstr($companyList, '];', true) : '';
+
+        $this->assertIsString($companyList);
+        $this->assertNotSame('', $companyList,
+            'the list that grants permissions to the merchant admin role could not be located, so this premise is unmeasured');
+        $this->assertStringContainsString('"' . self::PERMISSION . '"', (string) $companyList,
+            'the permission these screens gate on is not in the list granted to the merchant admin role, so no merchant can hold it');
     }
 
     public function test_premise_the_tenant_owner_holds_the_permission_without_being_granted_it(): void
     {
         /*
          * THE PREDICATE HAS NO EXPLICIT OWNER PASS, and the controller's docblock rests on this
-         * being harmless: `Manage Marketing` is granted to the `admin` role by
+         * being harmless: `Manage Campaigns` is granted to the `admin` role by
          * `Utility::addNewData()`, which runs on every successful login. `MarketingSection`'s own
          * docblock makes the same argument for two other names and `MarketingSectionRegistryTest`
          * pins it there; this is the same premise for this screen, measured rather than inherited.

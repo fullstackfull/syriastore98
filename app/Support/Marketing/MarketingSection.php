@@ -110,12 +110,21 @@ final class MarketingSection
          * `MarketingCampaignController::resolveStore()` -- so the question this tile asks IS the
          * question the route answers, which is the property the class docblock above calls the rule
          * and which five of the other tiles also meet.
+         *
+         * ITS PERMISSION IS `Manage Campaigns` AND NOT THE SECTION'S OWN `Manage Marketing`, which
+         * this tile first shipped with for one release and which broke a different property of this
+         * screen: every principal who can reach the overview holds `Manage Marketing` by
+         * construction, so a tile asking for it is never filtered out and the honest empty state
+         * below became unreachable. `MarketingOverviewScreenTest::test_a_principal_entitled_to_the_
+         * section_and_nothing_in_it_is_told_so` is what said so. The name is seeded in
+         * `Utility::addNewData()`'s `$companyNewPermission`, which runs on every login, so this is
+         * not the lockout shape `GatedPermissionNamesAreSeededTest` guards against.
          */
         [
             'name' => 'marketing_campaigns',
             'title' => 'Campaigns',
             'route' => 'marketing.campaigns.index',
-            'permission' => 'Manage Marketing',
+            'permission' => 'Manage Campaigns',
             'icon' => 'send',
             'description' => 'A message written once and sent to a group of shoppers who agreed to hear from you.',
             'gate' => 'screen_access',
