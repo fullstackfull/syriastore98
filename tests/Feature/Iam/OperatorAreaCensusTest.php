@@ -250,6 +250,77 @@ class OperatorAreaCensusTest extends SecurityTestCase
         }
     }
 
+    /**
+     * THE TWO AREA VOCABULARIES MUST AGREE WHERE THEY BOTH SPEAK.
+     *
+     * `SEGMENT_AREAS` maps a request path's first segment to an area; `ACTION_AREAS` maps a
+     * GOVERNED action to one, because `RequiresTwoPersonApproval` holds requests before the route
+     * middleware that would otherwise ask, and the only thing it has resolved at that point is the
+     * action. Two declarations of "which area is this" can drift, so this asserts:
+     *
+     *   - every `ACTION_AREAS` value is a declared area;
+     *   - every governed action is in `ACTION_AREAS` — an action with no area means the door asks
+     *     nothing and a restricted operator can record it, which is the defect that put the map
+     *     here in the first place;
+     *   - where a governed action's uri first segment IS in `SEGMENT_AREAS`, the two agree.
+     *
+     * `plan.delete`'s uri is `plan/{plan}`, whose first segment is deliberately NOT in the path
+     * vocabulary, so the third check covers `plan.disable` only. That asymmetry is the point rather
+     * than an omission: a path-keyed area would have left the deletion door open.
+     */
+    public function test_a_governed_actions_area_agrees_with_the_path_vocabulary(): void
+    {
+        $governed = $this->governedActionsByUri();
+
+        $this->assertNotEmpty($governed, 'no governed actions were found, so this census measures nothing');
+
+        foreach (OperatorAreas::ACTION_AREAS as $action => $area) {
+            $this->assertContains($area, OperatorAreas::AREAS, $action . ' names an undeclared area');
+        }
+
+        foreach ($governed as $action => $uri) {
+            $this->assertNotNull(
+                OperatorAreas::forAction($action),
+                $action . ' is governed by the two-person door but belongs to no area, so a restricted '
+                . 'operator can have it recorded'
+            );
+
+            $segment = explode('/', $uri)[0];
+
+            if (array_key_exists($segment, OperatorAreas::SEGMENT_AREAS)) {
+                $this->assertSame(
+                    OperatorAreas::SEGMENT_AREAS[$segment],
+                    OperatorAreas::forAction($action),
+                    $action . ': the path vocabulary and the action vocabulary disagree'
+                );
+            }
+        }
+    }
+
+    /**
+     * The governed actions read from the middleware itself, so this census cannot be satisfied by a
+     * copy of the list. Reflection because `GOVERNED` is private, which it should stay.
+     *
+     * @return array<string,string> action => uri
+     */
+    private function governedActionsByUri(): array
+    {
+        $map = (new \ReflectionClass(\App\Http\Middleware\RequiresTwoPersonApproval::class))
+            ->getConstant('GOVERNED');
+
+        $out = [];
+
+        foreach (app('router')->getRoutes()->getRoutes() as $route) {
+            $name = ltrim((string) $route->getActionName(), '\\');
+
+            if (isset($map[$name])) {
+                $out[$map[$name]] = $route->uri();
+            }
+        }
+
+        return $out;
+    }
+
     /** The self-governing area is declared, and it is not grantable. */
     public function test_the_self_governing_area_is_declared_but_never_grantable(): void
     {

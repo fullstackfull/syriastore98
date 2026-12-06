@@ -120,6 +120,48 @@ final class OperatorAreas
     ];
 
     /**
+     * THE AREA A **GOVERNED ACTION** BELONGS TO — keyed on the action, not on a path.
+     *
+     * ADDED 2026-12-06, AND THE REASON IS A MEASUREMENT RATHER THAN SYMMETRY.
+     * `RequiresTwoPersonApproval` is `web` GROUP middleware and `PlatformOperatorOnly` is ROUTE
+     * middleware on the routes it guards, so when the approval door HOLDS a request the area check
+     * never runs. The door therefore has to ask the area question itself, and the question it can
+     * ask honestly is about the ACTION it already resolved — not about the request path.
+     *
+     * WHY NOT `forPath()` THERE. `plan.disable`'s uri is `plan-disable`, whose first segment is in
+     * `SEGMENT_AREAS`; `plan.delete`'s uri is `plan/{plan}`, whose first segment is `plan` and is
+     * **NOT** — measured, `forPath('plan/5')` is null. So a path-derived area would have left the
+     * MORE destructive of the two governed actions ungoverned by any area, which is the
+     * open-dangerous-door shape the census refused once already. And adding `'plan'` to
+     * `SEGMENT_AREAS` would be worse than this map: it would make `forPath()` report an area for
+     * every `Route::resource('plan')` route, none of which carries `PlatformOperatorOnly` at all,
+     * so the vocabulary would OVERSTATE the control's reach — the same sin as understating it.
+     *
+     * `RequiresTwoPersonApproval::GOVERNED` is keyed on the HANDLER for a documented reason: a
+     * second declaration of either uri is still governed. Keying the area on the action keeps that
+     * property; a path-derived area would silently become null on a uri respelling.
+     *
+     * The two vocabularies cannot drift where they both speak:
+     * `OperatorAreaCensusTest::test_a_governed_actions_area_agrees_with_the_path_vocabulary`
+     * asserts agreement for every governed action whose uri first segment is in `SEGMENT_AREAS`,
+     * and that every value here is a declared area.
+     *
+     * @var array<string, string>
+     */
+    public const ACTION_AREAS = [
+        'plan.disable' => 'plans',
+        'plan.delete' => 'plans',
+    ];
+
+    /** The area a governed action belongs to, or null when it is not in the vocabulary. */
+    public static function forAction(string $action): ?string
+    {
+        $area = self::ACTION_AREAS[$action] ?? null;
+
+        return $area !== null && self::isKnown($area) ? $area : null;
+    }
+
+    /**
      * Operator-gated routes that are NOT under `platform/` and are therefore ungoverned by an area.
      *
      * NOT a to-do list and not an oversight: these are whole feature families with their own

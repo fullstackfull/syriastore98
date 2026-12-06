@@ -53,10 +53,23 @@ use App\Support\Iam\ExecutionOutcome;
  * property of `destroy()` — `assignPlan(1)` and `StoreController`'s free-tier read both depend on
  * the row — and it is reported rather than changed here, because changing it is a product rule.)
  *
- * NOT A SECOND AUTHORIZATION CHECK. Whether the principal may do this at all was settled before
- * anything reached here — the handler's own operator test, and `TwoPersonApproval::approve()`'s —
- * and an executor that re-derived authorisation from the stored payload would be deriving it from
- * caller-supplied input, which CLAUDE.md records as the shape of four separate defects here.
+ * NOT A SECOND AUTHORIZATION CHECK. An executor that re-derived authorisation from the stored
+ * payload would be deriving it from caller-supplied input, which CLAUDE.md records as the shape of
+ * four separate defects here.
+ *
+ * **CORRECTED 2026-12-06, AND THIS ONE WAS WORSE THAN ITS SIBLING'S.** This paragraph used to cite
+ * *"the handler's own operator test"* as one of the two places the question was settled. The
+ * handler **never runs** when `RequiresTwoPersonApproval` holds the request — that is what holding
+ * means — so for every request that reaches this executor, the handler's operator test was the one
+ * check that could not have spoken. `plan/{plan}` carries no route-level `PlatformOperatorOnly`
+ * either, so `TwoPersonApproval::gate()` and `approve()` were the only gates in the path.
+ *
+ * They are enough to keep a non-operator out. They were NOT enough to keep out an operator scoped
+ * away from the `plans` area by `IAM-001`, who is a real `super admin`: measured, such an account
+ * had a plan DELETION recorded for a second operator to approve. The door now asks the area
+ * question itself, keyed on the ACTION rather than the path, because this uri's first segment is
+ * not in the path vocabulary — `GovernedDoorDoesNotBypassAreaRestrictionTest` and
+ * `OperatorAreas::ACTION_AREAS` carry the whole derivation.
  *
  * THE RECORDED OUTCOME CARRIES NUMBERS AND NOT THE PLAN'S NAME. `resources/views/platform/approvals.blade.php`
  * prints the payload and the refusal reason with Blade's escaping short echo, so a name would be

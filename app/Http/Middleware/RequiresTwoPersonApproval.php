@@ -3,6 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Support\Iam\GateDecision;
+use App\Support\Iam\OperatorAreaAccess;
+use App\Support\Iam\OperatorAreas;
 use App\Support\Iam\TwoPersonApproval;
 use Closure;
 use Illuminate\Http\Request;
@@ -123,6 +125,108 @@ class RequiresTwoPersonApproval
 
         if (! $user) {
             return $next($request);
+        }
+
+        /*
+         * ═════════════════════════════════════════════════════════════════════════════════════
+         *  `IAM-001`'s AREA CHECK, ASKED HERE BECAUSE THIS DOOR SKIPS THE ONE THAT NORMALLY ASKS.
+         * ═════════════════════════════════════════════════════════════════════════════════════
+         *
+         * THIS IS NOT A SECOND COPY OF AN AUTHORISATION RULE. It is the SAME predicate, asked at
+         * the only point on this path where it can be asked at all.
+         *
+         * This middleware is appended to the `web` GROUP, and group middleware runs BEFORE route
+         * middleware — the `$user` comment above depends on that very ordering. `IAM-001`'s area
+         * restriction lives in `App\Http\Middleware\PlatformOperatorOnly`, which on both governed
+         * routes is declared as ROUTE middleware:
+         *
+         *     Route::post('plan-disable', …)->middleware(PlatformOperatorOnly::class);
+         *
+         * So when this door holds a request, `PlatformOperatorOnly` NEVER RUNS. An operator scoped
+         * AWAY from `plans` had their plan-withdrawal ask RECORDED rather than refused — measured,
+         * one `operator_action_approvals` row — and a second operator approving it would make the
+         * executor perform the write. The restriction was decoration on exactly the route it was
+         * added for.
+         *
+         * THE AREA IS READ FROM THE **ACTION**, NOT THE PATH, AND I WROTE THE PATH FIRST AND WAS
+         * WRONG. `forPath('plan/5')` is **null** — `plan.delete`'s uri first segment is `plan`,
+         * which is not in `SEGMENT_AREAS` — so a path-derived area would have closed the disable
+         * door and left the DELETE door open, which is the more destructive of the two. The
+         * reasoning is in `OperatorAreas::ACTION_AREAS`, and it is also the property `GOVERNED`
+         * itself is keyed for: a second declaration of either uri is still governed, and an
+         * action-keyed area survives a uri respelling where a path-keyed one goes null.
+         *
+         * Latent rather than live only because `operator_approvals.enforced` defaults to false: the
+         * bypass would have arrived the moment the owner switched a SECURITY control ON.
+         *
+         * REFUSED HERE RATHER THAN PASSED THROUGH FOR THE ROUTE TO REFUSE, AND THAT IS MEASURED
+         * RATHER THAN A PREFERENCE. `$next($request)` is indeed harmless on `plan-disable`, which
+         * carries `PlatformOperatorOnly` and refuses the same account one layer along — the mutant
+         * that makes this change SURVIVED its first run against the withdrawal case for exactly
+         * that reason. It is not harmless on `plan.delete`, which carries no `PlatformOperatorOnly`
+         * at all: the pass-through reaches the handler, whose own operator test admits a restricted
+         * operator because they really are a `super admin`, and the plan is deleted with NO second
+         * approval. So delegating the refusal to the route turns one governed action into an
+         * ungoverned one — worse than the hole this block closes. Failing closed here is the
+         * direction that cannot be wrong, and
+         * `mutate-iam001-governed-door.py` keeps both halves of that measurement.
+         *
+         * ORDER MATTERS: before `payloadFor()`, so a principal who may not act in this area has
+         * nothing of their request parsed, stored or acknowledged.
+         *
+         * `OperatorAreaAccess::permits()` answers true for a null or unrecognised area, so a
+         * governed action outside the area vocabulary behaves exactly as it did before this block.
+         *
+         * `GovernedDoorDoesNotBypassAreaRestrictionTest` drives both directions, including the
+         * lockout direction — a permitted operator's ask must still be recorded.
+         */
+        /*
+         * ONLY WHEN THIS CONTROL IS ENGAGED FOR THIS PRINCIPAL, AND A RED TEST TAUGHT ME THE
+         * CONDITION RATHER THAN MY READING IT OFF THE CODE.
+         *
+         * `OperatorAreaAccess::permits()` answers FALSE for a non-operator, so asking it alone made
+         * this door refuse a MERCHANT with `abort(403)` instead of the flash the delete slice
+         * declares: `OperatorPlanDeletionApprovalTest::test_a_merchant_is_refused_with_the_handlers
+         * _own_message_and_nothing_is_recorded` pins that refusal shape on purpose, and it went red.
+         * The merchant was still refused and nothing was recorded — the regression was in the SHAPE
+         * of somebody else's refusal, which is theirs to own, not mine to change.
+         *
+         * `restrictionFor()` is null for a non-operator AND for an unrestricted operator, so this
+         * condition means exactly "an area restriction exists for this account". A non-operator
+         * falls through to `gate()`, which owns that case; an unrestricted operator is untouched,
+         * which is `IAM-001`'s fail-open default.
+         *
+         * NOT TWO GUARDS COVERING FOR EACH OTHER — the trap this lane already hit once. Both read
+         * the SAME source: `permits()` calls `restrictionFor()` itself, so this cannot mask a
+         * disagreement, and it can admit nobody `permits()` would refuse. Both directions are
+         * driven: removing the condition reddens the merchant case above, inverting it reddens the
+         * restricted-operator case below.
+         */
+        $restriction = OperatorAreaAccess::restrictionFor($user);
+
+        if ($restriction !== null && ! OperatorAreaAccess::permits($user, OperatorAreas::forAction($action))) {
+            /*
+             * DELIBERATELY NOT THIS CLASS'S OWN `refuse()`, AND THE REASON IS A MEASUREMENT.
+             * `refuse()` redirects back with an `error` flash for a non-JSON request, so it answers
+             * **302** whatever `$status` says — and this door's HOLD is also a 302. Answering the
+             * area refusal that way would make "refused because you may not act in this area" and
+             * "recorded, awaiting a second operator" the same status with opposite meanings, which
+             * is the confusion CLAUDE.md names: *a 302 from a missing row and a 302 from a gate are
+             * the same status and opposite facts*. It would also hide the refusal from anything
+             * counting 403s.
+             *
+             * So it answers exactly what `PlatformOperatorOnly` would have answered had it run —
+             * same JSON envelope, same key, same `abort(403)` — because it is the same refusal
+             * arriving at an earlier point on the same request.
+             */
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'status' => 0,
+                    'message' => __('You do not have access to this part of the platform.'),
+                ], 403);
+            }
+
+            abort(403);
         }
 
         $payload = $this->payloadFor($action, $request);
