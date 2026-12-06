@@ -47,10 +47,9 @@ Sometimes units are promised before there is an order: a customer who rang up an
 tomorrow, a repeat buyer you are holding a box for, goods set aside for a shop event. **Reserved
 stock** is where you record that, from the stock screen.
 
-A reservation is a note to yourself and to your staff, not a change to your stock. The recorded
-figure does not move — the units are still in the shop, and the shop will still sell them. What it
-changes is the figure on your own screens: beside what you have, you now see what is **free to
-reserve**, so you do not promise the same box twice.
+A reservation does not change your stock. The recorded figure does not move — the units are still
+in the shop. What it changes is the figure on your own screens: beside what you have, you now see
+what is **free to reserve**, so you do not promise the same box twice.
 
 Every reservation names who or what it is for and when it ends. The date is not optional, and it is
 the part that keeps the feature honest: a reservation runs out by itself, so the figure corrects
@@ -59,9 +58,30 @@ units straight back into what is free. A reservation that was ended is kept in t
 than erased, because "we released it when the order was paid" and "there was never a reservation"
 are different answers to an unhappy customer.
 
-**It does not stop a sale.** A shopper can still buy a unit you have reserved — the shop sells
-against your recorded stock, exactly as it did before. If that is what you want, say so and it can
-be looked at; today the reservation is your record, not a lock on the shelf.
+### Do reservations stop a sale? You choose
+
+By default, **they do**. If you have reserved two of the five units on your shelf, the shop will
+sell three and then say the product is out of stock — and the product page says so too, so nobody
+reaches checkout and is turned away there. That is the safer answer for your customers: the
+alternative is selling a box you have already promised to somebody who is coming in tomorrow.
+
+Some shops want the opposite. If you make things to order, a reservation is paperwork rather than a
+box on a shelf, and stopping sales because of it would cost you orders for no reason. So the setting
+is yours: on the **Reserved stock** screen, under *Do reservations stop a sale?*, choose whether
+shoppers can still buy units you have reserved. You can answer differently for a promise you made
+to a customer and for units set aside for an order you are still packing.
+
+Two things to know before you turn it on, because they are the parts that surprise people:
+
+- **A reservation that has run out stops nothing.** This is deliberate. If a forgotten reservation
+  kept blocking sales forever, a note you made months ago would quietly cost you money. Every
+  reservation has an end date, and after it passes the units are sellable again.
+- **The shop never refuses an order because of its own reservation.** If you set units aside for an
+  order and then pack that order, the units are released to it. The reservation stops other people
+  buying them, not you fulfilling what it was for.
+
+If you permit selling past zero on a product, reservations do not stop sales of it either — you have
+already said that product may be sold beyond what you have.
 
 ## Checking before you promise
 

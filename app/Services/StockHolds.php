@@ -310,6 +310,160 @@ final class StockHolds
     }
 
     /**
+     * `D-05` — THE BINDING HELD UNITS ON ONE LINE, AS A SCALAR SUBQUERY FOR THE SALE GATE TO EMBED.
+     *
+     * Returns a builder that SELECTs one number, or `null` when there is nothing for the gate to
+     * subtract: no ledger table, an unreadable id, or a store whose policy binds no holder type.
+     * A caller receiving `null` must add NO predicate — not a predicate that subtracts zero — which
+     * is the difference between "this store has no binding holds" and "this store has turned
+     * binding off", and only the second should cost a subquery on every checkout line.
+     *
+     * -----------------------------------------------------------------------------------------
+     * WHY A SUBQUERY AND NOT A NUMBER, WHICH IS THE WHOLE POINT OF THIS METHOD.
+     *
+     * {@see heldFor()} answers the same question as an `int`, and handing that int to the gate is
+     * the obvious shape. **IT IS ALSO THE COUPON-CAP FAILURE `CLAUDE.md` section 1 MEASURED**, in
+     * the form that looks safest: a decision resting on a SUM over rows other writers add to,
+     * taken BEFORE the write. Measured there on MariaDB 10.11 with 8 concurrent redemptions of a
+     * coupon capped at 1 — a plain read answers the snapshot pinned at the transaction's first
+     * consistent read, so `lockForUpdate()` on the parent row followed by plain counts wrote
+     * **8 of 1**, MORE than the unguarded code wrote in the same run, because every waiter on a
+     * lock wakes holding a pre-queue snapshot and the duplicate becomes deterministic.
+     *
+     * Embedding the sum in the UPDATE's own `WHERE` removes the gap rather than guarding it. An
+     * InnoDB UPDATE's reads are CURRENT reads, not snapshot reads, so the subquery sees the latest
+     * committed holds and takes locks on the rows it examines; and the decision and the write are
+     * then one statement, with nothing between them for a concurrent writer to slip into. There is
+     * no transaction to open and no lock to order, which is the mistake *"put the lock first"*
+     * would have been.
+     *
+     * **IT LOCKS ONLY THE ROWS IT EXAMINES BECAUSE OF THE `line_key` INDEX**, and that is not an
+     * optimisation note — `CLAUDE.md` section 1 records a locking read over a JOIN onto an
+     * UNINDEXED table locking the whole of `order_billing_details`, i.e. every tenant's rows. The
+     * `(store_id, line_key)` index (`product_stock_holds_store_line_index`) is what keeps this to
+     * one line of one store, and the predicate is written in that column order for that reason.
+     *
+     * -----------------------------------------------------------------------------------------
+     * THE PREDICATE IS {@see activeFor()}'s, WHICH IS WHY THIS LIVES HERE AND NOT IN THE SERVICE.
+     *
+     * Released, expired and no-expiry holds are excluded by the one private predicate every reader
+     * of this ledger shares. `D-05` names expiry-on-read as load-bearing for the binding decision
+     * precisely because once a hold can refuse a sale, a forgotten hold with no expiry would make
+     * a product unsellable forever. A second copy of that predicate in the stock service would be
+     * a second place to forget it, and the thing it would be forgotten in is a money path.
+     *
+     * --------------------------------------------------------------------------------------------
+     * THE HOLD THIS SALE IS CONSUMING MUST NOT BE SUBTRACTED FROM IT, AND THAT IS NOT HYPOTHETICAL.
+     *
+     * {@see releaseConsumed()} already reads `hold_holder_type` and `hold_holder_id` out of the
+     * stock evidence array and ends exactly that hold one statement AFTER the decrement — it is a
+     * no-op for every caller on the platform as it stands, because none passes those keys. The
+     * moment one does, a binding gate that counted the sale's OWN hold against it would refuse the
+     * sale the hold exists to guarantee: the merchant promises four units, the fulfilment writer
+     * comes to take them, and the gate says there are four promised and refuses. **A reservation
+     * that blocks its own beneficiary is worse than no reservation**, and it would present as
+     * *"out of stock"* on a line with stock on the shelf.
+     *
+     * So `$consuming` is read from the same two evidence keys, by the same reader, and excluded
+     * here. The pair is required together: a holder type with no id, or an id with no type, names
+     * no hold and excludes nothing rather than excluding a whole holder type.
+     *
+     * @param  list<string>  $bindingTypes  from {@see \App\Services\Commerce\HoldBindingPreference::bindingTypesFor()}
+     * @param  array<string, mixed>  $evidence  the stock-write evidence, read for the consumed hold only
+     * @return \Illuminate\Database\Query\Builder|null
+     */
+    public static function bindingHeldQuery(
+        mixed $storeId,
+        mixed $productId,
+        mixed $variantId,
+        array $bindingTypes,
+        array $evidence = []
+    ) {
+        $store = self::id($storeId);
+        $product = self::id($productId);
+
+        $types = array_values(array_filter(
+            $bindingTypes,
+            static fn ($type): bool => is_string($type) && in_array($type, self::HOLDER_TYPES, true)
+        ));
+
+        if ($store === null || $product === null || $types === [] || ! self::available()) {
+            return null;
+        }
+
+        $query = self::activeFor($store)
+            ->where('line_key', self::lineKey($product, self::id($variantId) ?? self::NO_VARIANT))
+            ->whereIn('holder_type', $types);
+
+        /* THE SALE'S OWN HOLD, EXCLUDED. Read with the same two keys and the same strictness as
+           {@see releaseConsumed()}, so the hold this gate ignores is exactly the hold that method
+           will end a moment later -- two readers of one fact, and if they ever disagreed the sale
+           would either be refused by its own promise or leave a hold behind it. */
+        $consumingType = $evidence['hold_holder_type'] ?? null;
+        $consumingId = $evidence['hold_holder_id'] ?? null;
+
+        if (is_string($consumingType) && $consumingType !== '' && $consumingId !== null && $consumingId !== '') {
+            $query->whereNot(static function ($holdOfThisSale) use ($consumingType, $consumingId): void {
+                $holdOfThisSale->where('holder_type', $consumingType)
+                    ->where('holder_id', (string) $consumingId);
+            });
+        }
+
+        /* `COALESCE`, because `SUM()` over no rows is NULL and a NULL in the gate's comparison makes
+           the whole predicate NULL -- which SQL treats as false, so a line with no holds at all
+           would be refused. A projection over an already-filtered query, so it cannot add a row to
+           any result and is declared as such in `BuilderRawQueryVisibilityTest`'s `projection`
+           bucket. **ONLY THE EMBEDDED FORM NEEDS IT**: {@see bindingHeldFor()} reads the same rows
+           with `sum('quantity')`, where PHP turns the NULL into 0 and no raw fragment is needed. */
+        return $query->selectRaw('COALESCE(SUM(quantity), 0)');
+    }
+
+    /**
+     * `D-05` — THE BINDING HELD UNITS ON ONE LINE, AS A NUMBER, FOR A SCREEN RATHER THAN A GATE.
+     *
+     * The same rows {@see bindingHeldQuery()} sums, read as their own statement. **A PLAIN READ IS
+     * CORRECT HERE AND WRONG THERE, AND THE DIFFERENCE IS WHAT THE ANSWER IS USED FOR.** This one
+     * feeds a LABEL -- *in stock*, *out of stock*, *available to order* -- and a label a few
+     * milliseconds stale is a label, not a defect. The gate's answer decides whether units leave a
+     * column, so it has to be part of the UPDATE that takes them; that is why there are two shapes
+     * and not one, and it is also why only one of them carries a raw fragment.
+     *
+     * NO `$evidence` ARGUMENT, DELIBERATELY. The consumed-hold exclusion exists so a sale is not
+     * refused by its own promise; a shopper's label has no sale in flight and no hold of its own,
+     * so there is nothing to exclude and an argument nobody can fill correctly would only invite a
+     * caller to pass the wrong thing.
+     *
+     * Zero for an uninstalled ledger, a store that binds no holder type, a line with no holds, and
+     * a line whose holds have all lapsed or been released -- four different facts that are all
+     * honestly zero binding units.
+     *
+     * @param  list<string>  $bindingTypes  from {@see \App\Services\Commerce\HoldBindingPreference::bindingTypesFor()}
+     */
+    public static function bindingHeldFor(
+        mixed $storeId,
+        mixed $productId,
+        mixed $variantId,
+        array $bindingTypes
+    ): int {
+        $store = self::id($storeId);
+        $product = self::id($productId);
+
+        $types = array_values(array_filter(
+            $bindingTypes,
+            static fn ($type): bool => is_string($type) && in_array($type, self::HOLDER_TYPES, true)
+        ));
+
+        if ($store === null || $product === null || $types === [] || ! self::available()) {
+            return 0;
+        }
+
+        return (int) self::activeFor($store)
+            ->where('line_key', self::lineKey($product, self::id($variantId) ?? self::NO_VARIANT))
+            ->whereIn('holder_type', $types)
+            ->sum('quantity');
+    }
+
+    /**
      * EVERY HELD FIGURE IN ONE STORE, IN ONE PASS, keyed by {@see lineKey()}.
      *
      * One aggregate query whatever the size of the catalogue, which is the shape

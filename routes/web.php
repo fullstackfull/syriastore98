@@ -2393,6 +2393,19 @@ Route::get(
         ->name('stock-hold.store');
     Route::post('stock-hold/{hold}/release', [StockHoldController::class, 'release'])
         ->name('stock-hold.release');
+    /*
+     * `D-05` — WHETHER THIS STORE'S RESERVATIONS BIND ITS SALE GATE.
+     *
+     * A POST on the same first segment, so `ContextualHelp::surfaceForRoute()` resolves it to the
+     * `stock-hold` entry already declared and no second help surface is invented for one form.
+     *
+     * NOT A GET, and on this surface that is the whole point: this is the setting that decides
+     * whether a reserved unit can still be sold to somebody else, so a GET would let an `<img src>`
+     * on any page a signed-in merchant visits change what their shop sells, with no token and no
+     * click. `StateChangingGetInventoryTest` is the standing assertion.
+     */
+    Route::post('stock-hold/binding', [StockHoldController::class, 'binding'])
+        ->name('stock-hold.binding');
 
     /*
      * ---------------------------------------------------------------------------------------------

@@ -2,7 +2,9 @@
 
 namespace Tests\Unit\Commerce;
 
+use App\Services\Commerce\HoldBindingPreference;
 use App\Services\StockHolds;
+use App\Support\Commerce\HoldBindingPolicy;
 use App\Support\Commerce\InventoryQuantities;
 use App\Support\Commerce\SaleAvailability;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -188,6 +190,64 @@ class StockHoldLedgerTest extends TestCase
                 );
             }
         }
+
+        /*
+         * ──────────────────────────────────────────────────────────────────────────────────────
+         * `D-05` ADDED A SECOND SUBTRACTION, IN SQL, AND THE SPELLING LIST ABOVE DID NOT NOTICE.
+         * ──────────────────────────────────────────────────────────────────────────────────────
+         *
+         * `ProductStockService::gate()` now builds `<column> - (<subquery>) >= ?` for a store whose
+         * reservations bind. **IT PASSES EVERY CHECK ABOVE BY ACCIDENT**: the column name is a
+         * variable, so the stripped source holds `$column . ' - ('` and never the literal
+         * `product_stock - ` the list hunts for. That is this project's own recorded census hazard —
+         * a list of dangerous SPELLINGS is always short by the one nobody thought of — arriving in
+         * the census that warns about it, so the second subtraction is DECLARED here rather than
+         * left to be discovered.
+         *
+         * WHY IT IS NOT THE DOUBLE-COUNT THIS CASE EXISTS TO STOP, which is the question that
+         * decides whether it may exist at all. `availableUnits()` subtracts to produce a FIGURE
+         * that is then published to screens and payloads; the gate subtracts inside a PREDICATE
+         * whose only output is whether one UPDATE wrote a row. Neither consumes the other's answer,
+         * so there is no chain along which a held unit can be counted twice — which is exactly what
+         * two readers each deriving `available` and then subtracting again would be. And it cannot
+         * be routed through `availableUnits()` instead: a figure read in PHP and then used as a
+         * write predicate is the coupon-cap shape `CLAUDE.md` section 1 measured writing 8
+         * redemptions of a coupon capped at 1.
+         *
+         * SO THE ASSERTION IS A KEYED ONE AND NOT A SPELLING ONE. The embedded form must be present
+         * in the method that owns it, and the method must still be the only place the embedded
+         * query is used — so moving it, copying it, or replacing it with a read-then-compare all
+         * turn this red.
+         */
+        $service = $this->sourceWithoutComments('app/Services/ProductStockService.php');
+
+        $this->assertStringContainsString(
+            "\$column . ' - (' . \$binding->toSql() . ') >= ?'",
+            $service,
+            'THE GATE\'S SUBTRACTION MOVED OR CHANGED SHAPE. `D-05` requires the binding sum to be '
+            . 'embedded in the UPDATE\'s own WHERE rather than read first: a figure read in PHP and '
+            . 'then used as a write predicate is the measured coupon-cap failure, where '
+            . 'lockForUpdate() on the parent row followed by plain counts wrote MORE duplicates '
+            . 'than no guard at all'
+        );
+
+        $this->assertSame(
+            1,
+            substr_count($service, 'bindingHeldQuery('),
+            'the embedded binding subquery is used in more than one place in the stock service, or '
+            . 'in none. One caller, one predicate: a second one would be a second gate, and a gate '
+            . 'that disagrees with the other half of itself sells a promised unit on one path and '
+            . 'refuses an unpromised one on the other'
+        );
+
+        $this->assertStringNotContainsString(
+            'bindingHeldQuery(',
+            $this->sourceWithoutComments('app/Support/Commerce/SaleAvailability.php'),
+            'the SCREEN is using the gate\'s embedded form. `StockHolds::bindingHeldFor()` is the '
+            . 'reader for a label and `bindingHeldQuery()` is for a predicate; the embedded builder '
+            . 'carries a raw projection a display path has no use for, and the distinction is what '
+            . 'keeps the raw fragment to the one method that needs it'
+        );
     }
 
     public function test_a_negative_held_figure_can_never_add_availability(): void
@@ -633,12 +693,37 @@ class StockHoldLedgerTest extends TestCase
         $this->assertSame(4, StockHolds::heldFor(self::STORE, $mine));
     }
 
-    // ────────────────────────────────────────────────────── THE LEDGER IS NOT THE SALE GATE
+    // ─────────────────────── `D-05`: WHETHER THE LEDGER IS THE SALE GATE IS THE STORE'S DECISION
 
-    public function test_a_hold_does_not_change_what_the_shopper_is_told_or_what_the_gate_does(): void
+    /**
+     * THE PAGE AND THE GATE AGREE, FOR A STORE WHOSE RESERVATIONS DO NOT BIND.
+     *
+     * **THIS CASE USED TO BE UNCONDITIONAL AND ITS NAME SAID SO** — it was
+     * `a_hold_does_not_change_what_the_shopper_is_told_or_what_the_gate_does`, and its message
+     * argued that *"nothing in the ledger is in the sale gate's predicate"*. That was true until
+     * `docs/development/AUTONOMOUS-DECISIONS-2026-12-06.md` `D-05` ruled that reservations DO bind,
+     * per store. **IT IS INVERTED INTO A PAIR RATHER THAN DELETED**, which is the discipline this
+     * file already applies to the census below it: the old behaviour is still reachable — it is what
+     * a store that turns binding off gets — so the assertion that proved it keeps earning its place
+     * instead of being replaced by its opposite.
+     *
+     * The property under test is the AGREEMENT, not either answer. A page that says *in stock*
+     * while the gate refuses and a page that says *out of stock* while the gate accepts are the
+     * same defect, and only one of the two is visible to a merchant testing their own shop.
+     */
+    public function test_a_hold_changes_neither_the_page_nor_the_gate_when_the_store_says_they_do_not_bind(): void
     {
         $product = $this->product(self::STORE, 3);
         $this->hold(self::STORE, $product, 3);
+
+        $this->assertSame(
+            '',
+            HoldBindingPreference::remember(self::STORE, [
+                StockHolds::HOLDER_MERCHANT_COMMITMENT => HoldBindingPolicy::DOES_NOT_BIND,
+                StockHolds::HOLDER_ORDER_FULFILMENT => HoldBindingPolicy::DOES_NOT_BIND,
+            ], 1),
+            'PREMISE: the store could not record the choice this case is about'
+        );
 
         $row = \App\Models\Product::withoutGlobalScopes()->find($product);
 
@@ -647,10 +732,10 @@ class StockHoldLedgerTest extends TestCase
         $this->assertSame(
             SaleAvailability::IN_STOCK,
             $state['state'],
-            'a MERCHANT-side hold made the shopper\'s page say out of stock while the sale gate '
-            . 'still accepted their order -- the page disagreeing with the thing that actually '
-            . 'decides. The gate is the conditional UPDATE ... WHERE product_stock >= ?, which reads '
-            . 'the column alone, and `SaleAvailability` answers for that gate'
+            'a hold made the shopper\'s page say out of stock in a store that has said its '
+            . 'reservations do NOT bind -- the page disagreeing with the thing that actually '
+            . 'decides. `SaleAvailability` answers for the gate and must subtract exactly what the '
+            . 'gate subtracts, which here is nothing'
         );
         $this->assertSame(3, $state['available']);
 
@@ -659,8 +744,331 @@ class StockHoldLedgerTest extends TestCase
 
         $this->assertTrue(
             $outcome['applied'],
-            'a hold FAILED a sale. Nothing in the ledger is in the sale gate\'s predicate, so a hold '
-            . 'cannot refuse a checkout that is already under way'
+            'a hold FAILED a sale in a store that has said its reservations do not bind. The floor '
+            . 'is the pre-`D-05` predicate, so such a store cannot be affected by the ruling at all'
+        );
+        $this->assertSame(
+            0,
+            (int) DB::table('products')->where('id', $product)->value('product_stock'),
+            'the units did not leave the column, so the sale was not really applied'
+        );
+    }
+
+    /**
+     * `D-05` — A BINDING HOLD REFUSES THE SALE, AND THE PAGE SAYS SO FIRST.
+     *
+     * The decision's own stated ground: *"a ledger that never prevents a second sale of the same
+     * unit is a reporting feature, not a reservation."*
+     *
+     * BOTH HALVES IN ONE CASE, DELIBERATELY. The gate refusing while the page still says *in stock*
+     * is the worse of the two failures — the shopper gets as far as checkout and is refused with no
+     * explanation on any screen — so the page is asserted BEFORE the gate, and the raw column is
+     * asserted after, because "the refusal was reported" and "the units stayed" are different facts
+     * and a service return value can only speak to the first.
+     */
+    public function test_a_binding_hold_refuses_the_sale_and_the_page_agrees(): void
+    {
+        $product = $this->product(self::STORE, 3);
+        $this->hold(self::STORE, $product, 3);
+
+        $this->assertSame(
+            HoldBindingPolicy::BINDS,
+            HoldBindingPreference::forStore(self::STORE)[StockHolds::HOLDER_MERCHANT_COMMITMENT],
+            'PREMISE AND THE POINT OF THE DEFAULT: a store that has never opened the setting gets '
+            . '`D-05`\'s answer, not the permissive one. Reading a missing document as "does not '
+            . 'bind" would have made the ruling opt-in, which is `INV-004`\'s *by default* inverted'
+        );
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($product);
+
+        $state = SaleAvailability::forRow($row, true);
+
+        $this->assertSame(
+            SaleAvailability::OUT_OF_STOCK,
+            $state['state'],
+            'the page offered a unit the gate will refuse. This is the disagreement the superseded '
+            . 'version of this case warned about, arriving from the other side'
+        );
+        $this->assertSame(0, $state['available']);
+
+        $service = new \App\Services\ProductStockService();
+        $outcome = $service->decrementProductStock($row, 3, false, false, ['store_id' => self::STORE]);
+
+        $this->assertFalse($outcome['applied'], 'a binding hold did not refuse the sale');
+        $this->assertSame(\App\Services\ProductStockService::INSUFFICIENT, $outcome['reason']);
+        $this->assertSame(
+            3,
+            (int) DB::table('products')->where('id', $product)->value('product_stock'),
+            'THE ASSERTION THAT MATTERS: the refusal was reported AND the units stayed. A return '
+            . 'value saying "not applied" over a column that moved would be the worst of both'
+        );
+    }
+
+    /**
+     * A BINDING HOLD NARROWS THE SALE RATHER THAN BLOCKING IT, which is the arithmetic and not a
+     * flag.
+     *
+     * Five units on the shelf, two promised: three may be sold and the fourth may not. Asserted by
+     * selling the three and then failing on one more, because a predicate that refused everything
+     * whenever ANY hold existed would pass a test that only drove the refusal.
+     */
+    public function test_a_binding_hold_leaves_the_unpromised_units_sellable(): void
+    {
+        $product = $this->product(self::STORE, 5);
+        $this->hold(self::STORE, $product, 2);
+
+        $service = new \App\Services\ProductStockService();
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($product);
+        $this->assertSame(3, SaleAvailability::forRow($row, true)['available']);
+
+        $this->assertTrue(
+            $service->decrementProductStock($row, 3, false, false, ['store_id' => self::STORE])['applied'],
+            'the three units nobody was promised could not be sold'
+        );
+        $this->assertSame(2, (int) DB::table('products')->where('id', $product)->value('product_stock'));
+
+        $this->assertFalse(
+            $service->decrementProductStock(
+                \App\Models\Product::withoutGlobalScopes()->find($product),
+                1,
+                false,
+                false,
+                ['store_id' => self::STORE]
+            )['applied'],
+            'the promised units were sold to somebody else, which is the whole of what `D-05` forbids'
+        );
+        $this->assertSame(2, (int) DB::table('products')->where('id', $product)->value('product_stock'));
+    }
+    /**
+     * THE VARIANT LIMB OF THE GATE, WHOSE STORE COMES FROM SOMEWHERE ELSE ENTIRELY.
+     *
+     * Found by self-applying `.claude/agents/tenant-authz-reviewer.md` to the `D-05` diff rather
+     * than by a red test, which is the honest provenance: every other case here drives
+     * {@see \App\Services\ProductStockService::decrementProductStock()}, and the variant limb
+     * resolves its store by a DIFFERENT route — `product_variants.store_id` is nullable and
+     * frequently NULL, so {@see \App\Services\ProductStockService::bindingHolds()} reads the PARENT
+     * product's `store_id`. A gate that is correct for a product can therefore be wrong for a
+     * variant, in the fail-open direction: a store id of 0 returns `null` and restores the pre-`D-05`
+     * predicate, which would sell promised units with no error anywhere.
+     *
+     * SO THE FIRST ASSERTION IS THE PREMISE THAT MAKES THE REST MEAN ANYTHING: the variant's own
+     * `store_id` is NULL in the table. Without it a reader cannot tell whether the gate found the
+     * store on the variant or on its parent, and the case would pass either way — the shape
+     * CLAUDE.md calls a test that passes for the wrong reason.
+     *
+     * THE THIRD BLOCK IS THE ONE THAT PROVES THE *PER-STORE DOCUMENT* WAS READ and not merely a
+     * default: the same sale, the same NULL variant, succeeds once this store says reservations do
+     * not bind. A `bindingTypesFor()` keyed on the wrong store would answer `D-05`'s defaults and
+     * refuse.
+     */
+    public function test_a_binding_hold_refuses_a_variant_sale_and_the_store_comes_from_the_parent(): void
+    {
+        $product = $this->product(self::STORE, 0);
+        $variant = $this->variant($product, 5, null, 'not_allow');
+
+        $this->assertNull(
+            DB::table('product_variants')->where('id', $variant)->value('store_id'),
+            'PREMISE: this case is only evidence about the parent lookup while the variant itself '
+            . 'carries no store. A fixture that filled the column would prove nothing about which '
+            . 'of the two rows the gate read'
+        );
+
+        $this->assertSame('', $this->hold(self::STORE, $product, 4, ['variant_id' => $variant]));
+
+        $variantRow = \App\Models\ProductVariant::query()->find($variant);
+        $productRow = \App\Models\Product::withoutGlobalScopes()->find($product);
+
+        $state = SaleAvailability::forRow($variantRow, true, true, $productRow);
+        $this->assertSame(
+            1,
+            $state['available'],
+            'the shopper was offered units this store has already promised on a variant'
+        );
+
+        $service = new \App\Services\ProductStockService();
+
+        $this->assertFalse(
+            $service->decrementVariantStock($variantRow, 2, false, false, ['store_id' => self::STORE])['applied'],
+            'THE DEFECT THIS CASE EXISTS FOR: four of five units are promised and two were sold. A '
+            . 'store id read off the NULL variant column would be 0, which fails the gate open to '
+            . 'the pre-`D-05` predicate and leaves no trace'
+        );
+        $this->assertSame(
+            5,
+            (int) DB::table('product_variants')->where('id', $variant)->value('stock'),
+            'the refusal was reported and the units moved anyway'
+        );
+
+        $this->assertTrue(
+            $service->decrementVariantStock(
+                \App\Models\ProductVariant::query()->find($variant),
+                1,
+                false,
+                false,
+                ['store_id' => self::STORE]
+            )['applied'],
+            'the gate blocked the one unit nobody was promised, so it is refusing on the presence of '
+            . 'a hold rather than on the arithmetic'
+        );
+        $this->assertSame(4, (int) DB::table('product_variants')->where('id', $variant)->value('stock'));
+
+        HoldBindingPreference::remember(
+            self::STORE,
+            [StockHolds::HOLDER_MERCHANT_COMMITMENT => HoldBindingPolicy::DOES_NOT_BIND],
+            1
+        );
+
+        $this->assertTrue(
+            $service->decrementVariantStock(
+                \App\Models\ProductVariant::query()->find($variant),
+                4,
+                false,
+                false,
+                ['store_id' => self::STORE]
+            )['applied'],
+            'THE PER-STORE DOCUMENT WAS NOT REACHED THROUGH THE PARENT. This store has said its '
+            . 'reservations do not bind and the sale was still refused, which means the preference '
+            . 'was looked up under some other store id -- or under none'
+        );
+        $this->assertSame(0, (int) DB::table('product_variants')->where('id', $variant)->value('stock'));
+    }
+
+    /**
+     * `D-05` — AN EXPIRED HOLD BINDS NOTHING, AND THE DECISION NAMES THIS AS LOAD-BEARING.
+     *
+     * *"Expiry-on-read, where a hold with no expiry reads as expired, is load-bearing for this
+     * decision and must not be weakened."* Once a hold can refuse a sale, a forgotten one would
+     * make a product unsellable forever with no screen that explains it — a bookkeeping slip
+     * becoming lost revenue. Driven through the ledger's own predicate by backdating the row,
+     * because `StockHolds::place()` refuses a past expiry at the door.
+     */
+    public function test_an_expired_binding_hold_does_not_refuse_a_sale(): void
+    {
+        $product = $this->product(self::STORE, 2);
+        $this->hold(self::STORE, $product, 2);
+
+        $this->assertSame(2, StockHolds::heldFor(self::STORE, $product), 'PREMISE: the hold is live');
+
+        DB::table('product_stock_holds')
+            ->where('store_id', self::STORE)
+            ->update(['expires_at' => now()->subDay()]);
+
+        $this->assertSame(
+            0,
+            StockHolds::heldFor(self::STORE, $product),
+            'PREMISE: expiry-on-read did not drop the lapsed hold, so this case would prove nothing'
+        );
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($product);
+
+        $this->assertSame(SaleAvailability::IN_STOCK, SaleAvailability::forRow($row, true)['state']);
+        $this->assertTrue(
+            (new \App\Services\ProductStockService())
+                ->decrementProductStock($row, 2, false, false, ['store_id' => self::STORE])['applied'],
+            'a LAPSED reservation refused a sale, which would make a forgotten hold permanent'
+        );
+    }
+
+    /**
+     * `D-05` — THE SALE THAT CONSUMES A HOLD IS NOT REFUSED BY ITS OWN HOLD.
+     *
+     * The failure this guards is the one a reader of the gate will not predict: the merchant
+     * promises two units, the fulfilment writer comes to take them, and a gate that counted the
+     * sale's OWN hold against it refuses the sale the hold exists to guarantee. It would present as
+     * *"out of stock"* on a line with units on the shelf.
+     *
+     * NO CALLER PASSES THESE KEYS TODAY — `StockHolds::releaseConsumed()` is a no-op for every
+     * stock path on the platform, asserted elsewhere in this file — so this case is the only thing
+     * standing between the next caller that does and a reservation that blocks its beneficiary.
+     */
+    public function test_the_sale_consuming_a_hold_is_not_refused_by_it(): void
+    {
+        $product = $this->product(self::STORE, 2);
+        $this->hold(self::STORE, $product, 2);
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($product);
+        $service = new \App\Services\ProductStockService();
+
+        $this->assertFalse(
+            $service->decrementProductStock($row, 2, false, false, ['store_id' => self::STORE])['applied'],
+            'PREMISE: without the consuming keys this sale IS refused, so the next assertion is '
+            . 'measuring the exclusion and not an absent gate'
+        );
+
+        $this->assertTrue(
+            $service->decrementProductStock(
+                \App\Models\Product::withoutGlobalScopes()->find($product),
+                2,
+                false,
+                false,
+                [
+                    'store_id' => self::STORE,
+                    'hold_holder_type' => StockHolds::HOLDER_MERCHANT_COMMITMENT,
+                    'hold_holder_id' => 'ref-' . $product,
+                ]
+            )['applied'],
+            'the sale that the hold was placed FOR was refused by that hold'
+        );
+
+        $this->assertSame(0, (int) DB::table('products')->where('id', $product)->value('product_stock'));
+        $this->assertSame(
+            0,
+            StockHolds::heldFor(self::STORE, $product),
+            'the consumed hold outlived the sale, so its units would be subtracted a second time'
+        );
+    }
+
+    /**
+     * A BINDING HOLD IN ANOTHER STORE CANNOT REFUSE THIS STORE'S SALE.
+     *
+     * `product_stock_holds` has no Eloquent model and no global scope, so the explicit `store_id`
+     * in `StockHolds::activeFor()` is the whole of the isolation — and this is the first slice in
+     * which forgetting it would REFUSE A SALE rather than overstate a figure. A merchant losing
+     * orders because another tenant reserved stock is a defect nobody would diagnose from their own
+     * shop.
+     */
+    public function test_another_stores_binding_hold_does_not_refuse_this_stores_sale(): void
+    {
+        $mine = $this->product(self::STORE, 2);
+        $theirs = $this->product(self::OTHER_STORE, 2);
+
+        $this->hold(self::OTHER_STORE, $theirs, 2);
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($mine);
+
+        $this->assertSame(SaleAvailability::IN_STOCK, SaleAvailability::forRow($row, true)['state']);
+        $this->assertTrue(
+            (new \App\Services\ProductStockService())
+                ->decrementProductStock($row, 2, false, false, ['store_id' => self::STORE])['applied'],
+            'another store\'s reservation refused this store\'s sale'
+        );
+        $this->assertSame(
+            2,
+            StockHolds::heldFor(self::OTHER_STORE, $theirs),
+            'and their hold was consumed by our sale, which is the same defect in the other direction'
+        );
+    }
+
+    /**
+     * A PRODUCT THAT PERMITS BACKORDERS HAS NO GATE FOR A RESERVATION TO BIND.
+     *
+     * The binding predicate is added INSIDE the caller's existing oversell condition, so a merchant
+     * who has said *"sell past zero"* has already said the larger thing. Keeping that one decision
+     * in one place is what stops `D-05` from quietly re-inverting `J74`.
+     */
+    public function test_a_product_that_permits_backorders_is_not_gated_by_a_hold(): void
+    {
+        $product = $this->product(self::STORE, 1, 'allow');
+        $this->hold(self::STORE, $product, 1);
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($product);
+
+        $this->assertTrue(
+            (new \App\Services\ProductStockService())
+                ->decrementProductStock($row, 5, false, false, ['store_id' => self::STORE])['applied'],
+            'a reservation gated a product whose merchant permits overselling, which re-inverts the '
+            . 'owner\'s `J74` through a different door'
         );
     }
 

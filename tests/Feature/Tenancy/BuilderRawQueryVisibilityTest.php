@@ -698,7 +698,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    roster proved reads any tenant's figures (`mutate-inv002-stock-hold-api.py`,
                    "the fail-closed limb"). It is `whereRaw` rather than an early return so the
                    closure has one exit and every limb below it keeps handling an empty result. */
-                'app builder-raw' => 88,
+                /* 88 -> 90 on 2026-12-06 [`D-05`, the hold-binding sale gate]. TWO builder-raw
+                   lines, both on the gate's own path and each classified below:
+                     - `StockHolds::bindingHeldQuery()`  `selectRaw('COALESCE(SUM(quantity), 0)')`
+                       -- a PROJECTION, which cannot add a row to any result;
+                     - `ProductStockService::gate()`     `whereRaw('<col> - (<subquery>) >= ?')`
+                       -- a CONJUNCTIVE FILTER, ANDed onto a `whereKey()`'d UPDATE.
+                   THE SECOND IS ALSO THE SLICE'S ONE DYNAMIC FRAGMENT and is declared in
+                   `DYNAMIC_RAW_FRAGMENTS` with its mechanism. Worth recording for the next lane:
+                   the slice's author predicted "none of the raw buckets move" because the slice
+                   adds no `DB::` facade entry point, and FOUR assertions in this file moved. The
+                   two censuses answer different questions -- one counts facade entry points, this
+                   one counts raw TEXT however it is written -- so a builder method carrying raw SQL
+                   is invisible to the first by construction and central to the second. */
+                'app builder-raw' => 90,
                 /* 23 -> 24 [2026-12-06, `INV-002`]: `StockHolds::heldAcross()`'s
                    `DB::raw('SUM(quantity) as units')`, the one aggregate the reservation ledger
                    needs -- the held units per line, read in a single statement rather than one
@@ -764,8 +777,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
         /* 132 -> 133 [2026-12-06, `INV-002`, the admin API read door]: the one
            `whereRaw('1 = 0')` fail-closed limb. DERIVED from the map, so it is its sum and must
            never be reconciled on its own. */
+        /* 133 -> 135 [2026-12-06, `D-05`, the hold-binding sale gate]: the `selectRaw` projection
+           and the `whereRaw` conjunctive filter named at the map above, one each. DERIVED from the
+           map, so it is its sum (90 + 24 + 17 + 4) and must never be reconciled on its own. */
         $this->assertSame(
-            133,
+            135,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -891,6 +907,41 @@ class BuilderRawQueryVisibilityTest extends TestCase
         'app/Services/ProductCollectionResolver.php' => [
             'count' => 2,
             'mechanism' => 'column taken from a closed map with a default denial, value bound',
+        ],
+
+        /* `D-05`'s SALE GATE (2026-12-06). `ProductStockService::gate()` writes
+           `$column . ' - (' . $binding->toSql() . ') >= ?'`, which this census calls dynamic
+           because neither part is a compile-time literal -- correctly, and the whitelist being
+           conservative in the right direction. READ AT EVERY CALLER, which is what this file's own
+           failure message demands before a declaration is written, and there are exactly TWO:
+             - `decrementProductStock()` passes the literal `'product_stock'`;
+             - `decrementVariantStock()` passes the literal `'stock'`.
+           No caller supplies the column, and `gate()` is `private`, so no other caller can exist
+           without an edit to this file's figures. The second part, `Builder::toSql()`, is SQL the
+           query builder produced for a builder constructed ENTIRELY INSIDE
+           `StockHolds::bindingHeldQuery()`: a constant table name, a `where` on `store_id`, a
+           `whereIn` over a vocabulary-checked holder-type list, and the expiry predicates. Every
+           VALUE in it is a `?` placeholder, and the values travel separately through
+           `getBindings()`, merged ahead of the quantity. Measured on the compiled statement: 8
+           where-bindings, all placeholders, no interpolated byte.
+
+           AND IT NARROWS. The fragment is ANDed onto an UPDATE already keyed by `whereKey()`, so
+           whatever it says it can only REFUSE a row that would otherwise have been written -- which
+           is also the slice's safety property: the gate turns `stock >= qty` into
+           `stock - held >= qty` with `held >= 0`, so it can only ever refuse MORE, never less.
+
+           WHY RAW AT ALL: `column - (subquery) >= value` has no builder spelling, and the whole
+           point of `D-05` is that the comparison happen INSIDE the one atomic conditional UPDATE.
+           A separate read followed by a comparison is the shape that oversells, and it is not a
+           theory -- `tests/Support/Security/bin/verify-d05-hold-binding-on-mysql.php` keeps both
+           broken shapes as permanent controls on MariaDB, and BOTH sold a promised unit, the second
+           with `lockForUpdate()` held, because under REPEATABLE READ a plain count answers the
+           snapshot pinned by the transaction's first read. */
+        'app/Services/ProductStockService.php' => [
+            'count' => 1,
+            'mechanism' => 'column is a literal at both (and only) call sites; subquery is '
+                . 'Builder::toSql() with every value bound via getBindings(); fragment is '
+                . 'conjunctive on a whereKey()\'d UPDATE, so it can only refuse',
         ],
 
         /* A TERNARY OVER TWO LITERALS, behind `in_array($items, ['one','several'], true)` on the
@@ -1326,7 +1377,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    result, so it is a projection by the bucket's own definition. `refusal`,
                    `conjunctive filter` and `can widen` did not move -- `can widen` being the only
                    one of the four whose movement would be a finding rather than bookkeeping. */
-                'projection' => 83,
+                /* projection 83 -> 84 and conjunctive filter 85 -> 86 [2026-12-06, `D-05`'s sale
+                   gate]: the two lines named at the blind-spot figure above, one each. The
+                   `selectRaw` is a `COALESCE(SUM(...))` on an existing `activeFor()` builder and
+                   cannot add a row to any result; the `whereRaw` subtracts the held sum inside the
+                   UPDATE's predicate and is conjunctive with `whereKey()`, so it narrows. Neither
+                   can widen, and `can widen` stays at 2. */
+                'projection' => 84,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
@@ -1349,7 +1406,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                'conjunctive filter' => 86,
                 'can widen' => 2,
             ],
             $counts,

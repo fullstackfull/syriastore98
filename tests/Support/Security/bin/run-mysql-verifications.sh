@@ -566,6 +566,22 @@ run_one verify-stock-oversell-concurrency-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=oversell_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# `D-05` (docs/development/AUTONOMOUS-DECISIONS-2026-12-06.md): reservations BIND the sale gate, per store. The gate is now
+# `<column> - (<binding-hold subquery>) >= ?` inside the conditional UPDATE, and the whole reason it is embedded rather than read first
+# is engine behaviour the suite cannot show. This script keeps BOTH broken shapes as PERMANENT CONTROLS and requires each to oversell
+# on this engine, so a pass of the real shape cannot be the instrument being blind: shape 1 reads the held sum and then issues the
+# pre-D-05 gate, and shape 2 is the coupon-cap shape -- a PLAIN read first (which is what the order path really does), then
+# `lockForUpdate()`, then a plain SUM that answers the snapshot the plain read already pinned. MEASURED 2026-12-06 on
+# 10.11.14-MariaDB, REPEATABLE-READ: both controls SOLD the promised unit, shape 2 with the row lock held -- which is the measurement
+# that says "put the lock first" is not the correction. It also observes the real lock contention (the second writer BLOCKS, then is
+# refused against the committed value), the consumed-hold exclusion without which a reservation refuses its own beneficiary,
+# expiry-on-read in all three of its forms (lapsed, NO expiry, released) because D-05 names it load-bearing, and that another store's
+# hold cannot refuse this store's sale -- the first slice where forgetting the tenant predicate LOSES ORDERS rather than overstating a
+# figure. 27 checks.
+run_one verify-d05-hold-binding-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=d05_binding_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
 # The domain-identity audit (docs/development/phase-1/P01-DOMAIN-IDENTITY-AUDIT.md). Two of that audit's claims are engine-dependent and
 # the Feature suite runs on SQLite, so the suite is the wrong instrument for both. This script settled one of them AGAINST the audit's
 # first draft -- it claimed a null slug is stored and that getStore() then fails open through whereNull, citing production's

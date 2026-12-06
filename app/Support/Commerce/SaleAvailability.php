@@ -2,7 +2,10 @@
 
 namespace App\Support\Commerce;
 
+use App\Models\Product;
 use App\Models\Setting;
+use App\Services\Commerce\HoldBindingPreference;
+use App\Services\StockHolds;
 
 /**
  * `INV-004` / `INV-006` / `INV-009` AT THE POINT OF SALE — WHAT THE SHOPPER MUST BE TOLD.
@@ -103,7 +106,7 @@ final class SaleAvailability
      * @param  bool   $isVariant    read `stock` rather than `product_stock`
      * @return array{state: string, available: int, sellable: bool, counted: bool}
      */
-    public static function forRow(mixed $row, bool $storeCounts, bool $isVariant = false): array
+    public static function forRow(mixed $row, bool $storeCounts, bool $isVariant = false, mixed $owner = null): array
     {
         /*
          * CLAUSE 1 — the store does not manage stock, so nothing refuses anything and the page must
@@ -128,20 +131,46 @@ final class SaleAvailability
          * `INV-009`'s clamp, from the ONE place it lives, so a negative can never read as a
          * quantity available for immediate sale.
          *
-         * `NO_HOLDS` IS PASSED EXPLICITLY, 2026-12-06, and it is a decision rather than a default.
-         * This method answers *what the sale gate will do with this row right now*, and that gate is
-         * `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?`, which reads the
-         * stock column and nothing else. `INV-002`'s hold ledger is a MERCHANT-side commitment: a
-         * held unit is not yet sold, so subtracting it here would tell a shopper a product is out of
-         * stock while the gate still accepted their order -- the page disagreeing with the thing
-         * that actually decides. It would also add a ledger query to every row of every listing,
-         * where this method is called per row.
+         * ------------------------------------------------------------------------------------
+         * THIS PASSED `NO_HOLDS` UNTIL `D-05`, AND THE OLD ARGUMENT IS WORTH KEEPING BECAUSE IT
+         * WAS RIGHT AND IS NOW BACKWARDS.
          *
-         * The merchant's «المتاحة» -- what is free to COMMIT to somebody else -- is
-         * `InventoryQuantities::forProduct()`, which passes the real held figure to this same
-         * method. One subtraction, two questions, and the one that is not asked here says so.
+         * It read: *"a held unit is not yet sold, so subtracting it here would tell a shopper a
+         * product is out of stock while the gate still accepted their order -- the page
+         * disagreeing with the thing that actually decides."* Correct, word for word, while the
+         * gate read the stock column alone. `docs/development/AUTONOMOUS-DECISIONS-2026-12-06.md`
+         * `D-05` rules that a reservation BINDS the sale gate, per store, so the gate now subtracts
+         * binding holds -- and the SAME argument, unchanged, now requires this method to subtract
+         * them too. Leaving `NO_HOLDS` here would produce exactly the disagreement that sentence
+         * warns about, with the sides swapped: the page says *in stock*, the shopper reaches
+         * checkout, and the gate refuses with no explanation anywhere.
+         *
+         * **THE RULE THAT DID NOT CHANGE IS THE ONE THAT MATTERS: THIS METHOD ANSWERS FOR THE
+         * GATE.** It subtracts what the gate subtracts, which is why the figure comes from the same
+         * store policy and the same ledger predicate rather than from a second reading of either.
+         * `StockHoldLedgerTest` asserts the agreement in BOTH directions -- a store whose policy
+         * binds and a store whose policy does not -- so neither side can move alone.
+         *
+         * THE SECOND HALF OF THE OLD ARGUMENT WAS A PERFORMANCE ONE AND IT WAS MEASURED RATHER
+         * THAN INHERITED: *"it would also add a ledger query to every row of every listing, where
+         * this method is called per row."* There is no such listing. `forRow()` and
+         * `forCartLine()` together have FOUR callers in the whole tree -- the product DETAIL page
+         * (one row), `Cart::cart_list()` and `Api\ApiController::cart_list()` (per basket line) and
+         * `InventoryQuantities`' own doc reference. A basket is a handful of lines, not a
+         * catalogue. Had a listing existed, the fix would have been
+         * `StockHolds::heldAcross()` once per page rather than `NO_HOLDS` on every row, because a
+         * figure is not made correct by being cheap.
+         *
+         * The merchant's «المتاحة» -- what is free to COMMIT to somebody else -- remains
+         * `InventoryQuantities::forProduct()`, and it still subtracts EVERY hold rather than only
+         * the binding ones: a merchant asking what they may promise must not be offered units they
+         * have already promised, whatever their sale gate does about it. Two questions, two
+         * subtractions, and this is the one that answers for the gate.
          */
-        $available = InventoryQuantities::availableUnits($recorded, InventoryQuantities::NO_HOLDS);
+        $available = InventoryQuantities::availableUnits(
+            $recorded,
+            self::bindingHeld($row, $isVariant, $owner)
+        );
 
         if ($available > 0) {
             return self::result(self::IN_STOCK, $available, true, true);
@@ -188,9 +217,15 @@ final class SaleAvailability
      */
     public static function forCartLine(mixed $product, mixed $variant, bool $storeCounts): array
     {
+        /* THE PRODUCT IS HANDED DOWN AS THE VARIANT'S OWNER, and it is not a convenience.
+           `product_variants.store_id` is `->nullable()` and only the merchant product form fills
+           it, so a variant row cannot be asked which store it belongs to -- the answer has to come
+           from its parent, exactly as `StockHolds::lockedTarget()` and `StocktakeController::line()`
+           establish it. This caller already holds that parent, so passing it costs nothing and
+           saves `forRow()` a query it would otherwise have to run per basket line. */
         return $variant === null || $variant === false
             ? self::forRow($product, $storeCounts)
-            : self::forRow($variant, $storeCounts, true);
+            : self::forRow($variant, $storeCounts, true, $product);
     }
 
     /**
@@ -372,6 +407,53 @@ final class SaleAvailability
         $raw = self::attribute($row, 'track_stock');
 
         return ! (is_numeric($raw) && (int) $raw === 0);
+    }
+
+    /**
+     * `D-05` — THE BINDING HELD UNITS THE SALE GATE WILL SUBTRACT FROM THIS ROW.
+     *
+     * Zero whenever the gate would subtract nothing: no ledger, a store that binds no holder type,
+     * a line with no live holds, or a row whose store cannot be established. **THE LAST OF THOSE IS
+     * FAIL-OPEN AND IT MATCHES THE GATE DELIBERATELY** -- `ProductStockService::bindingHolds()`
+     * returns `null` in the same case and keeps the pre-`D-05` predicate, so a row with no readable
+     * tenant is sellable and labelled sellable. The two agreeing is the property; a page that
+     * refused where the gate accepts would be the same defect as the reverse.
+     *
+     * THE STORE COMES FROM THE ROW, OR FROM ITS PARENT PRODUCT FOR A VARIANT, AND NEVER FROM
+     * `getCurrentStore()`. This runs on a storefront page and in a cart, where the principal is a
+     * `Customer` on the `customers` guard: `getCurrentStore()` reads the DEFAULT guard, so it is
+     * null for a shopper and -- for one who also holds a panel login, which registration being open
+     * makes ordinary -- it answers for THAT MERCHANT'S store. That is the measured trap in
+     * `CLAUDE.md` section 1 and the reason this method takes a row rather than an id.
+     *
+     * @param  mixed  $owner  the parent Product when `$row` is a variant; null otherwise
+     */
+    private static function bindingHeld(mixed $row, bool $isVariant, mixed $owner): int
+    {
+        $productId = $isVariant
+            ? (int) (self::attribute($row, 'product_id') ?? 0)
+            : (int) (self::attribute($row, 'id') ?? 0);
+
+        if ($productId < 1) {
+            return 0;
+        }
+
+        $storeId = $isVariant
+            ? (int) (self::attribute($owner, 'store_id')
+                ?? Product::query()->whereKey($productId)->value('store_id')
+                ?? 0)
+            : (int) (self::attribute($row, 'store_id') ?? 0);
+
+        if ($storeId < 1) {
+            return 0;
+        }
+
+        return StockHolds::bindingHeldFor(
+            $storeId,
+            $productId,
+            $isVariant ? (int) (self::attribute($row, 'id') ?? 0) : StockHolds::NO_VARIANT,
+            HoldBindingPreference::bindingTypesFor($storeId)
+        );
     }
 
     private static function attribute(mixed $row, string $key): mixed

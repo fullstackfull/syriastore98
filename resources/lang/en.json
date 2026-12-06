@@ -6928,5 +6928,15 @@
     "You counted the shelf": "You counted the shelf",
     "Recorded stock": "Recorded stock",
     "Promised": "Promised",
-    "Available to sell": "Available to sell"
+    "Available to sell": "Available to sell",
+    "Reserving units sets them aside. Shoppers cannot buy units you have reserved.": "Reserving units sets them aside. Shoppers cannot buy units you have reserved.",
+    "Do reservations stop a sale?": "Do reservations stop a sale?",
+    "Choose whether a shopper can still buy units you have reserved. This applies to every product in your store.": "Choose whether a shopper can still buy units you have reserved. This applies to every product in your store.",
+    "Reserved units cannot be sold to anyone else": "Reserved units cannot be sold to anyone else",
+    "Reserved units can still be sold": "Reserved units can still be sold",
+    "Default: :choice": "Default: :choice",
+    "Save reservation setting": "Save reservation setting",
+    "You can see this setting but not change it.": "You can see this setting but not change it.",
+    "Your reservation setting has been saved.": "Your reservation setting has been saved.",
+    "Choose whether reserved units can be sold.": "Choose whether reserved units can be sold."
 }

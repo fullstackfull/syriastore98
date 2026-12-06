@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Commerce\HoldBindingPreference;
 use App\Support\Commerce\InventoryQuantities;
 use Illuminate\Support\Facades\Log;
 
@@ -128,7 +129,7 @@ class ProductStockService
         // than abandoning an order whose money is already taken. The atomic
         // conditional UPDATE is still the only write; only its predicate changes.
         if (($this->mustNotOversell($product) || $requireAvailability) && !$allowOversell) {
-            $query->where('product_stock', '>=', $quantity);
+            $this->gate($query, $product, 'product_stock', $quantity, false, $evidence);
         }
 
         $affected = $query->decrement('product_stock', $quantity);
@@ -248,7 +249,7 @@ class ProductStockService
         // than abandoning an order whose money is already taken. The atomic
         // conditional UPDATE is still the only write; only its predicate changes.
         if (($this->mustNotOversell($variant) || $requireAvailability) && !$allowOversell) {
-            $query->where('stock', '>=', $quantity);
+            $this->gate($query, $variant, 'stock', $quantity, true, $evidence);
         }
 
         $affected = $query->decrement('stock', $quantity);
@@ -617,6 +618,147 @@ class ProductStockService
         $remaining = $this->refreshStock($model, $class, $column);
 
         return $this->result(true, self::APPLIED, $units, $remaining);
+    }
+
+    /**
+     * `D-05` — THE SALE GATE'S PREDICATE, WITH BINDING RESERVATIONS SUBTRACTED WHERE THE STORE SAYS
+     * THEY BIND.
+     * ============================================================================================
+     *
+     * One place, because this is the one predicate that decides whether a unit may be sold, and
+     * `decrementProductStock()` and `decrementVariantStock()` differ only in which column and which
+     * row they ask about. Two copies of it would be two chances to bind one and not the other, and
+     * the half that was missed would be the one a matrix product sells from.
+     *
+     * --------------------------------------------------------------------------------------------
+     * WHAT CHANGED ON 2026-12-06, AND WHAT DID NOT.
+     *
+     * Until `D-05` this was `->where($column, '>=', $quantity)` and nothing else, and the service's
+     * own docblock said the ledger *"must not become"* the gate. That claim was correct under the
+     * previous ruling and is now superseded: `docs/development/AUTONOMOUS-DECISIONS-2026-12-06.md`
+     * `D-05` rules that reservations DO bind, as a per-store policy. **A LEDGER THAT NEVER PREVENTS
+     * A SECOND SALE OF THE SAME UNIT IS A REPORTING FEATURE, NOT A RESERVATION** — that sentence is
+     * the decision's own stated ground and it is the whole of why this method exists.
+     *
+     * THE FLOOR IS UNCHANGED. When nothing binds — no ledger table, a store that has turned every
+     * holder type off, an unreadable store or product id — the predicate is exactly the one that
+     * was here before, character for character. So a store with no holds cannot be affected by this
+     * change, and `BackorderPolicy`'s four answers still own whether there is a gate at all: this
+     * runs INSIDE the caller's existing condition, so a merchant who permits backorders has already
+     * said the larger thing and no reservation narrows it.
+     *
+     * --------------------------------------------------------------------------------------------
+     * ONE STATEMENT, WHICH IS WHY THERE IS NO TRANSACTION AND NO LOCK HERE.
+     *
+     * The sum arrives as a SCALAR SUBQUERY ({@see StockHolds::bindingHeldQuery()}) embedded in this
+     * UPDATE's own `WHERE`, not as an `int` read beforehand. `CLAUDE.md` section 1 measured the
+     * alternative on MariaDB 10.11: a decision resting on a plain SUM over rows other writers add
+     * to wrote **8** redemptions of a coupon capped at 1, and `lockForUpdate()` on the parent row
+     * followed by plain counts wrote MORE than the unguarded code, because every waiter on a lock
+     * wakes holding a pre-queue snapshot. An InnoDB UPDATE reads CURRENT versions rather than the
+     * transaction snapshot, so the subquery sees the latest committed holds and locks the rows it
+     * examines — and there is no window between the decision and the write for anything to enter.
+     * **"PUT THE LOCK FIRST" WOULD NOT HAVE FIXED IT; HAVING NO SEPARATE READ IS WHAT FIXES IT.**
+     *
+     * `lockForUpdate()` compiles to nothing on SQLite, so no Feature test in this repository can
+     * fail for any of the above. The evidence is
+     * `tests/Support/Security/bin/verify-d05-hold-binding-on-mysql.php`, which keeps both broken
+     * shapes as permanent controls.
+     *
+     * --------------------------------------------------------------------------------------------
+     * `whereRaw` AND WHY IT CANNOT WIDEN.
+     *
+     * The arithmetic `column - (subquery) >= quantity` has no builder spelling, so this is the one
+     * raw fragment on the path. It is ANDed onto a query already keyed by `whereKey()`, every value
+     * in it is BOUND (the subquery's bindings are merged in its own order, then the quantity), and
+     * the only non-literal text is SQL the query builder produced from a constant table name and a
+     * `whereIn` over a vocabulary-checked list. So it can only ever REFUSE a row this UPDATE would
+     * otherwise have written — declared on that basis in `BuilderRawQueryVisibilityTest`.
+     *
+     * --------------------------------------------------------------------------------------------
+     * THE EVIDENCE IS CARRIED IN FOR ONE REASON AND IT IS NOT LOGGING.
+     *
+     * `$evidence` already travels into both decrement methods and is already read, a few statements
+     * later, by {@see releaseConsumedHolds()} — which ends the hold this sale consumed. The gate
+     * needs the SAME two keys for the opposite purpose: so that hold is not counted AGAINST the
+     * sale it guarantees. No caller passes them today (asserted), so this is inert until one does;
+     * the alternative is a reservation that refuses its own beneficiary, which would present as
+     * *"out of stock"* on a line with units on the shelf.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     * @param  mixed  $row  the Product or ProductVariant being written
+     * @param  array<string, mixed>  $evidence  the stock-write evidence, read for the consumed hold only
+     */
+    private function gate($query, $row, string $column, int $quantity, bool $isVariant, array $evidence): void
+    {
+        $binding = $this->bindingHolds($row, $isVariant, $evidence);
+
+        if ($binding === null) {
+            $query->where($column, '>=', $quantity);
+
+            return;
+        }
+
+        $query->whereRaw(
+            $column . ' - (' . $binding->toSql() . ') >= ?',
+            array_merge($binding->getBindings(), [$quantity])
+        );
+    }
+
+    /**
+     * THE BINDING-HOLD SUBQUERY FOR ONE ROW, or `null` when there is nothing to subtract.
+     *
+     * **THE STORE COMES FROM THE ROW AND, FOR A VARIANT, FROM ITS PARENT PRODUCT — NEVER FROM
+     * `getCurrentStore()` AND NEVER FROM REQUEST INPUT.** Both matter here. This runs on the
+     * checkout path, where the authenticated principal is a `Customer` on the `customers` guard and
+     * `getCurrentStore()` reads the DEFAULT guard — null for a shopper, and for one who also holds
+     * a panel login it answers for THAT MERCHANT (`CLAUDE.md` section 1, measured). And a tenant
+     * predicate built from caller-supplied input is not a tenant check at all.
+     *
+     * `product_variants.store_id` IS NULLABLE, so a variant's store is read from the product it
+     * belongs to — the same confinement `StockHolds::lockedTarget()` and
+     * `StocktakeController::line()` use, and for the same measured reason: keying on the nullable
+     * column lets a legacy row match nobody, or any store.
+     *
+     * Returning `null` when the store cannot be established is FAIL-OPEN, and that is deliberate
+     * and the opposite of what a security reader will expect, so here is the argument. The
+     * alternative is refusing a sale because a product's own `store_id` is unreadable — a shopper
+     * told *"out of stock"* for a row with no tenant, on a path where the money is about to move,
+     * with nothing on any screen that could explain it. The floor is the predicate that was here
+     * before `D-05`, which is the behaviour every one of these rows already had.
+     *
+     * @return \Illuminate\Database\Query\Builder|null
+     */
+    private function bindingHolds($row, bool $isVariant, array $evidence)
+    {
+        if ($row === null || empty($row->id)) {
+            return null;
+        }
+
+        $productId = $isVariant ? (int) ($row->product_id ?? 0) : (int) $row->id;
+
+        if ($productId < 1) {
+            return null;
+        }
+
+        $storeId = $isVariant
+            ? (int) (Product::query()->whereKey($productId)->value('store_id') ?? 0)
+            : (int) ($row->store_id ?? 0);
+
+        if ($storeId < 1) {
+            return null;
+        }
+
+        return StockHolds::bindingHeldQuery(
+            $storeId,
+            $productId,
+            $isVariant ? (int) $row->id : StockHolds::NO_VARIANT,
+            HoldBindingPreference::bindingTypesFor($storeId),
+            /* SO THE HOLD THIS SALE IS CONSUMING IS NOT COUNTED AGAINST IT. The same two keys
+               `releaseConsumed()` reads a moment later; the argument is on
+               {@see StockHolds::bindingHeldQuery()}. */
+            $evidence
+        );
     }
 
     /**

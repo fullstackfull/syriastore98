@@ -35,8 +35,24 @@
 
     <div class="row">
         <div class="col-xl-5">
+            {{-- THE NOTE NOW DEPENDS ON THE STORE'S OWN SETTING, and that is `D-05`'s whole visible
+                 consequence. It read "It does not change what a shopper may buy." unconditionally,
+                 which was true while the sale gate ignored the ledger and is FALSE for a store
+                 whose reservations bind. A note that is wrong about whether a reservation stops a
+                 sale is worse than no note: a merchant reserves units believing they are safe, or
+                 believing they are not. The condition is "does ANY holder type bind", because that
+                 is the question this sentence answers. --}}
+            @php
+                $ssAnyBinding = in_array(
+                    \App\Support\Commerce\HoldBindingPolicy::BINDS,
+                    array_values($binding),
+                    true
+                );
+            @endphp
             <x-ss.card :title="__('Reserve units for something')"
-                :note="__('Reserving units tells you they are promised. It does not change what a shopper may buy.')">
+                :note="$ssAnyBinding
+                    ? __('Reserving units sets them aside. Shoppers cannot buy units you have reserved.')
+                    : __('Reserving units tells you they are promised. It does not change what a shopper may buy.')">
                 @permission('Edit Products')
                     <form method="POST" action="{{ route('stock-hold.store') }}">
                         @csrf
@@ -246,6 +262,75 @@
                         {{ $products->withQueryString()->links('layouts.global-pagination') }}
                     </div>
                 @endif
+            </x-ss.card>
+        </div>
+    </div>
+
+    {{-- ─────────────────────────────────────────────────────────────────────────────────────────
+         `D-05` — DO THIS STORE'S RESERVATIONS STOP A SALE?
+
+         A per-store policy and not a platform one, because merchants legitimately differ and the
+         difference is concrete: a made-to-order workshop reserving units it has not built wants
+         its holds to be bookkeeping, and a stockist promising units off a shelf wants them to be
+         a guarantee. One answer would be wrong for one of them, and the one it was wrong for
+         would find out through a customer complaint.
+
+         ONE ROW PER HOLDER TYPE RATHER THAN A SINGLE SWITCH. "An order waiting to be fulfilled"
+         and "a promise I have made to a customer" are different commitments and a merchant may
+         reasonably treat them differently; collapsing them would be a decision taken on the
+         merchant's behalf by a form.
+
+         `@permission('Edit Products')` MATCHES THIS CONTROLLER'S OWN GATE, which asks
+         `isAbleTo()` alone -- so the screen and the handler refuse the same principals and a
+         merchant is never shown a control that will refuse them. That gate's posture towards the
+         platform operator is this controller's and is deliberately not changed here; the
+         stocktake screen's `$mayWrite` records why the other shape exists.
+         ───────────────────────────────────────────────────────────────────────────────────── --}}
+    <div class="row">
+        <div class="col-xl-7">
+            <x-ss.card :title="__('Do reservations stop a sale?')"
+                :note="__('Choose whether a shopper can still buy units you have reserved. This applies to every product in your store.')">
+                @permission('Edit Products')
+                    <form method="POST" action="{{ route('stock-hold.binding') }}">
+                        @csrf
+
+                        @foreach ($bindingDefaults as $ssType => $ssDefault)
+                            <fieldset class="ss-field">
+                                <legend class="ss-label">{{ __(\App\Services\StockHolds::holderPhrase($ssType)) }}</legend>
+
+                                @foreach ($bindingChoices as $ssChoice)
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio"
+                                            id="binding-{{ $ssType }}-{{ $ssChoice }}"
+                                            name="binding[{{ $ssType }}]"
+                                            value="{{ $ssChoice }}"
+                                            @checked(($binding[$ssType] ?? $ssDefault) === $ssChoice)>
+                                        <label class="form-check-label" for="binding-{{ $ssType }}-{{ $ssChoice }}">
+                                            {{ __(\App\Support\Commerce\HoldBindingPolicy::phrase($ssChoice)) }}
+                                        </label>
+                                    </div>
+                                @endforeach
+
+                                {{-- A SETTING TOLD APART FROM A POLICY. A merchant reading
+                                     "binding" with nothing to say they never chose it cannot tell
+                                     their own decision from the default they inherited. --}}
+                                <span class="ss-stat__hint">{{ __('Default: :choice', ['choice' => __(\App\Support\Commerce\HoldBindingPolicy::phrase($ssDefault))]) }}</span>
+                            </fieldset>
+                        @endforeach
+
+                        <button class="btn btn-primary" type="submit">{{ __('Save reservation setting') }}</button>
+                    </form>
+                @else
+                    {{-- THE FIGURES ARE A READ AND THE SETTING IS A WRITE, so a merchant with
+                         `Manage Products` alone is told what their store does rather than shown a
+                         control that will refuse them. --}}
+                    <p class="ss-stat__hint">{{ __('You can see this setting but not change it.') }}</p>
+
+                    @foreach ($bindingDefaults as $ssType => $ssDefault)
+                        <p><strong>{{ __(\App\Services\StockHolds::holderPhrase($ssType)) }}</strong>
+                            — {{ __(\App\Support\Commerce\HoldBindingPolicy::phrase($binding[$ssType] ?? $ssDefault)) }}</p>
+                    @endforeach
+                @endpermission
             </x-ss.card>
         </div>
     </div>

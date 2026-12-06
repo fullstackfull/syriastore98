@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use App\Services\Commerce\HoldBindingPreference;
 use App\Services\StockHolds;
+use App\Support\Commerce\HoldBindingPolicy;
 use App\Support\Commerce\InventoryQuantities;
 use App\Support\Tenancy\OperatorStoreSelection;
 use Illuminate\Http\RedirectResponse;
@@ -131,7 +133,68 @@ class StockHoldController extends Controller
              * carries the same distinction for the same `D-15` reason.
              */
             'ledgerInstalled' => StockHolds::available(),
+            /*
+             * `D-05` — WHETHER THIS STORE'S RESERVATIONS BIND ITS SALE GATE, PER HOLDER TYPE.
+             *
+             * Complete rather than only what the merchant has chosen, so the form can render every
+             * row with its live answer and a merchant who has never opened this screen sees the
+             * DEFAULTS they are actually running under rather than a set of empty controls. That
+             * distinction is the whole reason `HoldBindingPreference::forStore()` fills the gaps
+             * instead of returning a sparse document.
+             */
+            'binding' => HoldBindingPreference::forStore($storeId),
+            'bindingChoices' => HoldBindingPolicy::CHOICES,
+            /* So the form can say, per row, whether the merchant is looking at their own decision
+               or at the default. A merchant told *"binding"* with no indication that they never
+               chose it cannot tell a setting from a policy. */
+            'bindingDefaults' => array_combine(
+                StockHolds::MERCHANT_HOLDER_TYPES,
+                array_map(
+                    static fn (string $type): string => HoldBindingPolicy::defaultFor($type),
+                    StockHolds::MERCHANT_HOLDER_TYPES
+                )
+            ),
         ]);
+    }
+
+    /**
+     * `D-05` — RECORD WHETHER THIS STORE'S RESERVATIONS BIND ITS SALE GATE.
+     *
+     * `Edit Products` and not `Manage Products`, which is the same split the two write doors beside
+     * this one use: reading what is held is a view of the catalogue, and changing whether a hold can
+     * refuse a shopper's order is an edit to what the shop will sell.
+     *
+     * **THE FORM POSTS ONLY THE TYPES IT RENDERED**, and `HoldBindingPreference::remember()` refuses
+     * a type outside the vocabulary rather than dropping it, so a hand-made request naming a holder
+     * type this screen does not offer is answered instead of half-applied. A screen that silently
+     * ignores a field is a screen a merchant believes they have configured.
+     */
+    public function binding(Request $request): RedirectResponse
+    {
+        [$refusal, $storeId] = $this->gate('Edit Products');
+
+        if ($refusal) {
+            return $refusal;
+        }
+
+        if ($storeId === null) {
+            return redirect()->back()->with('error', __('No store is selected.'));
+        }
+
+        $posted = $request->input('binding');
+
+        $outcome = HoldBindingPreference::remember(
+            $storeId,
+            is_array($posted) ? $posted : null,
+            /* THE OWNER STAMPED ON A NEW `settings` ROW, from the authenticated principal and never
+               from the request. `auth('web')` is NAMED because the default guard is whatever was
+               last signed in and a visitor holds a `web` and a `customers` session at once. */
+            auth('web')->id()
+        );
+
+        return $outcome === ''
+            ? redirect()->back()->with('success', __('Your reservation setting has been saved.'))
+            : redirect()->back()->with('error', __('Choose whether reserved units can be sold.'));
     }
 
     /**

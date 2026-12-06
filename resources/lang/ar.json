@@ -6893,5 +6893,15 @@
     "You counted the shelf": "عددتَ الرفّ",
     "Recorded stock": "المخزون المسجّل",
     "Promised": "موعود",
-    "Available to sell": "متاح للبيع"
+    "Available to sell": "متاح للبيع",
+    "Reserving units sets them aside. Shoppers cannot buy units you have reserved.": "حجز الوحدات يضعها جانباً. لا يمكن للمشترين شراء الوحدات التي حجزتها.",
+    "Do reservations stop a sale?": "هل تمنع الحجوزات البيع؟",
+    "Choose whether a shopper can still buy units you have reserved. This applies to every product in your store.": "اختر ما إذا كان بإمكان المشتري شراء وحدات حجزتها. ينطبق هذا على كل منتجات متجرك.",
+    "Reserved units cannot be sold to anyone else": "لا يمكن بيع الوحدات المحجوزة لأي شخص آخر",
+    "Reserved units can still be sold": "يمكن بيع الوحدات المحجوزة",
+    "Default: :choice": "الافتراضي: :choice",
+    "Save reservation setting": "حفظ إعداد الحجز",
+    "You can see this setting but not change it.": "يمكنك رؤية هذا الإعداد لكن لا يمكنك تغييره.",
+    "Your reservation setting has been saved.": "تم حفظ إعداد الحجز.",
+    "Choose whether reserved units can be sold.": "اختر ما إذا كان يمكن بيع الوحدات المحجوزة."
 }
