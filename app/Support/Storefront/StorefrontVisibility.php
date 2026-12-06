@@ -124,10 +124,28 @@ final class StorefrontVisibility
         return route(\App\Http\Controllers\Seo\PlatformSitemapController::ROBOTS_NAME);
     }
 
-    /** The `<sitemapindex>` that lists every active store, this one included. */
+    /**
+     * The `<sitemapindex>` that lists every active store.
+     *
+     * "this one included" stood here until 2026-12-06 and is no longer unconditional: a store that
+     * asked not to appear in the directory is absent from it. {@see isListedInPlatformDirectory()}.
+     */
     public function sitemapIndexUrl(): string
     {
         return route(\App\Http\Controllers\Seo\PlatformSitemapController::INDEX_NAME);
+    }
+
+    /**
+     * Is this store listed in the platform's public store directory?  `P03-MP-01` §8 bullet 8.
+     *
+     * DERIVED, NOT RESTATED — the same discipline as every other figure on this panel. The answer
+     * comes from `StorefrontDirectoryListing`, which is also what
+     * `PlatformSitemapController::activeStores()` reads, so the panel cannot tell a merchant
+     * something the published document does not say.
+     */
+    public function isListedInPlatformDirectory(): bool
+    {
+        return StorefrontDirectoryListing::isListed((int) $this->store->id);
     }
 
     /**

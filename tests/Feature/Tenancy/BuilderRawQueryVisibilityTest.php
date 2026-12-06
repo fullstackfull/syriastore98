@@ -741,7 +741,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // INTEGRATION 2026-12-06 (lane p-b-inv003): 542 -> 543, agreeing with RawTenancy's
             // re-measured entry-point total. INV-003's StocktakeController::variantLines() is a
             // PLAIN builder read (no whereRaw/selectRaw/DB::raw), so no blind-spot or raw bucket moves.
-            ['app' => 543, 'packages' => 45],
+            // 543 -> 545 [2026-12-06, `P03-MP-01` §8 bullet 8, lane I integration]: the two
+            // `DB::table('settings')` reads in `StorefrontDirectoryListing` (attributed on
+            // `RawQueryTenancyInventoryTest`'s per-directory assertion). Neither is builder-raw --
+            // `where`/`get` with bound params and literal column lists, no `DB::raw`/`selectRaw`/
+            // `whereRaw` -- so the invisible-site figures below do not move. RE-MEASURED, not summed.
+            ['app' => 545, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

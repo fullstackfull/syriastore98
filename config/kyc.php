@@ -275,6 +275,47 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | `J32` — ENCRYPTION AT REST, UNDER A KEY THAT IS NOT `APP_KEY`
+    |--------------------------------------------------------------------------
+    |
+    | `J32` is DECIDED and its deny rules are armed; its own closing sentence
+    | names what was left: *"encryption at rest under a key separate from the
+    | published `APP_KEY` — `APP_KEY` is in git history and unrotated, so it is
+    | an encoding, not a control."*
+    |
+    | THE KEY IS READ FROM THE ENVIRONMENT AND NOWHERE ELSE, and this file ships
+    | NO default for it. A default would be a committed key, which is the thing
+    | the decision is about. `App\Services\Kyc\KycDocumentCipher` additionally
+    | REFUSES a key equal to `APP_KEY` rather than accepting it: a published key
+    | would make every screen say "encrypted at rest" truthfully about a cipher
+    | nobody has to break. 32 bytes, `base64:` prefixed or raw —
+    | `docs/security/KYC-DOCUMENT-ENCRYPTION.md` has the one command.
+    |
+    | `required` IS THE POSTURE AND IT DEFAULTS TO PRODUCTION-ONLY, which is a
+    | decision rather than a convenience. TRUE means the upload door REFUSES
+    | while no usable key is configured: storing passports in plaintext because
+    | a deployment forgot a variable is not a failure mode this feature may
+    | have, and a silent fallback is how a control becomes a claim. FALSE is the
+    | development and test posture, where a refusal would make the whole feature
+    | untestable for everybody — and it is not silent either: every screen that
+    | touches documents says, in both languages, that documents on this
+    | installation are stored unencrypted.
+    |
+    | So an environment stores plaintext only by SAYING SO, and says so to its
+    | users as well as in its configuration.
+    |
+    */
+
+    'encryption' => [
+
+        'key' => env('KYC_DOCUMENT_KEY'),
+
+        'required' => env('KYC_DOCUMENT_ENCRYPTION_REQUIRED', env('APP_ENV') === 'production'),
+
+    ],
+
     'restrictions' => [
 
         'withdrawals' => [
