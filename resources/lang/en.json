@@ -6973,5 +6973,13 @@
     "That person may now review this kind of verification, once they hold the reviewer permission.": "That person may now review this kind of verification, once they hold the reviewer permission.",
     "That delegation had already ended, or there is no such delegation.": "That delegation had already ended, or there is no such delegation.",
     "That person may no longer review verifications.": "That person may no longer review verifications.",
-    "User :id": "User :id"
+    "User :id": "User :id",
+    "Documents cannot be accepted until the platform operator configures the document key.": "Documents cannot be accepted until the platform operator configures the document key.",
+    "This document cannot be opened on this installation. The platform operator has to restore the document key.": "This document cannot be opened on this installation. The platform operator has to restore the document key.",
+    "Your documents are also encrypted while they are stored, under a key the platform holds separately. Somebody who obtained the files alone could not read them.": "Your documents are also encrypted while they are stored, under a key the platform holds separately. Somebody who obtained the files alone could not read them.",
+    "New documents cannot be accepted at the moment. The platform operator has to configure the document key before any verification paper can be uploaded.": "New documents cannot be accepted at the moment. The platform operator has to configure the document key before any verification paper can be uploaded.",
+    "On this installation documents are stored WITHOUT encryption. Do not upload a real identity document here.": "On this installation documents are stored WITHOUT encryption. Do not upload a real identity document here.",
+    "Stored documents are encrypted at rest under a key separate from the application key. A document that will not open is a key problem, not a missing file.": "Stored documents are encrypted at rest under a key separate from the application key. A document that will not open is a key problem, not a missing file.",
+    "No new document can be uploaded by any merchant until the document key is configured. Records already submitted can still be reviewed.": "No new document can be uploaded by any merchant until the document key is configured. Records already submitted can still be reviewed.",
+    "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen.": "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen."
 }

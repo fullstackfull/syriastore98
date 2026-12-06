@@ -168,6 +168,29 @@ final class KycDocumentStore
             );
         }
 
+        /*
+         * `J32`. THE ENCRYPTION POSTURE IS A REFUSAL AND NOT A SILENT FALLBACK.
+         *
+         * When `kyc.encryption.required` is true and no usable key is configured, this door is
+         * CLOSED: storing somebody's passport in plaintext because a deployment forgot a variable
+         * is not a failure mode this feature may have, and a fallback that writes the file anyway
+         * would be the shape that turns a control into a claim.
+         *
+         * IT IS HERE RATHER THAN BESIDE THE WRITE, because `refusalFor()` is the one place this
+         * class decides whether an upload may proceed and `store()`'s own docblock makes "refuse
+         * first, so a rejected file never exists on disk even briefly" the order of operations.
+         * `KycDocumentCipher::seal()` ALSO throws for the same cause -- deliberately, since it is
+         * reachable from anywhere -- and that is not a second decision point: this one keeps the
+         * bytes off the disk, that one keeps the class honest for a future caller that forgot to
+         * ask. Both are driven.
+         */
+        if (KycDocumentCipher::sealingIsRequired() && ! KycDocumentCipher::sealingIsPossible()) {
+            return new KycRefusal(
+                'encryption_unavailable',
+                (string) __('Documents cannot be accepted until the platform operator configures the document key.')
+            );
+        }
+
         $accepted = (array) config('kyc.accepted_extensions', []);
         $maxKb = max(1, (int) config('kyc.max_kilobytes', 8192));
 
@@ -254,8 +277,29 @@ final class KycDocumentStore
          * `UnableToCreateDirectory` instead). A door that handled one shape and not the other would
          * answer a 500 to a full disk in one environment and a refusal in another.
          */
+        /*
+         * `J32`. THE BYTES THAT REACH THE DISK ARE SEALED, AND THE COLUMNS DESCRIBE THE PLAINTEXT.
+         *
+         * `put()` with sealed contents rather than `putFileAs()` with the upload, because the file
+         * that is written is no longer the file that arrived. `$sha256` and `size_bytes` above are
+         * read from the UPLOAD and are deliberately left that way: the hash is an integrity record
+         * of the document, so it must survive a key rotation and must be comparable with what the
+         * reviewer sees, and a hash of the ciphertext would be a hash of an envelope. The same
+         * applies to the size on the merchant's screen -- the number they recognise is their own
+         * file's.
+         *
+         * `file_get_contents($file->getRealPath())` AND NOT `$file->get()`: `getRealPath()` is
+         * already used above for the hash, so one read of the temporary file is the shape this
+         * method already has, and the max upload size is bounded by `kyc.max_kilobytes`.
+         *
+         * `seal()` returns the plaintext unchanged when sealing is neither possible nor required,
+         * which is the development posture `config/kyc.php` documents -- and the screens say so.
+         */
         try {
-            $written = Storage::disk($disk)->putFileAs($directory, $file, $name);
+            $contents = (string) file_get_contents((string) $file->getRealPath());
+            $written = Storage::disk($disk)->put($directory . '/' . $name, KycDocumentCipher::seal($contents));
+        } catch (KycRefusal $refusal) {
+            throw $refusal;
         } catch (\Throwable $e) {
             throw new KycRefusal(
                 'write_failed',
@@ -395,6 +439,34 @@ final class KycDocumentStore
             throw new KycRefusal('missing', (string) __('This document is no longer available.'));
         }
 
+        /*
+         * `J32`. OPENED HERE, SO EVERY READER GETS THE DOCUMENT AND NO READER GETS CIPHERTEXT.
+         *
+         * `open()` branches on the BYTES, not on a column, so a store holding files written before
+         * this change and after it is readable either way and nothing has to be backfilled -- a
+         * backfill over identity documents being exactly the destructive live operation this work
+         * may not perform. A sealed file this installation cannot open THROWS rather than returning
+         * what it found: handing back ciphertext would put an unreadable file in front of a
+         * reviewer as a document, and the download door would label it `image/png`.
+         *
+         * THE REFUSAL IS LOGGED LIKE EVERY OTHER REFUSAL AT THIS DOOR, and with its own reason, so
+         * "nobody could open this document" is distinguishable in the access log from "nobody was
+         * allowed to".
+         */
+        try {
+            $bytes = KycDocumentCipher::open($bytes);
+        } catch (KycRefusal $refusal) {
+            self::refuse($document, (string) $refusal->reason, $actingUser);
+
+            throw $refusal;
+        }
+
+        /*
+         * THE LOGGED SIZE IS THE PLAINTEXT'S, which is why this line sits after the open rather
+         * than before it. An access log recording the envelope's length would disagree with the
+         * `size_bytes` column for every sealed document and with neither for a plain one, which is
+         * the sort of quiet inconsistency that makes a log unusable as evidence.
+         */
         KycAccessLog::record(KycAccessLog::READ, $document, [
             'size_bytes' => strlen($bytes),
         ], $actingUser);

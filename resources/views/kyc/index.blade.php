@@ -93,6 +93,20 @@
         <p class="ss-muted">
             {{ __('Documents you upload here are private. They are never published at a web address, and every time anyone opens one it is recorded in that document\'s access log.') }}
         </p>
+        {{-- `J32`, 2026-12-06. WHAT HAPPENS TO THE BYTES, stated plainly and differently per state,
+             because the one thing a merchant must never read is a claim of encryption on an
+             installation that is not encrypting. `KycDocumentCipher::storageState()` is the single
+             reading; this view picks the merchant's words for it and the operator's queue picks its
+             own, so neither audience gets the other's sentence. --}}
+        <p class="ss-muted" data-ss-kyc-storage="{{ \App\Services\Kyc\KycDocumentCipher::storageState() }}">
+            @if (\App\Services\Kyc\KycDocumentCipher::storageState() === 'sealed')
+                {{ __('Your documents are also encrypted while they are stored, under a key the platform holds separately. Somebody who obtained the files alone could not read them.') }}
+            @elseif (\App\Services\Kyc\KycDocumentCipher::storageState() === 'closed')
+                {{ __('New documents cannot be accepted at the moment. The platform operator has to configure the document key before any verification paper can be uploaded.') }}
+            @else
+                {{ __('On this installation documents are stored WITHOUT encryption. Do not upload a real identity document here.') }}
+            @endif
+        </p>
         {{-- D-29, ruled 2026-12-06. What a lapse costs, stated BEFORE it happens and in full: the
              restriction and its two limits. Saying only what stops working invites the fear that
              the balance itself is at risk, which is the misreading a money message has to close. --}}

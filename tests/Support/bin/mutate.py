@@ -112,9 +112,16 @@ def run(mutations: list[Mutation], timeout: int = 900) -> int:
             with open(m.path, 'w') as handle:
                 handle.write(src.replace(m.old, m.new, 1))
 
+            # `errors='replace'`, AND IT IS A FIXED CRASH RATHER THAN CAUTION. A failing
+            # assertion prints the values it compared, so a test over BINARY content -- a stored
+            # upload, a ciphertext, an image -- puts non-UTF-8 bytes on stdout, and `text=True`
+            # alone raised `UnicodeDecodeError` out of `communicate()`. The mutant was already
+            # reverted by the `finally` below, so nothing was corrupted; what was lost was the
+            # whole run, with a Python traceback where CAUGHT or SURVIVED belonged. Measured
+            # 2026-12-06 by `mutate-j32-document-encryption.py`, whose subject is encrypted files.
             result = subprocess.run(
                 ['php', 'artisan', 'test', m.test_file, '--filter', m.filter],
-                capture_output=True, text=True, timeout=timeout,
+                capture_output=True, text=True, errors='replace', timeout=timeout,
             )
         finally:
             shutil.move(backup, m.path)

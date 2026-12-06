@@ -58,6 +58,19 @@
         <p class="ss-muted">
             {{ __('Opening a document is recorded in that document\'s access log, together with who opened it and when.') }}
         </p>
+        {{-- `J32`, 2026-12-06. THE REVIEWER'S OWN WORDS FOR THE SAME STATE. A reviewer needs to know
+             whether the store they are reading from is encrypted at rest, because it changes what a
+             lost backup costs and whether a document that will not open is a key problem or a
+             missing file. Same single reading, different audience. --}}
+        <p class="ss-muted" data-ss-kyc-storage="{{ \App\Services\Kyc\KycDocumentCipher::storageState() }}">
+            @if (\App\Services\Kyc\KycDocumentCipher::storageState() === 'sealed')
+                {{ __('Stored documents are encrypted at rest under a key separate from the application key. A document that will not open is a key problem, not a missing file.') }}
+            @elseif (\App\Services\Kyc\KycDocumentCipher::storageState() === 'closed')
+                {{ __('No new document can be uploaded by any merchant until the document key is configured. Records already submitted can still be reviewed.') }}
+            @else
+                {{ __('Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen.') }}
+            @endif
+        </p>
         <p class="ss-muted">
             {{ __('Everything already verified is listed further down this page, together with what has lapsed and what lapses soon.') }}
         </p>

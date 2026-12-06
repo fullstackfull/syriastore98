@@ -6938,5 +6938,13 @@
     "That person may now review this kind of verification, once they hold the reviewer permission.": "يمكن لهذا الشخص الآن مراجعة هذا النوع من التوثيق، متى حمل صلاحية المراجعة.",
     "That delegation had already ended, or there is no such delegation.": "كان ذلك التفويض منتهيًا بالفعل، أو لا وجود له.",
     "That person may no longer review verifications.": "لم يعد بإمكان هذا الشخص مراجعة التوثيقات.",
-    "User :id": "المستخدم :id"
+    "User :id": "المستخدم :id",
+    "Documents cannot be accepted until the platform operator configures the document key.": "لا يمكن قبول المستندات حتى يهيّئ مشغّل المنصة مفتاح المستندات.",
+    "This document cannot be opened on this installation. The platform operator has to restore the document key.": "لا يمكن فتح هذا المستند على هذا التثبيت. على مشغّل المنصة استعادة مفتاح المستندات.",
+    "Your documents are also encrypted while they are stored, under a key the platform holds separately. Somebody who obtained the files alone could not read them.": "كما تُشفَّر مستنداتك أثناء تخزينها بمفتاح تحفظه المنصة على حدة. ومن يحصل على الملفات وحدها لا يمكنه قراءتها.",
+    "New documents cannot be accepted at the moment. The platform operator has to configure the document key before any verification paper can be uploaded.": "لا يمكن قبول مستندات جديدة حاليًا. على مشغّل المنصة تهيئة مفتاح المستندات قبل إمكان رفع أي ورقة توثيق.",
+    "On this installation documents are stored WITHOUT encryption. Do not upload a real identity document here.": "على هذا التثبيت تُخزَّن المستندات بدون تشفير. لا ترفع هنا مستند هوية حقيقيًا.",
+    "Stored documents are encrypted at rest under a key separate from the application key. A document that will not open is a key problem, not a missing file.": "المستندات المخزَّنة مشفَّرة في حالة السكون بمفتاح منفصل عن مفتاح التطبيق. والمستند الذي لا يُفتح مشكلة مفتاح، لا ملف مفقود.",
+    "No new document can be uploaded by any merchant until the document key is configured. Records already submitted can still be reviewed.": "لا يمكن لأي تاجر رفع مستند جديد حتى تُهيَّأ مفتاح المستندات. ويمكن مراجعة السجلات المقدَّمة سابقًا كما هي.",
+    "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen.": "المستندات المخزَّنة على هذا التثبيت غير مشفَّرة في حالة السكون. هذا تثبيت تطوير أو اختبار، ويُبلَّغ التجار بالأمر نفسه على شاشتهم."
 }
