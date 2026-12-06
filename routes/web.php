@@ -1555,6 +1555,50 @@ Route::get(
         ->name('platform.incidents.note');
 
     /*
+     * `P01-LEDGER-SEC-32` (d) — THE OPERATOR'S HOST-CLAIM RELEASE PATH, owner decision `D4`.
+     *
+     * After `P1-SEC-32` (a)/(b) a host is held by one store and every other store is refused
+     * permanently, with no expiry and no reclaim — so a host saved by the wrong store LOCKED the
+     * rightful owner out forever. `D4`: *"forced release/transfer is operator-only after verifying
+     * ownership, with previous holder, new holder, operator, reason and time in the audit log; DNS
+     * change alone never transfers a claim"*.
+     *
+     * `PlatformOperatorOnly` here AND the identity test inside both actions AND the same test
+     * inside `HostClaimRelease::release()` — three, not belt-and-braces: `CLAUDE.md` records that
+     * a later declaration of the same method+URI silently replaces this one and drops its
+     * middleware (`GAP-268` found a real duplicate in this file), and on this route that would be
+     * a stranger taking a merchant's domain away.
+     */
+    Route::get('platform/host-claims', [\App\Http\Controllers\SuperAdminHostClaimsController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.host-claims.index');
+
+    Route::post('platform/host-claims/release', [\App\Http\Controllers\SuperAdminHostClaimsController::class, 'release'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.host-claims.release');
+
+    /*
+     * `P01-LEDGER-SEC-32` (c) — THE MERCHANT'S DNS-CONTROL CHALLENGE, owner decision `D-07`.
+     *
+     * A FIRST-PARTY SCREEN because the Domain tab that saves `domains`/`enable_domain` is in the
+     * vendored `Marketing` module, which must not be edited. The CONTROL is host-side — it runs
+     * from the `Setting` model's `saving` event, so the vendored writer passes through it — but a
+     * hook cannot tell a merchant which TXT record to publish, and refusing the save without
+     * telling them would be a lockout.
+     *
+     * NOT operator-gated: this is the merchant's own store. `DomainVerificationController` gates on
+     * `Manage Store Setting` with the operator tested FIRST, because Laratrust has no super-admin
+     * bypass here and `isAbleTo()` alone refuses the platform operator.
+     */
+    Route::get('domain-verification', [\App\Http\Controllers\DomainVerificationController::class, 'index'])
+        ->middleware('auth')
+        ->name('domain.verification.index');
+
+    Route::post('domain-verification/verify', [\App\Http\Controllers\DomainVerificationController::class, 'verify'])
+        ->middleware('auth')
+        ->name('domain.verification.verify');
+
+    /*
      * GAP-192 / SAAS-007 — THE PLATFORM'S OWN REVENUE (MRR/ARR), SEPARATE FROM MERCHANT SALES.
      *
      * A SEPARATE SCREEN FROM `platform/analytics` ON PURPOSE, because the separation IS the

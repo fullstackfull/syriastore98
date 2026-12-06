@@ -1197,7 +1197,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            (`order_refund_settings` 1 -> 2, `orders` 16 -> 17) moved their TOTAL and left their
            no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
            ZERO new cross-tenant reach, which is the only thing this census is for. */
-        $this->assertSame(['app' => 408, 'packages' => 45], $perDir,
+        /* 408 -> 424 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d), lane M]: sixteen statements on `settings` across the two new services and the merchant screen that close P1-SEC-32's remaining halves. TWELVE name `store_id`, FOUR are primary-key writes keyed on a row the same method just read under a `store_id` predicate, and all four are declared with their reason in `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`. */ 
+        $this->assertSame(['app' => 424, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1425,7 +1426,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 449 -> 451 [2026-12-06, `P01-B1`/`P01-B2`]: the two reads of
         // `ModuleStorefrontInputGuard::orderReview()`, both attributed in the per-table rows below
         // (`stores` 33 -> 34, `orders` 17 -> 18).
-        $this->assertSame(453, array_sum($perDir));
+        /* 453 -> 469 with the sixteen above; the directory split is where the reasoning is. */
+        $this->assertSame(469, array_sum($perDir));
     }
 
     /**
@@ -1804,7 +1806,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                is here because a sessions table that stops growing is a session store that stopped
                accepting writes, which signs every principal on the platform out. */
             'sessions' => [1, 1],
-            'settings' => [24, 6],   /* 22 -> 24 AND THE UNSCOPED HALF STAYS AT 6 [2026-12-06, `P01-LEDGER-ORD-09`]: `App\Services\Orders\OrderDocumentToken`'s two statements for the platform signing secret -- the `whereNull('store_id')` read and the insert that writes `store_id => null`. BOTH name `store_id`, so this census counts them aware, and that is accurate rather than flattering here: being PLATFORM-WIDE is the predicate, not the absence of one. It is deliberately not a per-store key -- a per-store secret would mean a credential minted under one slug could not verify under another, and the uris it opens are reached through a store's slug. Raw rather than Eloquent because `Setting` is `Cachable` and an Eloquent read of a row just inserted serves the pre-insert miss for the rest of the process under `CACHE_STORE=array`, which here would mean a second secret per request and every e-mailed link invalid on arrival. */ /* 19 -> 22 AND THE UNSCOPED HALF 5 -> 6 [2026-11-26, OPS-001]: the platform-wide gateway-enablement reader on `/platform/operations`. THREE statements, and the split is the thing to read: TWO carry `store_id` (they `select('name', 'store_id')`, so the string is present and this census counts them as aware -- but they SELECT the column, they do not PREDICATE on it, and they are as platform-wide as the third; the column is selected precisely so the per-store figures can be computed in PHP, which is what the screen shows). The THIRD names it nowhere and is the +1: it counts on/off rows holding a value that is neither `on` nor `off`, a disagreement between the settings WRITER (which stores only those two literals) and most of the product's READERS (which test the row for emptiness and read anything else as switched ON). NONE of the three selects a `value` -- `on`, `off` and the emptiness test are literals in the PREDICATE -- so no credential is read to produce any of it, and `PlatformOperationsMeasurementTest` asserts that against the SQL actually issued rather than against the source. Declared with their reasons in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
+            'settings' => [40, 10],  /* 24 -> 40 AND THE UNSCOPED HALF 6 -> 10 [2026-12-06, `P01-LEDGER-SEC-32` (c)/(d)]: sixteen statements, from `App\Services\HostControlProof` (the DNS-control challenge), `App\Services\HostClaimRelease` (the operator's release path), `HostClaims::claimWouldBeLive()` and `DomainVerificationController`. THE SPLIT IS THE THING TO READ: twelve name `store_id` -- every read, every insert and the one table-wide listing -- and the four that do not are writes keyed on the PRIMARY KEY of a row the same method has just read under a `store_id` predicate, so the id is a scoped read's return value and not a request value. Each of the four is declared by name with its reason in `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`; the release delete is store-less BECAUSE `D4` makes forced release operator-only and the gate is identity (`users.type`), checked in the service, in both actions and on the route. Raw rather than Eloquent for the two reasons both services' docblocks give: `Setting` is `Cachable`, so an Eloquent read of a row just written serves the pre-write miss for the rest of the process under `CACHE_STORE=array` -- which here would mean a challenge token that no longer matches the record the merchant was told to publish -- and `Setting`'s `saving` event IS `HostClaims::assertFree()`, the very rule the challenge is a precondition of. */ /* 22 -> 24 AND THE UNSCOPED HALF STAYS AT 6 [2026-12-06, `P01-LEDGER-ORD-09`]: `App\Services\Orders\OrderDocumentToken`'s two statements for the platform signing secret -- the `whereNull('store_id')` read and the insert that writes `store_id => null`. BOTH name `store_id`, so this census counts them aware, and that is accurate rather than flattering here: being PLATFORM-WIDE is the predicate, not the absence of one. It is deliberately not a per-store key -- a per-store secret would mean a credential minted under one slug could not verify under another, and the uris it opens are reached through a store's slug. Raw rather than Eloquent because `Setting` is `Cachable` and an Eloquent read of a row just inserted serves the pre-insert miss for the rest of the process under `CACHE_STORE=array`, which here would mean a second secret per request and every e-mailed link invalid on arrival. */ /* 19 -> 22 AND THE UNSCOPED HALF 5 -> 6 [2026-11-26, OPS-001]: the platform-wide gateway-enablement reader on `/platform/operations`. THREE statements, and the split is the thing to read: TWO carry `store_id` (they `select('name', 'store_id')`, so the string is present and this census counts them as aware -- but they SELECT the column, they do not PREDICATE on it, and they are as platform-wide as the third; the column is selected precisely so the per-store figures can be computed in PHP, which is what the screen shows). The THIRD names it nowhere and is the +1: it counts on/off rows holding a value that is neither `on` nor `off`, a disagreement between the settings WRITER (which stores only those two literals) and most of the product's READERS (which test the row for emptiness and read anything else as switched ON). NONE of the three selects a `value` -- `on`, `off` and the emptiness test are literals in the PREDICATE -- so no credential is read to produce any of it, and `PlatformOperationsMeasurementTest` asserts that against the SQL actually issued rather than against the source. Declared with their reasons in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
             // 18 -> 19 [GAP-278 / P01-B2]: `OrderCurrencyStamp::configuredSymbolFor()` -- the SYMBOL twin of `configuredCodeFor()` below, same shape and same reason. It reads a NAMED store's `defult_currancy_symbol` then `currency_symbol` with an explicit `store_id` predicate and `orderByDesc('id')` (readers serve the newest duplicate; `settings` has no unique index). Raw and not `GetValueByName` because that helper falls through on a miss to `Utility::Setting()`, which ignores its store id when Auth::check() is true and reads the VIEWER's store -- measured at the checkout: a store with no symbol row served the NEIGHBOUR merchant's symbol to a viewer holding that neighbour's panel session. `symbolFor()` is deliberately NOT routed through it, because five ORDER writers stamp `orders.currency_symbol` from that method. The UNSCOPED half holds at 5. 17 -> 18 [ANA-TOP part 3 AFTER REVIEW]: `OrderCurrencyStamp::configuredCodeFor()` reads a NAMED store's `defult_currancy` then `currency` with an explicit store_id predicate and `orderByDesc('id')` (readers serve the newest duplicate). Raw and not `GetValueByName` for the measured reason the DocumentDirection::ownRow entry below gives -- that helper falls through to `Utility::Setting()`, which ignores its store id when Auth::check() is true and reads the VIEWER's store. The UNSCOPED half holds at 5. 18 -> 17 [ANA-TOP part 3]: the earlier site REMOVED -- `primaryCurrency()` reads through `OrderCurrencyStamp::configuredCodeFor($storeId)`, whose own `Utility::GetValueByName()` carries the `store_id` predicate, so the scoping moved rather than went away and the unscoped half still holds at 5. 17 -> 18 [ANA-TOP]: TopSellersByRevenue::primaryCurrency() read this store's `defult_currancy` with a raw query, WITH a store_id predicate. Its note said the alternative was "a helper that resolves `getCurrentStore()` -- the bug GAP-156 fixed on the customer timeline"; that is only true of a helper called WITHOUT a store id, and passing the reported store's id is the difference. 16 -> 17 with P1-SEC-11 criterion 4's review follow-up (DocumentDirection::ownRow reads the ORDER store's SITE_RTL and invoice_logo rows, WITH a store_id predicate -- see the entry-point note above for why it cannot go through GetValueByName); 15 -> 16 with P1-SEC-11 (OrderController::shippinglabel reads the order store's five address rows, WITH a store_id predicate); earlier: 15 -> 16 with P1-SEC-27 (StoreSettingsAccess::storedRows, WITH a store_id predicate); 16 -> 15 and 9 -> 5 with P1-SEC-29 (HostClaims)
             'shetabit_visits' => [15, 0],   // 16 -> 15 [P05-19]: the operator dashboard's whole-table read is gone (see the entry-point note). It was counted "aware" here while filtering nothing -- LIMIT 1, in the flesh.
             'side_menus_option' => [28, 0],
@@ -2237,7 +2239,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 269 -> 271 [2026-12-06, `P01-B1`/`P01-B2`]: both of
         // `ModuleStorefrontInputGuard::orderReview()`'s reads name their table as a literal, so BOTH
         // land here -- `stores` and `orders`, each attributed in its own row above.
-        $this->assertSame(273, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 273 -> 289 with the sixteen `settings` statements above. */
+        $this->assertSame(289, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2436,7 +2439,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // slug lookup, unscoped BY DESIGN because the row IS the store -- the `stores` row above.
         // Its sibling `orders` read is NOT here: it carries a real `store_id` predicate, written
         // that way precisely so this column could not be flattered by a read of the column.
-        $this->assertSame(123, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 123 -> 127: the four primary-key writes named beside the `settings` row above. The
+           OTHER twelve of the sixteen carry `store_id`, which is why this figure moved by four
+           rather than sixteen -- and it is the figure that would have moved by sixteen if the
+           feature had reached another tenant's settings without a predicate. */
+        $this->assertSame(127, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2745,7 +2752,22 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                disagreement existing in the data ACROSS the platform, which per-store would say
                nothing at all. It selects no `value` column, so it reads no credential, and its
                only reader is the operator-only operations screen. */
-            'settings' => 6,
+            /* 6 -> 10 [2026-12-06, `P01-LEDGER-SEC-32` (c)/(d), lane M]: FOUR primary-key writes,
+               one in `HostControlProof::put()` and three in `HostClaimRelease`. Each is keyed on
+               the id of a row the SAME METHOD read three lines earlier under
+               `->where('store_id', $storeId)`, so the id is a scoped read's return value rather
+               than anything a caller supplied -- which is the shape this inventory already accepts
+               for `OrderExchange` and `GatewayReference`, and is stronger here because no request
+               value reaches these predicates at all. The release DELETE is store-less for a
+               different and deliberate reason: owner decision `D4` makes forced release
+               operator-only, so the gate is IDENTITY (`users.type`, checked in the service, in
+               both controller actions and on the route) and a `store_id` predicate would make the
+               one action that service exists to perform impossible. All four are declared by name
+               with their reason in `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`, and
+               the twelve OTHER new `settings` statements all carry `store_id` -- which is the pair
+               to read, because a feature that reached another tenant's settings rows without a
+               predicate would have moved this figure by sixteen. */
+            'settings' => 10,
             // `order_refunds` => 1 (P1-ORD-12): OrderDocumentAccessGuard::handle() maps a refund id to its order id so that the ORDER's ownership is
             // what gets judged; it returns no refund data to anyone.
             // `store_devices` -- app/Services/StoreNotificationService.php:195. Push-notification

@@ -279,8 +279,16 @@ class RequiredFieldMarkerTest extends TestCase
            this file records that happening (see the notes above). They now carry the marker AND
            `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
            announced as well as drawn. */
-        $this->assertSame(190, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 190 after '
+        /* 190 -> 194 on 2026-12-06 [`P01-LEDGER-SEC-32` (d), lane M]: the FOUR required fields
+           on the operator's host-claim release form (`superadmin/host_claims.blade.php`) --
+           the host, the kind, the reason and the ownership acknowledgement. The last two are
+           required because owner decision `D4` names the reason as one of the five fields the
+           audit record must carry and requires the release to follow "verifying ownership".
+           AND THE RATCHET EARNED ITS KEEP AGAIN: the acknowledgement checkbox shipped
+           `required` with NO marker and this test is what found it, which is the fourth time
+           this file records that -- it now carries the asterisk and `aria-required="true"`. */
+        $this->assertSame(194, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 194 after '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '

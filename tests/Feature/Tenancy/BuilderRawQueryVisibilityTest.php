@@ -442,7 +442,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 408, 'packages' => 45],
+            /* 408 -> 424 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d), lane M] -- the sixteen
+               `settings` statements of the DNS-control challenge and the operator release path.
+               The per-table row in `RawQueryTenancyInventoryTest` carries the full reasoning. */
+            ['app' => 424, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -622,7 +625,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                /* 87 -> 89 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d)]: TWO of the sixteen new
+                   `settings` statements use a raw fragment -- `HostClaimRelease::release()`'s
+                   `whereRaw("REPLACE(LOWER(TRIM(value)), 'www.', '') = ?")` host lookup, which
+                   is `HostClaims::heldByAnotherStore()`'s own comparison copied so the release
+                   path and the claim rule agree on every spelling of a host, and
+                   `HostClaims::claimWouldBeLive()`'s `whereRaw('LOWER(TRIM(name)) = ?')`, which
+                   is the same file's existing name comparison. BOTH are parameter-bound, with
+                   the only interpolation-free constants in the SQL; neither concatenates. */
+                'app builder-raw' => 89,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -675,8 +686,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
            map, so it is its sum and must never be reconciled on its own. */
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 133 [2026-12-06, `P01-LEDGER-SEC-32` (c)/(d), lane M]: the two bound raw
+           fragments named beside the `app builder-raw` figure. DERIVED from the map, so it is its
+           sum and must never be reconciled on its own. */
         $this->assertSame(
-            131,
+            133,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1250,7 +1264,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                /* 85 -> 87 on 2026-12-06: the two raw fragments named beside the
+                   `app builder-raw` figure above. Both are conjunctive filters -- a bound
+                   comparison ANDed into a builder query, never a projection and never dynamic. */
+                'conjunctive filter' => 87,
                 'can widen' => 2,
             ],
             $counts,

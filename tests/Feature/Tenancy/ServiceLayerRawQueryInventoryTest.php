@@ -639,6 +639,56 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'caller has confined the ticket, and `support_conversions.store_id` held the ACTOR\'s '
             . 'store on rows written before `conversion_store()` was fixed, so a predicate on it '
             . 'would understate the response and report a breach against a merchant who answered.',
+
+        /* ---- `P01-LEDGER-SEC-32` (c)/(d), 2026-12-06. FOUR statements across two services, every
+           one of them addressing a `settings` row BY ITS PRIMARY KEY that the SAME METHOD has just
+           read under a `store_id` predicate. That is the shape this list already accepts for
+           `OrderExchange` and `GatewayReference` -- the subject is resolved first, the write is
+           keyed on the resolved row -- and here it is stronger than usual, because the id does not
+           come from a caller at all: it is the return value of a scoped read three lines above, so
+           no request value reaches these predicates. A `store_id` term added beside the primary
+           key would narrow nothing and would read as though the id were untrusted.
+
+           THE OTHER TEN STATEMENTS of these two services are in `$scoped` and that is the pair to
+           read: every read, every insert and the only table-wide listing name `store_id`, so a
+           feature that reached another tenant's settings would have moved THAT figure. Both
+           services' docblocks record why they use the query builder rather than `App\Models\Setting`
+           at all: the model is `Cachable`, so an Eloquent read of a row just written serves the
+           pre-write miss for the rest of the process, and its `saving` event is
+           `HostClaims::assertFree()` -- the very rule the challenge is a precondition of. */
+
+        "DB::table('settings')->where('id', \$existing)->update([ 'value' => \$encoded," =>
+            'The challenge row for ONE store, overwritten with that store\'s own challenges. '
+            . '`$existing` is the id `HostControlProof::put()` has just read with '
+            . '`->where(\'store_id\', $storeId)` immediately above, so the row is already known to '
+            . 'be that store\'s; the value written is the array the method was handed for that '
+            . 'same store. Nothing here comes from a request.',
+
+        "DB::table('settings')->where('id', \$row->id)->delete()" =>
+            'The host-claim row being released, addressed by the primary key of a row that '
+            . '`HostClaimRelease::release()` selected with `whereNotNull(\'store_id\')` and a host '
+            . 'predicate, and whose `store_id` it has just written into the audit record as the '
+            . 'previous holder. The statement is store-less BECAUSE the operator is acting across '
+            . 'tenants on purpose -- `D4` makes forced release operator-only -- and the gate is '
+            . 'identity (`users.type`), checked in the service AND in both actions AND on the '
+            . 'route, not a `store_id` predicate, which would make the one action this service '
+            . 'exists to perform impossible.',
+
+        "DB::table('settings')->where('id', \$existing)->update(['value' => \$host," =>
+            'The new holder\'s own host row on a transfer. `$existing` is the id read with '
+            . '`->where(\'store_id\', $storeId)` in the line above, where `$storeId` is the store '
+            . 'the operator named and the service has already resolved through `Store::find()` -- '
+            . 'a missing row refuses before anything is written.',
+
+        "DB::table('settings')->where('id', \$flagRow)->update(['value' => 'on'," =>
+            'The new holder\'s own `enable_domain`/`enable_subdomain` flag on a transfer, so the '
+            . 'host serves immediately rather than after a merchant visit. Same shape as the row '
+            . 'above: `$flagRow` is the id read one line earlier under that store\'s `store_id`. '
+            . 'Switching the flag on here deliberately bypasses the proof-of-control rule, which '
+            . 'is what a transfer IS -- the operator\'s verification of ownership is `D4`\'s '
+            . 'substitute for the DNS challenge -- and `HostControlProof::proven()` keeps '
+            . 'answering FALSE for that store until it publishes the record, which the operator\'s '
+            . 'own screen lists.',
     ];
 
     /**
@@ -1174,7 +1224,20 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                (`test_every_support_assignment_caller_confines_the_ticket_first`), because this
                test's own failure message says an unratcheted caller is the whole shape of the
                risk and five of the six statements rest on exactly that reason. */
-            195,
+            /* 195 -> 209 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d), lane M]: fourteen statements
+               across the two new services that close P1-SEC-32's remaining halves --
+               `HostControlProof` (the DNS-control challenge) and `HostClaimRelease` (the
+               operator's release path). TEN name `store_id` and FOUR are primary-key writes keyed
+               on a row the same method just read under a `store_id` predicate; all four are
+               declared by name in `STORE_LESS_BY_DESIGN` with their reason. Both services use the
+               query builder rather than `App\Models\Setting` deliberately: the model is
+               `Cachable`, so an Eloquent read of a row just written serves the pre-write miss for
+               the rest of the process, and its `saving` event is the very rule the challenge is a
+               precondition of.
+
+               FOUND BY RUNNING `tests/Feature/Tenancy` AS PART OF THE SLICE, which this file's own
+               note above says is the step that was missing when it went red two merges late. */
+            209,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1258,7 +1321,14 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            `$undeclared` assertion below is empty on this tree, which is what makes
                            64 a roster rather than a tally. 125 + 64 = 189, so the split accounts
                            for the whole total and no statement fell between the two buckets. */
-                        $this->assertSame(125, $scoped, 'statements naming store_id');
+                        /* 125 -> 135 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d)]: ten of the fourteen new
+           statements land HERE, and that split is the evidence rather than the total. Every read,
+           every insert and the one table-wide listing in `HostControlProof` and
+           `HostClaimRelease` names `store_id`; the four that do not are primary-key writes keyed
+           on a row the same method has just read under a `store_id` predicate, declared by name
+           above. A feature that reached another tenant's settings rows without a predicate would
+           have moved `$storeLess` by fourteen instead of four. */
+        $this->assertSame(135, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1266,7 +1336,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            by name with its reason, and the five that rest on "the caller checks" are ratcheted by
            `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so
            the split still accounts for the whole total and no statement fell between the buckets. */
-        $this->assertCount(70, $storeLess, 'statements naming store_id nowhere');
+        /* 70 -> 74 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d)]: the four primary-key writes
+           declared above. 135 + 74 = 209, so the split still accounts for the whole total and no
+           statement fell between the buckets. */
+        $this->assertCount(74, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

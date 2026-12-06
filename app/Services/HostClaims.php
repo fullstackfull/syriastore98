@@ -278,7 +278,89 @@ final class HostClaims
             if (self::heldByAnotherStore((string) $host, $storeId)) {
                 throw ValidationException::withMessages([$name => [__('This domain is already used by another store.')]]);
             }
+
+            /*
+             * P1-SEC-32 (c), D-07: PROOF OF CONTROL. {@see HostControlProof} has the full
+             * reasoning; three things about this call site in particular.
+             *
+             * IT IS LAST, after the reservation and the held-by-another-store refusals, because
+             * those two are about the host and this one is about this store: telling a merchant to
+             * publish a TXT record for a name the platform reserves, or that somebody else holds,
+             * would send them to do work that cannot succeed.
+             *
+             * IT READS A STORED FACT AND MAKES NO DNS QUERY. A settings save that waited on a
+             * resolver would hang the merchant's screen for its timeout, and a slow or unreachable
+             * resolver would read as "not proven" against a claim that IS proven -- i.e. somebody
+             * else's nameserver taking a merchant's storefront down. The lookup happens only when
+             * the merchant presses Verify.
+             *
+             * BOTH WRITES THAT MAKE A CLAIM EFFECTIVE ARRIVE HERE, which is the half a check on
+             * the flag alone would miss: `$hosts` above is the posted value for a `domains` write
+             * and EVERY saved host for a flag write, and {@see claimWouldBeLive()} is what decides
+             * that a `domains` write by a store whose flag is already on is itself a live claim. A
+             * store that only saves the host with the flag off is not claiming anything and is not
+             * challenged -- that is what lets it obtain the challenge at all.
+             */
+            if (self::isCustomDomainName($name)
+                && self::claimWouldBeLive($name, $storeId)
+                && HostControlProof::required((string) $host)
+                && ! HostControlProof::proven((int) $storeId, (string) $host)) {
+                throw ValidationException::withMessages([$name => [__('Add the DNS verification record for this domain and verify it before switching it on.')]]);
+            }
         }
+    }
+
+    /**
+     * Is this write about a CUSTOM DOMAIN rather than a platform subdomain?
+     *
+     * ONLY THE CUSTOM-DOMAIN PAIR IS CHALLENGED, and it is decided here rather than left to
+     * `HostControlProof::required()`'s zone test, which would reach the right answer for the wrong
+     * reason and fail in the one configuration that matters. A `subdomain` value is a name this
+     * platform publishes -- there is nothing for a merchant to prove and no zone they could
+     * publish a record in -- so it is out of scope by the feature's own definition. The zone test
+     * ALONE would agree only while `APP_URL` names a host: with none configured it answers "not
+     * inside the zone" for everything, which is the safe direction for a custom domain and a
+     * DEADLOCK for a subdomain, because no TXT record under a platform host that does not exist
+     * can ever be published. One screen's misconfiguration would then lock every store out of its
+     * own subdomain.
+     */
+    private static function isCustomDomainName(string $name): bool
+    {
+        return $name === 'domains' || $name === self::FLAGS['domains'];
+    }
+
+    /**
+     * Would this write leave the store HOLDING the host -- row AND flag -- rather than merely
+     * having saved it?
+     *
+     * `row()` and `heldByAnotherStore()` both require the store's own flag to be `on`, so a saved
+     * host with the flag off is served nowhere and excludes nobody. Two shapes make a claim live:
+     *
+     *   * the FLAG being switched on (`assertFree()` has already returned for a flag written
+     *     `off`), which makes every host the store has saved under the matching name live; and
+     *   * the HOST being written while that flag is ALREADY on, which is the shape a check on the
+     *     flag alone would miss entirely -- a store with a proven `acme.com` could then retype the
+     *     value as `victim.com` and hold it unproven, because the flag row never moved.
+     */
+    private static function claimWouldBeLive(string $name, $storeId): bool
+    {
+        if (in_array($name, self::FLAGS, true)) {
+            return true;
+        }
+
+        $flag = self::FLAGS[$name] ?? null;
+
+        if ($flag === null) {
+            return false;
+        }
+
+        $current = DB::table('settings')
+            ->where('store_id', $storeId)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [$flag])
+            ->orderBy('id')
+            ->value('value');
+
+        return is_string($current) && self::isOn($current);
     }
 
     /**

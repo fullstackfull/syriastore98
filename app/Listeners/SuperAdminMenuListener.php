@@ -428,6 +428,44 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `P01-LEDGER-SEC-32` (d) — THE HOST-CLAIM RELEASE PATH, owner decision `D4`.
+         *
+         * THIS ENTRY IS NOT OPTIONAL AND THE TEST THAT SAYS SO IS NOT MINE:
+         * `OperatorPlatformNavigationTest::test_every_platform_wide_operator_screen_is_in_the_operators_navigation`
+         * asserts that EVERY platform-wide operator route is named in this file — "a built screen
+         * nobody can find is not delivered" (`ADM-001`). So adding the route without adding this
+         * would have reddened a test in a file the route change does not touch, which is the
+         * census-breaks-in-somebody-else's-file shape `CLAUDE.md` records.
+         *
+         * `ORDER 140`, the next free value after 130 on this branch. `NAV-004` records that these
+         * orders were renumbered 1..6 -> 10..100 on another branch precisely so additions compose
+         * as a union rather than collide; 140 is free in both.
+         *
+         * `certificate` IS THE SUBJECT — a claim of ownership — AND NOT A STATE. It must not read
+         * as "verified" or "secure": the screen lists claims that have NEVER been proven, and a
+         * padlock glyph beside them would assert the opposite of what the rows say. The glyph
+         * resolves in the pinned `tabler-icons.min.css` (`NavigationIconGlyphsResolveTest` asks the
+         * stylesheet, not Tabler's website, because the two have disagreed).
+         *
+         * `__('Domain claims')` is the screen's own title and is declared in BOTH catalogues by
+         * the slice that built it (`مطالبات النطاقات`), so the sidebar and the page read the same
+         * words in Arabic — `OperatorPlatformGroupLabelsTest` needs a real Arabic value rather
+         * than an English key rendering by accident.
+         */
+        $menu->add([
+            'title' => __('Domain claims'),
+            'icon' => 'certificate',
+            'name' => 'platform-host-claims',
+            'parent' => 'platform-command',
+            'order' => 140,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.host-claims.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',
