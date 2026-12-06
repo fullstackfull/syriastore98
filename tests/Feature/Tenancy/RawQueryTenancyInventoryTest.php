@@ -1421,7 +1421,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            form would be counted as SCOPED by this very census while carrying no predicate.
              `P01-B1`/`P01-B2`: the two reads of `ModuleStorefrontInputGuard::orderReview()`, both
            attributed in the per-table rows above. */
-        $this->assertSame(['app' => 484, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 485, 'packages' => 45], $perDir,
         /* 412 -> 413 ON 2026-12-06 [`INV-002`, the BINDING ruling, same lane same day]: ONE more
            statement in `app/`, `StockHolds::storeForProduct()`'s
            `DB::table('products')->where('id', $product)->value('store_id')`. It is the one place
@@ -1440,6 +1440,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            basket. The removed one is `LoyaltyProgramme::issueCode()`'s raw `coupons` read,
            which now goes through `Coupon::findByExactCode()`; it was refused by
            `CouponDiscountAuthorizationTest` and the chokepoint is the right answer. */
+        /* 431 -> 432 in app/ on 2026-12-06 [`MKT-006`, lane G]: ONE `DB::table('orders')` read in
+           `App\Support\Loyalty\LoyaltyProgramme::reverseForOrderId()`, the new entry point the
+           refund observer calls. It is keyed on the order's PRIMARY KEY and its whole purpose is to
+           derive the store and the customer from the stored row rather than take either from the
+           caller -- the same shape as the `orders` reads already in the unscoped set below, and for
+           the same reason: a `store_id` predicate here would be circular, since there is nothing to
+           compare against until this read answers. */
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1700,13 +1707,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            directions: `OrderDocumentMailLinkTest` asserts a credential IS minted for an order the
            slug's store owns and is NOT minted for one it does not, nor for an id that exists only
            in the other orders table. */
-        $this->assertSame(529, array_sum($perDir));
+        $this->assertSame(530, array_sum($perDir));
         // 457 -> 458 [2026-12-06, `INV-002`, the binding ruling]: the one `storeForProduct()`
         // statement attributed in the per-directory note above. DERIVED -- it is the sum of that
         // map and carries no attribution of its own.
         // 473 -> 476 [2026-12-06, `MKT-003`, lane G]: four new `BogoRule` statements less the raw
         // `coupons` read that became `Coupon::findByExactCode()` -- 431 + 45. Follows the
         // per-directory map above and is its sum by construction.
+        // 476 -> 477 [2026-12-06, `MKT-006`, lane G]: `LoyaltyProgramme::reverseForOrderId()`'s
+        // `orders` read -- 432 + 45. Follows the per-directory map above and is its sum by
+        // construction.
     }
 
     /**
@@ -2068,7 +2078,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // route. THIS IS THE FIRST TIME THIS ROW'S UNSCOPED HALF HAS MOVED, and it moved for a
             // read-only operator instrument; every product path that reads `orders` raw still
             // carries its predicate.
-            'orders' => [20, 3],    /* LANE M, 2026-12-06: 17 -> 18 AND THE UNSCOPED HALF STAYS AT 2 [2026-12-06, `P01-B1`/`P01-B2`]: `ModuleStorefrontInputGuard::orderReview()` asks whether the order the `orderreview.store` ciphertext names belongs to the SLUG's store. IT CARRIES A REAL `->where('store_id', ...)` PREDICATE, and it was deliberately written that way rather than as "read the store_id, then compare it in PHP": this census decides scoped by `str_contains($statement, 'store_id')`, so the read form would have been counted as scoped while carrying no predicate at all -- the class two sites in the `store_wallets` notes above are honestly recorded as being in. The comparison is in SQL instead, so the column this row reports means what it says. A NULL `store_id` fails closed for free, which matters because `P01-LEDGER-PLT-02` records writers that produced NULL-store orders. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which. */ // 17 -> 18 [2026-12-06, INTEGRATION]: `PickList::forOrders()`, the wave pick list's ownership probe, WITH a `store_id` predicate taken from `getCurrentStore()` by way of the controller and never from request input -- so THE UNSCOPED HALF STAYS AT 2, which is the assertion that matters. Two lanes each added a raw `orders` read that day and this moved by ONE, so the other was already counted at the previous head; both were read rather than inferred from this figure holding. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
+            'orders' => [21, 4],    /* LANE M, 2026-12-06: 17 -> 18 AND THE UNSCOPED HALF STAYS AT 2 [2026-12-06, `P01-B1`/`P01-B2`]: `ModuleStorefrontInputGuard::orderReview()` asks whether the order the `orderreview.store` ciphertext names belongs to the SLUG's store. IT CARRIES A REAL `->where('store_id', ...)` PREDICATE, and it was deliberately written that way rather than as "read the store_id, then compare it in PHP": this census decides scoped by `str_contains($statement, 'store_id')`, so the read form would have been counted as scoped while carrying no predicate at all -- the class two sites in the `store_wallets` notes above are honestly recorded as being in. The comparison is in SQL instead, so the column this row reports means what it says. A NULL `store_id` fails closed for free, which matters because `P01-LEDGER-PLT-02` records writers that produced NULL-store orders. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which. */ // 17 -> 18 [2026-12-06, INTEGRATION]: `PickList::forOrders()`, the wave pick list's ownership probe, WITH a `store_id` predicate taken from `getCurrentStore()` by way of the controller and never from request input -- so THE UNSCOPED HALF STAYS AT 2, which is the assertion that matters. Two lanes each added a raw `orders` read that day and this moved by ONE, so the other was already counted at the previous head; both were read rather than inferred from this figure holding. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
+            /* 17 -> 18 and the unscoped half 2 -> 3 [2026-12-06, `MKT-006`, lane G]:
+               `LoyaltyProgramme::reverseForOrderId()`'s read of the order's own row. THE UNSCOPED
+               HALF MOVING IS THE POINT AND IT IS DELIBERATE -- see the `orders` note in the
+               unscoped set below, whose existing text already describes this exact shape: a
+               primary-key read whose purpose is to derive the tenant, which a `store_id` predicate
+               could only make circular. */
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -2768,10 +2784,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // through a variable or a class constant and is invisible to the per-table ratchet, which is
         // the one thing in this census that can report "no new exposure" while hiding one.
         /* LANE M: 269 -> 271 -> 289 -> 290 against its base. Re-measured here. */
-        $this->assertSame(330, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        $this->assertSame(331, array_sum(array_map(fn ($r) => $r[0], $actual)),
         // 272 -> 273 [2026-12-06, `INV-002`, the binding ruling]: the new `storeForProduct()`
         // statement names `products` by a LITERAL, so it reaches this attributable subtotal as
         // well as the per-directory total. DERIVED from the per-table roster above.
+        // 283 -> 284 [2026-12-06, `MKT-006`, lane G]: `LoyaltyProgramme::reverseForOrderId()` names
+        // `orders` as a quoted literal, so it reaches this attributable subtotal too. Derived from
+        // the map above.
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -3002,7 +3021,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            the feature had reached another tenant's settings without a predicate. Re-measured here,
            and the two halves must still sum to the total -- if they do not, a statement fell
            between the buckets and neither figure means anything. */
-        $this->assertSame(149, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        $this->assertSame(150, array_sum(array_map(fn ($r) => $r[1], $actual)));
         /* 139 -> 140 [2026-12-06, `INV-002`, THE BINDING RULING]: THE FIGURE TO READ, and the honest
            statement about it is that this one DID move and the movement is deliberate --
            `InventoryQuantities::recordedFor()`'s variant read gave up its `store_id` predicate and now
@@ -3034,6 +3053,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            handler already resolved from the authenticated principal, never request input. The
            fourth statement, on `product_pricing_rules`, DOES carry `where('store_id', ...)` and so
            does not move this figure -- which is the division this number exists to make visible. */
+        /* 125 -> 126 [2026-12-06, `MKT-006`, lane G]: `LoyaltyProgramme::reverseForOrderId()`'s
+           `orders` read carries no `store_id` and cannot, which is the division this number exists
+           to make visible -- the read's PURPOSE is to establish the tenant, so a predicate would be
+           circular. The per-table `orders` note and the unscoped-set note above both carry the
+           reasoning; this figure is their sum. */
     }
 
     /**
@@ -3301,10 +3325,18 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                `orders`' rawly-unscoped sites are now the same shape -- a read of the order's own
                row, keyed on its primary key, whose PURPOSE is to derive the tenant and the settled
                state before anything else is asked. A `store_id` predicate on either would be
-               circular: there is nothing to compare against until this read answers. */
+               circular: there is nothing to compare against until this read answers.
+
+               2 -> 3 on 2026-12-06 [`MKT-006`, lane G]: the loyalty reversal's own derivation read,
+               `LoyaltyProgramme::reverseForOrderId()`. THE THIRD STATEMENT OF THE SAME SHAPE, and
+               it exists for the reason the other two do: an `order_refunds` row names its order by
+               a bare integer and knows nothing about the shopper, so the store and the customer are
+               read from the stored order and a `store_id` the CALLER states is compared against it
+               rather than used. Making this read store-scoped would mean trusting the caller's
+               store to find the row that is supposed to establish it. */
             // 2 -> 3 [2026-12-06, `P04-P2-02`]: the operator report command's `orderReference()`
             // lookup by id, same instrument and same reasoning as the `customers` entry above.
-            'orders' => 3,
+            'orders' => 4,
             // `products` => 3 IS NEW WITH OWNER DECISION D13 / P1-INV-12, and it is the second entry in this list that
             // is NOT a live exposure -- stated here because the list's own header tells a reader to check the per-table
             // note before treating any entry as one.

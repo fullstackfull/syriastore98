@@ -126,6 +126,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-downgrade-actor-census.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-mkt005-loyalty-programme.py` (mapped by `OrderObserver`)
+  - `tests/Support/bin/mutate-mkt006-loyalty-refund-reversal.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-p01d2-durable-claim.py` (mapped by `OrderObserver`)
 - **`P5-7`** — Platform/operator reporting — **COMPLETE (2026-11-20)**
   - `tests/Support/bin/mutate-cust005-storefront-review-list.py` (mapped by `HomeController`)
@@ -166,6 +167,8 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j39-authz-review.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j39-batch-five.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-mkt006-exchange-reward-neutrality.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-mkt006-loyalty-refund-reversal.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p01-c5-restoration-bound.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p4f093-refund-notification.py` (mapped by `refund`)

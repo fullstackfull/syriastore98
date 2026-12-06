@@ -529,6 +529,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 458 -> 459 [2026-12-06, lane B's second merge]: the one `storeForProduct()`
                statement. Both censuses moved by the same 1, which is what this premise exists to
                say. */
+            /* 431 -> 432 in `app/` on 2026-12-06 [`MKT-006`, lane G]: ONE `DB::table('orders')`
+               read in `LoyaltyProgramme::reverseForOrderId()`. THE CENSUS THAT MOVED IS THE LIVE
+               ONE and the reason is known; the sibling's own provenance note carries the reasoning,
+               and this figure is here only to prove the two instruments still agree. */
             /* 428 -> 431 in `app/` on 2026-12-06 [`MKT-003`, lane G]: FOUR NEW AND ONE REMOVED,
                which is why the net is three and why the pair matters more than the total.
                `BogoRule::standsDownFor()` walks the ownership chain of one store id -- `stores` by
@@ -562,7 +566,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                ownership-proof statements in `StampOrderDocumentCredentialOnMail::storeOwnsOrder()`,
                which the host-side rewrite of the vendored modules' emailed order links must pass
                before it mints a credential. The live census's own note carries the reasoning. */
-            ['app' => 484, 'packages' => 45],
+            ['app' => 485, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

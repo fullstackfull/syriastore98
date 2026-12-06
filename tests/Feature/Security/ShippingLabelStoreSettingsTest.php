@@ -518,7 +518,7 @@ class ShippingLabelStoreSettingsTest extends SecurityTestCase
            an attribute cannot tell you the attribute is FED:
              - the tag is byte-identical to the receipt's and the packing list's, the same
                `lang="{{ $documentLocale ?? app()->getLocale() }}"` and conditional `dir`;
-             - `OrderPickListController::print()` derives all three of `$documentLocale`,
+             - `OrderPickListController::index()` derives all three of `$documentLocale`,
                `$documentRtl` and `$invoice_logo` from `DocumentDirection::*For((int) $storeId)`,
                so the `??` fallback is not what paints -- a document whose expressions are right
                and whose handler passes nothing would satisfy this census and still print the
