@@ -179,8 +179,72 @@
                         </x-ss.help>
                     @endif
 
+                    {{-- SUPPORT-004 — THE TRAIL, WHICH IS THE PROMISE ABOVE KEPT.
+
+                         This card used to end at "Times used: 3 — last on ...", under a sentence at
+                         the top of the screen promising "Each time support uses it, that is recorded
+                         too." The record was real — `SupportAccessAudit` writes ten action names
+                         into `audit_logs` and `recordUse()`'s own docblock says the point is that a
+                         merchant "gets a list rather than a yes" — and the only reader of those rows
+                         anywhere was an operator-facing console report. A tally is not a list.
+
+                         THE COUNTERS STAY. "Consented and never used" and "used sixty times" are
+                         different facts a merchant should see without reading a trail, which is the
+                         argument `recordUse()` makes for keeping both.
+
+                         `<ol>` AND NOT A TABLE: this is a sequence of events, which is what an
+                         ordered list means, and it reads correctly in both directions without a
+                         column layout to mirror. Newest first, which the heading says. --}}
+                    @php $ssTrail = $trails[$grant->id] ?? ['events' => [], 'truncated' => false]; @endphp
+
+                    <h3 class="h6 mt-4 mb-1">{{ __('What happened, newest first') }}</h3>
+
+                    @if (count($ssTrail['events']) === 0)
+                        <p class="ss-muted mb-0" data-ss-support-access-trail="empty">
+                            {{ __('Nothing has been recorded against this request yet.') }}
+                        </p>
+                    @else
+                        <ol class="mb-0 ps-3" data-ss-support-access-trail="{{ $grant->id }}">
+                            @foreach ($ssTrail['events'] as $ssEvent)
+                                <li class="mb-2">
+                                    <strong>{{ $ssEvent->label }}</strong>
+
+                                    <span class="ss-muted d-block">
+                                        @if ($ssEvent->at !== null)
+                                            {{ $ssEvent->at->toDayDateTimeString() }}
+                                        @endif
+
+                                        @if ($ssEvent->actor_id === null)
+                                            {{-- NO ACTOR IS A REAL STATE AND IS SAID, NOT GUESSED: consent
+                                                 writes its row with a null actor because the merchant's own
+                                                 click IS the event. Inventing a person here would be a
+                                                 fabrication in an audit trail. --}}
+                                            &mdash; {{ __('recorded by Store Syria') }}
+                                        @else
+                                            &mdash; {{ $ssEvent->actor_name ?? __('Unknown') }}
+                                        @endif
+                                    </span>
+
+                                    @if (count($ssEvent->details) > 0)
+                                        <span class="ss-field__hint d-block">
+                                            @foreach ($ssEvent->details as $ssKey => $ssValue)
+                                                {{ \App\Support\SupportAccess\SupportAccessTrail::detailLabel($ssKey) }}: {{ \App\Support\SupportAccess\SupportAccessTrail::detailValue($ssKey, $ssValue) }}@if (! $loop->last) · @endif
+                                            @endforeach
+                                        </span>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ol>
+
+                        @if ($ssTrail['truncated'])
+                            <p class="ss-muted mb-0 mt-2" data-ss-support-access-trail-truncated>
+                                {{ __('This shows the most recent :count events on this request. There are more.', ['count' => \App\Support\SupportAccess\SupportAccessTrail::LIMIT]) }}
+                            </p>
+                        @endif
+                    @endif
+
                     @if ($isConsentable)
-                        <form method="POST" action="{{ route('support-access.consent', $grant->id) }}" class="d-inline">
+                        <form method="POST" action="{{ route('support-access.consent', $grant->id) }}" class="d-inline mt-3">
                             @csrf
                             <button
                                 type="submit"

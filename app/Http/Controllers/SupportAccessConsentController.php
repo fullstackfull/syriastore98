@@ -6,6 +6,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Support\SupportAccess\SupportAccessConsent;
 use App\Support\SupportAccess\SupportAccessGrants;
+use App\Support\SupportAccess\SupportAccessTrail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use InvalidArgumentException;
@@ -79,8 +80,31 @@ class SupportAccessConsentController extends Controller
 
         $grants = SupportAccessConsent::grantsFor($user);
 
+        /*
+         * `SUPPORT-004` — THE TRAIL, PER GRANT, BUILT HERE AND KEYED ON THE GRANT'S OWN ID.
+         *
+         * Built in the controller rather than in the view because a view that read it would be a
+         * database read per card with no predicate anybody reviews. Every grant in `$grants` has
+         * already been confined to this principal's own stores by
+         * `SupportAccessConsent::grantsFor()`, and {@see SupportAccessTrail::forGrant()} takes the
+         * ROW rather than an id, so the trail cannot be pointed at a grant the merchant does not
+         * own — not even by a later edit that passed an id from somewhere else.
+         *
+         * WHY IT IS HERE AT ALL: the rows existed and nothing read them to the merchant.
+         * `SupportAccessGrants::recordUse()` records one row per use so that *"a merchant asking
+         * 'what did support do with the access I gave them' gets a list rather than a yes"*, and
+         * until now this screen answered with a tally and a date under a sentence promising a
+         * record. The only reader of those rows in `app/` was an operator-facing console report.
+         */
+        $trails = [];
+
+        foreach ($grants as $grant) {
+            $trails[(int) $grant->id] = SupportAccessTrail::forGrant($grant);
+        }
+
         return view('support_access.consent', [
             'grants' => $grants,
+            'trails' => $trails,
             /*
              * The store NAMES, for a merchant who owns more than one. Read over the principal's own
              * store ids rather than over the grants' `store_id` values, so a grant naming a store
