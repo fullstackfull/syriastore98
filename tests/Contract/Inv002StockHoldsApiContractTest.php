@@ -74,6 +74,12 @@ class Inv002StockHoldsApiContractTest extends SecurityTestCase
         'reserved_agrees', 'held_agrees', 'over_committed_sentence',
     ];
 
+    /** The RELEASE door's envelope keys, exactly. */
+    private const RELEASE_ENVELOPE = [
+        'ledger_installed', 'store_id', 'locale', 'hold',
+        'released', 'already_released', 'released_at', 'line',
+    ];
+
     /** One hold's keys, exactly. */
     private const HOLD = [
         'id', 'line_key', 'product_id', 'variant_id', 'name', 'quantity',
@@ -328,5 +334,138 @@ class Inv002StockHoldsApiContractTest extends SecurityTestCase
         $this->assertSame(0, $payload['lines'][0]['held']);
         $this->assertSame(0, $payload['lines'][0]['over_committed']);
         $this->assertSame(4, $payload['lines'][0]['available']);
+    }
+
+    // ══════════════════════════════════════════════════════ THE WRITE DOOR, SAME SHAPES
+
+    /** The hold id of the scenario's own hold, read back raw. */
+    private function holdId(int $storeId): int
+    {
+        $id = DB::table('product_stock_holds')->where('store_id', $storeId)->value('id');
+
+        $this->assertNotNull($id, 'the scenario hold was not written');
+
+        return (int) $id;
+    }
+
+    private function releasePath(int $holdId): string
+    {
+        return self::PATH . '/' . $holdId . '/release';
+    }
+
+    /**
+     * THE RELEASE ENVELOPE, EXACTLY — AND ITS `hold` AND `line` ARE THE *SAME* SHAPES THE READ DOOR
+     * PUBLISHES.
+     *
+     * Asserted against the same two constants, which is the property the admin app depends on: one
+     * parser for a hold and one for a line, whichever door answered. A release that invented its own
+     * flattened shape would have been the obvious thing to write and would have doubled repo B's
+     * model code.
+     */
+    public function test_the_release_envelope_and_its_nested_shapes_are_pinned(): void
+    {
+        [$merchant, $storeId] = $this->scenario();
+        $this->grantPermission(User::find($merchant->id), 'Edit Products');
+        Cache::forget('admin_details');
+
+        $response = $this->bearer(User::find($merchant->id))
+            ->postJson($this->releasePath($this->holdId($storeId)));
+
+        $response->assertStatus(200);
+        $this->assertSame(
+            ['max_price', 'status', 'message', 'data'],
+            array_keys($response->json())
+        );
+        $this->assertSame(1, $response->json('status'));
+
+        $payload = $response->json('data');
+
+        $this->assertSame(self::RELEASE_ENVELOPE, array_keys($payload));
+        $this->assertSame(self::HOLD, array_keys($payload['hold']));
+        $this->assertSame(self::LINE, array_keys($payload['line']));
+
+        $this->assertIsBool($payload['released']);
+        $this->assertIsBool($payload['already_released']);
+        $this->assertIsBool($payload['ledger_installed']);
+        $this->assertIsInt($payload['store_id']);
+        $this->assertIsString($payload['locale']);
+        $this->assertIsString($payload['released_at']);
+        $this->assertMatchesRegularExpression(
+            '/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/',
+            $payload['released_at'],
+            'released_at must be the same format as expires_at, which repo B parses with one parser'
+        );
+    }
+
+    /**
+     * A RETRIED RELEASE IS A SUCCESS WITH THE SAME KEYS — the contract property, not an
+     * implementation detail.
+     *
+     * A client that force-logs-out on a 401 and shows a red banner on `status: 0` would do the
+     * wrong thing twice if a double-tap were a refusal. The two calls differ in two booleans and in
+     * the MESSAGE; nothing else about the shape moves.
+     */
+    public function test_a_retried_release_is_a_success_with_the_same_keys(): void
+    {
+        [$merchant, $storeId] = $this->scenario();
+        $this->grantPermission(User::find($merchant->id), 'Edit Products');
+        Cache::forget('admin_details');
+
+        $path = $this->releasePath($this->holdId($storeId));
+        $owner = User::find($merchant->id);
+
+        $first = $this->bearer($owner)->postJson($path);
+        $second = $this->bearer($owner)->postJson($path);
+
+        foreach ([$first, $second] as $response) {
+            $response->assertStatus(200);
+            $this->assertSame(1, $response->json('status'));
+            $this->assertSame(self::RELEASE_ENVELOPE, array_keys($response->json('data')));
+            $this->assertSame(self::HOLD, array_keys($response->json('data.hold')));
+            $this->assertSame(self::LINE, array_keys($response->json('data.line')));
+        }
+
+        $this->assertTrue($first->json('data.released'));
+        $this->assertFalse($first->json('data.already_released'));
+        $this->assertFalse($second->json('data.released'));
+        $this->assertTrue($second->json('data.already_released'));
+
+        /* THE STAMP DOES NOT MOVE ON A RETRY, so "when did that end?" stays answerable. */
+        $this->assertSame($first->json('data.released_at'), $second->json('data.released_at'));
+        $this->assertNotSame($first->json('message'), $second->json('message'));
+    }
+
+    /**
+     * THE WRITE DOOR'S REFUSALS ARE 200 + `status: 0` TOO, driven with a driver's token.
+     *
+     * The same owner-level constraint as the read door: the shipped app force-clears its session on
+     * any 401, so a driver's token touching a stock endpoint must not log a merchant out.
+     */
+    public function test_a_refused_release_is_a_two_hundred_with_status_zero(): void
+    {
+        [$merchant, $storeId] = $this->scenario();
+        $hold = $this->holdId($storeId);
+
+        $store = \App\Models\Store::find($storeId);
+
+        $driver = \App\Models\DeliveryBoy::forceCreate([
+            'name' => 'Contract Driver',
+            'email' => 'contractdriver' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'contact' => '0100000000',
+            'created_by' => $store->created_by,
+            'store_id' => $store->id,
+        ]);
+
+        $response = $this->bearer($driver)->postJson($this->releasePath($hold));
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame([], $response->json('data'));
+
+        $this->assertNull(
+            DB::table('product_stock_holds')->where('id', $hold)->value('released_at'),
+            'a refused caller released the hold'
+        );
     }
 }

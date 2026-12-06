@@ -69,6 +69,14 @@ ROOT = '/home/user/wt/b-inv003'
 
 DOOR = 'tests/Feature/Commerce/Inv002StockHoldApiDoorTest.php'
 
+# THE WRITE DOOR'S CASES LIVE IN A SECOND FILE AND BOTH ARE DRIVEN FOR EVERY MUTANT.
+# A per-mutant target file was the obvious alternative and was rejected: it would have meant
+# re-pointing all 27 existing tuples, and a filter that matches nothing makes PHPUnit exit
+# NON-ZERO, which this runner reads as CAUGHT -- a mutant that silently proves nothing.
+# Running both files with one filter cannot do that: every filter below names a method that
+# exists in exactly one of them.
+RELEASE = 'tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest.php'
+
 CONTROLLER = 'app/Http/Controllers/Api/StockHoldApiController.php'
 PAYLOAD = 'app/Support/Api/StockHoldPayload.php'
 HOLDS = 'app/Services/StockHolds.php'
@@ -256,11 +264,106 @@ MUTANTS = [
   "    Route::get('stock-holds', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'index'])",
   "    Route::any('stock-holds', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'index'])",
   'the_route_is_declared_once_inside_the_admin_group_with_the_family_middleware'),
+
+ # ══════════════════════════════════════════════════ THE WRITE DOOR: ENDING ONE HOLD
+ # Added 2026-12-06 with `POST admin/stock-holds/{hold}/release`. The read door's arms above
+ # already cover `merchant()`, `store()`, `locale()` and `integer()`, which BOTH doors run --
+ # one authorization frame, so one set of arms for it.
+
+ ("the WRITE permission, which is not the read one",
+  CONTROLLER,
+  "        return (bool) $merchant->isAbleTo('Edit Products');",
+  "        return true;",
+  'the_read_permission_alone_does_not_open_the_write_door'),
+
+ ("the write door's own operator limb -- `isAbleTo()` alone refuses the operator",
+  CONTROLLER,
+  "    private function mayWrite(User $merchant): bool\n    {\n        if (strtolower(trim((string) $merchant->type)) === 'super admin') {",
+  "    private function mayWrite(User $merchant): bool\n    {\n        if (false) {",
+  'the_two_permission_limbs_admit_the_operator_alike'),
+
+ ("the hold's store comparison -- the whole tenancy control on the route's id",
+  CONTROLLER,
+  "        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], __('That reservation is not in your store.'));",
+  "        if (false) {\n            return $this->error([], __('That reservation is not in your store.'));",
+  'another_stores_hold_and_a_missing_hold_are_different_sentences'),
+
+ ("the two hold refusals being DIFFERENT sentences, which a 200 cannot say",
+  CONTROLLER,
+  "            return $this->error([], __('That reservation no longer exists.'));",
+  "            return $this->error([], __('That reservation is not in your store.'));",
+  'another_stores_hold_and_a_missing_hold_are_different_sentences'),
+
+ ("the hold id coming from the ROUTE and not from the body -- `Request::__get` reads `all()` first",
+  CONTROLLER,
+  "        $row = StockHolds::rowById($holdId);",
+  "        $row = StockHolds::rowById($request->input('hold', $holdId));",
+  'a_posted_hold_key_cannot_redirect_the_release'),
+
+ ("`released` being read FROM the conditional write rather than assumed",
+  CONTROLLER,
+  "            'released' => $ended > 0,",
+  "            'released' => true,",
+  'a_second_release_of_the_same_hold_succeeds_and_changes_nothing'),
+
+ ("`already_released` likewise -- the two must stay complements",
+  CONTROLLER,
+  "            'already_released' => $ended === 0,",
+  "            'already_released' => true,",
+  'released_and_already_released_are_never_both_true'),
+
+ ("a retry being a SUCCESS rather than a refusal -- the double-tap is the ordinary case",
+  CONTROLLER,
+  "        $ended = StockHolds::release($storeId, $row->holder_type, $row->holder_id, $row->line_key);",
+  "        if ($row->released_at !== null) {\n            return $this->error([], __('That reservation no longer exists.'));\n        }\n\n        $ended = StockHolds::release($storeId, $row->holder_type, $row->holder_id, $row->line_key);",
+  'a_second_release_of_the_same_hold_succeeds_and_changes_nothing'),
+
+ ("the `released_at IS NULL` predicate -- without it a retry RE-STAMPS and 'when did it end' dies",
+  HOLDS,
+  "            ->where('holder_id', (string) $holderId)\n            ->whereNull('released_at');",
+  "            ->where('holder_id', (string) $holderId);",
+  'a_second_release_of_the_same_hold_succeeds_and_changes_nothing'),
+
+ ("the re-read AFTER the write, which is where `released_at` comes from",
+  CONTROLLER,
+  "        $settled = StockHolds::rowById($holdId);",
+  "        $settled = $row;",
+  'a_permitted_merchant_ends_the_hold'),
+
+ ("NOTHING WRITTEN BEFORE THE DECISION: a release hoisted above the tenancy refusal",
+  CONTROLLER,
+  "        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], __('That reservation is not in your store.'));\n        }",
+  "        StockHolds::release((int) $row->store_id, $row->holder_type, $row->holder_id, $row->line_key);\n\n        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], __('That reservation is not in your store.'));\n        }",
+  'a_refused_release_writes_nothing'),
+
+ ("the retry's own sentence -- both outcomes succeed, so only the words carry the difference",
+  PAYLOAD,
+  "            : self::phrase('That reservation had already ended.', $locale);",
+  "            : self::phrase('Stock released.', $locale);",
+  'the_retry_says_the_reservation_had_already_ended'),
+
+ ("the refreshed figures being the line's, not another line's",
+  CONTROLLER,
+  "        $figures = InventoryFigures::forLine(\n            $storeId,\n            $productId,\n            $variantId,",
+  "        $figures = InventoryFigures::forLine(\n            $storeId,\n            $productId,\n            $variantId + 1,",
+  'the_response_carries_the_refreshed_figures_for_that_line'),
+
+ ("the release VERB: a write door declared as a GET is a state-changing GET",
+  ROUTES,
+  "    Route::post('stock-holds/{hold}/release', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'release'])",
+  "    Route::any('stock-holds/{hold}/release', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'release'])",
+  'the_release_route_is_declared_once_as_a_post_inside_the_admin_group'),
+
+ ("`custom.auth` on the release route",
+  ROUTES,
+  "    Route::post('stock-holds/{hold}/release', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'release'])\n        ->middleware(['custom.auth', 'AdminApiLog']);",
+  "    Route::post('stock-holds/{hold}/release', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'release'])\n        ->middleware(['AdminApiLog']);",
+  'the_release_route_is_declared_once_as_a_post_inside_the_admin_group'),
 ]
 
 
 def run(filt):
-    r = subprocess.run(['php', 'artisan', 'test', DOOR, '--filter=' + filt],
+    r = subprocess.run(['php', 'artisan', 'test', DOOR, RELEASE, '--filter=' + filt],
                        cwd=ROOT, capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr)[-900:]
 

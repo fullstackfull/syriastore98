@@ -15,7 +15,20 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * `INV-002` — THE ADMIN API'S READ DOOR FOR HELD STOCK: `GET api/admin/stock-holds`.
+ * `INV-002` — THE ADMIN API'S TWO DOORS ONTO HELD STOCK.
+ * =================================================================================================
+ *
+ *     GET  api/admin/stock-holds                  {@see index()}    what is held, and the figures
+ *     POST api/admin/stock-holds/{hold}/release   {@see release()}  end one hold
+ *
+ * **ONE CLASS, BECAUSE THE AUTHORIZATION FRAME MUST NOT EXIST TWICE.** {@see merchant()},
+ * {@see store()}, {@see locale()} and {@see integer()} are the tenancy resolution both doors run,
+ * and a second controller would have meant a second copy of a tenant predicate that can drift out
+ * of agreement with this one -- the hazard this project has paid for repeatedly and the reason the
+ * read door's own figures go through one engine. The web twin
+ * ({@see \App\Http\Controllers\StockHoldController}) has the same shape for the same reason:
+ * list, place and release in one class behind one gate helper. The permissions differ by door and
+ * are two separate methods on purpose -- see {@see mayWrite()}.
  * =================================================================================================
  *
  * THE GAP THIS CLOSES, MEASURED. `held`, `available` and `over_committed` occur **zero** times in
@@ -119,8 +132,10 @@ use Illuminate\Support\Facades\DB;
  * comparison on `users.type` that is this platform's only operator signal.
  *
  * @see \App\Http\Controllers\StockHoldController        the merchant WEB door: list, place, release
- * @see \App\Support\Api\StockHoldPayload                the one shape, shared with any later door
- * @see \Tests\Feature\Commerce\Inv002StockHoldApiDoorTest
+ * @see \App\Support\Api\StockHoldPayload                the one shape, shared by both doors
+ * @see \Tests\Feature\Commerce\Inv002StockHoldApiDoorTest          the read door
+ * @see \Tests\Feature\Commerce\Inv002StockHoldReleaseDoorTest      the write door
+ * @see tests/Support/Security/bin/verify-stock-hold-release-idempotence-on-mysql.php
  */
 class StockHoldApiController extends Controller
 {
@@ -249,6 +264,192 @@ class StockHoldApiController extends Controller
         ], 'stock holds');
     }
 
+    /**
+     * END ONE HOLD: `POST api/admin/stock-holds/{hold}/release`.
+     *
+     *     hold   the ROUTE parameter, and the only identifier this handler takes from the path.
+     *     store_id / lang   exactly as {@see index()} reads them.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE IDEMPOTENCE KEY IS THE ROW'S OWN STATE, AND THERE IS NO CLIENT TOKEN
+     * -------------------------------------------------------------------------------------------
+     *
+     * **DECIDED IN THIS LANE, 2026-12-06, and recorded here because the next reader will reach for
+     * an `Idempotency-Key` header.** A caller-supplied idempotency token is a caller-supplied
+     * IDENTIFIER, which is the single most productive defect shape in this codebase — thirty-one
+     * measured handlers that took their target from request input — and it would buy nothing here,
+     * because the server already owns a perfectly good key: the hold row, and whether its
+     * `released_at` is stamped. `product_stock_holds` carries
+     * `UNIQUE (store_id, holder_type, holder_id, line_key)`, so at most ONE row exists per
+     * justification per line per store, which is what makes the row's own identity a sufficient key
+     * rather than a convenient one. A client token would also have to be stored, aged out and
+     * tenant-scoped — three new failure modes for a question the schema has already answered.
+     *
+     * **A SECOND RELEASE SUCCEEDS. IT IS NOT AN ERROR.** A double-tap on a phone is the ordinary
+     * case, and a refusal there teaches merchants to distrust the button — so an already-released
+     * hold answers `status: 1` with the SAME key set, `released: false` and `already_released:
+     * true`. A refusal is reserved for a hold that is not theirs or does not exist, which the read
+     * door already keeps as two different sentences.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE DECISION RESTS ON A CONDITIONAL `UPDATE`, NOT ON THE READ ABOVE IT
+     * -------------------------------------------------------------------------------------------
+     *
+     * **SO THERE IS NO TRANSACTION AND NO LOCK HERE, DELIBERATELY, AND THAT IS THE WHOLE
+     * CONCURRENCY ARGUMENT.** {@see StockHolds::release()} compiles to
+     * `UPDATE … SET released_at = ? WHERE store_id = ? AND holder_type = ? AND holder_id = ? AND
+     * line_key = ? AND released_at IS NULL` — one statement whose own WHERE carries the predicate
+     * the decision needs, so the row can be stamped exactly once however many requests race, and
+     * the loser's affected-row count is 0 rather than a second write. `$ended > 0` is therefore the
+     * answer to *"did THIS call end it"* and is read FROM the write.
+     *
+     * CLAUDE.md records the opposite shape as measured and expensive: a `lockForUpdate()` followed
+     * by a plain count wrote 8 of a coupon capped at 1, MORE than the unguarded code, because every
+     * waiter woke holding a pre-queue REPEATABLE READ snapshot. That hazard needs a decision resting
+     * on a plain READ. This one does not have one, and *"put the lock first"* would not have been
+     * the correction. `verify-stock-hold-release-idempotence-on-mysql.php` proves it on a real
+     * MariaDB with eight concurrent releases and keeps both broken shapes as permanent controls —
+     * because `lockForUpdate()` compiles to NOTHING on SQLite and no test in this suite can fail
+     * for any of it.
+     *
+     * **NOTHING IS WRITTEN BEFORE THE DECISION**, which is the half people forget: a refusal inside
+     * a transaction cannot undo an autocommit side effect that preceded it, so the ordering is
+     * itself a property to test rather than a comment to write. Every refusal below returns before
+     * any write, the only write in the handler is the conditional `UPDATE`, and
+     * `test_a_refused_release_writes_nothing` drives all four refusals and reads the ledger back
+     * raw. The one thing written on a refused request is `AdminApiLog`'s access-log LINE, which is
+     * a file and is correct to write for a refusal.
+     *
+     * -------------------------------------------------------------------------------------------
+     * WHICH KEY THE HOLD ID IS READ FROM — THE TRAP THE WEB TWIN RECORDS
+     * -------------------------------------------------------------------------------------------
+     *
+     * `Request::__get` reads `all()` BEFORE route parameters, so `$request->hold` resolves to a
+     * POSTED BODY KEY when both exist — and a handler that authorises one row while releasing
+     * another is not authorised at all. The id is a METHOD ARGUMENT, which is the route parameter
+     * and which no body key can change; `test_a_body_key_cannot_redirect_the_release` posts
+     * `hold=<another store's hold>` to prove it.
+     *
+     * NO ROUTE-MODEL BINDING, for the reason the web door gives: no model is bound to this table,
+     * and a bound model would be resolved before any gate ran.
+     *
+     * THE PERMISSION IS `Edit Products` — the WRITE half of the existing seeded pair the web door
+     * asks for, so the two doors cannot drift, and narrower than the read door's `Manage Products`.
+     */
+    public function release(Request $request, $holdId): JsonResponse
+    {
+        $merchant = $this->merchant();
+
+        if (! $merchant instanceof User) {
+            return $this->refusal();
+        }
+
+        if (! $this->mayWrite($merchant)) {
+            return $this->refusal();
+        }
+
+        $storeId = $this->store($request, $merchant);
+
+        if ($storeId === null) {
+            return $this->error([], __('No store is selected.'));
+        }
+
+        $locale = $this->locale($request, $merchant);
+
+        if (! StockHolds::available()) {
+            /* The ledger's migration is development-and-test only. A door that answered "no such
+               reservation" on an installation without the table would send a merchant looking for
+               a row that could never have existed. */
+            return $this->error([], __('Reserved stock is not available on this installation.'));
+        }
+
+        /*
+         * ASK ABOUT THE ROW, NOT THE VALUE, and through the service rather than a raw read: the
+         * reserved quantity has exactly ONE source and one source means one file naming the table.
+         * `rowById()` carries NO store filter on purpose, which is what lets the two refusals below
+         * be different sentences — and it matters more here than on the web twin, because both of
+         * them are HTTP 200 with `status: 0` and the status can say neither.
+         */
+        $row = StockHolds::rowById($holdId);
+
+        if ($row === null) {
+            return $this->error([], __('That reservation no longer exists.'));
+        }
+
+        if ((int) $row->store_id !== $storeId) {
+            return $this->error([], __('That reservation is not in your store.'));
+        }
+
+        /*
+         * RELEASED BY ITS OWN HOLDER AND LINE, not by its row id, so this goes through the SAME
+         * keyed path every automatic release uses (`releaseConsumed()` after a sale, and the
+         * merchant's web button) rather than inventing a second one. The unique key means that pair
+         * names at most one row, so this cannot end a hold the merchant did not press.
+         */
+        $ended = StockHolds::release($storeId, $row->holder_type, $row->holder_id, $row->line_key);
+
+        $productId = (int) ($row->product_id ?? 0);
+        $variantId = (int) ($row->variant_id ?? 0);
+
+        /* RE-READ AFTER THE WRITE, so `released_at` is the stamp this request produced on the first
+           call and the EARLIER one on a retry — the difference a merchant asking "when did that
+           end?" needs. Raw, so no model cache can serve the pre-write row. */
+        $settled = StockHolds::rowById($holdId);
+
+        /*
+         * THE FIGURES COME BACK IN THE SAME RESPONSE, from the same engine the read door uses, so
+         * the app can repaint the line without a second call -- and so that `available` is never
+         * published without `over_committed` beside it. The maps are the store-wide ones the engine
+         * expects; this is ONE line, so the bound the read door needs does not arise.
+         */
+        $figures = InventoryFigures::forLine(
+            $storeId,
+            $productId,
+            $variantId,
+            InventoryQuantities::reservedAcross($storeId),
+            StockHolds::heldAcross($storeId)
+        );
+
+        $names = $this->names($storeId, [$productId]);
+
+        return $this->success([
+            'ledger_installed' => true,
+            'store_id' => $storeId,
+            'locale' => $locale,
+            /*
+             * THE HOLD IN THE *SAME* SHAPE THE READ DOOR LISTS IT IN, built by the same method, so
+             * a client has one parser for a hold and not two -- and so `holder_type` arrives here
+             * as the STABLE machine value it must send back, with the translated label beside it
+             * rather than in place of it. Built from the SETTLED row, which is the row as it now
+             * stands rather than as it stood before the write.
+             */
+            'hold' => StockHoldPayload::hold(
+                $settled ?? $row,
+                (string) ($names[$productId] ?? ''),
+                $locale
+            ),
+            /*
+             * EXACTLY ONE OF THESE IS TRUE, by the unique key: `released` says this call ended it,
+             * `already_released` says an earlier one did. Both travel because a client switching on
+             * either reads the same fact, and an older build that ignores the second still behaves.
+             */
+            'released' => $ended > 0,
+            'already_released' => $ended === 0,
+            /* THE STAMP, from the re-read: this request's on the first call and the EARLIER one on
+               a retry, which is what a merchant asking "when did that end?" needs. */
+            'released_at' => isset($settled->released_at) && $settled->released_at !== null
+                ? (string) $settled->released_at
+                : null,
+            'line' => StockHoldPayload::line(
+                $productId,
+                $variantId,
+                (string) ($names[$productId] ?? ''),
+                $figures,
+                $locale
+            ),
+        ], StockHoldPayload::outcome($ended > 0, $locale));
+    }
+
     // =============================================================================================
     // internals
     // =============================================================================================
@@ -283,6 +484,31 @@ class StockHoldApiController extends Controller
         }
 
         return (bool) $merchant->isAbleTo('Manage Products');
+    }
+
+    /**
+     * MAY THIS PRINCIPAL END A HOLD? `Edit Products`, the write half of the seeded pair.
+     *
+     * A SEPARATE METHOD RATHER THAN A PARAMETER ON {@see mayRead()}, so that each door's permission
+     * is a line a mutation can delete on its own: a single `permits($user, $name)` would have one
+     * arm covering two doors, and an arm that reddens for the wrong door proves nothing about the
+     * other. The operator limb is repeated for the same reason it exists there -- `isAbleTo()`
+     * alone REFUSES the platform operator -- and the two limbs are asserted to agree by
+     * `Inv002StockHoldReleaseDoorTest::test_the_two_permission_limbs_admit_the_operator_alike`.
+     *
+     * THE OPERATOR MAY WRITE ONLY INTO A STORE THEY NAMED. {@see store()} never calls
+     * `getCurrentStore()`, which answers a literal `1` for an operator who has chosen nothing and
+     * where store 1 is a real merchant's store -- the measured reason the WEB door has no operator
+     * limb at all. Here the operator falls through every limb unless they send `store_id`, so the
+     * write is always into a tenant they named.
+     */
+    private function mayWrite(User $merchant): bool
+    {
+        if (strtolower(trim((string) $merchant->type)) === 'super admin') {
+            return true;
+        }
+
+        return (bool) $merchant->isAbleTo('Edit Products');
     }
 
     /**

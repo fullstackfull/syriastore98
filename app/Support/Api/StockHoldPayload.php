@@ -176,6 +176,25 @@ final class StockHoldPayload
     }
 
     /**
+     * THE ENVELOPE'S OWN SENTENCE FOR A RELEASE, in the merchant's language.
+     *
+     * HERE RATHER THAN IN THE CONTROLLER so that every translated string this feature emits goes
+     * through one method with one locale argument. A `trans()` in the handler would have been a
+     * second place deciding how the merchant's language reaches a sentence, and the locale fallback
+     * is exactly where this slice's roster already found a duplicated reader.
+     *
+     * **BOTH OUTCOMES ARE A SUCCESS.** A retried release is the ordinary case, not an error, so the
+     * two differ in WORDS and not in `status` -- which is also why neither string may be reused for
+     * a refusal.
+     */
+    public static function outcome(bool $released, string $locale): string
+    {
+        return $released
+            ? self::phrase('Stock released.', $locale)
+            : self::phrase('That reservation had already ended.', $locale);
+    }
+
+    /**
      * Translate with the merchant's locale, falling back to the key itself.
      *
      * {@see ShipmentPayload::phrase()} is the same three lines for the same reason; the parameters

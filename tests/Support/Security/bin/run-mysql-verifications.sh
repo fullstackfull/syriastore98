@@ -1097,7 +1097,8 @@ for label in \
   verify-theme-version-concurrency-on-mysql \
   verify-theme-version-integrity-on-mysql \
   verify-inv002-stock-holds-on-mysql \
-  verify-inv003-stock-corrections-on-mysql
+  verify-inv003-stock-corrections-on-mysql \
+  verify-stock-hold-release-idempotence-on-mysql
 do
   run_one "${label}" "SESSION_DRIVER=array" -- "${CLI_CONN[@]}"
 done
@@ -1113,6 +1114,30 @@ done
 # refused every second holder would pass. It also re-measures `ProductStockHoldSchema::MEASURED`
 # byte for byte and proves the migration's guard is not vacuous by dropping the unique key.
 
+# `verify-stock-hold-release-idempotence-on-mysql` (added 2026-12-06 with `INV-002`'s WRITE door) is
+# in the same loop for the same reason -- it parses the same `--socket=`/`--user=`/`--pass=` flags.
+# What it measures that no other harness does: **ENDING a hold is idempotent under concurrency, and
+# it is the first harness here whose subject takes NO LOCK AND NO TRANSACTION on purpose.** The
+# decision is carried by one conditional `UPDATE ... WHERE released_at IS NULL`, so `affected rows`
+# is the answer to "did THIS request end it". A reader meeting the absent lock will want to add one,
+# and this script is what says why that would be a regression: it keeps the two broken shapes as
+# PERMANENT CONTROLS -- a plain read deciding an unconditional write, and the coupon shape where a
+# `FOR UPDATE` sits BELOW the plain read that already pinned the REPEATABLE READ snapshot.
+#
+# TWO THINGS IT CORRECTED IN ITSELF, both worth knowing before reading its numbers. It first
+# asserted that the LOCKED control duplicates at least as much as the unlocked one, because the
+# coupon cap measured exactly that (8 of a cap of 1, against 5) -- and the check FAILED twice
+# against correct code, because here the decision rests on one row being NULL, which every stale
+# reader sees alike, so which broken shape is numerically worse is luck. And it asserted brokenness
+# from a SINGLE race, where a genuinely unsafe shape answered correctly on one run in five. Each
+# shape is now raced five times with the two kinds of claim measured differently: CORRECTNESS
+# UNIVERSALLY (the shipped shape must answer 1 on every attempt) and BROKENNESS EXISTENTIALLY (a
+# control need duplicate once). It also MEASURES rather than repeats the "re-ordering the lock is
+# not the correction" rule: `FOR UPDATE` before any plain read was sound on all attempts here, which
+# narrows that rule to "not the correction when the caller already read first" -- true of the real
+# coupon caller, and still not worth adopting for three statements and a transaction where one
+# conditional UPDATE suffices.
+#
 # `verify-inv003-stock-corrections-on-mysql` (added 2026-12-06 with `INV-003`) is in the same loop
 # for the same reason -- it parses the same flags. What it measures that no other harness does:
 # **THE ABSOLUTE-CORRECTION RECORD'S NOTE COLUMN IS UTF-8 AND THE SUITE CANNOT SEE IT.** SQLite has

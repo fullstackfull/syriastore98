@@ -549,10 +549,18 @@ class Inv002StockHoldApiDoorTest extends SecurityTestCase
             $this->assertStringNotContainsString("'available' => max", $source);
         }
 
-        /* AND THE ENGINE IS WHAT THE CONTROLLER ASKS. Three call sites: the held lines, the named
-           product's own line and its variants'. */
+        /*
+         * AND THE ENGINE IS WHAT THE CONTROLLER ASKS. FOUR call sites: the held lines, the named
+         * product's own line, its variants' -- and, since 2026-12-06, the released line the WRITE
+         * door answers with.
+         *
+         * 3 -> 4 by the release door, and this ratchet is why the number is stated rather than
+         * bounded: it fired on the slice that added the fourth caller, which is exactly the moment
+         * a reader should be made to confirm that the new caller went through the engine instead of
+         * computing an availability beside it. `>= 3` would have let a hand-rolled fifth through.
+         */
         $this->assertSame(
-            3,
+            4,
             substr_count($controller, 'InventoryFigures::forLine('),
             'the controller stopped asking the one engine for its figures'
         );

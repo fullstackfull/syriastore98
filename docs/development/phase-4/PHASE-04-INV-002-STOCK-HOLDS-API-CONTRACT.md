@@ -1,13 +1,16 @@
-# `INV-002` — `GET api/admin/stock-holds`: the contract repo B has to read
+# `INV-002` — the stock-holds admin API: the contract repo B has to read
 
 **Status:** built and tested on the server side (2026-12-06). **Nothing in repo B
 (`StoreSyria_app98`) has been changed by this slice** — this document is the specification the
 Flutter lane needs, written because the admin app is a separate repository.
 
-**Pinned by** `tests/Contract/Inv002StockHoldsApiContractTest` (6 cases, 67 assertions) and
-`tests/Feature/Commerce/Inv002StockHoldApiDoorTest` (29 cases, 223 assertions). If a key, a type or
-a refusal shape in this document is wrong, one of those two is red — the document is not the
-authority on its own.
+**Pinned by** `tests/Contract/Inv002StockHoldsApiContractTest` (9 cases, 106 assertions, covering both
+doors' key lists), `tests/Feature/Commerce/Inv002StockHoldApiDoorTest` (29 cases, 223 assertions)
+and, for the write door of §6, `tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest` (23 cases,
+175 assertions). If a key, a type or a refusal shape in this document is wrong, one of those three
+is red — the document is not the authority on its own.
+
+**Sections 1–5 are the READ door (`GET`); section 6 is the WRITE door (`POST .../release`).**
 
 ---
 
@@ -16,8 +19,9 @@ authority on its own.
 `held`, `available` and `over_committed` occur **zero** times in `Api\DashboardController`. The admin
 API publishes `products.product_stock` and nothing else, so from the day the merchant web screen for
 stock holds shipped, a store with holds shows one number in the browser and a **larger** one in the
-app. The merchant's conclusion is that the smaller figure is broken. This endpoint is the read that
-closes that divergence.
+app. The merchant's conclusion is that the smaller figure is broken. Sections 1–5 are the read that closes
+that divergence; §6 is the write door that lets the merchant act on what it shows, because a phone
+that can display a problem and not fix it is half a feature.
 
 **It is additive.** No existing route, key, value or failure shape changed. Nothing installed calls
 it, so no installed copy can regress on it.
@@ -198,11 +202,124 @@ else's shop is a worse answer than telling them.
 5. Handle `ledger_installed == false` as "not available here", not as an empty list.
 6. **No new 401 handling is needed**, and none should be added: refusals arrive as `status: 0`.
 
+---
+
+## 6. `POST api/admin/stock-holds/{hold}/release` — the write door
+
+**Added 2026-12-06.** An earlier version of this document said there was no release-over-API door
+and that one must not be inferred. There is one now, and this section is it. Pinned by
+`tests/Contract/Inv002StockHoldsApiContractTest` and
+`tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest` (23 cases).
+
+    POST api/admin/stock-holds/{hold}/release
+    Authorization: Bearer <merchant token>
+    optional query: store_id, lang   (read exactly as the GET door reads them)
+
+`{hold}` is the `id` of a hold from the GET door's `holds[]`. **Permission: `Edit Products`** — the
+write half of the pair, narrower than the read door's `Manage Products`, so a merchant who may look
+at the ledger is not automatically allowed to empty it.
+
+### 6.1 A second release is a SUCCESS, not an error — the one behaviour to get right
+
+A double-tap on a phone is the ordinary case. A retry answers **`status: 1`** with the **same key
+set**, `released: false`, `already_released: true` and the EARLIER `released_at`. Do not show a red
+banner, do not retry-with-backoff into an error state, and do not treat it as a conflict.
+
+| | first call | retry |
+|---|---|---|
+| `status` | 1 | **1** |
+| `data.released` | `true` | `false` |
+| `data.already_released` | `false` | `true` |
+| `data.released_at` | this call's stamp | **the same stamp, unchanged** |
+| `message` | `Stock released.` | `That reservation had already ended.` |
+
+Exactly one of `released` / `already_released` is true; they are complements, guaranteed by
+`UNIQUE (store_id, holder_type, holder_id, line_key)` on the ledger. **There is no idempotency
+header and none is accepted** — the key is the row's own `released_at`, which the server owns. Do
+not invent one; a client-supplied key would be ignored.
+
+### 6.2 The response
+
+```json
+{
+  "max_price": 0,
+  "status": 1,
+  "message": "Stock released.",
+  "data": {
+    "ledger_installed": true,
+    "store_id": 12,
+    "locale": "en",
+    "hold": {
+      "id": 41,
+      "line_key": "88:0",
+      "product_id": 88,
+      "variant_id": 0,
+      "name": "Electric kettle",
+      "quantity": 5,
+      "holder_type": "order_fulfilment",
+      "holder_type_label": "An order waiting to be fulfilled",
+      "holder_id": "order-9001",
+      "expires_at": "2026-12-09 00:00:00",
+      "note": "Collecting Friday"
+    },
+    "released": true,
+    "already_released": false,
+    "released_at": "2026-12-06 11:42:03",
+    "line": {
+      "line_key": "88:0", "product_id": 88, "variant_id": 0, "name": "Electric kettle",
+      "recorded": 2, "available": 2, "held": 0, "over_committed": 0,
+      "reserved": 0, "on_hand": 2, "undetermined_orders": 0,
+      "tracked": true, "exists": true,
+      "reserved_agrees": true, "held_agrees": true,
+      "over_committed_sentence": null
+    }
+  }
+}
+```
+
+**`hold` and `line` are the SAME shapes the GET door publishes** — asserted against the same two
+constants in the contract test. One Dart model for a hold and one for a line, whichever door
+answered. `released_at` is the same format as `expires_at` (`Y-m-d H:i:s`), so one parser.
+
+**`line` is the REFRESHED line, computed after the write**, so the screen can repaint without a
+second GET — and `available` never arrives without `over_committed` beside it. Releasing is what
+*fixes* an over-commitment, so on a store that was over-committed `over_committed` drops and
+`over_committed_sentence` becomes `null`; show that immediately rather than leaving the old warning
+on screen.
+
+### 6.3 Refusals
+
+Same rule as the read door: **every refusal is HTTP 200 with `status: 0` and `data: []`. Never a
+401.** No new 401 handling, and none should be added.
+
+| `message` | what happened | what the app should do |
+|---|---|---|
+| `You do not have permission to perform this action.` | not `Edit Products`, or not a panel principal at all | hide the release button for this user |
+| `No store is selected.` | no store resolved, or a `store_id` outside the caller's own | ask which store; never retry with another id |
+| `Reserved stock is not available on this installation.` | the ledger table is absent | hide the whole holds feature |
+| `That reservation no longer exists.` | no row with that id anywhere | refresh the list |
+| `That reservation is not in your store.` | the row exists in **another** tenant | refresh the list; this is not a retryable error |
+
+The last two are different sentences on purpose, for the same reason as the product refusals in §4.
+
+### 6.4 What repo B needs to do for the write door
+
+1. A Release action on each row of the holds list, behind `Edit Products` if the app knows the
+   caller's abilities; otherwise let the refusal hide it.
+2. **Treat `already_released: true` as a success.** Show `message`, refresh the row, and keep
+   `released_at` as the time it ended.
+3. Replace the row's figures from `data.line` rather than re-fetching the whole list.
+4. Send `holder_type` back untouched if any future endpoint asks for it — it is the stable machine
+   value; `holder_type_label` is display-only and is translated.
+
 ### What is NOT in this slice
 
-**There is no release-over-API write door.** Releasing a promise is a write with its own refusal
-set and belongs behind `Edit Products`; the merchant web screen already offers it
-(`POST stock-hold/{hold}/release`). If the app needs it, it is a separate slice and a separate
-contract — do not infer one from this document.
+**Placing a hold from the app is not here.** The merchant web screen places holds
+(`POST stock-hold`) with its own validation set — eight distinct refusal reasons — and an API door
+for it is a separate slice and a separate contract.
 
-Placing a hold from the app is likewise not here.
+**Nothing in either door can make or break a sale.** `products.product_stock` remains the single
+authoritative sellable total and `ProductStockService`'s conditional UPDATE remains the only gate
+that decides whether a sale proceeds; neither reads the ledger. The worst a mistaken release can do
+is make the shop look *less* committed than it is, which the merchant fixes by placing the hold
+again.

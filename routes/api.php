@@ -698,6 +698,38 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `INV-002` -- THE WRITE DOOR: END ONE HOLD. Declared beside the read door it completes, because
+     * a merchant who can see what is held and cannot end it has been shown a problem and given no
+     * button. The web screen was the only place a hold could be released until this route existed.
+     *
+     * **POST, NOT DELETE AND CERTAINLY NOT GET.** A state-changing GET is refused outright by
+     * `StateChangingGetInventoryTest`, and every sibling write in this group is a POST -- so POST is
+     * also what the shipped app's client already knows how to send. DELETE would be tidier REST and
+     * would buy a new verb for the Flutter networking layer to learn for one endpoint.
+     *
+     * `{hold}` IS READ AS A METHOD ARGUMENT, never as `$request->hold`: `Request::__get` reads
+     * `all()` BEFORE route parameters, so a POSTED body key of the same name would win and the
+     * handler would authorise one row while releasing another. NO ROUTE-MODEL BINDING -- nothing is
+     * bound to `product_stock_holds`, and a bound model resolves before any gate runs.
+     *
+     * A SECOND RELEASE OF THE SAME HOLD IS A SUCCESS, not a refusal: the idempotence key is the
+     * row's own `released_at` and no client token is accepted. The handler's docblock records that
+     * decision and why a caller-supplied `Idempotency-Key` was rejected.
+     *
+     * `['custom.auth','AdminApiLog']` as every sibling carries, and `custom.auth` IS NOT THE GATE --
+     * it logs a token's owner into the guard matching the TOKENABLE CLASS, so a shopper's and a
+     * driver's token both pass it. The handler derives its principal and asks the EXISTING seeded
+     * `Edit Products`, the write half of the pair the web door uses. **Never a 401 on any path**,
+     * because the shipped app force-clears its session on one.
+     *
+     * NO EXISTING ROUTE, KEY OR RESPONSE SHAPE CHANGES: `POST admin/stock-holds/{hold}/release` is
+     * declared nowhere else in this file -- checked, because a later same-method+URI declaration
+     * REPLACES the earlier one and silently drops its middleware.
+     */
+    Route::post('stock-holds/{hold}/release', [\App\Http\Controllers\Api\StockHoldApiController::class, 'release'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 
