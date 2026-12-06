@@ -185,14 +185,44 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
     }
 
 
+    /**
+     * `CUST-005` — IS THIS PRODUCT ONE OF THIS SHOPPER'S FAVOURITES?
+     *
+     * TWO CORRECTIONS, AND THE FIRST IS A `CLAUDE.md` TRAP VERBATIM. The fallback read
+     * `auth()->user()`, i.e. the DEFAULT (`web`) guard — so for a merchant or staff member
+     * browsing their own storefront while signed into the panel, `$id` became a **User** id and
+     * was compared against `wishlists.customer_id`, which holds **Customer** ids. A merchant whose
+     * user id happens to match some shopper's customer id saw that stranger's favourites marked on
+     * their own storefront. Display only, never a write — and wrong in a way nobody would think to
+     * look for, because the two id spaces are unrelated sequences in different tables.
+     *
+     * Every other site that touches a wishlist row asks the `customers` guard and nothing else:
+     * `WishlistController::product_wishlist()` merges `customer_id` from it over any posted value,
+     * `WishlistController::wishlist()` keys the list on it and
+     * `AccountProfileController::delete_wishlist()` keys the delete on it. A shopper is the only
+     * principal that can own one of these rows, so the `web` limb could never identify a real
+     * owner; it is removed rather than narrowed.
+     *
+     * SECOND, the store predicate. `Wishlist` carries no `StoreScope` and is absent from
+     * `config/tenancy.php`'s `scoped_models` (`CLAUDE.md` §1's table), so nothing adds one. A
+     * `product_id` does imply its store, which is why this was not a cross-tenant READ today; the
+     * predicate is added because the next reader of this method should not have to re-derive that
+     * argument, and because a corrupt row (store A, store B's product) would otherwise answer
+     * here. `ActivityLog`'s own docblock records a real writer that accepted exactly such a
+     * foreign id.
+     */
     public function getInWhishlistAttribute()
     {
-        $id = !empty(auth('customers')->user()) ? auth('customers')->user()->id : 0;
-        if (empty($id)) {
-            $id = auth()->user() ? auth()->user()->id : 0;
+        $customerId = auth('customers')->id();
+
+        if (empty($customerId)) {
+            return false;
         }
-        $wishlist = Wishlist::where('product_id', $this->id)->where('customer_id', $id)->exists();
-        return $wishlist;
+
+        return Wishlist::where('product_id', $this->id)
+            ->where('customer_id', $customerId)
+            ->where('store_id', $this->store_id)
+            ->exists();
     }
 
     public function getInCartAttribute()

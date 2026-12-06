@@ -13,6 +13,11 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                  table, because below it the shopper has already read a basket they think is
                  complete. One shared partial with the checkout summary. --}}
             @include('front_end.partials.cart-unavailable-notice')
+            {{-- `J62` / `PRD-005` clause (ii): every bundle in the basket, re-validated
+                 against the merchant's CURRENT definition, with a one-click remove. Renders
+                 nothing when the basket holds no bundle, and nothing where
+                 `carts.bundle_selection` has not been created. --}}
+            @include('front_end.partials.cart-bundle-notice')
             <!-- Cart Header (Desktop Only) -->
             <div class="overflow-x-auto border border-gray-200 rounded-md">
                 <table class="md:w-full min-w-[650px] border-collapse">
@@ -58,6 +63,8 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                                             @endif
                                         </p>
                                         @include('front_end.partials.cart-line-availability')
+                                        @include('front_end.partials.cart-line-bundle')
+                                        @include('front_end.partials.cart-line-customisation')
                                     </div>
                                 </div>
                             </td>
@@ -88,6 +95,14 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                     </tbody>
                 </table>
             </div>
+
+            {{-- `PRD-005` clause (iii): what the merchant says goes with what is already in the
+                 basket. BELOW the basket and ABOVE the actions, deliberately: it is an offer, so
+                 it must not sit between the shopper and the lines they came to check, and it must
+                 not sit between them and the checkout button either. Renders nothing when the
+                 merchant has chosen no complements, when everything suggested is already in the
+                 basket, and where the feature's table has not been created. --}}
+            @include('front_end.partials.complement-rail')
 
             <!-- Cart Actions -->
             <div class="flex flex-wrap gap-4 justify-between md:mt-8 mt-6">

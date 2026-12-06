@@ -586,6 +586,64 @@
                                                                   data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
                                                         <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
                                                     @endif
+                                                    {{-- `J62` / `PRD-005` clause (ii). WHICH BUNDLE THIS LINE WAS BOUGHT AS.
+                                                         The same shape as the backorder badge above: a key the two cart
+                                                         readers already write onto every basket line, and therefore onto
+                                                         every `product_json` line of every order placed afterwards, read
+                                                         back by one class. `BundleOrderLine::sentence()` names the members
+                                                         and quantities from the order's OWN sibling lines and issues no
+                                                         query -- a catalogue lookup from an order line is the shape this
+                                                         view's own note above records as a measured cross-tenant read, and
+                                                         an order is a record of what was bought rather than of today's
+                                                         catalogue. A line from before this feature has no key at all and
+                                                         is left unmarked. --}}
+                                                    @php $ssLineBundleSentence = \App\Support\Commerce\BundleOrderLine::sentence($item, $order['product']); @endphp
+                                                    @if ($ssLineBundleSentence !== '')
+                                                        {{-- THE GROUP MARKER WRAPS THE BADGE AND THE SENTENCE TOGETHER, which is
+                                                             the shopper screen's shape too. It used to sit on the badge alone, and
+                                                             the two screens therefore needed two different readers: a harness that
+                                                             found the marker here read the label and NOT the members, which is what
+                                                             this screen exists to show. One marker per bought-as-a-bundle line, on
+                                                             an element containing everything that line says about it. --}}
+                                                        <br><span data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}"><span class="ss-badge ss-badge--info">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span><br><span class="text-sm">{{ $ssLineBundleSentence }}</span></span>
+                                                    @endif
+
+                                                    {{-- `PRD-003` / `PRD-004`. WHAT THE SHOPPER ASKED THIS STORE TO MAKE.
+                                                         *«حفظ خيارات التخصيص … في سجل الطلب»* — and this is the read
+                                                         that makes the record useful: a merchant filling the order has
+                                                         to see the engraving on the line it belongs to.
+
+                                                         THE PAIRS AND NOT ONE SENTENCE, unlike the shopper's basket.
+                                                         This cell is where the work is read off, so each field gets its
+                                                         own row; `CustomisationOrderLine::sentence()` is for the
+                                                         surfaces that have room for one line.
+
+                                                         FROM THE LINE'S OWN KEY AND NOT FROM THE PIVOT, which is a
+                                                         correctness point rather than a performance one:
+                                                         `ProductCustomisations::attachCartToOrder()` nulls `cart_id`
+                                                         as it stamps `order_id`, so after checkout the rows no longer
+                                                         say which LINE each answer came from — and two
+                                                         differently-engraved copies of one product are now two lines.
+                                                         A per-line read from the pivot would print both engravings
+                                                         under both. `CustomisationOrderLine` issues no query at all,
+                                                         which this view's own note above explains is also why a
+                                                         catalogue lookup from an order line is forbidden here.
+
+                                                         THE LABEL IS THE MERCHANT'S OWN WORDING, SNAPSHOT AT THE TIME
+                                                         — never `__()`, which would print a lookup key for an Arabic
+                                                         store, and never re-read from the live field, which would
+                                                         rewrite a past receipt when a field is renamed. A line from
+                                                         before this feature has no key and is left unmarked. --}}
+                                                    @php $ssLineCustomisations = \App\Support\Catalogue\CustomisationOrderLine::on($item); @endphp
+                                                    @if ($ssLineCustomisations !== [])
+                                                        <br><span data-ss-line-customisation="{{ count($ssLineCustomisations) }}">
+                                                            <span class="ss-badge ss-badge--info">{{ __('Personalised') }}</span>
+                                                            @foreach ($ssLineCustomisations as $ssAnswer)
+                                                                <br><span class="text-sm ss-text-strong">{{ $ssAnswer['label'] }}:</span>
+                                                                <span class="text-sm">{{ $ssAnswer['value'] !== '' ? $ssAnswer['value'] : __('an uploaded file') }}</span>
+                                                            @endforeach
+                                                        </span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')

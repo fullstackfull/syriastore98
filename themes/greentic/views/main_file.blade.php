@@ -23,8 +23,8 @@
      `subscribe` strip, whose `newsletter_status` belongs to the newsletter page. --}}
 @php
     $ssBlocks = [
-        'slider', 'category', 'bestseller_product', 'top_category', 'logos',
-        'featured_product', 'more_offer', 'product_list', 'testimonial', 'article', 'subscribe',
+        'slider', 'collection_featured', 'category', 'bestseller_product', 'top_category', 'logos',
+        'featured_product', 'more_offer', 'collection_secondary', 'product_list', 'testimonial', 'article', 'subscribe',
     ];
     $ssOrderable = [
         'slider', 'category', 'bestseller_product', 'top_category', 'logos',
@@ -284,6 +284,30 @@
     @endpush
     @push('ss-home:product_list')
     @include('front_end.hooks.product_list')
+    @endpush
+
+    {{-- `PRD-006` «وربطها بالثيمات» -- THE MERCHANT'S PLACED COLLECTIONS, ON THE HOME PAGE.
+    
+                 TWO BLOCKS, ONE PER HOME SLOT (`CollectionSlot::HOME_FEATURED` and `HOME_SECONDARY`),
+                 rendered by the one shared partial. The partial renders NOTHING unless a merchant
+                 really placed a collection in that slot for the theme this page is rendered from, so a
+                 store that has placed none gets byte-identical markup to before.
+    
+                 IN `$ssBlocks` AND NOT IN `$ssOrderable`, which is the same decision `product_list`
+                 above records: these are slots a merchant fills from the collections screen rather
+                 than theme sections they drag, so they keep fixed positions -- featured straight after
+                 the slider, secondary just before the module hook -- whatever ordering is saved. Adding
+                 them to the orderable set would also mean teaching the editor screen two new labels,
+                 which is a merchant-experience change and not this slice's.
+    
+                 THE PARTIAL IS SHARED BY ALL THREE THEMES AND BY THE PRODUCT AND SHOP PAGES. A copy
+                 per theme is what `CLAUDE.md` records as the four-copies-of-app.blade.php hazard; the
+                 only per-theme thing here is WHERE the block sits in that theme's sequence. --}}
+    @push('ss-home:collection_featured')
+    @include('front_end.partials.collection-slot', ['ssSlot' => \App\Support\Catalogue\CollectionSlot::HOME_FEATURED])
+    @endpush
+    @push('ss-home:collection_secondary')
+    @include('front_end.partials.collection-slot', ['ssSlot' => \App\Support\Catalogue\CollectionSlot::HOME_SECONDARY])
     @endpush
     @push('ss-home:testimonial')
     @if (isset($themeSettings['testimonial_status']) && $themeSettings['testimonial_status'] == '1')

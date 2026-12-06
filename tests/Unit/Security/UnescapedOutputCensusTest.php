@@ -40,11 +40,15 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,439 Blade
- * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * **2,005 of the 2,385 raw-print sites are safe by shape. 380 are named here**, out of 1,447 Blade
+ * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
- * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle -- and the other four
- * figures did not move for any of the last four, measured each time rather than inferred. The integrator notes
+ * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
+ * then 1,447 when lane `p-a-bundles` added the eight bundle/personalisation/collection/favourite
+ * views -- and that lane, unlike the four before it, DID move three other figures with it:
+ * `scannableFiles` 505 -> 508, `sites` 2,382 -> 2,385 and `unsafe` 377 -> 380 (three `V` sites in the
+ * inventory), while safe-by-shape and the `Form::`/`Html::` figure held, every figure MEASURED on the
+ * merged tree rather than summed. The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
  * this census was in no per-merge set.
@@ -136,6 +140,10 @@ final class UnescapedOutputCensusTest extends TestCase
 
     /** A sentence for the entries that need one beyond their disposition. */
     private const NOTES = [
+        'resources/views/front_end/pages/product-list.blade.php :: $ssGridHtml ?? \'\''
+            => '`CUST-003`. The catalogue GRID, rendered by `HomeController::product_page_filter()` -- the same handler the page\'s script fetches it from -- and handed in by `HomeController::product_page()`; before that this method passed no products at all and the grid needed JavaScript to appear. `V` for the same reason the price helpers are: the markup is `front_end/pages/product_list_filter.blade.php` rendered through `x-product-card`, and those views\' own prints are sites in this census. `product_page()` substitutes `\'\'` for anything that is not a string, so no request byte reaches this print that the fragment did not already escape. ShopperCatalogueSearchWithoutJavascriptTest',
+        'resources/views/front_end/pages/wishlist.blade.php :: $ssFavouritesHtml ?? \'\''
+            => '`CUST-005`. The favourites TABLE, rendered by `WishlistController::wishlist()` -- the same handler the script fetches it from -- and handed in by `HomeController::wishlist()`; before that this container was empty and a shopper with scripting off saw no list at all. `V` for the same reason the price helpers are `V`: the markup is a rendered Blade view, and that view is `front_end/common/wish_list.blade.php`, whose own prints are sites in this census (it holds none, measured). The only thing this print can contain is that view\'s output or the empty string -- `HomeController::wishlist()` substitutes `\'\'` for anything that is not a string -- so no request byte reaches it that the fragment did not already escape. ShopperFavouritesWithoutJavascriptTest',
         'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)'
             => 'one of the eight sites that print variantlist(). `E` because the helper now escapes the attribute name and the variant value -- the only fix that reaches the two vendored SkipCart views. StorefrontFreeTextEscapingTest',
         'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)'
@@ -389,10 +397,13 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($item->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_MAIN, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
+        'resources/views/front_end/pages/product-list.blade.php :: $ssGridHtml ?? \'\'' => 'V',
         'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
         'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'E',
         'resources/views/front_end/pages/terms-condition.blade.php :: $item->summernote ?? \'\'' => 'R',
         'resources/views/front_end/pages/track-order.blade.php :: $themeSettings[\'track_form_description\'] ?? \'\'' => 'T',
+        'resources/views/front_end/partials/complement-rail.blade.php :: \\App\\Models\\Product::getProductPrice($ssSuggestedProduct, $store)' => 'V',
+        'resources/views/front_end/pages/wishlist.blade.php :: $ssFavouritesHtml ?? \'\'' => 'V',
         'resources/views/front_end/sections/order_detail.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
         'resources/views/front_end/sections/order_view.blade.php :: json_encode($order[\'product\'])' => 'J',
         'resources/views/front_end/theme_common_table.blade.php :: $product->detail' => 'R',
@@ -1431,7 +1442,77 @@ final class UnescapedOutputCensusTest extends TestCase
            merge took HEAD's 1437 unchanged; the two new Blade FILES are what moved the measured
            count, which is the "a new Blade file is a census edit" rule two paragraphs up. MEASURED
            on the merged tree, not added up. */
-        $this->assertSame(1439, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,415 ON 2026-12-06 [`PRD-005` shopper bundles and complements]: FOUR new
+           views -- `front_end/pages/bundle-selector.blade.php`, `front_end/partials/`
+           `cart-line-bundle.blade.php`, `front_end/partials/cart-bundle-notice.blade.php` and
+           `front_end/partials/complement-rail.blade.php`. THREE HOLD ZERO RAW PRINTS AND THE
+           FOURTH HOLDS ONE, which is why four figures move here where the two slices above moved
+           none: `complement-rail` prints `Product::getProductPrice($ssSuggestedProduct, $store)`,
+           the same helper eleven other views already print and the one the three storefront
+           product cards use, so it is `V` -- a rendered Blade view -- and it is in the inventory
+           below rather than safe by shape. `scannableFiles` 503 -> 504, `sites` 2,380 -> 2,381,
+           `unsafe` 377 -> 378 and `V` 34 -> 35 all move by exactly that one site; safe by shape
+           and the `Form::`/`Html::` figure do NOT move, which is this census's own confirmation
+           that the other three views print nothing raw. Measured, not inferred: the first run of
+           this file on the branch named the site and the count in two separate failures. */
+        /* 1,415 -> 1,416 ON 2026-12-06 [`CUST-005` shopper favourites without script]: ONE new
+           view, `front_end/partials/favourite-toggle.blade.php`, WHICH HOLDS ZERO RAW PRINTS --
+           but four figures move all the same, from a DIFFERENT file: `front_end/pages/`
+           `wishlist.blade.php` had an EMPTY table container and now prints the favourites
+           fragment, so `scannableFiles` 504 -> 505, `sites` 2,381 -> 2,382 and `unsafe` 378 -> 379
+           move by that one site, and `V` 35 -> 36 with them. The fragment is
+           `front_end/common/wish_list.blade.php` rendered by `WishlistController::wishlist()`, the
+           same handler the script fetches it from, so it is `V` for the same reason the price
+           helpers are; that view's own prints are sites in this census and it holds none. Safe by
+           shape and the `Form::`/`Html::` figure do NOT move, which is this census's own
+           confirmation that the new partial's form prints nothing raw -- it is a plain
+           `<form method="POST">`, not `Form::open()`. Measured one assertion at a time, not
+           inferred. */
+        /* NO NEW VIEW, FOUR FIGURES MOVED, 2026-12-06 [`CUST-003` no-script catalogue search]:
+           `front_end/pages/product-list.blade.php` already existed and now prints the catalogue
+           grid its handler renders, so `bladeFiles` stands still at 1,416 while `scannableFiles`
+           505 -> 506, `sites` 2,382 -> 2,383, `unsafe` 379 -> 380 and `V` 36 -> 37 all move by
+           that one site. Worth reading beside the two entries above it: a slice can add views and
+           move nothing, or add no view and move four figures. The fragment is
+           `front_end/pages/product_list_filter.blade.php` through `x-product-card`, whose own
+           prints are sites in this census. */
+        /* 1,416 -> 1,417 ON 2026-12-06 [`PRD-003` the shopper's personalisation form]: ONE new
+           view, `front_end/pages/product-personalisation.blade.php`, AND NOTHING ELSE MOVES.
+           It holds ZERO raw prints -- every value in it goes through `{{ }}`, including the one
+           inline `style="background-color: {{ ... }}"`, whose value is judged by
+           `RichText::cssColor()` before it is ever stored -- and the include it was added to
+           (`front_end/pages/product-detail.blade.php`) already printed what it prints, so
+           `scannableFiles`, `sites`, `unsafe`, safe-by-shape and the `Form::`/`Html::` figure all
+           stand still. Worth reading beside the three entries above: a slice can add a view and
+           move one figure, add a view and move four, or add no view and move four. Measured one
+           assertion at a time. */
+        /* 1,417 -> 1,418 ON 2026-12-06 [`PRD-004` the order's record of what was chosen]: ONE new
+           view, `front_end/partials/cart-line-customisation.blade.php`, AND NOTHING ELSE MOVES.
+           It holds ZERO raw prints -- the shopper's answer and the merchant's own field label both
+           go through `{{ }}`, and its only other content is static text and two ARIA attributes.
+           The three basket views it was added to already printed what they print, and the two
+           ORDER screens this slice also edited gained only `{{ }}` sites, so `scannableFiles`,
+           `sites`, `unsafe`, safe-by-shape and the `Form::`/`Html::` figure all stand still. The
+           same reading as the `PRD-003` entry above, which is the point: a partial that escapes
+           everything moves exactly one figure. Measured one assertion at a time. */
+        /* 1,418 -> 1,419 ON 2026-12-06 [`PRD-006` the placed collection reaches the storefront]:
+           ONE new view, `front_end/partials/collection-slot.blade.php`, AND NOTHING ELSE MOVES.
+           It holds ZERO raw prints -- the merchant's heading, the product's name and the slot
+           attributes all go through `{{ }}` -- and the five templates it was included from (three
+           `main_file.blade.php`, the product page and the shop page) gained only `@include`,
+           `@push` and `$ssBlocks` entries, no print of any kind. So `scannableFiles`, `sites`,
+           `unsafe`, safe-by-shape and the `Form::`/`Html::` figure all stand still, for the third
+           consecutive entry -- which is the pattern worth reading: a partial that escapes
+           everything moves exactly one figure, however many places include it. */
+        /* INTEGRATION (mendel), 2026-12-06, lane `p-a-bundles` [PRD-002..006 bundles,
+           personalisation, collections, favourites]: the arriving branch measured 1,419
+           bladeFiles / 506 scannableFiles / 2,383 sites from a base of 1,411 -- an honest
+           value for ITS tree and wrong for this one, which already stood at 1,439 / 505 /
+           2,382 after `p-c-fulfil`. Its eight new views and the existing views it made print
+           fragments (`product-list`, `wishlist`) are kept as its own reasoning above. EVERY
+           figure below is RE-MEASURED on the merged tree, not summed: do not add a branch's
+           delta to another branch's total -- that is the rule this census exists to enforce. */
+        $this->assertSame(1447, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
@@ -1444,16 +1525,18 @@ final class UnescapedOutputCensusTest extends TestCase
            tags it had just inserted and print them, and `nl2br($body)` alone would be the defect
            this file was written to find. So `unsafe` does NOT move, the inventory needs no entry,
            and the completeness limb's green is corroboration rather than evidence. */
-        $this->assertSame(505, count(Census::scannableFiles($this->root())),
+        $this->assertSame(508, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
         /* 2,380 -> 2,382 ON 2026-12-06 AT INTEGRATION: exactly the two `{!! nl2br(e($body)) !!}`
            sites named beside `scannableFiles` above. Both are safe BY SHAPE, so `unsafe` stays at
            377 and safe-by-shape rises with them. */
-        $this->assertSame(2382, count($sites),
+        $this->assertSame(2385, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(377, count($unsafe),
+        $this->assertSame(380, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        // 2,003 -> 2,005: the two new sites, both safe by shape. `unsafe` is unmoved at 377.
+        // 2,005 safe by shape on the merged tree: `p-c-fulfil`'s two new sites were both safe (377
+        // unmoved then), and lane `p-a-bundles` moved `unsafe` 377 -> 380 (three `V` sites, in the
+        // inventory above) while `sites` rose 2,382 -> 2,385, so safe-by-shape held at 2,005.
         $this->assertSame(2005, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
@@ -1529,7 +1612,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
+            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'

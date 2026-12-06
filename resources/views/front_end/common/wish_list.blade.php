@@ -78,6 +78,28 @@
                         </a>
                         @endif
 
+                        {{-- `CUST-005` -- REMOVING A FAVOURITE WITHOUT SCRIPT, beside the button
+                             that does it with script. The button below is kept exactly as it was:
+                             it posts through the shipped handler and re-renders this table in
+                             place, which is the better experience when script is available. This
+                             form is the fallback, and it goes to `favourite.toggle` -- the same
+                             writer the product page's control uses -- rather than to the shipped
+                             `delete-wishlist` GET, because a form submission is a POST with a
+                             token and that route is a state-changing GET already declared in
+                             `StateChangingGetInventoryTest`. It is keyed on the PRODUCT, not on
+                             the row id, so the writer's own predicates decide ownership instead
+                             of a row id travelling through the page. --}}
+                        <form method="POST" action="{{ route('favourite.toggle', $store->slug) }}" class="inline-flex">
+                            @csrf
+                            <input type="hidden" name="product_id" value="{{ $wishlist->product_id }}">
+                            <input type="hidden" name="wishlist_type" value="remove">
+                            <button type="submit"
+                                    class="inline-flex gap-1 items-center justify-center text-gray-700 px-3 py-2 rounded-md text-sm font-medium"
+                                    data-ss-favourite-remove="{{ $wishlist->product_id }}">
+                                {{ __('Remove :name from your favourites', ['name' => !empty($wishlist->ProductData) ? $wishlist->ProductData->name : '']) }}
+                            </button>
+                        </form>
+
                         <button
                             class="inline-flex gap-1 items-center justify-center text-red-500 hover:text-red-700 px-3 py-2 rounded-md transition-all duration-300 text-sm font-medium delete_wishlist" data-id="{{ $wishlist->id }}">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
@@ -102,3 +124,45 @@
         @endif
     </tbody>
 </table>
+
+{{-- `CUST-005` / ITEM 12 -- PAGING A SHOPPER'S FAVOURITES, WITH OR WITHOUT SCRIPT.
+     =====================================================================
+     MEASURED: `WishlistController::wishlist()` answered with the WHOLE list (`->get()`), and the
+     `CUST-005` slice moved that list into the favourites document so the page works with no
+     script -- so the page weight of every product a shopper has ever hearted became the page
+     itself. The handler pages now; this is the control that reaches page 2.
+
+     PLAIN LINKS, NOT A SCRIPTED PAGINATOR, AND NOT INSIDE `<noscript>`. The links are correct for
+     both kinds of shopper: with no script they are the only way to page, and with script they are
+     a full re-render of a page the server already renders identically. The catalogue's paginator
+     is in a `<noscript>` because that page HAS a scripted paginator to avoid showing twice; this
+     surface never had one, so there is nothing to double up.
+
+     THE DESTINATION IS THE PAGE ROUTE, NOT `request()->fullUrlWithQuery()`. This fragment is
+     rendered by TWO doors: the favourites page (a GET) and `wish.list` (a POST the script calls,
+     which already appends `?page=1`). A url built from the current request would point at the POST
+     endpoint when the script fetched it, so the links are built from `route('wishlist', ...)`,
+     which is the same destination from either door.
+
+     `$wishlists` IS A PLAIN COLLECTION for a signed-out visitor -- that branch of the handler
+     builds `collect()` -- so the instance check is load-bearing, not defensive dressing. --}}
+@if ($wishlists instanceof \Illuminate\Contracts\Pagination\Paginator && $wishlists->lastPage() > 1)
+    <nav class="flex justify-center items-center gap-3 md:mt-8 mt-5 py-4"
+         aria-label="{{ __('Pagination Navigation') }}" data-ss-section="favourites-pages">
+        @if ($wishlists->currentPage() > 1)
+            <a href="{{ route('wishlist', [$slug, 'page' => $wishlists->currentPage() - 1]) }}"
+               class="border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+               data-ss-favourites-page="previous">{{ __('Previous') }}</a>
+        @endif
+
+        <span class="text-sm text-gray-700" data-ss-favourites-page="current">
+            {{ __('Page') }} {{ $wishlists->currentPage() }} / {{ $wishlists->lastPage() }}
+        </span>
+
+        @if ($wishlists->currentPage() < $wishlists->lastPage())
+            <a href="{{ route('wishlist', [$slug, 'page' => $wishlists->currentPage() + 1]) }}"
+               class="border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+               data-ss-favourites-page="next">{{ __('Next') }}</a>
+        @endif
+    </nav>
+@endif

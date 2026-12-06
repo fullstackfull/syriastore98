@@ -2605,8 +2605,23 @@ class Utility extends Model
         $arrValue['order_status'] = isset($order->delivered_status_string) ? $order->delivered_status_string : '-';
         $arrValue['order_date'] = isset($order->order_date) ? self::dateFormat($order->order_date) : 0;
 
-        // Abandon Cart
-        $cart = Cart::where('customer_id', $user_id)->get();
+        /*
+         * `CUST-005` — THE ORDER MAIL'S PRODUCT TABLE, AND THE DEAD READ THAT STOOD ABOVE IT.
+         *
+         * REMOVED: `$cart = Cart::where('customer_id', $user_id)->get();`. The variable was read
+         * by nothing — the loop below iterates `$carts`, which comes from `orders.product_json` or
+         * from `$obj` — and `$user_id` is 0 on every live path (`replaceVariables()` has one
+         * caller and it passes four arguments), so the statement fetched nothing and handed it to
+         * nobody. It was also a second unscoped read of a model that IS in `scoped_models` but
+         * resolves no tenant in a mail context (`null_tenant => 'open'`), which is the worst kind
+         * of reassuring: a reader sees a scoped model and assumes a predicate.
+         *
+         * Removing a statement is itself a census edit — `CLAUDE.md` records a removal from THIS
+         * file reddening three inventories — so this was checked first: nothing in `tests/` keys on
+         * this line or on `cart_table`, and `EloquentScopeBypassInventoryTest`'s entries for
+         * `Utility.php` are method-keyed and name `city_insert()`, `state_insert()` and
+         * `country_insert()`, none of which is touched here.
+         */
         if (!is_array($obj) ||(isset($order->product_json) && !empty($order->product_json))) {
             if (!empty($order)) {
                 $carts = json_decode($order->product_json);
@@ -2621,25 +2636,126 @@ class Utility extends Model
             $listItems .= '    <th>'.__("Price").'</th>';
             $listItems .= '    </tr></thead><tbody>';
 
+            /*
+             * THE PAYLOAD IS THE RECORD; THE PRODUCT ROW IS ONLY A PICTURE.
+             *
+             * `orders.product_json` is written by three writers (`OrderController`,
+             * `Api\DashboardController`, `OrderReplacement`) and every row carries `name`,
+             * `quantity`, `price`, `final_price` and `image`. That is the HISTORICAL record of what
+             * was bought, which is what a receipt should state — and it is also why the tenancy
+             * question on the product read below has a better answer than a predicate alone: the
+             * line does not need the product to be nameable.
+             *
+             * FOUR DEFECTS MEASURED HERE, ALL ON A LIVE PATH. This block runs whenever
+             * `$order->product_json` is set, i.e. on every `Order Created` mail.
+             *
+             * 1. `Product::where('id', $item->product_id)->first()` carried NO store predicate.
+             *    `Product` registers `StoreScope` and is NOT in `config/tenancy.php`'s
+             *    `scoped_models`, so the scope adds no predicate for any principal — a product id
+             *    that is another store's resolved to that store's product, and a deleted one
+             *    resolved to null and was dereferenced on the next two lines.
+             *
+             * 2. **THE QUANTITY COLUMN WAS EMPTY IN EVERY ORDER MAIL.** The loop read `$item->qty`
+             *    and every writer stores `quantity`. On PHP 8.3 that is a warning evaluating to
+             *    `''`, so the column rendered blank rather than failing — a transactional email
+             *    with a Quantity heading and no quantities, invisible to any status assertion.
+             *
+             * 3. **THE PRICE FALLBACK WAS DEAD, BY OPERATOR PRECEDENCE.** `'<td>' .
+             *    $item->final_price ?? $item->price . '</td>'` parses as
+             *    `('<td>' . $item->final_price) ?? ($item->price . '</td>')`, and the left side is
+             *    a string — never null — so `?? $item->price` could never run. A row carrying only
+             *    `price` printed an empty cell. Parenthesised now, which is the whole fix.
+             *
+             * 4. The markup emitted a stray `</td>` before `</tr>`.
+             *
+             * WHAT THIS DELIBERATELY DOES NOT DO: drop a line it cannot name. A receipt that
+             * silently loses a row is worse than one naming a product the merchant has deleted, so
+             * the payload's own `name` is preferred, the product is the fallback, and only a row
+             * with neither — which renders blank today — is skipped.
+             */
             foreach ($carts as $item) {
-                if (isset($item->product_id)) {
-                    $product = Product::where('id', $item->product_id)->first();
-                    $listItems .= '<tr>';
-
-                    $listItems .= '<td>' . '<img src="' . get_file($product->cover_image_path) . '" height="60" width="80" ">' . '</td>';
-                    $listItems .= '<td>' . $product->name . '</td>';
-                    $listItems .= '<td>' . $item->qty . '</td>';
-                    $listItems .= '<td>' . $item->final_price ?? $item->price . '</td>';
-                    $listItems .= '</td>';
-                    $listItems .= '</tr>';
+                if (!is_object($item) || !isset($item->product_id)) {
+                    continue;
                 }
+
+                $product = Product::where('id', $item->product_id)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                $lineName = isset($item->name) ? trim((string) $item->name) : '';
+
+                if ($lineName === '') {
+                    $lineName = trim((string) ($product->name ?? ''));
+                }
+
+                if ($lineName === '') {
+                    continue;
+                }
+
+                $lineQuantity = $item->quantity ?? $item->qty ?? '';
+                $linePrice = $item->final_price ?? $item->price ?? '';
+                $lineImage = $product
+                    ? get_file($product->cover_image_path)
+                    : (isset($item->image) ? $item->image : '');
+
+                $listItems .= '<tr>';
+                $listItems .= '<td>' . (empty($lineImage) ? '' : '<img src="' . $lineImage . '" height="60" width="80">') . '</td>';
+                $listItems .= '<td>' . $lineName . '</td>';
+                $listItems .= '<td>' . $lineQuantity . '</td>';
+                $listItems .= '<td>' . $linePrice . '</td>';
+                $listItems .= '</tr>';
             }
             $listItems .= '</tbody></table>';
 
             $arrValue['cart_table'] = $listItems;
         }
 
-        $Wishlist = Wishlist::where('customer_id', $user_id)->get();
+        /*
+         * `CUST-005` — THE ABANDONED-FAVOURITES SECTION, WHICH READ EVERY STORE'S FAVOURITES.
+         *
+         * `->where('store_id', $store->id)`. `Wishlist` is in NO `scoped_models` entry and
+         * registers NO global scope (`tests/Unit/Tenancy/ClaudeMdScopedModelClaimTest` measures
+         * both halves), so there was nothing to lean on: `where('customer_id', $user_id)` was the
+         * whole predicate. `$store` is this method's own argument, passed by
+         * `Utility::sendEmailTemplate()` from the caller's resolved store — not request input.
+         *
+         * THREE THINGS MEASURED HERE, AND THE FIRST CHANGES WHAT THE OTHER TWO MEAN.
+         *
+         * 1. `replaceVariables()` HAS EXACTLY ONE CALLER and it passes FOUR arguments, so
+         *    `$user_id` is **0** on every live path. `Wishlist::where('customer_id', 0)` matches no
+         *    row, `isEmpty()` is therefore always true, and this whole block has never executed in
+         *    production: `{wishlist_table}` is replaced by the `'-'` default. So the tenancy hole
+         *    is LATENT, not live — it opens the moment anybody passes a real customer id, which is
+         *    the obvious next change to this mailer. Fixed now, while nothing depends on it.
+         *
+         * 2. THE GATE AND THE BODY DISAGREED. The gate counted `$Wishlist`; the loop iterated
+         *    `$obj`, the cart or order payload. With a real `$user_id` this section would have
+         *    printed the shopper's BASKET under a "favourites" heading — and `$obj`'s elements are
+         *    not wishlist rows, so `$item->product_id` is whatever that payload happens to carry.
+         *    The loop now reads the rows the gate counted, which is what the gate claims.
+         *
+         * 3. A DELETED PRODUCT WAS A FATAL ERROR IN A MAILER. `Product::where('id', …)->first()`
+         *    answers null for a favourite whose product the merchant has since removed, and the
+         *    next line dereferenced it. Skipped instead, and the product read carries the store
+         *    predicate too — `Product` is the other model that registers `StoreScope` and is NOT
+         *    allowlisted, so it adds no predicate for any principal; with the row-level predicate
+         *    above it this is belt and braces, and it makes a cross-store row a SKIPPED row rather
+         *    than another store's product name in a customer's email.
+         *
+         * THE TWO READS THIS PARAGRAPH USED TO DEFER ARE CLOSED, AND THE PARAGRAPH ITSELF WAS THE
+         * STALE THING. It said *"the cart reads two blocks above are deliberately untouched"* and
+         * named both, and the very commit it was written in took them: the dead
+         * `Cart::where('customer_id', $user_id)` was removed (the `CUST-005` note at the head of
+         * this block records it) and the cart loop's `Product::where('id', …)` now carries
+         * `where('store_id', $store->id)` like the one below. Corrected on 2026-12-06 rather than
+         * deleted, because a comment claiming a live defect is still open is worse than no
+         * comment: a reader goes looking for it, does not find it, and concludes the note is about
+         * something else they have not understood. This is `CLAUDE.md`'s stale-citation hazard in
+         * prose rather than in a line number, and nothing asserts prose.
+         */
+        $Wishlist = Wishlist::where('customer_id', $user_id)
+            ->where('store_id', $store->id)
+            ->get();
         if (!$Wishlist->isEmpty()) {
             // Abandon  Wishlist
             $wishItems = '    <table style="width:50%">';
@@ -2648,8 +2764,15 @@ class Utility extends Model
             $wishItems .= '    <th>Name </th>';
             $wishItems .= '    </tr>';
 
-            foreach ($obj as $item) {
-                $product = Product::where('id', $item->product_id)->first();
+            foreach ($Wishlist as $item) {
+                $product = Product::where('id', $item->product_id)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                if (empty($product)) {
+                    continue;
+                }
+
                 $wishItems .= '<tr>';
 
                 $wishItems .= '<td>' . '<img src="' . get_file($product->cover_image_path) . '" height="60" width="80" ">' . '</td>';

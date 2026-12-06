@@ -334,7 +334,16 @@ function rgba(value) {
     return [Number(m[0]), Number(m[1]), Number(m[2]), m.length > 3 ? Number(m[3]) : 1];
 }
 
-module.exports = { relativeLuminance, contrast, rgba };
+/* EXPORTED SO THE BAND READING CAN BE EXERCISED WITHOUT A BROWSER. The arithmetic half of this
+   harness is pure: hand it the computed-style strings Chromium produces and it answers. The
+   browser half needs Playwright, a built fixture and ten minutes, and this file is manual by
+   design (`J78` asks the owner whether the Phase 03 harnesses become CI gates) -- so the half that
+   CAN be asserted in the suite is, by `StorefrontKeyboardMeasurementTest`. That is the difference
+   between a harness whose two-tone reading was written and one that has been seen to work. */
+module.exports = {
+    relativeLuminance, contrast, rgba, splitTopLevelCommas, shadowBands, indicatorBands,
+    adjacentBandPairs,
+};
 
 /* ================================================================== the in-page instrument =====
    Injected once per page, so the enumeration, the "is it focusable" rule and the composited
@@ -1031,20 +1040,181 @@ function indicatorColour(after) {
         };
     }
 
-    const shadow = rgba(String(after.boxShadow));
+    /* THIS BRANCH USED TO CALL EVERY OPAQUE BOX-SHADOW RING INVISIBLE, and nothing said so.
+       It read `rgba(String(after.boxShadow))`, and that helper is a bare digit scan over whatever
+       it is handed: a computed `rgb(11, 18, 31) 0px 0px 0px 6px` gives it SEVEN numbers, so it
+       took `11,18,31` as the colour and the FOURTH number -- the `0px` x-offset -- as the alpha,
+       and `invisible: shadow[3] < 0.1` was then true of a fully opaque ring. A stop whose only
+       indicator is a box-shadow would have been reported as having NO indicator. It never bit,
+       because every measured stop also carries an outline and the branch above returns first --
+       which is exactly the kind of latent instrument defect that waits for the day the CSS
+       changes. The colour token is now cut out before it is parsed, by the one parser all of
+       this file's shadow reading goes through. */
+    const bands = shadowBands(String(after.boxShadow));
 
-    if (shadow && String(after.boxShadow) !== 'none') {
-        /* A box-shadow ring is painted outside the border box too, unless it is `inset`. */
-        return {
-            kind: 'box-shadow',
-            colour: shadow,
-            invisible: shadow[3] < 0.1,
-            drawnOn: /\binset\b/.test(String(after.boxShadow)) ? 'self' : 'parent',
-            offset: null,
-        };
+    if (bands.length) {
+        return bands[0];
     }
 
     return null;
+}
+
+/**
+ * EVERY BAND OF THE INDICATOR, ORDERED OUTWARD -- and why one band stopped being enough.
+ *
+ * `indicatorColour()` above answers "is there a visible indicator at all", and it answers with the
+ * FIRST mechanism it finds: the outline if there is one, a box-shadow otherwise. That was the whole
+ * truth while every storefront focus ring was a single band. It is not any more.
+ * `public/css/storefront-keyboard.css` now draws a TWO-TONE indicator -- a white inner band, the
+ * `--ss-focus-ring` token between, and a near-black outer band -- on the owner's ruling of
+ * 2026-12-06 (`J15` / `GAP-300`), because no single colour can clear 3:1 against greentic's green,
+ * stylique's coral AND techzonix's purple at once: 1.04:1, 2.64:1 and 1.02:1 were measured by this
+ * harness, and those three numbers are the whole case for the ruling.
+ *
+ * SO AN INSTRUMENT THAT READS ONLY THE OUTLINE WOULD REPORT THE REMEDY AS THE DEFECT. It would find
+ * the token ring at 1.02:1 on techzonix's purple bar, never look at the white band 2px inside it or
+ * the near-black band 2px outside it, and print the same 104 it printed before the remedy existed.
+ * A measurement that cannot see the fix is worse than no measurement, because it is believed.
+ *
+ * ORDERED BY REACH, SO THE PAIRING BELOW COMPARES BANDS THAT REALLY TOUCH. Reach is the OUTER edge
+ * of the band, measured from the element's border box: for a shadow, `spread + blur + max(|dx|,
+ * |dy|)`; for an outline, `outline-offset + outline-width`, because an outline is drawn starting AT
+ * the offset and growing outward. The inner edge would tie the live case -- the white band fills
+ * 0..2px and the token outline 2..4px, so both have an inner edge of 2 -- and a tie leaves the
+ * order to the sort's stability rather than to the geometry. An `inset` shadow is drawn INWARD, so
+ * its reach is negative and it sorts inside the element's own edge.
+ *
+ * INVISIBLE BANDS ARE KEPT HERE AND DROPPED BY `indicatorBands()`. A transparent band is a real
+ * reading for `indicatorColour()` -- `outline: 2px solid transparent` is the live case -- and a
+ * non-reading for the contrast arithmetic, which must not pair a colour nobody can see.
+ */
+function splitTopLevelCommas(spec) {
+    const out = [];
+    let depth = 0;
+    let cur = '';
+
+    for (const ch of String(spec)) {
+        if (ch === '(') {
+            depth++;
+        } else if (ch === ')') {
+            depth--;
+        }
+
+        if (ch === ',' && depth === 0) {
+            out.push(cur);
+            cur = '';
+            continue;
+        }
+
+        cur += ch;
+    }
+
+    out.push(cur);
+
+    return out.map((part) => part.trim()).filter(Boolean);
+}
+
+function shadowBands(spec) {
+    const text = String(spec);
+
+    if (!text || text === 'none') {
+        return [];
+    }
+
+    /* SPLIT AT TOP LEVEL, NOT ON EVERY COMMA. `rgb(255, 255, 255)` carries two commas of its own,
+       so a naive `split(',')` turns a two-layer shadow into eight fragments and parses none. */
+    return splitTopLevelCommas(text).map((layer) => {
+        const token = (layer.match(/rgba?\([^)]*\)/) || [''])[0];
+        const colour = rgba(token);
+
+        if (!colour) {
+            return null;
+        }
+
+        const lengths = layer
+            .replace(/rgba?\([^)]*\)/, ' ')
+            .replace(/\binset\b/, ' ')
+            .trim()
+            .split(/\s+/)
+            .map(parseFloat)
+            .filter((n) => !Number.isNaN(n));
+
+        const dx = lengths[0] || 0;
+        const dy = lengths[1] || 0;
+        const blur = lengths[2] || 0;
+        const spread = lengths[3] || 0;
+        const inset = /\binset\b/.test(layer);
+
+        return {
+            kind: 'box-shadow',
+            colour,
+            invisible: colour[3] < 0.1,
+            /* A box-shadow ring is painted outside the border box too, unless it is `inset`. */
+            drawnOn: inset ? 'self' : 'parent',
+            offset: null,
+            spread,
+            reach: inset
+                ? -(spread + blur)
+                : spread + blur + Math.max(Math.abs(dx), Math.abs(dy)),
+            raw: layer,
+        };
+    }).filter(Boolean);
+}
+
+function indicatorBands(after) {
+    const bands = [];
+    const parts = String(after.outline).split('|');
+    const style = parts[0];
+    const width = parseFloat(parts[1] || '0');
+    const colour = rgba(parts[2] || '');
+    const offset = parseFloat(parts[3] || '0');
+
+    if (style !== 'none' && width > 0 && colour && colour[3] >= 0.1) {
+        bands.push({
+            kind: 'outline',
+            colour,
+            invisible: false,
+            drawnOn: offset >= 0 ? 'parent' : 'self',
+            offset,
+            spread: width,
+            reach: offset + width,
+            raw: String(after.outline),
+        });
+    }
+
+    for (const band of shadowBands(String(after.boxShadow))) {
+        if (!band.invisible) {
+            bands.push(band);
+        }
+    }
+
+    bands.sort((a, b) => a.reach - b.reach);
+
+    return bands;
+}
+
+/**
+ * CONSECUTIVE bands only, because adjacency is the whole of the two-tone argument.
+ *
+ * WCAG 2.2's Focus Appearance understanding is explicit about the mechanism: where an indicator is
+ * drawn in two colours that contrast 3:1 with EACH OTHER, at least one of them contrasts with
+ * whatever is behind it, so the indicator is visible on any background. That holds for bands that
+ * touch. Comparing band 1 with band 3 across a band 2 that matches the background would "rescue" a
+ * stop whose visible edge is the one that vanished -- the same class of error as reading a ring's
+ * contrast off the element's own fill when the ring is painted on the parent.
+ */
+function adjacentBandPairs(bands) {
+    const pairs = [];
+
+    for (let i = 1; i < bands.length; i++) {
+        pairs.push({
+            inner: bands[i - 1],
+            outer: bands[i],
+            ratio: contrast(bands[i - 1].colour.slice(0, 3), bands[i].colour.slice(0, 3)),
+        });
+    }
+
+    return pairs;
 }
 
 /**
@@ -1298,6 +1468,12 @@ async function main() {
         /* CONFORMANT: a transition with a viewport-fixed end, where the geometric reading-order
            test does not apply because the box is not placed against the document. */
         viewportFixedConformant: [],
+        /* CONFORMANT: a focus stop whose indicator clears 3:1 not against its background but
+           between its own two ADJACENT BANDS -- the two-tone mechanism the owner authorised on
+           2026-12-06 for `J15` / `GAP-300`. Counted and printed with its own heading, kept out of
+           the FINDINGS line and the exit sum. If the two-tone layer is ever dropped this bucket
+           empties and `weak-indicator` grows in the same run, which is the point of printing it. */
+        twoToneConformant: [],
     };
     const perPage = [];
 
@@ -1647,7 +1823,13 @@ async function main() {
             /* B — focus visibility, per stop, against its own composited backdrop. */
             let pageNoIndicator = 0;
             let pageWeak = 0;
+            let pageTwoTone = 0;
             const ratios = [];
+            /* The best BAND's contrast per stop, where `ratios` holds the token ring's. Both are
+               printed: `minRing` is the figure the owner ruled on, `minBand` is what a shopper's
+               eye actually has to find. Before the two-tone layer existed they were the same
+               number on every stop. */
+            const bandFloors = [];
 
             let pageOffscreen = 0;
             let pageNameless = 0;
@@ -1713,7 +1895,70 @@ async function main() {
 
                 ratios.push(ratio);
 
-                if (ratio < MIN_INDICATOR_CONTRAST) {
+                /* ------------------------------------------------ the two-tone reading, 2026-12-06
+                   THE RING ALONE IS NO LONGER THE INDICATOR, so it can no longer be the verdict.
+                   `ratios` above still carries the RING's contrast and the `minRing` column still
+                   prints it -- that figure is what made the owner's case and it is not being
+                   retired -- but a stop passes if EITHER of two things holds, in this order:
+
+                     1. some band of the indicator clears 3:1 against the surface it is painted on
+                        (the single-band rule, unchanged: this is what every pre-2026-12-06 stop
+                        was judged by, and a one-band indicator still gets exactly that test); or
+                     2. two ADJACENT bands clear 3:1 against each other, which is the two-tone
+                        mechanism the owner authorised -- see `adjacentBandPairs()`.
+
+                   A stop rescued by (2) is COUNTED AND PRINTED under its own heading, never folded
+                   into a silent pass. Same discipline as the roving radio groups and the grid
+                   column advances: a stop excused by a measurement is still shown, because if the
+                   two-tone layer is ever dropped from the CSS that bucket empties and the
+                   weak-indicator figure grows in the same run. */
+                const bands = indicatorBands(after);
+                const bandSurface = (band) => (band.drawnOn === 'parent'
+                    ? after.parentBackdrop
+                    : after.backdrop);
+                const bandRatios = bands.map((band) => ({
+                    band,
+                    ratio: contrast(band.colour.slice(0, 3), rgba(bandSurface(band)).slice(0, 3)),
+                }));
+                const bestBand = bandRatios.reduce(
+                    (best, b) => (best === null || b.ratio > best.ratio ? b : best),
+                    null
+                );
+                const pairs = adjacentBandPairs(bands);
+                const bestPair = pairs.reduce(
+                    (best, pr) => (best === null || pr.ratio > best.ratio ? pr : best),
+                    null
+                );
+                const bandFloor = bestBand ? bestBand.ratio : ratio;
+
+                bandFloors.push(bandFloor);
+
+                const describeBands = () => bandRatios
+                    .map((b) => `${b.band.kind}@reach${b.band.reach} `
+                        + `${b.band.colour.slice(0, 3).join(',')} on ${bandSurface(b.band)} `
+                        + `= ${b.ratio.toFixed(2)}:1`)
+                    .join('; ');
+
+                if (bandFloor >= MIN_INDICATOR_CONTRAST) {
+                    continue;
+                }
+
+                if (bestPair && bestPair.ratio >= MIN_INDICATOR_CONTRAST) {
+                    pageTwoTone++;
+                    findings.twoToneConformant.push({
+                        label,
+                        el: short(after),
+                        detail: `no single band clears ${MIN_INDICATOR_CONTRAST}:1 on its surface `
+                            + `(best ${bandFloor.toFixed(2)}:1), but the adjacent pair `
+                            + `${bestPair.inner.colour.slice(0, 3).join(',')} / `
+                            + `${bestPair.outer.colour.slice(0, 3).join(',')} is `
+                            + `${bestPair.ratio.toFixed(2)}:1 apart, so one of the two is visible `
+                            + `against this background. Bands: ${describeBands()}`,
+                    });
+                    continue;
+                }
+
+                if (bandFloor < MIN_INDICATOR_CONTRAST) {
                     pageWeak++;
                     findings.weakIndicator.push({
                         label,
@@ -1726,6 +1971,18 @@ async function main() {
                             + `ring ${colour.colour.slice(0, 3).join(',')} on ${surface} = ${ratio.toFixed(2)}:1`
                             + ` (against the ${colour.drawnOn === 'parent' ? 'element' : 'parent'}`
                             + ` it would read ${otherRatio.toFixed(2)}:1)`
+                            /* EVERY BAND, AND THE BEST ADJACENT PAIR, ON THE FAILING LINE ITSELF.
+                               A reader must be able to see WHY the two-tone rule did not rescue
+                               this stop -- one band only, or a second band too close in tone --
+                               without re-running the harness with EXPLAIN on. */
+                            + `\n        BANDS (${bands.length}) ${describeBands() || 'none'}`
+                            + `\n        BEST ADJACENT PAIR ` + (bestPair
+                                ? `${bestPair.inner.colour.slice(0, 3).join(',')} / `
+                                    + `${bestPair.outer.colour.slice(0, 3).join(',')} = `
+                                    + `${bestPair.ratio.toFixed(2)}:1 (needs `
+                                    + `${MIN_INDICATOR_CONTRAST}:1)`
+                                : 'none -- the indicator is a single band, so the two-tone rule '
+                                    + 'cannot apply')
                             + (EXPLAIN
                                 ? `\n        EXPLAIN outline="${after.outline}" color=${after.color}`
                                     + ` bg=${after.background} cls="${after.cls}"`
@@ -2017,7 +2274,9 @@ async function main() {
                 unreached: unreachedReal.length,
                 rovingRadio: unreachedRoving.length,
                 clickOnly: clickOnly.length,
+                twoTone: pageTwoTone,
                 minRatio: ratios.length ? Math.min(...ratios) : null,
+                minBand: bandFloors.length ? Math.min(...bandFloors) : null,
             });
 
             await context.close();
@@ -2050,7 +2309,7 @@ async function main() {
 
     /* ------------------------------------------------------------------------------- the report */
     console.log('\nPER PAGE');
-    console.log('surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre rrad click  minRing');
+    console.log('surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak 2ton offsc namel inver unre rrad click  minRing  minBand');
 
     for (const p of perPage) {
         console.log(
@@ -2061,13 +2320,15 @@ async function main() {
             + String(p.stops).padEnd(7)
             + String(p.noIndicator).padEnd(6)
             + String(p.weak).padEnd(5)
+            + String(p.twoTone).padEnd(5)
             + String(p.offscreen).padEnd(6)
             + String(p.nameless).padEnd(6)
             + String(p.inversions).padEnd(6)
             + String(p.unreached).padEnd(5)
             + String(p.rovingRadio).padEnd(5)
             + String(p.clickOnly).padEnd(7)
-            + (p.minRatio === null ? 'n/a' : p.minRatio.toFixed(2) + ':1')
+            + (p.minRatio === null ? 'n/a      ' : (p.minRatio.toFixed(2) + ':1').padEnd(9))
+            + (p.minBand === null ? 'n/a' : p.minBand.toFixed(2) + ':1')
         );
     }
 
@@ -2084,6 +2345,7 @@ async function main() {
         replacedNode: findings.replacedNodeConformant.length,
         leftTabOrder: findings.leftTabOrderConformant.length,
         viewportFixed: findings.viewportFixedConformant.length,
+        twoTone: findings.twoToneConformant.length,
     };
 
     for (const [name, list] of Object.entries(findings)) {
@@ -2100,6 +2362,7 @@ async function main() {
             replacedNodeConformant: 'REPLACED NODES (CONFORMANT, document presence measured)',
             leftTabOrderConformant: 'LEFT THE TAB ORDER DURING THE WALK (CONFORMANT, end state measured)',
             viewportFixedConformant: 'VIEWPORT-FIXED ENDS (CONFORMANT, computed position measured)',
+            twoToneConformant: 'TWO-TONE INDICATORS (CONFORMANT, adjacent band pair measured)',
         };
 
         console.log(CONFORMANT_HEADINGS[name]
@@ -2159,6 +2422,7 @@ async function main() {
         const rows = perPage.filter((p) => p.appearance === appearance.name);
         const sum = (key) => rows.reduce((t, r) => t + r[key], 0);
         const ringFloors = rows.map((r) => r.minRatio).filter((r) => r !== null);
+        const bandFloorsHere = rows.map((r) => r.minBand).filter((r) => r !== null);
 
         console.log(`  ${appearance.name.padEnd(6)} pages=${String(rows.length).padEnd(3)}`
             + ` stops=${String(sum('stops')).padEnd(5)}`
@@ -2170,7 +2434,13 @@ async function main() {
             + ` click-only=${String(sum('clickOnly')).padEnd(4)}`
             + ` unreached=${String(sum('unreached')).padEnd(4)}`
             + ` roving-radio=${String(sum('rovingRadio')).padEnd(4)}`
-            + ` worst-ring=${ringFloors.length ? Math.min(...ringFloors).toFixed(2) + ':1' : 'n/a'}`);
+            + ` two-tone-conformant=${String(sum('twoTone')).padEnd(4)}`
+            + ` worst-ring=${ringFloors.length ? Math.min(...ringFloors).toFixed(2) + ':1' : 'n/a'}`
+            /* BOTH FLOORS, NEVER ONE. `worst-ring` is the token ring's contrast, the figure the
+               owner ruled on; `worst-band` is the best band of the indicator at the stop where
+               even that is lowest. Printing only the first would hide the remedy; printing only
+               the second would erase the evidence for it. */
+            + ` worst-band=${bandFloorsHere.length ? Math.min(...bandFloorsHere).toFixed(2) + ':1' : 'n/a'}`);
     }
 
     console.log(`\n${checks} checks on ${perPage.length} pages `
@@ -2191,7 +2461,8 @@ async function main() {
         + '  grid-column-advances=' + totals.columnAdvance
         + '  replaced-nodes=' + totals.replacedNode
         + '  left-the-tab-order=' + totals.leftTabOrder
-        + '  viewport-fixed-ends=' + totals.viewportFixed);
+        + '  viewport-fixed-ends=' + totals.viewportFixed
+        + '  two-tone-indicators=' + totals.twoTone);
     console.log('INSTRUMENT  settle: ' + (NO_SETTLE ? 'OFF (SS_SF_NO_SETTLE=1 -- same-tick read, '
             + 'the pre-2026-12-01 instrument)' : 'on, cap ' + SETTLE_CAP_MS + 'ms'));
     console.log('INSTRUMENT  focus stops that looked indicator-LESS on the first read and HAD a '

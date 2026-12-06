@@ -14,8 +14,16 @@ use ReflectionClass;
  * that each be *"closed or explicitly accepted with a reason"*:
  *
  *     35 English keys with no Arabic row
- *     28 Arabic values identical to their key      (29 when GAP-096 re-measured it; 26 now)
- *     31 containing no Arabic-script character     (28 now)
+ *     28 Arabic values identical to their key
+ *     31 containing no Arabic-script character
+ *
+ * THOSE THREE ARE THE PREP DOCUMENT'S FIGURES AND NOTHING ELSE -- history, quoted, never updated.
+ * **The live figures are `EXPECTED_COUNTS` and nowhere else in this docblock, which is a
+ * correction:** these three lines used to carry parenthetical "now" figures, and by 2026-12-06 both
+ * of them were wrong (`29 ... 26 now` against a real 28, `28 now` against a real 30) while every
+ * sentence around them was still true. A figure restated in prose beside a constant that moves is
+ * the hazard `CLAUDE.md` §4 names, and this file is the ratchet for a gap that exists BECAUSE a
+ * document and the code stated different numbers for months -- so it had better not do it itself.
  *
  * NEITHER HALF OF THAT CRITERION HAD HAPPENED, AND THE REASON IS WHY THIS FILE EXISTS. The
  * numbers were not closed, and they were not dispositioned either -- and the one ratchet that
@@ -30,8 +38,13 @@ use ReflectionClass;
  *
  *     en.json 4,676 keys   ar.json 4,670 keys   (the prep inventory counted 3,527 / 3,523)
  *     missing Arabic rows                  35   UNCHANGED since the criterion was written
- *     Arabic value identical to its key    29 -> 26 after this change
- *     Arabic value with no Arabic script   31 -> 28 after this change
+ *     Arabic value identical to its key    29 -> 26 after that change
+ *     Arabic value with no Arabic script   31 -> 28 after that change
+ *
+ * (That block is the 2026-11-25 measurement, kept as the dated record of what closing the gap did.
+ * Two dispositioned NOTATION templates have been added by later slices since; `EXPECTED_COUNTS` is
+ * the live triple and {@see test_the_gap_register_quotes_the_live_arabic_triple()} holds the
+ * register's prose to it.)
  *
  * WHAT THE TRIAGE FOUND, and it is not what the gap's next action assumed. All 35 of the
  * "missing Arabic rows" are PAYMENT-GATEWAY BRAND NAMES, every one of them a canonical
@@ -168,6 +181,13 @@ final class ArabicInventoryRatchetTest extends TestCase
         // If a native speaker wants the operands the other way round for Arabic that is a
         // LINGUISTIC decision on rendered output, which no assistant may take on their behalf,
         // and it would change this row's value without changing its disposition.
+        // AND A SECOND TEMPLATE OF THE SAME SHAPE ARRIVED ON 2026-12-06: `:count × :name`, the
+        // shopper-facing bundle line (`Support\Commerce\BundleOrderLine::sentence()` and
+        // `front_end/partials/cart-bundle-notice.blade.php`). `:count` is substituted with a
+        // quantity and `:name` with the product's own name, so again the row contributes only the
+        // multiplication sign. It was added by the `J62`/`PRD-005` (ii) slice, which did not notice
+        // that an identity row moves two of the three numbers below -- found by running this suite
+        // beside an unrelated change, which is how the seventh line-keyed inventory was found too.
         // A numeric notation that is already language-neutral (`24/7`, `5.0`).
         'NOTATION' => 'a language-neutral numeric notation',
 
@@ -200,6 +220,7 @@ final class ArabicInventoryRatchetTest extends TestCase
         '18761234567' => 'DEMO_DATA',
         '24/7' => 'NOTATION',
         '5.0' => 'NOTATION',
+        ':count × :name' => 'NOTATION',
         ':units × :item' => 'NOTATION',
         'AWS S3' => 'BRAND',
         'AuthorizeNet' => 'GATEWAY_BRAND',
@@ -249,10 +270,72 @@ final class ArabicInventoryRatchetTest extends TestCase
      * gap register and the acceptance criterion both speak in numbers, and a reader comparing the
      * document to the suite should find the same three figures in both.
      */
+    /**
+     * THE REGISTER'S PROSE AND THIS RATCHET CANNOT DISAGREE SILENTLY ANY MORE.
+     *
+     * `GAP-096` exists because *"the ratchet that exists measures something else, which makes the
+     * gap easy to mistake for closed"* — and on 2026-12-06 the row and this file had drifted apart
+     * in exactly that way: the row's narrative said 26 and 28, `EXPECTED_COUNTS` said 27 and 29,
+     * the real figures were 28 and 30, and **nothing compared any pair of them.** The failure text
+     * of the counts case has told readers for weeks to *"update EXPECTED_COUNTS, this file's
+     * constants AND the GAP-096 row ... in the same change"*, which is an instruction, not a guard.
+     *
+     * A MARKDOWN ROW CANNOT READ A CONSTANT, so "agree by construction" here means the cheapest
+     * thing that makes disagreement impossible to miss: the row states the live triple in one fixed
+     * form, and this case parses it and compares. The closure-day figures stay in the row as
+     * labelled history — they are what closing the gap achieved and deleting them would lose that —
+     * but they are no longer the only numbers a reader finds there.
+     *
+     * BOTH DIRECTIONS, like everything else in this file: a row that drifts behind the measurement
+     * fails, and so does a row that claims an improvement the measurement does not show.
+     */
+    #[Test]
+    public function test_the_gap_register_quotes_the_live_arabic_triple(): void
+    {
+        $path = self::root() . '/docs/development/MASTER-PLAN-GAP-REGISTER.md';
+
+        $this->assertFileExists($path, 'premise: the gap register is missing, so this case compares '
+            . 'the measurement against nothing.');
+
+        $register = (string) file_get_contents($path);
+
+        $this->assertSame(1, preg_match(
+            '/THE LIVE TRIPLE IS (\d+) \/ (\d+) \/ (\d+) AS OF/',
+            $register,
+            $quoted
+        ), 'premise: the GAP-096 row no longer states its live triple in the form '
+            . '"THE LIVE TRIPLE IS a / b / c AS OF <date>", so this comparison read nothing. That '
+            . 'sentence is the row\'s only machine-readable statement of the current figures; if it '
+            . 'was reworded, re-point this reader deliberately rather than deleting the case — a '
+            . 'row whose prose nothing checks is what GAP-096 is.');
+
+        $this->assertSame(
+            array_values(self::EXPECTED_COUNTS),
+            [(int) $quoted[1], (int) $quoted[2], (int) $quoted[3]],
+            sprintf(
+                "The GAP-096 register row quotes %s / %s / %s as the live triple; the ratchet "
+                . "measures %s.\n"
+                . 'Whichever moved, update BOTH -- the row and EXPECTED_COUNTS -- in the same '
+                . 'change. A document and the code stating different numbers for this exact '
+                . 'measurement is what GAP-096 was named for, and it happened again on 2026-12-06 '
+                . 'while every sentence in both places was still true.',
+                $quoted[1],
+                $quoted[2],
+                $quoted[3],
+                json_encode(self::EXPECTED_COUNTS)
+            )
+        );
+    }
+
     private const EXPECTED_COUNTS = [
         'missing Arabic row' => 35,
-        'value identical to its key' => 27,
-        'value with no Arabic script' => 29,
+        /* 26 at closure (2026-11-25), 27 after a Phase 04 slice, 28 after `J62`/`PRD-005` (ii)
+           added `:count × :name` -- each addition a dispositioned NOTATION template, never an
+           untranslated sentence. The GAP-096 register row quotes the CLOSURE figures in its
+           narrative and this constant is the live one; that is the shape of drift the row itself
+           was named for, so the row now carries the current triple as a dated line. */
+        'value identical to its key' => 28,
+        'value with no Arabic script' => 30,
     ];
 
     private static function root(): string
@@ -430,7 +513,9 @@ final class ArabicInventoryRatchetTest extends TestCase
             implode("\n  ", $unknown)
         ));
 
-        $this->assertCount(29, self::DISPOSITION,
+        /* 30 since 2026-12-06: one row per value with no Arabic script, and that figure is
+           EXPECTED_COUNTS' third number -- the two move together or one of them is wrong. */
+        $this->assertCount(30, self::DISPOSITION,
             'premise: DISPOSITION should hold one row per value with no Arabic script; it holds '
             . count(self::DISPOSITION) . '. A row removed here without the translation that '
             . 'justifies it makes the set assertions below fail with a less useful message.');
@@ -587,7 +672,7 @@ final class ArabicInventoryRatchetTest extends TestCase
         ];
 
         $this->assertSame(self::EXPECTED_COUNTS, $measured,
-            "The three P03-ACC-02 numbers are no longer 35 / 27 / 29.\n"
+            "The three P03-ACC-02 numbers are no longer 35 / 28 / 30.\n"
             . 'Measured: ' . json_encode($measured) . "\n"
             . 'Update EXPECTED_COUNTS, this file\'s constants and the GAP-096 row in '
             . 'docs/development/MASTER-PLAN-GAP-REGISTER.md together. GAP-096 exists because a '

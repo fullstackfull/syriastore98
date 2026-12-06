@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\{ActivityLog, ProductAttributeOption, ProductVariant, Store};
 use App\Models\Utility;
+use App\Support\Catalogue\CustomisationRefusalMessages;
 use App\Support\Commerce\GuestBasketIdentity;
+use App\Services\ProductCustomisations;
 use App\Services\AbandonedMessageDispatch;
 use App\Models\Cart;
 use App\Models\{Customer, Product, User};
@@ -424,6 +426,55 @@ class CartController extends Controller
             return Utility::error(['message' => __('Product not found.')]);
         }
 
+        /*
+         * `PRD-003` — A PERSONALISATION THE SHOP WOULD REFUSE NEVER BECOMES A BASKET LINE.
+         *
+         *     PRD-003  متغيرات وخيارات وتخصيصات نصية وملفات وألوان.
+         *
+         * THE GATE IS HERE, IN THE WRITER, AND NOT ONLY ON THE FORM THAT COLLECTS THE ANSWERS.
+         * `ProductPersonalisationController` renders a real form and shows a sentence beside each
+         * refused field, but it is not the only door into this method: `front-theme.js`'s
+         * attribute-driven button posts here from the product page and from every product card in
+         * the shop, and `complement.add` forwards here too. A `required` customisation field whose
+         * rule lived in the form would therefore be required only for the shopper who used the
+         * form — which is to say not required at all, and a merchant who marked an engraving
+         * mandatory would receive orders with no engraving and no indication that anything was
+         * missing.
+         *
+         * ONE JUDGEMENT, TWO PRESENTATIONS. `ProductCustomisations::judge()` is the same call the
+         * door makes, writing nothing; this arm turns its first reason into the one sentence this
+         * method's JSON envelope has room for, so even the AJAX toast says what to do.
+         *
+         * INERT WHERE THE FEATURE DOES NOT APPLY, which is every store that has not used it and
+         * every environment whose migration has not run: `judge()` answers `[]` when the tables
+         * are absent and `[]` for a product that offers no fields, and the ordinary button posts
+         * no `customisation` key at all — so for them this is `[] === []` and the behaviour is
+         * byte-for-byte what it was. `CustomisationsReachTheBasketTest` asserts that direction as
+         * well as the refusals.
+         *
+         * THE STORE IS `$store->id` FROM `getStore($slug)` ABOVE AND THE PRODUCT IS THIS METHOD'S
+         * OWN STORE-CHECKED `$product`, never `$request->product_id` again: re-reading the input
+         * here would judge one product's fields while the row written below belongs to another.
+         */
+        $ssCustomisationAnswers = ProductCustomisations::postedAnswers($request->input('customisation'));
+        $ssCustomisationErrors = ProductCustomisations::judge($store->id, $product->id, $ssCustomisationAnswers);
+
+        if ($ssCustomisationErrors !== []) {
+            Log::warning('product_cart: refused an unacceptable product personalisation', [
+                'store_id' => $store->id,
+                'product_id' => $product->id,
+                'customer_id' => $customer_id,
+                'reasons' => array_values($ssCustomisationErrors),
+            ]);
+
+            return Utility::error([
+                'message' => CustomisationRefusalMessages::first(
+                    $ssCustomisationErrors,
+                    ProductCustomisations::forProduct($store->id, $product->id)
+                ),
+            ]);
+        }
+
         if (!$customer) {
             if (!empty($variant_id) || $variant_id != 0) {
                 $ProductVariant = ProductVariant::where('id', $variant_id)
@@ -651,6 +702,30 @@ class CartController extends Controller
             $ActivityLog->save();
         }
 
+        /*
+         * `PRD-003` — TWO DIFFERENT PERSONALISATIONS ARE TWO DIFFERENT LINES.
+         *
+         * Every arm above looks a line up on `(customer|cookie, product, variant, store)`, so a
+         * mug engraved «Omar» would have merged into the line holding one engraved «Ali»: the
+         * quantity would read 2 and `ProductCustomisations::put()`'s `updateOrCreate` on
+         * `(cart_id, customisation_id)` would replace «Ali» with «Omar». The shopper pays for two
+         * and receives two of the second, having been shown nothing at all.
+         *
+         * NOT A NEW BASKET CONCEPT — the one this file already uses. The `SizeGuideline` arm a few
+         * lines above adds `size_data` to its own lookup for exactly this reason, so two sizes are
+         * two lines. `lineCarries()` carries the whole argument, including why it fails towards a
+         * NEW line and answers "merge as before" for every product that offers no fields.
+         *
+         * PLACED HERE, at the one point all three arms converge, rather than inside each of them:
+         * the guest arm, the module arm and the authenticated arm each resolve `$cart`
+         * differently, and a rule repeated three times is a rule that will be right in two places.
+         */
+        if (! empty($cart)
+            && ! ProductCustomisations::lineCarries($store->id, $product->id, $cart->id, $ssCustomisationAnswers)
+        ) {
+            $cart = null;
+        }
+
         if (empty($cart)) {
             $cart = new Cart();
         } else {
@@ -691,6 +766,22 @@ class CartController extends Controller
         }
 
         $cart->save();
+
+        /*
+         * `PRD-003` — AND THE ANSWERS ARE WRITTEN AGAINST THE LINE THAT WAS JUST SAVED.
+         *
+         * AFTER `save()` BECAUSE THE PIVOT IS KEYED ON `carts.id`, which a new line does not have
+         * until then. `ProductCustomisations::record()` re-runs the same judgement the gate above
+         * already passed — one rule set, `decide()` — so it cannot store something the gate would
+         * have refused, and it writes through Eloquent (`updateOrCreate`), which flushes the model
+         * cache a raw builder write would leave stale.
+         *
+         * THE RETURN IS NOT INSPECTED, AND THAT IS NOT CARELESSNESS: there is nothing left for it
+         * to report. Any refusal has already returned above, and a `stored` count of 0 is the
+         * correct outcome for a product with no fields and for a basket whose answers were all
+         * optional and blank. Checking it here would mean this method deciding a second time.
+         */
+        ProductCustomisations::record($store->id, $product->id, $cart->id, $ssCustomisationAnswers);
 
         if (!$customer) {
             /*

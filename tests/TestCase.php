@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\ComposerClassLoaderGuard;
 use Tests\Support\Security\StrayOutboundCall;
+use Tests\Support\Storefront\ThemeViewFinderMemo;
 use Tests\Support\TestDatabaseGuard;
 
 abstract class TestCase extends BaseTestCase
@@ -148,6 +149,13 @@ abstract class TestCase extends BaseTestCase
         // teardown ran, cannot be reported against this one. The shims themselves are installed
         // once per process by tests/bootstrap.php.
         StrayOutboundCall::forget();
+
+        // THE VIEW FINDER MEMO IS PER APP INSTANCE, SO IT IS PER TEST METHOD. Installed here, read
+        // in tearDown. See Tests\Support\Storefront\ThemeViewFinderMemo for the mechanism: a
+        // second storefront render under a different theme takes the FIRST theme's layout, header,
+        // footer and product card, and nothing about the page says so.
+        ThemeViewFinderMemo::useLedgerFromEnvironment();
+        ThemeViewFinderMemo::watch($this->app);
     }
 
     /**
@@ -171,6 +179,12 @@ abstract class TestCase extends BaseTestCase
 
         if ($strayed !== null) {
             self::fail($strayed);
+        }
+
+        $wrongTheme = ThemeViewFinderMemo::describeMismatches(static::class . '::' . $this->name());
+
+        if ($wrongTheme !== null && ! ThemeViewFinderMemo::isLedgerMode()) {
+            self::fail($wrongTheme);
         }
     }
 }

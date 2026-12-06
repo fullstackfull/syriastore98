@@ -32,6 +32,40 @@ use App\Support\Search\ProductNameIndex;
 
 class HomeController extends Controller
 {
+    /**
+     * The catalogue grid's page size. `CUST-003`.
+     *
+     * Named because TWO halves of one surface now read it: `product_page_filter()` paginates with
+     * it, and `product_page()` divides the handler's own `product_count` by it to offer a
+     * no-script shopper a next page. A second literal `12` would be the duplicated-figure hazard
+     * `CLAUDE.md` records, in the one place where the two copies decide different things -- how
+     * many products are rendered, and how many pages the shopper is told there are.
+     */
+    public const PRODUCT_GRID_PER_PAGE = 12;
+
+    /**
+     * HOW MANY SUGGESTIONS THE TYPEAHEAD OFFERS. `CUST-003`, and a UX decision taken under the
+     * Phase 02 working rules rather than reported again.
+     *
+     * TWELVE, for one reason that can be checked: it is `PRODUCT_GRID_PER_PAGE`. A shopper who
+     * types a word and a shopper who browses the catalogue are told about the same number of
+     * products at a time, and this project already has two surfaces on that number (the grid and
+     * the favourites list). A SEPARATE constant and not a reference to that one, because they are
+     * different decisions that happen to agree today: a later change to the grid's page size must
+     * not silently resize a dropdown.
+     *
+     * WHAT WAS THERE BEFORE: no bound at all. `search_products()` answered with every published
+     * product whose name matched, on every keystroke -- and `ViewServiceProvider` separately shares
+     * the WHOLE published catalogue into every page's `<datalist>`, which is the heavier half of
+     * the same problem and is capped on the same number there.
+     *
+     * The cap is a bound on SUGGESTIONS and on nothing else. The filtered catalogue behind
+     * `page.product-list` is paginated and complete, and `handleSearch` sends a shopper there for
+     * anything the dropdown does not resolve, so no product becomes unreachable by searching for
+     * it.
+     */
+    public const SEARCH_SUGGESTION_LIMIT = 12;
+
     public function __construct(Request $request)
     {
 
@@ -1353,6 +1387,63 @@ class HomeController extends Controller
 
     }
 
+    /**
+     * `CUST-003` / ITEM 11 — ONE FILTER, TWO SPELLINGS, AND THE PANEL ONLY EVER SENT THE OTHER ONE.
+     *
+     * MEASURED BEFORE THIS EXISTED: the sidebar's category boxes are `name="categories[]"` and its
+     * brand boxes `name="dietary_preferences[]"`, while `product_page_filter()` read ONLY the
+     * comma-joined `product_tag` and `product_brand` that the page's own script builds. The panel
+     * was not in a form at all, so with scripting off there was nothing to submit; and the moment
+     * it became a form, the array spellings the markup already had would have arrived at a handler
+     * that ignored them. Both spellings are now accepted and merged, so the scripted request (one
+     * joined string) and the plain form submission (repeated keys) reach the same predicate.
+     *
+     * WHY MERGE RATHER THAN PREFER: a submission can legitimately carry both — the filter form
+     * posts the boxes AND the hidden term/sort fields, and the script rebuilds the joined string
+     * from the same boxes. Preferring one silently drops the other for any URL that holds both,
+     * which is exactly the shape a shopper gets by submitting the form and then using a filter.
+     *
+     * `'undefined'` IS A VALUE THIS SURFACE REALLY SENDS: the shipped script puts the literal
+     * string there when an input is missing, which is why the handler's own cleaning step compares
+     * against it. That is preserved rather than reasoned away.
+     *
+     * The result is ids, positive and unique: these go straight into `whereIn('category_id', …)`,
+     * and ids are the only thing the boxes carry.
+     */
+    private function ssFilterIds(Request $request, string $arrayKey, string $joinedKey): array
+    {
+        $collected = [];
+
+        foreach ([$arrayKey, $joinedKey] as $key) {
+            $value = $request->get($key);
+
+            if (is_array($value)) {
+                $collected = array_merge($collected, $value);
+                continue;
+            }
+
+            if (is_string($value) && $value !== '' && $value !== 'undefined') {
+                $collected = array_merge($collected, explode(',', $value));
+            }
+        }
+
+        $ids = [];
+
+        foreach ($collected as $candidate) {
+            if (is_array($candidate)) {
+                continue;
+            }
+
+            $id = (int) trim((string) $candidate);
+
+            if ($id > 0 && ! in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
     public function product_page(Request $request, $storeSlug, $categorySlug = null)
     {
         $store = getStore($storeSlug);
@@ -1391,11 +1482,116 @@ class HomeController extends Controller
         $max_price = Product::where('variant_product', 0)->orderBy('price', 'DESC')->where('product_type', null)->where('store_id', $store_id)->first();
         $max_price = !empty($max_price->price) ? $max_price->price : '0';
 
+        /*
+         * `CUST-003` / ITEM 11 — THE CHECKED STATE AFTER A FORM SUBMISSION.
+         *
+         * `$category_ids` and `$brand_select` are what the view ticks its boxes from, and they were
+         * derived from the ROUTE's category slug alone. So the panel, once it became a real GET
+         * form, would have come back from every submission with every box CLEAR while the grid
+         * beside it was narrowed — the filters applied and invisible, which is worse than no form.
+         *
+         * Seeded from the request only when the request names something, so arriving by a category
+         * or brand slug keeps working exactly as before; and seeded THROUGH the same normaliser the
+         * filter handler uses, so "what is ticked" and "what was filtered" cannot disagree.
+         */
+        $requestedCategories = $this->ssFilterIds($request, 'categories', 'product_tag');
+
+        if ($requestedCategories !== []) {
+            $category_ids = $requestedCategories;
+        }
+
+        $requestedBrands = $this->ssFilterIds($request, 'dietary_preferences', 'product_brand');
+
+        if ($requestedBrands !== []) {
+            $brand_select = $brand_ids = $requestedBrands;
+        }
+
         $product_tag = implode(',', $category_ids);
         $product_brand = implode(',', $brand_ids);
         $filter_tag = $MainCategoryList;
 
-        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product'];
+        /*
+         * `CUST-003` — THE PRICE SLIDER COMES BACK WHERE THE SHOPPER LEFT IT.
+         *
+         * MEASURED: `product-list.blade.php` reads `$selected_max_price` in THREE places -- the
+         * range input's `value`, the figure printed beside it, and the hidden `max_price` the form
+         * submits -- and NO handler has ever passed it. So `?? $max_price` won every time and the
+         * slider rendered at the catalogue's maximum however low a maximum the url named: the grid
+         * was filtered and the control that filtered it said "everything". The same class of defect
+         * as the unticked checkboxes beside it, and the one half of this panel that survived item
+         * 11 because that slice only touched the controls it had made into form fields.
+         *
+         * NULL WHEN THE REQUEST NAMES NOTHING, which is what keeps `?? $max_price` as the first
+         * render's behaviour rather than silently changing it. `'undefined'` is a real value this
+         * surface's own script sends (see `product_page_filter()`, which tests for the literal
+         * string) and `is_numeric()` refuses it along with everything else that is not a number.
+         *
+         * CLAMPED INTO THE CONTROL'S OWN RANGE rather than echoed: a `value` outside an input's
+         * `min`/`max` is a control in an invalid state, and it would show a figure no shopper could
+         * return to by dragging. The GRID is unaffected either way -- `product_page_filter()`
+         * filters on the request's own value, not on this -- so this changes what the panel SAYS
+         * and never what the catalogue shows.
+         */
+        $requestedMaxPrice = $request->get('max_price');
+        $selected_max_price = null;
+
+        if (is_numeric($requestedMaxPrice)) {
+            $selected_max_price = max(
+                (float) $min_price,
+                min((float) $max_price, (float) $requestedMaxPrice)
+            );
+        }
+
+        /*
+         * `CUST-003` — THE GRID IS RENDERED BY THE SERVER, and the script still replaces it.
+         *
+         * MEASURED BEFORE THIS WAS WRITTEN: this method passed NO products to its view. The grid
+         * was fetched by `product_page_filter()` from the page's own `$(document).ready`, so with
+         * scripting off `{slug}/product-list` showed an empty `div.product_filter` and the heading
+         * "All Products (0)" -- a catalogue page listing nothing, on the one surface a shopper
+         * browses and searches from. A search was worse still: the header form had no `action`, so
+         * submitting it reloaded the same empty page.
+         *
+         * THE FRAGMENT COMES FROM THE HANDLER THAT ALREADY RENDERS IT. `product_page_filter()`
+         * holds every predicate this surface needs -- `store_id`, `status = 1`, the category,
+         * brand, price and sort filters, the shared Arabic name fold and the paginator -- so the
+         * server-rendered first page and the one the script fetches are the SAME markup by
+         * construction, and the script replacing it is a refresh rather than the only way to see
+         * products. Re-querying here would be a second copy of a filter set that has already
+         * drifted once (`GAP-351`: four search doors missing the `status` predicate that this one
+         * had).
+         *
+         * The view's own filter inputs are merged in so the first render matches what the script
+         * would ask for with nothing touched, and a failure to decode leaves the container empty --
+         * exactly today's behaviour, so this cannot be worse than what it replaces.
+         */
+        $ssSearchTerm = trim((string) ($request->get('search_product') ?? $request->get('search') ?? ''));
+
+        $request->merge([
+            'product_tag' => $request->get('product_tag', $product_tag),
+            'product_brand' => $request->get('product_brand', $product_brand),
+            'filter_product' => $request->get('filter_product', $filter_product),
+            'search_product' => $ssSearchTerm,
+        ]);
+
+        $ssGridHtml = '';
+        $ssGridCount = 0;
+
+        $rendered = $this->product_page_filter($request, $storeSlug);
+
+        if ($rendered instanceof \Illuminate\Http\JsonResponse) {
+            $body = $rendered->getData(true);
+
+            if (is_array($body)) {
+                $ssGridHtml = is_string($body['html'] ?? null) ? $body['html'] : '';
+                $ssGridCount = (int) ($body['product_count'] ?? 0);
+            }
+        }
+
+        $ssGridPages = (int) ceil($ssGridCount / self::PRODUCT_GRID_PER_PAGE);
+        $ssGridPage = max(1, (int) $request->get('page', 1));
+
+        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'selected_max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'ssGridHtml', 'ssGridCount', 'ssSearchTerm', 'ssGridPages', 'ssGridPage'];
 
         return view('front_end.pages.product-list', compact($compact));
     }
@@ -1413,18 +1609,37 @@ class HomeController extends Controller
 
         // Clean parameters
         $filter_value = $request->get('filter_product') !== 'undefined' ? $request->get('filter_product') : null;
-        $product_tag = $request->product_tag !== 'undefined' ? $request->product_tag : null;
-        $product_brand = $request->product_brand !== 'undefined' ? $request->product_brand : null;
-        $min_price = $request->min_price !== 'undefined' ? $request->min_price : 0;
-        $max_price = $request->max_price !== 'undefined' ? $request->max_price : null;
-
-        if (!empty($product_tag)) {
-            $product_tag = explode(',', $product_tag);
-        }
-
-        if (!empty($product_brand)) {
-            $product_brand = explode(',', $product_brand);
-        }
+        /*
+         * `CUST-003` / ITEM 11 — both spellings, through the shared normaliser. The two `explode`
+         * calls that stood here read the joined string only, which is the one spelling the panel's
+         * own markup does NOT send. See `ssFilterIds()`.
+         */
+        $product_tag = $this->ssFilterIds($request, 'categories', 'product_tag');
+        $product_brand = $this->ssFilterIds($request, 'dietary_preferences', 'product_brand');
+        /*
+         * `CUST-003` — A PRICE BOUND THAT IS NOT A NUMBER IS NOT A BOUND, AND `null` AS THE LOWER
+         * BOUND EMPTIES THE CATALOGUE.
+         *
+         * MEASURED, and it is a live defect of the panel this lane made submittable: the price
+         * predicate below is `whereBetween('price', [$min_price, $max_price])`, and
+         * `price >= NULL` is NULL in both engines, so EVERY row is rejected. The old line here read
+         * `$request->min_price !== 'undefined' ? $request->min_price : 0`, which answers `null` for
+         * a request that simply does not name a minimum -- so `?max_price=70` listed NOTHING.
+         *
+         * THAT IS WHAT A NO-SCRIPT SUBMISSION OF THE FILTER PANEL SENDS. The panel's hidden
+         * `max_price` field is always submitted and `min_price` had no field at all, while the
+         * scripted path builds both keys from the slider's attributes -- so the two paths sent
+         * different field sets and only the scripted one worked. The form now carries both fields
+         * (`product-list.blade.php`), and this is the root-cause half: a missing or non-numeric
+         * bound falls back to a bound that includes everything, which is what "no price filter"
+         * means.
+         *
+         * `'undefined'` is kept as a case this must survive -- the surface's own script really
+         * sends that literal -- but it is no longer the ONLY case tested for, which is how the
+         * `null` reached `whereBetween` in the first place.
+         */
+        $min_price = is_numeric($request->min_price) ? $request->min_price : 0;
+        $max_price = is_numeric($request->max_price) ? $request->max_price : null;
 
         $products_query = Product::where('product_type', null)
             ->where('store_id', $store->id)
@@ -1438,6 +1653,27 @@ class HomeController extends Controller
         if (!empty($product_brand)) {
             $products_query->whereIn('brand_id', $product_brand);
         }
+
+        /*
+         * `CUST-003` — THE CATALOGUE HONOURS A SEARCH TERM, through the SHARED fold and not a new
+         * one. `ProductNameIndex::applyNameFilter()` is the predicate the three shipped name-search
+         * doors already use: the raw `name LIKE` limb first and authoritative, the stored
+         * `name_normalised` limb added only when the column exists, both inside ONE group because
+         * `Product` is absent from `config/tenancy.php`'s `scoped_models` and the `store_id` above
+         * is the whole isolation (`GAP-341` is the measured precedent for an ungrouped `orWhere`
+         * here). An empty term is "no name filter", which is that helper's own rule.
+         *
+         * NO NEW SEARCH SEMANTICS ARE INVENTED: «مرادفات» as a curated synonym dictionary and
+         * «فلاتر ديناميكية» are owner decision `J38` and are untouched. What this adds is that the
+         * catalogue page can answer a search WITHOUT JAVASCRIPT -- see `product_page()`.
+         *
+         * `search_product` is the name the header's own input already carries; `search` is the key
+         * the shipped script puts in a URL on its no-results path. Both are read so a shopper who
+         * arrives by either lands on results rather than on the whole catalogue.
+         */
+        $search_term = $request->get('search_product') ?? $request->get('search');
+
+        ProductNameIndex::applyNameFilter($products_query, $search_term);
 
         if (!empty($max_price)) {
             $products_query->where(function ($query) use ($min_price, $max_price) {
@@ -1471,7 +1707,7 @@ class HomeController extends Controller
             }
         }
         $product_count = $products_query->count();
-        $products = $products_query->paginate(12);
+        $products = $products_query->paginate(self::PRODUCT_GRID_PER_PAGE);
 
        
         $currentDateTime = now()->format('Y-m-d H:i:s A');
@@ -1592,7 +1828,63 @@ class HomeController extends Controller
          */
         $ssComplementaryProducts = \App\Services\ProductComplements::forStorefront($store->id, $product->id);
 
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts'));
+        /*
+         * `PRD-005` CLAUSE (iii), 2026-12-06 — AND WHETHER EACH SUGGESTION CAN ACTUALLY BE BOUGHT.
+         *
+         * The set is the line above's, unchanged and in the merchant's order; this adds the
+         * availability triple `ComplementSuggestions` decides through `SaleAvailability`. Before
+         * it, the grid printed a card with a working "Add to cart" button for an item that was out
+         * of stock, so a shopper learned it was gone by clicking and reading a toast — the same
+         * failure `SaleAvailability` was written for one element higher up this very page.
+         *
+         * Keyed on the suggestion's own id so the view can decorate the card it already renders
+         * without a second iteration order to keep in step.
+         */
+        $ssComplementaryAvailability = [];
+
+        foreach (\App\Support\Commerce\ComplementSuggestions::forProduct($store, $product) as $ssComplementEntry) {
+            $ssComplementaryAvailability[(int) $ssComplementEntry['product']->id] = $ssComplementEntry;
+        }
+
+        /*
+         * `J62` / `PRD-005` CLAUSE (ii) — WHAT THIS PRODUCT'S BUNDLE MAY OFFER A SHOPPER.
+         *
+         * The owner directive asked for *"the shopper-facing flexible selector and its actual
+         * checkout integration"*, using *"the existing ProductBundle architecture and
+         * refusalForSelection contract"*. `BundleBasket::offer()` resolves the definition, every
+         * member's product row and every member's availability; the view renders it and decides
+         * nothing. `[]` when this product has no definition and when `carts.bundle_selection` has
+         * not been created, so the page is unchanged in both cases.
+         *
+         * `$store` and NOT `getCurrentStore()`, for the reason the reviews and complements reads
+         * above give: `getCurrentStore()` reads the default `web` guard, which is null for a
+         * shopper and answers for the WRONG store for a shopper who also holds a panel login.
+         * `$store` comes from `getStore($storeSlug)` at the top of this method — the route's own
+         * store — and `Product` is outside `config/tenancy.php`'s `scoped_models`, so the
+         * `$product` lookup above named `store_id` itself rather than trusting a scope that adds
+         * no predicate for anybody.
+         */
+        $ssBundleOffer = (new \App\Services\Commerce\BundleBasket())->offer($store, $product);
+
+        /*
+         * `PRD-003` — WHAT THIS PRODUCT LETS A SHOPPER CHOOSE («تخصيصات نصية وملفات وألوان»).
+         *
+         * The customisation tables shipped on 2026-12-05 with a merchant screen and no shopper
+         * surface at all: measured, `ProductCustomisations::record()` had ZERO callers in `app/`,
+         * so a merchant could declare that a mug takes an engraving and no shopper could type one.
+         * `PersonalisationOffer::forProduct()` resolves the offered fields, the variant chooser's
+         * terms and nothing else; the view renders it and decides nothing.
+         *
+         * `[]` for every product with no customisation field and for every environment whose
+         * migration has not run, so the include is inert and the page is unchanged in both cases.
+         *
+         * `$store` and NOT `getCurrentStore()`, for the reason the reviews, complements and bundle
+         * reads above give: `getCurrentStore()` reads the default `web` guard, which is null for a
+         * shopper and answers for the WRONG store for a shopper who also holds a panel login.
+         */
+        $ssPersonalisation = \App\Support\Catalogue\PersonalisationOffer::forProduct($store, $product);
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssComplementaryAvailability', 'ssBundleOffer', 'ssPersonalisation'));
 
     }
 
@@ -1815,8 +2107,10 @@ class HomeController extends Controller
          * `Product::where('product_type', null)->where('store_id', …)->where('status', 1)`. So this
          * applies a rule the sibling door already applies rather than deciding a new one.
          *
-         * STILL UNBOUNDED (`get()`, no `limit`), deliberately: a cap on a typeahead is a UX decision
-         * about how many suggestions to show and is reported rather than taken here.
+         * BOUNDED AS OF THIS CHANGE (`SEARCH_SUGGESTION_LIMIT`). The cap was reported rather than
+         * taken when this handler was last touched, because how many suggestions to show is a UX
+         * decision; it has since been given to this lane and is taken here. See the constant for
+         * the number and for why an exact name is fetched separately so the cap cannot drop it.
          */
         /*
          * CUST-003 / GAP-190 / J38 — THE ARABIC HALF. «بحث ذكي ومرادفات وفلاتر ديناميكية».
@@ -1839,7 +2133,54 @@ class HomeController extends Controller
         $products = ProductNameIndex::applyNameFilter(
             Product::where('store_id', $store->id)->where('status', 1),
             $search_pro
-        )->get();
+        )
+            /*
+             * ORDERED BEFORE IT IS CAPPED, because `limit` with no order is "whichever rows the
+             * engine happened to produce" -- which differs between MySQL and SQLite and so between
+             * production and every test in this repository. By name rather than by id: the cap
+             * makes this a visible choice of WHICH twelve a shopper is offered, and the
+             * alphabetical twelve is the one a reader of the list can reason about.
+             */
+            ->orderBy('name')
+            ->limit(self::SEARCH_SUGGESTION_LIMIT)
+            ->get();
+
+        /*
+         * AND THE EXACTLY-NAMED PRODUCT IS PUT BACK IF THE CAP DROPPED IT.
+         *
+         * RULING D-26 made `handleSearch` jump straight to a product whose name EQUALS what the
+         * shopper typed, and fall through to the filtered catalogue otherwise. A bare cap would
+         * have quietly broken that: a shop with thirty products containing "lamp" and one called
+         * exactly "Lamp" answers twelve rows that need not include it, so the one shopper who typed
+         * the whole name -- the most confident search there is -- would land on a filtered list
+         * instead of on the product. The jump is a client-side scan of the whole answer, so only
+         * INCLUSION matters and the position of this row does not.
+         *
+         * Both spellings are asked for in a GROUPED closure: `products.name` as stored, and the
+         * stored fold, which is what makes the equality case-insensitive on an engine whose `=` is
+         * not. The group is the tenant control -- `AND` binds tighter than `OR`, and `Product` is
+         * absent from `config/tenancy.php`'s `scoped_models`, so the `store_id` above is the whole
+         * isolation (`GAP-341`).
+         */
+        $exactTerm = trim((string) (is_scalar($search_pro) ? $search_pro : ''));
+
+        if ($exactTerm !== '' && ! $products->contains(fn ($row) => $row->name === $exactTerm)) {
+            $exact = Product::where('store_id', $store->id)
+                ->where('status', 1)
+                ->where(function ($inner) use ($exactTerm) {
+                    $inner->where('name', $exactTerm);
+
+                    if (ProductNameIndex::isStored()) {
+                        $inner->orWhere(ProductNameIndex::COLUMN, ProductNameIndex::normalise($exactTerm));
+                    }
+                })
+                ->orderBy('name')
+                ->first();
+
+            if ($exact && ! $products->contains('id', $exact->id)) {
+                $products = $products->prepend($exact)->take(self::SEARCH_SUGGESTION_LIMIT);
+            }
+        }
        
         // Check if any matching products were found
         if (!$products->isEmpty()) {
@@ -1853,6 +2194,23 @@ class HomeController extends Controller
                 $productData[] = [
                     'name' => $product->name,
                     'url' => $url,
+                    /*
+                     * RULING D-26 -- `found` IS ADDITIVE AND IT EXISTS BECAUSE THE NO-MATCH BRANCH
+                     * BELOW IS INDISTINGUISHABLE FROM A MATCH WITHOUT IT.
+                     *
+                     * That branch answers with ONE element whose `name` is the TERM THE SHOPPER
+                     * TYPED and whose `url` is `<slug>/error`, so every consumer that asks "is
+                     * there a match" by `response.length` reads true, and every consumer that asks
+                     * "does a row's name equal the term" -- which is exactly what
+                     * `front-theme.js`'s `search_data()` does, and what `handleSearch`'s new
+                     * exact-match gate does -- matches the SENTINEL and navigates to the error
+                     * page. Both now skip `found === false`.
+                     *
+                     * The key is ADDED, nothing is renamed or removed: a client reading `name` and
+                     * `url` is unaffected, and the datalist that lists `value.name` still lists the
+                     * typed term as it does today.
+                     */
+                    'found' => true,
                 ];
             }
 
@@ -1862,6 +2220,7 @@ class HomeController extends Controller
              $productData[] = [
                     'name' => $request->product,
                     'url' => $url,
+                    'found' => false,
                 ];
             // Handle the case where no matching products were found
             return response()->json($productData);
@@ -2572,10 +2931,51 @@ class HomeController extends Controller
      * was the READ: an unbounded, unauthenticated, platform-wide query with an eager load, on a URL
      * anyone can request as often as they like, growing with every wishlist ever saved. Removing it
      * costs nothing a visitor can see, because nothing a visitor sees came from it.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * `CUST-005`, 2026-12-06 — THE SHOPPER'S OWN FAVOURITES PAGE IS NOW RENDERED BY THE SERVER.
+     *
+     * TWO SENTENCES ABOVE ARE NO LONGER TRUE OF THIS METHOD, and they are corrected here rather
+     * than edited away, because the reasoning they carry is still the reason the route stays
+     * public. "Its `.wishlist-table-section` div is empty" and "nothing a visitor sees came from
+     * it" described the shell this method used to return; the container is now filled before the
+     * response leaves, by the handler the script calls. Everything else above still holds: the
+     * route is public by design, an anonymous visitor gets the page and an empty list, and no
+     * platform-wide query was reintroduced.
+     *
+     * MEASURED: this method returned the view and the view rendered an EMPTY
+     * `div.wishlist-table-section`. The table was injected by a second request
+     * (`front-theme.js` posting `wish.list`), so with scripting off a shopper's favourites page
+     * showed no products, no empty-state row and no explanation — the page's only content was its
+     * banner and a "Continue Shopping" link. That is the whole of the defect; the data and its
+     * predicates were already there.
+     *
+     * THE FRAGMENT IS RENDERED THROUGH THE HANDLER THAT ALREADY RENDERS IT, not re-queried here.
+     * `WishlistController::wishlist()` holds the predicates this surface needs — the shopper from
+     * `auth('customers')`, the store from the route, `wishlists.store_id`, and the count taken
+     * from the collection it just fetched rather than from a second query that could drift — and
+     * it returns `front_end.common.wish_list` already rendered inside a JSON envelope. Calling it
+     * means the server-rendered table and the one the script fetches are the SAME markup by
+     * construction: the script replaces the container with an identical table, so scripting is a
+     * refresh mechanism rather than the only way to see the list.
+     *
+     * A failure to decode is a blank container, which is exactly today's behaviour — so this
+     * cannot be worse than what it replaces.
      */
     public function wishlist(Request $request)
     {
-        return view('front_end.pages.wishlist');
+        $ssFavouritesHtml = '';
+
+        $rendered = app(\App\Http\Controllers\WishlistController::class)->wishlist($request);
+
+        if ($rendered instanceof \Illuminate\Http\JsonResponse) {
+            $body = $rendered->getData(true);
+            $ssFavouritesHtml = is_array($body) && is_string($body['html'] ?? null)
+                ? $body['html']
+                : '';
+        }
+
+        return view('front_end.pages.wishlist', compact('ssFavouritesHtml'));
     }
 
     public function showCategory(Request $request, $slug)

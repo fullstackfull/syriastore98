@@ -28,6 +28,26 @@ use Tests\TestCase;
  * So this test compiles each view and asks PHP to PARSE the result, which is the step that was
  * missing. It is cheap — no database, no HTTP, no rendering — and it covers every first-party
  * view rather than the handful a feature test happens to render.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT THIS TEST DOES **NOT** CATCH, WRITTEN HERE BECAUSE THIS IS THE FILE THE NEXT PERSON READS
+ * -------------------------------------------------------------------------------------------------
+ *
+ * A THIRD FORM OF THE SAME TRAP, measured 2026-12-06 while `PRD-005`'s two storefront partials
+ * were being commented: Blade compiles a directive **wherever it appears, a `<script>` block and a
+ * JavaScript `//` comment inside it included**. Naming the page-script directive in such a comment
+ * opened a push that nothing closed. The compiled PHP still PARSES, so this test stays green; the
+ * view still renders, so no status code moves. The only signal was **nine RISKY tests** in the
+ * suite that renders that page — *"Test code or tested code did not close its own output
+ * buffers"* — which is easy to dismiss as ambient noise. It was ruled in rather than out by
+ * running a sibling suite that renders the same layout and finding it NOT risky.
+ *
+ * Catching it statically would mean balancing `startPush`/`stopPush` and `startSection`/`stopSection`
+ * in the compiled output, which is deliberately NOT added here: `@section('x', 'inline')`, `@show`
+ * and the WorkDo layouts' conditional pushes all compile to legitimately unbalanced pairs, so such
+ * a ratchet would redden views nobody may change. The practical rule is the one `CLAUDE.md` §1
+ * carries for all three forms: **say what a directive does; never spell its name, or a comment
+ * delimiter, inside a Blade comment** — in a `{{-- --}}` comment or a `//` one.
  */
 class BladeViewsCompileTest extends TestCase
 {

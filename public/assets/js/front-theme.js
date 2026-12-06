@@ -116,27 +116,35 @@ $(document).ready(function () {
         $('.payment_change:checked').trigger('change');
     }, 200);
 
+    /*
+     * RULING D-26 -- THE DATALIST SEARCH PATH, which is a second scripted search beside
+     * `jQueryRoute`'s `handleSearch` and reached `theme404Page` by its own road.
+     *
+     * TWO SEPARATE DEFECTS WERE MEASURED HERE, both shopper-facing:
+     *
+     * (1) THE `input` HANDLER NAVIGATED ON EVERY KEYSTROKE. `.search_input` exists on techzonix's
+     *     header input only, and typing ONE character fired this, which called back with either a
+     *     product url or none and in BOTH cases replaced the page -- so that theme's header search
+     *     could not be typed into. It now only refreshes the datalist, which is what a typeahead
+     *     is for; navigation stays on the explicit paths (submit, and picking a datalist option).
+     *
+     * (2) A NO-RESULT ANSWER NAVIGATED TO THE ERROR PAGE, not even to `theme404Page`.
+     *     `HomeController::search_products()` answers a no-match with one element whose `name` is
+     *     the TYPED TERM and whose `url` is `<slug>/error`, so `value.name === product` below
+     *     matched the sentinel. `found === false` is now skipped, and a search that resolves to
+     *     nothing goes to the catalogue with the term in `search_product` -- the same destination
+     *     `handleSearch` uses, so the two scripted paths cannot disagree about where a search ends.
+     */
     $(document).on('click', '.search_product_globaly', function (e) {
         e.preventDefault();
-        // alert();
-        search_data(function (productUrl) {
-            if (productUrl) {
-                window.location.href = productUrl; // Redirect if URL is found
-            } else {
-                window.location.href = theme404Page;
-            }
+        search_data(function (productUrl, term) {
+            window.location.href = productUrl ? productUrl : searchFallbackUrl(term);
         });
      });
 
     $(document).on('input',".search_input", function (e) {
         e.preventDefault();
-        search_data(function (productUrl) {
-            if (productUrl) {
-                window.location.href = productUrl; // Redirect if URL is found
-            } else {
-                window.location.href = theme404Page;
-            }
-        });
+        search_data(null);
     });
 
     $(document).on('change', '.search_input', function () {
@@ -145,6 +153,11 @@ $(document).ready(function () {
         // Find the selected product's URL in the responseData array
         var productUrl = null;
         $.each(searchData, function (key, value) {
+            // RULING D-26 -- the no-result sentinel's `name` IS the typed term, so blurring a
+            // field holding a term with no match sent the shopper to `<slug>/error`.
+            if (value.found === false) {
+                return true;
+            }
             if (value.name === selectedProduct) {
                 productUrl = value.url;
                 return false; // Exit the loop once found
@@ -1394,6 +1407,18 @@ $(function () {
     });
 });
 
+// RULING D-26 -- a search that resolves to nothing is a result set of zero on the catalogue, not
+// an error page. `catalogueSearchPage` is declared in `front_end/jQueryRoute.blade.php` beside
+// `theme404Page`; the fallback to `theme404Page` is kept for any page that loads this asset without
+// it, so this function cannot throw where it used to navigate.
+function searchFallbackUrl(term) {
+    if (typeof catalogueSearchPage !== 'undefined' && catalogueSearchPage) {
+        return catalogueSearchPage + '?search_product=' + encodeURIComponent(term || '');
+    }
+
+    return theme404Page;
+}
+
 function search_data(callback) {
     var product = $('.search_input').val();
     var data = {
@@ -1409,16 +1434,21 @@ function search_data(callback) {
             $('#products').empty();
             var productUrl = null;
             $.each(response, function (key, value) {
+                // RULING D-26 -- the no-result sentinel echoes the typed term as its `name`, so the
+                // exact-name test below matched it and handed back `<slug>/error`.
+                if (value.found === false) {
+                    return true;
+                }
                 $('#products').append('<option value="' + value.name + '">');
                 if (value.name === product) {
                     productUrl = value.url;
                 }
             });
             // Call the callback function with the productUrl
-            if (callback) callback(productUrl);
+            if (callback) callback(productUrl, product);
         },
         error: function (xhr, status, error) {
-            if (callback) callback(null);
+            if (callback) callback(null, product);
         }
     });
 }

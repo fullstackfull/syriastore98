@@ -794,6 +794,53 @@ class Cart extends Model
                 $cart_array['product_list'][$key]['availability_note'] =
                     \App\Support\Commerce\SaleAvailability::note($ssLineAvailability['state']);
 
+                /*
+                 * `J62` / `PRD-005` CLAUSE (ii) — WHICH BUNDLE THIS LINE CAME FROM, AND WHAT WAS CHOSEN.
+                 *
+                 * ONE ADDITIVE KEY, and it is how the directive's *"order integration"* is delivered
+                 * with no change to any order writer: `orders.product_json` is `json_encode()` of this
+                 * very `product_list`, in `PaymentController`, `Api\ApiController::place_order()` and
+                 * the seven gateway return handlers — so a key added here is on every line of every
+                 * order placed afterwards. There are nine near-copies of that checkout block and a
+                 * change to one of them would have to be a change to all nine; this is none of them.
+                 * `App\Support\Commerce\BundleOrderLine` is what reads it back on the two order
+                 * screens, and `availability` / `availability_note` are the precedent for exactly this
+                 * (`INV-006`: *"`place_order()` writes product_json from the cart list verbatim"*).
+                 *
+                 * `[]` FOR AN ORDINARY LINE, and `[]` when `carts.bundle_selection` has not been
+                 * created — `CartBundleSelection::on()` asks the live schema first — so no client's
+                 * reading of an existing key moves and a pre-feature basket is unchanged.
+                 *
+                 * AND THE GUEST ARM IS NOT THE ONLY ARM. `CartController::cart_list_sidebar()` reads
+                 * `Cart::cart_list_cookie()` for a guest and THIS method for a signed-in shopper, and
+                 * both feed the same three basket views — so the identical key is written there too.
+                 * Changing one would leave half the shoppers' baskets unable to show a bundle, which is
+                 * the measured shape of `GAP-241`'s own first fix.
+                 */
+                $cart_array['product_list'][$key]['bundle'] =
+                    \App\Support\Commerce\CartBundleSelection::on($cart_value);
+
+                /*
+                 * `PRD-004` CHOICE HALF — WHAT THE SHOPPER ASKED FOR, RECORDED WITH THE LINE.
+                 *
+                 * ONE ADDITIVE KEY, written by BOTH cart readers, which is how
+                 * *«حفظ خيارات التخصيص … في سجل الطلب»* reaches `orders.product_json` with no
+                 * change to any of the nine near-copies of the checkout block.
+                 * `App\Support\Catalogue\CartCustomisationLine` carries the whole argument,
+                 * including why the price is not here and why the tenant comes off the row.
+                 *
+                 * A SNAPSHOT AND NOT A LATER QUERY, for a reason this feature created: two
+                 * differently-engraved copies of one product are now two basket lines, and
+                 * `ProductCustomisations::attachCartToOrder()` nulls `cart_id` as it stamps
+                 * `order_id`, so after checkout the rows no longer say which LINE each answer came
+                 * from. `App\Support\Catalogue\CustomisationOrderLine` reads this back.
+                 *
+                 * `[]` for an ordinary line and `[]` with the tables absent, so no existing key
+                 * moves — `availability` and `bundle` above are the precedent.
+                 */
+                $cart_array['product_list'][$key]['customisation'] =
+                    \App\Support\Catalogue\CartCustomisationLine::forLine($cart_value);
+
                 if (is_string($total_product_orignal_price)) {
                     if (is_string($total_product_orignal_price)) {
                         preg_match('/\d+/', $total_product_orignal_price, $matches);

@@ -16,9 +16,15 @@
         @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
         <!-- Search Bar (Hidden on Mobile) -->
         <div class="hidden md:block mx-4 flex-1 max-w-[400px] w-full">
-          <form id="desktop-search-form">
+          <form id="desktop-search-form" method="GET" action="{{ route('page.product-list', $slug) }}">
           <div class="search-bar">
-            <input type="text" placeholder="{{ __('Search...') }}" id="desktop-search-input" aria-label="{{ __('Search') }}" list="products" name="search_product" id="product" class="ltr:pl-4 rtl:pr-4 rtl:text-left">
+            {{-- `CUST-003` -- THE LIVE TYPEAHEAD, which this theme's input was not wired to.
+                 `front-theme.js` binds its `input` and `change` handlers to `.search_input`, and
+                 only techzonix's header carried the class -- so this list only ever held the
+                 twelve products the server shared and never narrowed as a shopper typed. The
+                 second `id` attribute went with it: the element had TWO, and a browser keeps the
+                 first, so `id="product"` named nothing and the duplicate is invalid markup. --}}
+            <input type="text" placeholder="{{ __('Search...') }}" id="desktop-search-input" aria-label="{{ __('Search') }}" list="products" name="search_product" class="search_input ltr:pl-4 rtl:pr-4 rtl:text-left">
             <datalist id="products">
                 @foreach ($search_products as $pro_id => $pros)
                     <option value="{{ $pros }}"></option>
@@ -71,8 +77,26 @@
                 d="M12.4999 22.5319C12.2999 22.5319 12.0999 22.4554 11.9476 22.303L3.55537 13.9108C2.28662 12.6421 1.5874 10.9561 1.5874 9.16239C1.5874 7.36864 2.28662 5.68192 3.55537 4.41396C5.99756 1.97333 9.86631 1.80849 12.4999 3.91864C15.1335 1.80771 19.003 1.97255 21.4444 4.41396C22.7132 5.68271 23.4124 7.36864 23.4124 9.16239C23.4124 10.9561 22.7132 12.6429 21.4444 13.9108L13.0522 22.303C12.8999 22.4554 12.6999 22.5319 12.4999 22.5319ZM8.30381 4.01161C6.98428 4.01161 5.66475 4.51396 4.66006 5.51786C3.68662 6.4913 3.1499 7.78505 3.1499 9.16161C3.1499 10.5382 3.68662 11.8319 4.66006 12.8054L12.4999 20.6452L20.3397 12.8054C21.3132 11.8319 21.8499 10.5382 21.8499 9.16161C21.8499 7.78505 21.3132 6.4913 20.3397 5.51786C18.3304 3.50927 15.0616 3.50927 13.0522 5.51786C12.7468 5.82333 12.253 5.82333 11.9476 5.51786C10.9429 4.51317 9.62334 4.01161 8.30381 4.01161Z"
                 fill="black" />
             </svg>
+            {{-- `CUST-005` / ITEM 13 — THE FAVOURITES BADGE IS SERVER-RENDERED.
+                 MEASURED: this span was the literal `0` and only `front-theme.js` ever changed it,
+                 so a shopper with saved favourites was told they had NONE until a script ran — and
+                 with no script at all, for ever. One theme of the three (stylique) did render the
+                 real number. `wishlist-count` STAYS on the element: it is the class the script
+                 updates after an add or a remove, so this is the first render, not a replacement
+                 for the live one. `WishCount()` takes the store from the request's own route — see
+                 its docblock for why that, and not `getCurrentStore()`.
+                 PRINTED ESCAPED, not as a raw print: the value is an integer, so escaping changes
+                 nothing a shopper sees, and a new raw-print site would need an entry and four
+                 moved figures in `UnescapedOutputCensusTest` for no benefit. stylique's existing
+                 raw print is left exactly as it is, so that census does not move in either
+                 direction. THIS PARAGRAPH ONCE SPELLED THE RAW-PRINT DELIMITERS OUT, and the
+                 census counted the two headers as raw-print files on the strength of the
+                 PROSE: `UnescapedOutputCensus::scannableFiles()` matches the delimiter in the
+                 file WITH COMMENTS IN, while `sites()` reads a comment-stripped source -- so a
+                 comment can move the file figure and no site figure, which is the
+                 census-reads-comments trap with a different shape at each level. --}}
             <span
-              class="absolute -top-1 -right-1 bg-accent-dark text-white text-xs rounded-full w-4 h-4 flex items-center justify-center bg-red-500 wishlist-count">0</span>
+              class="absolute -top-1 -right-1 bg-accent-dark text-white text-xs rounded-full w-4 h-4 flex items-center justify-center bg-red-500 wishlist-count">{{ \App\Models\Wishlist::WishCount() }}</span>
           </a>
           @endif
           @endauth
@@ -148,9 +172,16 @@
     </div>
     @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
     <!-- Mobile Search (Hidden by default) -->
-    <div id="mobile-search" class="md:hidden bg-white px-4 py-2 hidden">
+    {{-- `CUST-003` -- THIS BAR IS UNREACHABLE AND IS LEFT THAT WAY DELIBERATELY. Measured:
+         nothing in any view or asset toggles `#mobile-search`, so the `hidden` class is never
+         removed and no shopper ever sees it. The live mobile search is `<x-search-popup>`, a real
+         `method="GET"` form; this input has no `name`, no form and no handler, so it could not
+         search even if it were shown. The placeholder is translated because it was the last
+         untranslated English string left in the three headers and an Arabic-storefront census
+         cannot tell a hidden literal from a visible one. --}}
+    <div id="mobile-search" class="md:hidden bg-white px-4 py-2 hidden" aria-hidden="true">
       <div class="search-bar relative">
-        <input type="text" placeholder="Search for organic products..."
+        <input type="text" placeholder="{{ __('Search products...') }}" tabindex="-1"
           class="w-full ltr:pl-10 rtl:pr-10 py-2 border border-gray-300 rounded-full">
         <i class="fas fa-search absolute ltr:left-4 rtl:right-4 top-3 text-gray-400"></i>
       </div>

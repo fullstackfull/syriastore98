@@ -29,6 +29,45 @@
                         </button>
                     </div>
 
+                {{-- `CUST-003` / ITEM 11 — THE FILTER PANEL IS A REAL `method="GET"` FORM.
+                     =====================================================================
+                     MEASURED BEFORE THIS: the panel was not inside a form at all. Its boxes
+                     carried `name="categories[]"` and `name="dietary_preferences[]"` and nothing
+                     ever submitted them; "Apply Filters" was a `<button>` with a click handler
+                     that rebuilt a query string and fetched the grid by AJAX. With scripting off
+                     the whole sidebar was decoration -- every box tickable, nothing applied -- on
+                     the one surface a shopper narrows a catalogue from.
+
+                     THE FORM CHANGES NOTHING FOR A SHOPPER WITH SCRIPT. The Apply button is now a
+                     `type="submit"` and its existing handler cancels the submission, so the
+                     scripted path is the same AJAX refresh it was; with no script the same button
+                     submits the same fields to the same handler. One control, two paths, which is
+                     why there is no second `<noscript>` button to drift out of step.
+
+                     THE TERM AND THE SORT TRAVEL WITH IT. The search form above is a separate
+                     form, so a filter submission would otherwise drop a shopper's search; the
+                     hidden field below carries it. The sort `<select>` sits in the products header
+                     and cannot move there, so it joins this form by its HTML5 `form` attribute --
+                     and it needed a `name`, which it never had.
+
+                     WHAT IS STILL SCRIPT-ONLY, AND IS NOT `J38`: CHANGING the price band. The
+                     slider has no `name`, so dragging it submits nothing without script. AMENDED
+                     IN PLACE: this paragraph used to end "the form submits the catalogue's own
+                     maximum, which narrows nothing", and that was true only because
+                     `$selected_max_price` reached this view from nowhere.
+                     `HomeController::product_page()` now passes it, so a band already in the url
+                     is rendered by the three readers below and carried by the hidden field through
+                     the next submission -- a no-script shopper KEEPS a price band they arrived
+                     with, and only setting a new one still needs script. A no-script price control
+                     is a UI decision (two number fields, or a submit beside the slider) and is
+                     recorded in the slice document rather than taken here. `J38`'s dynamic filters and
+                     synonyms remain untouched and are a different question: this is the panel the
+                     product already has, made to work without script. --}}
+                <form method="GET" action="{{ route('page.product-list', $slug) }}"
+                      id="ss-catalogue-filter-form" data-ss-section="catalogue-filters">
+
+                    <input type="hidden" name="search_product" value="{{ $ssSearchTerm ?? '' }}">
+
                     <!-- Categories -->
                     <div class="mb-4 md:mb-6">
                         <h3 class="font-semibold mb-2 md:mb-3">{{ __('Categories')}}</h3>
@@ -63,6 +102,15 @@
                                     id="sliderValue">{{ currency_format_with_sym($selected_max_price ?? $max_price, $store->id) }}</span></span>
                         </div>
                     </div>
+                    {{-- BOTH BOUNDS, because the price predicate is a `whereBetween` and the
+                         scripted path sends both keys. MEASURED: with only `max_price` submitted,
+                         `whereBetween('price', [null, 70])` rejected every row and a no-script
+                         submission of this panel answered an EMPTY catalogue -- the hidden field
+                         below is always submitted, so that was EVERY submission. The handler's own
+                         fallback is the other half of the repair
+                         (`HomeController::product_page_filter()`); this field is what makes the
+                         two paths send the same thing. --}}
+                    <input type="hidden" name="min_price" value="{{ $min_price }}">
                     <input type="hidden" name="max_price" max="{{ $selected_max_price ?? $max_price }}" id="maxPriceInput"
                         value="{{ $selected_max_price ?? $max_price }}">
 
@@ -83,9 +131,26 @@
                         </div>
                     </div>
 
-                    <button class="btn-primary w-full btn checkout-btn" id="product_filter_btn">
+                    <button type="submit" class="btn-primary w-full btn checkout-btn" id="product_filter_btn">
                         {{ __('Apply Filters')}}
                     </button>
+                </form>
+                {{-- `PRD-006` «وربطها بالثيمات». `CollectionSlot::SHOP_SIDEBAR`, labelled *"Shop
+                     page, sidebar"*, which is the one slot whose surface is narrow -- so the
+                     partial is asked for its `list` layout rather than the product-card grid the
+                     three page bodies use. Inside the filter card and after the form, so it
+                     scrolls with the drawer on mobile instead of sitting outside its scroll area.
+
+                     NOT INSIDE THE FORM. A link inside `#ss-catalogue-filter-form` would sit among
+                     the filter controls a shopper is about to submit; the slot is navigation, not a
+                     filter, and the form is what `product_filter_btn` posts.
+
+                     Renders nothing at all unless this store has a placement in this slot. --}}
+                @include('front_end.partials.collection-slot', [
+                    'ssSlot' => \App\Support\Catalogue\CollectionSlot::SHOP_SIDEBAR,
+                    'ssSlotLayout' => 'list',
+                    'ssSlotLimit' => 6,
+                ])
                 </div>
             </div>
 
@@ -99,7 +164,11 @@
                             <i class="fa-solid fa-filter"></i>
                         </button>
 
-                        <h2 class="font-bold text-xl md:text-2xl">{{ __('All Products')}} (<span class="product_count">0</span>)</h2>
+                        {{-- `CUST-003` -- the count was the literal 0 until the script answered, so a
+                             shopper with scripting off read "All Products (0)" over a full catalogue.
+                             It is the SERVER's count now; the script replaces this span with the same
+                             number on its first request. --}}
+                        <h2 class="font-bold text-xl md:text-2xl">{{ __('All Products')}} (<span class="product_count">{{ $ssGridCount ?? 0 }}</span>)</h2>
                     </div>
 
                     <div class="flex flex-1 gap-3 sm:justify-end w-full">
@@ -117,8 +186,11 @@
                         </div>
 
                         <div class="relative max-w-[190px] w-full">
+                            {{-- `CUST-003` / ITEM 11 — `name` and `form`: this select had NEITHER, so
+                                 a sort choice existed only inside the script's own query string and
+                                 could not survive a plain submission or a reload. --}}
                             <select class="block w-full border rounded-md focus:outline-none focus:ring-primary focus:border-primary filter_product select2"
-                                id="filter_product">
+                                id="filter_product" name="filter_product" form="ss-catalogue-filter-form">
                                 <option value="all"  {{ empty($filter_product) || (!empty($filter_product) && $filter_product == 'all') ? 'selected="selected"' : '' }}>{{ __('All') }}</option>
                                 <option value="manual">{{ __('Featured') }}</option>
                                 <option value="best-selling"
@@ -136,10 +208,86 @@
                     </div>
                 </div>
 
+                {{-- `CUST-003` «بحث ذكي» -- SEARCHING THIS CATALOGUE WITHOUT JAVASCRIPT.
+                     =====================================================================
+                     MEASURED: the header's search form carries NO `action` and NO `method` in all
+                     three themes, and the script that drives it calls `preventDefault()`, so with
+                     scripting off submitting it reloaded the same page. The shipped script does not
+                     search either -- it asks `search-product` for the first match and sends the
+                     browser to THAT PRODUCT, or to the 404 page; there is no results surface at all.
+                     This is one, on the page that already owns the catalogue's filters, so the term
+                     travels in the URL and the server answers it through the same predicate the
+                     three shipped doors use (`ProductNameIndex::applyNameFilter()` -- the shared
+                     Arabic fold, not a second one).
+
+                     A plain `method="GET"` form: no token, nothing written, and a result a shopper
+                     can bookmark, send, or reload. The hidden field below it keeps the term in the
+                     script's own filter requests, which rebuild the query string from scratch. --}}
+                <form method="GET" action="{{ route('page.product-list', $slug) }}"
+                      class="flex flex-wrap items-end gap-3 mb-6" data-ss-section="catalogue-search">
+                    <div class="flex-1 min-w-[200px]">
+                        <label for="ss-catalogue-search" class="block text-sm font-medium text-gray-700 mb-1">
+                            {{ __('Search this store') }}
+                        </label>
+                        <input type="search" id="ss-catalogue-search" name="search_product"
+                               value="{{ $ssSearchTerm ?? '' }}"
+                               class="w-full border border-gray-300 rounded-md px-3 py-2 text-gray-900"
+                               data-ss-catalogue-search="1">
+                    </div>
+                    <button type="submit"
+                            class="inline-flex items-center gap-2 border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+                            data-ss-catalogue-search-submit="1">
+                        {{ __('Search this store') }}
+                    </button>
+                    @if (!empty($ssSearchTerm))
+                        <a href="{{ route('page.product-list', $slug) }}"
+                           class="inline-flex items-center gap-2 text-sm font-medium text-gray-700"
+                           data-ss-catalogue-search-clear="1">
+                            {{ __('Show the whole catalogue instead of :term', ['term' => $ssSearchTerm]) }}
+                        </a>
+                    @endif
+                </form>
+
+                <input type="hidden" id="ss_search_term" value="{{ $ssSearchTerm ?? '' }}">
+
+                {{-- `CUST-003` -- THE GRID IS SERVER-RENDERED and the script still replaces it with
+                     the same markup; `HomeController::product_page()` records why the fragment comes
+                     from `product_page_filter()` rather than from a second query here. The class
+                     stays, because the script keys on it. --}}
                 <!-- Products List - Grid View by default -->
                 <div class="product_filter">
-                
+                    {!! $ssGridHtml ?? '' !!}
                 </div>
+
+                @if (($ssGridPages ?? 0) > 1)
+                    {{-- `CUST-003` -- PAGING WITHOUT JAVASCRIPT.
+                         The fragment's own paginator is `<button onclick="product_page_filter(n)">`,
+                         so with scripting off page 2 was unreachable from the page even though the
+                         handler honours `?page=`. These are plain links, inside `<noscript>` so a
+                         shopper WITH script keeps exactly the paginator they have today and never
+                         sees two. `fullUrlWithQuery` carries the search term and every filter
+                         already in the URL, so a narrowed result set stays narrowed across pages. --}}
+                    <noscript>
+                        <nav class="flex justify-center items-center gap-3 md:mt-8 mt-5"
+                             aria-label="{{ __('Pagination Navigation') }}" data-ss-section="catalogue-pages">
+                            @if (($ssGridPage ?? 1) > 1)
+                                <a href="{{ request()->fullUrlWithQuery(['page' => ($ssGridPage ?? 1) - 1]) }}"
+                                   class="border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+                                   data-ss-catalogue-page="previous">{{ __('Previous') }}</a>
+                            @endif
+
+                            <span class="text-sm text-gray-700" data-ss-catalogue-page="current">
+                                {{ __('Page') }} {{ $ssGridPage ?? 1 }} / {{ $ssGridPages }}
+                            </span>
+
+                            @if (($ssGridPage ?? 1) < $ssGridPages)
+                                <a href="{{ request()->fullUrlWithQuery(['page' => ($ssGridPage ?? 1) + 1]) }}"
+                                   class="border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+                                   data-ss-catalogue-page="next">{{ __('Next') }}</a>
+                            @endif
+                        </nav>
+                    </noscript>
+                @endif
                 
             </div>
         </div>
@@ -155,22 +303,32 @@ var storeSlug = '{{ $slug ?? '' }}';
 $(document).ready(function() {
     let urlParams = new URLSearchParams(window.location.search);
 
-    $('#min_price_select').val(urlParams.get('min_price'));
-    $('#max_price_select').val(urlParams.get('max_price'));
+    // `CUST-003` -- TWO RESTORES REMOVED HERE, and they are the price half of the same defect as
+    // the `#tag_`/`#brand_` prefixes below. `#min_price_select` and `#max_price_select` are
+    // `<span>` elements: jQuery's `.val()` writes the `value` PROPERTY, which a span does not
+    // render, so re-opening a filtered url never showed the band it named -- measured, in every
+    // theme, since the control was a span. The server renders both figures and the slider from
+    // `$selected_max_price` now, which is one source rather than a script that silently did
+    // nothing. `#filter_product` is a real `<select>` and its restore stays.
     $('#filter_product').val(urlParams.get('filter_product'));
 
     let product_tag = urlParams.get('product_tag');
     let product_brand = urlParams.get('product_brand');
 
+    // `CUST-003` / ITEM 11 -- THESE PREFIXES MATCHED NOTHING. The boxes are `id="category-{id}"`
+    // and `id="diet_{id}"`; `#tag_{id}` and `#brand_{id}` exist in no theme, so re-opening a
+    // filtered url never re-ticked a box. The server now renders the checked state from the same
+    // ids (`HomeController::product_page()`), and these lines agree with the markup so the two
+    // paths cannot disagree about what is ticked.
     if (product_tag) {
         product_tag.split(',').forEach(tag => {
-            $('#tag_' + tag).prop('checked', true);
+            $('#category-' + tag).prop('checked', true);
         });
     }
 
     if (product_brand) {
         product_brand.split(',').forEach(brand => {
-            $('#brand_' + brand).prop('checked', true);
+            $('#diet_' + brand).prop('checked', true);
         });
     }
 
@@ -209,7 +367,12 @@ $(document).ready(function() {
     });
 });
 
-$(document).on('click', '#product_filter_btn', function() {
+$(document).on('click', '#product_filter_btn', function(e) {
+    // `CUST-003` / ITEM 11 -- the button is a real `type="submit"` now, so the scripted path must
+    // cancel the submission it would otherwise ALSO perform. Without this the browser navigates
+    // and the AJAX refresh is thrown away mid-flight.
+    e.preventDefault();
+
     let page = $('.page-item.active .page-link').text() || 1;
     product_page_filter(page);
 });
@@ -236,6 +399,11 @@ function product_page_filter(page) {
     let max_price = $('#priceRangeSlider').val() || '';
     let filter_product = $('#filter_product').val() || 'all';
 
+    // `CUST-003`: the server answered this page with a search term, and this function rebuilds the
+    // query string from scratch -- so without this line the first filter request would silently
+    // drop the term and replace a result set with the whole catalogue.
+    let search_product = $('#ss_search_term').val() || '';
+
     let queryParams = new URLSearchParams({
         page,
         product_tag: product_tag.join(','),
@@ -243,6 +411,7 @@ function product_page_filter(page) {
         min_price,
         max_price,
         filter_product: filter_product,
+        search_product,
     });
 
     let queryString = queryParams.toString();

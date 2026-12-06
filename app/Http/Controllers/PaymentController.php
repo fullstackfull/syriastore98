@@ -43,6 +43,7 @@ use App\Facades\ModuleFacade as Module;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use App\Http\Controllers\Concerns\GuardsGatewayReturn;
+use App\Support\Catalogue\CustomisationCheckoutHandover;
 use App\Support\Money\RewardPointDiscount;
 
 class PaymentController extends Controller
@@ -5345,6 +5346,20 @@ public function handlePaymeraTrigger00($orderId)
 
             \Illuminate\Support\Facades\DB::commit();
 
+            /*
+             * `PRD-004` — THE ANSWERS MOVE BEFORE THE ROWS THAT CARRY THEM GO.
+             *
+             * `ProductCustomisations::attachCartToOrder()` had NO caller in `app/` until this
+             * slice, so a shopper's engraving was recorded against a basket line the next
+             * statement deleted and the merchant was never told what to make. The position is
+             * forced from both sides — after the commit, because the destination order has to
+             * exist; before the delete, because `$cartLinesToClear` holds identity tuples rather
+             * than cart ids and `product_customisation_values` has no foreign key.
+             * `App\Support\Catalogue\CustomisationCheckoutHandover` carries the argument,
+             * resolves the ids with this method's own predicate, and never throws.
+             */
+            CustomisationCheckoutHandover::fromCartLines($cartLinesToClear, $order);
+
             // The order exists now, so the cart may be emptied. Inside the
             // try but after the commit: a cart row that will not delete must
             // not roll back an order whose money has already moved, which is
@@ -7076,6 +7091,20 @@ $result = app(\App\Services\StoreNotificationService::class)
         }
 
             \Illuminate\Support\Facades\DB::commit();
+
+            /*
+             * `PRD-004` — THE ANSWERS MOVE BEFORE THE ROWS THAT CARRY THEM GO.
+             *
+             * `ProductCustomisations::attachCartToOrder()` had NO caller in `app/` until this
+             * slice, so a shopper's engraving was recorded against a basket line the next
+             * statement deleted and the merchant was never told what to make. The position is
+             * forced from both sides — after the commit, because the destination order has to
+             * exist; before the delete, because `$cartLinesToClear` holds identity tuples rather
+             * than cart ids and `product_customisation_values` has no foreign key.
+             * `App\Support\Catalogue\CustomisationCheckoutHandover` carries the argument,
+             * resolves the ids with this method's own predicate, and never throws.
+             */
+            CustomisationCheckoutHandover::fromCartLines($cartLinesToClear, $order);
 
             // The order exists now, so the cart may be emptied. Inside the
             // try but after the commit: a cart row that will not delete must

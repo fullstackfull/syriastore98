@@ -86,7 +86,19 @@ def _is_view(path: str) -> bool:
     return path.endswith('.blade.php')
 
 
-def run(mutations: list[Mutation], timeout: int = 900) -> int:
+# THE RUNNER, OVERRIDABLE BECAUSE ONE WORKTREE CANNOT USE IT.
+#
+# `php artisan test` is the right command and stays the default, so every existing roster runs
+# byte-identically. But a worktree whose per-package `vendor/` farm is symlinked fatals before
+# PHPUnit starts -- `Cannot declare class ComposerAutoloaderInit..., because the name is already in
+# use` -- and there `vendor/bin/phpunit` is the only runner that works. A roster written in such a
+# worktree would otherwise have to copy this whole loop, which is the duplicated-instrument hazard
+# `CLAUDE.md` records: the second copy is the one that is wrong and passing. Set
+# `mutate.TEST_COMMAND = ['vendor/bin/phpunit']` (or pass `command=`) instead of forking the loop.
+TEST_COMMAND: list[str] = ['php', 'artisan', 'test']
+
+
+def run(mutations: list[Mutation], timeout: int = 900, command: list[str] | None = None) -> int:
     """Apply each mutation, run its test, restore, and report. Returns a process exit code."""
     survivors: list[str] = []
     wrongly_caught: list[str] = []
@@ -113,7 +125,7 @@ def run(mutations: list[Mutation], timeout: int = 900) -> int:
                 handle.write(src.replace(m.old, m.new, 1))
 
             result = subprocess.run(
-                ['php', 'artisan', 'test', m.test_file, '--filter', m.filter],
+                [*(command or TEST_COMMAND), m.test_file, '--filter', m.filter],
                 capture_output=True, text=True, timeout=timeout,
             )
         finally:
@@ -124,7 +136,16 @@ def run(mutations: list[Mutation], timeout: int = 900) -> int:
                 subprocess.run(['php', 'artisan', 'view:clear'],
                                capture_output=True, text=True, timeout=120)
 
-        summary = [line for line in result.stdout.splitlines() if 'Tests:' in line]
+        # THE SUMMARY LINE IS NOT THE SAME IN BOTH RUNNERS, AND READING ONLY ARTISAN'S INVERTS
+        # EVERY SURVIVOR INTO "the filter matched NO TEST". `php artisan test` always prints
+        # `Tests: N, Assertions: N`, but `vendor/bin/phpunit` prints that only when something
+        # FAILED -- a green run says `OK (1 test, 7 assertions)`. So with the overridable runner, a
+        # mutation that SURVIVED was reported as a vacuous run, which is the one direction a
+        # mutation harness must never get wrong: a real survivor filed as "proves nothing" reads
+        # like a broken anchor and gets re-pointed instead of investigated. Measured 2026-12-06 on
+        # two live survivors in `mutate-shopper-favourites-no-script.py`.
+        summary = [line for line in result.stdout.splitlines()
+                   if 'Tests:' in line or line.startswith('OK (') or line.startswith('OK, but')]
 
         if not summary or 'No tests' in result.stdout:
             print(f'  !! {m.name}: the filter matched NO TEST, so this run proves nothing')
