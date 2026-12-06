@@ -134,8 +134,10 @@ reaching it needs an issued `plan_invoices` row, and the operator-side read pass
 `$issueMissing = false` so that no instrument creates a financial document as a side effect of
 looking. The conversion is safe in both directions; the measurement for that surface stays owed.
 
-The third site, `marketplace/pricing.blade.php`, is **untouched**: marketplace is owner-deferred
-with *"build nothing here"*, so it is reported rather than fixed.
+The third site, `marketplace/pricing.blade.php`, is **untouched** -- and the reason given here
+first ("marketplace is owner-deferred, so it is reported rather than fixed") was the WEAKER of the
+two reasons and nearly the wrong one. See *The marketplace pricing control is owed, not clean*
+below: the page is HTTP 500 for every caller, so the repair could not have been verified at all.
 
 ### The lead this file first recorded, now closed by measurement
 
@@ -164,3 +166,60 @@ with an overall FAIL by the same harness, same surface, same combination; the sa
 compiled-Blade mtime trap. The zeros are the screens being legible, not the harness seeing nothing.
 
 No fixture data is real: every row seeded for this pass is invented, per the brief.
+
+## The marketplace pricing control is owed, not clean (added 2026-12-06, after the ruling)
+
+The ruling on this view was *measure first, then act*: is the screen **routed and rendering**
+today? If a visitor or a merchant can reach it, a contrast repair is a defect repair and not a
+build; if it is unreachable, leave it and record the measurement.
+
+**It is routed and it does not render.** Measured, in this order:
+
+1. `routes/web.php` declares `Route::get('pricing', [HomeController::class, 'Pricing'])`, name
+   `apps.pricing`, with **no `auth` middleware** -- so a visitor can reach the handler.
+2. `HomeController::Pricing()` redirects an authenticated caller away (`admin` to `plans`,
+   anyone else to `dashboard`), so the view is a **guest-only** surface; for a guest it renders
+   the `LandingPage` module's own pricing layout when that module is active, and
+   `marketplace.pricing` otherwise.
+3. A guest `GET /pricing` against a dev fixture (`APP_DEBUG=false`, `DEBUGBAR_ENABLED=false`,
+   docroot confirmed through `/proc/<pid>/cwd`) answered **HTTP 500**, the generic error page.
+4. The framework log named the cause:
+   `Route [guest.module.selection] not defined. (View: resources/views/marketplace/pricing.blade.php)`.
+5. That route name is declared by **no route file in this repository**. The only other reference to
+   it anywhere outside tests and this evidence is the `LandingPage` module's copy of the same view.
+
+So the answer is a third one the ruling's two branches do not name: **reachable, and painting no
+pixels for anybody.** A contrast repair there is unverifiable by construction -- the harness can
+never land on the page -- and the only way to verify it would be to make the page render.
+
+**That is precisely what must not be done here.** This is already registered as `GAP-480`, whose
+remediation carries an explicit precondition: `GET /pricing` is the one public route that reaches a
+measured cross-tenant settings disclosure (`getAdminAllSetting()`'s last branch, the lowest-id
+merchant's rows, no `store_id` predicate), and making the page render converts a **latent**
+disclosure into a live one on a public marketing page. The ordering -- helper branch first, dead
+route second -- is owner-held, and `Sec26NoPrincipalSettingsBagTest` pins both halves so the
+precondition is enforced rather than remembered.
+
+The outcome recorded on the row, and the honest state of the control:
+
+- the view stays **unconverted**, deliberately;
+- its one `btn-outline-secondary` control's ratio is **owed, not clean** -- it has never been
+  measured, and a sweep that reports "no failures on marketplace pricing" is reporting an
+  unreachable page, which is the *empty state* member of the substitution family this lane
+  recorded today;
+- the debt belongs to `GAP-480`, not to a UI row, because the thing blocking the measurement is
+  the dead route and the disclosure behind it.
+
+This run adds one fact `GAP-480` did not have: the 500 was previously established under test, with
+`withoutExceptionHandling()`, and its production half was *reasoned* from `module_is_active()`
+resolving its principal through `Auth::check()` (so an anonymous visitor never takes the
+`LandingPage` branch). It is now **confirmed by execution through the HTTP stack**, with exception
+handling on and debug off -- the same 500 a real visitor would get.
+
+**No new pin was added for this, on purpose.** The natural ratchet -- *"the day the route is
+defined, say that the legibility is owed"* -- already exists:
+`Sec26NoPrincipalSettingsBagTest::test_the_one_public_route_that_reaches_that_branch_is_a_500_for_everybody`
+asserts both that `guest.module.selection` is undefined and that the view still calls it, so it
+goes red the day either changes, and the reader it sends to `GAP-480` now finds the owed
+measurement written on that row. A second test asserting the same two facts would be a duplicated
+figure with a different filename, which is the hazard this project records elsewhere, not a control.
