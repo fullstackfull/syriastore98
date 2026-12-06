@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 421 lines
+### `warning` — 424 lines
 > **[2026-12-06] 416 -> 417. ONE LINE, FROM THE GATEWAY-SETTINGS SLICE (`P04-P5-02`), AND IT IS
 > THE AUDIT TRAIL THE DEFECT DID NOT HAVE.** `Api\DashboardController::StripePayment()` wrote each
 > credential as `!empty($request->stripe_secret) ? $request->stripe_secret : ''`, so a save that
@@ -444,6 +444,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/XenditPaymentController.php` | Xendit plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/XenditPaymentController.php` | Xendit plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/XenditPaymentController.php` | Xendit plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/NMIPayController.php` | Checkout: client-supplied shipping_final_price discarded (server value used) |
 | `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
@@ -789,6 +792,26 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The three rows added 2026-12-06 (`GAP-449`, the Xendit plan rail's intent binding), with their destination and reader
+
+The Xendit SaaS-plan return activated whatever plan its own return URL named, and a STOREFRONT
+Xendit purchase activated one with no plan purchase at all — both halves are measured in
+`MASTER-PLAN-GAP-REGISTER.md`'s `GAP-449` row. The three lines are the same three the Mollie rail
+above already carries, in the same order, because the fix is the same shape: the intent could not be
+recorded at initiation (fail closed, nothing captured yet), the return's reference matches no
+recorded intent (a substitution attempt, a stranger, or an invented reference), and the intent names
+a plan that has since been deleted.
+
+**DESTINATION:** the `stack` channel, as every `warning` in this inventory — `storage/logs/` on the
+`daily` driver, 14 days.
+
+**READER:** an operator reading refusals on a plan rail. The second line is the one that matters:
+with the gateway reachable, it is what distinguishes *"somebody presented a reference that is not
+theirs"* from an ordinary abandoned checkout, and `PlanPurchaseIntent::recordRefusal()` writes the
+durable half beside it. The third cannot be produced by an unreachable gateway at all, which is why
+`PlanIntentBoundProvidersTest` keys its substitution assertion on it rather than on an activation
+that never happens in this container.
 
 ### The row added 2026-12-03 (owner ruling `J181`, a coupon's unusable spend ceiling), with its destination and reader
 

@@ -63,6 +63,12 @@ final class PlanIntentAttachmentCensusTest extends TestCase
         'app/Services/Payments/Reconciliation/PlanPurchaseSettlement.php' =>
             'settleInsideTransaction() — the operator-driven settlement of a payment that was '
             . 'captured and never applied; it attaches inside the same transaction as the order.',
+        'app/Http/Controllers/XenditPaymentController.php' =>
+            'planGetXenditStatus() -- added with GAP-449\'s binding (2026-12-06). It attaches in '
+            . 'the same change that gave it an intent to attach to, rather than joining the two '
+            . 'rails below: a rail written to consume and not attach reports every success as '
+            . 'unreconciled from its first day, and this census is what made that visible before '
+            . 'the choice was made.',
     ];
 
     /** The file that DECLARES the method. Not a rail, and not a call site. */
