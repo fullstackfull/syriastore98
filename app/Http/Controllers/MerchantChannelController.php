@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Support\Channels\ChannelCatalogue;
 use App\Support\Channels\ChannelDataOwnership;
+use App\Support\Channels\ChannelSyncLedger;
+use App\Support\Channels\ChannelSyncReason;
+use App\Support\Channels\ChannelSyncRunner;
 use App\Support\Channels\ExternalOrderImport;
 use App\Support\Channels\MerchantChannelAccess;
 use Illuminate\Contracts\View\View;
@@ -78,7 +81,9 @@ class MerchantChannelController extends Controller
     public function __construct(
         private readonly MerchantChannelAccess $access,
         private readonly ChannelCatalogue $catalogue,
-        private readonly ExternalOrderImport $imports
+        private readonly ExternalOrderImport $imports,
+        private readonly ChannelSyncLedger $syncStates,
+        private readonly ChannelSyncRunner $syncRunner
     ) {
     }
 
@@ -103,6 +108,13 @@ class MerchantChannelController extends Controller
             $channels[$i]['rule_count'] = count(
                 $this->catalogue->rulesForChannel($storeId, (int) $channel['id'])
             );
+
+            /*
+             * OBLIGATION 2's STATE, PER CHANNEL. Three figures rather than one "healthy" flag: a
+             * channel with 40 synced and 2 failed is a different thing from one with 0 and 42, and
+             * a single badge would have to choose which of them to lie about.
+             */
+            $channels[$i]['sync'] = $this->syncStates->summaryForChannel($storeId, (int) $channel['id']);
         }
 
         return view('channels.index', [
@@ -110,6 +122,7 @@ class MerchantChannelController extends Controller
             'imports' => $this->imports->importsForStore($storeId),
             'authorities' => ChannelDataOwnership::AUTHORITIES,
             'publicationStates' => ChannelCatalogue::PUBLICATION_STATES,
+            'syncAvailable' => $this->syncStates->available(),
         ]);
     }
 
@@ -318,10 +331,18 @@ class MerchantChannelController extends Controller
             ->all();
 
         $keyedRules = $this->catalogue->rulesForChannel($storeId, $channelId);
+        $syncStates = $this->syncStates->statesForChannel($storeId, $channelId);
 
         foreach ($products as $i => $product) {
             $key = ((int) $product['id']) . ':' . ChannelCatalogue::NO_VARIANT;
 
+            /*
+             * NULL MEANS "NEVER PUSHED" AND THE VIEW RENDERS IT AS AN ABSENCE. `ChannelSyncLedger`
+             * stores no value for that state on purpose -- the same rule `Order::SOURCES` gives for
+             * a NULL source: *"giving that absence a name would let it be stored, compared and
+             * filtered as though somebody had established it"*.
+             */
+            $products[$i]['sync'] = $syncStates[(int) $product['id']] ?? null;
             $products[$i]['rule'] = $keyedRules[$key] ?? null;
             $products[$i]['central_price'] = $this->catalogue->centralPriceFor(
                 $storeId,
@@ -338,7 +359,149 @@ class MerchantChannelController extends Controller
             'channel' => $row,
             'products' => $products,
             'publicationStates' => ChannelCatalogue::PUBLICATION_STATES,
+            'syncAvailable' => $this->syncStates->available(),
+            'syncBatchSize' => ChannelSyncRunner::MAX_PER_RUN,
         ]);
+    }
+
+    /**
+     * `P04-CH-01` OBLIGATION 2 — PUSH ONE PRODUCT AT THIS CHANNEL, AND SAY WHAT HAPPENED.
+     *
+     * `J292`'s decision made reachable: the merchant triggers a push themselves, one product at a
+     * time, from the screen that shows them the product's state. There is no scheduler and no queue
+     * job — `ChannelSyncRunner`'s header carries the argument.
+     *
+     * **THE REFUSAL IS THE FEATURE.** A push that cannot reach its channel must fail VISIBLY with a
+     * reason the merchant can read, never silently: `ChannelSyncReason::sentenceFor()` turns the
+     * engine's outcome into a sentence in the reader's own language, and the flash carries it. A
+     * refusal that the merchant could plausibly clear by pressing again (only a provider call that
+     * failed, `ChannelSyncReason::isWorthRetrying()`) is flashed as a WARNING; one that needs
+     * something changed first is flashed as an ERROR, so the two do not look alike.
+     *
+     * **THE TRANSPORT IS NOT INJECTABLE FROM THE REQUEST** and must never become so: the parameter
+     * exists on the engine so a TEST can drive the governance without egress, and a request-supplied
+     * transport would be an arbitrary-callable door. This handler passes none, so the real client is
+     * used — which is also why `ChannelSyncRunnerTest` drives the runner directly and
+     * `MerchantChannelSyncScreenTest` drives this handler only on inputs refused BEFORE anything is
+     * sent. CLAUDE.md: this container HAS outbound egress.
+     */
+    public function syncProduct(Request $request, $channel)
+    {
+        /*
+         * OWNER DECISION F206, AT THE DOOR. *"The platform operator can read merchant catalogues
+         * and diagnose their problems, but cannot edit merchants' products, their prices, their
+         * stock or their variants."*
+         *
+         * A PUSH IS NOT AN EDIT OF A `products` ROW AND IS GOVERNED ANYWAY, which is the judgement
+         * worth recording. It causes the merchant's price and stock to be WRITTEN INTO A THIRD
+         * PARTY'S CATALOGUE under the merchant's own credential — materially the same consequence
+         * as editing the price, since it is what the channel's shoppers are then charged, and it is
+         * less reversible than a local edit because undoing it means another outbound write. So the
+         * same clause `saveRule()` and `update()` carry is applied here; the operator keeps the READ
+         * that F206 preserves in the same sentence, which is the sync state on the screen.
+         */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+
+        if ($channelId === null || $this->catalogue->channelForStore($storeId, $channelId) === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $productId = $this->asId($request->input('product_id'));
+
+        if ($productId === null) {
+            return redirect()->route('merchant.channels.rules', $channelId)
+                ->with('error', __('That product could not be identified.'));
+        }
+
+        $answer = $this->syncRunner->syncProduct($storeId, $channelId, $productId);
+
+        return redirect()->route('merchant.channels.rules', $channelId)
+            ->with(...$this->flashFor($answer['outcome'], $answer['recorded']));
+    }
+
+    /**
+     * `P04-CH-01` OBLIGATION 2 — PUSH EVERY PUBLISHED PRODUCT, UP TO ONE RUN'S WORTH.
+     *
+     * The run is capped (`ChannelSyncRunner::MAX_PER_RUN`) because each product is one synchronous
+     * provider call, and a catalogue of two thousand would die at the request timeout leaving a
+     * partial run that nothing declared partial. **So the remainder is reported in the flash** and
+     * the merchant presses again; already-synced products are skipped by default, so pressing again
+     * makes progress instead of re-pushing the same fifty. `resync=1` on the form re-publishes
+     * everything, which is what a merchant wants after a bulk price change.
+     */
+    public function syncChannel(Request $request, $channel)
+    {
+        /* OWNER DECISION F206 — see `syncProduct()` for why a push is a governed write. */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+
+        if ($channelId === null || $this->catalogue->channelForStore($storeId, $channelId) === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $result = $this->syncRunner->syncChannel(
+            $storeId,
+            $channelId,
+            null,
+            $request->boolean('resync')
+        );
+
+        if ($result['attempted'] === 0) {
+            return redirect()->route('merchant.channels.rules', $channelId)->with(
+                'info',
+                __('Nothing needed sending. Publish a product to this channel first, or choose to send everything again.')
+            );
+        }
+
+        /*
+         * THE WHOLE-RUN SENTENCE NAMES EVERY FIGURE, INCLUDING THE ZEROES. "4 sent, 0 failed, 2
+         * held back" is a statement; "4 sent" beside a silence about the other two is the silent
+         * partial failure this obligation exists to forbid.
+         */
+        $sentence = __(':sent sent, :failed failed, :refused held back.', [
+            'sent' => $result['synced'],
+            'failed' => $result['failed'],
+            'refused' => $result['refused'],
+        ]);
+
+        if ($result['stopped_on'] !== '') {
+            return redirect()->route('merchant.channels.rules', $channelId)->with(
+                'error',
+                $sentence . ' ' . ChannelSyncReason::sentenceFor($result['stopped_on'])
+            );
+        }
+
+        if ($result['remaining'] > 0) {
+            $sentence .= ' ' . __(':count more are waiting — send again to carry on.', [
+                'count' => $result['remaining'],
+            ]);
+        }
+
+        return redirect()->route('merchant.channels.rules', $channelId)->with(
+            $result['failed'] > 0 ? 'error' : 'success',
+            $sentence
+        );
     }
 
     /**
@@ -480,6 +643,38 @@ class MerchantChannelController extends Controller
      * fields was wrong"*): both foreign outcomes map onto the same not-found sentence as
      * `refuseUnknownChannel()`.
      */
+    /**
+     * One product's sync outcome as a flash key and a sentence the merchant can act on.
+     *
+     * THREE KEYS, NOT TWO, AND THE DISTINCTION IS THE WHOLE POINT. A push that reached the provider
+     * and failed is `warning` — nothing on the merchant's side is wrong and pressing again is a
+     * reasonable thing to do. A push that never left is `error` — pressing again changes nothing
+     * until the merchant changes something, and the sentence names what. Flashing both the same way
+     * would teach the merchant to retry a refusal that will never move, which is worse than either
+     * message alone. `ChannelSyncReason::isWorthRetrying()` is the one place that distinction lives.
+     *
+     * **A LEDGER THAT COULD NOT BE WRITTEN IS APPENDED RATHER THAN SUBSTITUTED**, because the push
+     * itself may well have succeeded: reporting a successful outbound write as a failure because
+     * the bookkeeping row failed would be the opposite error, and the merchant needs to know that
+     * the channel has their price AND that this screen may not show it.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function flashFor(string $outcome, string $recorded): array
+    {
+        $sentence = ChannelSyncReason::sentenceFor($outcome);
+
+        if ($recorded === ChannelSyncLedger::NOT_RECORDED) {
+            $sentence .= ' ' . __('This result could not be saved, so the state shown on this screen may be out of date.');
+        }
+
+        if (ChannelSyncReason::stateFor($outcome) === ChannelSyncReason::SYNCED) {
+            return ['success', $sentence];
+        }
+
+        return [ChannelSyncReason::isWorthRetrying($outcome) ? 'warning' : 'error', $sentence];
+    }
+
     private function sentenceFor(string $outcome): string
     {
         return match ($outcome) {

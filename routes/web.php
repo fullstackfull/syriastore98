@@ -2677,6 +2677,32 @@ Route::get(
         ->name('merchant.channels.rules.save');
 
     /*
+     * `P04-CH-01` OBLIGATION 2 — «مزامنة ثنائية محكومة». THE OUTBOUND TRIGGER.
+     *
+     * `ChannelOutboundSync::push()` had NO CALLER AT ALL until these two declarations: no route, no
+     * command, no listener. Its own header reserved the question as `J292` — *"who triggers a push"*
+     * — and the answer taken here is THE MERCHANT, from their own channel screen, with no scheduler
+     * and no queue job, because an unattended job that rewrites a third party's catalogue on its own
+     * timetable is a change a merchant cannot explain afterwards. The decision and `J291`'s (one
+     * attempt, never an automatic retry) are recorded in full on `ChannelSyncRunner`.
+     *
+     * **BOTH ARE `POST`.** A push writes into a third party's catalogue, so a GET would be a
+     * state-changing GET — reachable by a prefetch, a crawler and an `<img src>`, which is how a
+     * merchant's Shopify prices would get republished by somebody else's page. `StateChangingGetInventoryTest`
+     * exists for exactly this class of mistake.
+     *
+     * NO PERMISSION MIDDLEWARE, for the reason the group above gives: the gate is
+     * `MerchantChannelAccess` called by the handler, so the clause stays reachable by an HTTP test.
+     * The handlers additionally apply owner decision F206's catalogue-write clause, because a push
+     * writes the merchant's price into a channel under the merchant's own credential.
+     */
+    Route::post('merchant-sales-channels/{channel}/sync-product', [\App\Http\Controllers\MerchantChannelController::class, 'syncProduct'])
+        ->name('merchant.channels.sync.product');
+
+    Route::post('merchant-sales-channels/{channel}/sync', [\App\Http\Controllers\MerchantChannelController::class, 'syncChannel'])
+        ->name('merchant.channels.sync');
+
+    /*
      * P2-03-6. The product quick-preview fragment, read-only.
      *
      * Unlike the order preview, this needs NO entry in OrderDocumentAccessGuard -- that guard is
