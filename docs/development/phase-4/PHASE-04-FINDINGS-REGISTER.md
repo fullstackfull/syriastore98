@@ -2449,3 +2449,119 @@ route and says so.)
 produced passes `php -l`, and all four edited Blades were checked for the three comment traps (a
 raw-PHP directive NAME inside a `{{-- --}}` comment, a nested delimiter, an unbalanced open) —
 0 risks, 25 comments, balanced.
+
+### P4-F156 — two built, tenant-safe, tested shopper screens with no entrance anywhere in the product
+
+**Status: FIXED (`P04-RET-03`).** Found while closing `P4-F155`; reported in that slice's commit
+message and deliberately not fixed there, because an account-sidebar entry and a page route are a
+navigation surface rather than an include.
+
+**THE MEASUREMENT.** The route names `order.return.list` — the shopper's own returns and exchanges
+list — and `reward.list` — their reward-point history — were referenced by **nothing**: zero
+occurrences across `resources/`, `themes/`, `public/` and `app/`. Neither had a page route. Both
+answer `response()->json(['html' => ...])`, so neither is a document a shopper can open. And
+`front_end/common/account-tab.blade.php` offered Orders, Address, Wishlist, My Account, Support
+Ticket, Communication preferences and Logout — no Returns and no Rewards.
+
+Both handlers were already *correct*: `AccountProfileController::order_return_list()` carries the
+`P1-ORD-07` customer predicate (the recorded defect where this store-scoped list had no customer
+predicate at all, so one shopper read every other shopper's refund reasons), the `J41`/`RET-003`
+exchange reads and the `J330` settlement reads. Two security fixes and three feature slices had been
+spent on a screen a shopper could reach only by typing a URL that did not exist. That is the
+directive's own definition of an unfinished feature: *a controller, an endpoint, a table or a
+backend alone is not a finished feature.*
+
+**AND THE PAGE ROUTE ALONE WOULD HAVE SHIPPED A REACHABLE SCREEN THAT STILL DID NOT WORK.** Both
+fragments were written for the merchant-admin parent, not the storefront. Five separate defects,
+every one invisible to a status assertion:
+
+| | what | measured |
+|---|---|---|
+| 1 | the pagination controls called `get_order(url)` / `get_reward(url)` | **neither function is defined anywhere in the repository** — those two files hold the only occurrences of either name; a click raised a ReferenceError |
+| 2 | the previous-page URL was computed under `currentPage() < 1` | never true, so Back was the empty string on every page — **supplying the missing function would not have fixed it** |
+| 3 | `order-history-tbl`, `right-result-tbl`, `form-container`, `d-flex`, `btn-primary`, `me-2`, `continue-btn` … | all defined in `public/css/custom.css` / `rtl-custom.css`, which only `layouts/app.blade.php` and `layouts/guest.blade.php` — the **admin** layouts — load; no storefront layout loads either, so the table and both buttons were styled by nothing |
+| 4 | the row's only control was `<i class="ti ti-eye text-white">` in a button with no text | `ti` is the Tabler font, which the admin loads and no theme does: a shopper saw a **blank button** and a screen reader announced `button` |
+| 5 | `text-right` on the summary line | this one **did** apply — it is a real Tailwind utility and the storefront loads the runtime JIT build, which picks up classes on nodes inserted after load — on the wrong side of every Arabic page |
+
+**THE PARENT WAS DELETED RATHER THAN BUILT.** The instruction was to say so if a fragment assumed a
+parent that does not exist, rather than building one around it. So the undefined-function contract
+is **gone**: both fragments now paginate with anchors inside `.pagination`, which is what
+`front_end/pages/order_list_filter.blade.php` — the one account fragment that was already reachable
+— does, and which its host intercepts with `$(document).on('click', '.pagination a')`. An anchor
+needs no host function to exist, is focusable and activable by keyboard with no `tabindex`, and
+shows where it goes. The presentation follows `front_end/pages/account.blade.php`'s table, whose
+utilities are in the fixed set `public/css/storefront-appearance.css` already re-points to tokens
+under `[data-ss-theme="dark"]` — so dark mode is **inherited**, and that file, whose own header
+records that no rule in it touches light mode, needed nothing added.
+
+`order_list_filter.blade.php` is deliberately **not** converted to the shared partial: it is a
+reachable, tested surface, and refactoring live code inside a slice whose purpose is to make two
+other screens reachable is the wrong risk. The duplication is one pattern in two places, not a
+duplicated figure.
+
+**THE SIDEBAR ENTRIES ARE NOT BEHIND A THEME SETTING**, and that is the decision rather than an
+omission — the same one `MKT-009(d)` recorded for Communication preferences. Every sibling item is
+gated on an `account_tab_<x>_status` flag with its label in `account_tab_<x>_title`; a new flag is
+**absent from every store created before this change**, so it reads as off and the entry would still
+be unreachable for all of them — the defect re-created by the mechanism meant to fix it. Signed-in
+only, because both pages sit behind `EnsureCustomerAuthenticated`.
+
+**`{storeSlug}` IS REQUIRED ON BOTH ROUTES**, unlike nearly every sibling in `routes/customer.php`.
+With an optional slug the bare `/returns` is a valid URL *and* the one `route('returns')` builds with
+no argument, and for that shape `EnsureCustomerAuthenticated` has no slug to build the **store's**
+customer login from and falls back to `route('customer.login')`, i.e. `/login`, which
+`routes/auth.php` claims first and which is the **merchant** login. That is the correction the D8-3
+review made to `marketing.preferences.show` after the fact; here it is applied up front. The
+assertion is keyed on the route's declared URI, because no driven request can reach the defect —
+every case builds the URL *with* a slug.
+
+**EVIDENCE.** `tests/Feature/Commerce/ShopperReturnsNavigationTest` — **14 cases / 76 assertions**.
+The sidebar is rendered directly (one copy of the partial, no theme overrides it) from a fixture
+store that predates the feature, so every negative case has a control. The page cases then **follow
+the href**, so "reachable" rests on the real chain. The page assertions are keyed on the **fragment
+route URL** rather than the status, because a page that renders a heading and names no fragment is a
+200 with an empty panel — the exact shape CLAUDE.md records a status assertion photographing as
+success.
+
+**Both source censuses are comment-stripped**, via `Tests\Support\StripsSourceComments`: this
+finding's own subject is a pair of function names, and the ported fragments' docblocks *name* them
+while recording that they are gone. A census over raw source would have been satisfied by the prose
+about its own subject, in both directions — CLAUDE.md's census-reads-comments trap, which this
+register now records being met for the ninth time.
+
+**MUTATION — seven, all caught, baseline restored and re-measured at 14 passed:**
+
+| mutation | result |
+|---|---|
+| the two sidebar entries removed | **3 red** |
+| the entries offered to a signed-out visitor | **1 red** (the guard case; the order-link control holds) |
+| the returns page stops naming the fragment route | **1 red** |
+| the broken pagination restored (`get_order` + `currentPage() < 1`) | **3 red** |
+| the admin icon button restored with no label | **3 red** — the row-action case on the missing label, and the direction census on `me-2` |
+| `{storeSlug?}` on the returns route | **1 red** |
+| a hardcoded side back in the pagination partial | **1 red** |
+
+**The shared output-escaping census moved and was updated in both places it is quoted**, per its own
+convention: `UnescapedOutputCensusTest`'s Blade-file figure **1,414 → 1,417** (three new views) with
+a dated note, and the same figure in `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md`. `scannableFiles`
+standing still at **503** is the census's own confirmation that none of the three carries a raw
+print, which was deliberate: every interpolated value in them is a route URL, a translated label or
+a paginator integer. Per that file's `ORD-008` note, none of the three docblocks spells the
+unescaped directive out in prose either — the pre-filter reads **raw** source, so a sentence saying
+"no raw print here" is counted as one.
+
+**Suites run:** `tests/Unit/Seo` + `Unit/Ui` + `Unit/Localisation` **2,479 passed**;
+`tests/Unit/Security` + `Unit/Tenancy` + `Unit/Governance` **621 passed, 1 skipped** (the accepted
+one); `tests/Unit/Routing` + `Unit/Seo` **73 passed**; and the eight Feature files that drive the two
+fragments, the sidebar and the SEO classification — `StorefrontOrderRefundOwnershipTest`,
+`ShopperSeesTheirExchangeTest`, `J330ExchangeCollectionDoorTest`, `CustomerAccountBoundaryTest`,
+`UnauthenticatedRouteBoundaryTest`, `CommunicationPreferencesAreReachableTest`,
+`StorefrontSeoIndexingTest` and the new file — **199 passed, 1 skipped**, plus
+`CustomerJourneyTest` and `JourneyCrossTenantSweepTest` **15 passed**. Every compiled template
+passes `php -l`.
+
+**BOTH NEW ROUTE NAMES ARE CLASSIFIED IN `StorefrontSeo::WITHHELD_ROUTES`**, which is not optional:
+the default for an unlisted storefront route is `noindex` and `StorefrontSeoRouteCensusTest` turns a
+blocking Unit gate red until a new one is ruled on either way. Withheld for the same reason as
+`order` and `my-account.index` — per-visitor state behind the customer session, so a crawler gets a
+login redirect and indexing the URL would publish nothing but that.

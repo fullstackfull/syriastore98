@@ -168,6 +168,16 @@ final class StorefrontSeo
         'order.details',
         'order.page.filter',
         'order.return.list',
+        /*
+         * `P04-RET-03` -- the two account PAGES added for `order.return.list` and `reward.list`,
+         * which until then were JSON fragments with no document to open them from. Withheld for
+         * the same reason as `order` and `my-account.index` two lines up: a signed-in shopper's own
+         * returns, exchanges and reward balance are per-visitor state behind
+         * `EnsureCustomerAuthenticated`, so a crawler gets a login redirect and indexing the URL
+         * would publish nothing but that.
+         */
+        'returns',
+        'rewards',
         'order.refund',
         'customer.order',
         'support.ticket',

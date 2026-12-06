@@ -467,6 +467,35 @@ Route::post(
         Route::get('{storeSlug?}/reward-list', [AccountProfileController::class, 'reward_list'])->name('reward.list');
         Route::get('{storeSlug?}/order-return-list', [AccountProfileController::class, 'order_return_list'])->name('order.return.list');
 
+        /*
+         * `P04-RET-03` -- THE TWO PAGE ROUTES THE TWO FRAGMENTS ABOVE NEVER HAD.
+         *
+         * `reward.list` and `order.return.list` both answer `response()->json(['html' => ...])`,
+         * so neither is a document a shopper can open, and a repository-wide search for either
+         * NAME across `resources/`, `themes/`, `public/` and `app/` found zero references: no
+         * link, no tab, no redirect. Two built, tenant-safe, customer-scoped, tested screens with
+         * no entrance. The pages below are the entrance; `AccountProfileController::returns_page()`
+         * records why they read nothing themselves.
+         *
+         * `{storeSlug}` IS REQUIRED, unlike nearly every sibling in this file. This group is
+         * `EnsureCustomerAuthenticated`, and with an optional slug the bare `/returns` is both a
+         * valid URL and the one `route('returns')` generates with no argument -- for which the
+         * middleware has no slug to build the STORE's customer login from and falls back to
+         * `route('customer.login')`, i.e. `/login`, which `routes/auth.php` claims first and is
+         * the MERCHANT login. `marketing.preferences.show` above carries the same correction, made
+         * after the D8-3 review found it; this is that fix applied up front rather than after.
+         *
+         * BEHIND THE CUSTOMER SESSION, not public like `order` / `address` / `support.ticket`.
+         * Those three are deliberately open because their handlers branch on `auth('customers')`
+         * and render an EMPTY list for a guest, so a guest sees an empty account page and nothing
+         * leaks. These two pages have no such branch to make: their content arrives from the two
+         * gated fragment routes, so a guest would get a page whose panel never fills. A redirect
+         * to the store's own customer login is the honest answer, and it is the journey a shopper
+         * arriving from an emailed link needs.
+         */
+        Route::get('{storeSlug}/returns', [AccountProfileController::class, 'returns_page'])->name('returns');
+        Route::get('{storeSlug}/rewards', [AccountProfileController::class, 'rewards_page'])->name('rewards');
+
         Route::post('{storeSlug?}/customer_password_change', [AccountProfileController::class, 'password_change'])->name('customer.password.change');
         Route::post('{storeSlug?}/profile-update', [AccountProfileController::class, 'profile_update'])->name('profile.update');
 

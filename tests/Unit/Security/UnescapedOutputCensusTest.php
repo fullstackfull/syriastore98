@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,414 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,417 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1230,7 +1230,18 @@ final class UnescapedOutputCensusTest extends TestCase
            counted as one. The stripped census saw nothing either way. The wording was changed
            rather than the figure: a shared number in a shared test is not worth spending on a
            sentence. CLAUDE.md's census-reads-comments trap, inside the comment warning about it. */
-        $this->assertSame(1414, count(Census::bladeFiles($this->root())),
+        /* 2026-12-06, P04-RET-03: 1,414 -> 1,417. THREE new Blades, and the reason the other three
+           figures below did not move is worth one line because it was deliberate. The two account
+           PAGES (`front_end/pages/returns.blade.php`, `front_end/pages/rewards.blade.php`) and the
+           shared `front_end/pages/partials/account-pagination.blade.php` are the entrance to the
+           shopper's returns/exchanges and reward screens, which were reachable from nowhere. Every
+           value in all three is printed through `{{ }}`: the only interpolated things are route
+           URLs, two translated labels and a paginator's own integers, so there is nothing a raw
+           print would be for. `scannableFiles` standing still at 503 is this census's confirmation.
+           AND THE DOCBLOCKS WERE WRITTEN WITH THIS CENSUS IN MIND, per the ORD-008 note above: the
+           pre-filter reads RAW source, so none of the three spells the unescaped directive out in
+           prose -- the two ported fragments they replace the pagination of needed the same care. */
+        $this->assertSame(1417, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
