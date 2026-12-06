@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,413 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,414 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1206,7 +1206,7 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
-        /* 1,411 -> 1,413 ON 2026-12-06 [`INV-008` storefront leg]: TWO new views,
+        /* 1,411 -> 1,414 ON 2026-12-06 [`INV-008` storefront leg]: TWO new views,
            `resources/views/front_end/sections/order_shipments.blade.php` and
            `order_shipment_summary.blade.php`, the shopper's parcel card and the order list's
            one-line summary. BOTH HOLD ZERO RAW PRINTS -- checked rather than assumed, which is what
@@ -1215,7 +1215,22 @@ final class UnescapedOutputCensusTest extends TestCase
            `Form::`/`Html::` figure did NOT move and the inventory below needs no entry. Neither
            view carries a form at all: the shopper's parcels are a READ, and the only control on the
            storefront order screens that acts on a shipment is the merchant's, on their own page. */
-        $this->assertSame(1413, count(Census::bladeFiles($this->root())),
+        /* 2026-12-06, ORD-008: 1,413 -> 1,414. ONE new Blade, `order/pick-list.blade.php`, the wave
+           pick list document. It carries NO raw print -- the barcode is a base64 PNG data URI in an
+           `<img src>` through `{{ }}`, chosen over `getBarcodeSVG()` precisely so this census needs
+           no inventory entry (`App\Support\Orders\BarcodeImage` records that reasoning, and
+           `Ord008PickListDoorTest::test_the_document_renders_an_escaped_barcode_and_adds_no_raw_print`
+           asserts it on the comment-stripped source). So `sites`, `unsafe`, `safe by shape` and the
+           `Form::`/`Html::` figure did NOT move and the inventory below needs no entry -- and
+           `scannableFiles` standing still at 503 is this census's own confirmation of that.
+           A LESSON FROM THAT FILE'S HEADER, recorded here because the next person to add a Blade
+           will meet it: the header's FIRST DRAFT spelled the unescaped directive out while
+           explaining that the file does not use one, and that prose alone moved `scannableFiles`
+           to 504 -- the pre-filter reads RAW source, so a sentence saying "no raw print here" is
+           counted as one. The stripped census saw nothing either way. The wording was changed
+           rather than the figure: a shared number in a shared test is not worth spending on a
+           sentence. CLAUDE.md's census-reads-comments trap, inside the comment warning about it. */
+        $this->assertSame(1414, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

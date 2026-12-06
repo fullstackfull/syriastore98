@@ -3160,6 +3160,27 @@ Route::get(
    * (403, which only the guard produces) and a missing row (302, which only the handler does).
    */
   Route::get('order-packing-list/{id}', [OrderController::class, 'order_packing_list'])->name('order.packing_list')->middleware('themelanguage');
+  /*
+   * ORD-008 (GAP-185) — THE FOURTH SIBLING, AND THE ONLY ONE THAT IS NOT PER ORDER.
+   *
+   * The three documents above each describe ONE order. A warehouse picks a WAVE, so this one takes
+   * `?orders[]=…` and prints one line per SKU with the total units across the wave. Measured absent
+   * before this change: no pick-list, picklist or batch-picking surface anywhere in `app/`,
+   * `resources/views/` or `routes/`.
+   *
+   * ITS OWNERSHIP RULE IS NOT `OrderDocumentAccessGuard`'S, AND THE DIFFERENCE IS THE REASON THE
+   * HANDLER LIVES SOMEWHERE ELSE. That map is keyed on a URI carrying one `{id}` and resolves one
+   * order; a wave names many and carries no id segment at all, so there is nothing for the map to
+   * key on and no earlier decision for the handler to lean on. `OrderPickListController::index()`
+   * therefore asks the question itself, operator-first, and filters the caller's ids against the
+   * PRINCIPAL's store — never against a request value. `Ord008PickListDoorTest` keys every refusal
+   * on its message, because a 302 from a gate and a 302 from an empty wave are the same status and
+   * opposite facts.
+   *
+   * It is in no `OrderController@` census because it is not an `OrderController` action — the same
+   * reason `OrderShipmentController` is its own class.
+   */
+  Route::get('order-pick-list', [\App\Http\Controllers\OrderPickListController::class, 'index'])->name('order.pick_list')->middleware('themelanguage');
   Route::post('order-return-request', [OrderController::class, 'order_return_request'])->name('order.return.request')->middleware('themelanguage');
 
   /*

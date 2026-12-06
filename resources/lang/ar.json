@@ -6689,5 +6689,16 @@
     "Shipment": "الشحنة",
     "Dispatched on": "أُرسلت في",
     "This shipment was cancelled after it left. Its items are back on your order.": "أُلغيت هذه الشحنة بعد مغادرتها، وعادت عناصرها إلى طلبك.",
-    "Still to come": "ما زال قادماً"
+    "Still to come": "ما زال قادماً",
+    "Wave pick list": "قائمة سحب الدفعة",
+    "Pick list": "قائمة السحب",
+    "Orders in this wave:": "الطلبات في هذه الدفعة:",
+    "Items are listed by code, then by name. This store records no shelf locations, so this is not a walking route.": "العناصر مرتبة حسب الرمز ثم الاسم. هذا المتجر لا يسجل مواقع الرفوف، لذلك هذا ليس مسار سير.",
+    "These orders have nothing left to pick.": "لا يوجد في هذه الطلبات ما يُسحب.",
+    "Items to pick across every order in this wave, with total quantities. No prices.": "العناصر المطلوب سحبها من كل طلب في هذه الدفعة، مع إجمالي الكميات. بدون أسعار.",
+    "For": "لأجل",
+    "Total units to pick": "إجمالي الوحدات المطلوب سحبها",
+    "Choose at least one order to pick.": "اختر طلبًا واحدًا على الأقل للسحب.",
+    "You do not have permission to view this.": "ليس لديك صلاحية لعرض هذا.",
+    "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.": "{1} طلب واحد (:count) طلبته ليس في هذا المتجر فتم استثناؤه.|[2,*] :count طلبات طلبتها ليست في هذا المتجر فتم استثناؤها."
 }

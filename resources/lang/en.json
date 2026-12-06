@@ -6724,5 +6724,16 @@
     "Shipment": "Shipment",
     "Dispatched on": "Dispatched on",
     "This shipment was cancelled after it left. Its items are back on your order.": "This shipment was cancelled after it left. Its items are back on your order.",
-    "Still to come": "Still to come"
+    "Still to come": "Still to come",
+    "Wave pick list": "Wave pick list",
+    "Pick list": "Pick list",
+    "Orders in this wave:": "Orders in this wave:",
+    "Items are listed by code, then by name. This store records no shelf locations, so this is not a walking route.": "Items are listed by code, then by name. This store records no shelf locations, so this is not a walking route.",
+    "These orders have nothing left to pick.": "These orders have nothing left to pick.",
+    "Items to pick across every order in this wave, with total quantities. No prices.": "Items to pick across every order in this wave, with total quantities. No prices.",
+    "For": "For",
+    "Total units to pick": "Total units to pick",
+    "Choose at least one order to pick.": "Choose at least one order to pick.",
+    "You do not have permission to view this.": "You do not have permission to view this.",
+    "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.": "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out."
 }
