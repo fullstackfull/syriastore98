@@ -1257,7 +1257,17 @@ final class ModuleRouteManifest
         'PATCH marketing/contacts/store/{slug}' => 'storefront',
         'POST marketing/contacts/store/{slug}' => 'storefront',
         'PUT marketing/contacts/store/{slug}' => 'storefront',
-        'POST order-review-store/{slug}/{order?}' => 'storefront',
+        /*
+         * P01-B1 / P01-B2, 2026-12-06. WAS `storefront`, AND THIS TABLE'S OWN HEADER MADE A CLAIM
+         * ABOUT IT THAT WAS FALSE: entries marked `storefront` *"still write rows for an anonymous
+         * shopper, **bound to the slug's tenant**"*. This one was not. `orderReviewStore()` wrote
+         * `store_id = $request->store_id ?? 0` -- the body's tenant -- so an anonymous caller planted
+         * a review row on any merchant's review screen, measured four ways in
+         * `ReviewReminderOrderReviewTenantBindingTest`. `ModuleStorefrontInputGuard` now derives the
+         * store from the slug and requires the order to belong to it, the same rule it already
+         * applied to ProductReview's `product_review.store`; the classification follows the control.
+         */
+        'POST order-review-store/{slug}/{order?}' => 'guarded:ModuleStorefrontInputGuard',
         'GET order-review/{slug}/{order?}' => 'storefront',
         'GET printlabel/{id?}/{template?}/{color?}' => 'guarded:OrderDocumentAccessGuard',
         'POST productcatelog' => 'storefront',
