@@ -442,7 +442,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            /* 404 -> 409 [2026-12-06, `CUST-003`/`CUST-005`, lane F]: this premise MIRRORS the
+               live census and both moved together -- five `DB::table()` reads in
+               `App\Support\Storefront\ProductFacets` and
+               `App\Support\Storefront\StorefrontProductQuery`, itemised with their store
+               predicates against `RawQueryTenancyInventoryTest`'s own per-directory assertion.
+               `packages` is unchanged, which is the half that says this lane reached into no
+               vendored code.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: FOUR of the five are ALSO builder-raw, so the
+               invisible-site figure below moves by four and the classification by three
+               projections and one conjunctive filter. None of the four is a dynamic fragment:
+               every raw string is a constant, and the one value involved -- the shopper's star
+               rating -- is a BOUND `?` parameter rather than interpolated SQL. */
+            ['app' => 409, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -622,7 +634,24 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                /* 87 -> 91 [2026-12-06, `CUST-003`/`CUST-005`, lane F]: FOUR sites, all in
+                   `App\Support\Storefront\StorefrontProductQuery`, and all four are classified
+                   in the figures further down rather than only counted here:
+                     - `priceBounds()`'s two `selectRaw('MIN(...) as low, MAX(...) as high')`,
+                       PROJECTIONS over the plain-product and the variant halves of the catalogue.
+                       Each statement's own tenant predicate is a bound
+                       `where('store_id'|'products.store_id', $storeId)` beside the raw string.
+                     - `applyPriceBand()`'s ONE `selectRaw('1')` inside a `whereExists`, a
+                       PROJECTION: `EXISTS` cares only that a row comes back, and the string names
+                       no column, no table and no value.
+                     - `applyRating()`'s ONE `whereRaw('ROUND(products.average_rating) = ?')`, a
+                       CONJUNCTIVE FILTER. Raw because the builder has no `ROUND()`, and the
+                       rounding is what makes the web answer the same question as
+                       `Api\ApiController`'s Flutter filter; the rating is a bound `?`. THE
+                       VENDORED SHAPE THIS REPLACES INTERPOLATED IT -- the old API filter wrote
+                       `whereRaw('ROUND(average_rating) =' . $request->rating)` -- so this site is
+                       a raw fragment ARRIVING and an injection site LEAVING. */
+                'app builder-raw' => 91,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -675,8 +704,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
            map, so it is its sum and must never be reconciled on its own. */
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 135 [2026-12-06, `CUST-003`/`CUST-005`, lane F]: the four
+           `StorefrontProductQuery` sites of the per-directory note above. DERIVED from the map, so
+           it is its sum and must never be reconciled on its own -- and THIS FIGURE WAS NOT
+           MEASURED BY THE RUN THAT FOUND THE MOVE, because the map's own `assertSame` is earlier
+           in the same test and the red stopped PHPUnit before it. */
         $this->assertSame(
-            131,
+            135,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1232,7 +1266,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    the `app builder-raw` figure above, classified. `refusal`, `conjunctive filter`
                    and `can widen` did not move -- `can widen` being the only one of the four whose
                    movement would be a finding rather than bookkeeping. */
-                'projection' => 82,
+                /* 82 -> 85 [2026-12-06, `CUST-003`/`CUST-005`, lane F]: the three projections of
+                   the `app builder-raw` note above -- two price-bound aggregates and the
+                   `selectRaw('1')` inside a `whereExists`. None can add a row to any result. */
+                'projection' => 85,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
@@ -1250,7 +1287,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                /* 85 -> 86 [2026-12-06, `CUST-003`, lane F]: `applyRating()`'s one
+                   `whereRaw('ROUND(products.average_rating) = ?')`, which NARROWS the listing the
+                   shopper is already looking at and carries its value as a bound parameter.
+                   `can widen` is UNCHANGED at 2, which is the only one of these four whose
+                   movement would be a finding rather than bookkeeping. */
+                'conjunctive filter' => 86,
                 'can widen' => 2,
             ],
             $counts,

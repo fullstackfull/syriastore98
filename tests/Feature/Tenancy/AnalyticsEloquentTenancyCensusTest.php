@@ -72,7 +72,20 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            is the eight deletions and NO SURVIVING READ BECAME INVISIBLE. */
         'principal' => 183,
         'ownership_checked' => 50,
-        'route_store' => 10,
+        /* 10 -> 9 [2026-12-06, `CUST-003`, lane F]: ONE site, and it left this bucket by
+           GAINING a predicate rather than by being removed. `HomeController::product_page()`'s
+           `ProductBrand::where('id', $product_brand)` carried no `store_id` predicate at all, so
+           it was credited `route_store` on the `getStore(` call in the enclosing body. The slice
+           added `->where('store_id', $store_id)` to it, and `$store_id` is `$store->id` from
+           `getStore($storeSlug)` -- route-derived, but TWO hops from a token this census
+           recognises, so the expression now classifies `unknown` -> `none`. THE CODE GOT BETTER
+           AND THE VERDICT GOT WORSE, which is a property of this instrument and not of the site:
+           a predicate on an untraceable variable is a weaker claim than no predicate plus a gate
+           token, by construction. Nothing was done to the classifier -- `getStore(` is
+           deliberately not a `PRINCIPAL_TOKEN`, because route-derived is a different provenance
+           from principal-derived -- and the site's new count is dispositioned below under
+           `ProductBrand::where|none` with exactly this reading. */
+        'route_store' => 9,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
            builder factory whose `whereIn(store_id, $storeIds)` comes from its `MetricScope`
            parameter -- the same shape as the two `MerchantAnalyticsFigures` rows above it. */
@@ -111,7 +124,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'none' => 76,
     ];
 
-    private const TOTAL_SITES = 353;   // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
+    private const TOTAL_SITES = 352;   // 353 -> 352 [2026-12-06, `CUST-003`, lane F]: one site
+                                       // DELETED, not re-keyed -- `product_page()`'s
+                                       // `$max_price = Product::where('variant_product', 0)...`
+                                       // now comes from `StorefrontProductQuery::priceBounds()`,
+                                       // a two-aggregate `DB::table()` read. The site leaves this
+                                       // census and lands in the raw-query inventories instead,
+                                       // where the same slice moved three figures.
+                                       // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
                                        // one `Order::find()`, dispositioned above with the
                                        // reading that preceded the bump.
                                        // 360 -> 352 [2026-12-05]: the eight deleted sites above
@@ -253,12 +273,25 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'storefront order lookup at :1580: where(order_id, $candidate->id)->value(email) inside a loop over Order::where(product_order_id, ...)->where(store_id, $store->id), so every candidate is already scoped to the route resolved store'],
         'app/Http/Controllers/HomeController.php|Product::productSalesTag|route_store' => [2,
             'storefront: the route slug resolved the store'],
-        'app/Http/Controllers/HomeController.php|Product::where|none' => [8,
+        /* 8 -> 7 [2026-12-06, `CUST-003`, lane F]: the `$max_price` read in `product_page()`
+           moved to `StorefrontProductQuery::priceBounds()`, which asks the same question with
+           `MIN(price)`/`MAX(price)` instead of ordering the whole catalogue and taking the first
+           row. The surviving seven are unchanged and keep this reason. */
+        'app/Http/Controllers/HomeController.php|Product::where|none' => [7,
             'NOT VOUCHED FOR: storefront predicate on a $store this census could not trace in one step'],
-        'app/Http/Controllers/HomeController.php|ProductBrand::where|none' => [3,
+        /* 3 -> 4 [2026-12-06, `CUST-003`, lane F]: the fourth is the site that used to stand
+           below this one as `ProductBrand::where|route_store`, dispositioned "storefront: the
+           route slug resolved the store". That row is GONE from this map because it is gone from
+           the measurement, and the reason is the opposite of the usual one: the site did not
+           disappear and its tenancy did not weaken -- it gained
+           `->where('store_id', $store_id)`, which this census reads as a predicate it cannot
+           vouch for, so the site moved into THIS key. Recorded here rather than left as a
+           deleted comment alone, because a disposition vanishing while another's count rises is
+           indistinguishable from a census losing a site. The reason text below is the correct one
+           for all four: the predicate is there and it is right, and tracing `$store_id` back to
+           `getStore($storeSlug)` takes two hops this instrument does not take. */
+        'app/Http/Controllers/HomeController.php|ProductBrand::where|none' => [4,
             'NOT VOUCHED FOR: storefront predicate on a $store this census could not trace in one step'],
-        'app/Http/Controllers/HomeController.php|ProductBrand::where|route_store' => [1,
-            'storefront: the route slug resolved the store'],
         'app/Http/Controllers/HomeController.php|ProductVariant::where|route_store' => [5,
             'storefront: the route slug resolved the store'],
         'app/Http/Controllers/HomeController.php|Store::find|none' => [6,
@@ -868,7 +901,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            unvouched was reclassified. The reconciliation below is what makes these three figures
            un-moveable independently, and it is the reason this slice had to touch all of them:
            352 - 183 = 109 + 60. */
-        $this->assertSame(109, $vouched, 'the vouched-for count moved');
+        /* 109 -> 108 [2026-12-06, `CUST-003`, lane F]: the deleted
+           `ProductBrand::where|route_store` row carried no "NOT VOUCHED FOR" prefix, so it was
+           VOUCHED and this figure loses its one site. `declared` does NOT move, which is the
+           arithmetic saying the slice did two separate things that cancel in that half: the
+           `Product::where|none` key lost a site to `StorefrontProductQuery` (-1) and the
+           `ProductBrand::where|none` key gained the reclassified one (+1). Both halves against
+           the new total: 352 - 183 = 108 + 61. */
+        $this->assertSame(108, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
