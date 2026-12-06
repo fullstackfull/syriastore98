@@ -294,6 +294,62 @@ function readTheGuard() {
         return out;
     }, ROWS);
 
+    /*
+     * `MKT-002` -- SECTION 2: THE REFUSAL REACHES A FIELD THAT IS BEHIND A CLOSED DISCLOSURE.
+     *
+     * Both coupon forms now collapse `minimum_spend`, `maximum_spend` and the per-customer cap
+     * behind the advanced-fields component, which renders a native `<details>`. Two of the three
+     * fields this guard names as the culprit are therefore inside it -- and a control in a CLOSED
+     * `<details>` CANNOT TAKE FOCUS. The guard's `try { culprit.focus(); } catch` swallows that by
+     * design, so the failure is silent: the merchant reads "a maximum of zero is not a limit" with
+     * no maximum-spend field anywhere on the screen.
+     *
+     * THIS IS THE ONLY INSTRUMENT THAT CAN MEASURE IT. Focus and the UA's own hiding of a closed
+     * `<details>` are browser facts; no PHP test in this repository can observe either, and the
+     * static assertion in `MarketingProgressiveDisclosureTest` can only say the markup is shaped
+     * right. So the section is driven here, on the same page and the same guard source, with the
+     * maximum-spend field moved inside a closed `<details>` exactly as the real forms have it.
+     *
+     * BOTH DIRECTIONS ARE REPORTED: the section must be OPEN afterwards and the field must HOLD
+     * FOCUS. Asserting only the first would pass against a guard that opens the section and then
+     * focuses nothing, which is the same dead end one step further along.
+     */
+    const disclosure = await page.evaluate((zeroMaximum) => {
+        const form = document.getElementById('f');
+        const maximum = form.querySelector('[name="maximum_spend"]');
+
+        const box = document.createElement('details');
+        box.className = 'ss-advanced';
+        const head = document.createElement('summary');
+        head.textContent = 'Who can use it, and limits';
+        box.appendChild(head);
+        maximum.parentNode.insertBefore(box, maximum);
+        box.appendChild(maximum);
+
+        form.querySelector('[name="coupon_type"]').value = 'flat';
+        form.querySelector('[name="discount_amount"]').value = '5';
+        form.querySelector('[name="minimum_spend"]').value = '10';
+        maximum.value = '0';
+
+        /* The previous section left a refusal in the form; the guard clears its own on each
+           submit, but the starting state is asserted rather than assumed. */
+        const wasClosed = box.open === false;
+
+        const proceeded = form.dispatchEvent(
+            new Event('submit', { cancelable: true, bubbles: true }));
+
+        const message = form.querySelector('.ss-spend-refusal .ss-alert__body');
+
+        return {
+            wasClosed: wasClosed,
+            blocked: !proceeded,
+            refusedWithTheZeroMessage: message !== null && message.textContent === zeroMaximum,
+            open: box.open === true,
+            focused: document.activeElement === maximum,
+            invalid: maximum.getAttribute('aria-invalid') === 'true',
+        };
+    }, contract.zeroMaximumMessage);
+
     await browser.close();
 
     const kindOf = (message) => {
@@ -326,6 +382,24 @@ function readTheGuard() {
     }
 
     process.stdout.write('\n' + ROWS.length + ' rows, ' + failures + ' disagreement(s)\n');
+
+    /* `MKT-002` -- section 2. */
+    process.stdout.write('\nthe refusal against a field behind a closed disclosure\n');
+    process.stdout.write('=====================================================\n');
+
+    const checks = [
+        ['the section started closed (the premise)', disclosure.wasClosed],
+        ['the submit was refused', disclosure.blocked],
+        ['the refusal is the zero-maximum one', disclosure.refusedWithTheZeroMessage],
+        ['the disclosure was OPENED by the guard', disclosure.open],
+        ['the field at fault HOLDS FOCUS', disclosure.focused],
+        ['the field at fault is marked aria-invalid', disclosure.invalid],
+    ];
+
+    for (const [label, ok] of checks) {
+        if (!ok) { failures++; }
+        process.stdout.write((ok ? '  ok   ' : '  FAIL ') + label + '\n');
+    }
 
     if (failures > 0) {
         process.stdout.write(

@@ -148,34 +148,77 @@
                                    value="{{ $programme->pointValue }}" @disabled($vendoredInstalled)>
                             <p class="ss-stat__hint">{{ __('In your shop currency.') }}</p>
                         </div>
-
-                        <div class="col-md-6 col-lg-4">
-                            <label class="form-label" for="loyalty-min-redeem">{{ __('Points needed before a customer can spend them') }}</label>
-                            <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxMinRedeem }}"
-                                   id="loyalty-min-redeem" name="min_redeem_points"
-                                   value="{{ $programme->minRedeemPoints }}" @disabled($vendoredInstalled)>
-                            <p class="ss-stat__hint">{{ __('They spend their whole balance at once.') }}</p>
-                        </div>
-
-                        <div class="col-md-6 col-lg-4">
-                            <label class="form-label" for="loyalty-max-share">{{ __('Most of an order points may pay for') }}</label>
-                            <div class="input-group">
-                                <input class="form-control ss-num" type="number" step="1" min="1" max="100"
-                                       id="loyalty-max-share" name="max_order_share"
-                                       value="{{ $programme->maxOrderSharePercent }}" @disabled($vendoredInstalled)>
-                                <span class="input-group-text">%</span>
-                            </div>
-                            <p class="ss-stat__hint">{{ __('A discount code carries a minimum basket so this holds at checkout.') }}</p>
-                        </div>
-
-                        <div class="col-md-6 col-lg-4">
-                            <label class="form-label" for="loyalty-coupon-days">{{ __('Days a discount code stays valid') }}</label>
-                            <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxCouponDays }}"
-                                   id="loyalty-coupon-days" name="coupon_days"
-                                   value="{{ $programme->couponDays }}" @disabled($vendoredInstalled)>
-                            <p class="ss-stat__hint">{{ __('Counted from the day the customer takes it out.') }}</p>
-                        </div>
                     </div>
+
+                    {{--
+                        `MKT-002` -- SIMPLE BY DEFAULT ON THE LOYALTY RULES.
+
+                        TWO NUMBERS DECIDE THE PROGRAMME a merchant is actually choosing: how many
+                        points a purchase earns, and what a point is worth. Those two, multiplied,
+                        ARE the discount rate -- everything else below shapes how the balance may
+                        be spent, and all three ship with a working value. A merchant switching
+                        loyalty on should be able to read two fields and press Save.
+
+                        THEY ARE NOT HIDDEN FROM ANYONE WHO HAS TOUCHED THEM. The section renders
+                        OPEN when any of the three differs from this product's default, so a
+                        merchant who set a 20% ceiling last month finds it where they left it
+                        rather than behind a control they have to discover. Decided on the server
+                        from the stored programme, so there is no flash of the closed state and no
+                        JavaScript in a form that has none.
+
+                        NO `required` ANYWHERE IN THIS FORM, so the component's standing rule about
+                        a `required` control inside a closed `<details>` has nothing to bite on
+                        here: the form carries `novalidate` and the bounds are enforced by
+                        `LoyaltyProgramme::readBoundedFloat()` on the server. The min/max
+                        attributes stay for the stepper UI.
+
+                        `fields` NAMES THE THREE REQUEST KEYS, which makes the open-on-error path
+                        correct the day the controller flashes a bag. It does not today --
+                        `LoyaltyProgrammeController::store()` refuses with
+                        `->with('error', $validator->errors()->first())` -- and saying so is the
+                        honest version rather than claiming a merchant sees it.
+                    --}}
+                    @php
+                        $ssLoyaltyAdvancedInUse =
+                            (int) $programme->minRedeemPoints !== \App\Support\Loyalty\LoyaltyProgramme::DEFAULT_MIN_REDEEM
+                            || (int) $programme->maxOrderSharePercent !== \App\Support\Loyalty\LoyaltyProgramme::DEFAULT_MAX_ORDER_SHARE
+                            || (int) $programme->couponDays !== \App\Support\Loyalty\LoyaltyProgramme::DEFAULT_COUPON_DAYS;
+                    @endphp
+
+                    <x-ss.advanced-fields class="mt-3"
+                        :title="__('How points may be spent')"
+                        :hint="__('Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.')"
+                        :open="$ssLoyaltyAdvancedInUse"
+                        :fields="['min_redeem_points', 'max_order_share', 'coupon_days']">
+                        <div class="row g-3">
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label" for="loyalty-min-redeem">{{ __('Points needed before a customer can spend them') }}</label>
+                                <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxMinRedeem }}"
+                                       id="loyalty-min-redeem" name="min_redeem_points"
+                                       value="{{ $programme->minRedeemPoints }}" @disabled($vendoredInstalled)>
+                                <p class="ss-stat__hint">{{ __('They spend their whole balance at once.') }}</p>
+                            </div>
+
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label" for="loyalty-max-share">{{ __('Most of an order points may pay for') }}</label>
+                                <div class="input-group">
+                                    <input class="form-control ss-num" type="number" step="1" min="1" max="100"
+                                           id="loyalty-max-share" name="max_order_share"
+                                           value="{{ $programme->maxOrderSharePercent }}" @disabled($vendoredInstalled)>
+                                    <span class="input-group-text">%</span>
+                                </div>
+                                <p class="ss-stat__hint">{{ __('A discount code carries a minimum basket so this holds at checkout.') }}</p>
+                            </div>
+
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label" for="loyalty-coupon-days">{{ __('Days a discount code stays valid') }}</label>
+                                <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxCouponDays }}"
+                                       id="loyalty-coupon-days" name="coupon_days"
+                                       value="{{ $programme->couponDays }}" @disabled($vendoredInstalled)>
+                                <p class="ss-stat__hint">{{ __('Counted from the day the customer takes it out.') }}</p>
+                            </div>
+                        </div>
+                    </x-ss.advanced-fields>
 
                     <div class="mt-4">
                         <button type="submit" class="btn ss-btn ss-btn--primary" @disabled($vendoredInstalled)>

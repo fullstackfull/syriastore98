@@ -131,38 +131,79 @@
                     </div>
 
                     <div class="row g-3">
-                        <div class="col-md-6 col-lg-3">
+                        <div class="col-md-6 col-lg-4">
                             <label class="form-label" for="bogo-buy-qty">{{ __('Items a customer has to buy') }}</label>
                             <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxBuyQty }}"
                                    id="bogo-buy-qty" name="buy_qty" value="{{ $rule->buyQty }}" @disabled($standsDown)>
                             <p class="ss-stat__hint">{{ __('Counted in items, not in orders.') }}</p>
                         </div>
 
-                        <div class="col-md-6 col-lg-3">
+                        <div class="col-md-6 col-lg-4">
                             <label class="form-label" for="bogo-free-qty">{{ __('Items they get free') }}</label>
                             <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxFreeQty }}"
                                    id="bogo-free-qty" name="free_qty" value="{{ $rule->freeQty }}" @disabled($standsDown)>
                             <p class="ss-stat__hint">{{ __('The cheapest qualifying items are the free ones.') }}</p>
                         </div>
-
-                        <div class="col-md-6 col-lg-3">
-                            <label class="form-label" for="bogo-scope">{{ __('Which items count together') }}</label>
-                            <select class="form-select" id="bogo-scope" name="scope" @disabled($standsDown)>
-                                @foreach ($scopes as $value => $label)
-                                    <option value="{{ $value }}" @selected($rule->scope === $value)>{{ __($label) }}</option>
-                                @endforeach
-                            </select>
-                            <p class="ss-stat__hint">{{ __('By default two sizes of one shirt count as two items.') }}</p>
-                        </div>
-
-                        <div class="col-md-6 col-lg-3">
-                            <label class="form-label" for="bogo-max-free-units">{{ __('Most items free in one basket') }}</label>
-                            <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxMaxFreeUnits }}"
-                                   id="bogo-max-free-units" name="max_free_units"
-                                   value="{{ $rule->maxFreeUnits }}" @disabled($standsDown)>
-                            <p class="ss-stat__hint">{{ __('Your limit on one basket. There is always a limit.') }}</p>
-                        </div>
                     </div>
+
+                    {{--
+                        `MKT-002` -- SIMPLE BY DEFAULT ON THE PROMOTION.
+
+                        "BUY TWO, GET ONE FREE" IS TWO NUMBERS, and those two are the promotion a
+                        merchant is deciding. The other two controls answer questions a merchant
+                        only asks once they have one running: whether two sizes of the same shirt
+                        count as two items, and where their own ceiling on one basket sits. Both
+                        ship with a working value -- `product` scope and ten free units -- so the
+                        ordinary promotion is complete without opening this at all.
+
+                        IT OPENS ITSELF WHEN EITHER IS NOT THIS PRODUCT'S DEFAULT, for the same
+                        reason the loyalty and coupon sections do: a merchant who narrowed the scope
+                        to a single variant, or capped a basket at two free units, must find that
+                        decision where they left it. A money rule in force and out of sight is the
+                        failure, not the extra click. From the server, so no flash of the closed
+                        state and no JavaScript in a form that has none.
+
+                        NO `required` HERE EITHER -- the bounds are `BogoRule::readBoundedInt()`'s
+                        on the server and the validator's at the door, so nothing in this section
+                        can leave a closed `<details>` hiding a control the browser is refusing to
+                        submit.
+
+                        `standsDown` STILL DISABLES EVERY CONTROL INSIDE. The vendored pricing
+                        engine owning this store is not a reason to hide the rule -- a merchant
+                        has to be able to READ what their promotion would be -- so the section
+                        renders as usual and its controls arrive `disabled`, exactly as the two
+                        above it do.
+                    --}}
+                    @php
+                        $ssBogoAdvancedInUse = $rule->scope !== \App\Support\Promotions\BogoRule::DEFAULT_SCOPE
+                            || (int) $rule->maxFreeUnits !== \App\Support\Promotions\BogoRule::DEFAULT_MAX_FREE_UNITS;
+                    @endphp
+
+                    <x-ss.advanced-fields class="mt-3"
+                        :title="__('How the free items are chosen')"
+                        :hint="__('Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.')"
+                        :open="$ssBogoAdvancedInUse"
+                        :fields="['scope', 'max_free_units']">
+                        <div class="row g-3">
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label" for="bogo-scope">{{ __('Which items count together') }}</label>
+                                <select class="form-select" id="bogo-scope" name="scope" @disabled($standsDown)>
+                                    @foreach ($scopes as $value => $label)
+                                        <option value="{{ $value }}" @selected($rule->scope === $value)>{{ __($label) }}</option>
+                                    @endforeach
+                                </select>
+                                <p class="ss-stat__hint">{{ __('By default two sizes of one shirt count as two items.') }}</p>
+                            </div>
+
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label" for="bogo-max-free-units">{{ __('Most items free in one basket') }}</label>
+                                <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxMaxFreeUnits }}"
+                                       id="bogo-max-free-units" name="max_free_units"
+                                       value="{{ $rule->maxFreeUnits }}" @disabled($standsDown)>
+                                <p class="ss-stat__hint">{{ __('Your limit on one basket. There is always a limit.') }}</p>
+                            </div>
+                        </div>
+                    </x-ss.advanced-fields>
 
                     <div class="mt-4">
                         <button type="submit" class="btn ss-btn ss-btn--primary" @disabled($standsDown)>

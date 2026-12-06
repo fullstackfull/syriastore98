@@ -6918,5 +6918,11 @@
     "Your promotion has been saved.": "تم حفظ عرضك الترويجي.",
     "Promotion": "عرض ترويجي",
     "You saved": "وفَّرت",
-    "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.": "سجلاتك لا تظهر أي موافقة مؤرخة لهذا العنوان، لذلك تم استبعاده. إن كان هذا العنوان قادمًا من عملية استيراد، فاسأله مرة أخرى قبل إدراجه."
+    "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.": "سجلاتك لا تظهر أي موافقة مؤرخة لهذا العنوان، لذلك تم استبعاده. إن كان هذا العنوان قادمًا من عملية استيراد، فاسأله مرة أخرى قبل إدراجه.",
+    "Who can use it, and limits": "من يمكنه استخدامه، والحدود",
+    "Spend limits, a per-customer cap and two exclusions. Leave them all alone for a coupon anyone can use once the basics above are met.": "حدود الإنفاق، وحدٌ لكل عميل، واستثناءان. اتركها كما هي ليكون القسيمة متاحة لأي شخص بعد استيفاء الأساسيات أعلاه.",
+    "How points may be spent": "كيف يمكن إنفاق النقاط",
+    "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.": "تم تعيين قيم مناسبة بالفعل. غيّرها فقط إذا أردت حدًّا أدنى مختلفًا للرصيد، أو نسبة مختلفة من الطلب، أو مدة صلاحية مختلفة لرمز الخصم.",
+    "How the free items are chosen": "كيف تُختار العناصر المجانية",
+    "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.": "أي العناصر تُحتسب شيئًا واحدًا، وسقفك الخاص للسلة الواحدة. الإجابات المعتادة مُعيَّنة بالفعل."
 }

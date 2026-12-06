@@ -6953,5 +6953,11 @@
     "Your promotion has been saved.": "Your promotion has been saved.",
     "Promotion": "Promotion",
     "You saved": "You saved",
-    "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.": "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it."
+    "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.": "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.",
+    "Who can use it, and limits": "Who can use it, and limits",
+    "Spend limits, a per-customer cap and two exclusions. Leave them all alone for a coupon anyone can use once the basics above are met.": "Spend limits, a per-customer cap and two exclusions. Leave them all alone for a coupon anyone can use once the basics above are met.",
+    "How points may be spent": "How points may be spent",
+    "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.": "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.",
+    "How the free items are chosen": "How the free items are chosen",
+    "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.": "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set."
 }

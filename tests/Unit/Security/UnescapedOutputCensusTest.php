@@ -35,8 +35,13 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,411 Blade
- * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
+ * SUPERSEDED READING, marked for the same reason as the one above it: *"2,003 of the 2,380
+ * raw-print sites are safe by shape. 377 are named here, out of 1,411 Blade files of which 503 hold
+ * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
+ * did the `Form::`/`Html::` figure below.
+ *
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,419 Blade
+ * files of which 505 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1206,15 +1211,36 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
-        $this->assertSame(1411, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,419 ON 2026-12-06 [LANE G, `MKT-001`/`MKT-003`/`MKT-005`/`MKT-006` marketing]:
+           EIGHT new views -- `emails/marketing-campaign`, `emails/recovery-nudge`,
+           `marketing/campaigns/{create,index,show}`, `marketing/loyalty/index`,
+           `marketing/promotions/index`, `marketing/referrals/index`. TWO of the eight hold a raw
+           print, so `scannableFiles` moved 503 -> 505 and `sites` 2,380 -> 2,382 with them:
+           `emails/marketing-campaign.blade.php` and `marketing/campaigns/show.blade.php`, each one
+           `{!! nl2br(e($body)) !!}` -- the merchant's own campaign text, ESCAPED FIRST and then
+           given its line breaks, which is the canonical safe-by-shape form. So `unsafe` did NOT
+           move (377) and the inventory below needs no entry, while safe by shape rose 2,003 ->
+           2,005. The `Form::`/`Html::` figure is unchanged at 1,907: all eight views are plain
+           HTML forms rather than `Form::open()`.
+
+           THESE EIGHT WERE UNCOUNTED FOR A DAY, which is the thing worth recording rather than the
+           figures. They landed at an integration merge and this census was not run; the head was
+           wrong until a later merge happened to run it. THE ASYMMETRY THAT MAKES IT WORSE:
+           `scannableFiles()` matches the raw-print delimiters with COMMENTS STILL IN, while
+           `sites()` reads comment-stripped source -- so a Blade comment that merely MENTIONS
+           `{!! !!}` moves the FILE figure and no site figure at all. And PHPUnit stops at the
+           first failed assertion, so a wrong file figure leaves the three below it unevaluated and
+           the failure says nothing about whether a real raw print appeared. All five were measured
+           together here before any was edited. */
+        $this->assertSame(1419, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(503, count(Census::scannableFiles($this->root())),
+        $this->assertSame(505, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2380, count($sites),
+        $this->assertSame(2382, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(2005, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths

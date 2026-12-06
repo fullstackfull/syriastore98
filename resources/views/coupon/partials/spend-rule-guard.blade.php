@@ -137,6 +137,36 @@
 
             if (culprit) {
                 culprit.setAttribute('aria-invalid', 'true');
+
+                /*
+                 * `MKT-002` -- OPEN THE DISCLOSURE BEFORE MOVING FOCUS INTO IT, AND THE REASON IS A
+                 * DEFECT THIS WOULD OTHERWISE HAVE SHIPPED. Both forms now collapse the two spend
+                 * fields and the per-customer cap behind the `ss.advanced-fields` component, and
+                 * `minimum_spend` and `maximum_spend` are TWO OF THE THREE fields it names. A
+                 * control inside a CLOSED <details> cannot take focus -- the `catch` below swallows
+                 * it, by design, so there is no error anywhere -- and the merchant would have been
+                 * shown a refusal about a maximum spend with no maximum spend on the screen.
+                 *
+                 * `details.open = true` RATHER THAN A CLASS OR A SCROLL: it is the element's own
+                 * state, so `<summary>` reports "expanded" to the accessibility tree without this
+                 * script touching ARIA, and a merchant who then closes the section closes it for
+                 * real. Walking ANCESTORS, not a known id, because the guard does not know which
+                 * section a field will live in tomorrow.                 *
+                 * THE COMPONENT'S NAME IS WRITTEN WITHOUT ITS ANGLE BRACKETS ON PURPOSE, and the
+                 * first draft of this comment was a 500. A Blade COMPONENT TAG compiles wherever it
+                 * appears -- inside a JavaScript block comment inside `<script>` included -- so
+                 * naming the component in its tag form opened a real component in the middle of
+                 * this function and the compiled file ended mid-`if`: *"unexpected end of file,
+                 * expecting elseif or else or endif"*, reported against THIS partial, which carries
+                 * no Blade directive of any kind. CLAUDE.md records four forms of this trap; this
+                 * is a fifth, and the only tell is that the error names a file whose directives you
+                 * cannot find. `MarketingProgressiveDisclosureTest` now compiles every view this
+                 * slice touched, which is the cheap guard for the whole class.
+                 */
+                for (var box = culprit.closest('details'); box; box = box.parentElement && box.parentElement.closest('details')) {
+                    box.open = true;
+                }
+
                 try { culprit.focus(); } catch (e) { /* a hidden field cannot take focus */ }
             }
         };

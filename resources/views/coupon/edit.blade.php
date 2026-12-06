@@ -37,19 +37,6 @@
         {!! Form::label('exclude_categories', __('Exclude categories'), ['class' => 'form-label']) !!}
         {!! Form::select('exclude_categories[]', $category, $exclude_categories,['class' => 'form-control select2','id' => 'exclude_categories', 'multiple','data-role'=>'tagsinput']) !!}
     </div>
-        {{-- GAP-525 -- THESE TWO FIELDS GOVERN A SERVER RULE AND SAID NOTHING ABOUT IT. See
-             coupon/create.blade.php for the measurement; the rule is the same on both verbs,
-             because `store()` and `update()` now refuse through one `CouponSpendRule`. --}}
-    <div class="form-group col-md-6">
-        {{ Form::label('minimum_spend', __('Minimum spend'), ['class' => 'form-label']) }}
-        {{ Form::number('minimum_spend', null, ['class' => 'form-control', 'aria-describedby' => 'minimum_spend-help']) }}
-        <x-ss.field-help for="minimum_spend">{{ __('The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must not be more than it.') }}</x-ss.field-help>
-    </div>
-    <div class="form-group col-md-6">
-        {{ Form::label('maximum_spend', __('Maximum spend'), ['class' => 'form-label']) }}
-        {{ Form::number('maximum_spend', null, ['class' => 'form-control', 'aria-describedby' => 'maximum_spend-help']) }}
-        <x-ss.field-help for="maximum_spend">{{ __('The highest order total this coupon applies to. Leave it empty for no maximum. A maximum of zero is not a limit and is refused; if you set one, the discount must be less than it.') }}</x-ss.field-help>
-    </div>
     <div class="form-group col-md-6">
         {{-- P02-D9 / P02-I2 -- THE HELP STATES THE SERVER'S RULE, AND THE SERVER AND THIS VIEW'S
              OWN JAVASCRIPT DO NOT AGREE ON THE BOUNDARY. `CouponController::store()` refuses when
@@ -70,10 +57,6 @@
         {{ Form::label('coupon_limit', __('Limit'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
         {{ Form::number('coupon_limit', null, ['class' => 'form-control', 'min' => '1', 'required' => 'required', 'aria-describedby' => 'coupon_limit-help']) }}
         <x-ss.field-help for="coupon_limit">{{ __('How many times this coupon may be used in total, by everyone together. The next field limits one customer.') }}</x-ss.field-help>
-    </div>
-    <div class="form-group col-md-6">
-        {{ Form::label('coupon_limit_user', __('Usage limit per user'), ['class' => 'form-label']) }}
-        {{ Form::number('coupon_limit_user', null, ['class' => 'form-control', 'min' => '1']) }}
     </div>
     <div class="form-group col-md-6 format">
         {{ Form::label('coupon_limit_x_item', __('Limit usage to X items'), ['class' => 'form-label']) }}
@@ -153,19 +136,76 @@
             <label class="form-check-label" for="customCheckdef1">{{ __('Status') }}</label>
         </div>
     </div>
-    <div class="form-group col-md-4">
-        <div class="form-check form-switch">
-            <input type="hidden" name="sale_items" value="0">
-            {!! Form::checkbox('sale_items', 1, null, ["class" => "form-check-input input-primary", "id" => "coupon_sale_items"]) !!}
-            <label class="form-check-label" for="coupon_sale_items">{{ __('Exclude sale items') }}</label>
-        </div>
-    </div>
-    <div class="form-group col-md-4">
-        <div class="form-check form-switch">
-            <input type="hidden" name="free_shipping_coupon" value="0">
-            {!! Form::checkbox('free_shipping_coupon', 1, null, ["class" => "form-check-input input-primary", "id" => "customCheckdef2"]) !!}
-            <label class="form-check-label" for="customCheckdef2">{{ __('Free Shipping Status') }}</label>
-        </div>
+    {{--
+        `MKT-002` -- THE SAME SECTION AS `coupon/create.blade.php`, WITH ONE DIFFERENCE THAT MATTERS.
+
+        The reasoning for which five fields are advanced, why every `required` control stays
+        outside, why the `.format` fields stay outside, and why a closed `<details>` still posts
+        what the flat grid posted, is written once, in the create view's own docblock. This is the
+        edit twin and the choice is deliberately identical: two forms for one object that disclose
+        different fields would teach a merchant two shapes for the same coupon.
+
+        THE DIFFERENCE: THIS ONE OPENS ITSELF WHEN THE COUPON ALREADY USES IT. "Advanced when
+        needed" cuts both ways -- a merchant who set a minimum spend last month and comes back to
+        change it must not have to guess which section it is behind, and a value that is in force
+        but out of sight is the silent-narrowing failure this project records for filter bars. So
+        the section is rendered `open` when ANY of the three numbers is stored, and closed when the
+        coupon is the ordinary kind. From the server, with no JavaScript, so there is no flash of
+        the closed state.
+
+        THE TWO SWITCHES DO NOT OPEN IT, and that is a decision rather than an oversight. They are
+        never null -- `sale_items` and `free_shipping_coupon` are `0` or `1` on every row -- so
+        "is it set?" has no answer for them that could distinguish a coupon from any other; keying
+        the open state on `== 1` would open the section for most coupons in the table and make the
+        disclosure pointless. The three numbers are nullable and therefore say something.
+    --}}
+    @php
+        $ssCouponAdvancedInUse = ($coupon->minimum_spend !== null && $coupon->minimum_spend !== '')
+            || ($coupon->maximum_spend !== null && $coupon->maximum_spend !== '')
+            || ($coupon->coupon_limit_user !== null && $coupon->coupon_limit_user !== '');
+    @endphp
+    <div class="col-12">
+        <x-ss.advanced-fields
+            :title="__('Who can use it, and limits')"
+            :hint="__('Spend limits, a per-customer cap and two exclusions. Leave them all alone for a coupon anyone can use once the basics above are met.')"
+            :open="$ssCouponAdvancedInUse"
+            :fields="['minimum_spend', 'maximum_spend', 'coupon_limit_user', 'sale_items', 'free_shipping_coupon']">
+            <div class="row">
+                {{-- GAP-525 -- THESE TWO FIELDS GOVERN A SERVER RULE AND SAID NOTHING ABOUT IT. See
+                     coupon/create.blade.php for the measurement; the rule is the same on both verbs,
+                     because `store()` and `update()` now refuse through one `CouponSpendRule`. --}}
+                <div class="form-group col-md-6">
+                    {{ Form::label('minimum_spend', __('Minimum spend'), ['class' => 'form-label']) }}
+                    {{ Form::number('minimum_spend', null, ['class' => 'form-control', 'aria-describedby' => 'minimum_spend-help']) }}
+                    <x-ss.field-help for="minimum_spend">{{ __('The order total a customer must reach before this coupon applies. Leave it empty to apply no spend limits at all. If you set one, the discount must not be more than it.') }}</x-ss.field-help>
+                </div>
+                <div class="form-group col-md-6">
+                    {{ Form::label('maximum_spend', __('Maximum spend'), ['class' => 'form-label']) }}
+                    {{ Form::number('maximum_spend', null, ['class' => 'form-control', 'aria-describedby' => 'maximum_spend-help']) }}
+                    <x-ss.field-help for="maximum_spend">{{ __('The highest order total this coupon applies to. Leave it empty for no maximum. A maximum of zero is not a limit and is refused; if you set one, the discount must be less than it.') }}</x-ss.field-help>
+                </div>
+
+                <div class="form-group col-md-6">
+                    {{ Form::label('coupon_limit_user', __('Usage limit per user'), ['class' => 'form-label']) }}
+                    {{ Form::number('coupon_limit_user', null, ['class' => 'form-control', 'min' => '1']) }}
+                </div>
+
+                <div class="form-group col-md-6">
+                    <div class="form-check form-switch">
+                        <input type="hidden" name="sale_items" value="0">
+                        {!! Form::checkbox('sale_items', 1, null, ["class" => "form-check-input input-primary", "id" => "coupon_sale_items"]) !!}
+                        <label class="form-check-label" for="coupon_sale_items">{{ __('Exclude sale items') }}</label>
+                    </div>
+                </div>
+                <div class="form-group col-md-6">
+                    <div class="form-check form-switch">
+                        <input type="hidden" name="free_shipping_coupon" value="0">
+                        {!! Form::checkbox('free_shipping_coupon', 1, null, ["class" => "form-check-input input-primary", "id" => "customCheckdef2"]) !!}
+                        <label class="form-check-label" for="customCheckdef2">{{ __('Free Shipping Status') }}</label>
+                    </div>
+                </div>
+            </div>
+        </x-ss.advanced-fields>
     </div>
 
     <div class="modal-footer pb-0">
