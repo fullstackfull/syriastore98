@@ -4590,6 +4590,61 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
         DB::beginTransaction();
 
+        /*
+         * THE COUPON CAP IS DECIDED HERE, UNDER A ROW LOCK, AND NOT WHERE IT WAS READ.
+         * `P04-P2-02`.
+         *
+         * `apply_coupon()` ran ~600 lines above and compared `coupons.coupon_limit` with a COUNT
+         * on `user_coupons`. The INSERT that count was deciding about happens ~160 lines below, in
+         * `CouponRedemptionRecorder::record()`, inside this transaction. Between the two there was
+         * no lock, and `user_coupons` carries **no unique index of any kind** -- measured on a real
+         * MariaDB, not inferred -- so `coupon_limit` was a cap only while no two shoppers checked
+         * out at the same moment. MEASURED, 8 concurrent calls against `coupon_limit = 1`: EIGHT
+         * redemptions, eight discounted orders, the merchant's allowance overspent sevenfold
+         * (`verify-coupon-redemption-cap-on-mysql.php` section [3], whose `legacy` arm keeps that
+         * reading as a permanent control).
+         *
+         * SO IT IS RE-DECIDED INSIDE THE TRANSACTION, where `CouponRedemptionGuard::claim()` takes
+         * `lockForUpdate()` on the coupon row -- serialising every concurrent redemption of ONE
+         * coupon -- and re-counts. The lock is released when this transaction ends, which is after
+         * the redemption row is written, so the next caller counts a table that holds it.
+         *
+         * PLACED BEFORE THE `try`, AND BEFORE ANY WRITE, deliberately. Nothing of this order exists
+         * yet, so a refusal is a plain `rollBack()` and a refusal response -- no stock to return,
+         * no intake claim to release, and no need to throw through the catch below, which rethrows
+         * and would answer the shopper 500. `place_order` writes `payment_status = 'Unpaid'` and
+         * takes no money, so a refusal here cannot strand a payment.
+         *
+         * THE COMPARISONS ARE `apply_coupon()`'s OWN, unchanged: a guard stricter than the preview
+         * would tell the shopper "applied successfully" and then refuse the order. The per-user
+         * e-mail is the CUSTOMER ROW's, not the posted `billing_info`, matching
+         * `Coupon::usesByCustomer()`.
+         */
+        if ($coupon_price > 0) {
+            $ssCapCode = is_array($request->coupon_info)
+                ? ($request->coupon_info['coupon_code'] ?? null)
+                : null;
+
+            $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
+                $store,
+                is_scalar($ssCapCode) ? trim((string) $ssCapCode) : null,
+                $customerId,
+                $customer->email ?? null,
+            );
+
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
+                DB::rollBack();
+
+                return $this->error(['message' => __('This coupon has been fully redeemed.')]);
+            }
+
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
+                DB::rollBack();
+
+                return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
+            }
+        }
+
         try {
 
         /*
@@ -11623,6 +11678,47 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $ssTransactionDepth = DB::transactionLevel();
 
         DB::beginTransaction();
+
+        /*
+         * THE COUPON CAP, UNDER A ROW LOCK, INSIDE THIS TRANSACTION. `P04-P2-02`. The sibling
+         * writer carries the full reasoning; in one sentence: `apply_coupon()` compared
+         * `coupons.coupon_limit` with a COUNT on `user_coupons` far above, the INSERT it was
+         * deciding about happens below inside this transaction, nothing locked between them and
+         * `user_coupons` has no unique index -- so the cap held only while no two redemptions
+         * overlapped. `CouponRedemptionGuard::claim()` serialises them on the coupon row.
+         *
+         * THE GATE IS THIS HANDLER'S OWN, not a second derivation: `$verified_coupon` is
+         * `apply_coupon()`'s verdict and `$ssCouponChargedDiscount` is what the basket really lost
+         * -- the exact pair the recorder below is gated on, so the guard and the writer cannot
+         * disagree about whether there is a redemption to cap.
+         *
+         * BEFORE `$order->save()` AND BEFORE THE `try`: nothing of this order exists yet, so the
+         * refusal is a `rollBack()` and a response rather than a throw through a catch that
+         * rethrows. `ApiResponser::error()` answers HTTP 200 with `status: 0`, so no client is
+         * handed a new 401 or a new 500 on a path it already calls.
+         */
+        if (!empty($verified_coupon) && $ssCouponChargedDiscount > 0) {
+            $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
+                $store,
+                is_scalar($order_array['coupon_info']['code'] ?? null)
+                    ? trim((string) $order_array['coupon_info']['code'])
+                    : null,
+                !empty($customer_id) ? (int) $customer_id : null,
+                $customer->email ?? null,
+            );
+
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
+                DB::rollBack();
+
+                return $this->error(['message' => __('This coupon has been fully redeemed.')]);
+            }
+
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
+                DB::rollBack();
+
+                return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
+            }
+        }
 
         try {
         $order->save();

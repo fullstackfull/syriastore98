@@ -6787,5 +6787,6 @@
     "The channel was asked for its orders and did not answer. Nothing was brought in; try again shortly.": "The channel was asked for its orders and did not answer. Nothing was brought in; try again shortly.",
     "That line is not one of this store's unmatched channel lines.": "That line is not one of this store's unmatched channel lines.",
     "That product was not found in this store.": "That product was not found in this store.",
-    ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.": ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one."
+    ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.": ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.",
+    "This coupon has been fully redeemed.": "This coupon has been fully redeemed."
 }

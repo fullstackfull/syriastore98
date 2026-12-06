@@ -6752,5 +6752,6 @@
     "The channel was asked for its orders and did not answer. Nothing was brought in; try again shortly.": "سُئلت القناة عن طلباتها فلم تُجب. لم يُجلب أيّ شيء؛ أعد المحاولة بعد قليل.",
     "That line is not one of this store's unmatched channel lines.": "ذلك البند ليس من بنود القنوات غير المطابَقة في هذا المتجر.",
     "That product was not found in this store.": "لم يُعثر على هذا المنتج في هذا المتجر.",
-    ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.": "لا يمكن إحضار :count لأن متجراً آخر على هذه المنصّة يملك مطالبتها بالفعل. تحقّق من عنوان متجر هذه القناة: لا يمكن لمتجرين مشاركة عنوان واحد."
+    ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.": "لا يمكن إحضار :count لأن متجراً آخر على هذه المنصّة يملك مطالبتها بالفعل. تحقّق من عنوان متجر هذه القناة: لا يمكن لمتجرين مشاركة عنوان واحد.",
+    "This coupon has been fully redeemed.": "لقد استُنفد هذا الكوبون بالكامل."
 }
