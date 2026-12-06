@@ -7085,5 +7085,20 @@
     "That line is not one of this store's unmatched channel lines.": "ذلك البند ليس من بنود القنوات غير المطابَقة في هذا المتجر.",
     "That product was not found in this store.": "لم يُعثر على هذا المنتج في هذا المتجر.",
     ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.": "لا يمكن إحضار :count لأن متجراً آخر على هذه المنصّة يملك مطالبتها بالفعل. تحقّق من عنوان متجر هذه القناة: لا يمكن لمتجرين مشاركة عنوان واحد.",
-    "This coupon has been fully redeemed.": "لقد استُنفد هذا الكوبون بالكامل."
+    "This coupon has been fully redeemed.": "لقد استُنفد هذا الكوبون بالكامل.",
+    "Reserved for other orders": "محجوزة لطلبات أخرى",
+    "The last of these is being kept for orders that were placed earlier. Please check again soon — reservations are released if they are not collected.": "الوحدات الأخيرة منها محفوظة لطلبات سابقة. تحقّق مرة أخرى قريباً — تُفرَج الحجوزات إذا لم تُستلم.",
+    "Reserved units are kept for whoever they were promised to: a shopper is told they are reserved rather than out of stock.": "الوحدات المحجوزة تبقى لمن وُعد بها: ويُقال للمشتري إنها محجوزة لا إنها غير متوفرة.",
+    "What a reservation does to a sale": "ما يفعله الحجز بعملية البيع",
+    "Reservations always show here. This decides whether they also stop a shopper from buying the same units.": "تظهر الحجوزات هنا دائماً. وهذا الخيار يحدّد إن كانت تمنع المشتري أيضاً من شراء الوحدات نفسها.",
+    "When units are reserved": "عندما تكون الوحدات محجوزة",
+    "Keep them for the order that claimed them (recommended)": "احفظها للطلب الذي حجزها (موصى به)",
+    "Keep them for anything that reserved them, baskets included": "احفظها لأي شيء حجزها، بما في ذلك سلات الشراء",
+    "Do not stop any sale; only record what is promised": "لا تمنع أي عملية بيع؛ اكتفِ بتسجيل ما هو موعود",
+    "A reservation that has passed its date never stops a sale, whichever you choose.": "الحجز الذي انتهى تاريخه لا يمنع أي عملية بيع، أياً كان اختيارك.",
+    "Nothing is on the shelf. These units are promised and not yet received.": "لا شيء على الرف. هذه الوحدات موعودة ولم تُستلم بعد.",
+    "All of it is promised, so a shopper is told these units are reserved rather than out of stock.": "كل الكمية موعودة، لذلك يُقال للمشتري إن هذه الوحدات محجوزة لا إنها غير متوفرة.",
+    "Promised, but not enforced: a shopper can still buy these units.": "موعودة لكن غير مُلزمة: لا يزال بإمكان المشتري شراء هذه الوحدات.",
+    "Saved. This store now decides whether a reservation stops a sale as you asked.": "تم الحفظ. يحدّد هذا المتجر الآن ما إذا كان الحجز يمنع البيع كما طلبت.",
+    "Choose one of the listed options for what a reservation does to a sale.": "اختر أحد الخيارات المدرجة لما يفعله الحجز بعملية البيع."
 }

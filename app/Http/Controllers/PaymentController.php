@@ -138,7 +138,7 @@ class PaymentController extends Controller
      * @return array|null null when the line may be ordered; an error payload
      *                    otherwise.
      */
-    private function assertStockAvailable(string $kind, $model, $qty): ?array
+    private function assertStockAvailable(string $kind, $model, $qty, int $bindingHeld = 0): ?array
     {
         if ($model === null || !is_numeric($qty)) {
             return null;
@@ -191,12 +191,69 @@ class PaymentController extends Controller
             return null;
         }
 
-        $available = (int) ($kind === 'variant'
+        $recorded = (int) ($kind === 'variant'
             ? ($model->stock ?? 0)
             : ($model->product_stock ?? 0));
 
+        /*
+         * `INV-002`, 2026-12-06 — THE BINDING RESERVATION IS SUBTRACTED HERE, AND THIS IS THE PLACE
+         * WHERE IT ACTUALLY REFUSES A CHECKOUT.
+         *
+         * **MEASURED, AND IT IS THE WHOLE REASON THE FIGURE IS PASSED INTO THIS METHOD RATHER THAN
+         * LEFT TO THE SERVICE.** The docblock above records that all 36 `decrementStockOrFail()`
+         * call sites in `app/` pass `$rejectOnShortfall = false`, so a refusal from
+         * `ProductStockService` is converted into a FORCED decrement and a `Log::critical` at every
+         * order writer. A hold that bound only the service's conditional `UPDATE` would therefore
+         * have refused nothing a shopper could notice: the gate would decline, the writer would
+         * force it through, and the reservation would be overridden on every real checkout. The
+         * ruling of 2026-12-06 is satisfied here or nowhere.
+         *
+         * AND THIS IS WHERE A REFUSAL IS FREE, which is the second half of the same argument and
+         * the condition the coordinator set. At this point, named rather than assumed: no cart row
+         * has been deleted, `new Order()` has not been reached, no gateway has been called, no
+         * transaction is open, no stock has moved and no hold has been touched. The only thing a
+         * refusal here costs is the message it returns. The service's own predicate stays as the
+         * race backstop -- two shoppers passing this check at the same moment are separated by the
+         * atomic statement -- and past that point the forced decrement is correct, because money
+         * may already have been taken.
+         *
+         * AND THE RECOVERY QUESTION WAS ASKED OF THE CLAIM, not left to be discovered: a shopper
+         * refused here recovers by LOWERING the quantity or dropping a line, so a duplicate-submit
+         * claim keyed on anything that excluded that input would answer their corrected basket as
+         * a replay. CHECKED, in both of the two places it could bite, and clean in both.
+         * (1) ORDERING: `processOrder()` reaches this pre-flight BEFORE it takes any claim --
+         * {@see \App\Http\Controllers\Concerns\ClaimsCheckoutIntake::storefrontIntakeFingerprint()}
+         * is hashed and offered to `Cache::add()` further down the same method, past every arm's
+         * entry, so a refusal here leaves NO claim behind and the retry is a first attempt.
+         * (2) THE KEY ITSELF: that fingerprint carries `qty` per line (and the cart row id), so
+         * even if the order were ever reversed, a lowered quantity hashes differently and is not a
+         * replay. Both halves are stated because only the second survives a future reordering.
+         *
+         * `availableUnits()` IS STILL THE ONLY SUBTRACTION. `INV-009`'s clamp and this one are the
+         * same method, so a negative column cannot read as availability here either.
+         */
+        $available = \App\Support\Commerce\InventoryQuantities::availableUnits(
+            $recorded,
+            max(0, $bindingHeld)
+        );
+
         if ($available >= $quantity) {
             return null;
+        }
+
+        /*
+         * WHICH REFUSAL IS IT? The shelf being empty and the units being promised are different
+         * facts and the shopper must not be told the wrong one -- *"a unit held for someone else is
+         * not 'out of stock'"*. The wording for both lives in `SaleAvailability::note()`, so the
+         * basket, the product page and this refusal cannot drift into three sentences.
+         */
+        if ($recorded >= $quantity && $bindingHeld > 0) {
+            return [
+                'message' => \App\Support\Commerce\SaleAvailability::note(
+                    \App\Support\Commerce\SaleAvailability::HELD_FOR_OTHERS
+                ),
+                'availability' => \App\Support\Commerce\SaleAvailability::HELD_FOR_OTHERS,
+            ];
         }
 
         return ['message' => __('Insufficient stock. Please review your cart and try again.')];
@@ -262,6 +319,13 @@ class PaymentController extends Controller
             return null;
         }
 
+        /* `INV-002`: the store's binding figures in ONE aggregate before the loop, for the same
+           reason `$stockManaged` is read once -- a ledger query per cart line on the checkout path
+           is a query per basket row. Empty for a store with no holds, for a store whose policy
+           binds nothing, and for an installation with no ledger table, so such a checkout runs
+           exactly the comparison it ran before 2026-12-06. */
+        $ssBindingHeld = \App\Services\StockHolds::bindingHeldAcross($store->id ?? null);
+
         foreach ($products as $line) {
             $productId = $this->cartLineValue($line, 'product_id');
             $variantId = $this->cartLineValue($line, 'variant_id');
@@ -301,12 +365,36 @@ class PaymentController extends Controller
                 }
             }
 
-            if ($this->assertStockAvailable($kind, $row, $qty) !== null) {
+            /* THE HOLD LINE IS WHICHEVER ROW HOLDS THIS LINE'S STOCK -- the same `$kind` decision
+               made just above, so the reservation is read against the column the loop will
+               actually decrement. Keying a variant line on the product's own hold (or the reverse)
+               would make this guard disagree with the gate it guards. */
+            $ssLineHeld = (int) ($ssBindingHeld[\App\Services\StockHolds::lineKey(
+                (int) $productId,
+                $kind === 'variant' ? (int) $variantId : \App\Services\StockHolds::NO_VARIANT
+            )] ?? 0);
+
+            if (($ssUnavailable = $this->assertStockAvailable($kind, $row, $qty, $ssLineHeld)) !== null) {
                 return [
-                    'message' => __('Insufficient stock. Please review your cart and try again.'),
+                    /* THE LINE'S OWN SENTENCE, not a fixed one. This method hard-coded
+                       *"Insufficient stock"* and discarded what `assertStockAvailable()` returned,
+                       so a held line would have been reported as an empty shelf -- the conflation
+                       the ruling of 2026-12-06 forbids. The fallback keeps the pre-existing wording
+                       for every pre-existing refusal, byte for byte. */
+                    'message' => $ssUnavailable['message']
+                        ?? __('Insufficient stock. Please review your cart and try again.'),
                     'product_name' => $product->name ?? null,
                     'product_id' => $product->id,
-                ];
+                    /* AND THE FACT BESIDE THE SENTENCE, present only when the line was refused by a
+                       reservation. `stockErrorMessage()` -- all this payload's production readers
+                       -- uses `message` and `product_name` only, so this key changes no response;
+                       it exists so a caller can tell a promise from an empty shelf without
+                       re-deriving it from the wording, and so a test can assert WHICH refusal it
+                       got rather than that some refusal happened. Absent for every pre-existing
+                       refusal, which keeps the two distinguishable in both directions. */
+                ] + (isset($ssUnavailable['availability'])
+                    ? ['availability' => $ssUnavailable['availability']]
+                    : []);
             }
         }
 

@@ -160,15 +160,28 @@
                                 the exact shape that let 18 contrast failures survive a stylesheet that
                                 had already been fixed.
                             --}}
+                            {{-- `INV-002`, 2026-12-06: THE PAGE ASKS THE LEDGER, because this is a
+                                 page a shopper commits from. ONE query for one row -- a catalogue
+                                 listing passes nothing and stays one query per page, which is why
+                                 the argument is a figure rather than a lookup inside the predicate.
+                                 The store is the ROUTE'S own (`getStore($slug)`), never a request
+                                 value: `getCurrentStore()` reads the `web` guard and answers for a
+                                 merchant's panel session on a shopper's page. --}}
                             @php
                                 $ssAvailability = $product->variant_product
                                     ? ['state' => \App\Support\Commerce\SaleAvailability::IN_STOCK, 'sellable' => true]
                                     : \App\Support\Commerce\SaleAvailability::forRow(
                                         $product,
-                                        \App\Support\Commerce\SaleAvailability::storeCountsStock($store)
+                                        \App\Support\Commerce\SaleAvailability::storeCountsStock($store),
+                                        false,
+                                        \App\Services\StockHolds::bindingHeldFor($store->id ?? null, $product->id)
                                     );
                             @endphp
-                             @if ($ssAvailability['state'] === \App\Support\Commerce\SaleAvailability::OUT_OF_STOCK)
+                             {{-- `! sellable` RATHER THAN A STATE LIST, so a state added later is
+                                  styled by what it means instead of being quietly mislabelled
+                                  green: `HELD_FOR_OTHERS` arrived on 2026-12-06 and would have been
+                                  printed as "In Stock" by a `=== OUT_OF_STOCK` test. --}}
+                             @if (! ($ssAvailability['sellable'] ?? true))
                                 <p class="stock_status_color text-red-600 flex items-center mb-1" product_id="{{ $product->id }}"
                                     variant_id="{{ $product->default_variant_id }}" qty="1">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"

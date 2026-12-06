@@ -526,7 +526,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
                premise is for. The +21 is attributed per file, and the independent review of the
                unscoped-count rise it carries, in that file's own per-directory note; it is not
                restated here. */
-            ['app' => 458, 'packages' => 45],
+            /* 458 -> 459 [2026-12-06, lane B's second merge]: the one `storeForProduct()`
+               statement. Both censuses moved by the same 1, which is what this premise exists to
+               say. */
+            ['app' => 459, 'packages' => 45],
+            /* 412 -> 413 in app/ on 2026-12-06 [`INV-002`, the BINDING ruling, same lane same
+               day]: ONE new `DB::table()` statement, `StockHolds::storeForProduct()`'s read of the
+               parent product's `store_id`. The live census moved with it and the reason is recorded
+               against `ServiceLayerRawQueryInventoryTest`'s own total, where it is classified as a
+               PROJECTION of the column rather than a predicate on it -- the ask-about-the-row shape,
+               deliberately unfiltered so that "another store's product" and "no such product" stay
+               distinguishable to the caller that compares them.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: it is NOT builder-raw -- a plain
+               `where(...)->value(...)` -- so it moves no blind-spot figure below. The two figures
+               that DO move below belong to the binding predicate and to the policy-aware aggregate,
+               and each says so at its own line. */
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -717,7 +731,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    parameter, so none is a dynamic fragment and the safe set below does not move.
                    `can widen` is unchanged at 2, which is the half of this file whose movement
                    would be a finding. */
-                'app builder-raw' => 93,
+                /* 93 -> 94 [2026-12-06, `INV-002`'s binding ruling]: ONE site, the binding gate's
+                   `whereRaw()`. The branch's own note is the reason it adds no store-less statement
+                   to the service-layer census: the predicate goes on a query the CALLER already
+                   owns rather than on a new `DB::table()` of its own. */
+                'app builder-raw' => 94,
+                /* 87 -> 88 [2026-12-06, `INV-002`, the binding ruling]: ONE new builder-raw
+                   site, `StockHolds::applyBindingTo()`'s `whereRaw(self::BINDING_SQL[$column], ...)`
+                   -- the correlated subquery that makes a reservation refuse a sale, placed INSIDE
+                   the conditional `UPDATE` the sale gate already ran. It is classified below as a
+                   `conjunctive filter`, which is the whole safety argument: it is ANDed onto a query
+                   already keyed on one product id and already requiring `product_stock >= ?`, so
+                   whatever it says it can only make the write match FEWER rows. It is also the one
+                   site in this census whose argument is not a string literal, so it carries a
+                   `DYNAMIC_RAW_FRAGMENTS` declaration -- a two-entry class constant behind a
+                   default-denial safe-set check, with every run-time value bound. */
                 /* 23 -> 24 [2026-12-06, `INV-002`]: `StockHolds::heldAcross()`'s
                    `DB::raw('SUM(quantity) as units')`, the one aggregate the reservation ledger
                    needs -- the held units per line, read in a single statement rather than one
@@ -732,7 +760,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    interpolated. They are counted here and NOT in `app builder-raw`, because
                    `DB::raw()` inside `->get()`/`->select()` is not one of the builder's own raw
                    methods -- the distinction these two figures exist to keep apart. */
-                'app DB::raw' => 28,
+                /* 28 -> 29 [2026-12-06, `INV-002`'s binding ruling]: one `DB::raw()` aggregate.
+                   Counted here and not in `app builder-raw` for the standing reason -- `DB::raw()`
+                   inside a select list is not one of the builder's own raw methods. */
+                'app DB::raw' => 29,
+                /* 24 -> 25 [2026-12-06, `INV-002`, the binding ruling]: a SECOND
+                   `DB::raw('SUM(quantity) as units')`, in `bindingHeldAcross()`. It is deliberately
+                   a second copy of `heldAcross()`'s aggregate and not a shared one, because the two
+                   answer DIFFERENT QUESTIONS: `heldAcross()` is *what is promised*, which the
+                   merchant's «المحجوزة» column and `InventoryQuantities` compose, and this one is
+                   *what will refuse a sale*, which is a subset filtered by the store's binding
+                   policy. Collapsing them would make a store on `off` either promise nothing or
+                   refuse everything. Same properties: constant string, nothing interpolated, and
+                   the `store_id` predicate is a bound `where` on `activeFor($store)`. A PROJECTION,
+                   so it cannot add a row. */
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
             ],
@@ -790,7 +831,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
            aggregates attributed in the map above. DERIVED from that map, so it is its sum and must
            never be reconciled on its own. */
         $this->assertSame(
-            142,
+            /* 142 -> 144 [2026-12-06, lane B's second merge]: the one builder-raw site and the one
+               `DB::raw()` aggregate above. DERIVED from the map, so it is its sum and must never be
+               reconciled on its own. */
+            144,
+        /* 132 -> 134 [2026-12-06, `INV-002`, the binding ruling]: TWO more -- the binding
+           predicate and the policy-aware aggregate, each itemised on its own figure above. DERIVED
+           from the map, so it is its sum and must never be reconciled on its own; it surfaced only
+           on the RE-RUN after the two bucket figures were moved, which is this total's own stated
+           hazard arriving once more. */
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1041,6 +1090,55 @@ class BuilderRawQueryVisibilityTest extends TestCase
             'count' => 2,
             'mechanism' => 'class-constant column through a throwing validator and the grammar\'s '
                 . 'own quoting; the bound is a validated bare numeral',
+        ],
+
+        /* A WHOLE STATEMENT FROM A TWO-ENTRY CONSTANT MAP, EVERY VALUE BOUND, AND NOTHING
+           CONCATENATED AT RUN TIME. [`INV-002`, the binding ruling of 2026-12-06.]
+
+           `StockHolds::applyBindingTo()`'s one fragment is
+
+               $query->whereRaw(self::BINDING_SQL[$column], array_merge([...], $slots, [...]))
+
+           and `BINDING_SQL` is a `private const` holding exactly two entries, `product_stock` and
+           `stock`, each the concatenation of a column name with `self::BINDING_TAIL` -- all of it
+           constant expressions evaluated once at class load. The detector calls this dynamic
+           because the argument is an array subscript rather than a string literal, which is the
+           whitelist being conservative in the right direction: *enumerate the safe set* means a
+           lookup looks the same as `$request->column`, and that is the correct default.
+
+           FOUR THINGS MAKE IT SAFE, and they are in the order they run:
+
+           1. `$column` CANNOT REACH THE SQL AT ALL. It is a key, not text: the method's own guard
+              is `if (! isset(self::BINDING_SQL[$column]) || ! self::available()) { return false; }`
+              -- a safe-set check with a DEFAULT DENIAL, so an unknown column adds no predicate
+              rather than an interpolated one. Both call sites pass a literal (`'product_stock'`,
+              `'stock'`) and `StockHoldLedgerTest::test_the_binding_predicate_has_one_slot_for_every_holder_type`
+              reddens if the vocabulary and the statement stop agreeing.
+           2. EVERY RUN-TIME VALUE IS A BOUND PARAMETER -- the store, the line key, the clock, one
+              slot per holder type, the exempt holder and the quantity. There is no `.` anywhere in
+              the call: the only concatenation in the whole feature is between two constants.
+           3. THE FRAGMENT NARROWS, AND IT NARROWS A WRITE. It is conjunctive with the
+              `->where('product_stock', '>=', $quantity)` applied immediately above it on a query
+              already keyed `whereKey($product->id)`, so whatever it says it can only make the
+              conditional `UPDATE` match FEWER rows. The failure direction of a mistake here is a
+              sale refused, never a row of another tenant's reached.
+           4. THE TENANT IT BINDS IS THE CALLER'S OWN RESOLVED STORE, never request input -- the
+              `$store` argument comes from the product row being decremented or, for a variant,
+              from `StockHolds::storeForProduct()`'s read of the PARENT product.
+
+           WHY RAW AT ALL: the predicate is a correlated subquery inside the conditional `UPDATE`,
+           and the builder cannot express `column - (SELECT SUM(...) ...) >= ?` in one statement.
+           That placement is the whole design and the measurement behind it is in `BINDING_SQL`'s
+           own docblock -- a read-then-compare guard with `lockForUpdate()` in front of it measured
+           WORSE than no guard at all on this project's MariaDB, because a plain read inside the
+           caller's transaction answers from a snapshot the caller pinned. A DML statement's reads
+           are CURRENT reads, so there is nothing here for a stale snapshot to spoil.
+           `verify-inv002-stock-holds-on-mysql.php` section H drives all three shapes on a real
+           engine and keeps the broken one as a permanent control. */
+        'app/Services/StockHolds.php' => [
+            'count' => 1,
+            'mechanism' => 'whole statement from a two-entry class constant behind a default-denial '
+                . 'safe-set check; every run-time value bound; conjunctive, so it can only narrow',
         ],
     ];
 
@@ -1355,7 +1453,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `orderByRaw('COUNT(*) DESC')` sites, all classified. A `COUNT`/`SUM` in a select
                    list and an ORDER BY cannot add a row to any result, which is this bucket's own
                    definition. */
-                'projection' => 89,
+                /* 89 -> 90 [2026-12-06]: the one `DB::raw()` aggregate, classified -- it cannot
+                   add a row to any result. */
+                'projection' => 90,
+                /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
+                   the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
+                   is the only one of these four whose movement would be a finding rather than
+                   bookkeeping. */
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
@@ -1378,7 +1482,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    four NARROW: a `HAVING` on a group count can only drop groups, and the e-mail
                    comparison can only drop rows. `can widen` stayed at 2, which is the key whose
                    movement would be a finding rather than bookkeeping. */
-                'conjunctive filter' => 89,
+                /* 89 -> 90 [2026-12-06]: the binding gate's `whereRaw()`, which NARROWS. `can
+                   widen` stayed at 2, which is the key whose movement would be a finding. */
+                'conjunctive filter' => 90,
+                /* 85 -> 86 [2026-12-06, `INV-002`, the binding ruling]: the binding predicate,
+                   classified. IT IS IN THIS BUCKET AND NOT IN `can widen`, and that is the claim
+                   worth checking rather than the count: the fragment's own text is
+                   `product_stock - COALESCE((SELECT SUM(...) ...), 0) >= ?`, a single comparison
+                   ANDed onto the existing `where`s with no `OR` and no trailing boolean, so it
+                   cannot admit a row the statement would otherwise have excluded. Its subquery
+                   names `product_stock_holds` only, carries that table's own `store_id` as a bound
+                   parameter, and appears in a SELECT position where it can contribute a NUMBER and
+                   not a row. `can widen` is UNCHANGED at 2. */
                 'can widen' => 2,
             ],
             $counts,

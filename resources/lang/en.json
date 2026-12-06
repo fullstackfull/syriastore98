@@ -7120,5 +7120,20 @@
     "That line is not one of this store's unmatched channel lines.": "That line is not one of this store's unmatched channel lines.",
     "That product was not found in this store.": "That product was not found in this store.",
     ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.": ":count are already claimed by another store on this platform. Check this channel's shop address: two stores cannot share one.",
-    "This coupon has been fully redeemed.": "This coupon has been fully redeemed."
+    "This coupon has been fully redeemed.": "This coupon has been fully redeemed.",
+    "Reserved for other orders": "Reserved for other orders",
+    "The last of these is being kept for orders that were placed earlier. Please check again soon — reservations are released if they are not collected.": "The last of these is being kept for orders that were placed earlier. Please check again soon — reservations are released if they are not collected.",
+    "Reserved units are kept for whoever they were promised to: a shopper is told they are reserved rather than out of stock.": "Reserved units are kept for whoever they were promised to: a shopper is told they are reserved rather than out of stock.",
+    "What a reservation does to a sale": "What a reservation does to a sale",
+    "Reservations always show here. This decides whether they also stop a shopper from buying the same units.": "Reservations always show here. This decides whether they also stop a shopper from buying the same units.",
+    "When units are reserved": "When units are reserved",
+    "Keep them for the order that claimed them (recommended)": "Keep them for the order that claimed them (recommended)",
+    "Keep them for anything that reserved them, baskets included": "Keep them for anything that reserved them, baskets included",
+    "Do not stop any sale; only record what is promised": "Do not stop any sale; only record what is promised",
+    "A reservation that has passed its date never stops a sale, whichever you choose.": "A reservation that has passed its date never stops a sale, whichever you choose.",
+    "Nothing is on the shelf. These units are promised and not yet received.": "Nothing is on the shelf. These units are promised and not yet received.",
+    "All of it is promised, so a shopper is told these units are reserved rather than out of stock.": "All of it is promised, so a shopper is told these units are reserved rather than out of stock.",
+    "Promised, but not enforced: a shopper can still buy these units.": "Promised, but not enforced: a shopper can still buy these units.",
+    "Saved. This store now decides whether a reservation stops a sale as you asked.": "Saved. This store now decides whether a reservation stops a sale as you asked.",
+    "Choose one of the listed options for what a reservation does to a sale.": "Choose one of the listed options for what a reservation does to a sale."
 }

@@ -1,9 +1,19 @@
-{{-- INV-002 — RESERVED STOCK: what is promised, to whom, and until when.
+{{-- INV-002 — RESERVED STOCK: what is promised, to whom, until when, and whether it stops a sale.
 
-     WHAT THIS SCREEN CANNOT DO IS THE FIRST THING IT SAYS. A reservation does not make or break a
-     sale: `products.product_stock` is still the only figure the sale gate reads, and the worst a
-     mistake here can do is make the shop look more committed than it is -- which the merchant fixes
-     by releasing the hold on this same screen.
+     THE FIRST PARAGRAPH OF THIS FILE SAID THE OPPOSITE UNTIL 2026-12-06 AND IS KEPT BECAUSE IT IS
+     WHAT THE SCREEN PROMISED ITS MERCHANT:
+
+         WHAT THIS SCREEN CANNOT DO IS THE FIRST THING IT SAYS. A reservation does not make or break
+         a sale: `products.product_stock` is still the only figure the sale gate reads, and the worst
+         a mistake here can do is make the shop look more committed than it is -- which the merchant
+         fixes by releasing the hold on this same screen.
+
+     The coordinator ruled that day that a hold binds, so a reservation CAN now refuse a checkout and
+     this screen is a control over whether the shop sells. Two things follow for the markup, and both
+     are the reason the cells below are shaped the way they are: the policy is shown and changed HERE
+     rather than in store settings, beside the promises it governs; and PROMISED and ENFORCED are
+     printed as different facts, because "0 free" is the same number for an empty shelf, a fully
+     promised shelf, and a promised shelf the store has chosen not to enforce.
 
      EVERY HOLD NAMES WHAT IT IS FOR AND WHEN IT ENDS, because the failure mode of a reservation
      ledger is not a wrong number but a hold nobody can account for: once a row exists that no event
@@ -35,8 +45,15 @@
 
     <div class="row">
         <div class="col-xl-5">
+            {{-- THE NOTE FOLLOWS THE POLICY, which is the honest version of a sentence that was
+                 flatly wrong the moment holds began to bind. It read *"Reserving units tells you
+                 they are promised. It does not change what a shopper may buy."* -- still true, and
+                 only for a store on `off`, so it is that store's sentence now rather than
+                 everybody's. The old key stays in the language files: it is the `off` wording. --}}
             <x-ss.card :title="__('Reserve units for something')"
-                :note="__('Reserving units tells you they are promised. It does not change what a shopper may buy.')">
+                :note="$bindingPolicy === \App\Services\StockHolds::BINDS_NOTHING
+                    ? __('Reserving units tells you they are promised. It does not change what a shopper may buy.')
+                    : __('Reserved units are kept for whoever they were promised to: a shopper is told they are reserved rather than out of stock.')">
                 @permission('Edit Products')
                     <form method="POST" action="{{ route('stock-hold.store') }}">
                         @csrf
@@ -108,6 +125,65 @@
                             <button type="submit" class="ss-btn ss-btn--primary">
                                 <i class="ti ti-lock" aria-hidden="true"></i>
                                 <span>{{ __('Reserve') }}</span>
+                            </button>
+                        </div>
+                    </form>
+                @else
+                    <p class="ss-muted mb-0">
+                        {{ __('You can see what is reserved, but not change it.') }}
+                    </p>
+                @endpermission
+            </x-ss.card>
+
+            {{-- `INV-002`, 2026-12-06 — WHAT A RESERVATION DOES TO A SALE.
+
+                 THE OPTIONS ARE THE SERVICE'S OWN VOCABULARY, iterated rather than written out, so
+                 a fifth policy cannot exist in the service and be unreachable on the screen -- the
+                 shape `StockHolds::BINDING_POLICIES` exists for. The wording of each option is here
+                 because only the screen knows how to say it to a merchant.
+
+                 WHY A MERCHANT WOULD CHOOSE EITHER, said on the screen rather than left to a guide:
+                 a shop with scarce handmade stock wants a promise to hold a unit; a high-turnover
+                 grocer does not want an abandoned basket freezing a shelf. The default is the strict
+                 reading because every hold this product can place today represents a real
+                 commitment -- see `StockHolds::COMMITMENT_HOLDER_TYPES`. --}}
+            <x-ss.card :title="__('What a reservation does to a sale')"
+                :note="__('Reservations always show here. This decides whether they also stop a shopper from buying the same units.')">
+                @permission('Edit Products')
+                    <form method="POST" action="{{ route('stock-hold.binding-policy') }}">
+                        @csrf
+
+                        <div class="ss-field">
+                            <label class="ss-label" for="hold-binding-policy">{{ __('When units are reserved') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            {{-- `aria-required`, not `required` alone: the marker above is
+                                 `aria-hidden`, so a screen reader is told by this attribute or not
+                                 at all. `RequiredFieldMarkerTest` asserts the pair. --}}
+                            <select class="ss-select" id="hold-binding-policy" name="binding_policy"
+                                    required aria-required="true">
+                                @foreach ($bindingPolicies as $ssPolicy)
+                                    <option value="{{ $ssPolicy }}" @selected($bindingPolicy === $ssPolicy)>
+                                        @switch($ssPolicy)
+                                            @case(\App\Services\StockHolds::BINDS_COMMITMENTS)
+                                                {{ __('Keep them for the order that claimed them (recommended)') }}
+                                                @break
+                                            @case(\App\Services\StockHolds::BINDS_ALL)
+                                                {{ __('Keep them for anything that reserved them, baskets included') }}
+                                                @break
+                                            @default
+                                                {{ __('Do not stop any sale; only record what is promised') }}
+                                        @endswitch
+                                    </option>
+                                @endforeach
+                            </select>
+                            <p class="ss-field__hint">
+                                {{ __('A reservation that has passed its date never stops a sale, whichever you choose.') }}
+                            </p>
+                        </div>
+
+                        <div class="ss-actionbar mt-3">
+                            <button type="submit" class="ss-btn ss-btn--secondary">
+                                <i class="ti ti-shield-check" aria-hidden="true"></i>
+                                <span>{{ __('Save') }}</span>
                             </button>
                         </div>
                     </form>
@@ -222,6 +298,32 @@
                                              view is how a reservation ledger double-counts. --}}
                                         <td data-ss-free="{{ $product->id }}">
                                             {{ \App\Http\Controllers\StockHoldController::freeToCommit(getCurrentStore(), $product->id, $held) }}
+
+                                            {{-- `INV-002`, 2026-12-06 -- NOTHING ON THE SHELF IS NOT
+                                                 THE SAME AS EVERYTHING PROMISED, and the figure 0
+                                                 is the same answer for both. The coordinator's
+                                                 condition for the binding ruling says so in terms:
+                                                 *"a merchant looking at the screen must be able to
+                                                 tell the difference"*. So the two cases get
+                                                 different sentences, and the binding one says what
+                                                 the shop will now DO rather than only what the
+                                                 figure is -- a reservation that refuses a shopper
+                                                 is a different thing from a note. --}}
+                                            @php
+                                                $ssLineHeld = (int) ($held[\App\Services\StockHolds::lineKey($product->id)] ?? 0);
+                                                $ssLineBinding = (int) ($bindingHeld[\App\Services\StockHolds::lineKey($product->id)] ?? 0);
+                                            @endphp
+
+                                            @if ($ssLineHeld > 0 && (int) $product->product_stock <= 0)
+                                                <span class="ss-stat__hint"
+                                                      data-ss-shelf-empty="{{ $product->id }}">{{ __('Nothing is on the shelf. These units are promised and not yet received.') }}</span>
+                                            @elseif ($ssLineBinding > 0)
+                                                <span class="ss-stat__hint"
+                                                      data-ss-binding="{{ $product->id }}">{{ __('All of it is promised, so a shopper is told these units are reserved rather than out of stock.') }}</span>
+                                            @elseif ($ssLineHeld > 0)
+                                                <span class="ss-stat__hint"
+                                                      data-ss-promise-only="{{ $product->id }}">{{ __('Promised, but not enforced: a shopper can still buy these units.') }}</span>
+                                            @endif
 
                                             {{-- THE OVER-COMMITMENT SENTENCE. A catalogue edit or a
                                                  channel import sets the stock figure absolutely and

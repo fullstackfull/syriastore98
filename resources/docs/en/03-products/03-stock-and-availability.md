@@ -47,10 +47,9 @@ Sometimes units are promised before there is an order: a customer who rang up an
 tomorrow, a repeat buyer you are holding a box for, goods set aside for a shop event. **Reserved
 stock** is where you record that, from the stock screen.
 
-A reservation is a note to yourself and to your staff, not a change to your stock. The recorded
-figure does not move — the units are still in the shop, and the shop will still sell them. What it
-changes is the figure on your own screens: beside what you have, you now see what is **free to
-reserve**, so you do not promise the same box twice.
+A reservation does not change your stock figure. The recorded number stays as it is — the units are
+still in the shop. What it changes is what is left for anybody else: beside what you have, you now
+see what is **free to reserve**, so you do not promise the same box twice.
 
 Every reservation names who or what it is for and when it ends. The date is not optional, and it is
 the part that keeps the feature honest: a reservation runs out by itself, so the figure corrects
@@ -59,9 +58,32 @@ units straight back into what is free. A reservation that was ended is kept in t
 than erased, because "we released it when the order was paid" and "there was never a reservation"
 are different answers to an unhappy customer.
 
-**It does not stop a sale.** A shopper can still buy a unit you have reserved — the shop sells
-against your recorded stock, exactly as it did before. If that is what you want, say so and it can
-be looked at; today the reservation is your record, not a lock on the shelf.
+### Whether a reservation stops a sale
+
+**By default it does.** If every unit of a product is promised, a shopper is told the last of them
+are **reserved for other orders** — not that you are out of stock. That difference matters in both
+directions: your customer learns the goods exist and may free up, and you are not told the shelf is
+empty when it is not.
+
+You decide this per shop, on the reserved-stock screen, under **What a reservation does to a sale**:
+
+- **Keep them for the order that claimed them** — the default. A unit promised to an order, a
+  deposit or a delivery you have accepted is kept for it. A basket nobody has committed to does not
+  hold anything.
+- **Keep them for anything that reserved them, baskets included.** Choose this if you sell one-of-a
+  kind or hand-made goods, where two shoppers reaching the same last item is a real problem.
+- **Do not stop any sale; only record what is promised.** Choose this if you turn over stock fast
+  and would rather sell the unit than hold it. Reservations still show on your screens; they simply
+  do not refuse anybody.
+
+Whichever you choose, **a reservation that has passed its date never stops a sale**. Nothing has to
+be cleaned up and no job runs in the background: the date does the work, so a reservation somebody
+forgot cannot freeze a shelf. Ending one by hand is immediate as well.
+
+Your screen tells you which case you are looking at, because the figure alone cannot. Where nothing
+is free you will see one of three sentences: *nothing is on the shelf* (the units are promised and
+not yet received), *all of it is promised, so a shopper is told these units are reserved rather than
+out of stock*, or *promised, but not enforced* — which is what the third option above looks like.
 
 ## Checking before you promise
 

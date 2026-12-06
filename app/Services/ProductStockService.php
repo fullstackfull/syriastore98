@@ -81,6 +81,53 @@ class ProductStockService
     public const OVERSOLD = 'applied_oversold';
 
     /**
+     * `INV-002`, 2026-12-06: THE UNITS ARE ON THE SHELF AND THEY ARE PROMISED TO SOMEBODY ELSE.
+     *
+     * A DIFFERENT FACT FROM {@see INSUFFICIENT} AND THE SHOPPER MUST NOT BE TOLD THE OTHER ONE.
+     * The coordinator's ruling of 2026-12-06 states the condition in those terms -- *"a unit held
+     * for someone else is not 'out of stock'"* -- so the refusal carries its own reason rather than
+     * borrowing the one that means the shelf is empty. `SaleAvailability::HELD_FOR_OTHERS` is the
+     * shopper-facing wording for the same fact, in both languages, and
+     * `InventoryQuantities::forProduct()`'s `over_committed` is the merchant-facing one.
+     *
+     * It is DERIVED AND NEVER GUESSED: {@see classifyRefusal()} re-reads the row only after the
+     * atomic `UPDATE` has already refused, so the classification cannot change what the gate did.
+     */
+    public const HELD_FOR_OTHERS = 'held_for_other_orders';
+
+    /**
+     * DID THE GATE REFUSE THE SALE? — ask this, never `=== INSUFFICIENT`.
+     *
+     * **THIS METHOD EXISTS BECAUSE ADDING {@see HELD_FOR_OTHERS} WOULD OTHERWISE HAVE BEEN A
+     * SILENT FREE ORDER, AND THE FIRST DRAFT OF THAT CHANGE WAS.** Two callers --
+     * `AppliesCartStockChanges::decrementStockOrFail()` and `PaymentService`'s copy -- discriminated
+     * on ONE reason:
+     *
+     *     if ($result['reason'] !== ProductStockService::INSUFFICIENT) {
+     *         // Nothing to decrement (no quantity, or no row). ... carrying on matches the old
+     *         // behaviour exactly.
+     *         return null;
+     *     }
+     *
+     * A new refusal reason therefore took the *carry on* exit: the hold would have refused the
+     * decrement, the comment would have read it as "nothing to decrement", and **the order would
+     * have been placed with the units never taken off the shelf** -- strictly worse than
+     * overselling, because the shop then ships goods it still counts as in stock. The comment
+     * asserted the opposite of what the branch did, which is how such a thing survives a review.
+     *
+     * SO THE SAFE SET IS ENUMERATED AND EVERYTHING ELSE IS A REFUSAL BY DEFAULT. Three reasons mean
+     * *do not abandon anything*: {@see APPLIED} and {@see OVERSOLD} took the stock, and
+     * {@see SKIPPED} means there was nothing to take. Any OTHER reason -- including one added after
+     * this sentence -- is a refusal, so the next one cannot acquire the wrong exit by being
+     * forgotten. `CLAUDE.md` §3 records that a list of dangerous spellings is always short by the
+     * one nobody thought of; this is the same rule applied to a reason code.
+     */
+    public static function refusedTheSale(mixed $reason): bool
+    {
+        return ! in_array($reason, [self::APPLIED, self::OVERSOLD, self::SKIPPED], true);
+    }
+
+    /**
      * Decrement a product's own stock.
      *
      * @param  \App\Models\Product $product A loaded Product. Its in-memory
@@ -113,18 +160,58 @@ class ProductStockService
         // guard there restores the exact pre-existing unguarded decrement rather
         // than abandoning an order whose money is already taken. The atomic
         // conditional UPDATE is still the only write; only its predicate changes.
+        $bound = false;
+
         if (($this->mustNotOversell($product) || $requireAvailability) && !$allowOversell) {
             $query->where('product_stock', '>=', $quantity);
+
+            /*
+             * `INV-002`, 2026-12-06 -- THE HOLD BINDS, AND IT BINDS INSIDE THIS SAME `if`.
+             *
+             * Two decisions are packed into that placement and both are deliberate:
+             *
+             *   1. **A PRODUCT THAT EXPLICITLY PERMITS OVERSELLING IS NOT MADE STRICTER BY A HOLD.**
+             *      The guard above is skipped for such a row because its merchant has said selling
+             *      past zero is acceptable, and `StockHolds::place()` lets the same row be HELD past
+             *      zero for the same reason. A hold that refused it would be a SECOND oversell
+             *      vocabulary for one column, which `ARCH-002` forbids and which `J74` settled.
+             *   2. **`$allowOversell` IS STILL ABSOLUTE.** That flag is set only by a caller past
+             *      the point where refusing is possible -- a post-capture order writer. A hold must
+             *      never abandon an order whose money is already taken; the merchant resolves that
+             *      from the stock screen, which is a figure being pessimistic rather than a payment
+             *      being lost.
+             *
+             * The predicate goes INSIDE the write, as a subquery on the statement that was already
+             * running: see `StockHolds::BINDING_SQL` for the measurement that rules out a
+             * read-then-compare guard and the `lockForUpdate()` in front of it, which measured
+             * WORSE than no guard at all on this project's own MariaDB.
+             */
+            $bound = StockHolds::applyBindingTo(
+                $query,
+                'product_stock',
+                $product->store_id ?? null,
+                $product->id,
+                $quantity,
+                StockHolds::NO_VARIANT,
+                $evidence['hold_holder_type'] ?? null,
+                $evidence['hold_holder_id'] ?? null
+            );
         }
 
         $affected = $query->decrement('product_stock', $quantity);
 
         if ($affected === 0) {
-            Log::warning('Stock decrement rejected: insufficient stock', [
-                'product_id' => $product->id,
-                'requested_quantity' => $quantity,
-                'stock_at_read_time' => $product->product_stock,
-            ]);
+            $refusal = $this->classifyRefusal(
+                $bound,
+                Product::class,
+                $product->id,
+                'product_stock',
+                $quantity,
+                $product->store_id ?? null,
+                (int) $product->id,
+                StockHolds::NO_VARIANT,
+                $evidence
+            );
 
             /* E13: A REFUSAL IS EVIDENCE TOO, and the most important kind. "The order tried and
                failed" is a different fact from "the order took stock", and a replacement built on
@@ -134,10 +221,10 @@ class ProductStockService
                 'direction' => \App\Services\StockMovement::OUT,
                 'quantity' => $quantity,
                 'applied' => false,
-                'outcome' => self::INSUFFICIENT,
+                'outcome' => $refusal,
             ]);
 
-            return $this->result(false, self::INSUFFICIENT, $quantity, null);
+            return $this->result(false, $refusal, $quantity, null);
         }
 
         $remaining = $this->refreshStock($product, Product::class, 'product_stock');
@@ -233,19 +320,44 @@ class ProductStockService
         // guard there restores the exact pre-existing unguarded decrement rather
         // than abandoning an order whose money is already taken. The atomic
         // conditional UPDATE is still the only write; only its predicate changes.
+        $bound = false;
+
         if (($this->mustNotOversell($variant) || $requireAvailability) && !$allowOversell) {
             $query->where('stock', '>=', $quantity);
+
+            /* `INV-002`, 2026-12-06 -- the hold binds. The two decisions packed into this
+               placement are set out in decrementProductStock(); they are the same here.
+
+               **THE STORE COMES FROM THE PARENT PRODUCT AND NEVER FROM `product_variants.store_id`,
+               WHICH IS NULLABLE.** `StockHolds::storeForProduct()` is the one place that rule is
+               implemented, and a NULL read as a tenant key is what made a variant's own reserved
+               figure answer 0 before 2026-12-06. */
+            $bound = StockHolds::applyBindingTo(
+                $query,
+                'stock',
+                StockHolds::storeForProduct($variant->product_id ?? null),
+                $variant->product_id ?? null,
+                $quantity,
+                $variant->id,
+                $evidence['hold_holder_type'] ?? null,
+                $evidence['hold_holder_id'] ?? null
+            );
         }
 
         $affected = $query->decrement('stock', $quantity);
 
         if ($affected === 0) {
-            Log::warning('Variant stock decrement rejected: insufficient stock', [
-                'variant_id' => $variant->id,
-                'product_id' => $variant->product_id ?? null,
-                'requested_quantity' => $quantity,
-                'stock_at_read_time' => $variant->stock,
-            ]);
+            $refusal = $this->classifyRefusal(
+                $bound,
+                ProductVariant::class,
+                $variant->id,
+                'stock',
+                $quantity,
+                StockHolds::storeForProduct($variant->product_id ?? null),
+                (int) ($variant->product_id ?? 0),
+                (int) $variant->id,
+                $evidence
+            );
 
             /* E13: A REFUSAL IS EVIDENCE TOO, and the most important kind. "The order tried and
                failed" is a different fact from "the order took stock", and a replacement built on
@@ -255,10 +367,10 @@ class ProductStockService
                 'direction' => \App\Services\StockMovement::OUT,
                 'quantity' => $quantity,
                 'applied' => false,
-                'outcome' => self::INSUFFICIENT,
+                'outcome' => $refusal,
             ]);
 
-            return $this->result(false, self::INSUFFICIENT, $quantity, null);
+            return $this->result(false, $refusal, $quantity, null);
         }
 
         $remaining = $this->refreshStock($variant, ProductVariant::class, 'stock');
@@ -445,6 +557,78 @@ class ProductStockService
                 'error' => $theLedgerIsUnreadable->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * WHY DID THE ATOMIC `UPDATE` REFUSE? -- `INV-002`, 2026-12-06.
+     *
+     * The coordinator's condition for the binding ruling is a shopper sentence: *"a unit held for
+     * someone else is not 'out of stock', and a merchant looking at the screen must be able to tell
+     * the difference between nothing on the shelf and everything promised"*. The gate answers only
+     * *"0 rows"*, which is the same answer for both facts, so this separates them.
+     *
+     * **IT RUNS ONLY AFTER THE REFUSAL AND IT CANNOT CHANGE IT.** The decision was made by the
+     * statement's own predicate; this is a read taken afterwards to choose words. So the read being
+     * one moment later than the write is harmless here in exactly the way it would be fatal in a
+     * guard -- which is the distinction `StockHolds::BINDING_SQL` was measured on.
+     *
+     * TWO EXISTING LOG MESSAGES ARE PRESERVED VERBATIM, not rephrased: both are rows in
+     * `docs/security/P01-OBSERVABILITY-INVENTORY.md` with a stated destination and reader, and
+     * `SecurityLogInventoryTest` ratchets that document in BOTH directions -- so rewording one here
+     * would redden a required gate as a deleted line, and the merchant's own saved searches would
+     * stop matching. The third message is new and is declared there with the other two.
+     */
+    private function classifyRefusal(
+        bool $bound,
+        string $modelClass,
+        mixed $rowId,
+        string $column,
+        int $quantity,
+        mixed $storeId,
+        int $productId,
+        int $variantId,
+        array $evidence
+    ): string {
+        $recorded = null;
+
+        if ($bound) {
+            $recorded = $modelClass::query()->whereKey($rowId)->value($column);
+        }
+
+        if ($bound && $recorded !== null && (int) $recorded >= $quantity) {
+            Log::warning('INV-002: stock decrement refused because the units are held for other orders', [
+                'model' => $modelClass,
+                'id' => $rowId,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'requested_quantity' => $quantity,
+                'stock_after_the_refusal' => (int) $recorded,
+                'held_against_a_sale' => StockHolds::bindingHeldFor($storeId, $productId, $variantId),
+                'binding_policy' => StockHolds::bindingPolicyFor($storeId),
+                'order_id' => $evidence['order_id'] ?? null,
+            ]);
+
+            return self::HELD_FOR_OTHERS;
+        }
+
+        if ($modelClass === ProductVariant::class) {
+            Log::warning('Variant stock decrement rejected: insufficient stock', [
+                'variant_id' => $rowId,
+                'product_id' => $productId,
+                'requested_quantity' => $quantity,
+                'stock_at_read_time' => $recorded,
+            ]);
+
+            return self::INSUFFICIENT;
+        }
+
+        Log::warning('Stock decrement rejected: insufficient stock', [
+            'product_id' => $rowId,
+            'requested_quantity' => $quantity,
+            'stock_at_read_time' => $recorded,
+        ]);
+
+        return self::INSUFFICIENT;
     }
 
     /**

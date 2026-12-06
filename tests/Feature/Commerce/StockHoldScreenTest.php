@@ -541,5 +541,228 @@ class StockHoldScreenTest extends SecurityTestCase
         $this->assertStringNotContainsString('Reserve units for something', $body,
             'an English string survives on the Arabic page, so a key is missing from ar.json -- '
             . 'which renders at HTTP 200 with English words in it and no error anywhere');
+
+        $this->assertStringContainsString('ما يفعله الحجز بعملية البيع', $body,
+            'the binding-policy control is not on the Arabic page, so the merchant who can stop '
+            . 'their own shop selling cannot read the setting that does it');
+    }
+
+    // ───────────────────────────────────── WHETHER A RESERVATION STOPS A SALE: THE MERCHANT'S DOOR
+
+    /**
+     * THE DOOR SAVES EACH POLICY, AND THE SCREEN SHOWS WHICH ONE IS IN FORCE.
+     *
+     * The ruling of 2026-12-06 made a hold refuse a checkout *"as a per-store policy"*, on the
+     * directive's own instruction to prefer a configurable policy where merchants legitimately
+     * differ: a scarce-handmade-stock shop wants a basket to hold a unit, a high-turnover grocer
+     * does not want an abandoned basket freezing a shelf. A policy nobody can set is neither.
+     */
+    public function test_a_merchant_chooses_what_a_reservation_does_to_a_sale(): void
+    {
+        $f = $this->merchant();
+
+        $this->assertSame(
+            StockHolds::BINDS_COMMITMENTS,
+            StockHolds::bindingPolicyFor($f['store']->id),
+            'premise: a store that has chosen nothing reads as the strict default'
+        );
+
+        foreach ([StockHolds::BINDS_ALL, StockHolds::BINDS_NOTHING, StockHolds::BINDS_COMMITMENTS] as $policy) {
+            $this->actingAs($f['merchant'])->post(route('stock-hold.binding-policy'), [
+                'binding_policy' => $policy,
+            ]);
+
+            $this->assertSame(
+                'Saved. This store now decides whether a reservation stops a sale as you asked.',
+                session('error') ?? session('success'),
+                'saving ' . $policy . ' was refused'
+            );
+
+            /* READ THROUGH THE SERVICE, not the table: `Setting` is `Cachable`, and the point of
+               the assertion is what the NEXT request will resolve. */
+            $this->assertSame(
+                $policy,
+                StockHolds::bindingPolicyFor($f['store']->id),
+                'the store still resolves a different policy than the one just saved, so the form '
+                . 'reports success and changes nothing -- the shape a control has when it is '
+                . 'decoration'
+            );
+        }
+
+        $body = $this->body($this->actingAs($f['merchant'])->get(route('stock-hold.index')));
+
+        $this->assertStringContainsString('What a reservation does to a sale', $body);
+
+        /* THE OPTION IN FORCE IS THE ONE MARKED, asserted on the attribute pair rather than on the
+           bare word *selected*, which this page also contains in *"No store is selected"* -- a
+           needle satisfied by an unrelated sentence is the census-reads-prose trap in an HTML
+           assertion. The last saved policy above is the strict default, so that is the one. */
+        $this->assertStringContainsString(
+            'value="' . StockHolds::BINDS_COMMITMENTS . '" selected>',
+            $body,
+            'no option is marked as the one in force, so the merchant cannot see what the store '
+            . 'does today'
+        );
+        $this->assertStringNotContainsString(
+            'value="' . StockHolds::BINDS_NOTHING . '" selected>',
+            $body,
+            'a policy the store is not on is shown as the one in force'
+        );
+    }
+
+    /** A word outside the vocabulary gets its OWN sentence, not the placing form's. */
+    public function test_an_unknown_policy_is_refused_with_its_own_sentence(): void
+    {
+        $f = $this->merchant();
+
+        $this->actingAs($f['merchant'])->post(route('stock-hold.binding-policy'), [
+            'binding_policy' => 'whatever_the_caller_sent',
+        ]);
+
+        $this->assertSame(
+            'Choose one of the listed options for what a reservation does to a sale.',
+            session('error'),
+            'the refusal does not name THIS form. `StockHolds::MALFORMED` is also what a broken '
+            . 'HOLD returns, and that constant\'s other sentence asks for a product, a quantity '
+            . 'and an expiry -- a true sentence about a different form, which a merchant cannot act '
+            . 'on'
+        );
+
+        $this->assertSame(
+            StockHolds::BINDS_COMMITMENTS,
+            StockHolds::bindingPolicyFor($f['store']->id),
+            'a word the platform does not know was stored, so the store now resolves the strict '
+            . 'default by accident rather than by rule'
+        );
+
+        /* AND AN EMPTY POST IS THE SAME FACT, not a 500 and not a silent save. */
+        $this->actingAs($f['merchant'])->post(route('stock-hold.binding-policy'), []);
+
+        $this->assertSame(
+            'Choose one of the listed options for what a reservation does to a sale.',
+            session('error')
+        );
+    }
+
+    /**
+     * THE WRITE PERMISSION, AND THIS CASE IS WHY THE GATE WAS CHANGED.
+     *
+     * The first draft of `StockHoldController::bindingPolicy()` gated on `Manage Products`, this
+     * screen's READ permission, on the reasoning that it is *"the same gate the rest of this screen
+     * carries"* — which is true of the LIST and false of every write. A read-only member could have
+     * moved the store to `off` and sold units already promised to a paid order, or to `all` and
+     * frozen every shelf a basket touches.
+     */
+    public function test_setting_the_policy_requires_the_write_permission(): void
+    {
+        $f = $this->merchant();
+
+        $reader = $this->makeMerchant();
+        $this->makeStore($reader);
+        $this->grantPermission(User::find($reader->id), 'Manage Products');
+        $reader = User::find($reader->id);
+        $reader->current_store = $f['store']->id;
+        $reader->save();
+
+        $this->actingAs($reader)->post(route('stock-hold.binding-policy'), [
+            'binding_policy' => StockHolds::BINDS_NOTHING,
+        ]);
+
+        $this->assertSame('Permission denied.', session('error'));
+        $this->assertSame(
+            StockHolds::BINDS_COMMITMENTS,
+            StockHolds::bindingPolicyFor($f['store']->id),
+            'a principal holding only the READ permission decided whether this shop enforces its '
+            . 'own reservations'
+        );
+    }
+
+    /** One store's choice is not another's, and the setting is the thing that must not leak. */
+    public function test_one_stores_policy_does_not_decide_anothers(): void
+    {
+        $f = $this->merchant();
+
+        $other = $this->makeMerchant();
+        $otherStore = $this->makeStore($other);
+        $this->grantPermission(User::find($other->id), 'Edit Products');
+        $other = User::find($other->id);
+        $other->current_store = $otherStore->id;
+        $other->save();
+
+        $this->actingAs($other)->post(route('stock-hold.binding-policy'), [
+            'binding_policy' => StockHolds::BINDS_NOTHING,
+        ]);
+
+        $this->assertSame(StockHolds::BINDS_NOTHING, StockHolds::bindingPolicyFor($otherStore->id),
+            'premise: the other merchant did not save their own policy');
+
+        $this->assertSame(
+            StockHolds::BINDS_COMMITMENTS,
+            StockHolds::bindingPolicyFor($f['store']->id),
+            'one store switching its reservations off switched them off for another store too, '
+            . 'which would sell units this merchant had promised'
+        );
+    }
+
+    /**
+     * THE THREE SENTENCES IN THE FREE-TO-RESERVE CELL, which are three different facts that all
+     * print the figure 0 — the coordinator's condition that *"a merchant looking at the screen must
+     * be able to tell the difference between nothing on the shelf and everything promised"*.
+     *
+     * Keyed on the `data-ss-*` hooks rather than on the prose, so a wording change does not read as
+     * a missing state, and asserted as MUTUALLY EXCLUSIVE: two of these on one row would be the
+     * screen saying both that a shopper is refused and that a shopper is not.
+     */
+    public function test_the_screen_distinguishes_an_empty_shelf_from_an_enforced_promise(): void
+    {
+        $f = $this->merchant();
+        $store = (int) $f['store']->id;
+
+        $empty = $this->product($store, 0, 'allow');
+        $enforced = $this->product($store, 4);
+        $recorded = $this->product($store, 4);
+
+        $this->assertSame('', StockHolds::place([
+            'store_id' => $store, 'product_id' => $empty, 'quantity' => 3,
+            'holder_type' => StockHolds::HOLDER_MERCHANT_COMMITMENT, 'holder_id' => 'r-empty',
+            'expires_at' => now()->addDays(5)->format('Y-m-d'),
+        ]));
+        $this->assertSame('', StockHolds::place([
+            'store_id' => $store, 'product_id' => $enforced, 'quantity' => 4,
+            'holder_type' => StockHolds::HOLDER_MERCHANT_COMMITMENT, 'holder_id' => 'r-enforced',
+            'expires_at' => now()->addDays(5)->format('Y-m-d'),
+        ]));
+        $this->assertSame('', StockHolds::place([
+            'store_id' => $store, 'product_id' => $recorded, 'quantity' => 4,
+            'holder_type' => StockHolds::HOLDER_MERCHANT_COMMITMENT, 'holder_id' => 'r-recorded',
+            'expires_at' => now()->addDays(5)->format('Y-m-d'),
+        ]));
+
+        $body = $this->body($this->actingAs($f['merchant'])->get(route('stock-hold.index')));
+
+        $this->assertStringContainsString('data-ss-shelf-empty="' . $empty . '"', $body,
+            'a product with nothing on the shelf and units promised says nothing about which of '
+            . 'the two the zero is');
+        $this->assertStringContainsString('data-ss-binding="' . $enforced . '"', $body,
+            'a fully promised product that WILL refuse a shopper does not say so');
+
+        /* AND NOT THE OTHER TWO on the same row: one fact per row. */
+        $this->assertStringNotContainsString('data-ss-binding="' . $empty . '"', $body);
+        $this->assertStringNotContainsString('data-ss-shelf-empty="' . $enforced . '"', $body);
+
+        /* THE THIRD SENTENCE NEEDS THE POLICY OFF, which is the state that reads identically to an
+           enforced one without it: promised, still sellable. */
+        $this->actingAs($f['merchant'])->post(route('stock-hold.binding-policy'), [
+            'binding_policy' => StockHolds::BINDS_NOTHING,
+        ]);
+
+        $body = $this->body($this->actingAs($f['merchant'])->get(route('stock-hold.index')));
+
+        $this->assertStringContainsString('data-ss-promise-only="' . $recorded . '"', $body,
+            'a store that records promises without enforcing them looks exactly like one that '
+            . 'enforces them, so the merchant cannot tell whether a shopper will be refused'
+        );
+        $this->assertStringNotContainsString('data-ss-binding="' . $recorded . '"', $body,
+            'the screen claims a promise is enforced in a store that has switched enforcement off');
     }
 }

@@ -106,31 +106,16 @@ Each of these has produced a real defect. Do not assume the framework default.
 
 **Wrong about `DeliveryBoy` and silent about eight more until 2026-11-24, when an adversarial verifier refused it; `tests/Unit/Tenancy/ClaudeMdScopedModelClaimTest` now re-measures every row against the booted container, in both directions.**
 
-`StoreScope::isActiveFor()` short-circuits for a model that is not in `config/tenancy.php`'s
-`scoped_models`, so **`Product` and `Category` add no predicate for ANY principal** — yet
-`getGlobalScopes()` answers `[StoreScope]` for both, so checking *that* asks the wrong question.
-`Product::find($id)` reaches every tenant's catalogue (the S19 stock drain) and `Category` is why
-`sub_category` needed a predicate (GAP-234); **no scope at all** is how a bare `find($id)` deleted any store's review (GAP-242) and priced a quote from any customer's address (GAP-243/235).
+`StoreScope::isActiveFor()` short-circuits for a model absent from `scoped_models`, so **`Product` and `Category` add no predicate for ANY principal** while `getGlobalScopes()` still answers `[StoreScope]` for both — which is why checking *that* asks the wrong question. `Product::find($id)` reaches every tenant's catalogue (the S19 stock drain); `Category` is why `sub_category` needed a predicate (GAP-234); **no scope at all** is how a bare `find($id)` deleted any store's review (GAP-242) and priced a quote from any customer's address (GAP-243/235).
 
-The ELEVEN that *do* filter matter for **assertions** (this said "two"): a plain
-`Customer::find()`, `Cart::find()` or `SupportTicket::find()` in a test answers against whichever
-tenant happens to be resolved, not against the table, so an "it is gone" assertion passes whether
-or not the fix works. That cost a real false reading — a cart test reported a store-B row deleted
-while the raw table still held it. Assert through `withoutGlobalScopes()`.
+The ELEVEN that *do* filter matter for **assertions** (this said "two"): a plain `Customer::find()`, `Cart::find()` or `SupportTicket::find()` answers against whichever tenant happens to be resolved, not against the table, so an "it is gone" assertion passes whether or not the fix works — a cart test reported a store-B row deleted while the raw table still held it. Assert through `withoutGlobalScopes()`.
 
 **Schema**
 
 - **The migrations are not the schema, and a migration's WORDING is not its column.** This file claimed `delivery_boys` lacks both commission columns; the dump refuted it. And **`$table->float()` emits a MySQL `double`** — measured on MariaDB 10.11, `2500000.49` round-trips exactly — so money off such a column is NOT `MetricCaveat::FLOAT_PRECISION`'s basis; a caveat was attached and withdrawn on exactly that. Check `Schema::hasColumn()`, a dump, and `SHOW CREATE TABLE`.
 - `customers.password_otp` is `INTEGER` but the web reset writes a 60-char bcrypt hash (P01-SEC-13,
   migration prepared, **not applied**).
-- **GATE F is CLOSED (2026-11-02).** All 15 tables and 3 columns have migrations whose structure is
-  **measured, not inferred** (`App\Support\Database\GateFProductionSchema` carries
-  `docs/GATE-F-VERIFIED-SCHEMA.md` §2 verbatim). Promotion is a **no-op against production by
-  design**: it aligns *fresh* environments and reconciles nothing live. Each migration calls
-  `GateFSchemaGuard::assertCompatible()` rather than trusting `hasTable()` and **throws** naming
-  every disagreement; every `down()` is a documented no-op — two drafts dropped a column *because*
-  it existed and a rollback destroyed 45 `cost_price` values. Proved on a real server by
-  `verify-gate-f-migrations-on-mysql.php` (29 checks, 0 failed).
+- **GATE F is CLOSED (2026-11-02).** All 15 tables and 3 columns have migrations whose structure is **measured, not inferred** (`App\Support\Database\GateFProductionSchema` carries `docs/GATE-F-VERIFIED-SCHEMA.md` §2 verbatim). Promotion is a **no-op against production by design**: it aligns *fresh* environments and reconciles nothing live. Each migration calls `GateFSchemaGuard::assertCompatible()` rather than trusting `hasTable()` and **throws** naming every disagreement; every `down()` is a documented no-op — two drafts dropped a column *because* it existed and a rollback destroyed 45 `cost_price` values. Proved on a real server by `verify-gate-f-migrations-on-mysql.php`.
 - **A ROW LOCK TAKEN BEFORE A PLAIN `COUNT(*)` IS WORSE THAN NO LOCK, AND "PUT THE LOCK FIRST" IS
   NOT THE CORRECTION** (2026-12-06, measured on MariaDB 10.11 by
   `verify-coupon-redemption-cap-on-mysql.php`, 8 concurrent redemptions of a coupon capped at 1).
@@ -278,54 +263,28 @@ exception; `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` traces which do and which do 
 
 **Committed, so it works in every environment:**
 
-- **`.claude/skills/store-syria-laravel-tenancy/`** — the counter-intuitive facts of this codebase
-  (Laratrust vs spatie, the operator-first ordering, which models are really scoped, which request
-  key a handler reads, the four ways a test passes for the wrong reason, how censuses fail). Read
-  it before adding a controller, policy, middleware or query scope, and before reviewing anything
-  that touches authorization or tenancy.
-- **`.claude/agents/tenant-authz-reviewer.md`** — the read-only reviewer. Use it before committing
-  any change to authorization, tenancy, a route's middleware, an order, a payment, or a handler
-  that reads an id from request input. Three of the last four packages had a defect found only by
-  this review, two of them *in the fix itself*.
+- **`.claude/skills/store-syria-laravel-tenancy/`** — section 1's facts at length, plus the four ways a test passes for the wrong reason and how censuses fail. Read it before adding a controller, policy, middleware or query scope, and before reviewing anything that touches authorization or tenancy.
+- **`.claude/agents/tenant-authz-reviewer.md`** — the read-only reviewer. Use it before committing any change to authorization, tenancy, a route's middleware, an order, a payment, or a handler that reads an id from request input. Three of the last four packages had a defect found only by this review, two of them *in the fix itself*.
 - **`.claude/commands/tenant-check.md`** — `/tenant-check`.
 
 **Vendored from `superpowers` (MIT), owner-approved as a three-skill subset. Committed, so these
 work everywhere too** — pinned by content hash with every modification disclosed in
 `.claude/skills/PROVENANCE.md`:
 
-- **`test-driven-development`** — failing test first. **This project is stricter:** after the fix,
-  revert it and confirm the test fails again. The skill's rule catches a test that never ran; ours
-  catches a test that passes for the wrong reason, which is the one that has actually bitten here.
-- **`systematic-debugging`** — root cause before fix, one hypothesis at a time, stop and reconsider
-  the architecture after three failed fixes. Its `root-cause-tracing.md` was localised on vendoring
-  to name the pollution this codebase really produces: a process-global Composer `ClassLoader` after
-  `loadAddons()`, `Cachable` models under `CACHE_STORE=array`, and memoised container bindings.
-- **`verification-before-completion`** — evidence before claims. The same rule as "claim only what
-  you executed" below, and worth having twice.
+- **`test-driven-development`** — failing test first, and **this project is stricter:** after the fix, revert it and confirm the test fails again. Theirs catches a test that never ran; ours catches a test that passes for the wrong reason, which is the one that has actually bitten here.
+- **`systematic-debugging`** — root cause before fix, one hypothesis at a time, stop and reconsider the architecture after three failed fixes. Its `root-cause-tracing.md` was localised on vendoring to name the pollution this codebase really produces: a process-global Composer `ClassLoader` after `loadAddons()`, the model caching above, and memoised container bindings.
+- **`verification-before-completion`** — evidence before claims.
 
-Twelve of upstream's fifteen were rejected, most for a second plan tree beside the ledger, two for
-running `git merge`/`git push`. **There is no vendored planning skill, deliberately** — use the ledger.
+Twelve of upstream's fifteen were rejected, most for a second plan tree beside the ledger, two for running `git merge`/`git push`. **There is no vendored planning skill, deliberately** — use the ledger.
 
-**Design skills, committed on the owner's instruction (Phase 02), so these work everywhere too:**
-`frontend-design` (hash-pinned in `skills-lock.json`), `ui-ux-pro-max`, `design`, `design-system`,
-`ui-styling`, `brand`, `banner-design`, `slides`. `frontend-design` for aesthetic direction,
-`ui-ux-pro-max` for patterns, typography and accessibility. They **advise** the Store Syria Design
-System (`public/css/store-syria-ds.css`, `docs/design-system/`), which stays authoritative.
+**Design skills, committed on the owner's instruction (Phase 02), so these work everywhere too:** `frontend-design` (hash-pinned in `skills-lock.json`), `ui-ux-pro-max`, `design`, `design-system`, `ui-styling`, `brand`, `banner-design`, `slides`. `frontend-design` for aesthetic direction, `ui-ux-pro-max` for patterns, typography and accessibility. They **advise** the Store Syria Design System (`public/css/store-syria-ds.css`, `docs/design-system/`), which stays authoritative.
 
-**Unlike the vendored subset they are not egress-free** — they reference external documentation,
-font and API hosts, one of them an AI image API behind a credential. The host set is ratcheted by
-`ClaudeConfigurationTest::test_the_design_skills_declare_every_external_host_they_reference`: a new
-host fails CI so somebody reads it. Phase 02 has called none of them.
+**Unlike the vendored subset they are not egress-free** — they reference external documentation, font and API hosts, one of them an AI image API behind a credential. The host set is ratcheted by `ClaudeConfigurationTest::test_the_design_skills_declare_every_external_host_they_reference`: a new host fails CI so somebody reads it. Phase 02 has called none of them.
 
 **Still absent, so do not write against them:** `laravel-best-practices`,
 `claude-automation-recommender`. This section has been wrong in BOTH directions, so a test asserts it.
 
-The full evaluation of twelve candidates — each read from its real upstream for license, install
-mechanics, hooks, egress and credentials — is `docs/tooling/SKILLS-MANIFEST.md`, with routing rules
-and nine prohibitions in `docs/tooling/SKILL-USAGE-POLICY.md`. **One is
-adopted** (the superpowers subset above). Every other candidate is rejected or deferred, and all of
-them are now settled by an owner decision recorded in the manifest — so do not re-ask, and do not
-install anything else without a new one.
+The full evaluation of all twelve candidates, each read from its real upstream for license, install mechanics, hooks, egress and credentials, is `docs/tooling/SKILLS-MANIFEST.md`, with routing rules and nine prohibitions in `docs/tooling/SKILL-USAGE-POLICY.md`. **One is adopted** (the superpowers subset above); every other candidate is rejected or deferred by an owner decision recorded there — so do not re-ask, and install nothing else without a new one.
 
 Two standing conditions worth knowing without opening the policy: **`context7` is permitted for
 public framework documentation only** — a query may name a package and version, never this

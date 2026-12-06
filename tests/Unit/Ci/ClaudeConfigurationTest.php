@@ -654,6 +654,28 @@ class ClaudeConfigurationTest extends TestCase
          *      ("authorization, tenancy, a route's middleware, an order, a payment, or a handler
          *      that reads an id from request input").
          *
+         * IT BIT AGAIN ON 2026-12-06 AT 338 BY `wc -l`, AND THE LIMIT WAS TIGHTENED RATHER THAN
+         * RAISED -- 325 -> 310, which is the opposite of the 2026-11-16 precedent above and is
+         * recorded here for the same reason. SIX restated blocks were compressed, every one of them
+         * prose that is stated more fully elsewhere in the same file, and NOT ONE of them a figure
+         * any test reads: the `StoreScope::isActiveFor()` paragraph (it re-explained the two columns
+         * of the scoped-model table immediately above it); the GATE F bullet's trailing
+         * `(29 checks, 0 failed)`, which is the harness's own output and is in the harness; the
+         * tenancy SKILL's contents list, which enumerated section 1's headings back at the reader;
+         * `verification-before-completion`'s admission that it is "the same rule ... and worth
+         * having twice"; `systematic-debugging`'s restatement of the model-caching section four
+         * screens above it; and the skills manifest's two sentences that both said every other
+         * candidate is settled by an owner decision. 338 -> 297 by `wc -l`, and MOST OF THAT IS
+         * RE-WRAPPING RATHER THAN DELETION: those blocks were hard-wrapped at 100 columns while the
+         * paragraphs around them are single lines, so unwrapping them cost nothing a reader can see
+         * and this ratchet counts LINES. That is worth knowing before anyone reads a 41-line drop as
+         * 41 lines of lost content -- compare the two revisions rather than the counts.
+         *
+         * 310 leaves thirteen lines, deliberately more than the ONE below: ten implementation lanes
+         * were in flight when this was measured, each of which may own a line or two of section 1,
+         * and a ratchet that reddens every lane at once gets raised instead of obeyed. It still
+         * bites: the file cannot grow by half a screen.
+         *
          * 325 -> 322 by `wc -l`, so the headroom is ONE line: adding two fails this again. That is
          * measured rather than reasoned, by `tests/Support/bin/mutate-g1-claude-md-length-ratchet.py`.
          * The five tests that read CLAUDE.md's content -- this file, `MasterPlanTraceabilityCountsTest`,
@@ -664,7 +686,7 @@ class ClaudeConfigurationTest extends TestCase
          * asserted from the document, and shortening one of those is a silent lie rather than a
          * shorter file.
          */
-        $this->assertLessThan(325, count(explode("\n", $claudeMd)),
+        $this->assertLessThan(310, count(explode("\n", $claudeMd)),
             'CLAUDE.md has grown into a second copy of docs/. It is meant to be the short list of '
             . 'what will bite you, pointing at the full analysis. Compress before raising this.');
 

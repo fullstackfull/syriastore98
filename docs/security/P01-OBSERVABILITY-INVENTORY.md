@@ -115,7 +115,20 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 425 lines
+### `warning` — 426 lines
+
+> **[2026-12-06, INTEGRATION, THIRD PASS] 425 -> 426, ONE LINE, AND THE TWO BRANCHES' HEADINGS SAID
+> 425 AND 413.** This branch's own paragraph below is right about its own tree (412 -> 413, one
+> `INV-002` line) and thirteen short against the merge, for the same reason the second pass records:
+> a lane measures its own tree and cannot see the other eleven. The heading is **RE-DERIVED BY THE
+> INSTRUMENT**, not by arithmetic -- and the way it was derived is worth stating, because my first
+> attempt was a second copy of the counter and it was wrong in both directions. I wrote an ad-hoc
+> row counter and it read `critical` 41 and `warning` 483 against a real 40 and 426, because it
+> counted every table row in the section rather than the rows whose first cell is a backticked
+> `app/` path, which is the rule `SecurityLogInventoryTest` itself applies. **A second copy of an
+> instrument is the same hazard as a second copy of a figure.** So the number here is the one the
+> test's own failure message states, read by putting the previous head's figure in the heading and
+> letting the test name the difference.
 
 > **[2026-12-06, INTEGRATION, SECOND PASS] THE HEADING ENDED AT 425, NOT AT ANY LANE'S FIGURE —
 > FOUR LANES, ELEVEN LINES, AND THREE OF THEM ARRIVED UNDOCUMENTED.** The paragraph above records 412 -> 414 from two
@@ -146,6 +159,29 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > 454 documented across all levels, 0 re-keyed, so no row needed a new destination or reader.
 > **THE RULE FOR THE NEXT MERGE: two branches that agree on a figure can still both be wrong about
 > the merged tree — count the rows.**
+
+> **[2026-12-06, LATER THE SAME DAY] 412 -> 413. ONE LINE, FROM THE SAME `INV-002` SLICE AFTER THE
+> COORDINATOR RULED THAT A HOLD BINDS.** `ProductStockService::classifyRefusal()`'s *"INV-002: stock
+> decrement refused because the units are held for other orders"*. **IT IS A NEW FACT AND NOT A
+> RE-WORDING, AND THAT IS WHY THE TWO PRE-EXISTING REFUSAL LINES BESIDE IT WERE LEFT BYTE FOR
+> BYTE:** *"Stock decrement rejected: insufficient stock"* now has a sibling that means something
+> different — the units were ON THE SHELF and promised to somebody else — and an operator reading
+> the old message about a held refusal would conclude the shop was out of stock and go looking for
+> goods that are standing there. The two old messages are rows in this inventory, so re-using either
+> would also have been a silent change to a declared line.
+> **DESTINATION: the single unrotated `storage/logs/laravel.log`, with no retention and no alerting
+> — §2's finding applies to this line exactly as it does to the other 412, and nothing in the
+> binding ruling improves it.** **READER: the platform operator, when a merchant reports that a
+> shopper was refused a product the shelf still holds** — this line is the only record that
+> distinguishes that refusal from an empty shelf, and the merchant's own surface for it is the
+> stock-hold screen's *"All of it is promised"* sentence. It carries no customer name, address or
+> price: the context is the store id, the product and variant ids, the quantity asked for, the
+> recorded column figure and the units held.
+> **WHY A `warning` AND NOT AN `info`:** a bound refusal is a sale the shop declined while holding
+> the goods, which is a merchant decision working as configured in the common case and a stuck or
+> orphaned hold in the case worth looking at — and the two are indistinguishable from the gate.
+> Expiry-on-read bounds the damage (a lapsed hold stops binding with no sweep), so this is never a
+> permanent block; it is still a declined sale, which `info` would bury.
 > **[2026-12-06] 410 -> 412. TWO LINES, FROM `INV-002`, THE STOCK-HOLD LEDGER.** Both are
 > `warning`. `StockHolds::place()`'s *"stock hold not recorded: no store"* fires when a hold is
 > asked for with no resolvable store, which the service refuses rather than filing under a guessed
@@ -668,6 +704,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ProductStockService.php` | Warehouse sourcing was not recorded for a stock decrement |
 | `app/Services/ProductStockService.php` | Could not flush the model cache after a stock change |
 | `app/Services/ProductStockService.php` | INV-002: a consumed stock hold could not be released |
+| `app/Services/ProductStockService.php` | INV-002: stock decrement refused because the units are held for other orders |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no gateway refund was made |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: a driver exists and was not asked |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no provider settlement evidence |

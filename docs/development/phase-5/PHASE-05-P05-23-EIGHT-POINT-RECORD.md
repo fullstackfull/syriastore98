@@ -151,6 +151,7 @@ the cell asks whether there is something to run, not for a bibliography.
 - **`P5-13`** — D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED**
   - `tests/Support/bin/mutate-mkt005-ledger.py` (mapped by `NormaliseRewardRedemptionFlag`)
   - `tests/Support/bin/mutate-gap389-relay-channel.py` (mapped by `PaymentController`)
+  - `tests/Support/bin/mutate-inv002-stock-holds.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-j4-shared-capture-predicate.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-b2-identity-and-finding4.py` (mapped by `PaymentService`)
