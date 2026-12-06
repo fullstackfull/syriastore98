@@ -3157,6 +3157,8 @@ class Utility extends Model
             "Manage Campaigns",
             /* `MKT-005`. The referral programme report's name. Same treatment, same reason. */
             "Manage Referrals",
+            /* `MKT-005`. The loyalty rules screen. Same treatment, same reason. */
+            "Manage Loyalty",
             "Manage Woocommerce",
             "Manage Woocommerce Category",
             "Create Woocommerce Category",
@@ -3446,6 +3448,13 @@ class Utility extends Model
              * from staff who manage coupons.
              */
             "Manage Referrals",
+            /*
+             * `MKT-005`. THE LOYALTY RULES, AND A SEPARATE NAME FOR THE SAME REASON ONE STEP
+             * STRONGER: these rules decide what every shopper earns and what a point is worth when
+             * they spend it, so the screen is a money control. A merchant may reasonably let staff
+             * run coupons without letting them change the earn rate.
+             */
+            "Manage Loyalty",
             'Manage Flash Sale',
             'Create Flash Sale',
             'Delete Flash Sale',

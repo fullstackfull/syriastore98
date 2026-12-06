@@ -2395,6 +2395,22 @@ Route::get(
     Route::get('marketing/referrals', [\App\Http\Controllers\ReferralProgrammeController::class, 'index'])
         ->name('marketing.referrals.index');
 
+    /*
+     * `MKT-005` — «نقاط ولاء». THE MERCHANT'S LOYALTY RULES. ONE READ AND ONE WRITE.
+     *
+     * UNLIKE THE REFERRAL SCREEN THIS ONE HAS A WRITER, and the difference is the table: the
+     * referral rule lives in vendored-owned `affiliate_settings` with a vendored editor, while
+     * these rules are `settings` rows this application owns outright and nothing else writes. One
+     * authority either way, which is the rule rather than the asymmetry.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Loyalty` — its own name, seeded on every login by `Utility::addNewData()`.
+     */
+    Route::get('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'index'])
+        ->name('marketing.loyalty.index');
+    Route::post('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'store'])
+        ->name('marketing.loyalty.store');
+
     // Customer Route
     /*
      * P2.5-PKG-C (F-C-04). `except(['edit','update'])`, because `CustomerController` has NEITHER

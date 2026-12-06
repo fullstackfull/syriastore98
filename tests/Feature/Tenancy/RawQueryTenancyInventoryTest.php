@@ -1247,7 +1247,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            have added a dynamic raw site to the blind spot `BuilderRawQueryVisibilityTest` measures.
            It is now a bounded read summed in PHP through `ReferralRewards::commissionOn()`, the one
            place that arithmetic lives. */
-        $this->assertSame(['app' => 422, 'packages' => 45], $perDir,
+        /* 422 -> 428 on 2026-12-06 [`MKT-005`, lane G, the loyalty programme]: SIX statements in
+           `App\Support\Loyalty\LoyaltyProgramme`, the first-party programme that earns, redeems and
+           reverses loyalty points. Five read `loyalty_point_transactions` and one reads `coupons`;
+           the per-table map below moves with them (1 -> 6 and 2 -> 3) and in BOTH tables the second
+           figure -- the sites with no store discriminator -- is unchanged, because every one of the
+           six carries `->where('store_id', $storeId)` with the store taken from the order or from
+           the authenticated principal's own resolution, never from request input.
+
+           WHY RAW AT ALL, when `LoyaltyPointTransaction` is a first-party model this class also
+           uses. Each of the six is an AGGREGATE or an EXISTENCE check -- four `sum()`s, a `count()`,
+           a `distinct()->count()` and an `exists()` -- over a table whose model is deliberately NOT
+           `Cachable` (it is one of the 46 exceptions CLAUDE.md lists, and `AuditLog` is in that list
+           for the same reason: a log that serves a stale read cannot be reconciled against
+           anything). Going through the model would buy nothing and would put a money-adjacent
+           aggregate behind a layer whose caching behaviour is the thing being avoided. The
+           `historyFor()` READ, which the shopper's panel renders, does go through the model.
+
+           AND NONE OF THE SIX IS BUILDER-RAW. `summaryFor()`'s first draft was a single
+           `groupBy('kind')` with `selectRaw('count(*)')` and `selectRaw('sum(points_delta)')`, which
+           would have added two dynamic raw projections to the blind spot
+           `BuilderRawQueryVisibilityTest` measures, to save two round trips on a screen a merchant
+           opens by hand. It is four builder aggregates instead. */
+        $this->assertSame(['app' => 428, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1478,7 +1500,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // its sum by this test's own construction; the attribution is on that map.
         // 462 -> 467 [2026-12-06, `MKT-005`, lane G]: the five `ReferralProgramme` statements --
         // 422 + 45. Follows the per-directory map above and is its sum by construction.
-        $this->assertSame(467, array_sum($perDir));
+        // 467 -> 473 [2026-12-06, `MKT-005`, lane G]: the six `LoyaltyProgramme` statements --
+        // 428 + 45. Follows the per-directory map above and is its sum by construction.
+        $this->assertSame(473, array_sum($perDir));
     }
 
     /**
@@ -1607,7 +1631,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'cost_setting' => [1, 1],
         // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsCampaign (the row named by `id`; compared to the caller's tenant)
             'coupon_requests' => [3, 3],
-            'coupons' => [2, 0],
+            /* 2 -> 3 [2026-12-06, `MKT-005`]: `LoyaltyProgramme::issueCode()`, the per-store
+               uniqueness check for a redemption code. `Coupon` carries no global scope at all,
+               so a check without a store predicate would ask a platform-wide question. */
+            'coupons' => [3, 0],
             'currency' => [3, 3],
             'customers' => [9, 3],   // 5 -> 6 with P1-SEC-04 ModuleStorefrontInputGuard::customerBelongsTo (it READS `store_id` as the value to compare); 6 -> 7 with the follow-up's sameShopperInStore, WITH a store_id predicate -- so the unscoped column does not move either time; 7 -> 8 with P4-F132's ownership predicate in OrderController::store(), which is `where('id', ...)->where('store_id', $ssOrderStoreId)` -- the unscoped half does not move for that one either
             // NEW WITH P1-INV-20, and the only WRITE in this population.
@@ -1637,8 +1664,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'lottery_settings' => [1, 1],
             /* MKT-005's append-only points ledger. One statement, in `LoyaltyLedger`, which
          * opens with `where('store_id', …)`. RE-DECLARED FOUR TIMES: four successive
-         * merges each took one side of this file wholesale. */
-        'loyalty_point_transactions' => [1, 0],
+         * merges each took one side of this file wholesale.
+         *
+         * 1 -> 6 [2026-12-06, `MKT-005`, lane G]: `LoyaltyProgramme`'s balance sum, the per-order
+         * idempotency check, the earned and already-reversed sums behind a reversal, and
+         * `summaryFor()`'s aggregate base closure. All six state the store AND the writer's own
+         * `source`, so no figure mixes this programme's rows with the vendored observer's -- the
+         * two describe different balances. The second figure holds at 0.
+         *
+         * THE INDENTATION OF THIS ROW IS WRONG AND IS LEFT WRONG ON PURPOSE: it is the visible
+         * trace of the four re-declarations the lines above record, and a tidy-up here would be an
+         * edit to a ratcheted map made for cosmetic reasons, which is how a census edit stops being
+         * reviewed as one. */
+        'loyalty_point_transactions' => [6, 0],
         'migrations' => [1, 1],
             // `notify_users` USED TO BE LISTED HERE AT [2, 1] AND HAS LEFT THIS POPULATION
             // ALTOGETHER: it now has no literal raw statement at all. P01-SEC-14 Work Package C
@@ -2297,7 +2335,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // name their table as a quoted literal, so every one of them reaches this attributable
         // subtotal as well as the entry-point total -- `affiliate_transactions` 4 -> 8 and
         // `audit_logs` 2 -> 3. Derived from the map above, not confirmed against it.
-        $this->assertSame(274, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 274 -> 280 [2026-12-06, `MKT-005`, lane G]: all six `LoyaltyProgramme` statements name
+        // their table as a quoted literal, so every one reaches this attributable subtotal --
+        // `loyalty_point_transactions` 1 -> 6 and `coupons` 2 -> 3. Derived from the map above.
+        $this->assertSame(280, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

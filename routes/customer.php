@@ -309,6 +309,23 @@ Route::post(
         // were each an HTTP 500 for a signed-in shopper.
         Route::resource('{storeSlug?}/my-account', AccountProfileController::class)
             ->only(['index', 'create', 'store']);
+
+        /*
+         * `MKT-005` — «نقاط ولاء». THE SHOPPER TURNS THEIR POINTS INTO A DISCOUNT CODE.
+         *
+         * INSIDE `['auth:customers']`, which is the point of putting it here rather than in the
+         * outer group: this file's own comment below records that ONLY the `my-account` resource was
+         * ever inside that middleware and every other account route sat outside it, which was the
+         * largest single finding of that pass. A points-spending door is exactly the shape that
+         * must not repeat it.
+         *
+         * A POST, because it spends a balance. And it takes no parameters at all -- the whole
+         * balance is redeemed -- so there is no amount for a caller to tamper with;
+         * `AccountProfileController::redeemLoyaltyPoints()` resolves the store from the route and
+         * the shopper from the guard.
+         */
+        Route::post('{storeSlug?}/loyalty/redeem', [AccountProfileController::class, 'redeemLoyaltyPoints'])
+            ->name('loyalty.redeem');
     });
 
     // ====================================================================

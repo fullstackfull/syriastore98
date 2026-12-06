@@ -130,6 +130,106 @@
                         earning money they cannot see the source of. The programme's own rule is the
                         switch.
                     --}}
+                    {{--
+                        MKT-005 -- THE SHOPPER'S POINTS, WHAT THEY ARE WORTH, AND THE BUTTON THAT
+                        SPENDS THEM.
+
+                        SHOWN ONLY WHERE THE PROGRAMME PAYS. `rewardsAnything()` asks for the
+                        toggle, an earn rate, a point value AND the one-authority substrate, so a
+                        shop whose points are managed by the vendored add-on, or whose programme is
+                        off, shows nothing rather than a balance nobody can spend.
+
+                        THE HISTORY IS THE REQUIREMENT'S OWN WORDS -- «سجل حركات», a transaction
+                        log. A balance with no history is a number a shopper cannot dispute, which
+                        is why `LoyaltyLedger` records the balance before and after every movement.
+
+                        THE BUTTON IS NOT THE CONTROL. `redeemLoyaltyPoints()` asks `quoteFor()`
+                        again at write time, so a button rendered while the programme was live and
+                        pressed after the merchant switched it off redeems nothing.
+                    --}}
+                    @if ($loyaltyProgramme->rewardsAnything())
+                   <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm mb-6">
+                       <h2 class="font-heading font-bold text-xl md:mb-6 mb-4">{{ __('Your points') }}</h2>
+
+                       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                           <div class="border rounded-lg p-4 text-center">
+                               <p class="text-sm text-gray-500 mb-1">{{ __('Points you have') }}</p>
+                               <p class="font-heading font-bold text-2xl">{{ number_format($loyaltyQuote['balance'], 2) }}</p>
+                           </div>
+                           <div class="border rounded-lg p-4 text-center">
+                               <p class="text-sm text-gray-500 mb-1">{{ __('What they are worth') }}</p>
+                               <p class="font-heading font-bold text-2xl">{{ currency_format_with_sym($loyaltyQuote['value'], $store->id) }}</p>
+                           </div>
+                       </div>
+
+                       <p class="text-gray-600 mb-4">
+                           {{ __('You earn :points points for every unit you spend, once your order is paid for.', ['points' => $loyaltyProgramme->pointsPerUnit]) }}
+                       </p>
+
+                       @if ($loyaltyQuote['can_redeem'])
+                           <form method="POST" action="{{ route('loyalty.redeem', ['storeSlug' => $store->slug]) }}">
+                               @csrf
+                               <button type="submit" class="bg-primary text-white font-semibold px-5 py-2 rounded-lg">
+                                   {{ __('Turn my points into a discount code') }}
+                               </button>
+                           </form>
+                           <p class="text-sm text-gray-500 mt-2">
+                               {{ __('You spend your whole balance at once and get one code to use at checkout. It is valid for :days days.', ['days' => $loyaltyProgramme->couponDays]) }}
+                           </p>
+                       @else
+                           <p class="text-sm text-gray-500">
+                               {{ __('You need :points points before you can turn them into a discount code.', ['points' => number_format($loyaltyQuote['min'])]) }}
+                           </p>
+                       @endif
+
+                       @if ($loyaltyHistory !== [])
+                           <h3 class="font-heading font-semibold text-base mt-6 mb-2">{{ __('Your points history') }}</h3>
+                           <div class="overflow-x-auto">
+                               <table class="w-full text-sm">
+                                   <caption class="sr-only">{{ __('Your points history') }}</caption>
+                                   <thead>
+                                       <tr class="text-start text-gray-500">
+                                           <th scope="col" class="py-2 pe-4 text-start">{{ __('What happened') }}</th>
+                                           <th scope="col" class="py-2 pe-4 text-start">{{ __('Points') }}</th>
+                                           <th scope="col" class="py-2 pe-4 text-start">{{ __('Balance after') }}</th>
+                                           <th scope="col" class="py-2 text-start">{{ __('When') }}</th>
+                                       </tr>
+                                   </thead>
+                                   <tbody>
+                                       @foreach ($loyaltyHistory as $movement)
+                                           <tr class="border-t">
+                                               <td class="py-2 pe-4">
+                                                   @if ($movement->kind === \App\Support\Loyalty\LoyaltyLedger::EARN)
+                                                       {{ __('Earned on an order') }}
+                                                   @elseif ($movement->kind === \App\Support\Loyalty\LoyaltyLedger::REDEEM)
+                                                       {{ __('Turned into a discount code') }}
+                                                   @elseif ($movement->kind === \App\Support\Loyalty\LoyaltyLedger::EXPIRE)
+                                                       {{ __('Expired') }}
+                                                   @else
+                                                       {{ __('Taken back') }}
+                                                   @endif
+                                                   @if (! empty($movement->order_id))
+                                                       <span class="text-gray-500">#{{ $movement->order_id }}</span>
+                                                   @endif
+                                               </td>
+                                               <td class="py-2 pe-4">{{ number_format((float) $movement->points_delta, 2) }}</td>
+                                               <td class="py-2 pe-4">
+                                                   {{ $movement->balance_after === null ? '—' : number_format((float) $movement->balance_after, 2) }}
+                                               </td>
+                                               <td class="py-2">{{ \App\Models\Utility::dateFormat($movement->created_at) }}</td>
+                                           </tr>
+                                       @endforeach
+                                   </tbody>
+                               </table>
+                           </div>
+                       @endif
+
+                       <p class="text-sm text-gray-500 mt-4">
+                           {{ __('Points are taken back if an order is cancelled, returned, or stops being paid for. Points never expire.') }}
+                       </p>
+                   </div>
+                    @endif
+
                     @if (! empty($referralCode))
                    <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm mb-6">
                        <h2 class="font-heading font-bold text-xl md:mb-6 mb-4">{{ __('Refer a friend') }}</h2>

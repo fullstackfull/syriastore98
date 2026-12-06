@@ -942,12 +942,34 @@ $menu->add([
             'permission' => 'Manage Campaigns'
         ]);
 
+        /*
+         * `MKT-005` — «نقاط ولاء». THE LOYALTY RULES, BESIDE THE REFERRAL PROGRAMME.
+         *
+         * Third rather than appended, because the three reward programmes -- campaigns, referrals,
+         * loyalty -- belong together above the older coupon and newsletter screens a merchant
+         * reaches for a one-off. Every order below it moved up by one; the orders are a total
+         * ordering and leaving a gap would have put loyalty after Abandon Cart.
+         */
+        $menu->add([
+            'title' => __('Loyalty points'),
+            'icon' => 'award',
+            'name' => 'marketing_loyalty',
+            'parent' => 'marketing',
+            'order' => 3,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'marketing.loyalty.index',
+            'module' => $module,
+            /* See `LoyaltyProgrammeController::PERMISSION` for why this is not `Manage Marketing`. */
+            'permission' => 'Manage Loyalty'
+        ]);
+
         $menu->add([
             'title' => __('Coupon'),
             'icon' => 'home',
             'name' => 'coupon',
             'parent' => 'marketing',
-            'order' => 3,
+            'order' => 4,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'coupon.index',
@@ -960,7 +982,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'newsletter',
             'parent' => 'marketing',
-            'order' => 4,
+            'order' => 5,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'newsletter.index',
@@ -972,7 +994,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'flashsale',
             'parent' => 'marketing',
-            'order' => 5,
+            'order' => 6,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'flash-sale.index',
@@ -985,7 +1007,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'wishlist',
             'parent' => 'marketing',
-            'order' => 6,
+            'order' => 7,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'wishlist.index',
@@ -998,7 +1020,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'abandon_cart',
             'parent' => 'marketing',
-            'order' => 7,
+            'order' => 8,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'abandon.carts.handled',

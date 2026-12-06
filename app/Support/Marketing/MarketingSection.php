@@ -151,6 +151,23 @@ final class MarketingSection
             'description' => 'What your customers have earned for introducing other customers, and what was taken back.',
             'gate' => 'screen_access',
         ],
+        /*
+         * `MKT-005` — «نقاط ولاء». THE LOYALTY PROGRAMME'S OWN TILE.
+         *
+         * `Manage Loyalty` AND NOT `Manage Marketing`, for the third time in three slices and with
+         * the reason now written in two other places: the overview filters its tiles by permission
+         * and `Manage Marketing` gates the overview itself, so a tile asking for it is visible to
+         * everybody who can reach the page and the honest empty state becomes unreachable.
+         */
+        [
+            'name' => 'marketing_loyalty',
+            'title' => 'Loyalty points',
+            'route' => 'marketing.loyalty.index',
+            'permission' => 'Manage Loyalty',
+            'icon' => 'award',
+            'description' => 'What your customers earn for shopping with you, and what a point is worth when they spend it.',
+            'gate' => 'screen_access',
+        ],
         [
             'name' => 'coupon',
             'title' => 'Coupons',

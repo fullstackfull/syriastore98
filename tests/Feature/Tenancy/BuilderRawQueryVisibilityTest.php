@@ -469,7 +469,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
                decoration on a merchant's dashboard. It is now a bounded read summed in PHP through
                `ReferralRewards::commissionOn()`, so the invisible-site count does not move and no
                new dynamic fragment needs declaring. */
-            ['app' => 422, 'packages' => 45],
+            /* 422 -> 428 [2026-12-06, `MKT-005`, lane G, the loyalty programme]: the six
+               `App\Support\Loyalty\LoyaltyProgramme` statements, attributed in full against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion.
+
+               RELEVANT TO THIS FILE'S SUBJECT: NOT ONE IS BUILDER-RAW, and the first draft of
+               `summaryFor()` WAS -- one `groupBy('kind')` carrying `selectRaw('count(*)')` and
+               `selectRaw('sum(points_delta)')`, i.e. two dynamic projections in the blind spot this
+               file measures, bought for two saved round trips on a screen a merchant opens by hand.
+               It is four builder `sum()`/`count()` aggregates instead, which reach no raw census and
+               run on both engines. */
+            ['app' => 428, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

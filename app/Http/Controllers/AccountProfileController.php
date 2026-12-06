@@ -95,7 +95,22 @@ class AccountProfileController extends Controller
 
             $referralRule = \App\Support\Referrals\ReferralRewards::rewardRule((int) $store->id);
 
+            /*
+             * `MKT-005` -- THE SHOPPER'S LOYALTY PANEL. Same resolution, same reasons.
+             *
+             * `quoteFor()` IS THE ONE PLACE THAT DECIDES WHETHER THE BUTTON IS OFFERED, and the
+             * redemption handler asks it again rather than trusting the form: a disabled button is
+             * a UI fact and not a control.
+             */
+            $loyalty = \App\Support\Loyalty\LoyaltyProgramme::forStore((int) $store->id);
+
             return view('front_end.pages.account', compact('store', 'recent_orders') + [
+                'loyaltyProgramme' => $loyalty,
+                'loyaltyQuote' => $loyalty->quoteFor((int) $customer->id),
+                'loyaltyHistory' => \App\Support\Loyalty\LoyaltyProgramme::historyFor(
+                    (int) $store->id,
+                    (int) $customer->id
+                ),
                 'referralCode' => $referralCode,
                 'referralPercentage' => $referralRule === null ? null : $referralRule['percentage'],
                 'referralLink' => $referralCode === null
@@ -1920,6 +1935,55 @@ public function city_list(Request $request, $slug)
      * DEFAULT guard, which is `web`, so for a shopper it answers null and for a shopper who also holds a panel login it answers for that
      * merchant -- neither is the store the shopper is writing to.
      */
+    /**
+     * `MKT-005` — «نقاط ولاء». THE SHOPPER SPENDS THEIR POINTS.
+     * =============================================================================================
+     *
+     * THE STORE COMES FROM THE ROUTE AND THE SHOPPER FROM THE `customers` GUARD, through the same
+     * `getStore()` + `shopper($store)` pair every repaired handler on this screen uses. CLAUDE.md's
+     * most productive defect class in this codebase is a handler of the shape
+     * `if (! auth('customers')->user()) { $id = $request->some_id; }` — a merchant's or a driver's
+     * Sanctum token passes `custom.auth` while `auth('customers')` stays null, and the attacker
+     * takes the request-input branch. There is NO request input here at all: the whole balance is
+     * redeemed, so there is no amount to tamper with.
+     *
+     * THE ENTITLEMENT IS RE-ASKED AND NOT INHERITED FROM THE FORM. `quoteFor()` inside
+     * `redeemFor()` answers again at write time, so a button that was rendered while the programme
+     * was live and pressed after the merchant switched it off redeems nothing.
+     *
+     * THE REFUSALS NAME THEIR REASON, because "nothing happened" on a points screen is
+     * indistinguishable from a bug to the person whose points they are.
+     */
+    public function redeemLoyaltyPoints(Request $request)
+    {
+        $store = getStore($request->route('storeSlug'));
+        $customer = $this->shopper($store);
+
+        if (! $customer) {
+            return redirect()->back()->with('error', __('kindly please login  and explore our website'));
+        }
+
+        $programme = \App\Support\Loyalty\LoyaltyProgramme::forStore((int) $store->id);
+        $quote = $programme->quoteFor((int) $customer->id);
+
+        if (! $quote['can_redeem']) {
+            return redirect()->back()->with('error', $quote['reason'] === 'below_minimum'
+                ? __('You need at least :points points before you can turn them into a discount.', ['points' => $quote['min']])
+                : __('This shop is not giving out loyalty rewards at the moment.'));
+        }
+
+        $code = $programme->redeemFor((int) $customer->id);
+
+        if ($code === null) {
+            return redirect()->back()->with('error', __('Your points could not be turned into a discount just now. Nothing was taken from your balance; please try again.'));
+        }
+
+        return redirect()->back()->with('success', __('Your :points points are now a discount code: :code. Use it at checkout before it expires.', [
+            'points' => $quote['balance'],
+            'code' => $code,
+        ]));
+    }
+
     private function shopperAttachmentDir($store, string $kind): string
     {
         return 'uploads/' . $store->id . '/' . $kind;
