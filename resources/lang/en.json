@@ -6952,5 +6952,6 @@
     "Buy :buy, get :free free": "Buy :buy, get :free free",
     "Your promotion has been saved.": "Your promotion has been saved.",
     "Promotion": "Promotion",
-    "You saved": "You saved"
+    "You saved": "You saved",
+    "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.": "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it."
 }

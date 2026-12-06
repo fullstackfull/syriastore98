@@ -48,6 +48,15 @@ final class MarketingSendGate
     /** The reason when the consent store could not be read at all. */
     public const STORE_UNAVAILABLE = 'consent_store_unavailable';
 
+    /**
+     * THE PROJECTION SAID `granted` AND THE EVIDENCE LOG COULD NOT ACCOUNT FOR IT. `MKT-008`, owner
+     * ruling of 2026-12-06: a send is permitted by an affirmative, timestamped, sourced consent
+     * event for that address in that store, not superseded by a withdrawal -- never by a status
+     * column alone. Spelled identically to `CampaignOutcome::REASON_NO_CONSENT_EVIDENCE` so a gate
+     * log line and a campaign's own exclusion row name the same thing.
+     */
+    public const NO_CONSENT_EVIDENCE = 'no_affirmative_consent_event';
+
     public function __construct(private readonly ConsentLedger $ledger) {}
 
     /** Spellings that can only mean "not on". An empty value is what Laravel's env() makes of the literal `false`. */
@@ -154,6 +163,24 @@ final class MarketingSendGate
         // ONE SOURCE OF TRUTH for "may this person be marketed to": the state decides, not a second restatement of it here. The `match`
         // only names the reason, and a state it does not know yet is held as "no consent recorded" rather than thrown out of the send path.
         if ($state->permitsMarketing()) {
+            /*
+             * AND THEN THE EVIDENCE, BECAUSE A STATUS COLUMN IS NOT A RECORD OF AGREEMENT.
+             * `MKT-008`, owner ruling of 2026-12-06.
+             *
+             * ONLY ON THIS PATH, so the cost is paid by contacts who are about to be messaged and
+             * by nobody else, over one contact's own events on the index built for the fold. The
+             * `off` mode never reaches `holdReason()` at all, so no store's behaviour moves until
+             * enforcement is switched on -- and in `report` the stricter answer is reported, which
+             * is what `report` is FOR: it tells the owner what `enforce` would do, so a weaker rule
+             * here would make the report a measurement of something nobody is going to switch on.
+             *
+             * See `ConsentLedger::affirmativeGrant()` for the definition and for why a timestamp
+             * and a source are each required.
+             */
+            if ($this->ledger->affirmativeGrant($storeId, $channel, $address) === null) {
+                return self::NO_CONSENT_EVIDENCE;
+            }
+
             return null;
         }
 

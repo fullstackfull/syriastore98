@@ -6917,5 +6917,6 @@
     "Buy :buy, get :free free": "اشترِ :buy واحصل على :free مجانًا",
     "Your promotion has been saved.": "تم حفظ عرضك الترويجي.",
     "Promotion": "عرض ترويجي",
-    "You saved": "وفَّرت"
+    "You saved": "وفَّرت",
+    "Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.": "سجلاتك لا تظهر أي موافقة مؤرخة لهذا العنوان، لذلك تم استبعاده. إن كان هذا العنوان قادمًا من عملية استيراد، فاسأله مرة أخرى قبل إدراجه."
 }
