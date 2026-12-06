@@ -191,31 +191,176 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
         );
     }
 
-    public function test_an_unpaid_cancelled_order_still_counts_which_is_why_the_disclosure_matters(): void
+    /**
+     * `J81` — THE POPULATION, AS DECIDED ON 2026-12-06, AND IT IS FOUR CLAIMS RATHER THAN ONE.
+     *
+     * WHAT THIS CASE USED TO SAY, kept verbatim because it is the specification that was replaced
+     * and because the reasoning it got wrong is the reason the decision was cheap:
+     * *"a cancelled, unpaid order is still order value; excluding it here would invent a payment
+     * predicate the owner has not approved"* — pinned, it said, *"so nobody 'fixes' it into a
+     * payment figure without the owner"*.
+     *
+     * THAT CONFLATED TWO DIFFERENT PREDICATES, and `P05-04` lodged the discrepancy as `J81`.
+     * Excluding CANCELLED orders is not a payment predicate: `J48` ("Approve Mirror `F257`")
+     * approves exactly *"exclude cancelled orders while retaining valid orders regardless of
+     * payment status"*, and it is the only ranking rule this product has an approved text for.
+     * These two cards were therefore strictly BROADER than the approved rule, and the operator's
+     * equivalent two cards already applied it — one product holding two answers to "what is a top
+     * seller".
+     *
+     * SO THE FOUR CLAIMS, each driven separately below, because three of them move the figure in
+     * the same direction and a single total could be satisfied by the wrong one:
+     *
+     *   1. a CANCELLED order is out (`J48`),
+     *   2. a REISSUE is out and the order it replaced is kept (`DATA-007`),
+     *   3. an IMPORTED historical order is out (`DATA-007`),
+     *   4. an UNPAID order is STILL IN — which is the half `J48` protects and the half a reader
+     *      would otherwise assume went with the cancellation.
+     *
+     * AND THE CARD MUST SAY ALL OF IT. A merchant who watches a figure fall and is told nothing
+     * has lost confidence in the old number and the new one alike, so the disclosure is asserted
+     * here rather than in a view test: it is a property of the figure.
+     */
+    public function test_a_cancelled_order_is_out_of_the_ranking_and_an_unpaid_one_is_not(): void
     {
-        /* Not a defect to fix here -- it is what the figure IS, and the point of the disclosure.
-           Pinned so nobody "fixes" it into a payment figure without the owner, and so the
-           disclosure cannot be dropped while the inclusion stays. */
         $lamps = $this->category('Lamps');
-        $order = $this->order([[$this->product($lamps), 1, 400.0]]);
+        $lamp = $this->product($lamps);
+
+        $kept = $this->order([[$lamp, 1, 400.0]]);
+        $cancelled = $this->order([[$lamp, 1, 70.0]]);
 
         /* `delivered_status = 2` IS CANCELLATION, not an `order_status` column -- there is no such
            column on `orders`. The migration's own comment is the authority:
            "0=>pending/1=>diliver/2=>cancel/3=>return". The first draft of this case invented the
-           column name and died on a QueryException rather than asserting anything. */
-        \Illuminate\Support\Facades\DB::table('orders')->where('id', $order->id)
+           column name and died on a QueryException rather than asserting anything.
+
+           THE KEPT ORDER IS ALSO MARKED UNPAID, so this one fixture carries both halves: if a
+           payment predicate were ever added, the 400.00 disappears and this case says so. */
+        \Illuminate\Support\Facades\DB::table('orders')->where('id', $cancelled->id)
             ->update(['delivered_status' => 2, 'payment_status' => 'Unpaid']);
+        \Illuminate\Support\Facades\DB::table('orders')->where('id', $kept->id)
+            ->update(['payment_status' => 'Unpaid']);
         (new \App\Models\Order)->flushCache();
 
         $rows = TopSellersByRevenue::compute(TopSellersByRevenue::CATEGORY, $this->store->id);
 
         $this->assertSame(400.0, $this->totalFor($rows, 'Lamps'),
-            'a cancelled, unpaid order is still order value; excluding it here would invent a '
-            . 'payment predicate the owner has not approved');
+            'the ranking either counted the cancelled order (470.00) or dropped the unpaid one '
+            . '(0.00 / MISSING). `J48` excludes cancellations and keeps valid orders REGARDLESS of '
+            . 'payment status, and those are two different predicates.');
+
         $this->assertStringContainsString(
             \App\Support\Reports\ReportFigureNote::orderValue(),
             $rows[0]->caveat,
-            'it counts a cancelled unpaid order and does not say what the figure is'
+            'the ranking does not state that it is order value rather than payments received'
+        );
+
+        /*
+         * THE EXCLUSION IS DISCLOSED. Asserted through `__()` rather than as a literal so the
+         * sentence has one source; a second copy here would pass while the shared one changed.
+         */
+        $this->assertStringContainsString(
+            __('Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.'),
+            $rows[0]->caveat,
+            'the card dropped cancelled orders from the figure and did not tell the merchant, so a '
+            . 'merchant comparing it with last week sees a fall with no explanation'
+        );
+    }
+
+    /**
+     * A REISSUE IS ONE SALE IN TWO ROWS, AND THE ORIGINAL IS THE ONE THAT IS KEPT.
+     *
+     * `OrderReplacement::cancelAndReplace()` copies every economic value from the order it
+     * replaces, so counting both reports the sale twice -- which `DATA-007` measured as a 250.00
+     * sale reporting 500.00 of gross merchandise value. Excluding BOTH rows would be the opposite
+     * error: zero for a sale the customer really made.
+     */
+    public function test_a_reissue_is_not_counted_twice_and_the_order_it_replaced_is_kept(): void
+    {
+        $lamps = $this->category('Lamps');
+        $lamp = $this->product($lamps);
+
+        $original = $this->order([[$lamp, 1, 250.0]]);
+        $reissue = $this->order([[$lamp, 1, 250.0]]);
+
+        \Illuminate\Support\Facades\DB::table('orders')->where('id', $reissue->id)
+            ->update(['replaced_order_id' => $original->id]);
+        (new \App\Models\Order)->flushCache();
+
+        $rows = TopSellersByRevenue::compute(TopSellersByRevenue::CATEGORY, $this->store->id);
+
+        $this->assertSame(250.0, $this->totalFor($rows, 'Lamps'),
+            'a replaced order and its replacement were both counted (500.00), so correcting an '
+            . 'address inflates the ranking by the whole order -- or both were dropped (MISSING), '
+            . 'which reports nothing for a sale that really happened'
+        );
+    }
+
+    /** AN IMPORTED HISTORICAL ORDER IS NOT A NEW SALE -- `DATA-007`'s second limb. */
+    public function test_an_imported_historical_order_is_not_in_the_ranking(): void
+    {
+        $lamps = $this->category('Lamps');
+        $lamp = $this->product($lamps);
+
+        $this->order([[$lamp, 1, 90.0]]);
+        $imported = $this->order([[$lamp, 1, 5000.0]]);
+
+        \Illuminate\Support\Facades\DB::table('orders')->where('id', $imported->id)
+            ->update(['order_source' => \App\Models\Order::SOURCE_IMPORT]);
+        (new \App\Models\Order)->flushCache();
+
+        $rows = TopSellersByRevenue::compute(TopSellersByRevenue::CATEGORY, $this->store->id);
+
+        $this->assertSame(90.0, $this->totalFor($rows, 'Lamps'),
+            'an imported historical order is ranked as a new sale, so a store that imported its '
+            . 'back catalogue sees last year\'s best sellers as this week\'s'
+        );
+    }
+
+    /**
+     * THE PENDING STATE IS COUNTED, AND THE NULL LIMB IS DEFENSIVE — MEASURED, NOT ASSUMED.
+     *
+     * The exclusion is written `(delivered_status IS NULL OR delivered_status != 2)`, the shape
+     * `GrossMerchandiseValue(includeCancelled: false)` uses, because a bare `!= 2` evaluates to
+     * NULL — not true — for a row with no fulfilment state and would silently drop it.
+     *
+     * HERE IS WHAT THAT LIMB IS WORTH IN THIS SCHEMA, measured rather than claimed: the first
+     * draft of this case tried to write a null and got *"NOT NULL constraint failed:
+     * orders.delivered_status"*, because `2024_01_23_061635_create_orders_table` declares
+     * `integer('delivered_status')->default(0)` — NOT NULL with a default. So **a null row cannot
+     * be constructed**, the limb cannot be driven by any test, and keeping it is defensive
+     * consistency with the metric layer rather than a reachable branch. That is recorded instead
+     * of being asserted, which is the honest version: an un-drivable branch dressed up as a
+     * passing case would be a test that proves nothing.
+     *
+     * WHAT IS DRIVEN is the state the column actually defaults to. `0` is *pending*, by far the
+     * commonest value in a real store, and an exclusion keyed on the wrong comparison — `= 2`
+     * inverted, or `> 0`, or truthiness — would drop every pending order and empty both cards.
+     */
+    public function test_a_pending_order_is_counted_and_the_schema_cannot_hold_a_null_state(): void
+    {
+        $this->assertFalse(
+            collect(\Illuminate\Support\Facades\Schema::getColumns('orders'))
+                ->firstWhere('name', 'delivered_status')['nullable'] ?? true,
+            'PREMISE, and the reason the null limb is untestable rather than untested: if this '
+            . 'column ever becomes nullable, a case driving the limb becomes possible and should '
+            . 'be written.'
+        );
+
+        $lamps = $this->category('Lamps');
+        $order = $this->order([[$this->product($lamps), 1, 120.0]]);
+
+        $this->assertSame(
+            0,
+            (int) \Illuminate\Support\Facades\DB::table('orders')->where('id', $order->id)->value('delivered_status'),
+            'PREMISE: the fixture order really is in the default pending state'
+        );
+
+        $rows = TopSellersByRevenue::compute(TopSellersByRevenue::CATEGORY, $this->store->id);
+
+        $this->assertSame(120.0, $this->totalFor($rows, 'Lamps'),
+            'a PENDING order was dropped from the ranking. The exclusion names cancellation (2) '
+            . 'and nothing else; dropping 0 empties both cards for most real stores.'
         );
     }
 
@@ -999,7 +1144,13 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 184, `price` = 77, `final_price` = 60,
+     * comments do not count): `product_id` = 184, `price` = 77, `final_price` = 61,
+     *
+     * (`P05-04`, 2026-12-06: `final_price` 60 -> 61 and nothing else moved. The one new site is
+     * `CustomerOrderValue::forOrders()`'s `'final_price' => $amount`, the argument shape
+     * `ReportCurrencyNarrowing::accepts()` takes -- a customer's denominated spend for one
+     * currency, not a product line. Per-file attribution is in `TopSellersByRevenue`'s docblock,
+     * which this one deliberately does not duplicate.)
      * `variant_id` = 79, `quantity` = 61, `qty` = 45. (RE-MEASURED 2026-12-05 on the integrated
      * head after `INV-008`: `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61;
      * the three money keys did not move, because a parcel line names a product and a quantity

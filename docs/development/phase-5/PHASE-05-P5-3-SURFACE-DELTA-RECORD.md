@@ -189,3 +189,158 @@ So re-pointing those 32 sites cannot be done test-first in this suite, and per C
 evidence for a suite-unreachable handler belongs in `tests/Support/Security/bin/`, never in a test.
 That is the next executable step for `P05-02` clause (1), and it is a different shape of work from
 the three surfaces recorded above.
+
+### 6.1 The paragraph above went stale, and it is quoted rather than deleted because five rows were sequencing against it
+
+**Re-measured 2026-12-06 at the integrated head, comments stripped by PHP's own tokenizer:
+`order_reports_chart()` and `order_reports_chart_data()` hold ZERO MySQL-only constructs, and so
+does every other handler in the file.** They were rewritten on 2026-12-01 — the month is read by
+`ReportController::monthOf()` and the `DATE()` alias by reading the source column — with the 18
+(handler, arm) figures proved identical on MariaDB before and after, and then identical between
+MariaDB and SQLite (`verify-report-chart-dialect-equivalence-on-mysql.php`). The sentence *"those
+two hold 5 and 12 … so under SQLite they answer HTTP 500 and the suite cannot reach them"* was true
+when it was written and false when it was relied on, which is the whole hazard CLAUDE.md §3 records
+for a figure nothing asserts: **a premise about reachability decays silently, and a document is
+where it decays.**
+
+**So re-pointing them CAN be done test-first, and it was.** `P05-05` drove both handlers from the
+suite and the driving found two live defects, neither of which any census over source could have
+reported:
+
+1. **Four money figures added two currencies together and printed the total behind one symbol.**
+   `ReportController` held **zero** occurrences of `currency_code`, `CurrencySymbol` or `MoneyText`
+   across its whole file, while `reports/_sales_stats.blade.php` glued
+   `Utility::GetValueByName('CURRENCY')` — the store's single configured SYMBOL — onto four figures
+   accumulated over every order in the window whatever currency it was taken in. A store that had
+   taken 100 USD and 5,000 EUR was shown `$5100`. Fixed by `App\Support\Reports\ReportCurrencyNarrowing`,
+   which carries the rule `P5-R7-C`, `ANA-TOP` and `P5-R7-A` each settled on the same arithmetic, so
+   **no new inclusion rule is decided here either** — §6's first sentence still holds.
+   The subtle half was not "exclude the foreign order": it is that **a count is not denominated**,
+   so `Orders`, `Items ordered` and both per-bucket count series still count every order and only
+   the money narrows. Pinned in both directions by
+   `tests/Feature/Reports/OrderReportChartsCurrencyTest` (9 tests, 169 assertions, 8 of 8 mutants
+   caught), which holds the money and the counts apart in separate cases because one combined
+   assertion would be satisfied by a fix that narrowed both.
+2. **The money included orders cancelled after they were placed and only the COUNT tile said so.**
+   `delivered_status` occurs **three** times in the whole controller, all three inside
+   `showOrderStatusReport()`, so no money figure on any of these report surfaces carries the
+   `F257`/`J48` exclusion. `ReportFigureNote::ordersPlaced()` had declared that basis for the
+   `Orders` tile since `ANA-007`(h) and the four money tiles beside it had not — the same defect
+   that row fixed for the count. **The sum is deliberately unchanged** and the basis is stated
+   instead, by one sentence from `ReportFigureNote::cancellationsIncluded()` that reaches the two
+   screens and the two files they download from one source; narrowing it would make the money
+   disagree with the count on the same card, which is the `GAP-223`(a) shape introduced on purpose.
+   `tests/Feature/Reports/ReportMoneyDisclosesCancellationsTest` asserts both halves.
+
+**The count of accumulations went UP, 32 → 40, and that is the fix rather than a regression.** The
+`seven-day` branch of each handler computed its four money figures with eight
+`Order::newSales()->whereDate(...)->get()->sum(...)` queries per date — **56 per request** over rows
+the branch had already hydrated into `$ordersForDate` two statements above under identical
+predicates — and a `->sum('final_price')` cannot ask which currency each order was taken in. Each
+branch now accumulates in the loop it already had: **+8 of the shape `P05-02` clause (1) counts,
+−18 queries**, and `AnalyticsEloquentTenancyCensusTest`'s `principal` total moved 183 → 165 by those
+eighteen deletions with no surviving read becoming invisible. So clause (1) is further from
+satisfied *by that instrument* and the figures are closer to correct; moving the 40 into the metric
+layer remains open and is now a pure refactor with the definitions already settled.
+
+**The general lesson, which is why this subsection exists rather than an edit above:** a document
+that records *why something cannot be done* must be re-measured before it is believed, exactly like
+one that records a figure. Five Phase 05 rows were sequencing against the stale sentence, and the
+cheapest check — running the handler — was available the whole time.
+
+### 6.2 `P05-04` — the customer list's average order value, and the API keys that came with it
+
+**What a merchant sees change on the customer surfaces** (`2026-12-06`, lane L). Every item is a
+behaviour a capture would show; none of it is a new screen.
+
+| surface | before | after |
+|---|---|---|
+| customer list, `AOV` column | header read the bare acronym **`AOV`** | header reads **`Average Order Value`** (`Customer::$fields`'s filter value stays `AOV`, because a merchant's saved segment carries that string) |
+| the same cell, customer with no orders | `0` | **`Not available`** — the words the two ledger columns on the same row already print |
+| the same cell, customer trading only in another currency | `0` | **`Not available`**, with the foreign amount named in the figure's note |
+| the same cell, mixed-currency customer | the cross-currency quotient | the store-currency average |
+| the grid's filter fragment (`customer/filter.blade.php`) | its own copy of the quotient, so it could disagree with the table above it | the same `Customer::aov()`, and the label spelled out |
+| `AOV` filter axis | a customer whose orders come to exactly `0.00` was excluded; one with no orders compared as `0` | an average exists or it does not; `null` is never compared, in either direction |
+| `api/admin/customerlist`, `api/admin/customer/orders` | `orders`/`total_spend`/`aov` counted `customer_id` alone | all three attribute through `Customer::ownStoreOrders()`, so a guest-only customer's orders are in them |
+| the same two responses | nothing said when `aov` was not an average | **two new keys**, `aov_available` (bool) and `aov_note` (string) |
+
+**No key was removed, no type changed and no status code is new**, which is the whole of the
+Flutter-compatibility check for this slice. `aov` is still a formatted string on both endpoints and
+still formatted per endpoint exactly as it was (digits on the list, symbol on the detail) — see
+`PHASE-05-METRIC-DEFINITIONS.md` §15.4 for why the shape is deliberately *not* unified while the
+quantity is. The app renders `aov` as it always did and ignores the two new keys until it is changed
+to read them; printing *Not available* on the phone is a Flutter change and is **not** in this
+slice.
+
+**ONE DEFECT THIS SLICE INTRODUCED AND ITS OWN TEST CAUGHT, recorded because it is a measured
+instance of a hazard `CLAUDE.md` §1 describes and nothing else in the suite would have reported.**
+The store-level denomination note was first written into `customer/index.blade.php` with the
+one-line `@php(...)` form. That file already contains two paired `@php … @endphp` blocks, and
+`storePhpBlocks()` ignores *which* form opened a block — so the one-line directive paired with the
+`@endphp` of the `@push('custom-script')` block at the foot of the page and swallowed its fourteen
+lines of assignment. **`GET /customer` answered HTTP 500**, with the message
+`Undefined variable $ssFilterLabels` — naming neither Blade nor the directive that caused it.
+
+Two things worth carrying from it. **The grid-cell cases did not notice**, because they drive
+`CustomerDataTable` directly and never request the page. And the first version of the page-level
+case asserted only `assertStringContainsString`, which **Ignition's error page satisfied**: that
+page renders the failing test file's own source, so the strings it looked for were all present on a
+broken screen. The case now asserts the status first, and says why in as many words.
+
+**Appearance and contrast captures of these surfaces are not this lane's** (coordinator, 2026-12-05).
+Both strings this slice puts on screen are existing translation entries plus two appended ones, and
+the cell they land in is `.ss-dt-num`, which `CustomerDataTable` already uses for the two ledger
+columns — so the row this change touches is a row whose rendering was captured when those columns
+were added, not a new one.
+
+### 6.3 `D-L-CUR-1` — the denomination sentence an unconfigured store was never shown
+
+**Surfaces touched:** the customer list footer, the three report screens (category, brand, product)
+and the three report exports they feed. Full record and reasoning: `PHASE-05-METRIC-DEFINITIONS.md`
+§15.5.
+
+**NOTHING IN THIS SLICE IS EXECUTABLE IN THE SENSE §1 MEANS, AND THAT IS THE POINT.** The surfaces
+above already resolved the merchant's configured currency; every figure's value is unchanged, and
+`UnsetStoreCurrencyDisclosureTest::test_no_figure_moves_when_the_disclosure_arrives` asserts the
+worked example rather than asserting the absence of a change in prose. What changed is what the
+surfaces SAY when the setting is empty: one sentence where there had been silence.
+
+**THE ONE DELTA THAT IS NOT MINE TO DECIDE, STATED SO IT IS NOT MISSED AT MERGE.** The three report
+exports had been dropping the denomination sentence for a **configured** store as well — the screens
+showed it, `figureNote` did not carry it, and
+`ReportExportsCarryTheScreensCaveatTest::test_every_sentence_the_screen_renders_is_in_the_file`
+could not see it because its fixture store configures no currency. `ReportFigureNote::withDenomination()`
+closes both branches at once, so a merchant who has set `SYP` and downloads a category report now
+finds `Amounts are counted in SYP.` in the disclosure column where the file used to say nothing
+about denomination. **That is a visible change to an existing file's contents for stores that were
+already configured** — additive, no figure moved, no column added or removed, and the sentence is
+the one their own screen was already showing. Flagging it because "the export says more than it did"
+is the kind of delta a merchant notices in a spreadsheet they diff.
+
+**Appearance and contrast captures of these surfaces are not this lane's** (coordinator, 2026-12-05).
+The customer-list sentence lands in the existing `ss-help` block added by `D-L-AOV-3`, and the three
+report screens render it inside `p.ss-stat__hint`, an element whose rendering those screens already
+had — so no new component or layer is introduced by this slice.
+
+### 6.4 `D-L-CAV-2` — a refund amount changes the currency it is labelled in
+
+**Surface touched:** the refunded-amount cell on `order/refund_details`, fed by the JSON
+`OrderRefundController::updateFinalPrice()` answers. Full record and reasoning:
+`PHASE-05-METRIC-DEFINITIONS.md` §15.6.
+
+**THIS IS A MERCHANT-VISIBLE CHANGE AND IT IS THE POINT OF THE SLICE RATHER THAN A SIDE EFFECT.**
+The amount was formatted in the **store's** currency and is now formatted in the **order's**. For a
+store trading in one currency nothing changes at all — both formatters read the same store's
+settings for separators, decimals, symbol position and spacing, and the order is guaranteed to
+belong to the current store, so only the currency NAMED can differ. For an order carrying a currency
+snapshot the store's setting does not match, the symbol changes: a refund on a €90 order read
+`$90.00` and now reads `€90.00`.
+
+**NO AMOUNT MOVES.** The number is untouched; only the currency it is attributed to changes, from
+one that was wrong to the one the money was actually in. A merchant who had learned to read that
+cell as store currency will see a different symbol on exactly the orders where the old symbol was
+false.
+
+**Appearance and contrast captures of this surface are not this lane's** (coordinator, 2026-12-05).
+The cell, its markup and its typography are unchanged — the handler answers the same JSON key and
+the page writes it into the same `<b>` inside the same cell.

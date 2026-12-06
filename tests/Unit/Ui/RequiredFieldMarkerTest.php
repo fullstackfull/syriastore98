@@ -333,7 +333,32 @@ class RequiredFieldMarkerTest extends TestCase
            the reading. AND THE RATCHET EARNED ITS KEEP AGAIN, which is now the FIFTH time this file
            records it: the acknowledgement checkbox shipped `required` with NO marker and this test
            is what found it -- it now carries the asterisk and `aria-required="true"`. */
-        $this->assertSame(198, $withMarker + count($without), sprintf(
+        /* 190 -> 193 ON 2026-12-06 [`ANA-003`(b), lane L]: the merchant's custom-report screen,
+           `resources/views/analytics/custom-reports.blade.php`. MEASURED per view through this
+           class's own `blocks()`, `isRequired()` and `hasLabel()`, for the reason the paragraphs
+           above record five times:
+
+             +3  the report NAME and `Each row is` on the "define a report" form, and the schedule
+                 NAME on the "e-mail me this report" form (3 counted blocks, 0 unmarked now).
+
+           ALL THREE SHIPPED UNMARKED AND THIS RATCHET IS WHAT CAUGHT THEM -- the sixth time this
+           file records that, and it is recorded rather than smoothed over because the slice that
+           built the screen had run `tests/Feature/Reports` and `tests/Feature/Analytics` and not
+           `tests/Unit/Ui`, which is exactly the gap a per-slice test selection leaves. They now
+           carry `ss-label__required` AND `aria-required="true"`, for this file's own stated reason.
+
+           Every one is genuinely refused when absent --
+           `MerchantAnalyticsController::storeCustomReport()` rejects a blank name by reason, and
+           refuses a dimension that is not a key of `CustomReportDefinition::dimensions()`, and
+           `MerchantAnalyticsController::storeSchedule()` rejects a blank schedule name -- so none is a marker added to satisfy
+           this census.
+
+           NOTHING ELSE ON THAT SCREEN IS REQUIRED, deliberately. `How often` is a `<select>` whose
+           first option is the cadence the handler applies anyway; the period controls belong to the
+           shared `x-ss.period-picker` and carry their own defaults; and the delete, pause, resume
+           and stop forms carry no control at all -- `@csrf`, `@method` and a hidden name -- which is
+           why six forms on one screen contribute three counted blocks. */
+        $this->assertSame(201, $withMarker + count($without), sprintf(
             'The detector now finds %d required merchant fields; it measured 194 after '
             . 'lane G\'s marketing surfaces added three (the campaign composer resolving to one '
             . 'detected block and the recovery queue to two) on top of 191 after '

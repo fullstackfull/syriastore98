@@ -99,6 +99,14 @@ final class DimensionPeriodRevenue
 
     private bool $primaryIsConfigured;
 
+    /**
+     * Whether a store was named at all (`D-L-CUR-1`). `false` keeps the unset-currency sentence
+     * away, because *"Your store currency is not set"* is a statement about a store and a
+     * non-positive id names none -- the same `0`-against-blank distinction
+     * `ReportCurrencyNarrowing::forStore()` carries.
+     */
+    private bool $storeKnown = true;
+
     private int $bucketCount;
 
     private function __construct(
@@ -107,7 +115,8 @@ final class DimensionPeriodRevenue
         bool $primaryIsConfigured,
         int $bucketCount,
         array $quantities = [],
-        int $droppedLines = 0
+        int $droppedLines = 0,
+        bool $storeKnown = true
     ) {
         $this->buckets = $buckets;
         $this->primary = $primary;
@@ -115,6 +124,7 @@ final class DimensionPeriodRevenue
         $this->bucketCount = $bucketCount;
         $this->quantities = $quantities;
         $this->droppedLines = $droppedLines;
+        $this->storeKnown = $storeKnown;
     }
 
     /**
@@ -216,7 +226,9 @@ final class DimensionPeriodRevenue
 
         [$primary, $configured] = self::primaryCurrencyFor($storeId, $buckets);
 
-        return new self($buckets, $primary, $configured, $bucketCount, $quantities, $droppedLines);
+        return new self(
+            $buckets, $primary, $configured, $bucketCount, $quantities, $droppedLines, $storeId > 0
+        );
     }
 
     /**
@@ -320,8 +332,24 @@ final class DimensionPeriodRevenue
            addition, the same arithmetic the removed handler loops did. */
         $notes = [ReportFigureNote::orderValueHint()];
 
-        if ($this->primaryIsConfigured && $this->primary !== '') {
-            $notes[] = $this->denominationNote();
+        /*
+         * `D-L-CUR-1`. ONE CALL, AND ON THIS CLASS THE UNCONFIGURED ANSWER MATTERS MORE THAN ON ITS
+         * SIBLING. `primaryCurrencyFor()` denominates an unconfigured store in the BUSIEST RECORDED
+         * code rather than in a fallback, so a store trading mostly in EUR saw its totals labelled
+         * EUR with nothing saying the label came from its own data instead of from a choice.
+         * `ReportFigureNote::denominationSentence()` decides which of the three sentences is owed,
+         * so this class and `ReportCurrencyNarrowing` cannot come to say different things about one
+         * store, and the sentence it returns for the unconfigured case does NOT contain the phrase
+         * reserved for a code the merchant chose.
+         */
+        $denomination = ReportFigureNote::denominationSentence(
+            $this->primary,
+            $this->primaryIsConfigured,
+            $this->storeKnown
+        );
+
+        if ($denomination !== '') {
+            $notes[] = $denomination;
         }
 
         /*
@@ -449,27 +477,6 @@ final class DimensionPeriodRevenue
 
         return $total;
     }
-
-    /**
-     * Which currency the figure is counted in, as one sentence.
-     *
-     * P5-R7-A, review area 6. The CSV's money column did not say what it was denominated in, and
-     * the review's suggestion -- a term in the Blade header array -- CANNOT WORK: that array is
-     * rendered as Blade and asserted to parse as JSON by `ReportCsvHeaderLocalisationTest`, which
-     * also pins its column count, so a runtime value cannot live in it. I tried and took four of
-     * its cases red.
-     *
-     * The disclosure belongs in the caveat instead, which both the screen's `:hint` and the
-     * export's caveat column already carry, and which is built HERE -- so one sentence covers the
-     * product, category and brand screens and all three of their files at once, rather than three
-     * header hacks. Only when the store HAS configured a currency: an unconfigured store's code is
-     * a default, and naming a default as if the merchant had chosen it is worse than silence.
-     */
-    private function denominationNote(): string
-    {
-        return __('Amounts are counted in :code.', ['code' => $this->primary]);
-    }
-
     /** How many in-window order lines were left out, as one sentence. See `$droppedLines`. */
     private function droppedLinesNote(): string
     {
@@ -553,8 +560,24 @@ final class DimensionPeriodRevenue
            addition, the same arithmetic the removed handler loops did. */
         $notes = [ReportFigureNote::orderValueHint()];
 
-        if ($this->primaryIsConfigured && $this->primary !== '') {
-            $notes[] = $this->denominationNote();
+        /*
+         * `D-L-CUR-1`. ONE CALL, AND ON THIS CLASS THE UNCONFIGURED ANSWER MATTERS MORE THAN ON ITS
+         * SIBLING. `primaryCurrencyFor()` denominates an unconfigured store in the BUSIEST RECORDED
+         * code rather than in a fallback, so a store trading mostly in EUR saw its totals labelled
+         * EUR with nothing saying the label came from its own data instead of from a choice.
+         * `ReportFigureNote::denominationSentence()` decides which of the three sentences is owed,
+         * so this class and `ReportCurrencyNarrowing` cannot come to say different things about one
+         * store, and the sentence it returns for the unconfigured case does NOT contain the phrase
+         * reserved for a code the merchant chose.
+         */
+        $denomination = ReportFigureNote::denominationSentence(
+            $this->primary,
+            $this->primaryIsConfigured,
+            $this->storeKnown
+        );
+
+        if ($denomination !== '') {
+            $notes[] = $denomination;
         }
 
         /* F4: see `caveat()` -- the sentence is about money in another currency and may only be

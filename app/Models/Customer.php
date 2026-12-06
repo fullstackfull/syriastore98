@@ -15,10 +15,42 @@ use Laravel\Paddle\Billable;
 use GeneaLabs\LaravelModelCaching\Traits\Cachable;
 use Illuminate\Database\Eloquent\SoftDeletes;  
 use App\Models\Concerns\BelongsToStore;
+use App\Support\Customers\CustomerOrderValue;
 class Customer extends Authenticatable implements CanResetPasswordContract
 {
 
     use Cachable, Notifiable, CanResetPassword,HasApiTokens,Billable,SoftDeletes, BelongsToStore;
+
+    /**
+     * `P05-04`. THE MEMO BEHIND `orderValue()`, AND IT IS A STATIC `WeakMap` RATHER THAN AN
+     * INSTANCE PROPERTY FOR A REASON WORTH READING BEFORE SIMPLIFYING IT.
+     *
+     * `Customer` is `Cachable`. The caching package puts resolved MODEL INSTANCES in the cache
+     * store, and production runs `CACHE_STORE=database`, so a cached instance is `serialize()`d --
+     * which captures private properties. An instance property holding these figures would
+     * therefore be persisted with the row and served to a LATER REQUEST, as a customer's order
+     * count and lifetime value computed at some unknown earlier moment. That is the stale-read
+     * hazard `CLAUDE.md` records for raw writes, arriving from the opposite direction: not a write
+     * that fails to invalidate, but a derived figure that gets cached along for the ride.
+     *
+     * NOT MEASURED, AND IT DOES NOT NEED TO BE. A static property is not serialised with an
+     * instance under any outcome, and a `WeakMap` entry dies with the object it is keyed on, so
+     * this shape is correct whether or not the package would in fact have carried the property --
+     * and it costs nothing over the instance property it replaces. The claim being made here is
+     * about `serialize()` and about the package storing instances; the claim NOT being made is that
+     * the stale read was observed.
+     *
+     * NOR A STATIC MAP KEYED BY ID, which was the first draft and is wrong in a way that only a
+     * test would have shown: `RefreshDatabase` rolls back between cases, so customer id 1 in one
+     * test and customer id 1 in the next are different people in one PHP process. Keying on the
+     * OBJECT cannot collide.
+     *
+     * A fresh query gives fresh figures (`$customer->fresh()`), exactly like an eager-loaded
+     * relation, which is why the tests for these figures re-read the customer after seeding.
+     *
+     * @var \WeakMap<self, CustomerOrderValue>|null
+     */
+    private static ?\WeakMap $orderValueMemos = null;
 
     protected $guard = 'customers';
     /**
@@ -303,7 +335,72 @@ class Customer extends Authenticatable implements CanResetPasswordContract
      */
     public function Ordercount()
     {
-        return Order::withoutReissues($this->ownStoreOrders())->count();
+        return $this->orderValue()->orders();
+    }
+
+    /**
+     * `P05-04` (`D-L-AOV-1`..`3`) -- THE THREE FIGURES THAT ARE ONE QUESTION, RESOLVED TOGETHER.
+     *
+     * `CustomerOrderValue` holds the definitions and the reasons; this method holds the only thing
+     * the MODEL decides, which is which orders are this customer's. That separation is the point:
+     * `ownStoreOrders()` is named in exactly one place, so no surface can attribute differently,
+     * and the admin API -- which used to count `customer_id` alone and report `0 orders` for a
+     * guest-only customer the web panel showed three for -- now goes through here too.
+     *
+     * MEMOISED PER MODEL INSTANCE, which is a real reduction and not a micro-optimisation. The grid
+     * calls `Ordercount()`, `total_spend()` and `aov()` on one row; before this each of those ran
+     * `ownStoreOrders()` (a probe query plus the real one) and its own aggregate -- six queries a
+     * row for three figures that share a predicate. It is now one probe and one grouped query.
+     * The admin API asks four times per customer on a paginated endpoint, so without the memo this
+     * change would have been a regression there rather than a reduction.
+     *
+     * Where the memo lives, and why it is not an instance property, is at `$orderValueMemos`: a
+     * `Cachable` model's instances go into the cache store, and a derived money figure must not
+     * ride along.
+     */
+    public function orderValue(): CustomerOrderValue
+    {
+        /*
+         * `DATA-007` IS NAMED HERE **AND** INSIDE `forOrders()`, ON PURPOSE AND NOT BY OVERSIGHT.
+         *
+         * It is one `whereNull('orders.replaced_order_id')` applied twice, which is idempotent --
+         * the same predicate on the same column selects the same rows -- so the only cost is a
+         * duplicated clause in the SQL. What it buys is that the rule is VISIBLE at both places a
+         * reader can land: `HistoricalOrderImportSalesExclusionTest` requires every statement that
+         * names `ownStoreOrders()` and every statement that aggregates `final_price` to carry one
+         * of the two sanctioned predicates, and those are two different statements in two
+         * different files here. Satisfying the census at one of them and not the other would mean
+         * one of the two sites reads as if the rule did not apply to it.
+         *
+         * The two are not the same claim, either. THIS one says what a customer's history is: a
+         * reissue is one sale written twice, so it is not a second order of theirs. The one in
+         * `forOrders()` is a guard against a FUTURE caller handing that class an un-narrowed set.
+         */
+        self::$orderValueMemos ??= new \WeakMap();
+
+        if (! isset(self::$orderValueMemos[$this])) {
+            self::$orderValueMemos[$this] = CustomerOrderValue::forOrders(
+                Order::withoutReissues($this->ownStoreOrders()),
+                (int) ($this->store_id ?? 0)
+            );
+        }
+
+        return self::$orderValueMemos[$this];
+    }
+
+    /**
+     * THE AVERAGE ORDER VALUE, or `null` WHEN THERE IS NO AVERAGE TO GIVE.
+     *
+     * `null` AND NOT `0`, and that is `D-L-AOV-2` rather than a style choice. The five copies of
+     * this quotient this method replaces all answered `0` for a customer with no orders, for a
+     * customer whose orders really come to 0.00, and (once the money was denominated) for a
+     * customer who trades only in another currency -- three different facts printed as one number,
+     * in a column a merchant SORTS and SEGMENTS on. `null` renders "Not available", the same words
+     * the two ledger columns on the same row already print for an amount they cannot read.
+     */
+    public function aov(): ?float
+    {
+        return $this->orderValue()->averageOrderValue();
     }
 
     /**
@@ -374,9 +471,13 @@ class Customer extends Authenticatable implements CanResetPasswordContract
 
     /**
      * P2.5-PKG-C (F-C-07). See `ownStoreOrders()`. This SUMS money, so it was the sharper half of
-     * that defect: another store's `final_price` appeared in this store's figure, and AOV --
-     * `total_spend() / Ordercount()` at `CustomerDataTable:96,202` and `CustomerController:560` --
-     * was computed from two wrong inputs.
+     * that defect: another store's `final_price` appeared in this store's figure, and the average
+     * order value built on it was computed from two wrong inputs.
+     *
+     * THE CITATIONS THAT WERE HERE ARE GONE RATHER THAN RE-POINTED (`P05-04`): they named
+     * `CustomerDataTable:96,202` and `CustomerController:560`, all three stale, and the convention
+     * is to cite a METHOD. There is now nothing to cite -- the quotient is `Customer::aov()`,
+     * once, and `CustomerOrderValue` holds its definition.
      */
     public function total_spend(){
         /*
@@ -385,8 +486,9 @@ class Customer extends Authenticatable implements CanResetPasswordContract
          * A REISSUE IS A DUPLICATE ROW AND IS NEVER SPENDING. `OrderReplacement::cancelAndReplace()`
          * cancels the original and writes a second row carrying the SAME `final_price`, so a
          * customer who once had an order replaced showed DOUBLE their lifetime spend here — and
-         * AOV, computed as `total_spend() / Ordercount()` at the three sites the docblock above
-         * names, was wrong on its numerator while the denominator counted both rows too.
+         * the average order value was wrong on its numerator while the denominator counted both
+         * rows too. The predicate now lives in `CustomerOrderValue::forOrders()`, so a caller
+         * cannot ask for a figure that double-counts a replacement.
          *
          * AN IMPORTED HISTORICAL ORDER IS STILL SPENDING, which is why the sales predicate would
          * be wrong here. A merchant imports their history precisely so a customer's record is
@@ -394,7 +496,17 @@ class Customer extends Authenticatable implements CanResetPasswordContract
          * The rule the owner approved is that history must not count as a NEW SALE — this figure
          * is not one.
          */
-        return \App\Models\Order::withoutReissues($this->ownStoreOrders())->sum('final_price');
+        /*
+         * `P05-04` (`D-L-AOV-3`). DENOMINATED, through the shared resolver. This used to be
+         * `SUM(final_price)` over whatever `orders.currency_code` the rows happened to carry, so a
+         * store that changed currency -- or one that takes a second currency at checkout -- had
+         * incommensurable units added together and shown as one total. §28 refuses that for the
+         * ranking cards and §11 rule 3 forbids conversion inside a metric; this figure was older
+         * than both. It now counts the store's own currency, folds in orders that recorded none
+         * (`D-N34` leaves those rows alone) and says so, and lists what was earned in other
+         * currencies without adding or converting it -- `orderValue()->note()`.
+         */
+        return $this->orderValue()->spend();
     }
 
     public function getTotal()
@@ -411,7 +523,17 @@ class Customer extends Authenticatable implements CanResetPasswordContract
             'Name' => 'Name',
             'Email' => 'Email',
             'Last active' => 'Last active',
-            'AOV' => 'AOV',
+            /*
+             * `P05-04`. THE KEY STAYS `AOV` AND THE LABEL IS SPELLED OUT, which is the whole reason
+             * this map has separate keys and values: the KEY is the string the request carries and
+             * `CustomerListFilter::apply()` matches on, and a merchant's saved segment carries it,
+             * so renaming it would change which customers an existing segment returns. The VALUE is
+             * only the option TEXT -- both views render it through `__()` -- so the dropdown now
+             * reads the same words as the column header instead of a trade acronym a merchant has
+             * to decode. The `AOV` translation row stays in both locale files and is still pinned
+             * by `ArabicInventoryRatchetTest`; nothing is removed.
+             */
+            'AOV' => 'Average Order Value',
             'No. of Orders' => 'No. of Orders',
             'Total Spend' => 'Total Spend',
             /*

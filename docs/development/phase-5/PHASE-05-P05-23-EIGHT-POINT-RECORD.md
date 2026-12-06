@@ -132,6 +132,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-cust005-storefront-review-list.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-gap356-category-listing.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `HomeController`)
+  - `tests/Support/bin/mutate-p0505-report-chart-currency.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-sec26-no-principal-bag.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-iam001.py` (mapped by `PlatformAnalyticsController`)
   - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsController`)
@@ -162,6 +163,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-inv003-stock-corrections.py` (mapped by `StockMovement`)
 - **`P5-16`** — D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE**
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
+  - `tests/Support/bin/mutate-ana007e-caveat-reach-and-refund-currency.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-cust005-verified-purchase-withdrawal.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-gap289-panel-switch-authority.py` (mapped by `refund`)

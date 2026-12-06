@@ -65,14 +65,20 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
         /* 9 -> 10 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count,
            dispositioned below. `none` did NOT move, which is the figure whose movement would be a
            finding: the new site carries an explicit `orders.store_id` predicate. */
-        'parameter' => 10,
+        /* 10 -> 11 [2026-12-06, `ANA-003`(b)]: `CustomReportRun::compute()`'s one
+           `DB::table('orders')` statement, dispositioned below. `none` did NOT move, which is the
+           figure whose movement would be a finding: the new site carries an explicit
+           `orders.store_id` predicate as its first call. */
+        'parameter' => 11,
         'stored_row' => 3,
         'none' => 10,
     ];
 
     /* 39 -> 40 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count. This
        figure is the sum of TOTALS above and only follows it. */
-    private const TOTAL_SITES = 40;
+    /* 40 -> 41 [2026-12-06, `ANA-003`(b)]: the custom-report query. This figure is the sum of
+       TOTALS above and only follows it. */
+    private const TOTAL_SITES = 41;
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -201,6 +207,22 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
 
         'app/Support/Metrics/WalletEntitlementFigure.php|store_wallets|parameter' => [1,
             'the same metric-layer entry parameter and the same MetricLayerTest coverage.'],
+
+        'app/Support/Reports/CustomReportRun.php|orders|parameter' => [1,
+            '`ANA-003`(b). `DB::table(\'orders\')->where(\'orders.store_id\', $storeId)` -- the '
+            . 'predicate is the FIRST call on the statement, on the same line as the table, so it '
+            . 'cannot drift away from it. `$storeId` is `compute()`\'s own argument and has exactly '
+            . 'two callers, both read: `MerchantAnalyticsController` passes `resolveStore()`\'s id '
+            . '(derived from `getCurrentStore()`, refusing a non-positive one, so an operator with '
+            . 'no store selected is refused rather than served store 1 -- `GAP-223(b)`), and '
+            . '`ScheduledReportRunner::send()` passes the SCHEDULE ROW\'s own `store_id`, which '
+            . 'matters because there is no principal at all on that path and `null_tenant => open` '
+            . 'would add nothing. VOUCHED FOR BY CASES, not by reading: a posted `store_id` is '
+            . 'asserted to change nothing, a second store\'s 5,000.00 order is asserted absent from '
+            . 'this store\'s figures, and two stores holding DIFFERENT reports under the SAME NAME '
+            . 'are asserted to receive their own files -- the fixture a lookup by name alone passes '
+            . 'only by luck. Deleting the predicate reddens '
+            . '`CustomReportArithmeticTest::test_another_tenants_orders_are_not_in_this_stores_report`.'],
 
         'app/Support/Reports/DimensionPeriodRevenue.php|products|parameter' => [1,
             '`forOrders(int $storeId, …)` takes the store id as a REQUIRED typed first parameter '
@@ -678,7 +700,12 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
            its disposition names two cases that drive it against a second store's rows, and a
            mutation harness that reddens both when the predicate is deleted. The unvouched figure
            stays at 2, which is the one that must not grow. */
-        $this->assertSame(27, $vouched, 'the vouched-for count moved');
+        /* 27 -> 28 [2026-12-06, `ANA-003`(b)]: the custom-report query is VOUCHED FOR -- its
+           disposition names three cases that drive it against a second store's rows, including two
+           stores holding different reports under one name, and both of the `$storeId` callers were
+           read rather than assumed. The unvouched figure stays at 2, which is the one that must not
+           grow. */
+        $this->assertSame(28, $vouched, 'the vouched-for count moved');
         $this->assertSame(2, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

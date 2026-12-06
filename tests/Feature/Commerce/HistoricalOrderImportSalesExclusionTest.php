@@ -146,33 +146,59 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
     private const AGGREGATION_SITES = [
         /* IN THE CENSUS'S OWN `ksort` ORDER, declared rather than sorted in the assertion, so the
            diff a reader is shown on a failure is a one-line insertion rather than a reordering. */
-        'app/Http/Controllers/Api/DashboardController.php::CustomerList()' => [
-            'sites' => 1, 'feeds' => 'THE SHIPPED FLUTTER ADMIN APP',
-        ],
-        'app/Http/Controllers/Api/DashboardController.php::getCustomerOrdersApi()' => [
-            'sites' => 1, 'feeds' => 'THE SHIPPED FLUTTER ADMIN APP',
-        ],
+        /* REMOVED 2026-12-06 [`P05-04`, lane L]: both admin-API sites held
+           `Order::withoutReissues(Order::where('customer_id', ...)->where('store_id', ...))` summed
+           and counted INLINE, attributing by `customer_id` alone. They now call
+           `Customer::Ordercount()`/`total_spend()`/`aov()`, so the only order aggregation left in
+           that controller's two customer handlers is the one this census already tracks through the
+           model. THE EXCLUSION IS STRENGTHENED, NOT WEAKENED: the predicate is now applied in
+           `CustomerOrderValue::forOrders()` (declared below) where no caller can omit it, where
+           both inline copies had to repeat it. The reason they GO rather than MOVE is the same as
+           the `ReportController` note below -- a figure read through a model method names no money
+           column, so axis 1 cannot see it; axis 2 sees the resolver instead, which is why that axis
+           exists. `tests/Feature/Merchant/CustomerAverageOrderValueTest` DRIVES both endpoints. */
         'app/Http/Controllers/HomeController.php::best_selling_brand_chart()' => [
             'sites' => 2, 'feeds' => 'THE MERCHANT DASHBOARD gross-sale series, and its total',
         ],
-        'app/Http/Controllers/ReportController.php::order_reports_chart()' => [
-            'sites' => 2, 'feeds' => 'report "Gross Sale" series per date, and its total',
-        ],
-        'app/Http/Controllers/ReportController.php::order_reports_chart_data()' => [
-            'sites' => 2, 'feeds' => 'report "Gross Sale" series per date, and its total',
-        ],
+        /* REMOVED 2026-12-06 [`P05-05`, lane L]: the two `ReportController` chart handlers held
+           two sites each -- `$GrossSaleTotal[] = Order::newSales()->whereDate(...)->get()->sum('final_price')`
+           and the matching `$TotalgrossSale +=` -- both in their `seven-day` branch, and BOTH
+           STATEMENTS NO LONGER EXIST. That branch re-queried the same date's orders eight times
+           per iteration for money it had already hydrated into `$ordersForDate`; the money is now
+           accumulated in that existing loop, because the per-order currency decision `P05-05`
+           introduces cannot be made by a `->sum('final_price')` over a fresh query.
+
+           THE EXCLUSION IS NOT WEAKENED BY THE REMOVAL AND THAT IS WHY THE ENTRIES GO RATHER THAN
+           MOVE. `$ordersForDate` is itself `Order::newSales()`, so every figure accumulated from it
+           carries the same predicate the deleted statements carried -- and it is the collection
+           this census's own behavioural cases already drive. What changed is that the money no
+           longer names `final_price` on a QUERY line in these two methods, so axis 1 cannot see
+           it, which is exactly the blindness the `Customer::Ordercount()` note below records in the
+           other direction: A FIGURE COMPUTED IN PHP IS INVISIBLE TO A CENSUS OVER QUERY SPELLINGS.
+           The instrument that holds these two handlers now is
+           `tests/Feature/Reports/OrderReportChartsCurrencyTest` and the `DATA-007` cases in
+           `OrderReportChartsCoverOneOrderSetTest`, which DRIVE them. */
         'app/Models/ActivityLog.php::totalspend()' => [
             'sites' => 1, 'feeds' => 'SUM(final_price) and COUNT(*) per activity window',
         ],
-        /* ADDED 2026-12-05, and it is the site the money axis alone could not see: the DENOMINATOR
-           of the average order value whose numerator is `total_spend()` below. It names no money
-           column, so until this census grew its second axis a narrowed numerator over an
-           unnarrowed denominator passed green while halving every reissued customer's AOV. */
-        'app/Models/Customer.php::Ordercount()' => [
-            'sites' => 1, 'feeds' => "the AOV denominator on the customer list, its FILTER axis, and the customer detail screen",
+        /* MOVED HERE 2026-12-06 [`P05-04`, lane L] from `Ordercount()` and `total_spend()`, which
+           held one site each. `P05-04` collapsed the order count, the order value and their
+           quotient into ONE resolver -- they share a predicate, so computing them apart is how a
+           narrowed numerator over an unnarrowed denominator happened in the first place (the
+           2026-12-05 note those two entries carried). This method is the only place
+           `ownStoreOrders()` is now named, which is exactly what axis 2 is for.
+
+           AXIS 2 IS THE ONLY AXIS THAT SEES IT, and that is worth stating because it is the
+           closing argument for having added axis 2: this method names no money column at all. */
+        'app/Models/Customer.php::orderValue()' => [
+            'sites' => 1, 'feeds' => "every customer order figure -- the count, the order value and the average -- on the list, its FILTER axis, the grid fragment, the detail screen and THE SHIPPED FLUTTER ADMIN APP",
         ],
-        'app/Models/Customer.php::total_spend()' => [
-            'sites' => 1, 'feeds' => "a customer's lifetime spend in this store, and the AOV numerator",
+        /* ADDED 2026-12-06 [`P05-04`, lane L]: the grouped aggregate itself. One
+           `GROUP BY currency_code` replaces four inline aggregations, and `withoutReissues()` is
+           applied HERE rather than by the caller, so `DATA-007` cannot be dropped by a future
+           caller that forgets it. Axis 1 sees it (`SUM(final_price)` inside the projection). */
+        'app/Support/Customers/CustomerOrderValue.php::forOrders()' => [
+            'sites' => 1, 'feeds' => "the one aggregate behind Customer::Ordercount(), ::total_spend() and ::aov()",
         ],
     ];
 

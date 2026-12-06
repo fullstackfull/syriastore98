@@ -156,6 +156,26 @@ class AnalyticsRouteAuthorizationCensusTest extends TestCase
         'setScheduleActive' => 'Manage Reports',
         'storeThresholds' => 'Manage Reports',
         'storeMovementSettings' => 'Manage Reports',
+        /*
+         * `ANA-003`(b), 2026-12-06 — CUSTOM REPORTS. FOUR ACTIONS, ONE PERMISSION, AND THE REASON
+         * IS THAT THEY READ THE SAME ROWS `index` READS.
+         *
+         * A custom report groups this store's `orders` by a merchant-chosen dimension. There is no
+         * figure on it that `Manage Reports` does not already govern on `/analytics`, so a NARROWER
+         * name would hide a merchant's own saved reports from them, and a WIDER one would be a
+         * second and weaker door onto the same data — which is `P1-SEC-09` itself, the finding
+         * `ReportPermission` was written for.
+         *
+         * The two WRITES take the same permission as the two reads, matching `storeSchedule` and
+         * `storeThresholds` above: defining a report changes what figures a colleague is shown, so
+         * it must not be reachable by somebody who may not read those figures. A separate
+         * permission for defining one would be a name that unlocks nothing `Manage Reports` does
+         * not already unlock.
+         */
+        'customReports' => 'Manage Reports',
+        'exportCustomReport' => 'Manage Reports',
+        'storeCustomReport' => 'Manage Reports',
+        'destroyCustomReport' => 'Manage Reports',
     ];
 
     /**

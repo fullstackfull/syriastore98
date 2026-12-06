@@ -916,71 +916,357 @@ whose figure is readable (so the hint is on a number and not on a refusal); and 
 timeline printing it, driven over HTTP as the merchant who holds `Show Customer` rather than by
 rendering the view with a hand-built variable set.
 
-### 15.4 `AOV` — the average order value beside it, which is a restatement and not a metric
+### 15.4 `Average Order Value` — defined, denominated, and attributed the same way on every surface
 
-**Computed by.** `App\DataTables\CustomerDataTable::dataTable()`'s `editColumn('aov', …)` closure
-on the merchant grid — the column itself is declared in `::getColumns()` — and inline in `App\Http\Controllers\Api\DashboardController::CustomerList()` and
-`::getCustomerOrdersApi()` on the admin API. **There is no class**, and saying so is the point: it
-is `total_spend ÷ order count`, so it adds no record, no window and no predicate of its own.
+**Computed by.** `App\Support\Customers\CustomerOrderValue::averageOrderValue()`, reached through
+`App\Models\Customer::aov()`. **There is now a class, and that is the change**: this subsection
+used to open *"**There is no class**, and saying so is the point"*, and the point it was making was
+real — the quotient was written out five times (`CustomerDataTable`'s `aov` closure,
+`customer/filter.blade.php`, `CustomerListFilter::figureFor()`, and twice inline in
+`Api\DashboardController`), each copy with its own guard, its own rounding and its own idea of what
+"no average" looks like, two of them read by a shipped phone app and three by the merchant's desk.
+`P05-04` (lane L, 2026-12-06) collapsed them into one.
 
-**Why this subsection exists.** `P05-03`(c) named `aov` among the figures a merchant reads that had
-no definition, and the re-measurement of 2026-12-01 found it with **one** mention in this whole
-document — inside §15.3's sentence about something else. `P05-04` guessed it *"probably rides with
-`total_spend`'s open attribution question rather than needing its own answer"*. Measured on this
-tree, that guess is right: at all three sites the numerator is `total_spend`'s own quantity and the
-denominator is the count over the same order set, so every inclusion rule, every exclusion and
-every open question is `total_spend`'s. This subsection records that rather than inventing a
-definition for a quotient.
+**Definition.** The mean value of the orders attributed to one customer, in the store's own
+currency: the **order value** (`Customer::total_spend()`, the figure the grid labels *Order Value*)
+divided by the **number of orders that value came from**,
+rounded to two decimals. `null` — rendered *Not available* — when there is no such order.
 
-**Definition.** The mean value of the orders attributed to one customer: `total_spend ÷ orders`, to
-two decimals, and **`0` when there are no orders**.
-
-**Inclusion and exclusion.** `total_spend`'s, verbatim. Every order whatever its payment,
-cancellation or refund state — owner decision **Option A** means no predicate on
-`orders.payment_status` can change that (§15) — so this is an average **order value**, never an
+**Inclusion.** Every order attributed to the customer by `Customer::ownStoreOrders()`, whatever its
+payment, cancellation or refund state. Owner decision **Option A** means no predicate on
+`orders.payment_status` can change that (§15), so this is an average **order value** and never an
 average payment. It is not the `collected`/`retained` pair of §15 divided by anything, and neither
 of those is ever shown under this name (§11).
 
-**THE ATTRIBUTION DIFFERS BETWEEN THE WEB AND THE API, and that is measured, not a worry.** The
-grid column divides `Customer::total_spend()` by `Customer::Ordercount()`, both of which read
-`Customer::ownStoreOrders()` — the customer's own `customer_id` rows for their store, or, for a
-customer with none, their *billing e-mail* among that store's unattributed orders, a blank e-mail
-matching nothing. The two API sites sum and count `orders` on `customer_id` and `store_id` **only**,
-with no fallback. So for a customer whose orders carry no `customer_id` the grid reads a figure and
-the API reads `0` for the same person. This is the same mismatch `P05-08` records for
-`total_spend`, surfacing in its quotient, and the API's own `ledger.attribution` key already names
-it on the response.
+**Exclusion, stated so a merchant can argue with it.**
 
-**Known limits, each of which is a shipped behaviour and none of which is changed here.**
+- A **reissue** is never counted. `OrderReplacement::cancelAndReplace()` copies the original's
+  `final_price` onto a second row, so counting it would double both halves of the quotient
+  (`Order::withoutReissues()`, `DATA-007`).
+- **Imported historical orders ARE counted.** A merchant imports their history precisely so a
+  customer's record is complete; `newSales()` would hide it and make a migration look like a loss.
+- A **guest order whose billing record carries no e-mail** is attributed to nobody, by design — an
+  "identifier" that is really the absence of one would hand one customer the store's whole guest
+  book (`GAP-156`).
+- Matching on the fallback limb is **exact e-mail equality**: no alias handling, no phone match, no
+  case folding beyond the database's own collation.
+- The fallback is **all-or-nothing**: a customer with one directly-attributed order gets that one
+  and no e-mail matches at all.
+- **Money in another currency is left out of the numerator** and named beside the figure, never
+  added and never converted.
 
-- **`0` is returned for a customer with no orders, where the truth is "no orders".** §15's figures
-  send `null` and render *Not available* for exactly this reason — printing `0.00` in a column a
-  merchant sorts and segments on states something false. `aov` predates that rule and keeps its
-  value, because the API key is a public contract the shipped Flutter app reads.
-- **The grid's guard is on truthiness, not on existence.** `if ($customer->total_spend() && $customer->Ordercount())`
-  returns `0` for a customer whose orders sum to exactly `0.00` as well as for one with none, so the
-  two are indistinguishable on that screen.
-- **It adds currencies.** `SUM(orders.final_price)` is summed across whatever `orders.currency_code`
-  the rows carry, so a store that changed currency averages incommensurable units. §28 refuses that
-  for the ranking cards and §11 rule 3 forbids conversion inside a metric; this figure is older than
-  both and is not repointed here.
-- **The same key is formatted two ways on one API.** `CustomerList()` returns
-  `number_format($aov, 2)` — digits only — while `getCustomerOrdersApi()` returns
-  `currency_format_with_sym(...)`, with a symbol. A client reading both endpoints receives the same
-  quantity in two shapes. Recorded; changing either is a public-contract change and the owner's.
+#### The three decisions `P05-04` took, each replacing a question this subsection used to hold open
 
-**No owner question of its own.** Whatever is decided about `total_spend` — whether it is repointed
-at the financial record, and which attribution rule is right — decides this figure with it. It is
-listed here so that a reader of the document can reach it, which is `ANA-008`; it is not approved
-by being written down.
+**`D-L-AOV-1` — one attribution rule, `Customer::ownStoreOrders()`, on the web and on the admin
+API.** This subsection previously recorded the divergence as *"measured, not a worry"*: the grid
+read the customer's own `customer_id` rows for their store, or — for a customer with none — their
+billing e-mail among that store's unattributed orders, while `Api\DashboardController::CustomerList()`
+and `::getCustomerOrdersApi()` counted and summed on `customer_id` and `store_id` **only**. So a
+customer whose orders carried no `customer_id` — the ordinary state of someone who checked out as a
+guest before registering — read a real figure on the panel and `0` on the phone, for the same
+person. `GAP-156` left the choice open as *"a real product question (which rule is right), not a
+correctness one"* and flagged it on the response with an `attribution` key instead.
 
-**Verification test.** `CustomerOrderAggregateTenancyTest` — the tenancy of both inputs, including
-`::test_the_order_count_excludes_another_stores_guest_order_for_the_same_email` and
-`::test_the_total_spend_excludes_another_stores_revenue`, which are the two halves of this
-quotient, and `::test_the_customer_orders_api_does_not_return_another_stores_orders` for the API
-site. `CustomerGridFilterTest::test_the_grid_narrows_on_aov` and
-`::test_the_grid_and_the_list_answer_identically_for_every_numeric_operator` for the column a
-merchant filters on. `AdminApiCustomerReadPermissionTest` for who may read it at all.
+It is decided on the merchant's reading: **the rule that finds the orders.** A registered shopper's
+earlier guest orders are genuinely theirs. Two further grounds, both measured rather than argued:
+the API's own `ledger` block already followed `ownStoreOrders()`, so one response reported money
+collected from orders its `orders` key said did not exist; and `getCustomerOrdersApi()` **lists**
+those orders in full detail beside the figures, so it answered "0 orders" on a screen showing two.
+The `attribution` key stays — it still says which limb produced the figure — but it no longer
+reports a difference between surfaces.
+
+*What this changed on a shipped contract:* the keys, their types and their meaning are unchanged;
+for a guest-only customer the values rise from `0` to the truth. No new status code.
+
+**`D-L-AOV-2` — an undefined average is `null` and renders *Not available*, never `0`.** The old
+guard was `if ($customer->total_spend() && $customer->Ordercount())` — **truthiness** — so `0` meant
+three different facts in a column a merchant **sorts and segments** on: this customer has no orders;
+their orders really come to `0.00`; and (once the money was denominated) they trade only in a
+currency this figure cannot add. §15's ledger figures already send `null` for an amount they cannot
+read and the grid already prints *Not available* for them **on the same row**, so this makes one
+screen self-consistent rather than introducing a convention.
+
+*On the API the key stays a formatted string and is never null*, because the shipped Flutter app
+reads it as a display string and a `null` there is a parse failure rather than a better figure. The
+fact travels beside it: **`aov_available`** (false for a customer with no orders and for one whose
+orders are all in another currency, and for nobody else) and **`aov_note`**, which carries the
+reason plus the currency disclosure. Rendering those words in the app is a Flutter change and is not
+in this slice.
+
+**`D-L-AOV-3` — the money is denominated; the count is not.** This subsection used to record *"It
+adds currencies"* as a limit, noting that §28 refuses that for the ranking cards and §11 rule 3
+forbids conversion inside a metric, and that *"this figure is older than both and is not repointed
+here"*. It is repointed now, by the rule this project has settled four times (`P5-R7-C`, `ANA-TOP`,
+`P5-R7-A`, `P05-05`) and through the same class, `App\Support\Reports\ReportCurrencyNarrowing`, so
+the customer list and the sales report cannot drift about what a mixed-currency store is told:
+
+- count the store's own configured currency (`OrderCurrencyStamp::configuredCodeFor()`);
+- fold in orders that recorded **no** currency, counted in the store's currency, and say how much
+  (`D-N34` leaves those rows untouched);
+- list what was earned in other currencies, **never** added and **never** converted.
+
+**A count is not denominated.** `Customer::Ordercount()` keeps every attributed order whatever
+currency it recorded, because narrowing it would hide an order the merchant really received and
+leave them no way to see that it existed. The **average** divides by the orders whose money is in
+the numerator (`CustomerOrderValue::valuedOrders()`), so the quotient's two halves carry one
+predicate. Dividing denominated money by every order would under-state the average by exactly the
+proportion of foreign trade — a wrong answer that looks plausible.
+
+#### The project had already answered this once, in the place a reader would not look
+
+`App\Support\Reports\CustomReportAccumulator` has computed the custom report's own AOV as
+`round($bucket['value'] / $bucket['valued'], 2)`, with **`null`** when `valued` is `0`, since the
+custom-report slice shipped — denominated numerator over the count of the orders that numerator came
+from, and no average of no orders. All three of the decisions above are therefore *the same answers
+this product already gave on its other AOV surface*, applied to the customer list rather than newly
+invented for it. That is the strongest available argument that `D-L-AOV-1`..`3` are consistent
+rather than merely defensible, and it is also the reason the two figures can now be compared: a
+merchant building a custom report by customer and reading the grid beside it gets one definition.
+
+#### Two limits that remain, and are limits rather than open questions
+
+- **The two API endpoints format money differently, and that is now a decision.**
+  `CustomerList()` returns digits (`number_format`), `getCustomerOrdersApi()` returns a symbol
+  (`currency_format_with_sym`), for `aov` and for `total_spend` alike. The **quantity** is unified;
+  the **shape** is deliberately left alone, because a money string's shape is the one thing a client
+  parses — "5.00" against "$5.00" — while a magnitude is read as text. Unifying it is a
+  public-contract change with a real breakage mode and no merchant-facing benefit.
+- **`ActivityLog::totalspend()` is a different figure and is not this one.** The customer timeline's
+  spend tile reads an activity window, not a lifetime, and is denominated separately. It is named
+  here only so a reader does not take the two for one.
+
+**Verification test.** `CustomerAverageOrderValueTest` — every figure hand-computed from a stated
+fixture, both surfaces driven for every case, including
+`::test_a_customer_with_no_orders_has_no_average_rather_than_an_average_of_zero`,
+`::test_a_customer_whose_orders_really_sum_to_zero_is_not_the_same_as_one_with_none`,
+`::test_the_average_counts_only_the_store_currency`,
+`::test_the_order_count_keeps_every_order_whatever_its_currency`,
+`::test_the_admin_api_finds_a_guest_only_customers_orders_the_way_the_web_does`,
+`::test_a_replacement_order_is_still_not_a_second_order` and
+`::test_a_customer_with_no_store_reads_no_stores_orders` — that last one because an empty tenant
+predicate is a *silent success* in SQL, so "no orders matched" and "no store was asked for" have to
+be distinguishable on the screen rather than both reading `0.00`. Then
+`CustomerOrderAggregateTenancyTest` for the tenancy of both inputs,
+`CustomerGridFilterTest::test_the_grid_narrows_on_aov` and
+`CustomerNumericFilterOperatorsTest` for the filter axis, and
+`AdminApiCustomerReadPermissionTest` for who may read it at all. The mutation roster is
+`tests/Support/bin/mutate-p0504-customer-average-order-value.py` — **20 entries, 18 caught, 2
+declared survivors**.
+
+**Three censuses moved with this figure, and none of them is in the behavioural test's reach.**
+Recording them here because a reader auditing §15.4 should be able to see what else had to change
+for the arithmetic to live in one place, and because all three were found by a suite run *after*
+the slice read green, not by the slice:
+
+- `CustomerMoneyFigureCensusTest::METHOD_SITES` gained `Api\DashboardController`. The two admin
+  endpoints used to build their own sum, so they were in the *raw* census; they now call
+  `Customer::total_spend()`, `::Ordercount()` and `::aov()`, so they are a method call site. That
+  migration between two censuses **is** `D-L-AOV-1` as the instruments see it.
+- `CustomerMoneyFigureCensusTest::RAW_SITES` went from three declared files to two, and the
+  recogniser had to be **widened** in the same change or the census would have shrunk to one while
+  the aggregate it exists to watch was still there. `CustomerOrderValue::forOrders()` receives the
+  customer's orders as a parameter, so `customer_id` and `ownStoreOrders` are at the CALL SITE and
+  appear in that file only in prose the comment-stripper correctly removes.
+- `ProductLineKeySpellingCensusTest`: `final_price` 60 → 61, in both quoting docblocks. The one new
+  writer is `forOrders()`'s `'final_price' => $amount`, the argument shape
+  `ReportCurrencyNarrowing::accepts()` takes — a customer's denominated spend for one currency, not
+  a product line. **All six keys were re-measured in one pass**, because PHPUnit stops at the first
+  failing `assertSame` in a per-key loop and the other five would have read as unmoved.
+
+Each of the three is mutated in the roster above, so a census edit nobody checked cannot pass for a
+census edit that holds.
+
+### 15.5 `D-L-CUR-1` — a store whose reporting currency is not set is told so
+
+**THE DECISION.** A store that has configured no reporting currency now reads one sentence saying
+so, naming the code its figures are counted in, denying that the code was chosen, stating that
+nothing is converted, and saying where the setting lives. `ReportFigureNote::storeCurrencyNotSet()`
+is that sentence and the only copy of it; `ReportFigureNote::denominationSentence()` decides which
+of the three answers a store is owed. Both are already translated.
+
+**NO SETTING, FORM, ROUTE OR `SettingController` LINE WAS ADDED, AND MEASURING THAT FIRST IS THE
+WHOLE OF THIS SLICE'S DESIGN.** The brief allowed a merchant-facing reporting-currency setting. It
+would have been a duplicate: `OrderCurrencyStamp::configuredCodeFor()` already reads the merchant's
+own `defult_currancy` / `currency` rows, `ReportCurrencyNarrowing::forStore()` and
+`DimensionPeriodRevenue::primaryCurrencyFor()` already consult it, and
+`setting/currency_setting.blade.php` is a working merchant form that writes it. A second setting
+beside a working one is the parallel-engine mistake in miniature. **The defect was in what the
+readers SAY when they find nothing**, not in where they look — so this is a disclosure slice, and
+`UnsetStoreCurrencyDisclosureTest::test_the_premise_both_disclosure_classes_already_read_the_merchants_own_setting`
+asserts the premise rather than leaving the reader to take it on trust.
+
+**WHY SILENCE WAS THE DEFECT.** Both classes correctly withhold *the sentence about a code the
+merchant chose* for an unconfigured store — `ProductReportCurrencyTest` has pinned that since
+`P5-R7-A` and it is untouched. But they emitted **nothing in its place**, while the figures were
+denominated all the same: in `OrderCurrencyStamp::DEFAULT_CODE` for the narrowing class, and in the
+**busiest recorded code** for the dimension class, so a store trading mostly in EUR saw totals
+labelled EUR with nothing saying the label came from its own data instead of from a choice. Silence
+renders identically to "there is nothing to disclose", and those mean opposite things — the same
+confusion §15.4's absent average resolved, one layer down on the currency. `D-L-AOV-3` made it
+*more* visible by giving the customer list a denomination note for configured stores only.
+
+**NO FIGURE'S VALUE MOVED, AND THAT IS ASSERTED, NOT ASSUMED.** The coordinator's condition was
+that reading the real setting must not re-denominate anything a merchant has been seeing. It does
+not: the setting was already being read, so the resolved code is unchanged and only the sentence
+beside it is new. `test_no_figure_moves_when_the_disclosure_arrives` hand-computes the worked
+example — two orders of 40.00 and 60.00, total 100.00, average 50.00, code `USD` — and asserts the
+disclosure really is present for that same store, so it cannot pass by nothing having changed.
+
+**THREE ANSWERS, ONE DECISION POINT.** The configured/unconfigured branch stood in **three** places
+— `ReportCurrencyNarrowing::note()` and both of `DimensionPeriodRevenue`'s caveat builders — and the
+configured sentence's key was written out in **two** of them, each carrying a comment naming the
+other as the reason they matched. Two copies that agree by hand are the duplicated-figure hazard
+applied to prose: nothing failed if one changed. All three now call `denominationSentence()`, and the
+private `denominationNote` method that held the second copy is deleted from
+`DimensionPeriodRevenue` — named in prose rather than as a citation because it no longer exists on
+that class, which `CitedMethodsExistTest` is what says. 
+`ReportFigureNoteIsTheOnlySourceTest` — which had been **blind to that key** — now holds both
+sentences to one home. The third answer is the one a ternary at each call site kept losing: a
+principal for whom no store resolved is told **nothing**, because "your store currency is not set"
+is a claim about a store.
+
+**THE EXPORTS, AND AN EXISTING RATCHET FOUND THIS HALF RATHER THAN I.**
+`ReportExportsCarryTheScreensCaveatTest::test_every_sentence_the_screen_renders_is_in_the_file` went
+red on the first version of the slice: the three report screens had gained a sentence their exports'
+shared `figureNote` did not carry, which Phase 05's own rule calls a defect. The repair is
+`ReportFigureNote::withDenomination()`, applied at the three export sites **at zero line delta**,
+because line-keyed citations into `ReportController` reach past 3300 and two of them are in
+`RawQueryTenancyInventoryTest`. It rebuilds the sentence from the screen's **own** two session
+values (`figureCurrency`, `figureCurrencyIsConfigured`) rather than re-deriving it — re-deriving
+would be the worse bug, since the two classes infer differently and an export could legitimately
+name a *different* code than the screen the merchant is looking at. Two codes for one set of figures
+is worse than silence. An absent payload leaves the note byte-for-byte unchanged, which is what
+keeps that file's identity assertion green. **The same red also showed that the configured case had
+been dropping its denomination from every export all along**; the fix closes both branches.
+
+**WHERE THE SCREEN DIFFERS FROM THE FILE.** The sentence names the Settings page **in words and is
+not a link**, because the string reaches CSV cells and an `<a href>` in one puts markup in a
+spreadsheet. The customer list carries the anchor beside it, offered only when the currency is
+*not* set — and the absence assertion for that is keyed on the link's own words, never on
+`route('setting.index')`, because the merchant sidebar carries that URL on every page and an
+absence assertion against it could never fail.
+
+**EVIDENCE.** `UnsetStoreCurrencyDisclosureTest` — 12 cases; `tests/Support/bin/mutate-dlcur1-unset-store-currency.py`
+— 14 entries, 13 caught, 1 declared survivor, the declared one being `storeCurrencyIsSet()`'s
+storeless limb whose absence no screen can show.
+
+#### A near-miss worth more than the slice: a grep keyed on one spelling of a safe thing
+
+Recorded here because this is where it happened. Choosing this slice's subject meant deciding
+whether any merchant-facing analytics setting was still unbuilt. My first census grepped `app/` and
+`resources/views/` for the **literal** setting names and found them in one file, which read as "no
+form writes these" — and I was one step from building a configuration screen for a threshold that
+**already has one**. The controller reaches those names through `MetricMovement::` **constants**, so
+a literal grep cannot see the writer at all; the already-shipped form was invisible to the
+instrument I had chosen.
+
+This is the hazard CLAUDE.md §3 states in the abstract — *a list of dangerous spellings is always
+short by the one nobody thought of* — arriving in the lane that had just written a paragraph about
+it, in the direction that costs most: the census said **absent** where the truth was **present**, so
+acting on it would have produced a duplicate feature rather than a missing one. The correction is
+the same one §3 gives: enumerate the SAFE set. "A setting name that is read or written anywhere,
+however it is spelled" is the safe set; "a setting name written as a string literal" is a
+dangerous-spellings list wearing a safe-set costume. The cheap sanity check applies too — a census
+that credits none of a known, shipped feature's coverage should be suspected on that alone. The
+coordinator reports this as the third independent instance of the same error in one day.
+
+For the same reason, the companion script that reported *296 of 334 setting names unwritable* is
+recorded as **untrustworthy and acted on by nobody**: gateway settings are written by dynamic
+`$request->all()` loops, so its writer safe-set under-counts by construction.
+
+### 15.6 `D-L-CAV-1` / `D-L-CAV-2` — what the caveat vocabulary is for, and the defect that followed from asking
+
+**THE DECISION, `D-L-CAV-1`.** `MetricCaveat` is the vocabulary of **fixed** data-quality claims and
+the figures classes are the single source of **parameterised** sentences. Neither is folded into the
+other and neither is deleted. `ANA-007`(e) had stood as a design question offering exactly those two
+moves, and both rest on its measurement — *"12 of the 14 `MetricCaveat` sentences never reach a
+merchant verbatim"* — which is wrong in both numbers.
+
+**WHAT IS ACTUALLY TRUE, MEASURED 2026-12-06 BY DIRECT SCAN:** **18** constants; **17** attached to
+a figures class; **17** named by a test; and the generic renderer the clause called unreached,
+`components/ss/figure.blade.php`, is used by `finance/index` and `analytics/custom-reports`. So
+"parameterise the bespoke sentences into `MetricCaveat`" would stand a second single-source beside a
+working one — report sentences already have `ReportFigureNote`, with a ratchet refusing a second
+copy — and "delete the unreferenced vocabulary" would delete **one** constant, not twelve.
+
+**I REPRODUCED THE CLAUSE'S OWN ERROR WHILE CHECKING IT, WHICH IS THE LIKELIEST ACCOUNT OF WHERE THE
+FIGURE CAME FROM.** My first scan excluded `app/Support/Metrics/` on the reasoning that it is "the
+vocabulary's own home" — and that directory is exactly where the figures classes live, so it
+reported **10** unattached constants against a real **one**. Only `MetricCaveat.php` itself may be
+excluded. This is the safe-set lesson one turn further in than usual: the mis-scoping was not a
+dangerous-spellings list, it was a *dangerous-directory* list, and it excluded the only place an
+attachment can live.
+
+**SO THE DELIVERABLE IS THE INSTRUMENT, NOT A CLEAN-UP.** A clause that turns on *how much of a
+vocabulary reaches a merchant* cannot be settled once by a person reading greps: the next constant
+is added unattached and the clause reopens with nothing saying so.
+`tests/Unit/Metrics/MetricCaveatVocabularyReachTest` asserts, in **both directions**, that every
+caveat is attached to a figures class **and** named by a test, or is in a declared exception set
+whose entries carry a measured reason. Three properties of it are worth copying:
+
+- **Comments are stripped in both scans, and it is load-bearing rather than tidy.** Both
+  `OrderRefundController::updateFinalPrice()` and the new refund test NAME the one unattached
+  constant in prose, explaining why it is unattached. A census over raw bytes counts each as an
+  attachment and declares the exception satisfied *by the documentation of the exception*. Mutation
+  7 of the roster proves it: the census goes green on a tree where nothing is attached.
+- **Constant names are read by reflection, not derived by `strtoupper($key)`.** Every key happens to
+  be the lower-case of its name today, so the derivation works — and would fail silently in the
+  comfortable direction, since a mismatched key reads as permanently unattached and sends a reader
+  hunting for an attachment spelled differently. This is the one declared survivor in the roster.
+- **A file with no code in it is skipped, and the skip is asserted.** Eight first-party views strip
+  to nothing — three of `front_end/hooks/*` are **0 bytes**, while `hooks/product_rating`, three
+  `sections/homepage/*_section` and `sections/partision/footer_section` are **entirely one
+  `{{-- --}}` comment**, real files of 344 to 3,478 bytes that render nothing. The shared
+  `StripsSourceComments` guard refuses a file it empties, correctly; the census skips them and
+  asserts every skipped file really does strip to nothing, so the skip cannot become an excuse.
+
+**`D-L-CAV-2` — AND FOLLOWING THE ONE UNATTACHED CONSTANT TO ITS SURFACE FOUND A LIVE DEFECT.**
+`REFUND_AMOUNT_UNCONVERTED`'s docblock records that `order_refunds.refund_amount` carries no
+currency column. That column reaches a merchant in exactly one place: the JSON
+`OrderRefundController::updateFinalPrice()` answers, which `refund_details.blade.php` writes into
+the refunded-amount cell. It was formatted with
+`currency_format_with_sym($amount, getCurrentStore())` — **the STORE's currency, on an amount
+belonging to an ORDER whose own currency is loaded and tenant-checked two lines above**. Measured: a
+refund on a €90 order was answered to the merchant as **`$90.00`**.
+
+**That is a wrong label, not a missing disclosure, so the repair is a formatter and not a caveat.**
+`order_currency_format_with_sym($amount, $order->id)` already exists and already prefers the order's
+stored `currency_symbol`/`currency_code` snapshot — the function this codebase wrote precisely so a
+completed order does not change currency when a merchant changes a setting. Nothing was invented.
+
+**NO AMOUNT MOVES, AND FOR A SINGLE-CURRENCY STORE THE OUTPUT IS BYTE-IDENTICAL.** Both formatters
+read `getAdminAllSetting(null, $storeId)` for separators, decimals, symbol position and spacing, and
+`findOrderInCurrentStore()` guarantees `$order->store_id === getCurrentStore()`, so the settings are
+identical by construction and only the currency NAMED can differ. The equivalence is asserted
+against `currency_format_with_sym()`'s own return value rather than a literal, so it stays true when
+a merchant changes separators instead of pinning today's settings.
+
+**WHY NO EXISTING TEST SAW IT — the one-sided-fixture shape, and it is the second instance this lane
+has met in two slices.** `RefundSettlementCarriesTheTaxTest::screenWouldPost()` drives this very
+handler and takes the figure back out with `preg_replace('/[^0-9.]/', '', $figure)`, the client's own
+arithmetic, which **strips the symbol**: a test that reads only the digits is green on every currency
+symbol there is. And no fixture in the suite gave an order a currency its store did not share. The
+export defect in §15.5 was the same shape from the other end — a ratchet whose fixture configured no
+currency could not see the configured branch.
+
+**The constant is KEPT, not deleted**, as the single declared exception: no shipped figure sums
+`order_refunds.refund_amount` across currencies — `OrderRefundDataTable` renders no money column at
+all, `CompletedRefunds` deliberately reads `store_wallet_transactions` (which has its own
+`currency_code` and is summed by currency), and the two in-request sums in `RefundIntegrityService`
+and `OrderExchange` are per-order and therefore single-currency by construction. It records a schema
+fact that is still true and becomes attachable the moment a cross-currency refund total is built.
+
+**TWO MUTATIONS SURVIVED UNDECLARED FIRST, AND BOTH ARE NOW PREMISES.** The plausible wrong fix —
+handing the STORE id to a formatter that takes an ORDER id — passed, because the first order in a
+one-store fixture has id 1 and so does the store, so `Order::find($order->store_id)` found the right
+order **by coincidence**; the fixture now burns ids until the two differ and asserts it. And the
+second-direction case passed when its tree was swapped for the source tree, because the one declared
+exception is unattached in both; it now names a file that exists in one tree and not the other.
+
+**EVIDENCE.** `tests/Feature/Commerce/RefundAmountCarriesTheOrdersCurrencyTest` — 5 cases;
+`tests/Unit/Metrics/MetricCaveatVocabularyReachTest` — 5 cases;
+`tests/Support/bin/mutate-ana007e-caveat-reach-and-refund-currency.py` — 10 entries, 9 caught, 1
+declared survivor.
 
 ## 16. Stock on hand, valued at cost and at retail
 
@@ -1835,16 +2121,32 @@ store predicates, same per-line revenue rule, same currency rule, same caveat se
 > rather than resolving it, which is how a contradiction becomes a silent disposition. This section
 > is the half of it that is documentation. It specifies what is there and decides nothing new.
 >
-> **THE OWNER HAS NOT RULED ON THIS RANKING, AND THIS SECTION IS NOT THAT RULING.** The ranking
-> counts **every** order line in the window whatever its payment or cancellation state — measured
-> with comments stripped by PHP's own tokenizer: `revenueByProduct()` carries **0** occurrences of
-> `payment_status`, `order_status`, `delivered_status` or `status`. That is **broader than `J48`**,
-> the only ranking rule the owner has approved, which excludes cancelled plan purchases and names
-> only the operator's two cards. `J81` is open against exactly this and is lodged in
-> `OWNER-DECISION-PACKAGE.md` §5. Narrowing the figure here would be engineering inventing a rule
-> by extending a decision to a figure it does not name — the move `J48`'s own register entry
-> records four earlier slices declining to make. Documenting a shipped figure is `ANA-008`; it does
-> not make the figure approved.
+> **`J81` IS DECIDED AS OF 2026-12-06, AND THE PARAGRAPH THAT STOOD HERE IS KEPT BELOW BECAUSE IT
+> IS THE MEASUREMENT THE DECISION WAS MADE FROM.** It read: *"THE OWNER HAS NOT RULED ON THIS
+> RANKING... The ranking counts **every** order line in the window whatever its payment or
+> cancellation state — measured with comments stripped by PHP's own tokenizer:
+> `revenueByProduct()` carries **0** occurrences of `payment_status`, `order_status`,
+> `delivered_status` or `status`. That is **broader than `J48`**, the only ranking rule the owner
+> has approved... Narrowing the figure here would be engineering inventing a rule by extending a
+> decision to a figure it does not name."*
+>
+> **THE DECISION, and the ground it rests on.** `J48` ("Approve Mirror `F257`") approves
+> *"exclude cancelled orders while retaining valid orders regardless of payment status"*. Applying
+> it here is **not** extending a decision to a figure it does not name in the sense that paragraph
+> was guarding against — the thing it refused to invent was a **payment** predicate, and this is
+> not one. Payment status remains irrelevant to the ranking, which is the explicit second half of
+> `J48`. What changes is the cancellation exclusion, plus `DATA-007`'s population, whose own
+> contract already says it is applied by *"every figure that reports what a store SOLD"* and which
+> this method had simply been missed by. Decided under the standing authority over reporting
+> definitions, on three grounds in the tie-break order: a merchant's ranking of what sold must not
+> be led by goods that were ordered and cancelled (merchant interest); the operator's equivalent
+> two cards already exclude exactly that, and one product must not hold two answers to "what is a
+> top seller" (consistency and financial correctness); and a reissue counted twice inflates a
+> ranking every time an address is corrected.
+>
+> **WHAT A MERCHANT SEES.** Three of the four changes make figures SMALLER, so the card now
+> discloses its own population — see *The caveat* below. A figure that falls with no explanation
+> costs confidence in the new number and the old one alike.
 
 **Definition.** For one store and one window, the revenue of every order **line** summed per
 product, re-attributed to that product's category (or brand), ranked descending on the store's own
@@ -1876,10 +2178,27 @@ orders, silently. `TopSellersByRevenue`'s own docblock carries that census; the 
 restated here, because a figure duplicated in two places drifts in one of them.
 
 **Inclusion.** Every order of the store whose `created_at` falls in the half-open window
-`[from, to)`, **whatever its payment, cancellation, refund or delivery state**. Every readable line
-of each such order that names a product of this store with a positive amount.
+`[from, to)` that is **not cancelled** and **is a new sale**, **whatever its payment or refund
+state**. Every readable line of each such order that names a product of this store with a positive
+amount.
 
-**Exclusion.** Order-level money: **shipping, tax and coupon discounts belong to no category** and
+**The row predicate, in full, and what each half is for.**
+
+| predicate | spelling | rule it implements |
+|---|---|---|
+| not cancelled | `(orders.delivered_status IS NULL OR orders.delivered_status != 2)` | `J48` / `F257`. Identical to `GrossMerchandiseValue(includeCancelled: false)`, spelt with the NULL limb because a bare `!= 2` is NULL — not true — for a row with no state and would drop it |
+| a new sale | `Order::onlyNewSales()` — `replaced_order_id IS NULL` and `order_source IS NULL OR NOT IN (NON_SALE_SOURCES)` | `DATA-007`. A reissue copies every economic value from the order it replaces, so the pair is one sale in two rows; imported history is not a new sale |
+| payment | **none, deliberately** | `J48`'s second half. An **unpaid** order still counts. Owner Option A makes this permanent rather than merely unapproved: `orders.payment_status` is the customer's settlement record and a cancellation does not rewrite it, so no predicate on `orders` could turn this into collected money |
+| returns (state 3) | **none, deliberately** | `F257` and `J48` name cancelled orders and nothing else. Widening here would invent the next decision; `HomeController`'s order-value tile keeps returns for the same reason |
+
+**The NULL limb cannot be driven by a test, and that is recorded rather than dressed up.**
+`2024_01_23_061635_create_orders_table` declares `integer('delivered_status')->default(0)` — NOT
+NULL with a default — so a null row cannot be constructed and the limb is defensive consistency
+with the metric layer. What IS driven is that the DEFAULT state (`0`, pending) is counted: an
+exclusion keyed on the wrong comparison would empty both cards for most real stores.
+
+**Exclusion.** Cancelled orders, replacement orders and imported historical orders, per the table
+above. Order-level money: **shipping, tax and coupon discounts belong to no category** and
 are not attributed, so the rows do **not** sum to `SUM(orders.final_price)` and are not meant to. A
 line naming another store's product, an unparseable `product_json`, a line with no numeric
 `product_id` or a non-positive amount, and a dimension whose label this store does not own.
@@ -1914,13 +2233,21 @@ needed is gone.
 **The caveat is built with the row, not in the view.** Every row carries
 `ReportFigureNote::orderValue()` — *"The total value of items ordered. This is not payments
 received, and not profit."* — which is §11's single source for that sentence, so the card, the
-report screens and the exports cannot drift apart. Both cards are headed `By order value`, in both
+report screens and the exports cannot drift apart. Since `J81` it carries a second sentence,
+*"Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid
+orders are still counted."* The last clause is not padding: "cancelled orders are out" invites a
+reader to assume payment was filtered too, and it was not. Both cards are headed `By order value`, in both
 languages; a card headed *"By Sales"* would claim money received, and that heading is what a
 merchant reads first.
 
-**Verification test.** `TopSellersRevenueAccuracyTest` (27 cases — among them
-`::test_an_unpaid_cancelled_order_still_counts_which_is_why_the_disclosure_matters`, which is this
-section's inclusion rule driven rather than asserted; `::test_every_row_states_that_this_is_order_value_and_not_money_received`;
+**Verification test.** `TopSellersRevenueAccuracyTest` (30 cases — among them the four that
+drive `J81`'s population one claim at a time, because three of them move the figure in the same
+direction and a single total could be satisfied by the wrong one:
+`::test_a_cancelled_order_is_out_of_the_ranking_and_an_unpaid_one_is_not`,
+`::test_a_reissue_is_not_counted_twice_and_the_order_it_replaced_is_kept`,
+`::test_an_imported_historical_order_is_not_in_the_ranking` and
+`::test_a_pending_order_is_counted_and_the_schema_cannot_hold_a_null_state`;
+`::test_every_row_states_that_this_is_order_value_and_not_money_received`;
 `::test_the_two_cards_are_labelled_order_value_and_not_sales` in both languages;
 `::test_a_row_with_no_order_date_is_still_counted_by_this_card` with
 `::test_every_order_writer_records_an_order_date` as its premise; the one-, two-, three- and
@@ -1931,3 +2258,105 @@ divisor, and a withheld total rendering as unavailable with its caveat **visible
 `CategoryBrandReportCurrencyTest` covers the sibling report surfaces, which read
 `App\Support\Reports\DimensionPeriodRevenue` and window on `order_date`; they are a different
 surface and not this section.
+
+## 29. The sales report's six figures — order value, net order value, shipping, coupon value, orders and items
+
+**Computed by.** `App\Http\Controllers\ReportController::order_reports_chart()` — i.e.
+`ReportController::order_reports_chart()` — and its twin `ReportController::order_reports_chart_data()` — a presenter figure, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS`. One section for both handlers:
+they differ in which chart bodies they render and in nothing that this section states — same five
+period arms, same store predicate, same `Order::newSales()` population, same currency rule, same
+cancellation basis, same caveat sentences. Both render `resources/views/reports/_sales_stats.blade.php`,
+which is why there is one card to define and not two.
+
+> **Written from the shipped code on 2026-12-06 (`P05-05`), and it decides nothing the owner has
+> not already settled.** These six figures have been on `reports/order_report` and
+> `reports/bar_chart_order_report` since before Phase 05 and had **zero** mentions in this
+> document. They could not be driven from the suite until 2026-12-01 — the handlers held 43
+> MySQL-only projections and answered HTTP 500 under SQLite — so what they actually computed had
+> never been read back from a running request. `PHASE-05-P5-3-SURFACE-DELTA-RECORD.md` §6.1 records
+> that premise going stale, and what the driving then found.
+
+**Definition.** For one store and one window, over the orders `Order::newSales()` admits:
+
+| Figure | What it is |
+|---|---|
+| `Order value, including shipping and tax` | the sum of `orders.final_price` — what customers were asked to pay, after coupons |
+| `Order value` | the same sum less `orders.delivery_price` and `orders.tax_price` |
+| `Shipping charged` | the sum of `orders.delivery_price` |
+| `Coupon value applied` | the sum of `orders.coupon_price`, already deducted from order value |
+| `Orders` | how many orders — **a count, in no currency** |
+| `Items ordered` | the units named by `orders.product_json`, `qty` or `quantity` — **a count** |
+
+`Payments received` also sits on this card and is **not** this section's: it reads the entitlement
+ledger through `FinanceLedgerFigures`, dated by the day the money arrived, and deliberately
+disagrees with the two order-value figures above. §2 defines it.
+
+**Window.** `orders.order_date`, by the arm the merchant chose — `last-month` and `this-month` are
+whole calendar months from `CalendarPeriod`, `seven-day` is the seven calendar days ending today,
+`year` is the current calendar year, and a custom `Date` is the range as given. The month is read in
+PHP by `ReportController::monthOf()`, not by a SQL `MONTH()`, which is what makes all five arms
+engine-portable and drivable at all.
+
+**Inclusion.** Four predicates, and all four are decisions already on the record:
+
+| Population | In the figure? | Why |
+|---|---|---|
+| unpaid orders | **yes** | `J48`'s explicit second half: valid orders count regardless of payment status. `payment_status` occurs **zero** times in the whole controller |
+| orders cancelled after they were placed | **yes, and the card says so** | see *Cancellation* below |
+| a reissue (`orders.replaced_order_id`) | no | `DATA-007` — the pair is one sale twice |
+| an imported history (`orders.order_source`) | no | `DATA-007` — not a sale this store received |
+
+**Currency — the store's own, the rest named and never added.** Each money figure is accumulated
+only from orders whose `CurrencySymbol::code(orders.currency_code)` is the store's configured code,
+read with an explicit tenant predicate by `OrderCurrencyStamp::configuredCodeFor()`. An order that
+recorded **no** currency — the column is nullable and `P5-R14` measured two storefront-API writers
+putting a *symbol* there, which `D-N34` leaves untouched — is folded in and its amount disclosed.
+Money in any other currency is **listed with its code and never added**: there is no approved
+conversion basis in this product. `App\Support\Reports\ReportCurrencyNarrowing` carries the rule and
+builds the sentences from `DimensionPeriodRevenue`'s own four translation keys, so these screens say
+what Top Category, Top Brand and the three by-dimension reports say, in the same words.
+
+**The two COUNTS are not narrowed, and that is the part most easily got wrong.** A count of orders
+or of units ordered is denominated in nothing, so `Orders`, `Items ordered` and both per-bucket
+count series hold **every** order in the window whatever currency it was taken in. Narrowing them
+would under-report how much the store sold — a worse defect than the one the currency rule fixes,
+and one no money assertion can detect.
+
+**The averages divide by the orders the total is denominated in.** `AverageGrossSales` and
+`AverageNetSales` are order-value per order: in the four collection arms the average is taken over
+the per-order amounts held in the bucket's own array, which contains only the accepted orders, so
+numerator and denominator move together; in `seven-day` it is explicit
+(`$denominatedOrdersForDate`). A USD total over a count that includes EUR orders is a per-order
+figure for neither currency.
+
+**Cancellation — the basis is disclosed, the sum is not narrowed.** `delivered_status` occurs
+**three** times in the whole controller, all three inside `::showOrderStatusReport()`, so no money
+figure here carries the `F257`/`J48` exclusion: a cancelled order's `final_price` is in all four.
+`ReportFigureNote::ordersPlaced()` had declared that basis for the `Orders` tile since `ANA-007`(h)
+and the four money tiles beside it had not — the same defect that row fixed for the count, one tile
+to the left. The decision is to state it, by one sentence from
+`ReportFigureNote::cancellationsIncluded()`, on three grounds in the tie-break order: narrowing the
+money would make it disagree with the count beside it on a card a merchant reconciles, which is the
+`GAP-223`(a) shape introduced on purpose; this report's declared basis is what was **ordered** in
+the window, and the merchant dashboard's `GrossMerchandiseValue(includeCancelled: false)` is a
+different figure allowed to disagree as long as both say which they are; and a cancelled order was
+really placed, once, so it is not the double-counting `DATA-007` removes.
+
+**Caveats.** Every money figure carries `MetricCaveat::FLOAT_PRECISION` — the accumulation is
+repeated float addition over `float` columns — plus its own definition and the cancellation
+sentence, all from `ReportFigureNote`, which is §11's single source. The downloaded files carry the
+same sentences from the same methods: the shared ones (`MONEY_FLOAT_PRECISION`, the cancellation
+basis) once for the row rather than per column, because one claim about six columns repeated six
+times reads as six claims.
+
+**Verification tests.** `OrderReportChartsCurrencyTest` (9 cases — the four money series, the four
+rendered tile values, the counts in the JSON and on screen, all five period arms of both handlers,
+the seven-day average's denominator, the disclosure, the single-currency store's silence about
+currencies it has never traded in, and an order with no currency recorded; 8 of 8 mutants caught).
+`ReportMoneyDisclosesCancellationsTest` for the cancellation basis in both directions — the sentence
+present in both languages and in both exports, **and the cancelled order still in the figure**,
+because a reader of the first alone cannot tell a disclosure from a fix.
+`ChartReportsSuiteReachabilityTest` for engine portability,
+`OrderReportChartsCoverOneOrderSetTest` for `DATA-007`, `SevenDaySeriesLengthTest` for the axis
+lengths, and `SalesExportCarriesEverySentenceOnItsScreenTest` for the screen-to-file invariant.

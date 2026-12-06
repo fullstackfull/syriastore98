@@ -4412,8 +4412,42 @@ Referrers, Channel); `total_spend` is **treated** with a caveat and tenancy but 
 document.** The precise residual is **Top Category, Top Brand and `aov`** — and `aov` probably rides with
 `total_spend`'s open attribution question rather than needing its own answer.
 
-**Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
-ranking rule is the one you approved.
+**Status: DECIDED AND IMPLEMENTED 2026-12-06 — OPTION 1, which is this entry's own recommendation.**
+Taken under the standing engineering authority over reporting definitions ("decide, record it in
+one or two sentences, continue") rather than left open a fourth time, and recorded here rather than
+only in code because this entry is where a reader looks.
+
+**What was done, and it is slightly more than option 1 as written.** (i) **Cancelled orders are
+excluded** — `(orders.delivered_status IS NULL OR orders.delivered_status != 2)`, the identical
+predicate and the identical spelling `GrossMerchandiseValue(includeCancelled: false)` uses.
+(ii) **Payment status is still ignored**, and an unpaid order is now asserted to count, in as many
+words, because "cancelled orders are out" invites a reader to assume payment was filtered too.
+(iii) **`DATA-007`'s population is applied** — `Order::onlyNewSales()` — which this entry did not
+contemplate and which is NOT a second decision: that predicate's own contract says it is applied by
+*"every figure that reports what a store SOLD"*, and this method had simply been missed by it. A
+reissue copies every economic value from the order it replaces, so counting both inflated the
+ranking by a whole order every time a merchant corrected an address. (iv) **Returns (state 3) still
+count**, for the reason `F257` gives: it and `J48` name cancelled orders and nothing else.
+
+**On the precedent this entry cites against engineering deciding.** The move `J48`'s register entry
+forbids is inventing a **payment** rule by extension; that is the rule the four earlier slices
+declined to write, and it is not this one. Payment status remains irrelevant here, which is `J48`'s
+own explicit second half. What was extended is the cancellation clause, to a figure of the same kind
+on the same platform, where the alternative — option 2 — required writing *"every order, cancelled
+included"* down as an approved rule, which no approval covers. The entry says as much itself.
+
+**The disclosure this entry's cost paragraph asks for is in.** Every row's caveat now carries
+*"Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid
+orders are still counted."*, in both languages, built with the row rather than in the view, so the
+report screens and the exports cannot drift from the card. Evidence: four cases driving the four
+population claims one at a time (three move the figure the same way, so one total could be satisfied
+by the wrong one), and five mutations all caught — removing the cancellation exclusion, removing
+`onlyNewSales`, writing the exclusion as a bare inequality that drops pending orders, adding a
+payment predicate, and dropping the disclosure. `PHASE-05-METRIC-DEFINITIONS.md` §28 carries the
+full definition with the superseded measurement kept verbatim.
+
+**What is NOT closed by this.** `aov` — the measured residual this entry names alongside the two
+cards — is untouched and still rides with `total_spend`'s open attribution question.
 
 **Recommendation (added 2026-12-02).** Take option **1** — *"Extend `J48` to the merchant's cards"*,
 cancelled orders excluded and payment status still ignored. Re-measured 2026-12-02 with comments

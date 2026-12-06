@@ -1419,6 +1419,44 @@ Route::get(
      * NO STORE PARAMETER. The target store is `resolveStore()`'s, i.e. the authenticated
      * principal's, and an operator with nothing selected is refused rather than writing onto store 1.
      */
+    /**
+     * `ANA-003`(b) — CUSTOM REPORTS: the merchant defines the report, these four routes serve it.
+     *
+     * SAME MIDDLEWARE AS `/analytics` AND ITS EXPORT, for the reason the notes above give and one
+     * more that is specific to this surface: a custom report reads the same `orders` rows the
+     * analytics screen reads, grouped differently. A weaker gate here would hand every figure on
+     * that screen to a principal who may not open it, by a different URL — which is exactly
+     * `P1-SEC-09`, the defect `ReportPermission` was written for. `ReportPermission::ACTIONS`
+     * names all four actions EXPLICITLY rather than leaning on its fail-closed fallback, so
+     * deleting an entry reddens `AnalyticsRouteAuthorizationCensusTest` instead of silently
+     * falling back to the same answer by accident.
+     *
+     * THE ROUTE NAMES ALL BEGIN `analytics.`, which is not cosmetic:
+     * `ContextualHelp::surfaceForRoute()` keys on the FIRST dot-segment, so these four resolve the
+     * `reports` help surface that `analytics.index` already resolves — and the guide gained a
+     * section on custom reports in both languages with this change, rather than pointing a new
+     * screen at prose that does not mention it.
+     *
+     * THE DELETE TAKES NO ROUTE PARAMETER. A report is identified by the name a merchant typed,
+     * which may contain a slash or Arabic letters, so it travels in the body; see
+     * `MerchantAnalyticsController::destroyCustomReport()`.
+     */
+    Route::get('analytics/reports', [\App\Http\Controllers\MerchantAnalyticsController::class, 'customReports'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports');
+
+    Route::get('analytics/reports/export', [\App\Http\Controllers\MerchantAnalyticsController::class, 'exportCustomReport'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports.export');
+
+    Route::post('analytics/reports', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeCustomReport'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports.store');
+
+    Route::delete('analytics/reports', [\App\Http\Controllers\MerchantAnalyticsController::class, 'destroyCustomReport'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports.destroy');
+
     Route::post('analytics/thresholds', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeThresholds'])
         ->middleware(\App\Http\Middleware\ReportPermission::class)
         ->name('analytics.thresholds.store');

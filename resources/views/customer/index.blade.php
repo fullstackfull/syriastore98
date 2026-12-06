@@ -163,6 +163,46 @@
             <x-datatable :dataTable="$dataTable" />
         </div>
 
+        {{-- `P05-04` (`D-L-AOV-3`). THE MONEY COLUMNS' DENOMINATION, STATED ONCE FOR THE TABLE.
+             This table carries four money columns and one count, and the count is deliberately
+             NOT denominated -- a merchant reading "3 orders" beside "100.00" needs to be told
+             that the two cover different sets, or the row looks like an arithmetic error.
+
+             PER TABLE AND NOT PER ROW, because the AMOUNTS are per customer and the RULE is per
+             store; a footer cannot state the first. The per-customer amounts are named in the
+             figure's own note, which is what the admin API carries as `aov_note`.
+
+             ABSENT ENTIRELY for a store that has configured no currency, which is
+             `storeDenominationNote()`'s rule, not a `@if` for its own sake: the fallback code is
+             the writers' and not the merchant's, and stating it as theirs would be a claim they
+             never made. --}}
+        {{-- A PAIRED `@php ... @endphp` AND NOT THE ONE-LINE `@php(...)` FORM, which cost a 500
+             here and is CLAUDE.md's documented Blade-compiler trap arriving exactly as described:
+             `storePhpBlocks()` ignores WHICH form opened a block, so the one-line directive paired
+             with the `@endphp` of the paired block further down this same file and swallowed it.
+             The symptom named neither Blade nor a comment -- `Undefined variable $ssFilterLabels`,
+             from the `@push('custom-script')` block at the foot of the page, 14 lines of assignment
+             that silently stopped executing. This file already contains two paired blocks, so the
+             one-line form must not appear in it at all. --}}
+        @php
+            $ssMoneyBasis = \App\Support\Customers\CustomerOrderValue::storeDenominationNote((int) getCurrentStore());
+            /* `D-L-CUR-1`. Offer the FIX, not just the finding -- but only when there is one to
+               offer. `storeCurrencyIsSet()` answers true for a storeless principal on purpose, so
+               nobody is sent to set the currency of a store they do not have. */
+            $ssCurrencySet = \App\Support\Customers\CustomerOrderValue::storeCurrencyIsSet((int) getCurrentStore());
+        @endphp
+        @if ($ssMoneyBasis !== '')
+            <div class="col-md-12">
+                <div class="ss-help">
+                    {{ $ssMoneyBasis }}
+                    {{ __('An order placed in another currency is still counted in Orders, but its value is not added to the money columns.') }}
+                    @unless ($ssCurrencySet)
+                        <a href="{{ route('setting.index') }}" class="ss-help__action">{{ __('Set your store currency') }}</a>
+                    @endunless
+                </div>
+            </div>
+        @endif
+
     </div>
 @endsection
 

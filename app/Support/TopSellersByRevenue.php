@@ -67,8 +67,20 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 184, `price` = 77, `final_price` = 60, `variant_id` = 79,
+ *     `product_id` = 184, `price` = 77, `final_price` = 61, `variant_id` = 79,
  *     **`quantity` = 61 and `qty` = 45**, in 28 and 19 distinct files respectively.
+ *
+ * (`P05-04` MOVED ONE KEY BY ONE, 2026-12-06: `final_price` 60 -> 61, and the other five were
+ * re-measured in the same pass on this tree and did not move. THE NEW SITE IS NOT A LINE WRITER
+ * AND NOT A PRICE. It is the single `'final_price' => $amount` inside
+ * `App\Support\Customers\CustomerOrderValue::forOrders()`, where a per-CURRENCY grouped total
+ * is handed to `ReportCurrencyNarrowing::accepts()`, whose contract is an (amount, code) pair
+ * spelled like an order row. So the key names a customer's whole denominated spend, not one
+ * product line, and this reader never sees it -- which is why the figure moved and the property
+ * the figure exists to support did not. Attributed per file rather than by diff: a writer-position
+ * count of the two files the slice touched is 4 at `HEAD` and 4 now in
+ * `Api\DashboardController`, 0 and 0 in `Customer` and `CustomerDataTable`, so the whole +1 is
+ * the new file.)
  *
  * (RE-MEASURED AGAIN ON THE INTEGRATED HEAD, 2026-12-05, AFTER `INV-008`: THREE MOVED --
  * `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61 in 26 -> 28 files --
@@ -463,6 +475,18 @@ class TopSellersByRevenue
          */
         $notes = [ReportFigureNote::orderValue()];
 
+        /*
+         * `J81` — AND WHAT THE RANKING LEAVES OUT, SECOND.
+         *
+         * The population changed on 2026-12-06 (see `revenueByProduct()` for the decision), so the
+         * card must say so: a merchant who watches a figure fall and is told nothing has lost
+         * confidence in both the old number and the new one. The sentence names the two exclusions
+         * and, just as importantly, the one thing that is NOT excluded -- an unpaid order -- because
+         * "cancelled orders are out" invites the reader to assume payment was filtered too, and it
+         * was not.
+         */
+        $notes[] = __('Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.');
+
         if (($row->total_sale ?? null) === null) {
             $notes[] = __('Nothing was earned in your store currency here, so this row has no comparable total.');
         }
@@ -496,6 +520,57 @@ class TopSellersByRevenue
     private static function revenueByProduct(int $storeId, ?string $from, ?string $to): array
     {
         $query = DB::table('orders')->where('store_id', $storeId);
+
+        /*
+         * ═══════════════════════════════════════════════════════════════════════════════════════
+         *  `J81` — THE RANKING'S POPULATION, DECIDED. TWO PREDICATES, AND NEITHER IS A PAYMENT ONE.
+         * ═══════════════════════════════════════════════════════════════════════════════════════
+         *
+         * WHAT WAS WRONG. This method carried **no** row predicate beyond the store and the window:
+         * zero occurrences of `payment_status`, `order_status`, `delivered_status` or `status`. So
+         * the merchant's Top Category and Top Brand cards ranked by order value including CANCELLED
+         * orders, REISSUES and IMPORTED HISTORY -- which made them strictly broader than `J48`, the
+         * only ranking rule this product has an approved text for, and broader than `DATA-007`,
+         * whose predicate is meant to be applied by "every figure that reports what a store SOLD".
+         * `P05-04` lodged the discrepancy as `J81` and called it a cheap decision either way.
+         *
+         * THE DECISION (lane L, 2026-12-06, under the standing authority over reporting
+         * definitions): **apply `J48`'s rule to these two cards.** A ranking of what sold must not
+         * be led by goods a customer ordered and then cancelled, and the operator's equivalent two
+         * cards already exclude exactly that; one product should not hold two answers to "what is
+         * a top seller". So:
+         *
+         *   1. **CANCELLED ORDERS OUT**, as `(delivered_status IS NULL OR delivered_status != 2)`
+         *      -- the identical predicate `GrossMerchandiseValue(includeCancelled: false)` applies,
+         *      spelt the same way for the same reason: `delivered_status` is nullable, and a bare
+         *      `!= 2` silently drops every row that has no fulfilment state at all.
+         *   2. **`DATA-007`'s POPULATION**, through `Order::onlyNewSales()` -- so a reissue is not
+         *      counted twice (its every economic value is COPIED from the order it replaces, so
+         *      the pair is one sale in two rows) and imported historical orders are not reported as
+         *      new sales. This is not a second decision: that predicate's own contract says it is
+         *      applied by every figure reporting what a store sold, and this one was missed.
+         *
+         * WHAT IS DELIBERATELY *NOT* ADDED, AND THIS IS THE LOAD-BEARING HALF. **NO PAYMENT
+         * PREDICATE.** `J48` says "retaining valid orders regardless of payment status", and owner
+         * Option A makes that permanent here rather than merely unapproved: `orders.payment_status`
+         * is the customer's settlement record and a cancellation does not rewrite it, so no
+         * predicate on `orders` could turn this into collected money. An UNPAID order still counts,
+         * and `TopSellersRevenueAccuracyTest` asserts that in as many words -- the figure remains an
+         * order-DEMAND ranking, which is what its caveat says. **RETURNS (status 3) STILL COUNT**,
+         * for the same reason `HomeController`'s order-value tile keeps them: `F257` and `J48` name
+         * cancelled orders and nothing else, and widening it here would be inventing the next
+         * decision rather than implementing this one.
+         *
+         * THE FIGURES MOVE, AND A MERCHANT MUST BE TOLD WHAT CHANGED RATHER THAN SEE A NUMBER FALL.
+         * `rowCaveat()` now states the exclusion, so the card discloses its own population instead
+         * of a merchant discovering the drop and trusting neither figure.
+         */
+        $query->where(function ($notCancelled) {
+            $notCancelled->whereNull('orders.delivered_status')
+                ->orWhere('orders.delivered_status', '!=', \App\Http\Controllers\HomeController::ORDER_STATUS_CANCEL);
+        });
+
+        \App\Models\Order::onlyNewSales($query);
 
         /* HALF-OPEN `[from, to)`. A closed upper bound counts a midnight order in two periods, and
            `whereDate` would additionally force a per-row function call that no index can serve. */

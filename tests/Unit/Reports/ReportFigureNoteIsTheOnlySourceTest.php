@@ -101,6 +101,32 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
             'the Orders definition' =>
                 'Orders placed in this period, whatever their payment status. It is not a money '
                 . 'figure and does not exclude orders later cancelled or refunded.',
+
+            /*
+             * `D-L-CUR-1`, 2026-12-06. THE TWO DENOMINATION SENTENCES, AND THE FIRST OF THEM WAS
+             * THE EXACT DEFECT THIS CENSUS EXISTS TO CATCH, SITTING OUTSIDE IT.
+             *
+             * `Amounts are counted in :code.` was written out as a literal in BOTH
+             * `ReportCurrencyNarrowing::note()` and a private method on
+             * `DimensionPeriodRevenue` -- named `denominationNote`, which NO LONGER EXISTS on that
+             * class and is named here in prose rather than as a citation for that reason -- each
+             * carrying a comment naming the other as the reason the two matched. Two hand-kept
+             * copies of one sentence, which is the state the class docblock above describes as what
+             * allowed the original divergence; nothing failed if one of them changed. Both call
+             * sites now use `ReportFigureNote::denominationSentence()`, the dead private method is
+             * deleted, and this entry is what stops the copy coming back.
+             *
+             * The second is the sentence that slice added for a store which configured no code. It
+             * is here from the start rather than after a copy appears, and the prose in
+             * `CustomerOrderValue` that quoted it was paraphrased in the same change: this census
+             * reads raw bytes, so a DOCBLOCK about a single-homed sentence is a second home to it.
+             */
+            'the chosen-denomination sentence' =>
+                'Amounts are counted in :code.',
+            'the unset-store-currency sentence' =>
+                'Your store currency is not set, so these amounts are counted in :code because '
+                . 'that is what your orders recorded, not because it was chosen. Nothing is '
+                . 'converted. You can set your store currency in Settings.',
         ];
     }
 
@@ -325,16 +351,28 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
      * The two compositions are what the exports and the screens actually send, so their SHAPE is
      * pinned here too: definition first, then one space, then the caveat. A change of order or a
      * missing separator would run two sentences together in a CSV cell.
+     *
+     * `P05-05` [2026-12-06]: THE SHARED BASIS SENTENCE SITS BETWEEN THEM, and the ORDER is the
+     * claim this case makes rather than a detail of it. `ReportFigureNote::cancellationsIncluded()`
+     * is appended by `ReportFigureNote::figure()` to every money figure on these report surfaces,
+     * so each hint now reads "<what this figure is> <what it does with a cancelled order> <how
+     * precisely it is held>". That is definition, then basis, then caveat -- a reader meets what
+     * the number means before what qualifies it, which is the ordering the sentence above already
+     * asserts for the pair and the reason this case exists.
      */
     public function test_the_compositions_are_definition_then_caveat(): void
     {
         $this->assertSame(
-            ReportFigureNote::orderValue() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
+            ReportFigureNote::orderValue()
+                . ' ' . ReportFigureNote::cancellationsIncluded()
+                . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
             ReportFigureNote::orderValueHint()
         );
 
         $this->assertSame(
-            ReportFigureNote::grossOrderValue() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
+            ReportFigureNote::grossOrderValue()
+                . ' ' . ReportFigureNote::cancellationsIncluded()
+                . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
             ReportFigureNote::grossOrderValueHint()
         );
 

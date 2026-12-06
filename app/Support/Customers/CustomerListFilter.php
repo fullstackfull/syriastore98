@@ -49,15 +49,24 @@ use Illuminate\Database\Eloquent\Builder;
  * `CLAUDE.md` records four separate defects from exactly that. The three values it does take are
  * the field name, the operator and the threshold — none of which can name a store.
  *
- * IT DOES NOT CHANGE THE MONEY. `total_spend()` and `Ordercount()` are called exactly as before,
- * through `Customer::ownStoreOrders()`, and the AOV expression keeps its `number_format(..., 2)`
- * then strip-commas round trip verbatim. Owner decision D-40 forbids changing financial
- * calculations to repair a filter, so the arithmetic is copied, not improved.
+ * IT DOES NOT CHANGE THE MONEY, AND THAT CLAIM NOW MEANS SOMETHING SLIGHTLY DIFFERENT (`P05-04`,
+ * 2026-12-06). It used to read *"`total_spend()` and `Ordercount()` are called exactly as before …
+ * and the AOV expression keeps its `number_format(..., 2)` then strip-commas round trip
+ * verbatim"*, under owner decision D-40, which forbids changing financial calculations to repair a
+ * filter. That is still the rule this class follows: **it owns no arithmetic.** What changed is
+ * that the arithmetic it used to COPY is now a method -- `Customer::aov()` -- so this axis and the
+ * column a merchant reads it in cannot disagree, which was the one thing the copy could not
+ * guarantee. The round trip is gone because `CustomerOrderValue::averageOrderValue()` rounds to two
+ * decimals itself; the figure a comparison sees is unchanged for every customer the old expression
+ * produced one for.
  *
- * IT DOES NOT CHANGE WHICH CUSTOMERS PARTICIPATE IN AN AVERAGE. A customer with no orders is
- * skipped by every AOV operator, as before: an average over zero orders is undefined, not zero.
- * That is a semantic choice with money in it, so it is preserved and pinned by a test rather than
- * silently "fixed".
+ * IT STILL DOES NOT DECIDE WHICH CUSTOMERS PARTICIPATE IN AN AVERAGE, but the rule is now stated
+ * where the figure is. A customer with no average is skipped by every AOV operator, in BOTH
+ * directions, because an unknown figure must not be compared either way. `P05-04` widened what
+ * counts as "no average" and narrowed it in one place each, deliberately and with the reasons at
+ * `figureFor()`: a customer who trades only in another currency now has none, and a customer whose
+ * orders really come to exactly `0.00` now has one. Both were previously `0`, which is the single
+ * value the old truthiness guard could not tell three facts apart with.
  *
  * IT DOES NOT RENAME THE REQUEST KEYS. The list sends `field_name` and the grid sends
  * `customer_field`; both spellings are live in bookmarks and in the shipped markup. Each caller
@@ -345,15 +354,27 @@ final class CustomerListFilter
             return (float) $customer->total_spend();
         }
 
-        // AOV
-        $spend = $customer->total_spend();
-        $orders = $customer->Ordercount();
-
-        if ($spend == 0 || $orders == 0) {
-            return null;
-        }
-
-        return (float) str_replace(',', '', number_format($spend / $orders, 2));
+        /*
+         * AOV -- `P05-04` (`D-L-AOV-2`). THE THIRD COPY OF THE QUOTIENT, AND THE SHARPEST: this
+         * one SELECTS PEOPLE. `Customer::aov()` now owns the arithmetic, so the axis a merchant
+         * segments on and the column they read it in cannot disagree.
+         *
+         * `null` STILL MEANS "DO NOT COMPARE", and the caller above still skips it in BOTH
+         * directions -- which is why this is a repoint and not a behaviour change for the two
+         * cases the old expression refused. The old guard was `$spend == 0 || $orders == 0`; the
+         * new one is "no order whose money this figure can count", which adds the
+         * foreign-currency-only customer to the refusal and removes the customer whose orders
+         * really come to 0.00 from it. The first was previously selected into "less than" as if
+         * their average were zero; the second was excluded from "equal 0" although it is true of
+         * them.
+         *
+         * THE ROUNDING IS KEPT AND IS STILL LOAD-BEARING: `averageOrderValue()` rounds to two
+         * decimals, which is what makes an `Equal` comparison against a figure a merchant types
+         * meaningful at all. The `number_format`/comma-strip round trip is gone because it was
+         * doing the rounding by accident -- and on a figure above 999 it also produced a grouped
+         * string whose comma strip was the only thing keeping the cast honest.
+         */
+        return $customer->aov();
     }
 
     /**

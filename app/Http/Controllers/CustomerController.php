@@ -694,9 +694,12 @@ public function destroy(Customer $customer)
              * `$id == 'Total Spend' || $id == 'No. of Orders' || $id == "AOV"` -- the three
              * numeric fields, written out. Adding two more to `Customer::customer_field()` made
              * them fall to the `else`, which returns an EMPTY condition list; both screens hide
-             * the operator and value controls when that list is empty
-             * (customer/index.blade.php:297, customer/grid.blade.php:469). So the Field select
-             * offered "Payments Collected", and choosing it did nothing at all.
+             * the operator and value controls when that list is empty -- each gates them on
+             * `if (response.condition && response.condition.length > 0)` and clears them in its
+             * `else`. So the Field select offered "Payments Collected", and choosing it did
+             * nothing at all. (That fragment replaced two line citations on 2026-12-06: an
+             * insertion in `customer/index.blade.php` had moved its copy and left both numbers
+             * pointing at unrelated code with the claim itself unchanged.)
              *
              * That is fault class 3 from `CustomerListFilter`'s own docblock -- "an operator the
              * screen offers, which silently does nothing, and whose nothing reads as an answer" --

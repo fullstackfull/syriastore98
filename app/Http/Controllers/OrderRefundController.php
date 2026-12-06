@@ -2185,8 +2185,32 @@ class OrderRefundController extends Controller
         }
 
         $refundAmount = $request->finalPrice;
+
+        /*
+         * `D-L-CAV-2`. THE ORDER'S CURRENCY, NOT THE STORE'S, AND THE OLD CALL WAS A WRONG LABEL
+         * RATHER THAN A MISSING ONE.
+         *
+         * This was `currency_format_with_sym($refundAmount, getCurrentStore())`, which names the
+         * STORE's currency on an amount belonging to an ORDER -- and `$order` is loaded and
+         * tenant-checked a few lines above, carrying its own `currency_code`/`currency_symbol`
+         * snapshot. Measured: a refund on a EUR order was answered to the merchant as `$90.00`.
+         * `order_currency_format_with_sym()` is the formatter this codebase already wrote for that
+         * question: it prefers the order's stored snapshot precisely so a completed order does not
+         * change currency when a merchant changes a setting.
+         *
+         * NO AMOUNT MOVES AND THE ORDINARY CASE IS BYTE-IDENTICAL. Both formatters read
+         * `getAdminAllSetting(null, $storeId)` for separators, decimals, symbol position and
+         * spacing, and `findOrderInCurrentStore()` guarantees the order belongs to the current
+         * store, so only the currency NAMED can differ. An order with no snapshot still falls back
+         * to the store's setting, which is what every order got before.
+         *
+         * `order_refunds.refund_amount` carries no currency column, which is the schema fact
+         * `MetricCaveat::REFUND_AMOUNT_UNCONVERTED` records; the order is the only place the
+         * currency can honestly come from. Both directions are pinned by
+         * `RefundAmountCarriesTheOrdersCurrencyTest`.
+         */
         return response()->json([
-            'refund_amount' => currency_format_with_sym( ($refundAmount ?? 0), getCurrentStore()) ?? SetNumberFormat($refundAmount),
+            'refund_amount' => order_currency_format_with_sym(($refundAmount ?? 0), $order->id) ?? SetNumberFormat($refundAmount),
             'message' => 'Add shipping price successfully!'
         ], 200);
     }

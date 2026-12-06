@@ -598,7 +598,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `whereRaw('1 = 0')` -- the fail-closed limb for a principal with no merchant tenant
                root. A static REFUSAL, which is a tenancy control rather than a bypass of one, so
                the `refusal` bucket below moves by one and `can widen` does not. */
-            ['app' => 495, 'packages' => 45],
+            /* 404 -> 405 in app/ on 2026-12-06 [`ANA-003`(b)]: ONE `DB::table('orders')`
+               statement in `App\Support\Reports\CustomReportRun::compute()`, the query behind a
+               merchant-defined report. It is raw-BUILDER rather than raw-SQL: `where`, a chunked
+               `select` of seven named columns and `orderBy`, with bound parameters and no
+               `DB::raw`, `selectRaw`, `whereRaw` or `havingRaw` anywhere in the file -- which is
+               deliberate, because the date bucketing is done with Carbon in PHP so the whole
+               feature runs on SQLite as well as MySQL. So this file's invisible-site and
+               projection buckets do NOT move and no dynamic fragment needs declaring; what moves
+               is only the entry-point total. The `store_id` predicate is on the same statement,
+               and `RawQueryTenancyInventoryTest`'s per-table map records that `orders` gains a
+               site with its no-`store_id` count unchanged. */
+            ['app' => 496, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -743,7 +754,6 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    comments can be satisfied by prose about the thing it measures -- arriving as a
                    clean negative for once, and it is the reason the delta is 2 and not 3. A reader
                    who greps the file raw will find three and should trust this figure. */
-                'app builder-raw' => 79,
                 /* 72 -> 73 on 2026-12-05 [lane C-INV]: ONE, and measured rather than inferred
                    from the +12 next door -- stashing this lane's newest statement leaves this
                    figure at 73, so the one that lands here came with an earlier slice of the same
@@ -812,7 +822,6 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    roster proved reads any tenant's figures (`mutate-inv002-stock-hold-api.py`,
                    "the fail-closed limb"). It is `whereRaw` rather than an early return so the
                    closure has one exit and every limb below it keeps handling an empty result. */
-                'app builder-raw' => 88,
                 /* 23 -> 24 [2026-12-06, `INV-002`]: `StockHolds::heldAcross()`'s
                    `DB::raw('SUM(quantity) as units')`, the one aggregate the reservation ledger
                    needs -- the held units per line, read in a single statement rather than one
@@ -848,7 +857,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `HostClaims::claimWouldBeLive()`'s `whereRaw('LOWER(TRIM(name)) = ?')`, which
                    is the same file's existing name comparison. BOTH are parameter-bound, with
                    the only interpolation-free constants in the SQL; neither concatenates. */
-                'app builder-raw' => 97,
+                /* 87 -> 88 [2026-12-06, lane L / `P05-04`]: ONE site, and it is the one
+                   `selectRaw()` of `App\Support\Customers\CustomerOrderValue::forOrders()` --
+                   `currency_code`, `COUNT(*)`, `COALESCE(SUM(final_price), 0)` grouped by
+                   `currency_code`. A PROJECTION: the string names no value at all and cannot add
+                   a row to any result. The tenant containment is on the builder it is handed,
+                   which is `Customer::ownStoreOrders()` -- a predicate built from the CUSTOMER's
+                   own `store_id`, never from request input, and refusing with
+                   `whereRaw('1 = 0')` for a customer with no store.
+                   NET +1 AND NOT +1 GROSS: the same slice DELETED four inline order aggregations
+                   from `Api\DashboardController`, but those were Eloquent `->count()`/`->sum()`
+                   calls with no raw SQL in them, so they were never in this census. This figure
+                   and `AnalyticsEloquentTenancyCensusTest`'s therefore move in OPPOSITE directions
+                   for one change, which is correct and worth saying: one census counts raw SQL,
+                   the other counts Eloquent reads of unscoped models. */
+                'app builder-raw' => 98,
                 'app DB::raw' => 29,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -920,8 +943,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
         /* 132 -> 133 [2026-12-06, `INV-002`, the admin API read door]: the one
            `whereRaw('1 = 0')` fail-closed limb. DERIVED from the map, so it is its sum and must
            never be reconciled on its own. */
+        /* 131 -> 132 [2026-12-06, lane L / `P05-04`]: the one `CustomerOrderValue` projection.
+           DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
-            147,
+            148,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1537,7 +1562,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    definition. */
                 /* 89 -> 90 [2026-12-06]: the one `DB::raw()` aggregate, classified -- it cannot
                    add a row to any result. */
-                'projection' => 90,
+                /* 82 -> 83 [2026-12-06, lane L / `P05-04`]: the one `CustomerOrderValue`
+                   `selectRaw` named on the figure above, classified. `refusal`,
+                   `conjunctive filter` and `can widen` did NOT move -- measured on the same run,
+                   not inferred -- and `can widen` is the only one of the four whose movement
+                   would be a finding rather than bookkeeping. */
+                'projection' => 91,
                 /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
                    the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
                    is the only one of these four whose movement would be a finding rather than

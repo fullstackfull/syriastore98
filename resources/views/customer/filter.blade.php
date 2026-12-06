@@ -14,10 +14,13 @@
                 $last_active = null;
             }
 
-            $AOV = 0;
-            if ($customer->total_spend() != 0 && $customer->Ordercount() != 0) {
-                $AOV = number_format($customer->total_spend() / $customer->Ordercount(), 2);
-            }
+            /* `P05-04` (`D-L-AOV-2`). The second of five copies of this quotient, and the
+               reason the first one being fixed was never enough: this fragment is what the
+               grid asks for, so a merchant filtering the list saw the OLD arithmetic while the
+               table above showed the new. One method now, on the model. An absent average
+               prints the same words as the two money cells above. */
+            $aovFigure = $customer->aov();
+            $AOV = $aovFigure === null ? __('Not available') : number_format($aovFigure, 2);
             $activityLogEntry = $activitylog->where('user_id', $customer->id)->first();
 
         @endphp
@@ -92,11 +95,13 @@
             <span class="ss-stat__label">{{ __('Net Retained') }}</span>
             {{ $customerMoney[$customer->id]['retained']['value'] ?? __('Not available') }}
         </td>
-        {{-- AOV is order value divided by order count, so it inherits every exclusion the cell
-             above does. The arithmetic is untouched -- D-40 reserves financial calculations -- and
-             only the label is new. --}}
+        {{-- `P05-04`. AOV is order value divided by the number of orders that value came from,
+             so it inherits every exclusion the cell above does AND the denomination: the
+             numerator counts the store's own currency, folds in orders that recorded none, and
+             leaves other currencies out without converting them. The label is spelled out
+             rather than left as an acronym -- a figure a merchant can misread is a defect. --}}
         <td class="ss-dt-num">
-            <span class="ss-stat__label">{{ __('AOV') }}</span>
+            <span class="ss-stat__label">{{ __('Average Order Value') }}</span>
             {{ $AOV }}
         </td>
         <td>{{ $customer->mobile }}</td>

@@ -9996,19 +9996,37 @@ public function CustomerList(Request $request)
         $ledgerFigures = \App\Support\Customers\CustomerMoneyFigures::forCustomers($customers);
 
         $customersData = $customers->map(function ($customer) use ($storeId, $ledgerFigures) {
-            /* `DATA-007`. `withoutReissues()` on BOTH, so the count and the sum agree: a
-               replacement order carries the original's `final_price`, so a customer with one
-               replaced order read as two orders of double the value and the AOV below was wrong
-               on both inputs. Imported history is kept -- see `Order::withoutReissues()`. */
-            $ordersCount = \App\Models\Order::withoutReissues(
-                \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
-            )->count();
-
-            $totalSpend = \App\Models\Order::withoutReissues(
-                \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
-            )->sum('final_price');
-
-            $aov = $ordersCount > 0 ? $totalSpend / $ordersCount : 0;
+            /*
+             * `P05-04` (`D-L-AOV-1`). ONE ATTRIBUTION RULE, AND THIS SURFACE NOW USES IT.
+             *
+             * WHAT WAS HERE: `Order::where('customer_id', ...)->where('store_id', ...)`, counted
+             * and summed -- `customer_id` ALONE, with no fallback. `GAP-156` recorded the
+             * consequence and left the choice open: a customer whose orders carry no `customer_id`
+             * -- the ordinary state of someone who checked out as a guest before registering --
+             * read a real figure on the web panel and `0` HERE, for the same person, while the
+             * `ledger` block three keys below ALREADY followed `Customer::ownStoreOrders()`. So one
+             * response reported money collected from orders its own `orders` key said did not
+             * exist.
+             *
+             * THE RULE THAT SERVES THE MERCHANT IS THE ONE THAT FINDS THE ORDERS, and it is the
+             * rule the rest of the product already applies. `CustomerOrderValue` states what it
+             * excludes (a guest order with no billing e-mail is attributed to nobody; matching is
+             * exact-address; the fallback is all-or-nothing).
+             *
+             * THE RESPONSE SHAPE IS UNCHANGED and no new status code is introduced. `orders` and
+             * `total_spend` keep their keys, their types and their MEANING -- an order-value
+             * figure with no payment predicate; what changes is that a guest-only customer's
+             * orders are now in them, and that the money is denominated in the store's own
+             * currency rather than summed across whatever codes the rows carried.
+             *
+             * THE MODEL METHODS, not the resolver directly: `Customer::orderValue()` memoises, so
+             * all three figures here cost one probe and one grouped query per customer where the
+             * previous pair cost two full queries for two of them.
+             */
+            $ordersCount = $customer->Ordercount();
+            $totalSpend = $customer->total_spend();
+            $averageOrderValue = $customer->aov();
+            $aov = $averageOrderValue ?? 0;
 
             // جلب العنوان الافتراضي للزبون
             $defaultAddress = \App\Models\DeliveryAddress::where('customer_id', $customer->id)
@@ -10065,7 +10083,22 @@ public function CustomerList(Request $request)
                  * below are the money question, each named for what it is.
                  */
                 'total_spend' => number_format($totalSpend, 2),
+                /*
+                 * `P05-04` (`D-L-AOV-2`). `aov` STAYS A FORMATTED STRING AND IS NEVER NULL, which
+                 * is a deliberate asymmetry with the web: the shipped Flutter app reads this key,
+                 * and a `null` where it expects a string is a parse failure rather than a better
+                 * figure. The FACT travels beside it instead, so the app can print the same words
+                 * the panel does ("Not available") without having to know why.
+                 *
+                 * `aov_available` is false for a customer with no orders, for one whose orders are
+                 * all in another currency, and for nobody else -- the three cases the old `0`
+                 * could not tell apart. `aov_note` is the shared currency disclosure, which is ''
+                 * when there is nothing to disclose; `CustomerOrderValue::note()` guards each
+                 * sentence on the fact it claims.
+                 */
                 'aov' => number_format($aov, 2),
+                'aov_available' => $averageOrderValue !== null,
+                'aov_note' => $customer->orderValue()->averageNote(),
                 /*
                  * `$customer->store_id`, NOT `$storeId`, AND THE DIFFERENCE IS UNOBSERVABLE HERE
                  * -- recorded as such rather than chased. The query above is
@@ -12805,18 +12838,24 @@ public function getCustomerOrdersApi(Request $request)
             ];
         }
 
-        /* `DATA-007`. Same pair as `CustomerList()` above and for the same measured reason: a
-           reissue is a duplicate row, so counting it inflated this customer's order count and
-           their total spend together. Imported history is kept deliberately. */
-        $ordersCount = \App\Models\Order::withoutReissues(
-            \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
-        )->count();
-
-        $totalSpend = \App\Models\Order::withoutReissues(
-            \App\Models\Order::where('customer_id', $customer->id)->where('store_id', $storeId)
-        )->sum('final_price');
-
-        $aov = $ordersCount > 0 ? ($totalSpend / $ordersCount) : 0;
+        /*
+         * `P05-04` (`D-L-AOV-1`). THE SAME REPOINT AS `CustomerList()`, AND THIS IS THE SITE WHERE
+         * THE OLD RULE WAS SELF-CONTRADICTORY ON ONE SCREEN.
+         *
+         * The `NOT CHANGED, and recorded instead` paragraph below used to say it: the orders LIST
+         * further down has the billing-e-mail fallback, while these two figures counted
+         * `customer_id` alone -- so for a guest-only customer this endpoint returned "0 orders" and
+         * "0.00 total spend" **beside a list of their orders, in full detail**. A merchant reading
+         * that cannot tell which half is lying. Both halves now come from
+         * `Customer::ownStoreOrders()`, so the figures cover exactly the rows the response lists.
+         *
+         * `CustomerOrderValue` states the inclusion rule and what it excludes. The money is also
+         * now denominated in the store's own currency rather than summed across codes.
+         */
+        $ordersCount = $customer->Ordercount();
+        $totalSpend = $customer->total_spend();
+        $averageOrderValue = $customer->aov();
+        $aov = $averageOrderValue ?? 0;
 
         /*
          * P2.5-PKG-C (F-C-08). `->where('store_id', $storeId)` ON BOTH BRANCHES, which the count
@@ -12842,10 +12881,14 @@ public function getCustomerOrdersApi(Request $request)
          * status code is introduced -- the orders array simply no longer carries another store's
          * rows, so the app sees fewer entries and never a new error.
          *
-         * NOT CHANGED, and recorded instead: `$ordersCount` uses only the direct branch while
-         * this list has the email fallback, so for a guest-only customer the response still says
-         * "0 orders" and "$0 total spend" while listing their orders. That incoherence is real and
-         * pre-existing, but reconciling it is a decision about what the figure MEANS.
+         * CLOSED 2026-12-06 BY `P05-04` (`D-L-AOV-1`), and the paragraph is kept because it is the
+         * finding: it read *"NOT CHANGED, and recorded instead: `$ordersCount` uses only the direct
+         * branch while this list has the email fallback, so for a guest-only customer the response
+         * still says '0 orders' and '$0 total spend' while listing their orders. That incoherence
+         * is real and pre-existing, but reconciling it is a decision about what the figure MEANS."*
+         * It was right that the decision was outstanding and right about the incoherence. The
+         * decision is now taken -- both halves attribute through `Customer::ownStoreOrders()` --
+         * so the figures and this list cover one order set.
          */
         $ordersQuery = \App\Models\Order::where('store_id', $storeId)->where('customer_id', $id);
 
@@ -12948,7 +12991,22 @@ public function getCustomerOrdersApi(Request $request)
                     /* GAP-156. Unchanged and still an ORDER-VALUE figure -- see CustomerList()
                        for why this key is not repointed at the financial record. */
                     'total_spend' => currency_format_with_sym((float) $totalSpend, $storeId) ?? SetNumberFormat((float) $totalSpend),
+                    /*
+                     * `P05-04` (`D-L-AOV-2`). Never null, for `CustomerList()`'s reason -- the
+                     * shipped app reads this key as a display string -- with the fact beside it.
+                     *
+                     * THE FORMATTING DIFFERENCE WITH `CustomerList()` IS KEPT AND IS NOW A
+                     * RECORDED DECISION rather than an accident. That endpoint returns digits
+                     * (`number_format`), this one returns a symbol (`currency_format_with_sym`),
+                     * and the same is true of `total_spend` on both. Changing either SHAPE is the
+                     * one change here with a real breakage mode: a client parsing "5.00" meets
+                     * "$5.00". Magnitudes are read as text; a money string's shape is parsed. So
+                     * the quantity is unified and the shape is left alone, which is the opposite
+                     * of the usual ordering and deliberate.
+                     */
                     'aov' => currency_format_with_sym((float) $aov, $storeId) ?? SetNumberFormat((float) $aov),
+                    'aov_available' => $averageOrderValue !== null,
+                    'aov_note' => $customer->orderValue()->averageNote(),
                     'ledger' => self::customerLedgerPayload(
                         \App\Support\Customers\CustomerMoneyFigures::forCustomer($customer),
                         (int) ($customer->store_id ?? $storeId),

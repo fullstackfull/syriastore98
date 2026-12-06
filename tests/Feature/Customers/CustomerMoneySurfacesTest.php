@@ -513,7 +513,13 @@ final class CustomerMoneySurfacesTest extends TestCase
          * green. `CustomFilter()` supplies the operator list for the chosen field, and its numeric
          * branch named the three original fields one by one. The two new ones fell to the `else`,
          * which returns an EMPTY list -- and both screens hide the Condition and Value controls
-         * when that list is empty (customer/index.blade.php:297, customer/grid.blade.php:469).
+         * when that list is empty: `customer/index.blade.php` and `customer/grid.blade.php` each
+         * gate them on `if (response.condition && response.condition.length > 0)` and clear them
+         * in its `else`. CITED BY THAT FRAGMENT AND NOT BY LINE, 2026-12-06: `D-L-AOV-3` inserted
+         * a denomination note above it and moved `index`'s copy from 297 to 337, so the two line
+         * numbers that stood here pointed at unrelated code while every word of the claim was
+         * still true -- which is the stale-citation failure mode CLAUDE.md calls worse than a
+         * wrong one, because it sends the reader somewhere else to check a correct statement.
          *
          * So the Field select offered "Payments Collected" and choosing it did nothing at all:
          * fault class 3 from `CustomerListFilter`'s own docblock, "an operator the screen offers,

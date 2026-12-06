@@ -295,6 +295,52 @@ class MerchantAnalyticsController extends Controller
             return redirect()->route('analytics.index')->with('error', __('Permission denied.'));
         }
 
+        /*
+         * `ANA-003`(b) — A SCHEDULE MAY NOW NAME A CUSTOM REPORT, AND THE RESOLUTION IS THE WHOLE
+         * OF THE SAFETY ARGUMENT.
+         *
+         * `custom_report` is OPTIONAL and its absence is the fixed analytics export — which is what
+         * every schedule created before this meant and still means, so nothing about those rows
+         * changes. When it IS present it is resolved through `CustomReportDefinitions::find()`,
+         * i.e. against THIS store's own stored document, so a name belonging to another store's
+         * report resolves to nothing and is refused rather than scheduled. A lookup by the posted
+         * name alone would be the caller-supplied-identifier shape CLAUDE.md names as the most
+         * productive defect class in this codebase.
+         *
+         * THE RETURN TARGET FOLLOWS THE SCREEN THE MERCHANT IS ON. A merchant scheduling a custom
+         * report from `/analytics/reports` must land back on it with that report still selected;
+         * sending them to `/analytics` would read as the form having lost their work.
+         */
+        $customReport = \App\Support\Reports\CustomReportDefinition::cleanName($request->input('custom_report'));
+
+        /*
+         * THE PERIOD IS RESOLVED BEFORE THE RETURN TARGET IS BUILT, AND FROM `chosenPeriod()`
+         * RATHER THAN FROM `periodAsAsked()`. The latter reads `query()` only -- correct for the GET
+         * screens that build their own links with it, and wrong here, because this form posts the
+         * three period fields in the BODY. Measured: the merchant was sent back to an unfiltered
+         * screen, so the window they had chosen looked lost the moment they scheduled it.
+         *
+         * Taking it from the RESOLVED period rather than from the raw input also means the screen
+         * they land on shows the window that was actually STORED -- clamps included. Echoing the
+         * request would send them to a window the row does not hold.
+         */
+        [$period] = $this->chosenPeriod($request);
+
+        $back = $customReport === ''
+            ? route('analytics.index')
+            : route('analytics.reports', [
+                \App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD => $period->key(),
+                \App\Support\Analytics\AnalyticsPeriod::KEY_FROM => $period->from()->toDateString(),
+                \App\Support\Analytics\AnalyticsPeriod::KEY_TO => $period->to()->toDateString(),
+                'report' => $customReport,
+            ]);
+
+        if ($customReport !== ''
+            && app(\App\Services\Reports\CustomReportDefinitions::class)->find($storeId, $customReport) === null) {
+            return redirect()->route('analytics.reports')
+                ->with('error', __('This report is not saved yet, so it cannot be scheduled. Save it first.'));
+        }
+
         $validator = \Validator::make($request->all(), [
             // 60 is the column width. A name is a label, not a note.
             'name' => 'required|string|max:60',
@@ -304,21 +350,21 @@ class MerchantAnalyticsController extends Controller
         ]);
 
         if ($validator->fails()) {
-            return redirect()->route('analytics.index')
+            return redirect()->to($back)
                 ->with('error', $validator->getMessageBag()->first());
         }
 
         $recipient = trim((string) $user->email);
 
         if ($recipient === '') {
-            return redirect()->route('analytics.index')
+            return redirect()->to($back)
                 ->with('error', __('Your account has no e-mail address, so a report cannot be sent to you.'));
         }
 
-        // The flag is discarded here on purpose: `analytics_report_schedules.period_key` is NOT
-        // NULL, so the row cannot record "nothing was chosen" and the runner must decide for
-        // itself what a stored period means for money (P5-R15).
-        [$period] = $this->chosenPeriod($request);
+        // The period was resolved above, where the return target needed it. The flag
+        // `chosenPeriod()` also returns is discarded on purpose: `period_key` is NOT NULL, so the
+        // row cannot record "nothing was chosen" and the runner must decide for itself what a
+        // stored period means for money (P5-R15).
         $name = trim((string) $request->input('name'));
 
         $existing = \App\Models\AnalyticsReportSchedule::forCurrentPrincipal()
@@ -328,6 +374,14 @@ class MerchantAnalyticsController extends Controller
         $schedule = $existing ?? new \App\Models\AnalyticsReportSchedule();
 
         $schedule->name = $name;
+        /*
+         * WRITTEN AS `null` AND NOT AS `''` WHEN THERE IS NO CUSTOM REPORT. The runner branches on
+         * a non-empty string, so either would work today — and the COLUMN's meaning is "null is the
+         * fixed export", which is what every pre-existing row holds. Writing an empty string would
+         * put a second spelling of the same state in the table, and the next reader to compare
+         * `=== null` would be wrong about half the rows.
+         */
+        $schedule->custom_report_name = $customReport === '' ? null : $customReport;
         $schedule->period_key = $period->key();
         $schedule->period_from = $period->from()->toDateString();
         $schedule->period_to = $period->to()->toDateString();
@@ -357,7 +411,7 @@ class MerchantAnalyticsController extends Controller
 
         $schedule->save();
 
-        return redirect()->route('analytics.index')->with(
+        return redirect()->to($back)->with(
             'success',
             $existing === null ? __('Scheduled report created.') : __('Scheduled report updated.')
         );
@@ -609,7 +663,7 @@ class MerchantAnalyticsController extends Controller
         $schedule->is_active = $active;
         $schedule->save();
 
-        return redirect()->route('analytics.index')->with(
+        return redirect()->to($this->scheduleScreen($schedule))->with(
             'success',
             $active ? __('Scheduled report resumed.') : __('Scheduled report paused.')
         );
@@ -640,9 +694,345 @@ class MerchantAnalyticsController extends Controller
             return redirect()->route('analytics.index')->with('error', __('Scheduled report not found.'));
         }
 
+        $screen = $this->scheduleScreen($schedule);
+
         $schedule->delete();
 
-        return redirect()->route('analytics.index')->with('success', __('Scheduled report stopped.'));
+        return redirect()->to($screen)->with('success', __('Scheduled report stopped.'));
+    }
+
+    /**
+     * `ANA-003`(b) — WHICH SCREEN A SCHEDULE BELONGS TO, taken from the SCHEDULE and not the request.
+     *
+     * A merchant who pauses or stops a schedule from the custom-report screen must land back on it;
+     * being thrown to `/analytics` reads as the control having done something else. The obvious
+     * implementation is a `back` or `redirect` field in the form, and that is an open-redirect
+     * surface for the sake of one hop — so the destination is DERIVED from the row that was just
+     * changed, which the handler has already resolved through `forCurrentPrincipal()`. There is
+     * nothing for a caller to supply and nothing to validate.
+     */
+    private function scheduleScreen(\App\Models\AnalyticsReportSchedule $schedule): string
+    {
+        $report = trim((string) ($schedule->custom_report_name ?? ''));
+
+        return $report === ''
+            ? route('analytics.index')
+            : route('analytics.reports', ['report' => $report]);
+    }
+
+    /**
+     * ANA-003(b) — THE CUSTOM REPORT SCREEN: define a report, keep it, run it over any window.
+     * =============================================================================================
+     *
+     * `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `ANA-003` cell has carried this gap unchanged
+     * since 2026-11-22: *"NOT IMPLEMENTED — custom reports. A merchant cannot define a report:
+     * choose columns, measures or groupings, anywhere. The only schedulable artefact is the fixed
+     * analytics export. This is what keeps the row PARTIAL."* It is the requirement's core, and it
+     * is ordinary engineering rather than an owner decision — so it is built.
+     *
+     * ONE SCREEN, THREE STATES, AND NO SECOND PAGE. The list of saved reports, the form that
+     * defines one, and the result of running one all live here, because a merchant defining a
+     * report wants to see what it produces immediately and a separate "run" page would make the
+     * definition a thing you submit and hope for. `?report=<name>` selects which to run; with no
+     * such parameter the screen is the list and the form.
+     *
+     * THE PERIOD IS `chosenPeriod()`'s, SHARED WITH `/analytics` AND ITS EXPORT. That is why a
+     * definition stores no window: the same report reads any period, the period is in the URL so
+     * it can be bookmarked and sent, a saved period applies to it, and the clamp disclosure comes
+     * through unchanged. One resolver means this screen cannot disagree with the analytics screen
+     * about which days a figure covers.
+     *
+     * THE REPORT NAME IS NOT A TENANT PREDICATE AND IS NOT TRUSTED AS AN IDENTIFIER. It is resolved
+     * through `CustomReportDefinitions::find()`, which reads THIS STORE'S OWN document — so a name
+     * naming another store's report resolves to nothing rather than to their report. That is the
+     * difference CLAUDE.md records as the most productive defect class here: the predicate is the
+     * store resolved from the session, and the request only chooses among rows already inside it.
+     */
+    public function customReports(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId, $currencyCode] = $resolved;
+
+        [$period, ] = $this->chosenPeriod($request);
+
+        $definitions = app(\App\Services\Reports\CustomReportDefinitions::class)->forStore($storeId);
+
+        $selected = null;
+        $run = null;
+
+        $asked = \App\Support\Reports\CustomReportDefinition::cleanName($request->query('report'));
+
+        if ($asked !== '' && array_key_exists($asked, $definitions)) {
+            $selected = $definitions[$asked];
+            $run = \App\Support\Reports\CustomReportRun::compute($storeId, $currencyCode, $selected, $period);
+        }
+
+        /*
+         * THE SCHEDULES FOR THE REPORT ON SCREEN, so "schedule a report, see what was sent" is one
+         * screen rather than two. `forCurrentPrincipal()` scopes to this store AND this employee and
+         * fails closed when either is absent -- a schedule is one person's standing request, and the
+         * filter is applied in PHP because `custom_report_name` is not indexed and a merchant holds
+         * a handful of rows.
+         */
+        $schedules = [];
+
+        /*
+         * AND THE SCHEDULES WHOSE REPORT IS GONE, which is the other half of "see what was sent".
+         *
+         * A merchant may delete a definition a schedule names -- nothing stops them, and the runner
+         * answers `OUTCOME_SKIPPED_NO_REPORT` from then on. If the list of schedules were only ever
+         * drawn INSIDE the result card, such a schedule would be invisible on every screen in the
+         * product: there is no report to select, so the card never renders, and a standing request
+         * that silently sends nothing is exactly the "fails silently" shape this surface exists to
+         * prevent. They are collected separately so the screen can name them and offer Stop.
+         */
+        $orphanSchedules = [];
+
+        foreach (\App\Models\AnalyticsReportSchedule::forCurrentPrincipal()->get() as $row) {
+            $named = trim((string) ($row->custom_report_name ?? ''));
+
+            if ($named === '') {
+                // A schedule for the fixed export. It belongs to `/analytics`, not to this screen.
+                continue;
+            }
+
+            if ($selected !== null && $named === $selected->name()) {
+                $schedules[] = $row;
+
+                continue;
+            }
+
+            if (! array_key_exists($named, $definitions)) {
+                $orphanSchedules[] = $row;
+            }
+        }
+
+        return view('analytics.custom-reports', [
+            'schedules' => $schedules,
+            'orphanSchedules' => $orphanSchedules,
+            'scheduleFrequencies' => \App\Models\AnalyticsReportSchedule::frequencies(),
+            'scheduleOutcomes' => \App\Models\AnalyticsReportSchedule::outcomes(),
+            'definitions' => $definitions,
+            'selected' => $selected,
+            'run' => $run,
+            'dimensions' => \App\Support\Reports\CustomReportDefinition::dimensions(),
+            'measures' => \App\Support\Reports\CustomReportDefinition::measures(),
+            'orderStates' => \App\Support\Reports\CustomReportDefinition::orderStates(),
+            'maxReports' => \App\Services\Reports\CustomReportDefinitions::MAX_REPORTS,
+            'maxMeasures' => \App\Support\Reports\CustomReportDefinition::MAX_MEASURES,
+            'periodOptions' => \App\Support\Analytics\AnalyticsPeriod::options(),
+            /*
+             * `ANA-002`(e) / `ANA-003`(b) — THE SAME SAVED PERIODS AS `/analytics`, UNDER THE SAME
+             * SCREEN KEY, AND THAT IS A DECISION RATHER THAN A SHORTCUT.
+             *
+             * A saved period is a window ("Ramadan campaign", "the 2026 launch"), not a window
+             * bound to one screen: the two screens share `AnalyticsPeriod` exactly, share the
+             * `Manage Reports` door exactly, and `chosenPeriod()` already resolves `ss_view`
+             * against `self::SCREEN` on BOTH of them, so the rows were usable here by URL before
+             * this slice offered them. Minting a second screen key would have split one merchant's
+             * windows into two lists that cannot see each other, and would have needed matching
+             * entries in `ReportSavedPeriod::SCREENS`, `SavedViewPolicy::SCREEN_PERMISSION` and
+             * `TableFilterMemory::VOCABULARY` -- three shared maps -- to express nothing new.
+             *
+             * `forCurrentPrincipal()` and never `find()`: `SavedView` is in no `scoped_models`
+             * allowlist, so no global scope adds a predicate for anybody and a bare lookup by id
+             * would read another employee's saved filters.
+             */
+            'savedPeriods' => \App\Models\SavedView::forCurrentPrincipal(self::SCREEN)->get(),
+            'periodKey' => $period->key(),
+            'periodFrom' => $period->from()->toDateString(),
+            'periodTo' => $period->to()->toDateString(),
+            'periodLabel' => $period->label(),
+            'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
+            'currencyCode' => $currencyCode,
+            'exportQuery' => $this->periodAsAsked($request) + ($selected === null ? [] : ['report' => $selected->name()]),
+        ]);
+    }
+
+    /**
+     * ANA-003(b) — SAVE OR REPLACE A DEFINITION.
+     *
+     * THE VALIDATION IS THE VOCABULARY'S, NOT A SECOND COPY OF IT.
+     * `CustomReportDefinition::fromArray()` is the one place a grouping or a measure is recognised,
+     * and it drops anything outside its closed sets. So this handler's job is to report WHY a
+     * refusal happened in words a merchant can act on — "choose at least one column" is useful,
+     * "the request was invalid" is not — and never to re-derive what is acceptable. A second list
+     * here is how the form comes to offer an option the store refuses, or accept one it does not
+     * offer.
+     *
+     * A NAME IS REQUIRED AND RE-SAVING ONE REPLACES IT, which is the contract the sibling writes on
+     * `/analytics` already have (`SavedView`, `AnalyticsReportSchedule`): the merchant's intent is
+     * "this is what that report means now". The screen says so beside the name field, because a
+     * silent replacement of somebody else's shared definition would be a surprise.
+     */
+    public function storeCustomReport(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId] = $resolved;
+
+        $user = auth('web')->user();
+
+        if ($user === null) {
+            return redirect()->route('analytics.reports')->with('error', __('Permission denied.'));
+        }
+
+        $definition = \App\Support\Reports\CustomReportDefinition::fromArray([
+            'name' => $request->input('name'),
+            'dimension' => $request->input('dimension'),
+            'measures' => $request->input('measures'),
+            'order_state' => $request->input('order_state'),
+        ]);
+
+        if ($definition === null) {
+            /*
+             * THREE CAUSES, NAMED SEPARATELY, because a merchant can only fix the one that applies.
+             * `fromArray()` deliberately answers a single null — it is the reader's contract too,
+             * and a reader wants one answer — so the distinction is drawn here, from the raw input,
+             * rather than by giving the value object a second return shape nobody else needs.
+             */
+            if (\App\Support\Reports\CustomReportDefinition::cleanName($request->input('name')) === '') {
+                return redirect()->route('analytics.reports')
+                    ->with('error', __('Give the report a name so you can find it again.'));
+            }
+
+            if (! array_key_exists((string) $request->input('dimension'), \App\Support\Reports\CustomReportDefinition::dimensions())) {
+                return redirect()->route('analytics.reports')
+                    ->with('error', __('Choose what each row of the report should be.'));
+            }
+
+            return redirect()->route('analytics.reports')
+                ->with('error', __('Choose at least one column for the report.'));
+        }
+
+        $reason = app(\App\Services\Reports\CustomReportDefinitions::class)
+            ->remember($storeId, $definition, $user->id);
+
+        if ($reason === \App\Services\Reports\CustomReportDefinitions::TOO_MANY) {
+            return redirect()->route('analytics.reports')->with('error', __(
+                'This store already has :count saved reports, which is the most it can keep. Delete one you no longer use.',
+                ['count' => \App\Services\Reports\CustomReportDefinitions::MAX_REPORTS]
+            ));
+        }
+
+        if ($reason !== '') {
+            return redirect()->route('analytics.reports')->with('error', __('The report could not be saved.'));
+        }
+
+        /*
+         * STRAIGHT TO THE RESULT, carrying the period that was on screen. Saving a report and then
+         * being returned to an empty form is the interaction that makes a merchant press Save
+         * twice; what they asked for is the report.
+         */
+        return redirect()->route('analytics.reports', $this->periodAsAsked($request) + ['report' => $definition->name()])
+            ->with('success', __('Report saved.'));
+    }
+
+    /**
+     * ANA-003(b) — DELETE A DEFINITION.
+     *
+     * THE NAME TRAVELS IN THE BODY AND NOT IN THE PATH, which is a deliberate difference from
+     * `destroySchedule()`'s `{id}`. The identifier here is text a merchant typed — it can contain a
+     * slash, a question mark, or Arabic letters — and a path segment is the one place those three
+     * are each a separate encoding problem. A body field has no such edges, and there is no id to
+     * guess in the first place: `CustomReportDefinitions::forget()` reads THIS store's document, so
+     * a name belonging to another store's report deletes nothing.
+     *
+     * `$request->input('name')` IS READ ONCE AND NOTHING ELSE IS. This route takes no route
+     * parameter at all, so the `Request::__get` ordering trap CLAUDE.md records — `all()` before
+     * route parameters — has nothing to confuse here.
+     */
+    public function destroyCustomReport(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId] = $resolved;
+
+        $user = auth('web')->user();
+
+        if ($user === null) {
+            return redirect()->route('analytics.reports')->with('error', __('Permission denied.'));
+        }
+
+        $service = app(\App\Services\Reports\CustomReportDefinitions::class);
+        $name = \App\Support\Reports\CustomReportDefinition::cleanName($request->input('name'));
+
+        if ($name === '' || $service->find($storeId, $name) === null) {
+            return redirect()->route('analytics.reports')->with('error', __('That report no longer exists.'));
+        }
+
+        $service->forget($storeId, $name, $user->id);
+
+        return redirect()->route('analytics.reports')->with('success', __('Report deleted.'));
+    }
+
+    /**
+     * ANA-003(b) + P5-8 — THE SAME REPORT AS A FILE, WITH EVERY DISCLOSURE IN IT.
+     *
+     * Phase 05's export rule is that a file carries the same caveats as the screen and that an
+     * export dropping one is a defect. This runs the SAME definition through the SAME
+     * `CustomReportRun` with the SAME period resolver as `customReports()` — one computation, so
+     * there is no second definition of what the file contains — and then writes, in order: the
+     * report's name, the period, the population rule, the row filter, every column's own
+     * definition, the rows, the total row with what each total MEANS, and the caveats and counts.
+     *
+     * THE DISCLOSURES ARE ROWS, NOT A FOOTNOTE, for `FigureCsv`'s own reason: a spreadsheet is
+     * sorted, filtered and copied out of, and anything that is not a cell beside the number does
+     * not survive that. The partial-bucket flag is a CELL on its own row for the same reason — a
+     * merchant who sorts this file by order value must still be able to see that the first month is
+     * half a month.
+     *
+     * SAME GATE AS THE SCREEN, by sharing `resolveStore()`. An export route with a weaker guard
+     * than the surface it exports is how a control gets lost.
+     */
+    public function exportCustomReport(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId, $currencyCode] = $resolved;
+
+        $definition = app(\App\Services\Reports\CustomReportDefinitions::class)
+            ->find($storeId, $request->query('report'));
+
+        if ($definition === null) {
+            return redirect()->route('analytics.reports')->with('error', __('That report no longer exists.'));
+        }
+
+        [$period, ] = $this->chosenPeriod($request);
+
+        $run = \App\Support\Reports\CustomReportRun::compute($storeId, $currencyCode, $definition, $period);
+
+        return response(
+            \App\Support\Metrics\FigureCsv::render(\App\Support\Reports\CustomReportCsv::rows($run)),
+            200,
+            [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                /*
+                 * A FIXED FILENAME, and the report's own name is the FIRST CELL of the file
+                 * instead. A merchant-typed name in a `Content-Disposition` header is a header
+                 * injection surface and a cross-browser encoding problem at once, and neither is
+                 * worth solving to save a reader one glance at row 1.
+                 */
+                'Content-Disposition' => 'attachment; filename="custom-report.csv"',
+            ]
+        );
     }
 
     /**

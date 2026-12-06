@@ -151,6 +151,27 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
          * says in terms that it is not the ruling.
          */
         '28' => [\App\Support\TopSellersByRevenue::class, 'compute'],
+        /*
+         * `P05-05` (2026-12-06). THE SALES REPORT'S SIX FIGURES, which had no documented definition
+         * at all -- measured, `grep -c` over this document answering 0 for every one of the six
+         * labels -- because until 2026-12-01 the two handlers that compute them held 43 MySQL-only
+         * projections and answered HTTP 500 under SQLite, so what they computed had never been read
+         * back from a running request.
+         *
+         * A PRESENTER FIGURE AND NOT A METRIC, for §13's reason and a sharper one of its own: the
+         * computing method is a CONTROLLER ACTION. Wrapping five period arms, nine series and two
+         * chart bodies in a `Metric` subclass to satisfy a regex would move shipped, tested code to
+         * fit a test, and `Metric` reads the three money records of §11 rule 1 while these read
+         * `orders` alone. Naming the action is what keeps the census honest in both directions: the
+         * reflection case below proves the method exists, so a section still cannot describe a
+         * figure nobody built.
+         *
+         * ONE SECTION FOR BOTH HANDLERS, as §28 is one for both ranking cards. `order_reports_chart`
+         * is named here and `order_reports_chart_data` is its twin: they differ in which chart
+         * bodies they render and in nothing §29 states, and both render
+         * `resources/views/reports/_sales_stats.blade.php`, which is the card the section defines.
+         */
+        '29' => [\App\Http\Controllers\ReportController::class, 'order_reports_chart'],
     ];
 
     /**
@@ -214,6 +235,12 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
         '28' => [
             'tests/Feature/Merchant/TopSellersRevenueAccuracyTest.php',
             'tests/Feature/Merchant/DashboardFigureHonestyTest.php',
+        ],
+        '29' => [
+            'tests/Feature/Reports/OrderReportChartsCurrencyTest.php',
+            'tests/Feature/Reports/ReportMoneyDisclosesCancellationsTest.php',
+            'tests/Feature/Analytics/ChartReportsSuiteReachabilityTest.php',
+            'tests/Feature/Reports/OrderReportChartsCoverOneOrderSetTest.php',
         ],
     ];
 

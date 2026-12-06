@@ -57,12 +57,29 @@ class AnalyticsMessagesAreDeclaredTest extends TestCase
 {
     use StripsSourceComments;
 
-    /** The Phase 05 analytics surfaces: two screens and the two controllers behind them. */
+    /**
+     * The Phase 05 analytics surfaces: three screens, the two controllers behind them, and the
+     * custom-report layer.
+     *
+     * `ANA-003`(b) ADDED FIVE FILES AND ALL FIVE PRINT SENTENCES, which is why they are listed
+     * rather than left to the metric glob below: `app/Support/Reports/` is NOT globbed by this
+     * census, and the custom-report screen's whole design is that a figure is shown beside the
+     * definition of what it counts. Those definitions are `__()` keys in
+     * `CustomReportDefinition` and the disclosure counts are `__()` keys in
+     * `CustomReportAccumulator`, so leaving them out would mean a merchant reading an Arabic page
+     * of English explanations of English figures — the exact failure this file was written for,
+     * on the surface that depends on prose most.
+     */
     private const SURFACES = [
         'resources/views/analytics/index.blade.php',
+        'resources/views/analytics/custom-reports.blade.php',
         'resources/views/platform/analytics.blade.php',
         'app/Http/Controllers/MerchantAnalyticsController.php',
         'app/Http/Controllers/PlatformAnalyticsController.php',
+        'app/Support/Reports/CustomReportDefinition.php',
+        'app/Support/Reports/CustomReportRun.php',
+        'app/Support/Reports/CustomReportAccumulator.php',
+        'app/Support/Reports/CustomReportCsv.php',
     ];
 
     private function repoPath(string $relative = ''): string
