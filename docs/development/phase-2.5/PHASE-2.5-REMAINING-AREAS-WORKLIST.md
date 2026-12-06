@@ -567,8 +567,39 @@ in both directions (4 buttons with the permission, 0 without). Found by accident
 count case expected 4 and got **0**, because the fixture held only `Edit Menu`. A fixture granted
 everything would never have shown the gate; a fixture granted too little would have reported "the
 buttons are missing" as a rendering defect. So the `pull-right` repair row is **four buttons, for a
-merchant who holds `Create Menu`** — and the prior question of whether edit-only should see an inert
-picker column at all is a product decision, not a styling row.
+merchant who holds `Create Menu`**.
+
+**REPAIRED the same day, on the owner-side decision that a dead form is broken rather than
+conservative.** The picker column now shares the buttons' single `@permission('Create Menu')`, with
+an `@else` carrying a design-system read-only state (`<x-ss.empty>`, `lock` icon, two new keys in
+both catalogues; **no linguistic acceptance claimed**). A merchant with `Edit Menu` alone keeps the
+half of the screen that permission is for — renaming the menu and reordering its items — and is told
+why the other half is absent, instead of being handed three pickers, every checkbox, every "Select
+All" and nothing that submits.
+
+Four things about the repair worth carrying:
+
+* **One predicate, not two.** `@permission` compiles to a plain `if`, so the `@else` shares the exact
+  condition that gates the buttons. A fresh `isAbleTo()` or a view variable would be a second
+  spelling of the same check, which is how a gated control outlives its gate. The census pins the
+  directive opening the column directly, so re-expressing it as an `@if` fails.
+* **The four inner button gates were KEPT, not tidied away**, and the roster records that as a
+  deliberately-equivalent mutation: removing one survives, because the button now also sits inside
+  the column gate. They stay so that a later change narrowing the outer wrapper does not expose four
+  submit controls at once.
+* **The eight surviving controls are asserted by name, not as a group** — three "Select All"s, three
+  checkbox classes and the two custom-link fields. The defect was precisely that *some* of the
+  column was gated and the rest was not, so a group assertion keyed on the gated half would have
+  read clean throughout.
+* **Both permission branches render +3 unclosed divs** (edit-only 63/60, create+edit 89/86), which
+  does two things: it proves the `@else` this slice wrote is itself balanced — a leak there would be
+  invisible, since the pinned figure belongs to the other branch — and it **locates** the three.
+  They survive a branch rendering none of the four picker accordions, so they are not in the
+  pickers. Start in the right-hand column and the shared shell.
+
+The accordion id (item D) stays unrepaired by decision: wiring exclusive-open is a behaviour change
+on a screen where a merchant may legitimately want two pickers open, so it is pinned in both
+directions rather than changed.
 
 **I. The `:409` empty-state row is confirmed by the render, and its instrument has a trap.** With no
 menu items, neither `#nestable` nor `ol.dd-list` reaches the page, while the instruction line above

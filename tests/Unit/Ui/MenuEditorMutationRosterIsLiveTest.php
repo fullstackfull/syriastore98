@@ -87,8 +87,12 @@ PY;
                 . "about this slice's mutations. Output:\n" . $output);
         }
 
-        $this->assertGreaterThanOrEqual(10, (int) $size[1], sprintf(
-            'the menu-editor roster has shrunk to %s mutations. It covered ten when it was written '
+        $this->assertGreaterThanOrEqual(12, (int) $size[1], sprintf(
+            'the menu-editor roster has shrunk to %s mutations. It covered twelve when the '
+            . '`Create Menu` gate was built — ten measurement inversions plus the gate narrowed '
+            . 'back to `Edit Menu`, the read-only state deleted, and one DELIBERATELY EQUIVALENT '
+            . 'entry recording that the four inner button gates are redundant on purpose. Before '
+            . 'the gate it covered ten: '
             . '— the three hard-coded light-mode literals going live, the accordion id tidied away '
             . '(asked of the census AND of the render, because only the response can say whether '
             . 'Blade normalises an attribute), `custom-control-label` swept with the two genuinely '

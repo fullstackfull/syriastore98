@@ -279,15 +279,20 @@ final class MenuEditorLivePathRendersTest extends SecurityTestCase
     }
 
     #[Test]
-    public function test_an_edit_only_merchant_is_served_three_pickers_and_no_way_to_use_them(): void
+    public function test_an_edit_only_merchant_gets_a_readable_read_only_state_not_a_dead_form(): void
     {
-        /* THE FINDING THIS FILE DID NOT SET OUT TO MAKE. The case above expected four buttons and
-           got zero, because the fixture held only `Edit Menu` -- and chasing that is how the gate
-           surfaced. `MenuController::edit()` gates on `Edit Menu`, so this actor is admitted to
-           the screen, but all four "Add to Menu" buttons are inside `@permission('Create Menu')`.
-           A merchant with edit-but-not-create gets the full menu builder, every checkbox, every
-           "Select All" -- and nothing that submits. Not a contrast or spacing row: a surface whose
-           entire left column is inert for a real role. */
+        /* THE FINDING THIS FILE DID NOT SET OUT TO MAKE, AND THE REPAIR FOR IT. The case above
+           expected four buttons and got zero, because the fixture held only `Edit Menu` -- and
+           chasing that is how the gate surfaced. `MenuController::edit()` gates on `Edit Menu`, so
+           this actor is admitted to the screen, while all four "Add to Menu" buttons sat inside
+           `@permission('Create Menu')`: a merchant with edit-but-not-create was served the full
+           builder, every checkbox, every "Select All" -- and nothing that submits. Not a contrast
+           or spacing row; a surface whose entire left column was inert for a real role.
+
+           The column now shares the buttons' single `@permission('Create Menu')`, with an `@else`
+           carrying a read-only state. One predicate: `@permission` compiles to a plain `if`, so
+           the `@else` cannot drift from the condition that gates the buttons, which a second
+           spelling of the check (a fresh `isAbleTo`, a view variable) could. */
         $editOnly = $this->makeMerchant();
         $editOnly->current_store = $this->store->id;
         $editOnly->save();
@@ -315,13 +320,70 @@ final class MenuEditorLivePathRendersTest extends SecurityTestCase
             . 'gated-tile-without-a-gated-wrapper defect and the button submits to a handler that '
             . 'will refuse it.');
 
-        /* AND THE PICKERS THEMSELVES ARE STILL THERE, which is what makes it silent rather than
-           an obviously empty screen. */
-        $this->assertStringContainsString('Add Menu Items', $html,
-            'the pickers column is gone for an edit-only merchant, which would be a different '
-            . 'defect from the one recorded here -- re-measure before repairing');
-        $this->assertStringContainsString('id="select-all-categories"', $html,
-            'the "Select All" control is gone for an edit-only merchant; see the note above');
+        /* SCRIPTS STRIPPED FIRST, and this slice fell into its own trap to learn it twice.
+           `menu/script.blade.php` carries `handleSelectAll('#select-all-brands', '.brand-item')`
+           and its two siblings, so a bare `brand-item` needle matches the delegated BINDING and
+           reports the control present when the control is gone. Same mechanism as the
+           `id="nestable"` case above: the script that would act on an element is not the element. */
+        $markup = $this->withoutScripts($html);
+
+        /* THE REPAIR: NOT ONE CONTROL IS LEFT BEHIND. Every selection control on this column was
+           reachable for an edit-only merchant before the gate was widened to the column, which is
+           what made it a dead form rather than a conservative one. Each of these is named
+           separately rather than checked as a group, because the defect was precisely that SOME of
+           the column was gated and the rest was not -- a group assertion that happened to key on
+           the gated half would have read clean throughout. */
+        foreach ([
+            'id="select-all-categories"' => 'the categories "Select All"',
+            'id="select-all-pages"' => 'the pages "Select All"',
+            'id="select-all-brands"' => 'the brands "Select All"',
+            'class="form-check-input category-item"' => 'a category checkbox',
+            'class="form-check-input page-item"' => 'a page checkbox',
+            'brand-item' => 'a brand checkbox',
+            'id="url"' => 'the custom-link URL field',
+            'id="linktext"' => 'the custom-link text field',
+        ] as $needle => $what) {
+            $this->assertStringNotContainsString($needle, $markup, sprintf(
+                '%s is reachable again for a merchant who cannot add menu items. The whole column '
+                . 'shares ONE `@permission(\'Create Menu\')` with the buttons -- if this is red, '
+                . 'either a control was added outside it or the wrapper was narrowed back to the '
+                . 'buttons, which is the defect this slice repaired.',
+                $what,
+            ));
+        }
+
+        /* AND SOMETHING READABLE IN THEIR PLACE, rather than a blank column. */
+        $this->assertStringContainsString('Adding menu items needs permission', $markup,
+            'the read-only state is gone, so an edit-only merchant now gets an empty column with '
+            . 'no explanation -- which is a different defect from the dead form, not a fix for it');
+        $this->assertStringContainsString('ss-empty', $markup,
+            'the read-only state is no longer on the design system\'s empty-state vehicle');
+
+        /* THE OTHER HALF OF THE SCREEN IS UNTOUCHED, because `Edit Menu` is what admits them and
+           renaming plus reordering is what that permission is for. A "fix" that hid the whole
+           editor would also pass every assertion above. */
+        $this->assertStringContainsString('Menu Structure', $markup,
+            'the editable half of the screen disappeared for an edit-only merchant. They hold '
+            . '`Edit Menu`; renaming the menu and reordering its items is exactly what they may do');
+        $this->assertStringContainsString('id="menu-name"', $markup,
+            'the menu-name field is gone for an edit-only merchant; see the note above');
+
+        /* AND THE GATE NEITHER ADDED NOR REMOVED AN IMBALANCE. Both branches render +3, which is
+           worth asserting for two reasons. It proves the `@else` branch this slice wrote is itself
+           balanced -- a read-only state that leaked a div would have been invisible, since the
+           pinned figure belongs to the other branch. And it LOCATES the three: they survive a
+           branch that renders none of the four picker accordions, so they are not in the pickers.
+           Whoever repairs them should start in the right-hand column and the shared shell, not
+           here. Measured 2026-12-06: edit-only 63 open / 60 closed, create+edit 89 / 86. */
+        $delta = substr_count($markup, '<div') - substr_count($markup, '</div>');
+
+        $this->assertSame(3, $delta, sprintf(
+            'the edit-only branch now renders %+d unclosed divs against the +3 of the branch with '
+            . '`Create Menu`. If the two differ, the read-only state this slice added has leaked '
+            . 'or swallowed a div -- which the pinned figure in the four-leg case cannot see, '
+            . 'because that case drives an actor who holds the permission.',
+            $delta,
+        ));
     }
 
     #[Test]

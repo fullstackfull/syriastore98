@@ -37,7 +37,7 @@ WHAT THE RUN ESTABLISHED, recorded here because two entries exist only because t
     exactly three `<div>`s unclosed.
 
 Run from the repository root: `python3 tests/Support/bin/mutate-p25-f02-menu-editor.py`, or
-`--check` for the static half. Measured 2026-12-06: 10 of 10 caught.
+`--check` for the static half. Measured 2026-12-06: 12 entries, 11 caught and 1 deliberately equivalent (entry 9c, which records that the four inner button gates are redundant on purpose).
 """
 
 import sys
@@ -138,16 +138,48 @@ MUTATIONS = [
         filter='test_the_dead_branches_send_nothing_and_the_live_branch_sends_its_heading',
     ),
     Mutation(
-        name='9. the Create Menu gate is removed from the categories button, so an edit-only '
-             'merchant gets a control whose handler will refuse them',
+        name='9. the column gate is narrowed back to `Edit Menu`, which is the regression this '
+             'slice repaired: an edit-only merchant is served every picker and selection control '
+             'again, and never sees the read-only state',
         path=VIEW,
-        old="@permission('Create Menu')\n"
-            "                                                    <button type=\"button\" class=\"pull-right btn btn-primary btn-sm\"\n"
-            "                                                        id=\"add-categories\">",
-        new="<button type=\"button\" class=\"pull-right btn btn-primary btn-sm\"\n"
-            "                                                        id=\"add-categories\">",
+        old="                                @permission('Create Menu')\n"
+            "                                <div class=\"accordion accordion-flush\">",
+        new="                                @permission('Edit Menu')\n"
+            "                                <div class=\"accordion accordion-flush\">",
         test_file=RENDER,
-        filter='test_an_edit_only_merchant_is_served_three_pickers_and_no_way_to_use_them',
+        filter='test_an_edit_only_merchant_gets_a_readable_read_only_state_not_a_dead_form',
+    ),
+    Mutation(
+        name='9b. the read-only state is deleted, leaving an edit-only merchant a blank column '
+             'with no explanation -- a different defect, not a fix for the dead form',
+        path=VIEW,
+        old='                                <x-ss.empty icon="lock" :title="__(\'Adding menu items needs permission\')"',
+        new='                                <x-ss.nothing-here-at-all icon="lock" :title="__(\'Adding menu items needs permission\')"',
+        test_file=RENDER,
+        filter='test_an_edit_only_merchant_gets_a_readable_read_only_state_not_a_dead_form',
+    ),
+    Mutation(
+        name='9c. DELIBERATELY EQUIVALENT: the categories button\'s OWN `@permission` pair is '
+             'removed, BOTH directives together. It survives, and that is the point -- the button '
+             'now also sits inside the column-wide gate, so the four inner gates are redundant '
+             'defence in depth. They are kept rather than tidied away precisely because a later '
+             'change narrowing the outer wrapper would otherwise expose four submit controls at '
+             'once. If this entry ever reports CAUGHT, the outer wrapper has been narrowed and '
+             'entry 9 is the one to read. NOTE THE "BOTH DIRECTIVES": the first version removed '
+             'only the opening one and was CAUGHT, because the orphaned `@endpermission` closed '
+             'the OUTER gate early and spilled the rest of the column out of it. That mutation '
+             'was measuring Blade structure, not the gate, and its equivalence argument described '
+             'an edit it did not make.',
+        path=VIEW,
+        old="                                                    @permission('Create Menu')\n"
+            "                                                    <button type=\"button\" class=\"pull-right btn btn-primary btn-sm\"\n"
+            "                                                        id=\"add-categories\">{{ __('Add to Menu') }}</button>\n"
+            "                                                    @endpermission\n",
+        new="                                                    <button type=\"button\" class=\"pull-right btn btn-primary btn-sm\"\n"
+            "                                                        id=\"add-categories\">{{ __('Add to Menu') }}</button>\n",
+        test_file=RENDER,
+        filter='test_an_edit_only_merchant_gets_a_readable_read_only_state_not_a_dead_form',
+        expected='survives',
     ),
     Mutation(
         name='10. the drop target is emitted unconditionally, which is what a careless repair of the '

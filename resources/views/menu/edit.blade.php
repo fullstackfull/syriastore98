@@ -120,6 +120,18 @@
                         <div class="row" id="main-row">
                             <div class="col-xxl-3 col-lg-5 col-md-6 cat-form menu-tab-view" id="accordionExample ">
                                 <h5>{{ __('Add Menu Items') }}</h5>
+                                {{-- P2.5-F-02. ONE PREDICATE FOR THE WHOLE COLUMN, and it is the
+                                     SAME directive that already gated the four "Add to Menu"
+                                     buttons -- `@permission` compiles to a plain `if`, so the
+                                     `@else` below shares its condition and the two cannot drift.
+                                     A second spelling of the same check (a fresh `isAbleTo`, a
+                                     view variable) is how a gated control ends up outliving its
+                                     gate. Measured before the change: a merchant holding
+                                     `Edit Menu` but not `Create Menu` was admitted by
+                                     `MenuController::edit()` and served all three pickers, every
+                                     checkbox and every "Select All" -- with all four submit
+                                     buttons gated away. A dead form, not a conservative one. --}}
+                                @permission('Create Menu')
                                 <div class="accordion accordion-flush">
                                     <div class="accordion-item card">
                                         <h2 class="accordion-header" id="COD">
@@ -266,6 +278,17 @@
                                         </div>
                                     </div>
                                 </div>
+                                @else
+                                {{-- The read-only state. Nothing here is a control: a merchant who
+                                     cannot add items keeps the half of this screen they CAN use
+                                     (renaming the menu and reordering what is in it, both gated on
+                                     `Edit Menu`, both in the column beside this one) and is told
+                                     plainly why the other half is absent. `<x-ss.empty>` is the
+                                     design system's vehicle for a region with nothing to act on.
+                                     No linguistic acceptance is claimed for either string. --}}
+                                <x-ss.empty icon="lock" :title="__('Adding menu items needs permission')"
+                                    :body="__('You can rename this menu and reorder the items already in it. To add categories, pages, brands or custom links, ask your administrator to grant you permission to create menu items.')" />
+                                @endpermission
                             </div>
 
                             <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">

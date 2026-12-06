@@ -6721,5 +6721,7 @@
     "You have chosen not to count this product's units, so there is no stock figure to show.": "اخترت عدم تتبّع وحدات هذا المنتج، لذلك لا يوجد رقم مخزون لعرضه.",
     "Your recorded stock is below zero, so there is nothing available to sell until you receive more.": "مخزونك المسجّل أقل من صفر، لذلك لا يوجد ما هو متاح للبيع حتى تستلم المزيد.",
     "Not provided": "غير متوفر",
-    "Not enabled": "غير مُفعَّل"
+    "Not enabled": "غير مُفعَّل",
+    "Adding menu items needs permission": "إضافة عناصر القائمة تتطلّب صلاحية",
+    "You can rename this menu and reorder the items already in it. To add categories, pages, brands or custom links, ask your administrator to grant you permission to create menu items.": "يمكنك تغيير اسم هذه القائمة وإعادة ترتيب العناصر الموجودة فيها. لإضافة التصنيفات أو الصفحات أو العلامات التجارية أو الروابط المخصّصة، اطلب من المسؤول منحك صلاحية إنشاء عناصر القائمة."
 }

@@ -77,6 +77,22 @@ final class MenuEditorDeadMarkupCensusTest extends TestCase
         return dirname(__DIR__, 3);
     }
 
+    /**
+     * The view with `{{-- --}}` comments removed.
+     *
+     * EVERY DIRECTIVE COUNT MUST GO THROUGH HERE, and this slice proved it on itself for the
+     * fourth time. The `@else` count read 3 against a real 2, because the Blade comment this slice
+     * wrote to explain the column gate contains the word `@else` while explaining what it does.
+     * That is the census-reads-comments trap in the assertion added to pin the thing the comment
+     * describes — after the same mechanism inverted the `#nestable` finding (a JS template
+     * literal), satisfied the `#menuitems` finding (three CSS comments), and tripped the
+     * `brand-item` needle (a delegated binding in a script).
+     */
+    private function viewWithoutBladeComments(): string
+    {
+        return (string) preg_replace('/\{\{--.*?--\}\}/s', '', $this->raw(self::VIEW));
+    }
+
     private function raw(string $rel): string
     {
         $path = $this->root() . '/' . $rel;
@@ -306,6 +322,58 @@ final class MenuEditorDeadMarkupCensusTest extends TestCase
             'the number of `data-bs-parent` references to the unreachable id has changed');
         $this->assertSame(4, substr_count($this->aboveDeadBranches($view), 'data-bs-parent="#accordionExample"'),
             'the number of LIVE `data-bs-parent` references to the unreachable id has changed');
+    }
+
+    #[Test]
+    public function test_the_permission_name_set_is_unchanged_and_the_pickers_share_the_buttons_gate(): void
+    {
+        $view = $this->raw(self::VIEW);
+
+        /* THE NAME SET, PINNED. Two names, and no third: a slice that widens this screen's gate by
+           inventing a permission the product does not define produces a gate that is false for
+           everybody, which looks exactly like a correctly refused merchant. */
+        $names = [];
+        preg_match_all("/@permission\('([^']+)'\)/", $view, $names);
+
+        $this->assertSame(['Create Menu', 'Delete Menu'], array_values(array_unique($names[1])),
+            'the `@permission` name set on the menu editor has changed. A name the product does '
+            . 'not define gates everybody out and is indistinguishable from a correct refusal, so '
+            . 'check it against the seeded permission list before accepting this.');
+
+        /* AND THE COLUMN GATE IS THE BUTTONS' GATE, not a second spelling of it. `@permission`
+           compiles to a plain `if`, so the `@else` carrying the read-only state shares the exact
+           condition that gates the four submit buttons and the two cannot drift. A fresh
+           `isAbleTo()` or a view variable here would be a second spelling, which is how a gated
+           control outlives its gate. */
+        $this->assertSame(1, preg_match(
+            '/@permission\(\'Create Menu\'\)\s*\n\s*<div class="accordion accordion-flush">/',
+            $view,
+        ), 'the picker column is no longer opened by `@permission(\'Create Menu\')` directly. If '
+          . 'the gate was re-expressed as an `@if` over a variable or a fresh `isAbleTo()` call, '
+          . 'put it back: the point of the directive here is that the read-only `@else` cannot '
+          . 'drift from the condition gating the buttons.');
+
+        /* TWO `@else`, and knowing which is which matters. The one this slice added carries the
+           read-only state for the column gate. The other belongs to `@if ($menu == '')` at the
+           second dead branch -- and ITS else side is the LIVE one, carrying "Menu Structure", the
+           menu-name field and the drop target. So that `@else` is load-bearing while the `@if`
+           above it is dead, which is the opposite of how the pair reads. A count alone would not
+           say that, so the shape of the one this slice owns is pinned below it. */
+        $this->assertSame(2, substr_count($this->viewWithoutBladeComments(), '@else'),
+            'the number of `@else` branches on the menu editor has changed. One is the column '
+            . 'gate\'s read-only state; the other is the LIVE side of the dead '
+            . '`@if ($menu == \'\')` -- do not "simplify" that one away on the strength of its '
+            . '`@if` being unreachable.');
+
+        /* The RAW view here, deliberately: this one asserts that the explanatory comment sits
+           between the `@else` and the empty state, so it must see the comment. */
+        $this->assertSame(1, preg_match(
+            '/@else\s*\n\s*\{\{--.*?--\}\}\s*\n\s*<x-ss\.empty /s',
+            $view,
+        ), 'the column gate\'s `@else` is no longer followed by the design-system empty state. If '
+          . 'the read-only state moved or was replaced, check that an edit-only merchant still '
+          . 'gets something readable rather than a blank column -- the render test asserts that, '
+          . 'and this asserts the shape it reads.');
     }
 
     #[Test]

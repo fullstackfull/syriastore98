@@ -6756,5 +6756,7 @@
     "You have chosen not to count this product's units, so there is no stock figure to show.": "You have chosen not to count this product's units, so there is no stock figure to show.",
     "Your recorded stock is below zero, so there is nothing available to sell until you receive more.": "Your recorded stock is below zero, so there is nothing available to sell until you receive more.",
     "Not provided": "Not provided",
-    "Not enabled": "Not enabled"
+    "Not enabled": "Not enabled",
+    "Adding menu items needs permission": "Adding menu items needs permission",
+    "You can rename this menu and reorder the items already in it. To add categories, pages, brands or custom links, ask your administrator to grant you permission to create menu items.": "You can rename this menu and reorder the items already in it. To add categories, pages, brands or custom links, ask your administrator to grant you permission to create menu items."
 }
