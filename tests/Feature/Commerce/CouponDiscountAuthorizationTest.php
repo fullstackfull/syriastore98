@@ -941,6 +941,36 @@ class CouponDiscountAuthorizationTest extends SecurityTestCase
     }
 
     /**
+     * THE DECLARED EXEMPTIONS from the code-lookup chokepoint below, as `file => how many`.
+     *
+     * `LoyaltyProgramme::issueCode()` narrows by `coupon_code` and MUST NOT go through
+     * `Coupon::findByExactCode()`, which is the opposite of the usual disposition and is the
+     * reason this is a declaration rather than a path skip. It is not resolving a coupon to
+     * apply; it is asking whether a code it has just generated at random is already taken in
+     * this store, before minting a loyalty reward against it. Three consequences, each of which
+     * would be a defect if the statement were routed through the helper:
+     *
+     *   1. THE STATUS GATE WOULD MAKE IT WRONG, not safer. `findByExactCode()`'s `activeOnly`
+     *      limb exists so a deactivated coupon cannot be SPENT; a taken code is taken whether
+     *      its row is active, inactive or expired, so a status-filtered probe would answer "free"
+     *      for a code that exists and mint a DUPLICATE. `coupons` has no unique index on
+     *      `coupon_code` (checked), so nothing downstream would refuse it, and the duplicate would
+     *      then be resolved by whichever row a later lookup's ordering happened to return.
+     *   2. It is an `exists()` probe, so it reads no row and can leak nothing.
+     *   3. Its tenant predicate is `store_id = $this->storeId`, taken from the programme's own
+     *      store rather than from request input, so the probe is confined to the minting store --
+     *      which is also why a code may legitimately repeat across two stores.
+     *
+     * The COUNT is part of the key on purpose. A bare file key would wave through a SECOND
+     * `coupon_code` narrowing added to this class later -- a redemption lookup, say -- which is
+     * exactly the bypass the census exists to catch, and the file is in the marketing lane's
+     * surface rather than this one's.
+     */
+    private const EXEMPT_CODE_LOOKUPS = [
+        'app/Support/Loyalty/LoyaltyProgramme.php' => 1,
+    ];
+
+    /**
      * NO STOREFRONT COUPON RESOLUTION BYPASSES THE GATE.
      *
      * The shape of `test_no_raw_coupon_limit_gate_remains_outside_the_shared_helper` above, for the
@@ -956,10 +986,14 @@ class CouponDiscountAuthorizationTest extends SecurityTestCase
      * four times in this project by being keyed on spelling rather than on the thing it measures.
      *
      * IT READS every narrowing of a query by the `coupon_code` COLUMN anywhere under `app/`, with
-     * comments stripped. Measured: TWO occurrences, of which one is the docblock sentence in
-     * `Coupon::findByExactCode()` explaining the narrowing — so with comments stripped there is
-     * exactly ONE, and it is inside the helper. (`packages/workdo/` has zero, measured
-     * separately.) That is what makes the chokepoint a real chokepoint rather than a hope.
+     * comments stripped. Measured 2026-12-06: TWO, the helper's own and
+     * `LoyaltyProgramme::issueCode()`'s mint-time uniqueness probe, which is DECLARED in
+     * `EXEMPT_CODE_LOOKUPS` above with the reason it must not be routed through the helper. It
+     * read "exactly ONE, and it is inside the helper" until that day, when the loyalty programme
+     * arrived with a second — and the arriving lane's own suites did not include this directory,
+     * so the red reached the integrator two merges later, which is the recurring shape rather
+     * than a one-off. (`packages/workdo/` has zero, measured separately.) The chokepoint is still
+     * a real chokepoint: what makes it one is that every site is either the helper or declared.
      *
      * IT DOES NOT READ lookups by a posted `coupon_id`. Those are a different family — P4-F135's —
      * and they are order-RECORDING sites rather than validation sites: `PaymentService` x3,
@@ -974,6 +1008,7 @@ class CouponDiscountAuthorizationTest extends SecurityTestCase
     public function test_no_storefront_coupon_code_lookup_bypasses_the_status_gate(): void
     {
         $offenders = [];
+        $exempt   = [];
         $total = 0;
 
         foreach ($this->phpFilesUnder(base_path('app')) as $path => $code) {
@@ -990,6 +1025,11 @@ class CouponDiscountAuthorizationTest extends SecurityTestCase
                     continue;
                 }
 
+                if (isset(self::EXEMPT_CODE_LOOKUPS[$relative])) {
+                    $exempt[$relative] = ($exempt[$relative] ?? 0) + 1;
+                    continue;
+                }
+
                 $offenders[] = $relative . ':' . (substr_count(substr($code, 0, $offset), "\n") + 1);
             }
         }
@@ -999,11 +1039,21 @@ class CouponDiscountAuthorizationTest extends SecurityTestCase
             . 'gate does not cover it. Either route it through the helper or state here why it is '
             . 'exempt: ' . implode(', ', $offenders));
 
+        $this->assertSame(self::EXEMPT_CODE_LOOKUPS, $exempt,
+            'The declared exemptions no longer match what is in the tree. A declaration that '
+            . 'outlives its statement exempts a site nobody is looking at, and a second statement '
+            . 'in an exempted FILE would be waved through by the file key alone -- which is why '
+            . 'the count is part of the declaration and this is asserted in both directions.');
+
         // REACHABILITY: a scan that found nothing because it read nothing is not evidence.
-        $this->assertSame(1, $total,
-            'the scan expected exactly ONE coupon_code narrowing in app/ (the helper\'s own) and '
-            . 'found ' . $total . '. If the helper was renamed or rewritten, this scan is no '
-            . 'longer measuring the chokepoint it claims to.');
+        // DERIVED from the declaration rather than written as a literal, so adding an exemption
+        // cannot leave this figure stale and a REMOVED statement still reddens it. It was a bare
+        // `1` until 2026-12-06 and that is how it was discovered: the figure is the helper's own
+        // narrowing plus every declared exemption, and nothing else may exist.
+        $this->assertSame(1 + array_sum(self::EXEMPT_CODE_LOOKUPS), $total,
+            'the scan expected the helper\'s own coupon_code narrowing plus exactly the declared '
+            . 'exemptions in app/, and found ' . $total . '. If the helper was renamed or '
+            . 'rewritten, this scan is no longer measuring the chokepoint it claims to.');
     }
 
     /*
