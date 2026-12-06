@@ -2065,11 +2065,18 @@ private function readableNotificationTypes($user, $storeId): array
         // before this point, so these guards are defence in depth: they turn a
         // null dereference into a structured 401/404 rather than a 500 that
         // leaks a stack trace.
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return $this->error(
-                ['message' => __('Unauthenticated user!')],
-                __('Unauthenticated.'),
-                401
+                ['message' => __('You do not have permission to perform this action.')],
+                __('Forbidden.'),
+                403
             );
         }
 
@@ -2290,11 +2297,18 @@ public function logouto(Request $request)
         $user = Auth::user();
 
         // NEW-unauthenticated-500s: defence in depth behind the CustomAuth fix.
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return $this->error(
-                ['message' => __('Unauthenticated user!')],
-                __('Unauthenticated.'),
-                401
+                ['message' => __('You do not have permission to perform this action.')],
+                __('Forbidden.'),
+                403
             );
         }
 
@@ -5279,7 +5293,15 @@ public function UpdateProduct(Request $request)
         $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
     }
 
-    $product->store_id = $request->store_id;
+    /*
+     * THE RESOLVED STORE, NOT THE REQUEST VALUE [2026-12-06]. `$store` came from
+     * `resolveOwnedStore($request->store_id)` at the top of this handler, so the two are the same
+     * value today and this is not a defect report -- it was the only place in this method where the
+     * SOURCE was the request rather than the vouched principal, and that shape is the one this
+     * codebase keeps getting caught by when a later edit moves the vouching call or adds a branch
+     * above it. `$store->id` cannot become a different value; `$request->store_id` can.
+     */
+    $product->store_id = $store->id;
     $product->save();
 
     if ($request->hasFile('cover_image')) {
@@ -5306,7 +5328,7 @@ public function UpdateProduct(Request $request)
             $ProductImage->product_id = $product->id;
             $ProductImage->image_path = $pathss['url'] ?? null;
             $ProductImage->image_url  = $pathss['full_url'] ?? null;
-            $ProductImage->store_id   = $request->store_id;
+            $ProductImage->store_id   = $store->id;   // the resolved store, as above
             $ProductImage->save();
         }
     }
@@ -7809,11 +7831,18 @@ public function DeleteReview($id)
         // R2-05 / NEW-unauthenticated-500s: there was no null check, so an
         // unauthenticated caller reached `$user->current_store` and raised a 500.
         // The sibling DeleteStore (:3601-3605) already guards this; copy it.
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return $this->error(
-                ['message' => __('Unauthenticated user!')],
-                __('Unauthenticated.'),
-                401
+                ['message' => __('You do not have permission to perform this action.')],
+                __('Forbidden.'),
+                403
             );
         }
 
@@ -9828,14 +9857,21 @@ public function CustomerList(Request $request)
     try {
         $adminUser = auth()->user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
                 'data' => [
-                    'message' => 'Unauthorized. Valid authentication token is required.'
+                    'message' => __('You do not have permission to perform this action.')
                 ]
-            ], 401);
+            ], 403);
         }
 
         $storeId = $request->store_id ?? getCurrentStore();
@@ -10048,12 +10084,19 @@ public function destroy(Request $request, $id = null)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $customerId = $request->query('customer_id') ?? $id;
@@ -10768,12 +10811,19 @@ public function getActivePaymentMethods(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -11137,12 +11187,19 @@ private function buildStoreUrlLikeWeb($store, $settings)
 {
     $adminUser = auth()->user();
 
+    /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+       `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands in
+       another guard by tokenable class and leaves `auth()->user()` null. An authorization
+       answer in a 401 signed a real user out of the shipped app, which force-clears its
+       session on any 401. This removes a 401 and adds none; the reasoning in full is in
+       `getCustomerOrdersApi()`, and the ratchet is
+       `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
     if (!$adminUser) {
         return response()->json([
             'status' => 0,
             'message' => 'fail',
-            'data' => ['message' => 'Unauthorized. Valid token is required.']
-        ], 401);
+            'data' => ['message' => __('You do not have permission to perform this action.')]
+        ], 403);
     }
 
     $storeId = $request->query('store_id');
@@ -11438,12 +11495,19 @@ public function indexAllPlan(Request $request)
     try {
         $user = Auth::user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -11617,12 +11681,19 @@ public function getCurrencyRatesApi(Request $request)
     try {
         $user = auth()->user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -11768,12 +11839,19 @@ public function updateCurrencyRateApi(Request $request)
     try {
         $user = auth()->user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $validated = $request->validate([
@@ -11850,12 +11928,19 @@ public function toggleCurrencyStatusApi(Request $request)
     try {
         $user = auth()->user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $validated = $request->validate([
@@ -11938,12 +12023,19 @@ public function updateStoreLanguage(Request $request)
     try {
         $user = Auth::user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -12053,12 +12145,19 @@ public function getAvailableLanguages(Request $request)
     try {
         $user = Auth::user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -12129,12 +12228,19 @@ public function updateCurrencyApi(Request $request)
     try {
         $adminUser = auth()->user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id') ?? $request->input('store_id');
@@ -12268,12 +12374,19 @@ public function getCurrenciesApi(Request $request)
 {
     try {
         $user = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -12362,14 +12475,21 @@ public function getCurrentLanguageAndCurrency(Request $request)
 {
     try {
         $user = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$user) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
                 'data' => [
-                    'message' => 'Unauthorized. Valid token is required.'
+                    'message' => __('You do not have permission to perform this action.')
                 ]
-            ], 401);
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -12490,15 +12610,33 @@ public function getCustomerOrdersApi(Request $request)
          * merchant and the branch is skipped. `NonUserTokenIsRefusedWithoutAForcedLogoutTest` keeps
          * a positive control beside each refusal, so a door that refused everyone would fail it.
          *
-         * SEVENTEEN SIBLINGS IN THIS FILE STILL ANSWER 401 ON THE SAME LIMB and are deliberately
-         * NOT changed here: the ruling named these two paths, and a sweep keyed on the two routes
+         * THE SIBLINGS ARE NOW CONVERTED TOO, UNDER THE SAME RULING [2026-12-06] -- AND THE FIGURE
+         * THIS PARAGRAPH USED TO CARRY WAS WRONG BY SIX, WHICH IS WHY THE CORRECTION IS KEPT.
+         *
+         * It read *"SEVENTEEN SIBLINGS IN THIS FILE STILL ANSWER 401 ON THE SAME LIMB"* and derived
+         * that from *"21 handlers in this file answer 401 on a null `auth()->user()`"*. Re-measured
+         * two ways when the ruling arrived:
+         *
+         *   A SOURCE CENSUS over this file's tokens (comments stripped) found **20** such limbs,
+         *   not 19 -- `currency()`, `dashboard()` and `ChangeStore()` have the identical shape and
+         *   were simply missed, because the arithmetic had been done over a list rather than over
+         *   the tokens.
+         *
+         *   A BEHAVIOURAL CENSUS driving every `api/admin/*` route with an authenticated shopper
+         *   token found **23**, because three live in `StoreFinanceController` -- the wallet doors
+         *   -- which a file-scoped census cannot see however carefully it is done.
+         *
+         *   AND NEITHER FOUND THE 24TH. `Api\DeliveryBoyApiController::refuseUnlessOperatorOwns()`
+         *   answers 401 to the same principal on FIVE routes the shipped app calls, and it sits
+         *   BELOW each handler's `store_id` validator -- so the behavioural drive read 400 and
+         *   never reached it, and it is in a third file. Two instruments, two blind spots, and the
+         *   last site needed both.
+         *
+         * So the population was **24**, every one of them converted in one slice, and the lesson is
+         * the one the original paragraph was reaching for: a census keyed on the file or the routes
          * somebody happened to be looking at is how this codebase has produced a defect before.
-         * COUNTED, not estimated: 21 handlers in this file answer 401 on a null `auth()->user()`,
-         * of which `deliveryHome` and `deliveryTransaction` pass 401 as `error()`'s SECOND
-         * argument so their wire stays 200, and two are these. The census -- with each one's route
-         * and whether that route carries `custom.auth`, which is what decides whether the limb is
-         * reachable by an authenticated non-`User` token or only by an anonymous one -- is in the
-         * commit message, for one owner decision rather than nineteen drive-bys.
+         * `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest` now runs both instruments, so the
+         * twenty-fifth cannot arrive quietly.
          *
          * The body keeps its shape (`status: 0`, `message: 'fail'`, `data.message`); only the code
          * and the sentence change, and the sentence is the one `storePermissionDenied()` already
@@ -12801,12 +12939,19 @@ public function addCustomer(Request $request)
     try {
         $adminUser = auth()->user();
 
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -13073,8 +13218,15 @@ public function updateStoreOwnerInfo(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
-            return response()->json(['status' => 'error', 'message' => 'Unauthorized.', 'data' => null], 401);
+            return response()->json(['status' => 'error', 'message' => __('You do not have permission to perform this action.'), 'data' => null], 403);
         }
 
         $storeId = $request->query('store_id') ?? $request->input('store_id');
@@ -13611,20 +13763,33 @@ public function updateCustomerInfo(Request $request)
          * correcting only the status would have left half the defect in place; the type limb is
          * replaced by the real gate below, after the store resolves, because the grant is per store.
          *
-         * THE `!$adminUser` LIMB STAYS, AND STAYS 401, DELIBERATELY. It is the only branch where the
-         * caller is genuinely not a panel principal, and `custom.auth` makes it reachable: a
-         * `Customer` or `DeliveryBoy` token is logged into a DIFFERENT guard by tokenable class, so
-         * `auth()->user()` is null while the middleware passed. The shipped ADMIN app cannot produce
-         * it -- it only ever holds a `User` token -- and changing it would be a behaviour change on
-         * a path no client in either repository is known to take. Recorded rather than widened.
+         * THE `!$adminUser` LIMB IS NOW **403**, BY OWNER RULING [2026-12-06], AND THIS PARAGRAPH
+         * USED TO ARGUE THE OPPOSITE -- kept, corrected, because the argument it made was sound and
+         * was overtaken by a decision rather than by a measurement.
+         *
+         * What it said: the limb is the only branch where the caller is genuinely not a panel
+         * principal; `custom.auth` makes it reachable because a `Customer` or `DeliveryBoy` token is
+         * logged into a DIFFERENT guard by tokenable class, so `auth()->user()` is null while the
+         * middleware passed; the shipped ADMIN app cannot produce it, since it only ever holds a
+         * `User` token; so changing it would be a behaviour change on a path no known client takes.
+         * *Recorded rather than widened.*
+         *
+         * Every sentence of that is still true. What the ruling added is the direction: a principal
+         * that passed `custom.auth` is AUTHENTICATED, so refusing it is an authorization answer and
+         * 401 is wrong on the facts -- and because the shipped app force-clears its session on any
+         * 401, the limb was a latent session-killer for any caller that ever did take the path.
+         * Correcting it REMOVES a 401 and introduces none, which is the only direction the standing
+         * constraint allows. `Gap125LogoutStatusCensusTest` and
+         * `AdminApiCustomerUpdateLogoutTest` both carried the old claim and are corrected in the
+         * same commit; they are what would otherwise have kept it alive after the code moved.
          */
         $adminUser = auth()->user();
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
-                'message' => 'Unauthorized. Valid admin token is required.',
+                'message' => __('You do not have permission to perform this action.'),
                 'data' => null
-            ], 401);
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -13851,12 +14016,19 @@ public function searchCustomerByName(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');

@@ -2290,12 +2290,19 @@ public function walletTransactionsApi(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         // /api/admin/wallet/transactions reaches this method through
@@ -2474,12 +2481,19 @@ public function walletTransactionsApi(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         if (!$this->canFinance('Add Finance Balance')) {
@@ -2672,12 +2686,19 @@ public function deductBalanceApi(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /* OWNER RULING [2026-12-06]: 403, not 401. The principal that reaches this limb passed
+           `custom.auth`, so it is AUTHENTICATED -- a token whose owner is not a `User` lands
+           in another guard by tokenable class and leaves `auth()->user()` null. An
+           authorization answer in a 401 signed a real user out of the shipped app, which
+           force-clears its session on any 401. This removes a 401 and adds none; the reasoning
+           in full is in `getCustomerOrdersApi()`, and the ratchet is
+           `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         // THE EMPTY GAP. addBalanceApi checks 'Add Finance Balance' at the

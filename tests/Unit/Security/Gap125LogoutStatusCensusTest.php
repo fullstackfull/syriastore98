@@ -30,9 +30,15 @@ use Tests\Support\StripsSourceComments;
  * So the rule this file enforces is a two-part one, and both halves matter:
  *
  *   An **authentication** branch — nothing resolved, no principal at all — may answer 401. That is
- *   what 401 means, and `updateCustomerInfo`'s `!$adminUser` limb is deliberately kept (a
- *   `Customer` or `DeliveryBoy` token passes `custom.auth` but logs into a DIFFERENT guard by
- *   tokenable class, so `auth()->user()` is null while the middleware passed).
+ *   what 401 means. **THE EXAMPLE THIS PARAGRAPH USED TO GIVE WAS OVERTAKEN BY AN OWNER RULING ON
+ *   2026-12-06, and is corrected rather than deleted:** it named `updateCustomerInfo`'s
+ *   `!$adminUser` limb as deliberately kept at 401, on the ground that a `Customer` or
+ *   `DeliveryBoy` token passes `custom.auth` but logs into a DIFFERENT guard by tokenable class, so
+ *   `auth()->user()` is null while the middleware passed. That mechanism is still exactly right --
+ *   and it is precisely why the limb is now **403**: a request that passed the middleware IS
+ *   authenticated, so refusing it is an authorization answer, and the shipped app force-clears its
+ *   session on any 401. The authentication branches genuinely left in this file are `logouto()`'s
+ *   three, which examine the credential itself.
  *
  *   An **authorization** branch — a principal resolved and was found to lack a right, a store, or
  *   a role — must answer **403**, never 401. The principal's session is valid; it is the action
@@ -73,11 +79,31 @@ final class Gap125LogoutStatusCensusTest extends TestCase
     private const SUBJECT = 'app/Http/Controllers/Api/DashboardController.php';
 
     /**
-     * The census found this many 401 sites when it was written (2026-11-26). The floor is a little
-     * below that so ordinary deletion does not fail the build, while a refactor that hides the
-     * subject from the scan does.
+     * LOWERED DELIBERATELY FROM 24 TO 5 ON 2026-12-06, WHICH IS THE ANSWER THIS TEST'S OWN FAILURE
+     * MESSAGE ASKS FOR -- and the reason is recorded here rather than in a commit message because
+     * a floor nobody can explain is the next person's mystery.
+     *
+     * An owner ruling converted every 401 that refused an AUTHENTICATED principal to 403: 24 sites
+     * across three controllers, 20 of them in this file. The sweep is why the count fell, not a
+     * refactor hiding the subject -- the distinction this floor exists to draw -- so the floor
+     * follows the sweep down.
+     *
+     * FIVE REMAIN IN THIS FILE AND ALL FIVE ARE DECLARED, with their reasons, in
+     * `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest::DECLARED`: `logouto()`'s three
+     * (authentication about the credential itself -- a missing header, a malformed token, a token
+     * whose hash does not match) and `deliveryHome()`/`deliveryTransaction()`'s two, which pass 401
+     * as `error()`'s SECOND argument so the wire is HTTP 200 and the shipped app's `case 401:`
+     * never fires.
+     *
+     * THAT FILE IS NOW THE STRONGER INSTRUMENT and this one is not redundant beside it. It asserts
+     * the EXACT per-method set in both directions, over every controller the ROUTER binds to
+     * `api/admin/*` rather than over one named file, and it DRIVES the surface with real shopper
+     * and driver tokens. What this file still adds is the classifier: it reads what each remaining
+     * 401's guard ASKS, so a new authentication-shaped 401 is judged on its condition and not only
+     * counted. If a declared site is ever legitimately removed, lower this floor in the same change
+     * that deletes its declaration.
      */
-    private const SITES_FLOOR = 24;
+    private const SITES_FLOOR = 5;
 
     /**
      * Tokens that mean "this guard asked an AUTHORIZATION question" — a principal had already

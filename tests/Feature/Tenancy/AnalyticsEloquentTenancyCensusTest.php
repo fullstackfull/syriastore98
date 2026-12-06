@@ -108,10 +108,22 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            is `none` because `Gate::forUser(` is not in `PRINCIPAL_TOKENS`, not because the
            site is unguarded -- the disposition below records what reading it found, and the
            census's own limit is named there rather than worked around here. */
-        'none' => 76,
+        /* 76 -> 77 on 2026-12-06 [LANE N, admin-API brand/label picker]: `ProductBrandList()`'s
+           one `ProductBrand::whereIn()`. The verdict is `none` because the predicate expression is
+           `$this->tenantStoreIdsOf($store)` and `$this` is a variable with no binding, which
+           `source()` reads as `unknown` and `classify()` maps to `none` -- NOT because the read is
+           unguarded. `$store` on its own would have classified `principal`: it is bound two
+           statements above by `$store = $this->resolveOwnedStore($request->store_id);`, a
+           PRINCIPAL_TOKEN, with `storeAccessDenied()` on failure. A HELPER CALL IS ALWAYS AT LEAST
+           AS WEAK AS `$this` HERE, so every future `$this->...($principal)` predicate lands in this
+           verdict; the disposition below names the reading rather than widening the token list,
+           which is the same choice the `Gate::forUser(` rows above made. */
+        'none' => 77,
     ];
 
-    private const TOTAL_SITES = 353;   // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
+    private const TOTAL_SITES = 354;   // 353 -> 354 [2026-12-06, LANE N]: ProductBrandList()'s one
+                                       // `ProductBrand::whereIn()`, dispositioned above.
+                                       // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
                                        // one `Order::find()`, dispositioned above with the
                                        // reading that preceded the bump.
                                        // 360 -> 352 [2026-12-05]: the eight deleted sites above
@@ -201,6 +213,8 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|ProductBrand::where|none' => [4,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
+        'app/Http/Controllers/Api/DashboardController.php|ProductBrand::whereIn|none' => [1,
+            'VOUCHED FOR, under-classified by this census: ProductBrandList() reads whereIn(store_id, $this->tenantStoreIdsOf($store)) where $store is the return of resolveOwnedStore($request->store_id) -- gated, with storeAccessDenied() on failure -- and tenantStoreIdsOf() derives the merchant-tenant store set from it. The verdict is none only because $this carries no binding, so the expression reads unknown; the census cannot see through a helper call'],
         'app/Http/Controllers/Api/DashboardController.php|ProductImage::where|ownership_checked' => [3,
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|ProductVariant::where|ownership_checked' => [1,
@@ -868,7 +882,15 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            unvouched was reclassified. The reconciliation below is what makes these three figures
            un-moveable independently, and it is the reason this slice had to touch all of them:
            352 - 183 = 109 + 60. */
-        $this->assertSame(109, $vouched, 'the vouched-for count moved');
+        /* 109 -> 110 [2026-12-06, LANE N]: `ProductBrandList()`'s one `ProductBrand::whereIn()`,
+           and it lands in VOUCHED rather than DECLARED on the same footing as the two
+           `Order::withoutReissues` wrappers added on 2026-12-04 -- a gate READ in the handler, not
+           assumed: `$store = $this->resolveOwnedStore($request->store_id);` with
+           `storeAccessDenied()` on failure, two statements above the read, and the predicate is
+           `tenantStoreIdsOf($store)` derived from that gated store. It is NOT the `Gate::forUser(`
+           shape, which is declared-but-unvouched because nothing in the handler names the store at
+           all. `declared` stays at 61. Reconciliation: 354 - 183 = 110 + 61. */
+        $this->assertSame(110, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
