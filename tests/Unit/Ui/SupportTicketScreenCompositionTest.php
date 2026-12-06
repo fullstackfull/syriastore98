@@ -5,6 +5,7 @@ namespace Tests\Unit\Ui;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\StripsSourceComments;
+use Tests\Support\Ui\LoadedAdminStylesheets;
 
 /**
  * `P2.5-F-02` — THE SUPPORT TICKET DESK IS COMPOSED OF DESIGN-SYSTEM PARTS.
@@ -38,13 +39,13 @@ use Tests\Support\StripsSourceComments;
  */
 final class SupportTicketScreenCompositionTest extends TestCase
 {
+    use LoadedAdminStylesheets;
     use StripsSourceComments;
 
     private const VIEW = 'resources/views/support/edit.blade.php';
 
     private const DS_SHEET = 'public/css/store-syria-ds.css';
 
-    private const HOST_SHEET = 'public/assets/css/style.css';
 
     private static function root(): string
     {
@@ -135,18 +136,80 @@ final class SupportTicketScreenCompositionTest extends TestCase
     public function test_the_dead_bootstrap_3_and_4_class_names_are_gone_and_really_were_dead(): void
     {
         $src = $this->source();
-        $host = $this->raw(self::HOST_SHEET);
 
-        foreach (['text-left', 'text-right', 'ml-2', 'pull-right', 'font-weight-bold'] as $dead) {
-            /* THE PREMISE IS THE INTERESTING HALF: these are asserted DEAD against the shipped
-               stylesheet, not merely unfashionable. If one of them ever gains a declaration this
-               case fails and the claim in the view's docblock has to be rewritten. */
-            $this->assertSame(0, preg_match('/[.]' . preg_quote($dead, '/') . '[\s,:{.]/', $host),
-                "`.{$dead}` now has a declaration in the host stylesheet, so calling it dead in "
-                . 'the view\'s docblock is no longer true');
+        /* THE PREMISE WAS NARROWER THAN THE CLAIM IT SUPPORTED, measured on this branch: asked of
+           `public/assets/css/style.css` alone, `text-right` answers "zero declarations" — true,
+           but the claim in the view's docblock is that the class is dead in the SHIPPED ADMIN, and
+           asked of every sheet the layout links, `text-right` answers ONE declaration, in
+           `public/assets/css/app.css`. That file is linked by no view, so the claim survives; the
+           point is that the narrow question and the real question looked identical in the report.
+           `LoadedAdminStylesheets` now answers it once for this test and for the POS till. */
+        $sheets = $this->loadedAdminStylesheets();
+
+        $this->assertNotEmpty($sheets, 'the stylesheet census found no sheets, so a "dead" verdict '
+            . 'below would be an artefact of a bad path rather than a measurement');
+        $this->assertContains('public/assets/css/style.css', array_map(
+            static fn (string $p): string => str_replace(dirname(__DIR__, 3) . '/', '', $p),
+            $sheets,
+        ), 'the census is not reading the main admin stylesheet');
+
+        foreach (['text-left', 'text-right', 'ml-2', 'font-weight-bold'] as $dead) {
+            /* THE PREMISE IS THE INTERESTING HALF: these are asserted DEAD across every stylesheet
+               the admin layout loads, not merely unfashionable. If one of them ever gains a
+               declaration in a LOADED sheet this case fails and the claim in the view's docblock
+               has to be rewritten. */
+            $this->assertSame([], $this->loadedSheetsDeclaring($dead), sprintf(
+                '`.%s` now has a declaration in a stylesheet the admin layout loads, so calling it '
+                . 'dead in the view\'s docblock is no longer true',
+                $dead,
+            ));
 
             $this->assertStringNotContainsString($dead, $src,
                 "`{$dead}` is back on this screen and matches nothing this admin ships");
+        }
+
+        /* `pull-right` IS NOT IN THAT LIST, AND THE REASON IS THE WHOLE VALUE OF WIDENING THE
+           PREMISE. This case asserted it dead against `style.css` alone and passed; asked of the
+           loaded set it has exactly ONE declaration, in summernote's stylesheet — which this
+           layout links and which this very screen needs, because the reply box is a summernote
+           editor. The class is still inert where a view puts it, because that declaration is
+           scoped to summernote's own status bar, so the verdict survives — but "zero declarations"
+           was false, and the narrow question could never have said so. Both halves are asserted
+           here so the distinction cannot quietly decay back into "dead". */
+        $this->assertSame(
+            ['public/assets/css/summernote/summernote-bs4.css'],
+            $this->loadedSheetsDeclaring('pull-right'),
+            'the set of loaded stylesheets declaring `.pull-right` has changed, so the scoping '
+            . 'argument in the view docblock needs re-measuring',
+        );
+
+        $summernote = (string) preg_replace(
+            '~/\*.*?\*/~s',
+            '',
+            $this->raw('public/assets/css/summernote/summernote-bs4.css'),
+        );
+
+        preg_match_all('/[^\s,{]*\.pull-right(?=[\s,:{]|$)/m', $summernote, $occurrences);
+
+        $this->assertNotEmpty($occurrences[0], 'the scoping probe matched no selector at all, so '
+            . 'the assertion below would pass vacuously');
+
+        foreach ($occurrences[0] as $selector) {
+            $this->assertSame('.pull-right', $selector, sprintf(
+                'summernote now declares `.pull-right` as part of the compound selector `%s`. The '
+                . 'argument that the class is inert on a view\'s own element rests on every '
+                . 'declaration being a DESCENDANT of `.note-status-output`, so this needs reading.',
+                $selector,
+            ));
+        }
+
+        /* The two declaring selectors are `.note-editor.note-airframe .note-status-output
+           .pull-right` and the `.note-frame` twin. Asserted by substring rather than by line,
+           because a line citation in a vendored stylesheet goes stale on any upstream bump. */
+        foreach (['.note-airframe .note-status-output .pull-right',
+                  '.note-frame .note-status-output .pull-right'] as $scoped) {
+            $this->assertStringContainsString($scoped, $summernote,
+                "summernote no longer scopes `.pull-right` under `{$scoped}`");
         }
     }
 

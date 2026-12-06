@@ -69,7 +69,8 @@ class PosController extends Controller
      * Independent review caught it, and the hole it left was WORSE than the defect being fixed.
      * Keyed on basket content alone, two separate walk-ins each buying one unit of the same SKU at
      * the same till 90 seconds apart hash identically — the POS screen posts byte-identical fields
-     * (`pos/index.blade.php:836-841`). So the SECOND customer's sale was answered as a replay:
+     * (the `data:` payload of `pos/index.blade.php`'s `.payment-done-btn` click handler: `vc_name`,
+     * `store_id`, `discount`, `price`). So the SECOND customer's sale was answered as a replay:
      * cash taken, no order row, no stock decrement, and a printed invoice for the FIRST sale. That
      * loses a sale silently, which is the opposite failure from the one this exists to stop.
      *
@@ -466,7 +467,8 @@ class PosController extends Controller
                      * THE FIRST REQUEST IS STILL IN FLIGHT, so there is no order id to hand back
                      * yet and nothing truthful to call a success. HTTP 409 is deliberate: the POS
                      * screen's own `error:` callback already shows `data.error` as a toast
-                     * (`pos/index.blade.php:857-861`), so the refusal is VISIBLE to the cashier
+                     * (the `error:` callback of `pos/index.blade.php`'s `.payment-done-btn` click
+                     * handler, which calls `show_toastr(..., 'error')`), so the refusal is VISIBLE to the cashier
                      * without a line of new front-end code. A 200 would have been swallowed
                      * silently by the `data.code == 200` branch and read as a completed sale.
                      */
@@ -753,7 +755,8 @@ class PosController extends Controller
                  * BUT A BARE `forget` HERE WOULD HAVE BROKEN THE RECEIPT, which the directive
                  * names as a contract to preserve. `printView()` builds the printed invoice from
                  * this same session key, and the POS screen fires BOTH requests from one click
-                 * (`pos/index.blade.php:829` posts the sale, `:866` gets the receipt), so they
+                 * (the `.payment-done-btn` click handler in `pos/index.blade.php` posts the
+                 * sale, that view's `[data-pos-ajax-popup]` click handler gets the receipt), so they
                  * race. Clear the key and whichever request loses the race renders
                  * "Cart is empty!" instead of an invoice.
                  *
@@ -819,7 +822,8 @@ class PosController extends Controller
 
         /*
          * F269. THE RECEIPT'S FALLBACK, and it exists because the POS screen fires two requests
-         * from one click: `pos/index.blade.php:829` posts the sale, `:866` gets this invoice, and
+         * from one click: the `.payment-done-btn` click handler in `pos/index.blade.php`
+         * posts the sale, that view's `[data-pos-ajax-popup]` click handler gets this invoice, and
          * nothing orders them. `store()` now consumes the basket, so whichever of the two lands
          * second finds the live key gone -- and without this the invoice would read
          * "Cart is empty!" for a sale that completed perfectly.

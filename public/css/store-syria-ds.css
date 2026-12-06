@@ -8236,3 +8236,52 @@ td.dataTables-empty:has(.ss-empty) {
     background: var(--ss-danger-bg);
     color: var(--ss-danger-fg);
 }
+
+/* ---- POS cart quantity stepper (Phase 2.5, P2.5-F-02) ---------------------------------------
+
+   THE REPAIR IS HERE RATHER THAN IN THE VIEW FOR A REASON, and the reason is the whole value of
+   this block: the POS cart row has TWO builders. `resources/views/pos/index.blade.php` draws the
+   rows present at page load, and `ProductController` appends a row for each product added to the
+   cart as a concatenated PHP string. A class added to the Blade row would leave every
+   AJAX-appended row unrepaired, so this rule is keyed on `.carttable.ss-pos-cart` -- a class on
+   the cart CONTAINER, which both builders' rows land inside -- and on `.minus`/`.plus`, which
+   `public/js/custom.js` binds its stepper handler to and which therefore cannot be renamed.
+
+   WHAT WAS WRONG. The two buttons carried `bg-primary`, and its `background-color` never painted
+   anything. The winner across the real admin load order is, in each of the four main sheets,
+
+       .product-tab-wrp .carttable .quantity.buttons_added .minus,
+       .product-tab-wrp .carttable .quantity.buttons_added .plus { background-color: var(--third-color); }
+
+   at specificity (0,5,0), which beats `custom.css`'s (0,4,0) `#ffffff` on the same elements and
+   `.bg-primary`'s (0,1,0) `var(--theme-color)`. Meanwhile the ONLY `color` declaration matching
+   any `.minus`/`.plus` in the whole loaded set is `.bg-primary`'s `var(--bs-white)`. So the glyph
+   was white on the merchant's brand at 15% alpha. Measured over `--bs-card-bg` in each scheme
+   across the ten shipped `--third-color` presets read from `style.css`:
+
+       light (#ffffff)  10 of 10 below 4.5:1, range 1.12:1 - 1.28:1  -- invisible increment controls
+       dark  (#292A33)  10 of 10 pass,        range 10.72:1 - 13.31:1
+
+   Reading `.bg-primary`'s own declaration instead would have reported "4 of 11 presets fail in
+   both schemes" -- wrong about which rule paints, wrong about the magnitude, and wrong about dark.
+
+   WHY (0,6,0) AND NOT A SOURCE-ORDER TIE. This sheet loads after both `style.css` and
+   `custom.css`, so (0,5,0) here would also win -- by order. Adding `.ss-pos-cart` to the chain
+   makes it win on specificity alone, so the repair does not depend on link order in the layout.
+
+   AFTER: `--ss-fg` on `--ss-surface` = 16.88:1 light, 11.81:1 dark. The border moves from
+   `custom.css`'s `#efefef` -- 1.15:1 on white, a WCAG 1.4.11 non-text failure -- to
+   `--ss-border-strong` at 3.38:1 light and 3.68:1 dark. Geometry (height, padding) is left to
+   `custom.css`, which is why only the three colour declarations appear here. */
+
+.product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .minus,
+.product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .plus {
+    background-color: var(--ss-surface);
+    border-color: var(--ss-border-strong);
+    color: var(--ss-fg);
+}
+
+.product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .minus:hover,
+.product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .plus:hover {
+    background-color: var(--ss-surface-hover);
+}

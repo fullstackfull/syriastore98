@@ -44,10 +44,18 @@
         a screen-reader outline of a support thread had no level at all between the page and its
         parts.
 
-    (5) FIVE BOOTSTRAP 3/4 CLASS NAMES THAT MATCH NOTHING THIS ADMIN SHIPS -- counted, zero
-        declarations each in `public/assets/css/style.css`: `text-left`, `text-right`, `ml-2`.
-        Exactly the `pull-right` defect `setting/whatsapp_msg_setting.blade.php` already records.
-        So `<span class="text-right">` aligned nothing and the download icon's `ml-2` added no gap.
+    (5) FIVE BOOTSTRAP 3/4 CLASS NAMES THAT MATCH NOTHING THIS ADMIN SHIPS. This item originally
+        counted zero declarations each in `public/assets/css/style.css`, and that premise was
+        NARROWER THAN THE CLAIM -- which the widened census then proved by refuting part of it.
+        Re-measured across all 25 stylesheets `layouts/app.blade.php` actually links
+        (`Tests\Support\Ui\LoadedAdminStylesheets`): `text-left`, `text-right`, `ml-2` and
+        `font-weight-bold` have zero declarations in ANY loaded sheet, so `<span class="text-right">`
+        aligned nothing and the download icon's `ml-2` added no gap. But `pull-right` -- cited here
+        from the record in `setting/whatsapp_msg_setting.blade.php` -- is NOT undeclared: it has
+        exactly one declaration in the loaded set, in `assets/css/summernote/summernote-bs4.css`,
+        scoped to `.note-editor.note-frame .note-status-output .pull-right`. It is inert on a view's
+        own element, which is why the original verdict held in practice, but "zero declarations"
+        was false and only the wider question could say so.
 
     (6) THE FILE FIELD HAD TWO LABELS AND THE SECOND NAMED NOTHING.
         `<label class="require form-label">Attachments</label>` carried no `for` and wrapped no

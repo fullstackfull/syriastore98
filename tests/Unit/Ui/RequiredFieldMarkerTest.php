@@ -14,7 +14,9 @@ use RecursiveIteratorIterator;
  * merchant views. The convention was not missing -- it was already defined, already documented and
  * already shipping:
  *
- *   public/css/store-syria-ds.css:907   .ss-label__required { color: var(--ss-danger); ... }
+ *   public/css/store-syria-ds.css   `.ss-label__required { color: var(--ss-danger); ... }`
+ *   (cited by its selector, not its line: the rule has since moved to :1002 and the `:907`
+ *    that stood here was 95 lines stale, in a docblock whose own subject is a ratchet)
  *                                       with the reason beside it: "Optional-marking is better
  *                                       than required-marking when most fields are required, but
  *                                       the host's forms mark required, so we match the host."
@@ -300,9 +302,23 @@ class RequiredFieldMarkerTest extends TestCase
            the view tree cannot tell the difference between a surface and a file, which is why
            `MerchantChoiceInstructionResidualTest`'s reachability limb exists; this entry is what
            it looks like from the other end. */
-        $this->assertSame(182, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 182 after '
-            . '`GAP-523` DELETED two unreachable coupon-form copies in `order/` (minus eight: '
+        /* P2.5-F-02's POS till composition slice took this from 182 to 184, and the TWO are the
+           most interesting entries in this list because NO FIELD GAINED `required`. The till's
+           customer select and its discount input were BOTH already `required` and both had no
+           label at all -- the select had none, the discount input was preceded by a bare
+           `<span>Discount in our product</span>`. This detector pairs a required control with its
+           LABEL, so neither was visible to it: two unmarked required fields sat on a merchant
+           screen for the whole life of this ratchet and the census read 182 and clean. Labelling
+           them is what made them countable, and the census then correctly reported both unmarked.
+           Both now carry `.ss-label__required` inside `.ss-label-line`. A ratchet whose detector
+           needs a label to see a field is blind to exactly the worst case -- a required control
+           with no name -- which is worth knowing before trusting a zero here. */
+        $this->assertSame(184, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 184 after '
+            . '`P2.5-F-02`\'s POS till slice LABELLED two already-`required` fields that had no '
+            . 'label (pos/index.blade.php -- the customer select and the discount input), which is '
+            . 'what made them visible to a detector that pairs a control with its label, on top of '
+            . '`GAP-523` DELETING two unreachable coupon-form copies in `order/` (minus eight: '
             . '`name`, `discount`, `limit` and `coupon_expiry_date` in each) on top of '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
@@ -373,7 +389,7 @@ class RequiredFieldMarkerTest extends TestCase
 
         $this->assertSame([], $without,
             "These required fields carry no required marker, although the design system defines "
-            . "one at store-syria-ds.css:907:\n  " . implode("\n  ", $without));
+            . "one as `.ss-label__required` in store-syria-ds.css:\n  " . implode("\n  ", $without));
     }
 
     // =============================================================================================
