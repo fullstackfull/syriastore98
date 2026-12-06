@@ -5754,6 +5754,63 @@ a.ss-setup__item:focus-visible {
     color: var(--ss-fg-muted);
 }
 
+/* ---- P02-B4 step 2 / P2.5-APPBAR-INK: the header's GLYPH controls follow the same token ------
+
+   STEP 1 ABOVE MOVED `color`, AND THAT REACHED FIVE OF THE HEADER'S CONTROLS AND NOT THE OTHER
+   SIX. A Tabler `<i>` is a FONT, so it takes `color` and step 1 was enough for it. Six controls
+   draw with an inline `<svg>`, whose ink is a PRESENTATION ATTRIBUTE -- and the host's dark sheet
+   then overrides it with a declaration, because a CSS declaration beats a presentation attribute:
+
+       .dash-header .dash-head-link svg path,
+       .dash-header .dash-head-link svg rect,
+       .dash-header .dash-head-link svg line,
+       .dash-header .dash-head-link svg circle { stroke: #808191; }
+         -- public/assets/css/style-dark.css and rtl-style-dark.css, both, identically
+
+   MEASURED against the host's own dark header background (#292a33):
+
+       #808191 (the host's rescue colour, four element types)   3.71:1
+       #060606 (the markup literal, where the rescue misses)    1.42:1
+       #a7abb2 (--ss-fg-muted, dark)                            6.18:1
+       #5b5f66 (--ss-fg-muted, light, on #ffffff)               6.42:1
+
+   THE RESCUE RULE MISSES IN TWO PLACES, AND THAT IS WHERE THE 1.42:1 READINGS WERE.
+   `<polyline>` is not in its selector list, so the Store Link glyph's roofline stayed near-black
+   while the two paths around it went grey -- a house icon with a missing roof on every dark page.
+   And it sets `stroke`, not `fill`, so the operator's filled Clear Cache glyph was never reached
+   at all.
+
+   AND ONE GLYPH ALREADY SAID `stroke="currentColor"` AND WAS ALREADY LOSING -- the account control
+   at header.blade.php's `drp-company` item. Its attribute was correct and the rule above beat it
+   anyway, so it painted #808191 in dark like the literals beside it. That is why this is a CSS
+   rule and not only a markup change: an audit of the partial alone would have marked that glyph
+   finished.
+
+   SPECIFICITY, NOT LOAD ORDER. This selector is 0-3-2 against the host's 0-2-2, so it wins on
+   its own terms rather than on `store-syria-ds.css` happening to be the last sheet
+   `layouts/app.blade.php` links -- which is a property of one Blade file and has been edited.
+
+   NO `!important`, deliberately, for the reason GridCardIconContrastTest gives on the same class
+   of repair: it is not needed once the specificity is right, and it would outrank any later hover
+   or focus treatment for these same glyphs.
+
+   `polyline` IS IN THE LIST. Repairing four of a glyph's five element types reads worse than
+   repairing none, because the one left behind is the only part that looks broken.
+
+   SCOPED TO `.ss-appbar`, which only the merchant header carries, so this reaches no table, no
+   card and nothing in the 70 vendored modules. The FILLED glyph is deliberately NOT given this
+   class: `stroke: currentColor` on a path that asked for no stroke paints a 1px outline, since
+   the initial `stroke-width` is 1. Its `fill="currentColor"` attribute carries on its own,
+   because no admin stylesheet sets `fill` on a header glyph -- asserted, not assumed. */
+.ss-appbar .dash-head-link svg.ss-appbar__glyph,
+.ss-appbar .dash-head-link svg.ss-appbar__glyph path,
+.ss-appbar .dash-head-link svg.ss-appbar__glyph rect,
+.ss-appbar .dash-head-link svg.ss-appbar__glyph line,
+.ss-appbar .dash-head-link svg.ss-appbar__glyph circle,
+.ss-appbar .dash-head-link svg.ss-appbar__glyph polyline {
+    stroke: currentColor;
+}
+
 /* =================================================================================================
    F271 — the validation message a merchant can now see, in a colour they can READ.
    =================================================================================================
