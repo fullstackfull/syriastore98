@@ -587,6 +587,86 @@
                                             <p class="text-break">{{ $refund_requests['custom_refund_reason'] }}</p>
                                         @endif
                                     </div>
+                                    {{-- THE RETURN WINDOW, ON THE SCREEN WHERE THE MERCHANT
+                                         DECIDES.  `P04-RET-02`, Owner Decision 10's *"expose the
+                                         policy consistently through the storefront, merchant
+                                         interface and Flutter where applicable."*
+
+                                         MEASURED BEFORE THIS LINE: this screen showed the
+                                         shopper's REASON and nothing about the policy, while
+                                         `show()` has already called `Order::order_detail()` and so
+                                         held the five window keys all along. So the merchant
+                                         approving or declining could not see whether the request
+                                         arrived inside the window they themselves configured, nor
+                                         whether the stated reason is one the setting cannot bound.
+
+                                         NOT THE STOREFRONT'S FIVE-STATE PARTIAL, AND NOT A SECOND
+                                         COPY OF IT EITHER. That partial is Tailwind and this is the
+                                         Bootstrap 5 WorkDo admin (CLAUDE.md: the merchant admin is
+                                         not Tailwind), and more to the point the merchant is
+                                         reading a DIFFERENT statement: not "when may I return
+                                         this", but "was this request within the window, and does
+                                         the window even apply to the reason given". Two facts, in
+                                         words, for a decision -- which is why this is not the
+                                         five-way switch that `order/view.blade.php` carries.
+
+                                         THE REASON IS THE SHOPPER'S STORED ONE, judged by
+                                         `ReturnWindowPolicy::isStatutoryProtected()` -- the same
+                                         exact-match predicate the two shopper doors enforce, so the
+                                         screen cannot disagree with what the server did. `Other`
+                                         carries the free-text field, which is never statutory.
+
+                                         MEANING IN THE WORDS, NOT THE COLOUR: every branch prints a
+                                         full sentence, so the line survives dark mode and either
+                                         text direction, and the only styling is the muted class the
+                                         neighbouring lines already use. --}}
+                                    @php
+                                        $ssWindowState = $order['return_window_state'] ?? null;
+                                        $ssWindowCloses = ($order['return_window_closes_on'] ?? null)
+                                            ? \Carbon\Carbon::parse($order['return_window_closes_on'])->translatedFormat('F j, Y')
+                                            : null;
+                                        /* THE STORED SELECT VALUE AND NOT THE FREE TEXT, because
+                                           that is what the two shopper doors judge: both pass
+                                           `refund_reason` to `ReturnWindowPolicy::refusalFor()`,
+                                           so a shopper who picks `Other` has stated no protected
+                                           reason however they filled the box in. An earlier draft
+                                           of this block read `custom_refund_reason` for `Other`
+                                           and would have told the merchant a request was
+                                           statutorily protected where the SERVER had refused it --
+                                           the screen looser than the door, which is worse than no
+                                           line at all. Pinned by
+                                           `test_a_free_text_reason_containing_a_protected_phrase_is_not_called_statutory`. */
+                                        $ssStatutory = \App\Services\ReturnWindowPolicy::isStatutoryProtected(
+                                            $refund_requests->refund_reason ?? ''
+                                        );
+                                    @endphp
+                                    @if ($ssWindowState === \App\Services\ReturnWindowPolicy::STATE_OPEN)
+                                        <div class="d-flex align-items-center gap-3" data-merchant-return-window="open">
+                                            <p>{{ __('Return window') }} :</p>
+                                            <p class="text-break text-muted">{{ __('Returns are open until :date', ['date' => $ssWindowCloses]) }}</p>
+                                        </div>
+                                    @elseif ($ssWindowState === \App\Services\ReturnWindowPolicy::STATE_CLOSED)
+                                        <div class="d-flex align-items-center gap-3" data-merchant-return-window="closed">
+                                            <p>{{ __('Return window') }} :</p>
+                                            <p class="text-break text-muted">
+                                                {{ __('Returns closed on :date', ['date' => $ssWindowCloses]) }}
+                                                @if ($ssStatutory)
+                                                    {{ __('This reason keeps its statutory return rights regardless of the window.') }}
+                                                @endif
+                                            </p>
+                                        </div>
+                                    @elseif ($ssWindowState === \App\Services\ReturnWindowPolicy::STATE_DELIVERY_DATE_NOT_RECORDED)
+                                        <div class="d-flex align-items-center gap-3" data-merchant-return-window="delivery_date_not_recorded">
+                                            <p>{{ __('Return window') }} :</p>
+                                            <p class="text-break text-muted">{{ __('This order has no recorded delivery date, so no return window can be shown.') }}</p>
+                                        </div>
+                                    @endif
+                                    {{-- `not_delivered` and `policy_not_recorded` print nothing
+                                         here, for the reason the storefront partial gives: an
+                                         unbound order has no window to report, and a refund request
+                                         on an undelivered order is already refused upstream by the
+                                         shopper door's own rule, so a window line would be noise
+                                         beside a decision that is not about the window. --}}
                                     @if(!empty($refund_requests->attachments))
                                     <div class="d-flex align-items-center gap-4">
                                         <p>{{ __('Refund Image') }} :</p>

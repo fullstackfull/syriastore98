@@ -6701,5 +6701,6 @@
     "Choose at least one order to pick.": "اختر طلبًا واحدًا على الأقل للسحب.",
     "You do not have permission to view this.": "ليس لديك صلاحية لعرض هذا.",
     "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.": "{1} طلب واحد (:count) طلبته ليس في هذا المتجر فتم استثناؤه.|[2,*] :count طلبات طلبتها ليست في هذا المتجر فتم استثناؤها.",
-    "This coupon does not apply to items on sale.": "هذا الكوبون لا ينطبق على العناصر المعروضة للبيع بسعر مخفض."
+    "This coupon does not apply to items on sale.": "هذا الكوبون لا ينطبق على العناصر المعروضة للبيع بسعر مخفض.",
+    "This reason keeps its statutory return rights regardless of the window.": "يحتفظ هذا السبب بحقوق الإرجاع القانونية بغض النظر عن نافذة الإرجاع."
 }

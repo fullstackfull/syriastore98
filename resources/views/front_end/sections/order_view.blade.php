@@ -95,6 +95,27 @@
                              needs the parcel list against the line items, and the two cards answer
                              different questions. --}}
                         @include('front_end.sections.order_shipments', ['order' => $order])
+                        {{-- THE RETURN WINDOW, ON THE SHOPPER'S OWN ORDER PAGE.  `P04-RET-02`,
+                             Owner Decision 10's *"expose the policy consistently through the
+                             storefront"*.
+
+                             MEASURED: the window was on the order LIST and on the refund form and
+                             NOT here, which is the page a shopper opens to ask *"can I still send
+                             this back?"*. Placed directly after the parcels, because both answer
+                             what happens next to this order, and before the totals, which answer
+                             what it cost.
+
+                             `$returnWindow` AND NOT `$order`: this view's `$order` is
+                             `Order::order_detail()`'s ARRAY, which does not carry
+                             `delivered_status` and whose `delivery_date` is the suppressed
+                             accessor value -- so re-deriving would state the wrong thing on every
+                             order. The payload's own keys are computed from the model. Same
+                             reasoning, same three keys, as the refund form; see the partial. --}}
+                        @include('front_end.pages.partials.return-window', ['returnWindow' => [
+                            'state' => $order['return_window_state'] ?? null,
+                            'closes_on' => $order['return_window_closes_on'] ?? null,
+                            'days_left' => $order['return_window_days_left'] ?? null,
+                        ]])
                         <div class="row">
                             <div class="col-md-6 col-sm-12 col-lg-6 ">
                                 <div class="card">

@@ -133,6 +133,37 @@
                   </div>
                 </div>
             @endif
+            {{-- THE RETURN WINDOW, ON THE FORM WHERE THE SHOPPER DECIDES.  `P04-RET-02`, Owner
+                 Decision 10: *"Expose the policy consistently through the storefront, merchant
+                 interface and Flutter where applicable."*
+
+                 MEASURED BEFORE THIS INCLUDE: the window was shown on the order LIST and on the
+                 merchant's screen, and NOWHERE on this form -- the one screen where the shopper
+                 picks a reason, enters quantities, attaches evidence and submits. So a shopper
+                 whose window had closed did all of that work and learned of the refusal only from
+                 a flash error afterwards. That is the refusal arriving after the effort, and on
+                 this form it is worse than elsewhere, because the REASON selected right below
+                 decides the outcome: a discretionary reason is refused once the window closes and
+                 a statutory one is not. The carve-out sentence the partial prints with "closed" is
+                 therefore not decoration here -- it is the instruction for the field underneath.
+
+                 PLACED ABOVE THE REASON, deliberately, so it is read before the choice it governs
+                 rather than after it.
+
+                 `$returnWindow` AND NOT `$order`: `$order` here is `Order::order_detail()`'s ARRAY,
+                 and re-deriving the window from it is wrong twice over -- its `delivery_date` is
+                 the accessor's value (suppressed for any status but delivered) and it does not
+                 carry `delivered_status` at all. MEASURED on a delivered, window-closed, then
+                 returned order: the model answers "closed" and the payload answers
+                 "not_delivered", so a re-derivation would tell the shopper their window has not
+                 started yet. The payload's own five keys ARE computed from the model by
+                 `order_detail()`, so they are the server's answer and are passed straight
+                 through. See the partial, and the premise case that measures both causes. --}}
+            @include('front_end.pages.partials.return-window', ['returnWindow' => [
+                'state' => $order['return_window_state'] ?? null,
+                'closes_on' => $order['return_window_closes_on'] ?? null,
+                'days_left' => $order['return_window_days_left'] ?? null,
+            ]])
             {{-- <div class="row"> --}}
                 <div class="space-y-6">
                     <div class="card p-4">

@@ -2300,3 +2300,152 @@ asserted 404 (`orders` 17 → 18, its **no-`store_id` count unchanged at 2**, at
 `AnalyticsTenancyCensus::NOT_WATCHED` still exempts `ShippingMethod`, which the censused files no
 longer read. Verified pre-existing by stashing this slice and re-running: the identical four fail.
 Reported rather than resynced — the figures are the integrator's to set.
+
+---
+
+### P4-F155 — the return window was shown everywhere except the form where the shopper decides
+
+**CONFIRMED, FIXED and mutation-proven, 2026-12-06.** Owner Decision 10 (`P04-RET-02`), the
+*"expose the policy consistently through the storefront"* clause.
+`ReturnWindowOnTheRefundFormTest` — **8 cases / 49 assertions**.
+
+**MEASURED BEFORE THIS SLICE.** The window was on the shopper's order **list**
+(`front_end/pages/order_list_filter.blade.php`), on the merchant's order screen
+(`order/view.blade.php`), in `Order::order_detail()`'s payload and in the admin API — and
+**nowhere on `front_end/pages/refund_order.blade.php`**, which is the one screen where the shopper
+picks a reason, enters quantities, attaches evidence and submits. So the journey was: see the
+window on the list, click through, fill the form in with no indication of the policy, submit, and
+meet *"The return window for this order closed on …"* as a flash error afterwards.
+
+**AND ON THIS FORM THE LINE IS NOT MERELY EARLIER NOTICE — IT IS THE INSTRUCTION FOR THE FIELD
+UNDERNEATH.** The reason select immediately below decides the outcome: a discretionary reason is
+refused once the window closes and a statutory one is not. A shopper shown nothing cannot choose;
+a shopper shown only *"closed"* concludes they have no rights at all, which is untrue and which
+Decision 10 forbids the setting doing. The partial already prints the carve-out sentence beside
+every "closed", so including it put the right two sentences above the right field. The include is
+placed **above** the reason, deliberately, so it is read before the choice it governs.
+
+**ONE RENDERER, TWO SOURCES — and the second source is not indirection, which the mutation
+settled.** The partial now takes an optional `$returnWindow` (`ReturnWindowPolicy::forOrder()`'s
+own array) and falls back to asking the policy when handed a model, so the five sentences, the
+five-way switch and the legal carve-out stay in **one** file. The refund form passes
+`Order::order_detail()`'s own window keys rather than letting the partial re-derive, for two
+measured reasons — **the second of which was found by the premise case failing, not by reading**:
+
+1. the payload's `delivery_date` is `Order::getDeliveryDateAttribute()`'s value, and that accessor
+   suppresses the column for any status but delivered;
+2. **the payload does not carry `delivered_status` at all** — it speaks `order_status` and
+   `order_status_text` — so the policy reads a null status before it ever reaches the suppressed
+   date.
+
+On a delivered, window-closed, then returned order the model answers `closed` and the payload
+answers `not_delivered`. **The mutation then showed how wide the mistake would have been:**
+because reason 2 holds for *every* order, swapping the include to `['order' => $order]` reddens
+**seven of the eight cases** — the form would have told every shopper, including one whose window
+is open and one whose window closed yesterday, that *"the return window starts when this order is
+delivered."* Deleting the include outright reddens the same seven. Only the source-level
+direction-safety case stays green in both, which is the measurement that says it is a census and
+not a control.
+
+**BILINGUAL AND BIDIRECTIONAL, and the Arabic case cost two wrong instruments before it measured
+anything** — both recorded in the case, because each looked right:
+
+- `app()->setLocale('ar')` in the test body. `themelanguage` runs on this route and resolves the
+  locale **per request**, so anything set beforehand is overwritten: a test that sets the locale
+  itself cannot tell a translated view from an untranslated one.
+- `?lang=ar`. That parameter is honoured **only on indexable public SEO routes** —
+  `PublicLocales::forRequest()` returns null for any other route name, and `order.refund` is not
+  one, so the query string was simply ignored.
+
+The case now sets `stores.default_language = 'ar'`, which is an Arabic merchant's real storefront
+and the last durable rung of `ThemeLanguage`'s ladder. All six sentences were already in **both**
+catalogues, so this slice adds no string and the fix is bilingual by construction. A third
+instrument lesson came with it: the liveness marker had to stop being the English label
+`Order Refund Reason`, because the Arabic case then failed on its **premise** rather than its
+subject — **a locale-dependent liveness control stops working in exactly the case that needs it
+most** — so it is the form's `id` attribute, which reads the same in both languages.
+
+**DIRECTION AND DARK MODE ARE ASSERTED AS PROPERTIES, NOT AS SCREENSHOTS.** Direction: a
+comment-stripped census over the partial's own source refuses `ml-`, `mr-`, `pl-`, `pr-`,
+`text-left`, `text-right`, `float-left`, `float-right`, with a positive control so a partial
+emptied of classes could not pass. Dark mode: every state is carried by a **full sentence** and the
+state is also marked as `data-return-window="…"`, so the line is readable with no stylesheet at all
+and no meaning rests on a colour — the shape Claude B's 1.00:1 white-on-white finding is an
+instance of.
+
+**THE MERCHANT HALF, SAME DAY, SAME ROW.** `resources/views/order/refund_details.blade.php` — the
+screen the merchant approves or declines on — printed the shopper's REASON and nothing about the
+policy, while `OrderRefundController::show()` had already called `Order::order_detail()` and so held
+the five window keys all along. So the merchant could not see whether the request arrived inside the
+window **they themselves configured**, nor whether the stated reason is one the setting cannot
+bound. `ReturnWindowOnTheRefundDecisionScreenTest` — **7 cases / 41 assertions**.
+
+**A DIFFERENT STATEMENT, NOT A SECOND COPY OF THE SHOPPER'S.** Two reasons and the second is the
+real one: the storefront partial is Tailwind and this is the Bootstrap 5 WorkDo admin, and the
+merchant is reading *"was this request within the window, and does the window even apply to the
+reason given"* — two facts for a decision — rather than *"when may I return this"*. So it is not the
+five-way switch `order/view.blade.php` carries, and `not_delivered` / `policy_not_recorded` print
+nothing there on purpose.
+
+**THE SCREEN JUDGES EXACTLY WHAT THE DOORS JUDGE, AND AN EARLIER DRAFT OF MY OWN DID NOT.** The
+first version read `custom_refund_reason` when the select said `Other` — and both shopper doors pass
+the STORED SELECT VALUE to `ReturnWindowPolicy::refusalFor()`, so that draft would have told a
+merchant a request was statutorily protected **where the server had refused it**: the screen looser
+than the door, which is worse than no line at all. Corrected to `refund_reason` alone, with the
+reason recorded at the site. **The mutation fails in both directions**, which is why that case is
+worth having: judging the free text instead reddens the free-text case (too loose) *and* the genuine
+statutory case (the `x` in the free-text box shadows a real protected reason). Removing the block
+reddens five of seven; forcing the statutory flag true reddens two.
+
+**ONE NEW STRING, IN BOTH CATALOGUES, WITH A REAL ARABIC TRANSLATION** — and a case asserts both
+halves plus that the Arabic value is not the English sentence and carries Arabic script, because an
+untranslated value in `ar.json` is a visible defect rather than a missing nicety. It appends at the
+end of each file, which is this project's convention (neither catalogue is sorted), and it does not
+move `EnglishValueInventoryRatchetTest`'s two figures because its English value equals its key.
+
+**TWO INSTRUMENT LESSONS FROM THE MERCHANT SIDE, both diagnosed rather than guessed.** (a) The
+screen answered **302 to `http://localhost` with the flash `Something Went wrong.`** — `show()`
+catches every throwable, so an incomplete fixture reads as an absent sentence in both directions
+rather than as an error; the cause was the `products` row the refund line names not existing, and
+the premise is now asserted on a MARKER (`data-merchant-return-window`) rather than a label, since
+every label on that screen is translated. (b) `order_refunds.refund_status` is NOT NULL, and a raw
+insert without it fails inside a case about wording.
+
+**AND ONE PRE-EXISTING GATE FIRED CORRECTLY, MID-EDIT, WHICH IS WORTH RECORDING AS A SUCCESS RATHER
+THAN A FLAKE.** `Unit\Ui\RefundActionBarHierarchyTest::test_the_view_introduces_no_untranslated_string`
+went red during the long gate run: the new sentence was in the view before it was in the catalogues,
+and that test scans exactly that view for exactly that. It is green on the settled tree (24 passed /
+181 assertions). The run itself was also the hazard CLAUDE.md records — PHPUnit reads source lazily,
+so a suite spanning an edit measures a mixture of trees; the single failure was re-verified
+individually before anything was concluded from it.
+
+**AND THE SHOPPER'S OWN ORDER PAGE WAS THE THIRD SCREEN WITH THE SAME HOLE.**
+`front_end/sections/order_view.blade.php` — the page a shopper opens to ask *"can I still send this
+back?"* — included the INV-008 parcels partial and not the window one. Fixed with the same include
+and the same three payload keys, placed directly after the parcels (both answer what happens next to
+this order) and before the totals (which answer what it cost). So the shopper's journey now states
+the policy at the list, at the order, and on the form, and the merchant's at the decision.
+`ReturnWindowOnTheRefundFormTest` covers both shopper screens from one fixture — **11 cases / 58
+assertions** — because a third file would have been a third copy of the same order, shopper and
+policy setup.
+
+**MUTATION, ON THIS SITE TOO, BECAUSE A SECOND INCLUDE IS A SECOND CHANCE TO PASS `$order`:**
+removing the include reddens exactly the three order-page cases, and swapping it to
+`['order' => $order]` reddens the same three — including the OPEN-window one, which is the second
+confirmation that the payload derivation is wrong on *every* state rather than only on a returned
+order.
+
+**ONE MORE FIXTURE LESSON, AND IT COST A WRONG FIRST DIAGNOSIS.** The new order-page cases first
+answered **HTTP 500**, which looks exactly like a broken include. It was not: `customerorder()`
+opens with `Crypt::decrypt()`, so a plain order id raises `DecryptException: The payload is
+invalid.` — surfaced only with `withoutExceptionHandling()`, and proved not to be the include by
+stashing the view change and re-running (still 500). **A 500 from a route's own id decoding is
+indistinguishable from a 500 in the markup you just added, and the cheap discriminator is to stash
+the change rather than read it.** (The encryption there is an ENCODING, not a control — CLAUDE.md
+records that `APP_KEY` is in git history and unrotated — so the test spells it that way to match the
+route and says so.)
+
+**Compiled-view lint, per CLAUDE.md's Blade-compiler rule:** every compiled template the suite
+produced passes `php -l`, and all four edited Blades were checked for the three comment traps (a
+raw-PHP directive NAME inside a `{{-- --}}` comment, a nested delimiter, an unbalanced open) —
+0 risks, 25 comments, balanced.
