@@ -220,6 +220,100 @@ class MerchantResidualTablesRenderTest extends SecurityTestCase
         }
     }
 
+    /**
+     * `P05-16`. THE STOCK SCREEN'S OWN EXPLANATORY COPY, IN THE LANGUAGE OF THE LEG.
+     *
+     * This is the render-level evidence for the find that `PanelSurfaceTranslationCensusTest`
+     * was built on: SIXTEEN of `inventory/index.blade.php`'s twenty `__()` strings had no
+     * `ar.json` entry, so the whole explanation of what the three stock figures mean -- on the
+     * screen a merchant uses to decide what to reorder -- rendered in English under `lang="ar"`.
+     * No glob in `ArabicUiCoverageTest::SURFACES` matched the directory, so nothing could say so.
+     *
+     * A source census proves the KEY is present. Only a render proves the merchant sees Arabic,
+     * which is why the Arabic legs additionally refuse the identity translation: a key whose value
+     * is its own English string satisfies every existence check and puts English on the page.
+     *
+     * @dataProvider combinations
+     */
+    public function test_the_stock_screen_explains_itself_in_the_language_of_the_leg(string $language, bool $rtl, bool $dark): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $this->grantPermission($merchant, 'Manage Products');
+
+        $merchant->language = $language;
+        $merchant->save();
+
+        if ($dark) {
+            $this->darkMode($merchant);
+        }
+
+        /*
+         * A PRODUCT IS SEEDED, AND THE FIRST DRAFT OF THIS CASE DID NOT SEED ONE -- which is worth
+         * recording, because it failed in the direction that teaches something. Two of the three
+         * sentences render whatever the catalogue holds; the table's `<caption>` and the footnote
+         * about when stock is taken are inside `@if (count($products) > 0)`, so with an empty
+         * catalogue the screen renders its empty state and those two keys are simply not on the
+         * page. Measured: `ABSENT` for both, `PRESENT` for the other two, on a 200 with 63,968
+         * bytes of real screen. An assertion written against the empty state would have passed
+         * for the wrong reason on the half of the copy that only a merchant with stock ever reads.
+         */
+        Product::forceCreate([
+            'name' => 'Inventory Copy Probe',
+            'slug' => 'inventory-copy-probe-' . $this->uniqueFixtureRef(),
+            'description' => 'x',
+            'price' => 10.0,
+            'track_stock' => 1,
+            'trending' => 0,
+            'stock_status' => 'in_stock',
+            'product_stock' => 7,
+            'product_type' => null,
+            'status' => 1,
+            'variant_product' => 0,
+            'store_id' => $store->id,
+            'created_by' => $merchant->id,
+        ]);
+
+        $body = $this->renderAsMerchant($merchant, '/inventory', $rtl, $dark);
+
+        $this->assertStringContainsString('Inventory Copy Probe', $body,
+            'premise: the seeded product is not on the screen, so the table branch did not render '
+            . 'and two of the sentences below cannot be there whatever the language files say');
+
+        /*
+         * FOUR STRINGS, ONE FROM EACH PLACE THE COPY LIVES: the lead paragraph, the warehouse
+         * pointer, the table's visually-hidden caption and the footnote under it.
+         */
+        $sentences = [
+            'What you hold, what is already promised to orders, and what is actually left to sell. Nothing on this screen changes a stock figure.',
+            'This screen answers how many units you have. For where those units sit, see your warehouses.',
+            'Stock is taken from your recorded figure when an order is confirmed, not when a shopper adds something to their basket. So "on hand" is your recorded stock plus whatever is still waiting to go out.',
+            'Stock levels, product by product',
+        ];
+
+        foreach ($sentences as $sentence) {
+            $this->assertStringContainsString(e(__($sentence)), $body, sprintf(
+                'the stock screen does not carry this sentence in %s. In the Arabic leg that '
+                . "means the key is absent from `ar.json` and the merchant is reading English on "
+                . 'a screen about their own stock: %s',
+                $language,
+                $this->firstWords($sentence)
+            ));
+
+            if ($rtl) {
+                $this->assertNotSame($sentence, __($sentence), sprintf(
+                    'premise: the Arabic value for this key IS the English string, so the page '
+                    . 'renders English while every existence check passes: %s',
+                    $this->firstWords($sentence)
+                ));
+            }
+        }
+    }
+
+    private function firstWords(string $sentence): string
+    {
+        return mb_substr($sentence, 0, 48) . '...';
+    }
+
     // =============================================================================================
     //  THE LEGS
     // =============================================================================================

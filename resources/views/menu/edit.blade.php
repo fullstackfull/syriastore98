@@ -242,7 +242,7 @@
                                                 data-bs-toggle="collapse" data-bs-target="#custom-links"
                                                 aria-controls="custom-links" aria-expanded="false">
                                                 <span class="d-flex align-items-center">
-                                                    {{ __('Custom Links ') }}
+                                                    {{ __('Custom Links') }}
                                                 </span>
                                             </button>
                                         </h2>
@@ -347,7 +347,7 @@
                                             data-bs-toggle="collapse" data-bs-target="#custom-links"
                                             aria-controls="custom-links" aria-expanded="false">
                                             <span class="d-flex align-items-center">
-                                                {{ __('Custom Links ') }}
+                                                {{ __('Custom Links') }}
                                             </span>
                                         </button>
                                     </h2>

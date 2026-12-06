@@ -707,10 +707,22 @@
                                 <div class="form-group">
                                     {{ Form::label('storejs', __('Store Custom JS'), ['class' => 'form-label']) }}
 
+                                    {{-- The placeholder below is deliberately NOT inside `__()`.
+                                         It is a JavaScript sample and the merchant pastes real JS
+                                         into this box, so a translated code sample is a defect
+                                         rather than a courtesy. `PanelSurfaceTranslationCensusTest`
+                                         found the call and demanded an Arabic translation for it.
+
+                                         AND THE COMMENT LIVES HERE, ABOVE THE STATEMENT, for a
+                                         reason worth keeping: the first draft put it INSIDE the
+                                         `{{ Form::textarea(...) }}` echo's array literal, where a
+                                         Blade comment cannot go -- CLAUDE.md's compiler traps.
+                                         A PHP line comment there is no better: the echo compiles
+                                         to one line. --}}
                                     {{ Form::textarea('storejs', null, [
                                         'class' => 'form-control',
                                         'id' => 'storejs',
-                                        'placeholder' => __('console.log("hello");')
+                                        'placeholder' => 'console.log("hello");'
                                     ]) }}
 
                                     @error('storejs')
