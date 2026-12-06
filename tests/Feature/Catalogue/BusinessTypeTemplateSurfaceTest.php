@@ -218,11 +218,74 @@ class BusinessTypeTemplateSurfaceTest extends SecurityTestCase
     // ══════════════════════════════════════════════════════════ THE SHIPPED STATE — NOTHING SHOWS
 
     /** THE PREMISE: the application really ships with no business types. */
-    public function test_the_shipped_allowlist_is_empty(): void
+    /**
+     * INVERTED 2026-12-06. This read `test_the_shipped_allowlist_is_empty` and was the premise for
+     * every "nothing renders" case below.
+     *
+     * **THE PREMISE MOVED TO THE CASES THAT NEED IT, AND THAT IS THE IMPORTANT HALF OF THIS
+     * INVERSION.** Two cases below asserted that nothing renders *"while the allowlist is empty"*
+     * and relied on this one for the emptiness; the shipped list is now populated, and those two
+     * still passed — because the fixture store has chosen no type, so the region is hidden for a
+     * different reason than the one their names give. They now stage the empty list themselves.
+     * That is CLAUDE.md §3's four-ways-to-pass-for-the-wrong-reason arriving at the moment a
+     * premise changes under a test that did not name it.
+     */
+    public function test_the_shipped_allowlist_is_populated(): void
     {
-        $this->assertSame([], BusinessTypeRegistry::types(),
-            'a business type is configured, so every "nothing renders" case below is measuring a '
-            . 'different application than the one that ships');
+        $types = BusinessTypeRegistry::types();
+
+        $this->assertNotSame([], $types,
+            'the shipped business-type list is empty again, so the chooser and both product forms '
+            . 'offer nothing at all -- with no error anywhere');
+
+        $this->assertContains('general', $types,
+            'the general fallback is gone, so a merchant whose trade is unlisted can choose '
+            . 'nothing');
+
+        foreach ($types as $type) {
+            $this->assertNotSame('', BusinessTypeRegistry::labelFor($type));
+            $this->assertNotSame([], BusinessTypeRegistry::templatesFor($type));
+        }
+    }
+
+    /**
+     * THE SHIPPED LIST REACHES BOTH PRODUCT FORMS, in English and Arabic, with the shipped strings.
+     *
+     * The positive half of the inversion, and the case the emptiness could never have: a merchant
+     * who chooses `groceries` is offered the packaged-food template and sees its own words, not a
+     * dotted key and not humanised English on the Arabic page.
+     */
+    public function test_a_shipped_type_reaches_both_product_forms_in_both_languages(): void
+    {
+        $f = $this->merchantWithAProductForm();
+        $productId = $this->productIdFor($f['store'], $f['merchant']);
+
+        $this->chooseType($f['store'], $f['merchant'], 'groceries');
+
+        foreach (['/product/create', '/product/' . $productId . '/edit'] as $path) {
+            $body = $this->formBody($f['merchant'], $path);
+
+            $this->assertStringContainsString('business_type_template', $body, $path);
+            $this->assertStringContainsString('data-ss-business-type="groceries"', $body, $path);
+            $this->assertStringContainsString('Packaged food', $body,
+                $path . ': the template is offered without its English name');
+            $this->assertStringNotContainsString('business_type.', $body,
+                $path . ': a dotted translation key reached the page');
+        }
+
+        $arabic = $this->formBody($f['merchant'], '/product/create', 'ar');
+
+        $this->assertArabicPage($arabic);
+
+        $this->assertStringContainsString('مواد غذائية معلّبة', $arabic,
+            'the Arabic product form shows the template in English or as a key. `labelFor()` '
+            . 'humanises a name it cannot translate, so a missing Arabic string renders readable '
+            . 'English words with no error and no log line -- which is exactly what this asserts '
+            . 'against');
+
+        $this->assertStringNotContainsString('Packaged food', $arabic,
+            'the English template name is on the Arabic form, so the Arabic group file is not '
+            . 'being read at all');
     }
 
     /**
@@ -235,6 +298,16 @@ class BusinessTypeTemplateSurfaceTest extends SecurityTestCase
     {
         $f = $this->merchantWithAProductForm();
         $productId = $this->productIdFor($f['store'], $f['merchant']);
+
+        /* STAGED HERE SINCE 2026-12-06, when the shipped list stopped being empty. Before that this
+           case leant on `test_the_shipped_allowlist_is_empty` for its premise and kept passing
+           after that premise went away -- for the unrelated reason that the fixture store has
+           chosen no type. A case must stage the condition its own name states. */
+        $this->withOwnerSuppliedTypes([]);
+        $this->chooseType($f['store'], $f['merchant'], 'groceries');
+
+        $this->assertSame([], BusinessTypeRegistry::types(),
+            'premise: the allowlist is not empty, so this case is not measuring what it says');
 
         foreach (['/product/create', '/product/' . $productId . '/edit'] as $path) {
             $body = $this->formBody($f['merchant'], $path);
@@ -252,6 +325,10 @@ class BusinessTypeTemplateSurfaceTest extends SecurityTestCase
     public function test_the_arabic_product_form_offers_no_template_either(): void
     {
         $f = $this->merchantWithAProductForm();
+
+        // See the English case: the emptiness is staged here rather than assumed.
+        $this->withOwnerSuppliedTypes([]);
+        $this->chooseType($f['store'], $f['merchant'], 'groceries');
 
         $body = $this->formBody($f['merchant'], '/product/create', 'ar');
 
@@ -442,11 +519,32 @@ class BusinessTypeTemplateSurfaceTest extends SecurityTestCase
      * THE WRITER IS BUILT, GATED AND — WHILE THE LIST IS EMPTY — CLOSED, which is the `J31` posture
      * this decision was told to copy.
      */
-    public function test_the_writer_refuses_every_value_while_the_allowlist_is_empty(): void
+    /**
+     * THE WRITER REFUSES WHAT IS NOT ON THE LIST — with a DIFFERENT reason for an empty list than
+     * for an unlisted value, because they are opposite facts.
+     *
+     * Inverted 2026-12-06: this read `..._while_the_allowlist_is_empty` and only drove the empty
+     * case. Both are now driven, and the shipped list is what the second one is measured against.
+     */
+    public function test_the_writer_refuses_every_value_that_is_not_on_the_list(): void
     {
         $f = $this->merchantWithAProductForm();
 
-        foreach (['example_trade', '', 'anything'] as $candidate) {
+        // THE SHIPPED LIST: a value that is not a configured trade is refused as unlisted.
+        foreach (['example_trade', '', 'GROCERIES', 'groceries '] as $candidate) {
+            $this->assertSame(
+                BusinessTypeRegistry::NOT_ON_THE_LIST,
+                BusinessTypeRegistry::rememberForStore($f['store']->id, $candidate, $f['merchant']->id),
+                'the writer accepted ' . var_export($candidate, true) . ', which is not a '
+                . 'configured business type'
+            );
+        }
+
+        // AND WITH NO LIST AT ALL the reason is the other one -- a deployer's problem, not the
+        // merchant's, and the two must not share a message.
+        $this->withOwnerSuppliedTypes([]);
+
+        foreach (['example_trade', '', 'groceries'] as $candidate) {
             $this->assertSame(
                 BusinessTypeRegistry::NONE_CONFIGURED,
                 BusinessTypeRegistry::rememberForStore($f['store']->id, $candidate, $f['merchant']->id),

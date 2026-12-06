@@ -561,13 +561,26 @@ class ProductTemplateScreenTest extends SecurityTestCase
 
     // ───────────────────────────────────────────────────────── THE OWNER'S HALF: BUSINESS TYPES
 
+    /**
+     * THE EMPTY-LIST BRANCH IS NOW STAGED, not shipped (2026-12-06).
+     *
+     * This case read the shipped config and asserted it was empty. The list was populated that day
+     * under delegated authority — see `config/business_types.php`'s header — so the emptiness is
+     * staged here. **The branch is NOT dead code**: a deployer who empties the config, and an owner
+     * who replaces the list with their own, both land in it, and the sentence it shows a merchant is
+     * the platform owner's withheld decision rather than a value the merchant can fix.
+     * {@see test_a_shipped_type_is_offered_and_can_be_chosen} is the shipped posture.
+     */
     public function test_with_no_configured_types_the_screen_says_so_and_every_value_is_refused(): void
     {
         $f = $this->merchant();
 
+        config(['business_types.types' => []]);
+        BusinessTypeRegistry::forget();
+
         $this->assertSame([], BusinessTypeRegistry::types(),
-            'premise: this platform ships with business types configured, so this case is not '
-            . 'measuring J61\'s posture');
+            'premise: the empty list did not reach the registry, so this case is not measuring the '
+            . 'no-configured-types branch at all');
 
         $body = $this->body($this->actingAs($f['merchant'])->get(route('product-template.index')));
 
@@ -586,6 +599,45 @@ class ProductTemplateScreenTest extends SecurityTestCase
         );
 
         $this->assertNull(
+            DB::table('settings')->where('store_id', $f['store']->id)
+                ->where('name', config('business_types.setting_name'))->value('value')
+        );
+    }
+
+    /**
+     * THE SHIPPED POSTURE: the real list reaches this screen and a merchant can choose from it.
+     *
+     * Added 2026-12-06 with the taxonomy. Without it, the only cases covering this door drove a
+     * one-entry FIXTURE, so the screen could have worked perfectly against a fixture and shown a
+     * merchant nothing at all.
+     */
+    public function test_a_shipped_type_is_offered_and_can_be_chosen(): void
+    {
+        $f = $this->merchant();
+
+        $this->assertNotSame([], BusinessTypeRegistry::types(),
+            'premise: this platform ships with NO business types, so the screen offers nothing');
+
+        $body = $this->body($this->actingAs($f['merchant'])->get(route('product-template.index')));
+
+        $this->assertStringNotContainsString('No business types yet', $body,
+            'the screen reports no business types while the config carries sixteen');
+
+        $this->assertStringContainsString('Groceries and foodstuffs', $body,
+            'a shipped business type is not offered by its own name');
+
+        $this->assertStringNotContainsString('business_type.', $body,
+            'a dotted translation key reached the screen');
+
+        $this->actingAs($f['merchant'])->post(route('product-template.business-type'), [
+            'business_type' => 'groceries',
+        ]);
+
+        $this->assertSame('Business type saved.', session('success'),
+            'a shipped business type was refused: ' . (string) session('error'));
+
+        $this->assertSame(
+            'groceries',
             DB::table('settings')->where('store_id', $f['store']->id)
                 ->where('name', config('business_types.setting_name'))->value('value')
         );
