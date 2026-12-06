@@ -134,7 +134,7 @@ Listed so nothing is lost. No claim is made about any of them.
 - `app/Http/Controllers/Api/AuthController.php:518`
 - `app/Http/Controllers/Api/DashboardController.php:4742`
 - `app/Http/Controllers/SettingController.php:712`
-- `app/Http/Controllers/SettingController.php:1496 (decl), 1544-1573`
+- `App\Http\Controllers\SettingController::whatsapp_notification_setting()` (declaration), and the send inside it
 - `app/Models/Customer.php:279-284, 283`
 - `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:1053 (decl), 1102-1105`
 - `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:126 (decl), 273 (sms), 292 (whatsapp)`
@@ -160,7 +160,7 @@ Listed so nothing is lost. No claim is made about any of them.
 - `app/Http/Controllers/OrderController.php:2054-2062 (send at :2059), inside order_status_change`
 - `app/Http/Controllers/CartController.php:1341-1475 (abandon_carts_messsend); hand-over at :1438-1445 via app/Services/AbandonedMessageDispatch.php:105-108`
 - `app/Http/Controllers/WishlistController.php:514-616 (abandonWishlistMsgSend); hand-over at :587-594`
-- `app/Http/Controllers/SettingController.php:1496-1585 (testSendwhatsappmassage); curl at :1563-1574`
+- `App\Http\Controllers\SettingController::testSendwhatsappmassage()`, which holds the `curl` call
 - `app/Http/Controllers/PaymentController.php:4618-4648 (sendTelegramOrderMessage); called at :4588-4589 from getWhatsappUrl (:4364)`
 - `app/Http/Controllers/PaymentController.php:4599 (inside getWhatsappUrl, :4364-4603)`
 - `app/Models/Utility.php:transport send_twilio_msg 3460-3477; message builders low_stock_threshold 3479-3492 and variant_low_stock_threshold 3698-3712`

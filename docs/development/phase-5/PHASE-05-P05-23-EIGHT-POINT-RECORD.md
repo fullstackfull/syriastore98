@@ -160,6 +160,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-cust005-verified-purchase-withdrawal.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-gap289-panel-switch-authority.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j334-refund-record-protection.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j39-authz-review.py` (mapped by `refund`)

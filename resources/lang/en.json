@@ -6816,5 +6816,7 @@
     "At most :count events are shown at once, newest first.": "At most :count events are shown at once, newest first.",
     "Your panel has no store to show": "Your panel has no store to show",
     "The store this account was using is no longer available, so there is nothing for the dashboard to open. Create a store here and your panel will come back with it.": "The store this account was using is no longer available, so there is nothing for the dashboard to open. Create a store here and your panel will come back with it.",
-    "Too many verification codes have been requested. Please try again later.": "Too many verification codes have been requested. Please try again later."
+    "Too many verification codes have been requested. Please try again later.": "Too many verification codes have been requested. Please try again later.",
+    "Some switches on this panel belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.": "Some switches on this panel belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.",
+    "Stock management and the stock notifications belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.": "Stock management and the stock notifications belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are."
 }
