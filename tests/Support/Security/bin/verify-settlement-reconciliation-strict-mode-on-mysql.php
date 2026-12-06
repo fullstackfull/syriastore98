@@ -57,7 +57,37 @@
  * aliases (`financial_currency <> wallet_currency`), which is exact rather than a workaround --
  * both columns are grouped, so each has one value per group, and SQLite accepts a result alias in
  * `HAVING` too, so one expression still serves the fixture suite and a real restore. With the fix:
- * 21 checks, 0 failed. With the one limb reverted: sections A and D go red naming SQLSTATE 1463.
+ * every check holds. With the one limb reverted: sections A, B and D go red naming SQLSTATE 1463,
+ * and the run exits 1.
+ *
+ * THE CHECK COUNT IS DELIBERATELY NOT QUOTED IN THIS DOCBLOCK ANY MORE. It said "21 checks, 0
+ * failed"; the figure was 23 by the time two review-found holes had been closed and is 24 since
+ * the repairs below, and nothing asserts it -- so it is a duplicated figure of exactly the kind
+ * CLAUDE.md says is only safe when something checks it. Read the summary line the run prints.
+ *
+ * TWO DEFECTS IN **THIS INSTRUMENT**, FOUND 2026-12-06 BY MUTATING THE THING IT MEASURES, AND
+ * BOTH ARE THE SAME LESSON: A HARNESS IS ONLY EVIDENCE ONCE YOU HAVE SEEN IT GO RED.
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The run was re-executed on a fresh 10.11.14-MariaDB to re-confirm the discharge above, and then
+ * the currency limb was reverted verbatim to the defect. The harness did report the fault -- and
+ * it also showed two ways it could have missed one.
+ *
+ *   1. SECTION B TESTED A HAND COPY OF THE QUERIES, NOT THE QUERIES. With the defect restored,
+ *      sections A and D went red naming 1463 and section B printed **five `ok` lines including
+ *      D2** -- the one section whose stated purpose is "each leg's own statement is legal under
+ *      the mode" was the one section the defect could not reach, because `legStatements()` held a
+ *      separate copy of each leg's SQL that the revert had not touched. Its own comment recorded
+ *      the same drift having happened once before (three `HAVING` limbs where the method has
+ *      four). Section B now captures the statements the reconciler really issues, and
+ *      `legStatements()` is deleted: with the defect restored it names D2 and 1463.
+ *   2. AN ESCAPED THROWABLE LEFT THE SCRIPT EXITING **0**. Section E threw out of `items()`, past
+ *      every remaining check and into the `finally`, so the `exit(1)` under `$failures > 0` was
+ *      never reached: four FAIL lines, no summary, status 0. The contract at the foot of this
+ *      docblock was true only while no section raised. Now a `catch` records it as a failed check,
+ *      so the status matches the screen. `run-mysql-verifications.sh` happened to catch this one
+ *      by its rendered-class-name heuristic, and its own comment names the residual it cannot
+ *      catch -- a script's exit status is the script's job, not the runner's.
  *
  * THE ROW'S SECOND CLAUSE IS CONFIRMED TOO, AND IT IS THE MORE IMPORTANT HALF.
  * `report-settlement-entitlement.php` -- the only tool that runs this reconciler against a real
@@ -366,7 +396,47 @@ try {
      * ------------------------------------------------------------------------------------------ */
     echo "\nB. Each leg's statement is independently legal under ONLY_FULL_GROUP_BY\n";
 
-    $legs = legStatements();
+    /*
+     * THESE STATEMENTS COME FROM THE RECONCILER ITSELF, AND UNTIL 2026-12-06 THEY WERE A HAND
+     * COPY -- WHICH IS WHY THIS SECTION SAID "leg D2 is accepted under the mode" WHILE LEG D2 WAS
+     * RAISING SQLSTATE 1463 THREE CHECKS EARLIER IN THE SAME RUN.
+     *
+     * MEASURED, not reasoned. With `ledgerVersusEntitlement()`'s currency limb reverted verbatim
+     * to the defect this script was written to find (`f.currency_code <> w.currency_code`), the
+     * run reported: section A, three FAILs naming `1463 Non-grouping field 'currency_code'`;
+     * section D, one FAIL; and section B, **five `ok` lines including D2**. The copy in the
+     * deleted `legStatements()` had not been reverted, because it was a different string in a
+     * different function, so the one section whose entire purpose is "each leg's own statement is
+     * legal under the mode" was the one section the defect could not reach.
+     *
+     * Its own comment already recorded the same drift happening once before -- the copy had THREE
+     * `HAVING` limbs where the method has four, so a 1463 introduced in limb 4 could not have been
+     * named here either. A note saying "keep this in step" is not an instrument; this is the
+     * second copy of a figure that CLAUDE.md says is only safe when something checks it, and
+     * nothing checked it.
+     *
+     * CAPTURED FROM THE **LOOSE** CONNECTION, DELIBERATELY, and the reason is the trap itself:
+     * Laravel's `Connection::run()` logs a statement only AFTER it succeeds, so a leg that raises
+     * under the mode is never in the strict connection's query log at all -- section A measures
+     * exactly that ("D2 ledger versus entitlement (0 statements)"). Sourcing section B from the
+     * strict run would therefore yield NO statement for precisely the broken leg and test four
+     * legs in silence. The loose run supplies the text, the strict connection judges it, and the
+     * premise check below refuses the run if any leg failed to yield exactly one statement.
+     *
+     * ONE RESIDUAL, STATED RATHER THAN LEFT TO BE FOUND: `f.payment_status` and `f.paid_amount`
+     * are still QUALIFIED inside leg D2's `HAVING`, and they survive only because neither name
+     * exists on `store_wallets` or `store_wallet_transactions`. A migration adding either column
+     * to a wallet table makes that limb raise exactly as the currency limb did -- and now that
+     * this section reads the real SQL, this run is what would say so.
+     */
+    $legs = capturedLegStatements($looseConn, $legFingerprints);
+
+    check(
+        'PREMISE: every leg\'s statement was captured from the RECONCILER, not from a copy of it',
+        count($legs) === count($legFingerprints),
+        'captured ' . count($legs) . ' of ' . count($legFingerprints) . ': ' . (implode(', ', array_keys($legs)) ?: 'none')
+    );
+
     foreach ($legs as $code => $sql) {
         $err = null;
         try {
@@ -520,6 +590,26 @@ try {
         $looseCodes === $strictCodes,
         json_encode(['strict' => $strictCodes, 'loose' => $looseCodes])
     );
+} catch (\Throwable $uncaught) {
+    /*
+     * AN ESCAPED THROWABLE USED TO LEAVE THIS SCRIPT EXITING **0**, WITH FOUR `FAIL` LINES ON
+     * SCREEN AND NO SUMMARY -- measured 2026-12-06, and it is the exact decay this file's own
+     * docblock warns about in other scripts.
+     *
+     * The contract at the head of this file says "Exit 0 = every assertion held. 1 = an assertion
+     * failed", and that was true only while no section RAISED. With the currency limb reverted to
+     * the defect, section E's seeded run threw out of `items()`, past every remaining check, into
+     * the `finally` that drops the database -- and the process then ended through PHP's exception
+     * handler with status 0, so `$failures > 0` and its `exit(1)` were never reached.
+     *
+     * `run-mysql-verifications.sh` happens to catch this one, by recognising the class-name line
+     * Laravel's renderer prints; its own comment names the residual it cannot catch (a script that
+     * stops without the renderer). Relying on the runner to repair a script's exit status is the
+     * wrong way round: this script states its own contract, so this script keeps it.
+     */
+    $failures++;
+    $checks++;
+    echo "\n  FAIL  the run did not finish -- " . get_class($uncaught) . ': ' . $uncaught->getMessage() . "\n";
 } finally {
     try {
         DB::connection('settle_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
@@ -556,88 +646,40 @@ echo "leg answers identically with the mode off, which is why nothing caught it 
 exit(0);
 
 /**
- * The five legs' statements, copied from `SettlementEntitlementReconciliation` so that each can be
- * put to the server on its own and the failing one NAMED. A leg run only through `items()` reports
- * "something raised"; this reports WHICH.
+ * THE FIVE LEG STATEMENTS, TAKEN FROM THE RECONCILER'S OWN QUERY LOG RATHER THAN RESTATED HERE.
  *
- * KEPT HONEST BY SECTION A, NOT BY CARE. If one of these drifts from the real method, A still runs
- * the real `items()` under the same mode and would catch what B then missed -- which is why both
- * sections exist rather than only the cheaper one.
+ * This replaced a hand-written `legStatements()` on 2026-12-06 after a mutation showed that copy
+ * could not fail: see the long note at section B. The fingerprints are the same five the
+ * leg-issued check uses, so a leg added without extending that list is refused by both.
  *
- * AND IT HAD ALREADY DRIFTED WHEN AN INDEPENDENT REVIEW READ IT, in the one place that mattered:
- * the D2 copy carried THREE limbs against the real method's four, and the missing one was limb 4,
- * the only remaining limb that still names columns in QUALIFIED form. Section A would have caught a
- * 1463 introduced there and section B would not have NAMED the leg -- which is the copy's whole
- * purpose. Restored. The general lesson is the one this project keeps relearning: a hand copy of
- * production SQL is a second source of truth, and the backstop (A) hides its decay rather than
- * reporting it.
+ * The connection passed here must be the LOOSE one -- a raising statement is never logged, so the
+ * mode under test cannot be the mode that supplies the text.
  *
- * @return array<string, string>
+ * @param  array<string, string>  $fingerprints  leg name => a fragment unique to that leg's SELECT
+ * @return array<string, string>  leg name => the statement the reconciler really issued
  */
-function legStatements(): array
+function capturedLegStatements(\Illuminate\Database\Connection $conn, array $fingerprints): array
 {
-    $normalised = "CASE
-        WHEN LOWER(TRIM(COALESCE(o.payment_status,''))) IN ('paid','success','succeeded','completed') THEN 'paid'
-        WHEN LOWER(TRIM(COALESCE(o.payment_status,''))) IN ('pending','processing')                   THEN 'pending'
-        WHEN LOWER(TRIM(COALESCE(o.payment_status,''))) IN ('partial','partially_paid')               THEN 'partially_paid'
-        WHEN LOWER(TRIM(COALESCE(o.payment_status,''))) IN ('refund','refunded')                      THEN 'refunded'
-        WHEN LOWER(TRIM(COALESCE(o.payment_status,''))) IN ('cancel','cancelled','canceled')          THEN 'cancelled'
-        ELSE 'unpaid' END";
+    $conn->flushQueryLog();
+    $conn->enableQueryLog();
+    try {
+        (new SettlementEntitlementReconciliation($conn))->items();
+    } catch (\Throwable $e) {
+        // Reported by the premise check as a short capture; section A has already named the raise.
+    }
+    $log = array_map(static fn ($q) => (string) $q['query'], $conn->getQueryLog());
+    $conn->disableQueryLog();
+    $conn->flushQueryLog();
 
-    return [
-        'D4' => "SELECT f.id, f.order_id, f.store_id, o.store_id AS order_store_id
-                   FROM store_order_financials f
-                   LEFT JOIN orders o ON o.id = f.order_id
-                   LEFT JOIN store_wallets w ON w.id = f.wallet_id
-                  WHERE o.id IS NULL OR o.store_id IS NULL OR o.store_id <> f.store_id
-                     OR w.id IS NULL OR w.store_id <> f.store_id",
+    $statements = [];
+    foreach ($fingerprints as $leg => $fragment) {
+        $hits = array_values(array_filter($log, static fn ($q) => str_contains($q, $fragment)));
+        if (count($hits) === 1) {
+            $statements[$leg] = $hits[0];
+        }
+    }
 
-        'D1' => "SELECT o.id AS order_id, {$normalised} AS settlement_normalised, f.id AS financial_id
-                   FROM orders o
-                   JOIN store_order_financials f ON f.order_id = o.id
-                  WHERE f.payment_status NOT IN ('cancelled','refunded')
-                    AND f.payment_status <> {$normalised}",
-
-        'D2' => "SELECT f.order_id, f.store_id, f.wallet_id, f.payment_status,
-                        f.currency_code AS financial_currency, w.currency_code AS wallet_currency,
-                        f.paid_amount,
-                        COALESCE(SUM(CASE WHEN t.direction = 'credit' THEN t.amount ELSE -t.amount END), 0) AS order_ledger_net,
-                        COUNT(DISTINCT t.currency_code) AS ledger_currencies,
-                        SUM(CASE WHEN t.wallet_id <> f.wallet_id THEN 1 ELSE 0 END) AS foreign_wallet_rows
-                   FROM store_order_financials f
-                   JOIN store_wallets w ON w.id = f.wallet_id
-                   LEFT JOIN store_wallet_transactions t
-                          ON t.store_id = f.store_id AND t.reference_type = 'order' AND t.reference_id = f.order_id
-                  GROUP BY f.id, f.order_id, f.store_id, f.wallet_id, f.payment_status,
-                           f.currency_code, w.currency_code, f.paid_amount
-                 HAVING COUNT(DISTINCT t.currency_code) > 1
-                     OR SUM(CASE WHEN t.wallet_id <> f.wallet_id THEN 1 ELSE 0 END) > 0
-                     OR financial_currency <> wallet_currency
-                     -- LIMB 4, RESTORED. This copy carried three limbs where the real method has
-                     -- four, so section B could not have NAMED a 1463 introduced here, which is the
-                     -- copy's only reason to exist. `f.payment_status` and `f.paid_amount` are still
-                     -- QUALIFIED and survive only because neither name exists on `store_wallets` or
-                     -- `store_wallet_transactions`: a migration adding either to a wallet table
-                     -- would make this limb raise exactly as the currency limb did.
-                     OR ABS(COALESCE(SUM(CASE WHEN t.direction = 'credit' THEN t.amount ELSE -t.amount END), 0)
-                            - CASE WHEN f.payment_status = 'paid' THEN f.paid_amount ELSE 0 END) > 0.005",
-
-        'D3' => "SELECT f.id, f.order_id, f.payment_status, f.customer_total, f.paid_amount
-                   FROM store_order_financials f
-                  WHERE ABS(f.paid_amount + f.remaining_amount - f.customer_total) > 0.005
-                     OR (f.payment_status = 'unpaid' AND f.paid_amount <> 0)",
-
-        'D5' => "SELECT w.id AS wallet_id, w.store_id, w.currency_code, w.available_balance,
-                        COALESCE(SUM(CASE WHEN t.direction = 'credit' THEN t.amount ELSE -t.amount END), 0) AS moving_rows_net,
-                        COUNT(DISTINCT t.currency_code) AS ledger_currencies
-                   FROM store_wallets w
-                   LEFT JOIN store_wallet_transactions t
-                          ON t.wallet_id = w.id AND t.balance_after <> t.balance_before
-                  GROUP BY w.id, w.store_id, w.currency_code, w.available_balance
-                 HAVING COUNT(DISTINCT t.currency_code) > 1
-                     OR ABS(w.available_balance
-                            - COALESCE(SUM(CASE WHEN t.direction = 'credit' THEN t.amount ELSE -t.amount END), 0)) > 0.005",
-    ];
+    return $statements;
 }
 
 /**
