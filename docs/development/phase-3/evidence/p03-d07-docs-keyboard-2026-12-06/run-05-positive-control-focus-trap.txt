@@ -1,0 +1,102 @@
+Capturing the four documentation surfaces through the Feature test...
+
+   PASS  Tests\Feature\Documentation\PlatformDocsKeyboardMeasurementTest
+  ✓ every captured docs surface is the surface and the direction it cla… 0.23s  
+  ✓ every captured docs surface is the surface and the direction it cla… 0.09s  
+
+  Tests:    2 passed (72 assertions)
+  Duration: 0.36s
+
+
+8 captures x 2 appearances = 16 pages.
+
+  TRAP article/ar/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP article/ar/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP article/en/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP article/en/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP category/ar/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP category/ar/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP category/en/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP category/en/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP index/ar/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP index/ar/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP index/en/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP index/en/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP search/ar/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP search/ar/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP search/en/light: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+  TRAP search/en/dark: a tabbable, visible, self-blurring link was injected; it must be reported as UNREACHED
+
+PER PAGE
+  surface/lang/appearance        tabbable stops  noInd weak offs name unre inv  minRing  background
+  article/ar/light                    92    10      0    0    0    0   82   0   4.14:1  rgb(246, 247, 248)
+  article/ar/dark                     92    10      0    0    0    0   82   0   7.60:1  rgb(27, 31, 37)
+  article/en/light                    92    10      0    0    0    0   82   0   4.14:1  rgb(246, 247, 248)
+  article/en/dark                     92    10      0    0    0    0   82   0   7.60:1  rgb(27, 31, 37)
+  category/ar/light                   90    10      0    0    0    0   80   0   4.14:1  rgb(246, 247, 248)
+  category/ar/dark                    90    10      0    0    0    0   80   0   7.60:1  rgb(27, 31, 37)
+  category/en/light                   90    10      0    0    0    0   80   0   4.14:1  rgb(246, 247, 248)
+  category/en/dark                    90    10      0    0    0    0   80   0   7.60:1  rgb(27, 31, 37)
+  index/ar/light                      89    10      0    0    0    0   79   0   4.14:1  rgb(246, 247, 248)
+  index/ar/dark                       89    10      0    0    0    0   79   0   7.60:1  rgb(27, 31, 37)
+  index/en/light                      89    10      0    0    0    0   79   0   4.14:1  rgb(246, 247, 248)
+  index/en/dark                       89    10      0    0    0    0   79   0   7.60:1  rgb(27, 31, 37)
+  search/ar/light                    112    10      0    0    0    0  102   0   4.14:1  rgb(246, 247, 248)
+  search/ar/dark                     112    10      0    0    0    0  102   0   7.60:1  rgb(27, 31, 37)
+  search/en/light                    112    10      0    0    0    0  102   0   4.14:1  rgb(246, 247, 248)
+  search/en/dark                     112    10      0    0    0    0  102   0   7.60:1  rgb(27, 31, 37)
+
+NO FOCUS INDICATOR (WCAG 2.4.7): 0
+
+FOCUS INDICATOR BELOW 3:1 (WCAG 1.4.11): 0
+
+FOCUS LEAVES THE VISIBLE PAGE (WCAG 2.4.3/2.4.7): 0
+
+NO ACCESSIBLE NAME (WCAG 4.1.2/2.4.4): 0
+
+TAB ORDER AGAINST READING ORDER (WCAG 2.4.3): 0
+
+VISIBLE, TABBABLE, NEVER REACHED BY TAB: 1372
+  article/ar/light  a "unreached self-test: tabbable, visible, "
+      {"display":"inline","visibility":"visible","tabindex":"0","ariaHidden":null,"inert":null,"disabled":false,"size":"445x24","classesNow":""}
+  article/ar/light  a "الوثائق"
+      {"display":"inline","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"32x19","classesNow":""}
+  article/ar/light  a "البداية"
+      {"display":"inline","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"30x19","classesNow":""}
+  article/ar/light  a "البداية"
+      {"display":"inline","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"32x19","classesNow":""}
+  article/ar/light  a "أنشئ حسابك"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  article/ar/light  a "اختر باقة"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  article/ar/light  a "أنشئ متجرك الأول"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  article/ar/light  a "واجهة متجرك"
+      {"display":"inline","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"68x19","classesNow":""}
+  article/ar/light  a "اختر قالباً"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  article/ar/light  a "عدّل قالبك"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  article/ar/light  a "المعاينة والنشر"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  article/ar/light  a "استعد نسخة سابقة"
+      {"display":"block","visibility":"visible","tabindex":null,"ariaHidden":null,"inert":null,"disabled":false,"size":"260x36","classesNow":"ss-ps-docnav__link"}
+  ... and 1360 more
+
+CLICK-ONLY CONTROL (WCAG 2.1.1): 0
+
+SKIP LINK (WCAG 2.4.1): 0
+
+CONFORMANT, counted and printed, NOT in the failure sum:
+  node left the document during the walk: 0
+  stopped being a keyboard stop during the walk: 0
+  geometric order inversion inside a PINNED sticky column, in document order at scrollY=0: 0
+
+INSTRUMENT
+  settle: on
+  stops that looked indicator-LESS first and HAD a ring once settled: 0
+  stops that looked indicator-ED first and showed a DIFFERENT ring: 0
+  off-origin requests aborted: 0 (must be 0)
+  checks: 1652
+
+FAIL: 1372 finding(s) across 16 pages.

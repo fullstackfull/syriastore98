@@ -259,10 +259,32 @@
 }
 
 /* Focus is never removed, only replaced, and it is identical on every
-   interactive element on the site. */
+   interactive element on the site.
+
+   P03-D-07, 2026-12-06: THE SELECTOR LIST DID NOT COVER FORM CONTROLS, AND THE SENTENCE ABOVE IS
+   WHAT MADE THAT INVISIBLE. It read `a`, `button`, `summary`, `[tabindex]` -- which is every
+   interactive element on this site EXCEPT an `<input>`, a `<select>` and a `<textarea>`, none of
+   which carries a `tabindex` because none of them needs one. So the documentation search field
+   fell through to the user agent's own ring.
+
+   MEASURED in real Chromium by `tests/Support/bin/check-platform-docs-keyboard-live.cjs`, reached
+   by Tab (`:focus-visible` matches for keyboard focus only, so `element.focus()` from a script
+   cannot see this): 6 findings, the same field on the three docs surfaces that render it, in both
+   languages, DARK ONLY -- outline rgb(16,16,16) on rgb(27,31,37) = 1.15:1, against WCAG 1.4.11's
+   3:1 floor. Light mode passed, which is why nothing had caught it: the UA's ring is near-black
+   and the light surface is near-white, so it reads 10:1 there by luck rather than by design. The
+   same run reads 7.60:1 on the neighbouring `<button>`, which the list did cover -- the design
+   system's dark ring (`--ss-focus-ring: var(--ss-cyan-400)`) landing exactly as declared one
+   element away.
+
+   The three element names are the whole fix; no token moves, and nothing changes in light mode
+   except that the ring is now the site's own rather than the browser's. */
 .ss-ps a:focus-visible,
 .ss-ps button:focus-visible,
 .ss-ps summary:focus-visible,
+.ss-ps input:focus-visible,
+.ss-ps select:focus-visible,
+.ss-ps textarea:focus-visible,
 .ss-ps [tabindex]:focus-visible {
     outline: var(--ss-focus-width) solid var(--ss-focus-ring);
     outline-offset: var(--ss-focus-offset);

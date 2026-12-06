@@ -2213,6 +2213,41 @@ async function main() {
     process.exit(total === 0 ? 0 : 1);
 }
 
+/* ================================================================================================
+   EXPORTED FOR THE DOCUMENTATION-CENTRE HARNESS, AND DELIBERATELY NOT COPIED INTO IT.
+   ================================================================================================
+
+   `check-platform-docs-keyboard-live.cjs` measures the same three things (tab order, focus
+   visibility, accessible name) on the four pages of the platform documentation centre. It requires
+   these rather than holding its own copies, for the reason `measure-payment-surface-a11y.cjs`
+   already records about `contrast()` and `rgba()`: a duplicate is a different thing under test.
+
+   THE SETTLE LOGIC IS THE DECISIVE CASE. `indicatorColour()` and `transitionSettleMs()` carry three
+   corrections measured on real pages this month -- an `outline-color` animating from transparent, an
+   `outline-style` flipping discretely while width, colour and offset still animate, and a cap that
+   sat BELOW the element's own declared 0.5s transition. Between them those produced, and then
+   withdrew, 32 and then 152 invented findings. A second implementation of that reasoning would not
+   be a second instrument; it would be the first one's earlier, wrong version, and it would report
+   a page of WCAG failures against correct views.
+
+   Additive only: nothing above this line reads `module.exports`, so the storefront run is
+   byte-for-byte the run it was before these names left the file. */
+Object.assign(module.exports, {
+    APPEARANCES,
+    INSTRUMENT,
+    MAX_TAB_PRESSES,
+    MIME,
+    MIN_INDICATOR_CONTRAST,
+    SETTLE_CAP_MS,
+    indicatorColour,
+    indicatorDelta,
+    orderInversions,
+    playwright,
+    serve,
+    short,
+    transitionSettleMs,
+});
+
 if (require.main === module) {
     main().catch((e) => {
         console.error(String(e && e.stack ? e.stack : e));
