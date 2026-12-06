@@ -1793,7 +1793,32 @@ built from the same value and **that is the field a client posts back to `order-
 for the charge, because `P01-SEC-14` D1 writes the money from the server's own verdict, and a
 display question otherwise.
 
-**RULED BY THE OWNER 2026-12-06: MEASURE THE CLIENT FIRST — DO NOT CHANGE THE VALUE BLIND.** Verbatim:
+**RULED `D-28` BY THE OWNER 2026-12-06 — CANDIDATE (B), AND IMPLEMENTED IN FULL.** Verbatim: *"add
+`coupon_applied_amount` carrying the money. Do not change what `coupon_discount_amount` returns."*
+The money is published as **`coupon_applied_amount`**, at the top level and inside the `coupon_info`
+a client round-trips to `order-save`, derived **once** from `$coupon_array['amount']` immediately
+before `apply_coupon()`'s single return — not copied onto each of the six arms, because a sixth copy
+of a figure in this method is what `P4-F118` (three copies, two signs) and `P4-F152` (four copies,
+three missing guards) were both fixed under. The payload's docblock now states where a reader meets
+the key that `coupon_discount_amount` is the configured **RATE** for `percentage` while
+`order_coupon_details.coupon_discount_amount` — the column of the same name — holds **money**, the
+configured value living in that table's `coupon_discount_number`. **The decision did NOT need the
+client measurement finished, which is the transferable part:** the shipped admin app reads neither
+key (zero and zero), the storefront themes and Lynomia were never measured, and *"no money is wrong
+on the wire — only the NAME is"*, so candidate (A) would have silently re-priced every unmeasured
+reader while (B) cannot. Pinned by
+`PreviewAndChargeAgreePerCouponTypeTest::test_the_preview_publishes_the_rate_and_the_money_in_one_response_for_a_percentage_coupon`:
+10.00 against 22.00 on one basket, both new keys asserted present and equal to the money, **and the
+two keys asserted to be DIFFERENT numbers** so they cannot be merged into one later — a 10%
+coupon is the cheapest fixture on which they cannot be confused, since `flat` and
+`fixed product discount` both make them coincide. Mutation-proved in both directions: wiring the new
+key to the configured value fails *"10.0 is identical to 22.0"*; removing the keys fails
+*"`coupon_applied_amount` is missing"*. **No key removed, no key renamed, no status code moved.**
+**Still unmeasured and recorded rather than closed with the row:** whether any storefront theme or
+the Lynomia surface reads `coupon_discount_amount` today — if one does it is reading a rate as money
+on every `percentage` coupon, which is a client display defect and not a question about this payload.
+
+**THE ESCALATION AS IT WAS PUT, kept because the ruling's ground is in it:** Verbatim:
 *"If it renders money, the value becomes the component … If it renders a rate, the key keeps its
 value and the component arrives under an unambiguous new name. Either way no key is removed or
 renamed, and no path gains a 401."* The question, both candidate fixes and the evidence a client lane

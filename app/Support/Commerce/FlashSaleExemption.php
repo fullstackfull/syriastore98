@@ -38,7 +38,7 @@ use Carbon\Carbon;
  * the thing to work around.
  *
  * -------------------------------------------------------------------------------------------------
- * THREE THINGS MEASURED WHILE BUILDING IT, EACH OF WHICH WOULD HAVE BEEN A DEFECT
+ * FOUR THINGS MEASURED WHILE BUILDING IT, EACH OF WHICH WOULD HAVE BEEN A DEFECT
  * -------------------------------------------------------------------------------------------------
  *
  *   1. **`flash_sales.sale_product` IS NOT ALWAYS AN ARRAY** and three of the four collector copies
@@ -50,12 +50,25 @@ use Carbon\Carbon;
  *      `["1","2"]` while `product_list` carries integer ids, and the old call sites compared them
  *      with a loose `in_array`, which happens to work. This class compares as strings with `true`,
  *      so the comparison is explicit rather than lucky.
- *   3. **THE OLD REFUSAL TESTED SET EQUALITY, NOT ELIGIBILITY.** It was
+ *   3. **THE OLD REFUSAL TESTED SET EQUALITY, NOT ELIGIBILITY — AND THIS IS THE MOST IMPORTANT
+ *      THING IN THIS FILE.** It was
  *      `empty(array_diff($saleproducts, $produt_ids)) && empty(array_diff($produt_ids, $saleproducts))`
  *      — the basket and the sale set being the SAME set — so a basket that was a strict SUBSET of
  *      the sale set (every line on sale, plus other products on sale that are not in the basket)
- *      passed the test and was discounted in full. `eligibleLineExists()` asks the question the
- *      ruling asks: is there a line this coupon may still apply to.
+ *      passed the test and was **discounted IN FULL**. **The flag refused what it could not prove
+ *      and admitted what it existed to stop**: a live money leak against the merchant, found by
+ *      measurement, in a limb that looked like it was already guarding. `eligibleLineExists()` asks
+ *      the question the ruling asks — is there a line this coupon may still apply to — which is a
+ *      question about the BASKET's lines and does not care what else is on sale.
+ *   4. **A PER-LINE PREDICATE ALONE IS NOT ENOUGH FOR `flat`, AND THE HALF-FIX THROWS THE COUPON
+ *      AWAY.** With `excludesLine()` in place but the pro-rata denominator still the WHOLE basket,
+ *      the one-sale-line basket paid the eligible line `30.00 x 110/220 = 15.00` — half the coupon
+ *      evaporated against a line that was excluded from receiving any of it. Refusing a line is
+ *      only half of narrowing a set; the other half is that the coupon's budget and the denominator
+ *      it is spread over must BOTH be the eligible mass. That is why `eligibleSubtotal()` exists
+ *      beside `excludesLine()` and why `CouponBasketAllocator` takes it as `$flatBase`. The spend
+ *      RANGE is still judged on the whole basket, deliberately: a minimum-spend condition is about
+ *      what the shopper is buying, not about what the coupon may discount.
  *
  * NO STATIC MEMO, DELIBERATELY. One query per call looks wasteful next to a `static` cache keyed on
  * the store, and that is exactly `P4-F123` — `Utility::CustomerAuthCheck()` memoised its answer in
