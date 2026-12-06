@@ -452,3 +452,25 @@ So each theme takes the anchor its ground can carry. The pair, the refusal arith
 premises are ratcheted by `tests/Unit/Ui/BrandHuePairAcrossThemesTest`; the full costing is
 `docs/development/phase-2.5/PHASE-2.5-C-03-BRAND-HUE-DISPOSITION-2026-12-06.md`. If you lighten a
 dark surface token, that test tells you whether the disposition still holds.
+
+## The focus ring on the host's form controls (a11y sheet §4)
+
+`public/css/store-syria-a11y.css` §1 restores a ring with `*:focus-visible`, which has no selector
+hole — but the vendored WorkDo theme suppresses the outline on `.form-control`, `.form-select`,
+`.form-check-input`, `.form-range`, `.form-control-plaintext`, `.custom-select`, the dataTable
+inputs, `.btn-close` and the Choices.js trio at **(0,2,0)**, which beats §1's (0,1,0) whatever the
+load order. What the theme leaves instead fails in dark: a focused field's border takes
+`var(--theme-color)`, the merchant's own colour, and **six of the host's ten swatches plus the
+design-system default `#335da8` (2.41:1)** are under 3:1 against the field's `#22242c`; the select
+and checkbox take a fixed `#51459d` at **1.82:1**; the 25%-alpha glow composites to **1.15:1**. In
+light the same border reads 7.81:1, so one scheme looked correct.
+
+§4 restores the design system's ring on those controls — **outline only**, never a resolved
+background or shadow, because P2.5-WAVE-31 proved that writing resolved properties over the host's
+state rules from the last-loaded sheet cancels them. The ring stays single-tone: at a positive
+`outline-offset` it is painted outside the border edge, so its adjacent colour is the field's parent
+surface (4.44:1 light on the white card, 7.60:1 dark), never the merchant's colour.
+
+If you add a control, do not put a completeness claim in a comment:
+`tests/Unit/Ui/MerchantFocusRingPaintsOnFormControlsTest` enumerates every focus-outline suppression
+in the four theme sheets and fails if one is neither restored nor declared with its arithmetic.

@@ -15,8 +15,20 @@ use PHPUnit\Framework\TestCase;
  * cannot reach 3:1 against three theme brand colours plus a merchant's own configured colour, and
  * 104 weak-indicator findings were measured there. The same authorisation covered the merchant
  * admin **if the admin layer had the same defect**. It was measured on 2026-12-06 and **it does
- * not**, so the admin focus layer is UNCHANGED and this file is the arithmetic that says why —
- * which is the answer that was asked for in preference to a change made for symmetry.
+ * not**, so the ring's COLOUR is unchanged and this file is the arithmetic that says why — which is
+ * the answer that was asked for in preference to a change made for symmetry.
+ *
+ * **BUT THE SHEET DID CHANGE LATER THE SAME DAY, FOR A DIFFERENT REASON, AND THIS PARAGRAPH ONCE
+ * SAID "THE ADMIN FOCUS LAYER IS UNCHANGED" FULL STOP — WHICH WOULD NOW MISLEAD.** A prior question
+ * arrived from the platform-site lane: does the ring paint on every interactive element at all?
+ * Measured, it did not. `public/css/store-syria-a11y.css` §1 has no selector hole — it is
+ * `*:focus-visible` — but the vendored host theme suppresses the outline on every form-control
+ * family at (0,2,0), which beats §1's (0,1,0), and the substitute it leaves fails in dark (six of
+ * the host's ten swatches, and the design-system default, under 3:1 as a focused field's only
+ * indicator; the Choices.js multi-select is left with nothing in BOTH schemes). §4 of that sheet is
+ * the repair, and `MerchantFocusRingPaintsOnFormControlsTest` holds the census and the arithmetic.
+ * **The two findings are different axes of the same layer: colour was adequate, coverage was not**,
+ * and the repair is still single-tone for the geometric reason set out below.
  *
  * -------------------------------------------------------------------------------------------------
  * WHY THE ADMIN IS STRUCTURALLY DIFFERENT, AND NOT MERELY LUCKY
