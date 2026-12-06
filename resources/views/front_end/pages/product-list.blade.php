@@ -135,6 +135,22 @@
                         {{ __('Apply Filters')}}
                     </button>
                 </form>
+                {{-- `PRD-006` «وربطها بالثيمات». `CollectionSlot::SHOP_SIDEBAR`, labelled *"Shop
+                     page, sidebar"*, which is the one slot whose surface is narrow -- so the
+                     partial is asked for its `list` layout rather than the product-card grid the
+                     three page bodies use. Inside the filter card and after the form, so it
+                     scrolls with the drawer on mobile instead of sitting outside its scroll area.
+
+                     NOT INSIDE THE FORM. A link inside `#ss-catalogue-filter-form` would sit among
+                     the filter controls a shopper is about to submit; the slot is navigation, not a
+                     filter, and the form is what `product_filter_btn` posts.
+
+                     Renders nothing at all unless this store has a placement in this slot. --}}
+                @include('front_end.partials.collection-slot', [
+                    'ssSlot' => \App\Support\Catalogue\CollectionSlot::SHOP_SIDEBAR,
+                    'ssSlotLayout' => 'list',
+                    'ssSlotLimit' => 6,
+                ])
                 </div>
             </div>
 

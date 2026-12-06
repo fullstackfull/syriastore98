@@ -330,6 +330,16 @@
           stated comes before what a random same-category query produced. The include renders
           nothing at all when the merchant has chosen none. --}}
      @include('front_end.pages.complementary-products')
+     {{-- `PRD-006` «وربطها بالثيمات». The merchant's own PLACED collection for this slot
+          (`CollectionSlot::PRODUCT_RELATED`, labelled *"Product page, goes well with"*), rendered
+          by the one shared partial. It goes BELOW the complementary products, which name this
+          product specifically, and ABOVE the vendored same-category strip: three statements of
+          decreasing specificity, each the merchant's own before anything automatic.
+
+          THE SLOT IS A CONSTANT HERE AND THE STORE IS THE ROUTE'S, and the partial decides the
+          theme -- see its header for why a view must not pass `$store->theme_id`. Renders nothing
+          at all unless this store has a placement in this slot for the theme being rendered. --}}
+     @include('front_end.partials.collection-slot', ['ssSlot' => \App\Support\Catalogue\CollectionSlot::PRODUCT_RELATED])
      @include('front_end.hooks.product_detail_slider')
     {{-- tab section. --}}
     @include('front_end.pages.bestseller')

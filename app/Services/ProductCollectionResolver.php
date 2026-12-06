@@ -397,6 +397,66 @@ final class ProductCollectionResolver
     }
 
     /**
+     * THE ONE CALL A STOREFRONT VIEW MAKES, AND THE ONLY PLACE THE RENDERED THEME IS DECIDED FOR IT.
+     *
+     * `PRD-006`'s merchant side has shipped since 2026-12-05 and {@see slotContent()} was tested,
+     * but **no storefront template rendered a placement** — measured by grep before this slice. A
+     * merchant could place a collection in a slot and nothing appeared anywhere.
+     *
+     * -------------------------------------------------------------------------------------------
+     * WHY THIS WRAPPER EXISTS AND THE VIEWS DO NOT PASS A THEME THEMSELVES
+     * -------------------------------------------------------------------------------------------
+     *
+     * A placement is keyed on `theme_id`, so the lookup has to use the theme the page is REALLY
+     * being rendered from — and for a store with no theme chosen that is **not** `stores.theme_id`.
+     * `stores.theme_id` is NOT NULL and such a store carries the empty STRING, while
+     * `ViewServiceProvider`'s composer renders it with `config('theme.active')` (`stylique`) and
+     * `ProductCollectionController::installedThemes()` therefore always offers that slug to the
+     * merchant. A view that passed `$store->theme_id` would look up placements under the empty
+     * string and find none, silently, for exactly the stores whose merchants were offered the
+     * default in the form.
+     *
+     * That rule — `theme_id` or else the configured default — is already written out in three
+     * places (the composer, the theme middleware and `getThemeSetting()`), and `CLAUDE.md`'s
+     * standing lesson is that a duplicated rule is only safe if something checks it. So the FOURTH
+     * copy is here, behind one method, with `ProductCollectionStorefrontSlotTest` asserting a
+     * themeless store resolves the default; the five include sites pass no theme at all and cannot
+     * disagree with each other.
+     *
+     * THE STORE IS THE ROUTE'S OWN ROW. Every caller is a storefront view, where `$store` is the
+     * row `ViewServiceProvider`'s composer resolved from the URL's slug. Never `getCurrentStore()`,
+     * which reads the `web` guard: null for a shopper, and the WRONG store for a shopper who also
+     * holds a merchant login. `$slot` is a constant written in the template, never request input.
+     *
+     * @param  mixed  $store  the storefront's own `$store`, or anything carrying `id` / `theme_id`
+     * @return list<array{placement: ProductCollectionPlacement, heading: string, products: Collection}>
+     */
+    public static function slotContentFor($store, string $slot, int $limit = 8): array
+    {
+        if (! is_object($store) || empty($store->id)) {
+            return [];
+        }
+
+        return self::slotContent($store->id, self::renderedTheme($store), $slot, $limit);
+    }
+
+    /**
+     * The theme a storefront page for this store is really rendered from.
+     *
+     * See {@see slotContentFor()} for why this is not simply `theme_id`. A non-object or a store
+     * with no theme both answer the configured default rather than the empty string, which is what
+     * keeps the placement lookup aligned with the view that will render its products.
+     *
+     * @param  mixed  $store
+     */
+    public static function renderedTheme($store): string
+    {
+        $chosen = is_object($store) ? trim((string) ($store->theme_id ?? '')) : '';
+
+        return $chosen !== '' ? $chosen : (string) config('theme.active', 'stylique');
+    }
+
+    /**
      * `Product::query()` WITH THE MODEL CACHE TURNED OFF, AND THIS IS A MEASURED DEFECT RATHER
      * THAN A PERFORMANCE PREFERENCE.
      * ---------------------------------------------------------------------------------------------
