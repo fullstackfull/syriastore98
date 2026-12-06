@@ -7,6 +7,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\Theme\StorefrontSectionOrder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -39,10 +40,10 @@ use Tests\TestCase;
  *   1. EMPTY CHROME AT 200. `layouts/app.blade.php` `@yield`s, so a view can render perfect
  *      furniture and no content at HTTP 200 (`SlotLayoutViewsRenderTest` exists for that). Every
  *      assertion here is on the section rows, and `test_the_screen_renders_the_themes_own_sections`
- *      pins their count and their identities against `themes/stylique/theme_json/pages.json`.
+ *      pins their count and their identities against the theme's real orderable sections.
  *   2. ZERO ROWS. `explode(',', '')` yields one empty row, so a store with no saved ordering still
- *      renders something. The premise asserts NINE rows named after the nine tokens stylique
- *      declares, so a collapsed list fails by name instead of passing vacuously.
+ *      renders something. The premise asserts NINE rows named after the nine orderable sections
+ *      stylique has, so a collapsed list fails by name instead of passing vacuously.
  *   3. THE ARABIC RENDER THAT IS NOT ARABIC. `$setting['currantLang']` is read from
  *      `auth()->user()->language` (`layouts/app.blade.php:59-67`), NOT from the session, and that
  *      column is also the only thing that turns `SITE_RTL` on. MEASURED while writing this:
@@ -62,10 +63,25 @@ class ThemeOrderKeyboardPathTest extends TestCase
 
     private const URL = '/theme-customize/stylique/pages/order/home';
 
-    /** What themes/stylique/theme_json/pages.json declares for the orderable `home` page. */
+    /**
+     * The sections stylique's home page really has, in render order — the list the screen offers.
+     *
+     * THIS WAS `pages.json`'s `orders` STRING UNTIL `P03-B-06` (2026-12-06), AND THAT STRING WAS
+     * WRONG ABOUT THE THEME. It named `top_category`, `more_offer`, `article` and `logos`, none of
+     * which are top-level blocks of stylique, and omitted `logo`, `collection`, `blog` and
+     * `service`, which are. So this file used to pin a screen that offered a merchant four rows
+     * their shop does not have and withheld four it does — the assertions were as strong as they
+     * are now, and the subject was wrong. `ThemeCustomizeController::changeOrder()` now seeds the
+     * screen from `StorefrontSectionOrder::orderableFor()`, the same statement the storefront
+     * permutes, and {@see self::test_the_offered_sections_are_the_renderers_own} pins this literal
+     * against it so the two cannot drift apart again.
+     *
+     * The literal stays a literal deliberately: a test whose expectation is computed by the code
+     * under test asserts nothing. The one equality below is what ties it to the catalogue.
+     */
     private const STYLIQUE_HOME = [
-        'slider', 'category', 'product', 'top_category', 'bestseller',
-        'more_offer', 'article', 'testimonial', 'logos',
+        'slider', 'logo', 'collection', 'product', 'category',
+        'bestseller', 'testimonial', 'blog', 'service',
     ];
 
     private User $merchant;
@@ -253,9 +269,30 @@ class ThemeOrderKeyboardPathTest extends TestCase
         $this->assertSame(
             self::STYLIQUE_HOME,
             array_map(static fn (\DOMElement $li) => $li->getAttribute('data-id'), $rows),
-            'The rendered rows are not the nine section tokens pages.json declares for '
-            . 'stylique/home, in order. The hidden input the form posts is built from exactly '
-            . 'these values, so they are the subject of the whole screen.'
+            'The rendered rows are not stylique/home\'s nine orderable sections, in render '
+            . 'order. The hidden input the form posts is built from exactly these values, so they '
+            . 'are the subject of the whole screen.'
+        );
+    }
+
+    /**
+     * `P03-B-06` — THE SCREEN OFFERS THE SECTIONS THE STOREFRONT ACTUALLY RENDERS.
+     *
+     * The defect this closes had no symptom, which is why it shipped: {@see
+     * StorefrontSectionOrder::permute()} drops a token naming no block, so dragging `logos` on a
+     * stylique shop changed nothing and reported success. The two lists are now one statement, and
+     * this equality is the only place the literal above is tied to it — so a change to either end
+     * fails here by name instead of silently re-introducing a screen that lies.
+     */
+    #[Test]
+    public function test_the_offered_sections_are_the_renderers_own(): void
+    {
+        $this->assertSame(
+            StorefrontSectionOrder::orderableFor('stylique', 'home'),
+            self::STYLIQUE_HOME,
+            'The sections this file expects the reorder screen to offer are no longer the ones '
+            . 'the storefront renderer permutes. One of the two moved; they must agree, or a '
+            . 'merchant is offered rows that cannot take effect.'
         );
     }
 
@@ -325,8 +362,27 @@ class ThemeOrderKeyboardPathTest extends TestCase
         $problems = [];
 
         foreach ($rows as $i => $row) {
-            $label = ucfirst(str_replace('_', ' ', $row->getAttribute('data-id')));
+            /*
+             * THE ROW'S OWN VISIBLE LABEL, NOT A LABEL DERIVED FROM THE TOKEN.
+             *
+             * This read `ucfirst(str_replace('_', ' ', $row->getAttribute('data-id')))` until
+             * `P03-B-06` (2026-12-06) gave the sections written, translated names
+             * (`StorefrontSectionOrder::labelFor()`) — the old expression was the very one the
+             * view used, so an Arabic merchant read a Latin word inside a translated phrase.
+             * Reading the row's `data-ss-order-label` keeps this case independent of the helper
+             * AND makes it a stronger statement than it was: the control's accessible name must
+             * agree with the text a sighted user sees on that row, which is WCAG 2.5.3 and was
+             * previously true only because both sides ran the same `str_replace`.
+             */
+            $label = trim($row->getAttribute('data-ss-order-label'));
             $names = [];
+
+            if ($label === '') {
+                $problems[] = "row {$i}: the row carries no `data-ss-order-label`, so neither the "
+                    . 'controls nor the move announcement can name the section';
+
+                continue;
+            }
 
             foreach (['up', 'down'] as $direction) {
                 $control = $this->moveControl($xpath, $row, $direction);
@@ -347,6 +403,22 @@ class ThemeOrderKeyboardPathTest extends TestCase
                 if (! str_contains($name, $label)) {
                     $problems[] = "row {$i} {$direction}: the name \"{$name}\" does not name the "
                         . "section \"{$label}\"";
+                }
+
+                /*
+                 * WCAG 2.5.3 — THE VISIBLE TITLE IS PART OF THE NAME, AND NOTHING ASSERTED IT.
+                 *
+                 * Found by the `P03-B-06` mutation roster: changing the `title` alone to a generic
+                 * "Move up" SURVIVED every case in this file, because `accessibleName()` reads the
+                 * visually-hidden span and never looked at the attribute a sighted pointer user
+                 * sees on hover. Voice control matches the visible text, so the two disagreeing is
+                 * a control a user can read and cannot say.
+                 */
+                $title = trim($control->getAttribute('title'));
+
+                if ($title !== '' && $title !== $name) {
+                    $problems[] = "row {$i} {$direction}: the visible title \"{$title}\" is not "
+                        . "the accessible name \"{$name}\"";
                 }
             }
 

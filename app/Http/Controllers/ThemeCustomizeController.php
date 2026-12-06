@@ -562,6 +562,25 @@ class ThemeCustomizeController extends Controller
             $orders = (string) $theme_order->orders;
         }
 
+        /*
+         * `P03-B-06`, 2026-12-06 — THE SCREEN'S DEFAULT LIST IS THE RENDERER'S, NOT `pages.json`'s.
+         *
+         * With no saved row this used to fall through to the view's
+         * `if (empty($orders)) { $orders = $page['orders']; }`, and `pages.json`'s `orders` string
+         * is a DIFFERENT list from the one the storefront permutes. The measurement is in
+         * `StorefrontSectionOrder::ORDERABLE`'s docblock and it is not marginal: stylique offered
+         * four sections the theme does not have and withheld four it does, techzonix shipped a
+         * copy of the same string, and greentic offered nothing at all. So a merchant's first view
+         * of their own page was wrong before they touched it.
+         *
+         * THE VIEW'S FALLBACK IS LEFT IN PLACE, deliberately. It is now only reachable for a
+         * theme or page the catalogue has no entry for, where `pages.json` is the only statement
+         * that exists — which is the behaviour that shipped, rather than an empty screen.
+         */
+        if ($orders === '') {
+            $orders = implode(',', \App\Support\Theme\StorefrontSectionOrder::orderableFor($theme, (string) $slug));
+        }
+
         return view('theme_customize.order', compact('theme', 'slug', 'sub_slug', 'page_json', 'orders'));
     }
 
@@ -632,7 +651,9 @@ class ThemeCustomizeController extends Controller
          *                                                missing [logo, collection, blog, service]
          *     techzonix/home  declared 9   sections  9   phantom [top_category, bestseller, logos]
          *                                                missing [collections, logo, offer]
-         *     greentic        declares NO orderable page at all
+         *     greentic        declared NO orderable page at all. `P03-B-06` (2026-12-06) gave
+         *                     home `is_order` and an `orders` string naming its REAL sections, so
+         *                     this theme is the one whose declared half needs no union.
          *
          * The shipped `orders` strings DO NOT MATCH the real section keys. Validating tokens
          * against the sections would therefore reject each theme's own default ordering -- the
@@ -748,6 +769,7 @@ class ThemeCustomizeController extends Controller
         }
 
         $acceptable = array_unique(array_merge($declared, $sections));
+
         $seen = [];
 
         foreach ($tokens as $token) {

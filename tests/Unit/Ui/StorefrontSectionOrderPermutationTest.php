@@ -31,7 +31,25 @@ use Tests\Support\StripsSourceComments;
  *
  * THE SCAN IS SCOPED TO THE DECLARATION AND TO THE PUSH DIRECTIVES, not to the whole template. An
  * assertion over a 460-line file answers "does this string exist anywhere"; these read the
- * `$ssBlocks`/`$ssOrderable` array literals and the `@push('ss-home:...')` directives specifically.
+ * declaration and the `@push('ss-home:...')` directives specifically.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE DECLARATION MOVED ON 2026-12-06, AND WHAT THIS FILE ASSERTS DID NOT
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `$ssBlocks` and `$ssOrderable` were array literals inside each `main_file.blade.php` and are now
+ * `StorefrontSectionOrder::SECTIONS`, because the merchant's reorder screen became a second reader
+ * of the orderable subset (`P03-B-06`'s last clause). THE PROPERTY THIS FILE EXISTS FOR IS
+ * UNCHANGED and so is its strength: the declaration is still compared against each template's own
+ * `@push` names, in both directions, so a section that is pushed and not declared — the failure
+ * that renders as a section silently vanishing from the shop — still fails here.
+ *
+ * TWO THINGS THE MOVE REMOVED, AND ONE IT ADDED. Removed: the regex that located the literals,
+ * which had its own failure mode (a declaration reformatted onto one line, or renamed, read as
+ * "the storefront no longer consumes ordering"); and the possibility of the three templates
+ * disagreeing with each other about a shared list. Added: a reader of the catalogue that must now
+ * assert the catalogue is EXHAUSTIVE for the three shipped themes, since a theme missing from it
+ * gets an empty list rather than a failure — {@see self::test_the_catalogue_covers_every_shipped_theme}.
  */
 class StorefrontSectionOrderPermutationTest extends TestCase
 {
@@ -231,22 +249,106 @@ class StorefrontSectionOrderPermutationTest extends TestCase
      */
     private function declaredSequences(string $theme): array
     {
+        $blocks = StorefrontSectionOrder::blocksFor($theme, 'home');
+        $orderable = StorefrontSectionOrder::orderableFor($theme, 'home');
+
+        $this->assertNotEmpty($blocks, "StorefrontSectionOrder::SECTIONS declares no home blocks "
+            . "for {$theme}. An absent theme reads as an EMPTY list rather than as a failure, so "
+            . 'every case below would pass vacuously -- which is why this premise is here and why '
+            . self::class . '::test_the_catalogue_covers_every_shipped_theme exists.');
+        $this->assertNotEmpty($orderable, "StorefrontSectionOrder::SECTIONS declares no orderable "
+            . "home sections for {$theme}.");
+
+        /*
+         * THE TEMPLATE MUST STILL READ THE CATALOGUE, asserted here rather than taken on trust.
+         * Without this the cases below would compare the catalogue against the template's pushes
+         * while the template quietly used a literal of its own again -- the census would be
+         * measuring a list nothing renders. Comment-stripped, because all three templates discuss
+         * the move in prose and name both variables while doing it.
+         */
         $code = $this->sourceWithoutComments("themes/{$theme}/views/main_file.blade.php");
 
-        $read = function (string $name) use ($code, $theme): array {
-            $this->assertSame(1, preg_match('/\$' . $name . '\s*=\s*\[(.*?)\];/s', $code, $m),
-                "themes/{$theme}/views/main_file.blade.php does not declare \${$name} exactly once "
-                . 'in code (comments stripped). The storefront no longer consumes saved ordering, '
-                . 'or the declaration was renamed.');
+        foreach (['blocksFor', 'orderableFor'] as $reader) {
+            $this->assertStringContainsString(
+                "StorefrontSectionOrder::{$reader}('{$theme}', 'home')",
+                $code,
+                "themes/{$theme}/views/main_file.blade.php no longer reads {$reader}() from the "
+                . 'catalogue, so its sequence and the editor\'s list can disagree again.'
+            );
+        }
 
-            preg_match_all("/'([a-z0-9_]+)'/", $m[1], $tokens);
+        $this->assertStringNotContainsString('$ssBlocks = [', $code,
+            "themes/{$theme}/views/main_file.blade.php declares its own block literal again. That "
+            . 'is the second copy the catalogue exists to remove.');
+        $this->assertStringNotContainsString('$ssOrderable = [', $code,
+            "themes/{$theme}/views/main_file.blade.php declares its own orderable literal again.");
 
-            $this->assertNotEmpty($tokens[1], "\${$name} is empty in {$theme}.");
+        return [array_values($blocks), array_values($orderable)];
+    }
 
-            return $tokens[1];
-        };
+    /**
+     * THE CATALOGUE IS EXHAUSTIVE FOR THE SHIPPED THEMES, AND NOTHING ELSE SAYS SO.
+     *
+     * `orderableFor()` answers `[]` for a theme it does not know, which is the right runtime
+     * behaviour -- a new theme gets the pre-ordering behaviour rather than a half-working screen --
+     * and is exactly why it needs this case: an empty list makes every other assertion in this file
+     * vacuous for that theme, and makes the merchant's reorder screen silently empty.
+     */
+    #[Test]
+    public function test_the_catalogue_covers_every_shipped_theme(): void
+    {
+        $this->assertSame(
+            self::THEMES,
+            array_keys(StorefrontSectionOrder::SECTIONS),
+            'the catalogue and the shipped theme list disagree. A theme in `themes/` with no entry '
+            . 'has an empty orderable list, so its merchant\'s reorder screen lists nothing and '
+            . 'every case in this file passes vacuously for it.'
+        );
 
-        return [$read('ssBlocks'), $read('ssOrderable')];
+        foreach (self::THEMES as $theme) {
+            $this->assertSame(['home'], array_keys(StorefrontSectionOrder::SECTIONS[$theme]),
+                "{$theme}: `home` is the only orderable page any theme declares (`is_order` in "
+                . 'pages.json). A second page here needs a `@push`/`@stack` sequence in its own '
+                . 'template first, or the editor offers an ordering nothing honours.');
+        }
+
+        $this->assertSame([], StorefrontSectionOrder::orderableFor('no-such-theme', 'home'));
+        $this->assertSame([], StorefrontSectionOrder::orderableFor('stylique', 'no-such-page'));
+        $this->assertSame([], StorefrontSectionOrder::blocksFor('no-such-theme', 'home'));
+    }
+
+    /**
+     * THE ORDERABLE SUBSET IS IN RENDER ORDER, which `changeOrder()` depends on and no other case
+     * here would notice.
+     *
+     * The reorder screen is seeded from this list when the merchant has saved nothing. In render
+     * order, a merchant who opens the screen and saves without dragging anything gets their page
+     * back unchanged -- `permute()`'s identity property. In ANY OTHER ORDER that same save silently
+     * relayouts a page the merchant was only looking at, and the ordering it writes is one they
+     * never chose.
+     */
+    #[Test]
+    #[DataProvider('themes')]
+    public function test_the_orderable_subset_is_in_render_order(string $theme): void
+    {
+        [$blocks, $orderable] = $this->declaredSequences($theme);
+
+        $this->assertSame(
+            array_values(array_intersect($blocks, $orderable)),
+            $orderable,
+            "{$theme}: the orderable sections are not in the order the page renders them. Seeding "
+            . 'the reorder screen from this list would then write an ordering the merchant never '
+            . "chose the moment they pressed save.\n  render order: "
+            . implode(',', array_values(array_intersect($blocks, $orderable)))
+            . "\n  catalogue:    " . implode(',', $orderable)
+        );
+
+        $this->assertSame(
+            $blocks,
+            StorefrontSectionOrder::permute($blocks, $orderable, implode(',', $orderable)),
+            "{$theme}: saving the catalogue's own order is not the identity, so a merchant who "
+            . 'saves without dragging anything moves their page.'
+        );
     }
 
     /**

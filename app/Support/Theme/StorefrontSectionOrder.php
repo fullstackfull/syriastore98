@@ -79,12 +79,234 @@ use App\Models\ThemeCustomizeOrder;
 final class StorefrontSectionOrder
 {
     /**
+     * THE HOME PAGE'S BLOCK SEQUENCE AND ITS ORDERABLE SUBSET, PER THEME. ONE STATEMENT, TWO READERS.
+     * =============================================================================================
+     *
+     * `P03-B-06`'s last open clause. It was filed as owner decision `I18` on the premise that *"the
+     * themes' declared `orders` tokens do not describe their real sections (stylique 5 of 9,
+     * techzonix 6 of 9, greentic none)"*. That is a DEFECT in the theme data, not a product
+     * question: nobody has to decide which sections a theme renders, because the theme's own
+     * `main_file.blade.php` already says.
+     *
+     * WHAT THE MERCHANT SAW BEFORE THIS, AND IT IS THE WHOLE OF THE REMAINING DEFECT.
+     * `ThemeCustomizeController::changeOrder()` seeded the reorder screen from `pages.json`'s
+     * `orders` string, which is a DIFFERENT list from the one the storefront permutes:
+     *
+     *     stylique/home   the screen offered 9 tokens, FOUR of which (top_category, more_offer,
+     *                     article, logos) are not top-level blocks of this theme, while FOUR real
+     *                     orderable sections (logo, collection, blog, service) were never offered
+     *     techzonix/home  the SAME nine-token string, copied verbatim into a theme with different
+     *                     sections: top_category, bestseller and logos are not its blocks, and
+     *                     collections, logo and offer were not offered
+     *     greentic/home   no `is_order` at all, so the screen offered NOTHING and the feature did
+     *                     not exist for a greentic merchant
+     *
+     * So a merchant dragged rows naming sections their shop does not have, and could not touch four
+     * that it does. Nothing broke, which is why it survived: {@see self::permute()} drops a token
+     * that names no block, so the page simply never moved.
+     *
+     * A HYPOTHESIS THAT WAS REFUTED BY MEASUREMENT, RECORDED BECAUSE A NEGATIVE DECAYS SILENTLY.
+     * A first draft of this work also changed `ThemeCustomizeController::acceptableOrdering()`, on
+     * the reasoning that neither half of its "declared UNION the page's section slugs" vocabulary
+     * contains stylique's `service` or greentic's `bestseller_product` / `featured_product`, so
+     * those sections would be un-saveable. **That is false, and the error was in the probe.**
+     * `sectionKeys()` reads `$node['key'] ?? $node['slug']`, and the measurement that produced the
+     * claim collected only `slug`. Walked the way the code walks it, `home.json`'s section keys are:
+     *
+     *     stylique   bestseller, blog, category, collection, logo, more_offer, product, service,
+     *                slider, testimonial
+     *     techzonix  article, category, collections, logo, more_offer, offer, product, slider,
+     *                testimonial
+     *     greentic   article, bestseller_product, category, featured_product, logos, more_offer,
+     *                slider, testimonial, top_category
+     *
+     * Every orderable token of every theme is already in that set, so the writer accepts them all
+     * and the change was reverted. `StorefrontSectionOrderPermutationTest`'s
+     * `test_the_orderable_set_is_the_themes_own_home_sections` had been asserting exactly this all
+     * along, in both directions — which is the cheap check that should have been read first.
+     *
+     * WHY BOTH ARRAYS MOVED HERE RATHER THAN ONLY THE ORDERABLE ONE. The editor is a second reader
+     * of the orderable subset, and a list stated in two places that must agree is this
+     * repository's most expensive recurring defect (`CLAUDE.md` §4: one model-caching figure
+     * restated in eleven files, stale in all eleven). Splitting the pair — sequence in the Blade,
+     * subset here — would put the SAME hazard between two halves of one fact, and the subset's
+     * order is only meaningful relative to the sequence. So the pair lives together and the Blade
+     * reads it.
+     *
+     * NOTHING IS LOST BY LEAVING THE BLADE, and that was the objection to check rather than wave
+     * off: the lists used to sit beside the markup they name so the two could not drift.
+     * `StorefrontSectionOrderPermutationTest::test_every_declared_block_is_pushed_and_every_push_is_declared`
+     * is what actually enforced that, by comparing the declaration against the `@push` names in
+     * the template — and it still does, against this constant. The tie to the markup is unchanged;
+     * only where the list is written has moved.
+     *
+     * THE ORDER OF `orderable` IS THE RENDER ORDER, and that is load-bearing rather than tidy:
+     * `changeOrder()` seeds the screen from it, so a merchant who opens the reorder page and saves
+     * without dragging anything must get their page back unchanged. In render order that save is
+     * the identity ({@see self::permute()}'s own property); in any other order it would silently
+     * relayout the page the merchant was only looking at.
+     *
+     * @var array<string, array<string, array{blocks: list<string>, orderable: list<string>}>>
+     */
+    public const SECTIONS = [
+        'stylique' => [
+            'home' => [
+                'blocks' => [
+                    'slider', 'logo', 'collection', 'product', 'category',
+                    'bestseller', 'product_list', 'testimonial', 'blog', 'service',
+                ],
+                /* `product_list` is the module hook anchor, not a theme section, so it keeps its
+                   slot between bestseller and testimonial whatever the merchant saves. */
+                'orderable' => [
+                    'slider', 'logo', 'collection', 'product', 'category',
+                    'bestseller', 'testimonial', 'blog', 'service',
+                ],
+            ],
+        ],
+        'techzonix' => [
+            'home' => [
+                'blocks' => [
+                    'slider', 'category', 'collections', 'logo', 'product', 'more_offer',
+                    'offer', 'service', 'product_list', 'testimonial', 'article', 'subscribe',
+                ],
+                /* `service`, `product_list` and `subscribe` are not sections of this theme's home
+                   page in `home.json`, so they are not offered and do not move. */
+                'orderable' => [
+                    'slider', 'category', 'collections', 'logo', 'product',
+                    'more_offer', 'offer', 'testimonial', 'article',
+                ],
+            ],
+        ],
+        'greentic' => [
+            'home' => [
+                'blocks' => [
+                    'slider', 'category', 'bestseller_product', 'top_category', 'logos',
+                    'featured_product', 'more_offer', 'product_list', 'testimonial', 'article',
+                    'subscribe',
+                ],
+                'orderable' => [
+                    'slider', 'category', 'bestseller_product', 'top_category', 'logos',
+                    'featured_product', 'more_offer', 'testimonial', 'article',
+                ],
+            ],
+        ],
+    ];
+
+    /**
+     * The theme's default block sequence for a page, in render order. `[]` if the page is unknown.
+     *
+     * @return list<string>
+     */
+    public static function blocksFor($themeId, $pageSlug): array
+    {
+        return self::page($themeId, $pageSlug)['blocks'] ?? [];
+    }
+
+    /**
+     * The sections of this theme's page a merchant may reorder, in render order. `[]` if none.
+     *
+     * FAILS TO "NOTHING IS ORDERABLE" FOR AN UNKNOWN THEME OR PAGE, which is the safe direction on
+     * both sides: the renderer leaves the page in its declared sequence, and the editor offers no
+     * rows rather than inventing some. A theme added to `themes/` with no entry here gets the
+     * behaviour it had before ordering existed, not a half-working screen.
+     *
+     * @return list<string>
+     */
+    public static function orderableFor($themeId, $pageSlug): array
+    {
+        return self::page($themeId, $pageSlug)['orderable'] ?? [];
+    }
+
+    /**
+     * THE SECTION NAMES A MERCHANT READS, AND WHY THEY ARE NOT DERIVED FROM THE TOKEN.
+     * =============================================================================================
+     *
+     * `order.blade.php` built its row label as `ucfirst(str_replace('_', ' ', $sectionKey))` and
+     * then interpolated it into translated frames: `__('Move :section up')`. So the SENTENCE was
+     * bilingual and the NOUN inside it never was — an Arabic merchant read «تحريك Bestseller
+     * product للأعلى», one English word in the middle of an RTL phrase, which also reverses badly
+     * on the inline axis. That was invisible while the screen showed five tokens a merchant mostly
+     * recognised; `P03-B-06` makes it nine real sections on three themes, one of which
+     * (greentic) had no reorder screen at all until this change, so it ships as part of this slice
+     * rather than after it.
+     *
+     * A MECHANICAL LABEL IS ALSO WRONG IN ENGLISH, which is the second reason this is a map.
+     * `product` names the product GRID, `logo` and `logos` both name the brand-logo strip, and
+     * `bestseller` and `bestseller_product` are the same section under two themes' spellings.
+     * "Product", "Logo" and "Bestseller product" are not what a merchant is looking at.
+     *
+     * THE UNKNOWN TOKEN STILL GETS A LABEL. {@see self::labelFor()} falls back to the mechanical
+     * form, because a saved row can legitimately hold a token no theme declares any more — the
+     * four phantom tokens `pages.json` used to offer are exactly that — and a blank row would be
+     * worse than an untranslated one. Keys are English source strings, so `en.json` needs no entry
+     * for a label whose source text is already what should appear.
+     *
+     * @var array<string, string>
+     */
+    private const LABELS = [
+        'slider' => 'Slider',
+        'logo' => 'Brand logos',
+        'logos' => 'Brand logos',
+        'collection' => 'Collection',
+        'collections' => 'Collections',
+        'product' => 'Products',
+        'product_list' => 'Add-on product sections',
+        'category' => 'Categories',
+        'top_category' => 'Top categories',
+        'bestseller' => 'Best sellers',
+        'bestseller_product' => 'Best sellers',
+        'featured_product' => 'Featured products',
+        'more_offer' => 'More offers',
+        'offer' => 'Offer banner',
+        'testimonial' => 'Customer reviews',
+        'blog' => 'Blog',
+        'article' => 'Articles',
+        'service' => 'Service highlights',
+        'subscribe' => 'Newsletter',
+    ];
+
+    /**
+     * What a merchant reads for a section token, in their own language.
+     *
+     * Used for the row text, the move controls' accessible names and the live-region announcement,
+     * so all three say the same thing — a control whose visible title and accessible name disagree
+     * is a WCAG 2.5.3 failure, and the announcement naming a different noun than the row is simply
+     * confusing.
+     */
+    public static function labelFor($token): string
+    {
+        $token = strtolower(trim((string) $token));
+
+        if ($token === '') {
+            return '';
+        }
+
+        if (isset(self::LABELS[$token])) {
+            return __(self::LABELS[$token]);
+        }
+
+        /* A legacy phantom token, or a section a theme added without an entry here. */
+        return ucfirst(str_replace('_', ' ', $token));
+    }
+
+    /** @return array{blocks?: list<string>, orderable?: list<string>} */
+    private static function page($themeId, $pageSlug): array
+    {
+        $themeId = strtolower(trim((string) $themeId));
+        $pageSlug = strtolower(trim((string) $pageSlug));
+
+        return self::SECTIONS[$themeId][$pageSlug] ?? [];
+    }
+
+    /**
      * The block sequence a storefront page should render, after applying the merchant's saved order.
      *
-     * `$blocks` is the theme's own default sequence of top-level blocks, in file order, declared by
-     * the theme's `main_file.blade.php` beside the markup it names — so the sequence and the markup
-     * cannot drift. `$orderable` is the subset a merchant may permute; a block outside it (a module
-     * hook anchor, a newsletter strip the theme does not expose as a section) keeps its slot.
+     * `$blocks` is the theme's own default sequence of top-level blocks, in render order, and
+     * `$orderable` the subset a merchant may permute; a block outside it (a module hook anchor, a
+     * newsletter strip the theme does not expose as a section) keeps its slot. Both come from
+     * {@see self::SECTIONS}, which the theme's `main_file.blade.php` reads -- the tie to the markup
+     * is `StorefrontSectionOrderPermutationTest`'s declaration-against-`@push` comparison, in both
+     * directions, so the sequence and the markup still cannot drift.
      *
      * @param  list<string>  $blocks
      * @param  list<string>  $orderable
@@ -115,7 +337,10 @@ final class StorefrontSectionOrder
      *                     4 real blocks (logo, collection, blog, service) are not declared at all.
      *     techzonix/home  declares the same 9; 6 name a block (slider, category, product,
      *                     more_offer, article, testimonial); collections and logo are undeclared.
-     *     greentic/home   carries no `is_order`, so nothing can be saved for it.
+     *     greentic/home   carried no `is_order`, so nothing could be saved for it at all. Made
+     *                     orderable by `P03-B-06` (2026-12-06); its `orders` string is now the
+     *                     theme's own nine sections, so it is the one theme whose declared string
+     *                     and real sections agree.
      *
      * Under "named first" a merchant who had saved the theme's own shipped default would find
      * `logo`, `collection`, `blog` and `service` shunted to the bottom of their home page the day

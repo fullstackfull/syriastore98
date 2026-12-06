@@ -6728,5 +6728,13 @@
     "Only customers who bought the product can review it": "Only customers who bought the product can review it",
     "While this is off, any signed-in customer can review any product in your store. While it is on, a customer must have an order containing the product that has not been cancelled or returned. Reviews already published are not affected either way, and every review keeps showing whether the reviewer bought the product.": "While this is off, any signed-in customer can review any product in your store. While it is on, a customer must have an order containing the product that has not been cancelled or returned. Reviews already published are not affected either way, and every review keeps showing whether the reviewer bought the product.",
     "Review setting successfully updated.": "Review setting successfully updated.",
-    "Only customers who have bought this product can review it.": "Only customers who have bought this product can review it."
+    "Only customers who have bought this product can review it.": "Only customers who have bought this product can review it.",
+    "Brand logos": "Brand logos",
+    "Add-on product sections": "Add-on product sections",
+    "Top categories": "Top categories",
+    "Best sellers": "Best sellers",
+    "Featured products": "Featured products",
+    "More offers": "More offers",
+    "Offer banner": "Offer banner",
+    "Service highlights": "Service highlights"
 }

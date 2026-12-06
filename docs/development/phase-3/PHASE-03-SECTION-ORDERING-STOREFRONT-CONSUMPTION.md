@@ -255,6 +255,50 @@ which is correct: sections stack on the block axis and RTL does not mirror it.
 
 ## 7. What is NOT complete — the half that is an owner decision
 
+> **ENACTED 2026-12-06, AND NOT AS PROPOSED. READ THIS BANNER BEFORE THE SECTION.** Everything below
+> is the measurement that stood on 2026-11-26 and is kept unchanged, because the three "exact
+> strings" it proposes turned out to be right to the byte and are the independent corroboration of
+> what shipped. Two things changed in how, and one in why:
+>
+> **(a) `pages.json` WAS NOT THE PLACE.** The proposal was to rewrite each theme's `orders` string
+> and update the test in the same change. That would have created a THIRD copy of each theme's
+> section list — `pages.json`, the template's `$ssOrderable`, and the editor reading the first —
+> which is the duplicated-figure hazard `CLAUDE.md` §3 records costing eleven stale docblocks. What
+> shipped instead: both lists moved out of the templates into
+> `App\Support\Theme\StorefrontSectionOrder::SECTIONS`, and `ThemeCustomizeController::changeOrder()`
+> seeds the screen from `orderableFor()`. **stylique's and techzonix's `pages.json` were not touched
+> at all** — their `orders` strings survive only as `acceptableOrdering()`'s declared half and as
+> `order.blade.php`'s fallback for a theme the catalogue does not know, which is why corrupting
+> stylique's string is a *declared survivor* in the slice's mutation roster. Only greentic's
+> `pages.json` changed, because it had nothing: `is_order` plus the string this section proposes.
+>
+> **(b) IT WAS NOT AN OWNER DECISION.** This section's own reason — *"Changing the declaration also
+> changes what the merchant's editor offers, which is a product surface"* — is true and does not make
+> it a product question: **nobody has to decide which sections a theme renders, because the theme's
+> own `main_file.blade.php` already says.** The mismatch was a defect in the theme data. The second
+> half (does greentic gain the control?) was the one worth refusing as "a new capability": withholding
+> a shipped feature from one of three themes was never a position anybody took, it is what an absent
+> flag did.
+>
+> **(c) THE TEST WAS THE RIGHT OBSTACLE AND THE WRONG CONCLUSION.** *"This was not fixed here, and the
+> reason is a test, not a judgement"* — `ThemeOrderKeyboardPathTest::STYLIQUE_HOME` really did pin the
+> nine phantom tokens, and it was correct for this work package not to edit a file it was not
+> permitted to touch. It is now repointed at the real list, with the literal tied to the catalogue by
+> one equality (`test_the_offered_sections_are_the_renderers_own`) so the two cannot drift apart
+> again, and the assertions are unchanged in strength — the file used to pin a screen that offered a
+> merchant four rows their shop does not have, which is an equally strong statement about the wrong
+> subject.
+>
+> **The last paragraph of this section is also closed.** The row labels no longer come from
+> `ucfirst(str_replace('_', ' ', $key))`: `StorefrontSectionOrder::labelFor()` gives nineteen written,
+> translated names with a mechanical fallback, because the untranslated noun sat inside translated
+> frames (`__('Move :section up')`) and reached the row text, both buttons' titles, both accessible
+> names and the live region. **Human linguistic acceptance of the Arabic is outstanding.**
+>
+> Evidence, counts and the two further defects this uncovered: the `P03-B-06` section of
+> `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`.
+
+
 **The shipped `orders` strings do not describe the themes.** Both stylique and techzonix declare the
 same nine tokens for `home`:
 

@@ -9,6 +9,11 @@
          The mechanism and the reasoning are the same in all three themes; the full note is in
          themes/stylique/views/main_file.blade.php. What is theme-specific here:
 
+         `$ssBlocks` AND `$ssOrderable` MOVED TO `StorefrontSectionOrder::SECTIONS` ON
+         2026-12-06, because the merchant's reorder screen became a second reader of the
+         orderable subset. The values are unchanged and the statement below is still true of
+         them; what enforces it is unchanged too (the push census, in both directions).
+
          `$ssOrderable` IS EXACTLY THE NINE SECTIONS techzonix/home.json DECLARES. Three blocks of
          this page are NOT sections of it and therefore keep their slots whatever the merchant
          saves: the `service` include (techzonix declares `service` as its own PAGE, not a home
@@ -20,14 +25,18 @@
          front_end/common/{sale,offer}.blade.php, one conditional each). They are named by the keys
          their gate names, not by their include file names. --}}
     @php
-        $ssBlocks = [
-            'slider', 'category', 'collections', 'logo', 'product', 'more_offer',
-            'offer', 'service', 'product_list', 'testimonial', 'article', 'subscribe',
-        ];
-        $ssOrderable = [
-            'slider', 'category', 'collections', 'logo', 'product',
-            'more_offer', 'offer', 'testimonial', 'article',
-        ];
+        /* `P03-B-06` — THE SEQUENCE AND ITS ORDERABLE SUBSET COME FROM THE CATALOGUE.
+           They were two literals here, which was right while the renderer was their only reader;
+           the merchant's reorder screen is a second reader, and a list stated in two places that
+           must agree is this repository's most expensive recurring defect. THE TIE TO THE MARKUP
+           BELOW IS UNCHANGED -- `StorefrontSectionOrderPermutationTest` compares the catalogue
+           against this file's own `@push` names, in both directions, which is what enforced it all
+           along. See `App\Support\Theme\StorefrontSectionOrder::SECTIONS` for what the two
+           readers used to disagree about and what it cost a merchant. The theme id is a LITERAL
+           and not `$currentTheme`: this file belongs to one theme, and a variable here could
+           resolve to another theme's list. */
+        $ssBlocks = \App\Support\Theme\StorefrontSectionOrder::blocksFor('techzonix', 'home');
+        $ssOrderable = \App\Support\Theme\StorefrontSectionOrder::orderableFor('techzonix', 'home');
         $ssSequence = \App\Support\Theme\StorefrontSectionOrder::sequence(
             isset($store) ? (int) $store->id : null,
             $currentTheme ?? '',

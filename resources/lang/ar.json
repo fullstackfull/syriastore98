@@ -2729,7 +2729,7 @@
     "SKU :sku": "رمز المنتج :sku",
     "Sku or Slug": "سكو أو سلج",
     "Skyrocket your sales with an effective lead management tool. Determine the value of leads and develop promising leads with ease. Get clearer action plans and make smarter and well-informed decisions.": "قم بتسجيل مبيعاتك بأداة فعالة لإدارة العملاء المحتملين. حدد قيمة العملاء المحتملين و قم بتطوير العملاء المحتملين الواعدين بسهولة. احصل على خطط عمل أكثر وضوحا واتخذ قرارات أكثر ذكاءً وموثوقة.",
-    "Slider": "الزلاجة",
+    "Slider": "شريط العرض المتحرك",
     "Slug": "المعرّف",
     "Slug Name": "اسم السناجب",
     "Small Text": "النص الصغير",
@@ -6693,5 +6693,13 @@
     "Only customers who bought the product can review it": "يقتصر التقييم على العملاء الذين اشتروا المنتج",
     "While this is off, any signed-in customer can review any product in your store. While it is on, a customer must have an order containing the product that has not been cancelled or returned. Reviews already published are not affected either way, and every review keeps showing whether the reviewer bought the product.": "عندما يكون هذا الخيار متوقّفاً، يستطيع أيّ عميل مسجَّل الدخول تقييم أيّ منتج في متجرك. وعندما يكون مفعّلاً، يجب أن يكون للعميل طلب يحتوي هذا المنتج ولم يُلغَ ولم يُرجَع. التقييمات المنشورة سابقاً لا تتأثر في كلتا الحالتين، ويظلّ كلّ تقييم يوضّح ما إذا كان صاحبه قد اشترى المنتج.",
     "Review setting successfully updated.": "تم تحديث إعداد التقييمات بنجاح.",
-    "Only customers who have bought this product can review it.": "يقتصر تقييم هذا المنتج على العملاء الذين اشتروه."
+    "Only customers who have bought this product can review it.": "يقتصر تقييم هذا المنتج على العملاء الذين اشتروه.",
+    "Brand logos": "شعارات الماركات",
+    "Add-on product sections": "أقسام المنتجات الإضافية",
+    "Top categories": "أبرز التصنيفات",
+    "Best sellers": "الأكثر مبيعاً",
+    "Featured products": "منتجات مميزة",
+    "More offers": "مزيد من العروض",
+    "Offer banner": "لافتة العرض",
+    "Service highlights": "أبرز الخدمات"
 }
