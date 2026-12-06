@@ -70,11 +70,28 @@ class StockCorrections
     public const SOURCE_SHOPIFY_IMPORT = 'shopify_import';
     public const SOURCE_WOOCOMMERCE_IMPORT = 'woocommerce_import';
 
+    /**
+     * `INV-003`'s OWN DOOR — THE FIFTH SOURCE, AND THE ONE THE PARAGRAPH ABOVE PREDICTED.
+     *
+     * The four above are doors that set a figure while doing something else: a merchant editing a
+     * product, the same form through the admin API, and two catalogue importers. This one exists to
+     * correct the figure and nothing else, which is what makes it the first source whose rows a
+     * merchant goes looking for on purpose.
+     *
+     * **It is NOT a fifth entry in `Inv005ReservationPointTest::DECLARED_STOCK_MUTATORS`, and that
+     * is deliberate.** The door writes no column: it calls
+     * {@see \App\Services\ProductStockService::applyCountedStock()}, which is already the first
+     * declared mutator. A sixth FILE writing these columns would have been a census entry for a
+     * write that belongs in an existing one.
+     */
+    public const SOURCE_STOCKTAKE = 'stocktake';
+
     public const SOURCES = [
         self::SOURCE_MERCHANT_FORM,
         self::SOURCE_ADMIN_API,
         self::SOURCE_SHOPIFY_IMPORT,
         self::SOURCE_WOOCOMMERCE_IMPORT,
+        self::SOURCE_STOCKTAKE,
     ];
 
     /**
@@ -86,11 +103,64 @@ class StockCorrections
     public const EVENT_VARIANT_CREATE = 'variant_create';
     public const EVENT_VARIANT_UPDATE = 'variant_update';
 
+    /**
+     * `INV-003` — A STOCKTAKE: the merchant counted the shelf and this is what was there.
+     *
+     * Its own event rather than a reuse of `product_update`, because the two make different claims:
+     * `product_update` says *"a figure was typed while a product was being edited"* and this says
+     * *"the shelf was counted"*. A merchant reading their own history acts differently on each, and
+     * a history that cannot tell them apart answers *"why is this 7 and not 9"* with *"somebody
+     * typed 7"*.
+     */
+    public const EVENT_STOCKTAKE_COUNT = 'stocktake_count';
+
+    /**
+     * `INV-003` — AN ADJUSTMENT, AND **WHY**. Five events rather than one plus a `reason` column.
+     *
+     * **A NEW COLUMN WAS THE OBVIOUS ALTERNATIVE AND IS REFUSED ON THIS TABLE'S OWN TERMS.** The
+     * `event` column already means *"what happened at that door"* -- the docblock above says so --
+     * and a reason for an adjustment is exactly that. Adding a column would mean a migration, a
+     * change to the measured DDL in {@see \App\Support\Database\StockCorrectionSchema} and a new
+     * `information_schema` expectation in the MySQL harness, all to carry a word the existing
+     * vocabulary can carry. And the vocabulary is already default-denial: an unknown word is
+     * refused rather than coerced into a neighbouring one, which a free-text column would not be.
+     *
+     * **`other` IS IN THE LIST ON PURPOSE.** The alternative is a merchant filing a real
+     * write-off under `damaged` because the form offered nothing else, which puts a wrong fact in
+     * the record rather than an unspecific one. The note carries their own words beside it.
+     */
+    public const EVENT_ADJUSTMENT_DAMAGED = 'adjustment_damaged';
+    public const EVENT_ADJUSTMENT_LOST = 'adjustment_lost';
+    public const EVENT_ADJUSTMENT_FOUND = 'adjustment_found';
+    public const EVENT_ADJUSTMENT_RETURNED = 'adjustment_returned';
+    public const EVENT_ADJUSTMENT_OTHER = 'adjustment_other';
+
+    /**
+     * THE FIVE A MERCHANT MAY CHOOSE AT THE ADJUSTMENT DOOR, which is NARROWER than {@see EVENTS}
+     * for the same reason `StockHolds::MERCHANT_HOLDER_TYPES` is narrower than its own full list:
+     * the service's vocabulary serves every writer, and the narrowing is a property of one door.
+     * A merchant must not be able to file an adjustment as `product_update` and make their own edit
+     * look like the product form's.
+     */
+    public const ADJUSTMENT_EVENTS = [
+        self::EVENT_ADJUSTMENT_DAMAGED,
+        self::EVENT_ADJUSTMENT_LOST,
+        self::EVENT_ADJUSTMENT_FOUND,
+        self::EVENT_ADJUSTMENT_RETURNED,
+        self::EVENT_ADJUSTMENT_OTHER,
+    ];
+
     public const EVENTS = [
         self::EVENT_PRODUCT_CREATE,
         self::EVENT_PRODUCT_UPDATE,
         self::EVENT_VARIANT_CREATE,
         self::EVENT_VARIANT_UPDATE,
+        self::EVENT_STOCKTAKE_COUNT,
+        self::EVENT_ADJUSTMENT_DAMAGED,
+        self::EVENT_ADJUSTMENT_LOST,
+        self::EVENT_ADJUSTMENT_FOUND,
+        self::EVENT_ADJUSTMENT_RETURNED,
+        self::EVENT_ADJUSTMENT_OTHER,
     ];
 
     /** No variant: the product's own `product_stock` column. Mirrors `StockHolds::NO_VARIANT`. */

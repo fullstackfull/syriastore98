@@ -738,7 +738,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
                merged tree. p-d-money left it at 541; lane G's one GAP-964
                `loyalty_point_transactions` read (above) adds the entry point. Both
                branches' provenance is kept; the value is the measurement, not 541+1. */
-            ['app' => 542, 'packages' => 45],
+            // INTEGRATION 2026-12-06 (lane p-b-inv003): 542 -> 543, agreeing with RawTenancy's
+            // re-measured entry-point total. INV-003's StocktakeController::variantLines() is a
+            // PLAIN builder read (no whereRaw/selectRaw/DB::raw), so no blind-spot or raw bucket moves.
+            ['app' => 543, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

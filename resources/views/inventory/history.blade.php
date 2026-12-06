@@ -176,8 +176,45 @@
                                                 @case (\App\Services\StockCorrections::SOURCE_WOOCOMMERCE_IMPORT)
                                                     {{ __('Written by a WooCommerce import') }}
                                                     @break
+                                                {{-- INV-003's OWN DOOR. The four above set a figure
+                                                     while doing something else; this one exists to
+                                                     correct it, so the merchant is told WHICH of
+                                                     the two things they did -- see the event line
+                                                     below, which no other source needs. --}}
+                                                @case (\App\Services\StockCorrections::SOURCE_STOCKTAKE)
+                                                    {{ __('Done on the stocktake screen') }}
+                                                    @break
                                                 @default
                                                     {{ __('A door that sets the figure') }}
+                                            @endswitch
+
+                                            {{-- THE REASON, AND ONLY WHERE THERE IS ONE TO GIVE.
+                                                 The `event` column means "what happened at that
+                                                 door", and for the stocktake door that is the
+                                                 merchant's own answer to *why*: the whole point of
+                                                 this screen. The other four sources' events say
+                                                 only whether a product or a variant was being
+                                                 created or edited, which the line already shows,
+                                                 so printing them would be noise. --}}
+                                            @switch ($event['event'])
+                                                @case (\App\Services\StockCorrections::EVENT_STOCKTAKE_COUNT)
+                                                    <span class="ss-stat__hint">{{ __('You counted the shelf') }}</span>
+                                                    @break
+                                                @case (\App\Services\StockCorrections::EVENT_ADJUSTMENT_DAMAGED)
+                                                    <span class="ss-stat__hint">{{ __('Damaged') }}</span>
+                                                    @break
+                                                @case (\App\Services\StockCorrections::EVENT_ADJUSTMENT_LOST)
+                                                    <span class="ss-stat__hint">{{ __('Lost or stolen') }}</span>
+                                                    @break
+                                                @case (\App\Services\StockCorrections::EVENT_ADJUSTMENT_FOUND)
+                                                    <span class="ss-stat__hint">{{ __('Found more than recorded') }}</span>
+                                                    @break
+                                                @case (\App\Services\StockCorrections::EVENT_ADJUSTMENT_RETURNED)
+                                                    <span class="ss-stat__hint">{{ __('Put back on the shelf') }}</span>
+                                                    @break
+                                                @case (\App\Services\StockCorrections::EVENT_ADJUSTMENT_OTHER)
+                                                    <span class="ss-stat__hint">{{ __('Another reason') }}</span>
+                                                    @break
                                             @endswitch
 
                                             @if ($event['note'] !== null)

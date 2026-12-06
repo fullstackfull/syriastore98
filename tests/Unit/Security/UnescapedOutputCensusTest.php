@@ -40,7 +40,7 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,385 raw-print sites are safe by shape. 380 are named here**, out of 1,448 Blade
+ * **2,005 of the 2,385 raw-print sites are safe by shape. 380 are named here**, out of 1,450 Blade
  * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -1515,7 +1515,14 @@ final class UnescapedOutputCensusTest extends TestCase
            fragments (`product-list`, `wishlist`) are kept as its own reasoning above. EVERY
            figure below is RE-MEASURED on the merged tree, not summed: do not add a branch's
            delta to another branch's total -- that is the rule this census exists to enforce. */
-        $this->assertSame(1448, count(Census::bladeFiles($this->root())),
+        /* INTEGRATION (mendel), 2026-12-06, lane `p-b-inv003` [INV-003 stocktake and adjustments]:
+           1,448 -> 1,450. Two new views, `resources/views/stocktake/index.blade.php` and
+           `resources/views/stocktake/partials/line.blade.php`. Both hold ZERO raw prints -- every
+           figure and label goes through `{{ }}` -- so scannableFiles, sites, unsafe, safe-by-shape
+           and the `Form::`/`Html::` figure all stand still. The lane's parallel INV-002 binding work
+           was dropped at integration in favour of HEAD's, so it contributes no site. RE-MEASURED on
+           the merged tree, not summed. */
+        $this->assertSame(1450, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
