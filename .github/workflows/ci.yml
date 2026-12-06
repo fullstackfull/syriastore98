@@ -328,11 +328,20 @@ jobs:
         # 40 foreground/background pairs across light and dark, and also fails if the `auto` scope
         # drifts from the `dark` scope.
         #
-        # THE BROWSER HALF IS DELIBERATELY NOT HERE. docs/design-system/tools/browser-checks.cjs
-        # covers focus rings, tab order, RTL geometry and overflow at 7 widths -- 66 checks that
-        # all passed during the handover -- but it needs Playwright, Chromium and eight rendered
-        # fixtures. Adding that to every run is a dependency and a runtime decision for the owner,
-        # not something to slip into a security sprint. It stays a documented manual run.
+        # THE BROWSER HALF IS NO LONGER A MANUAL RUN, AND THIS PARAGRAPH IS KEPT BECAUSE IT WAS
+        # RIGHT WHEN WRITTEN AND WRONG BY CONSEQUENCE. It read: *"docs/design-system/tools/
+        # browser-checks.cjs covers focus rings, tab order, RTL geometry and overflow at 7 widths
+        # -- 66 checks that all passed during the handover -- but it needs Playwright, Chromium and
+        # eight rendered fixtures. Adding that to every run is a dependency and a runtime decision
+        # for the owner, not something to slip into a security sprint. It stays a documented manual
+        # run."* The deferral was fair in a security sprint; the consequence was that it ran once,
+        # at the handover, and nothing ran it again -- and by 2026-12-06 it could not run at all
+        # (`render-preview.php` exited 255 on every fixture for a class extracted out of a Blade
+        # view) while three of its checks had been failing against counts the pilot screen outgrew.
+        # It is now the `browser-checks` job at the end of this file: Playwright and Chromium only,
+        # 65 seconds measured, with the deferred dependency and runtime questions answered there
+        # rather than estimated. `P01-LEDGER-OWN-05` (c). This step stays: the two halves find
+        # different things, and the token-level one needs no browser and runs on every event.
         run: python3 docs/design-system/tools/check-contrast.py public/css/store-syria-ds.css
 
       - name: Evidence captures must not claim two surfaces with one picture
@@ -2436,3 +2445,104 @@ jobs:
             storage/logs/regression-gate.json
             storage/logs/base-junit.xml
             storage/logs/head-junit.xml
+
+  browser-checks:
+    name: "Browser checks (rendered pages: focus, keyboard, RTL, overflow, dark layout)"
+    runs-on: ubuntu-latest
+
+    # `P01-LEDGER-OWN-05` (c) AND THE INSTRUMENT HALF OF `P01-G8`.
+    #
+    # WHAT CHANGED, AND WHAT DID NOT. The design system shipped two verification tools at the
+    # Sprint 01 handover. The token-level one has been in the `static` job since; the browser one
+    # was left a documented manual run, with the reason written beside that step: *"Adding that to
+    # every run is a dependency and a runtime decision for the owner, not something to slip into a
+    # security sprint."* That was a fair call in a security sprint. Its consequence is the one a
+    # manual run always has — **it ran at the handover and nothing ran it again**, so 68 checks
+    # about rendered pages have not been in force for a single commit since.
+    #
+    # AND A MANUAL HARNESS DOES NOT MERELY GO UNRUN, IT ROTS. Measured 2026-12-06 when it was first
+    # driven in a year: `render-preview.php` exited 255 on EVERY fixture — *"Class
+    # App\Support\DesignSystemAssets not found"* — because that class was extracted out of a Blade
+    # view and this harness has no Composer autoloader. It is the THIRD time that has happened
+    # (`OrderStatusTone`, `MerchantDashboardAbilities`, now this), and the previous occurrence
+    # produced a FALSE GREEN rather than a red: the suite reported 159/159 against the previous
+    # run's HTML, still on disk and still being served. Three more checks were keyed on counts
+    # taken at the handover (13 tab stops, 10 row actions) which the pilot screen outgrew. None of
+    # that is visible to anything that does not run the harness.
+    #
+    # THE DEPENDENCY AND RUNTIME COST, MEASURED RATHER THAN ESTIMATED, because that is what the
+    # original comment deferred: Playwright plus Chromium, and **65 seconds** end to end for the
+    # whole thing — render 10 fixtures, serve them, drive 68 checks — in the session container on
+    # the commit that wired it. It opens one page at a time and is NOT the memory-bound storefront
+    # capture harness (42 captures; `P05-17`), which stays out of CI for that reason.
+    #
+    # NO `composer install`: `render-preview.php` and `preview-server.php` deliberately run outside
+    # Laravel, which is also why `APP_DEBUG` is not a factor here — the debug bar is never injected,
+    # and the runner asserts that rather than subtracting a count, since `CLAUDE.md` records that the
+    # bar's badge count varies by surface and a harness subtracting a constant is wrong on the next
+    # one.
+    #
+    # `fetch-depth: 0` IS LOAD-BEARING. The before/after section renders the PRE-redesign pilot view
+    # out of git history (`c54b4442`). At depth 1 that object is absent and the fixture pass exits
+    # before rendering anything — which is how the shallow session container found it. The runner
+    # refuses to fall back to the working tree, because rendering the redesign as its own baseline
+    # would make every before/after check pass by comparing a thing with itself.
+    #
+    # ONE CHECK IS DECLARED FAILING, by label, in
+    # `docs/design-system/tools/browser-check-known-outcomes.json`, with its measurement and what
+    # would close it: a claim about the pre-design-system screen that the harness can no longer
+    # reproduce, because both fixtures are served today's stylesheets and today's
+    # `store-syria-ds.css` has a global `:focus-visible` rule the original never had. The
+    # declaration is asserted in BOTH directions — an undeclared failure fails this job, and so does
+    # a declared failure that has started passing — exactly as `.github/known-test-outcomes.json`
+    # works for the Feature suite. **Converting that assertion into a printed note to buy a green
+    # run was tried and refused**, and the refusal is recorded in the runner's header, because it is
+    # the move the next person will reach for.
+
+    steps:
+      - name: Refuse to run as root
+        run: '[ "$(id -u)" != "0" ] || { echo "refusing to run as root"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the before/after baseline is rendered from the pre-redesign commit; at depth 1 that object is absent and the fixture pass exits 4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: ctype,curl,dom,fileinfo,filter,gd,iconv,intl,mbstring,openssl,pdo,pdo_sqlite,phar,simplexml,sodium,tokenizer,xml,xmlreader,xmlwriter,zip
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Playwright and Chromium
+        # Chromium only. The suites launch one browser and read computed styles; Firefox and WebKit
+        # would triple the download for nothing. `--with-deps` installs the shared libraries the
+        # headless browser needs on a bare runner.
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright@latest
+          npx playwright install --with-deps chromium
+
+      - name: Browser checks on rendered pages
+        # The runner reads each suite's verdict out of its OUTPUT and carries a non-vacuity floor,
+        # because a missing fixture does not report as missing — it 404s, and a check against a 404
+        # page either passes vacuously or fails in a way that reads like a regression in the screen.
+        #
+        # NO `SS_CHROMIUM` IS SET, DELIBERATELY. The suite used to launch with
+        # `executablePath: process.env.SS_CHROMIUM || '/opt/pw-browsers/chromium'` — the session
+        # container's path, absent on a runner — and an empty value would NOT have helped, because
+        # `''` is falsy and `||` falls straight back to the missing path. The suite now resolves:
+        # `SS_CHROMIUM`, else the container path if it exists, else Playwright's own installed
+        # browser, which is what the step above provides. Setting this variable here would defeat
+        # that and point the run at a path that does not exist.
+        run: bash docs/design-system/tools/run-browser-checks.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-checks
+          path: storage/logs/browser-checks*.txt
+          if-no-files-found: ignore
