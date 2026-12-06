@@ -12,13 +12,48 @@ decodes*, and the standing constraint on every answer below is the same pair —
   (`ApiResponser::error()` answers HTTP **200** with `{status: 0}`, so a refusal and an acceptance
   are the same status — which is exactly why a key's MEANING cannot be probed from the status code).
 
-Opened 2026-12-06 by the fulfilment lane (`P04-P2-03`). A row is answered by the lane that owns the
+Opened 2026-12-06 by the fulfilment lane (`P04-P2-03`). **Open rows: none.** `CR-01` was ruled the
+same day it was raised, and its closure records the general point: a row here can be settled by what
+is NOT known about a client, provided the decision does not depend on it. A row is answered by the lane that owns the
 client, in place, with the evidence it measured; the asking lane then implements whichever candidate
 the answer selects, or escalates if the answer selects neither.
 
 ---
 
-## CR-01 — `coupon_discount_amount` on `POST api/{slug}/apply-coupon`: does any client render it, and as money or as a rate?
+## CR-01 — CLOSED 2026-12-06 by owner ruling `D-28`, candidate (B) — `coupon_discount_amount` on `POST api/{slug}/apply-coupon`
+
+> **RULING (`D-28`), verbatim:** *"add `coupon_applied_amount` carrying the money. Do not change what
+> `coupon_discount_amount` returns."*
+>
+> **Why the client measurement did not have to be completed, which is the part worth carrying.** The
+> asking lane measured that the shipped admin app reads neither key (both zero in its `lib/`), but
+> the storefront themes and the Lynomia chat surface are separate clients and were **not** measured
+> — so candidate (A) *"would silently re-price every client that reads that key today and we would
+> learn which ones from a merchant."* **No money is wrong on the wire; only the NAME is**, so
+> backward compatibility decides it without the remaining measurement. A row can therefore be
+> settled by what is NOT known about a client, provided the decision does not depend on it.
+>
+> **IMPLEMENTED in the same change, in full** (`D-28` is not a conservative no-op): the money is
+> published as `coupon_applied_amount`, at the top level and inside the `coupon_info` a client
+> round-trips to `order-save`, derived once from `$coupon_array['amount']` immediately before
+> `apply_coupon()`'s single return rather than copied onto each of the six arms — the same rule that
+> `P4-F118`'s three copies with two signs and `P4-F152`'s four copies with three missing guards were
+> fixed under. The payload's docblock now states, where a reader meets the key, that
+> `coupon_discount_amount` is the configured **RATE** for `percentage` while
+> `order_coupon_details.coupon_discount_amount`, the column of the same name, holds **money**.
+> Pinned by `PreviewAndChargeAgreePerCouponTypeTest::test_the_preview_publishes_the_rate_and_the_money_in_one_response_for_a_percentage_coupon`,
+> which asserts 10.00 against 22.00 on one basket and that **the two keys are different numbers**, so
+> they cannot be "simplified" into one. Mutation-proved both ways: wiring the new key to the
+> configured value fails with *"10.0 is identical to 22.0"*, and removing the keys fails with
+> *"`coupon_applied_amount` is missing"*. No key removed, no key renamed, no status code moved.
+>
+> **What is still unmeasured, recorded rather than closed with the row:** whether any storefront
+> theme or the Lynomia surface reads `coupon_discount_amount` today. If one does, it is reading a
+> rate as money for every `percentage` coupon and `coupon_applied_amount` is the key it should move
+> to. That is a display defect in a client, not a contract question about this payload, and it does
+> not block anything here.
+
+### The original question, kept because it is the evidence the ruling rests on
 
 **Asked by:** fulfilment lane, from finding `P4-F150` in
 `docs/development/phase-4/PHASE-04-FINDINGS-REGISTER.md`. **Owner ruling of 2026-12-06:** *"measure

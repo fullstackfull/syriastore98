@@ -398,8 +398,17 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
      * `P01-SEC-14` D1 writes the money from the server's own verdict, and a display question
      * otherwise.
      *
-     * Reported rather than fixed: which of the two a client should read is a contract question
-     * about a payload the shipped app decodes.
+     * **RULED AS `D-28`, 2026-12-06, AND THE RULING IS CANDIDATE (B):** *"add
+     * `coupon_applied_amount` carrying the money. Do not change what `coupon_discount_amount`
+     * returns."* The shipped admin app reads neither key -- measured, both ZERO in its `lib/` --
+     * but the storefront themes and the Lynomia chat surface are separate clients and were not
+     * measured, so re-pointing the existing key would silently re-price every client reading it
+     * today. **No money is wrong on the wire; only the NAME is.**
+     *
+     * So this case now pins THREE things on one basket where the rate and the money DIFFER, which
+     * is the only kind of basket on which any of it is observable: the rate stays where it was, the
+     * money arrives under the new name, and **the two are asserted to be different numbers** so
+     * that nobody can "simplify" them into one and have the suite agree.
      */
     public function test_the_preview_publishes_the_rate_and_the_money_in_one_response_for_a_percentage_coupon(): void
     {
@@ -429,6 +438,39 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
             . '`order-save` — is built from the same value, which is how a display question gets '
             . 'as far as an order payload. The CHARGE is unaffected: `P01-SEC-14` D1 writes the '
             . 'money from the server\'s own verdict.'
+        );
+
+        // `D-28`: the money now arrives under a name that cannot be read as a rate, at the top
+        // level AND inside the `coupon_info` a client round-trips to `order-save`.
+        foreach ([
+            'coupon_applied_amount' => $preview['data']['coupon_applied_amount'] ?? null,
+            'coupon_info.coupon_applied_amount' => $preview['data']['coupon_info']['coupon_applied_amount'] ?? null,
+        ] as $key => $value) {
+            $this->assertNotNull($value, "`{$key}` is missing. `D-28` adds it; removing it is a "
+                . 'contract break on a key a client may now read.');
+
+            $this->assertSame(22.0, round((float) $value, 2),
+                "`{$key}` must be the MONEY -- 10% of the " . self::BASKET . ' basket, the same '
+                . 'figure as `amount` and as the charge. Reading 10.00 here means it has been '
+                . 'wired to the configured value and the new key is as ambiguous as the old one.');
+        }
+
+        $this->assertNotSame(
+            round((float) ($preview['data']['coupon_discount_amount'] ?? -1), 2),
+            round((float) ($preview['data']['coupon_applied_amount'] ?? -2), 2),
+            'AND THE TWO KEYS MUST BE DIFFERENT NUMBERS ON THIS BASKET. This is the assertion that '
+            . 'stops a later "simplification" of two fields into one: a 10% coupon on a '
+            . self::BASKET . ' basket is the cheapest fixture on which the rate (10.00) and the '
+            . 'money (22.00) cannot be confused, and `fixed product discount` and `flat` both make '
+            . 'them coincide, which is why neither of those types can carry this case.'
+        );
+
+        $this->assertSame(
+            10.0,
+            round((float) ($preview['data']['coupon_info']['coupon_discount_number'] ?? -1), 2),
+            'and `coupon_info.coupon_discount_number` already carried the configured value before '
+            . 'this ruling, under the name `order_coupon_details` uses for it — which is the '
+            . 'evidence that `coupon_discount_amount` is the key whose NAME is wrong, not its value.'
         );
     }
 

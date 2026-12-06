@@ -6167,6 +6167,39 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $coupon_array['coupon_info']['coupon_discount_number'] = SetNumber($coupon->discount_amount ?? 0);
             $coupon_array['coupon_info']['coupon_discount_amount'] = $coupon_array['coupon_discount_amount'];
             $coupon_array['coupon_info']['coupon_final_amount'] =  SetNumber($response->data->coupon_discount_amount ?? 0);
+
+            /*
+             * `D-28` / `P4-F150`, OWNER RULING 2026-12-06 -- WHAT THE TWO KEYS MEAN, BECAUSE ONE OF
+             * THEM IS NAMED AFTER A COLUMN THAT HOLDS SOMETHING ELSE.
+             *
+             * **`coupon_discount_amount` IS THE COUPON'S CONFIGURED VALUE, WHICH FOR
+             * `coupon_type = 'percentage'` IS A RATE -- 10.00 MEANS TEN PER CENT -- AND IT CARRIES
+             * THAT NAME WHILE `order_coupon_details.coupon_discount_amount`, THE COLUMN OF THE SAME
+             * NAME, HOLDS MONEY** (the configured value lives in that table's
+             * `coupon_discount_number`). So on one 10% coupon over a 220.00 basket this payload
+             * answers `coupon_discount_amount` 10.00 and `amount` 22.00, both true to their own
+             * source, and a reader who meets the key before this sentence will read the rate as
+             * money -- which is exactly the mistake `App\Support\Commerce\PrintedCouponFigures`
+             * exists to stop, having been written after *"-22%"* was printed for a 10% coupon.
+             *
+             * THE RULING, verbatim: *"add `coupon_applied_amount` carrying the money. Do not change
+             * what `coupon_discount_amount` returns."* Ground: the shipped admin app reads neither
+             * key (measured: `coupon_discount_amount` and `apply-coupon` both occur ZERO times in
+             * its `lib/`), but the storefront themes and the Lynomia chat surface are separate
+             * clients and were NOT measured, so re-pointing the existing key would silently
+             * re-price every client that reads it today and we would learn which ones from a
+             * merchant. **No money is wrong on the wire -- only the NAME is**, so backward
+             * compatibility decides it.
+             *
+             * ONE ASSIGNMENT, NOT SIX. `$coupon_array['amount']` is the money on every one of the
+             * six arms that reach this return, so the new key is derived here once. Adding it per
+             * arm would be the sixth copy of a figure in a method whose FOUR copies of one flash-sale
+             * collector left THREE of them unguarded (`P4-F152`), and whose scope rule had THREE
+             * copies with two signs (`P4-F118`).
+             */
+            $coupon_array['coupon_applied_amount'] = $coupon_array['amount'];
+            $coupon_array['coupon_info']['coupon_applied_amount'] = $coupon_array['amount'];
+
             return $this->success($coupon_array, __('Coupon code applied successfully.'));
         }
         return $this->error(['message' => __('Invalid coupon code.')], __('Invalid coupon code.'));
