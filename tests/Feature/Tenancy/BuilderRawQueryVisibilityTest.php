@@ -479,7 +479,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
                file measures, bought for two saved round trips on a screen a merchant opens by hand.
                It is four builder `sum()`/`count()` aggregates instead, which reach no raw census and
                run on both engines. */
-            ['app' => 428, 'packages' => 45],
+            /* 428 -> 431 in `app/` on 2026-12-06 [`MKT-003`, lane G]: FOUR NEW AND ONE REMOVED,
+               which is why the net is three and why the pair matters more than the total.
+               `BogoRule::standsDownFor()` walks the ownership chain of one store id -- `stores` by
+               `id`, `users` by `id` for the owner's `plan_id`, `plans` by `id` for the module list,
+               and `product_pricing_rules` by `store_id` -- to answer whether the vendored pricing
+               engine is the authority for that store, so that two engines never discount one
+               basket. The removed one is `LoyaltyProgramme::issueCode()`'s raw `coupons` read,
+               which now goes through `Coupon::findByExactCode()`; it was refused by
+               `CouponDiscountAuthorizationTest` and the chokepoint is the right answer. */
+            ['app' => 431, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

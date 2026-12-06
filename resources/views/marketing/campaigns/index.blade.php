@@ -5,7 +5,7 @@
 @endsection
 
 @section('breadcrumb')
-    <li class="ss-breadcrumb__item"><a href="{{ route('marketing.overview') }}">{{ __('Marketing') }}</a></li>
+    <li class="ss-breadcrumb__item"><a class="ss-breadcrumb__link" href="{{ route('marketing.overview') }}">{{ __('Marketing') }}</a></li>
     <li aria-current="page" class="ss-breadcrumb__item">{{ __('Campaigns') }}</li>
 @endsection
 
@@ -122,7 +122,7 @@
                         </table>
                     </div>
 
-                    {{ $campaigns->links() }}
+                    {{ $campaigns->links('layouts.global-pagination') }}
                 </div>
             </div>
         </div>

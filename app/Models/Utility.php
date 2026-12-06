@@ -3159,6 +3159,8 @@ class Utility extends Model
             "Manage Referrals",
             /* `MKT-005`. The loyalty rules screen. Same treatment, same reason. */
             "Manage Loyalty",
+            /* `MKT-003`. The buy-x-get-y promotion screen. Same treatment, same reason. */
+            "Manage Promotions",
             "Manage Woocommerce",
             "Manage Woocommerce Category",
             "Create Woocommerce Category",
@@ -3455,6 +3457,13 @@ class Utility extends Model
              * run coupons without letting them change the earn rate.
              */
             "Manage Loyalty",
+            /*
+             * `MKT-003`. THE BUY-X-GET-Y PROMOTION, and the strongest case yet for a name of its
+             * own: this rule changes what a shopper is CHARGED at the till, on every basket, with
+             * no code to type and no expiry. A merchant may reasonably let staff run coupons and
+             * flash sales without letting them give stock away.
+             */
+            "Manage Promotions",
             'Manage Flash Sale',
             'Create Flash Sale',
             'Delete Flash Sale',

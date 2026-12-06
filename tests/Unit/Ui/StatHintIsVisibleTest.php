@@ -547,10 +547,17 @@ class StatHintIsVisibleTest extends TestCase
         // WHY THE COUNT DOES NOT MAKE THIS FOUR-PLUS-A-VARIANT: the census reads `:hint=`
         // attributes in source, and the conditional is inside one attribute expression, so a store
         // with nothing omitted and a store with three omitted are the same single hint here.
-        $this->assertCount(26, $hits,
+        /* 26 -> 30 and eleven files -> thirteen [2026-12-06, lane G, `P05-09`]: the campaign
+           composer's four hints. One on `marketing/campaigns/create.blade.php` (how many contacts
+           the chosen segment resolves to, beside the figure, because a preview reading "nobody" is
+           the question that screen raises) and three on `marketing/campaigns/show.blade.php` (sent,
+           failed and suppressed, each saying what the number counted). A RISE is fine -- update the
+           figures and say which views. A DROP means a hint was removed, which is what this ratchet
+           exists to make somebody read. */
+        $this->assertCount(30, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(11, array_unique($hits),
-            'x-ss.stat hints should span eleven files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(13, array_unique($hits),
+            'x-ss.stat hints should span thirteen files: ' . implode(', ', array_unique($hits)));
     }
 }

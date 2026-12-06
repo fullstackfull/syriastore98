@@ -45,8 +45,11 @@ use Illuminate\Support\Facades\DB;
  * customer against the vendored balance, so a first-party row carrying a DIFFERENT chain's balance
  * would report a break in both. It cannot happen: it returns `UNOBSERVABLE` before reading any row
  * when the column is absent, and the column being absent is the only state in which a first-party
- * row can exist. `LoyaltyProgrammeTest::test_no_first_party_row_can_exist_beside_the_vendored_balance`
- * pins it.
+ * row can exist. `LoyaltyProgrammeTest::test_the_programme_stands_down_where_the_vendored_balance_exists`
+ * pins it -- it creates the vendored column, then asserts that not one first-party row is written
+ * while it is there. The citation named a method that does not exist until 2026-12-06, when
+ * `CitedTestMethodsExistTest` found it: a cited test is the load-bearing kind, because a reader
+ * checks the claim by running what it names.
  *
  * -------------------------------------------------------------------------------------------------
  * POLICY DECISIONS
@@ -626,6 +629,15 @@ final class LoyaltyProgramme
      * issuer wrong: `Coupon` carries no global scope at all, so a check without a store predicate
      * asks a platform-wide question and would eventually refuse a code for a reason no merchant can
      * see.
+     *
+     * AND IT GOES THROUGH `Coupon::findByExactCode()` WITH `$activeOnly = false`, which is a
+     * correction: the first version asked `DB::table('coupons')->where('coupon_code', ...)`
+     * directly, and `CouponDiscountAuthorizationTest::test_no_storefront_coupon_code_lookup_bypasses_the_status_gate`
+     * refused it -- rightly, because that census exists to keep ONE chokepoint for narrowing a
+     * coupon by its code, and a ninth lookup outside it is how the status gate stops covering
+     * everything. The third argument is the whole point here: a code held by a DEACTIVATED coupon
+     * is still taken, so this is the one caller that must see past the status gate, and saying so
+     * through the helper's own parameter is better than saying it in a comment beside a raw query.
      */
     private function issueCode(): ?string
     {
@@ -638,10 +650,11 @@ final class LoyaltyProgramme
                 $code .= self::CODE_ALPHABET[random_int(0, $alphabetSize - 1)];
             }
 
-            $taken = DB::table('coupons')
-                ->where('store_id', $this->storeId)
-                ->where('coupon_code', $code)
-                ->exists();
+            $taken = Coupon::findByExactCode(
+                $code,
+                fn ($query) => $query->where('store_id', $this->storeId),
+                false,
+            ) !== null;
 
             if (! $taken) {
                 return $code;

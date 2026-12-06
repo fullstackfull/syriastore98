@@ -2411,6 +2411,23 @@ Route::get(
     Route::post('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'store'])
         ->name('marketing.loyalty.store');
 
+    /*
+     * `MKT-003` — «اشترِ واحصل على هدية». THE MERCHANT'S BUY-X-GET-Y PROMOTION. ONE READ, ONE WRITE.
+     *
+     * THE RULE IS FIRST PARTY AND THE ARITHMETIC IS NOT HERE. `App\Support\Promotions\BogoRule`
+     * carries the rule and the measurement that refutes the one-line alternative (the vendored
+     * pricing engine contains the string `variant` zero times, so handing variant lines to it
+     * would price them off the product row); `App\Services\Commerce\BogoBasketAllocator` decides
+     * which units are free, in integer minor units.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Promotions` — its own name, seeded on every login by `Utility::addNewData()`.
+     */
+    Route::get('marketing/promotions', [\App\Http\Controllers\BogoPromotionController::class, 'index'])
+        ->name('marketing.promotions.index');
+    Route::post('marketing/promotions', [\App\Http\Controllers\BogoPromotionController::class, 'store'])
+        ->name('marketing.promotions.store');
+
     // Customer Route
     /*
      * P2.5-PKG-C (F-C-04). `except(['edit','update'])`, because `CustomerController` has NEITHER

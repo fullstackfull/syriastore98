@@ -1269,7 +1269,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            would have added two dynamic raw projections to the blind spot
            `BuilderRawQueryVisibilityTest` measures, to save two round trips on a screen a merchant
            opens by hand. It is four builder aggregates instead. */
-        $this->assertSame(['app' => 428, 'packages' => 45], $perDir,
+        /* 428 -> 431 in `app/` on 2026-12-06 [`MKT-003`, lane G]: FOUR NEW AND ONE REMOVED,
+           which is why the net is three and why the pair matters more than the total.
+           `BogoRule::standsDownFor()` walks the ownership chain of one store id -- `stores` by
+           `id`, `users` by `id` for the owner's `plan_id`, `plans` by `id` for the module list,
+           and `product_pricing_rules` by `store_id` -- to answer whether the vendored pricing
+           engine is the authority for that store, so that two engines never discount one
+           basket. The removed one is `LoyaltyProgramme::issueCode()`'s raw `coupons` read,
+           which now goes through `Coupon::findByExactCode()`; it was refused by
+           `CouponDiscountAuthorizationTest` and the chokepoint is the right answer. */
+        $this->assertSame(['app' => 431, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1502,7 +1511,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 422 + 45. Follows the per-directory map above and is its sum by construction.
         // 467 -> 473 [2026-12-06, `MKT-005`, lane G]: the six `LoyaltyProgramme` statements --
         // 428 + 45. Follows the per-directory map above and is its sum by construction.
-        $this->assertSame(473, array_sum($perDir));
+        // 473 -> 476 [2026-12-06, `MKT-003`, lane G]: four new `BogoRule` statements less the raw
+        // `coupons` read that became `Coupon::findByExactCode()` -- 431 + 45. Follows the
+        // per-directory map above and is its sum by construction.
+        $this->assertSame(476, array_sum($perDir));
     }
 
     /**
@@ -1631,10 +1643,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'cost_setting' => [1, 1],
         // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsCampaign (the row named by `id`; compared to the caller's tenant)
             'coupon_requests' => [3, 3],
-            /* 2 -> 3 [2026-12-06, `MKT-005`]: `LoyaltyProgramme::issueCode()`, the per-store
+            /* 3 -> 2 [2026-12-06, `MKT-003`, lane G]: the `MKT-005` entry below is WITHDRAWN.
+               `LoyaltyProgramme::issueCode()`'s per-store uniqueness check is now
+               `Coupon::findByExactCode($code, fn ($q) => $q->where('store_id', ...), false)` --
+               the same chokepoint every other coupon lookup uses -- so the raw statement is gone.
+               It was not a style preference: `CouponDiscountAuthorizationTest` refuses a raw
+               `coupons` read by code, and the chokepoint is also where the portable exact-match
+               lives (a `BINARY` comparison is MySQL-only, which is what made `apply_coupon`
+               untestable before P01-SEC-14 C4).
+
+               2 -> 3 [2026-12-06, `MKT-005`]: `LoyaltyProgramme::issueCode()`, the per-store
                uniqueness check for a redemption code. `Coupon` carries no global scope at all,
                so a check without a store predicate would ask a platform-wide question. */
-            'coupons' => [3, 0],
+            'coupons' => [2, 0],
             'currency' => [3, 3],
             'customers' => [9, 3],   // 5 -> 6 with P1-SEC-04 ModuleStorefrontInputGuard::customerBelongsTo (it READS `store_id` as the value to compare); 6 -> 7 with the follow-up's sameShopperInStore, WITH a store_id predicate -- so the unscoped column does not move either time; 7 -> 8 with P4-F132's ownership predicate in OrderController::store(), which is `where('id', ...)->where('store_id', $ssOrderStoreId)` -- the unscoped half does not move for that one either
             // NEW WITH P1-INV-20, and the only WRITE in this population.
@@ -1874,13 +1895,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `PlatformOperatorOnly` on the route AND the same test again in the handler. It is NOT a
            tenant check and is not used as one -- the tenant boundary for a targeted announcement
            is enforced on the READ side by `AnnouncementAudience::reaches()`. */
-        'plans' => [1, 1],
+        /* 1 -> 2 and the unscoped half 1 -> 2 [2026-12-06, `MKT-003`, lane G]:
+           `BogoRule::standsDownFor()` reads one plan's `modules` by `id`, to find out whether the
+           vendored `ProductPricing` engine is installed for the store's owner. UNSCOPED BY DESIGN
+           and unscopable: `plans` has no `store_id` column -- a plan belongs to the platform, not
+           to a store. The id is not request input; it comes from the owner row the previous
+           statement in that chain read, which came from the store id the handler had already
+           resolved from the authenticated principal. */
+        'plans' => [2, 2],
         /* 5 -> 6 on 2026-12-05 [OPS-001, lane G]: the per-reason count in
            `SaasOperationsProbe::integrationFailureReasons()`, which surfaces WHY the mail, SMS
            and payment-verification rails failed. Store-less like the other five -- the table has
            no `store_id` column. */
         'platform_integration_failures' => [6, 6],
         'platform_pilot_group_members' => [1, 0],
+        /* NEW [2026-12-06, `MKT-003`, lane G]: `BogoRule::standsDownFor()`'s existence check,
+           `where('store_id', $storeId)->exists()`, so SCOPED and the unscoped half is 0 -- which is
+           the assertion that matters. The table belongs to a vendored module and may not exist at
+           all, which is why the method asks `Schema::hasTable()` first: on a platform without the
+           module the answer is "no authority here" rather than an exception. The question it
+           answers is deliberately narrow -- does THIS store have pricing rules of its own -- and a
+           census reader should note that reading the table WITHOUT the predicate would stand every
+           store's promotion down because one store had a rule. */
+        'product_pricing_rules' => [1, 0],
         'product_variants' => [3, 0],   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
             'products' => [14, 3],    // 13 -> 14 [2026-12-04, `P04-CH-01` / `CHAN-001`..`CHAN-004`]: `MerchantChannelController::rules()`'s catalogue read for the per-channel rules screen, WITH a `store_id` predicate taken from `MerchantChannelAccess::storeIdFor()` and never from request input, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only; the screen writes through `ChannelCatalogue::setRule()`, which asks `productBelongsToStore()` before it writes. Raw rather than Eloquent for the reason this table makes unavoidable: `Product` is `Cachable` AND absent from `scoped_models`, so an Eloquent read would add no tenant predicate of its own and could still answer from a cache. // 12 -> 13 [2026-11-27, P04-P4-02 / INV-001]: the `products.product_stock` half of `WarehouseInventory::totalFor()`, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only. `products.product_stock` remains the single authoritative sellable total and the warehouse dimension derives its default warehouse's figure from it rather than storing a second one (ARCH-002). 11 -> 12 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::productCodes()` reads `products.product_code` (the ProductBarCode module's column, behind `Schema::hasColumn`) for the order's own line items, WITH a `store_id` predicate against the ORDER's store, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. 10 -> 11 [2026-11-25, GAP-221 / ANA-002]: `TopSellersByOrderCount:136`'s dimension-by-product lookup, WITH a `store_id` predicate at :137, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. Only ONE of that class's two statements lands here: the other names its table through a `$table` VARIABLE (`categories` or `product_brands`), so it is not a literal this per-table map can key on, and it is counted in the per-directory total above instead. It too carries a `store_id` predicate. 9 -> 10 [2026-11-23, ANA-TOP part 4]: `DimensionPeriodRevenue::forOrders()` resolves every product the orders name in ONE query WITH a store_id predicate, replacing a `Product::find()` per ORDER LINE in eight report branches. That `find()` is why a line naming another tenant's product was attributed by the FOREIGN catalogue's category_id/brand_id -- `Product` registers no StoreScope and is absent from scoped_models. THE UNSCOPED HALF STAYS AT 3. 10 -> 9 [2026-11-22, P1-SEC-69 c after review]: the guard's two ownership limbs became one `exists()` when the product rule became "one canonical id" -- see the per-directory note above. The unscoped half is unchanged at 3, as it was when they arrived. 8 -> 10 total [2026-11-22, P1-SEC-69 c] with CampaignIntentOwnershipGuard's two ownership limbs over the product ids a campaign names. BOTH carry a `store_id` comparison -- built from the store the caller was just authorised for, never from request input -- so THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters. 7 -> 8 total [2026-11-11, P1-SEC-61] with AuctionBidIdentityGuard::logSlugCollision()'s twin lookup, WITH a store_id predicate -- it asks whether the ROUTED store holds its own product under the colliding slug, so THE UNSCOPED HALF STAYS AT 3, which is again the assertion that matters. 1 -> 2 with P1-SEC-04 ModuleStorefrontInputGuard::productOfStoreOrAbsent, WITH a store_id predicate -- the product must be the slug store's own. 5 -> 6 total [2026-10-30, F207 / D-29.2] with ModuleResourceOwnershipGuard:523's existence check; THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters -- the new site names `store_id`. 6 -> 7 [2026-11-01, F242] with TopSellersByRevenue:106's dimension lookup, AGAIN WITH a store_id predicate, so the unscoped half still does not move
         'product_variants' => [6, 0],   // 3 -> 6 [2026-12-05, lane C-INV]: three, one each from `InventoryController`, `WarehouseInventory` and `InventoryQuantities`, all reading a variant's stock for the warehouse dimension and the quantity source. ALL THREE CARRY A `store_id` PREDICATE, so THE UNSCOPED HALF STAYS AT 0 -- which is the assertion that matters. See the per-directory note above for why this landed eleven statements late.   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
@@ -1998,7 +2035,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                predicate would compare the column with itself, exactly as the P1-SEC-69 pair below
                records; what makes it safe is that it returns a boolean to a `PlatformOperatorOnly`
                screen and that the READ side, not this, decides who an announcement reaches. */
-            'stores' => [33, 32],    // 31 -> 33 and the unscoped half 30 -> 32 [2026-12-04, `P04-CH-01`]: `MerchantChannelAccess`'s two `stores` reads -- the principal's OWNED SET by `created_by` (from `creatorId()`, with the tenant root required to be a type-`admin` row per P1-SEC-67b) and the existence check on an operator's `current_store` pointer. UNSCOPED BY DESIGN, like every other entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes them safe is the comparison that follows -- the `created_by` value comes from the authenticated principal's own `creatorId()`, never from the request, and the pointer is used only to CHOOSE WITHIN the owned set, never to widen it. `users.type` is read separately (that row moves too) precisely so a self-demoted merchant cannot resolve the operator's stores. // 29 -> 31 and the unscoped half 28 -> 30 [2026-12-03, P1-SEC-97/99]: ModuleAdministrativeRouteGuard's two `stores` reads BY SLUG -- the stored-slug SHAPE check and the `tenant-store-slug:` ownership read. Unscoped BY DESIGN: the row IS the store. See OwnedPathRawQueryInventoryTest's 47 -> 49 note. // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
+            /* 33 -> 34 and the unscoped half 32 -> 33 [2026-12-06, `MKT-003`, lane G]:
+               `BogoRule::standsDownFor()` reads the store's `created_by` by `id`, the first step of
+               the ownership chain that decides whether the vendored pricing engine is the authority
+               for it. UNSCOPED BY DESIGN like every other entry in this row: the row IS the store,
+               so a `store_id` predicate would compare the column with itself. The id is the one the
+               handler already resolved from the authenticated principal, never request input --
+               `BogoPromotionController::resolveStore()` takes it from
+               `OperatorStoreSelection::reportStoreId()`, and the two basket readers take it from
+               the store the slug resolved. */
+            'stores' => [34, 33],    // 31 -> 33 and the unscoped half 30 -> 32 [2026-12-04, `P04-CH-01`]: `MerchantChannelAccess`'s two `stores` reads -- the principal's OWNED SET by `created_by` (from `creatorId()`, with the tenant root required to be a type-`admin` row per P1-SEC-67b) and the existence check on an operator's `current_store` pointer. UNSCOPED BY DESIGN, like every other entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes them safe is the comparison that follows -- the `created_by` value comes from the authenticated principal's own `creatorId()`, never from the request, and the pointer is used only to CHOOSE WITHIN the owned set, never to widen it. `users.type` is read separately (that row moves too) precisely so a self-demoted merchant cannot resolve the operator's stores. // 29 -> 31 and the unscoped half 28 -> 30 [2026-12-03, P1-SEC-97/99]: ModuleAdministrativeRouteGuard's two `stores` reads BY SLUG -- the stored-slug SHAPE check and the `tenant-store-slug:` ownership read. Unscoped BY DESIGN: the row IS the store. See OwnedPathRawQueryInventoryTest's 47 -> 49 note. // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
                                      // 20 -> 23 and 20 -> 22 with ModuleStorefrontInputGuard: two slug resolutions (no store_id to predicate on yet) and the thread read's by-id lookup, whose statement names `store_id` because the id comes from the body and is compared, not trusted
             // [1, 0], DOWN FROM [2, 0]. The remaining raw statement is the READ at
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
@@ -2037,7 +2083,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                inflate the finding -- and the query is narrowed by `whereIn('id', ...)` to ids that
                are already in `documentation_reviewers`, a table only the platform operator can
                write. It returns `name` keyed by id and nothing else, to an operator-only screen. */
-            'users' => [9, 9],    // 8 -> 9, unscoped half 8 -> 9 [2026-12-04, `P04-CH-01`]: `MerchantChannelAccess::rootIsAMerchant()` reads one `users.type` by id. There is no `store_id` column on `users` at all, so this cannot be scoped and the table is already in this file's not-discriminated set. It exists BECAUSE of P1-SEC-67b: `creatorId()` returns `created_by` for a non-admin type, every merchant has `created_by = 1`, and a merchant can demote their own type through the product -- so without this read the owned-set query would answer the OPERATOR's stores for a demoted principal. `UserPolicy::tenantRootIsAMerchant()` and `StoreScope::rootIsAMerchant()` ask the same question for the same reason.
+            /* 9 -> 10 and the unscoped half 9 -> 10 [2026-12-06, `MKT-003`, lane G]:
+               `BogoRule::standsDownFor()` reads one owner's `plan_id` by `id`. There is no
+               `store_id` column on `users` at all, so this cannot be scoped and the table is
+               already in this file's not-discriminated set. The id comes from the `stores` row read
+               one statement earlier, not from the request. */
+            'users' => [10, 10],    // 8 -> 9, unscoped half 8 -> 9 [2026-12-04, `P04-CH-01`]: `MerchantChannelAccess::rootIsAMerchant()` reads one `users.type` by id. There is no `store_id` column on `users` at all, so this cannot be scoped and the table is already in this file's not-discriminated set. It exists BECAUSE of P1-SEC-67b: `creatorId()` returns `created_by` for a non-admin type, every merchant has `created_by = 1`, and a merchant can demote their own type through the product -- so without this read the owned-set query would answer the OPERATOR's stores for a demoted principal. `UserPolicy::tenantRootIsAMerchant()` and `StoreScope::rootIsAMerchant()` ask the same question for the same reason.
             /* ---------------------------------------------------------------------------------
                NEW ON 2026-11-26 [PRICE-006, the integration reconciliation], AND UNSCOPED BY
                DESIGN -- the same shape as `auction_product_bids` at the top of this map, and for
@@ -2335,10 +2386,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // name their table as a quoted literal, so every one of them reaches this attributable
         // subtotal as well as the entry-point total -- `affiliate_transactions` 4 -> 8 and
         // `audit_logs` 2 -> 3. Derived from the map above, not confirmed against it.
+        // 280 -> 283 [2026-12-06, `MKT-003`, lane G]: `BogoRule::standsDownFor()`'s four statements
+        // all name their table as a quoted literal, so all four reach this attributable subtotal
+        // (`stores` 33 -> 34, `users` 9 -> 10, `plans` 1 -> 2, `product_pricing_rules` new at 1),
+        // and `coupons` goes 3 -> 2 as `LoyaltyProgramme::issueCode()`'s raw read becomes
+        // `Coupon::findByExactCode()`. Net +3, the same net the per-directory total above asserts.
+        // Derived from the map above, not confirmed against it.
         // 274 -> 280 [2026-12-06, `MKT-005`, lane G]: all six `LoyaltyProgramme` statements name
         // their table as a quoted literal, so every one reaches this attributable subtotal --
         // `loyalty_point_transactions` 1 -> 6 and `coupons` 2 -> 3. Derived from the map above.
-        $this->assertSame(280, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        $this->assertSame(283, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2533,7 +2590,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            REACH rather than statements -- the SLA reply read is unscoped, so it moves this and not
            only the total. Its two reasons (the caller has confined the ticket; `store_id` on old
            `support_conversions` rows held the ACTOR's store) are in the per-table row above. */
-        $this->assertSame(122, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 122 -> 125 [2026-12-06, `MKT-003`, lane G]: THE FIGURE TO READ FOR THIS CHANGE, because
+           it counts REACH rather than statements. Three of `BogoRule::standsDownFor()`'s four
+           statements land here -- `stores` by `id`, `users` by `id`, `plans` by `id` -- and none of
+           the three CAN be scoped: `users` and `plans` have no `store_id` column at all, and on
+           `stores` the row IS the store, so a predicate would compare the column with itself. What
+           makes the chain safe is not a predicate but where the first id comes from: the store the
+           handler already resolved from the authenticated principal, never request input. The
+           fourth statement, on `product_pricing_rules`, DOES carry `where('store_id', ...)` and so
+           does not move this figure -- which is the division this number exists to make visible. */
+        $this->assertSame(125, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**

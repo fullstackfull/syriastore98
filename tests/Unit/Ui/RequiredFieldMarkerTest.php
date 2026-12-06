@@ -279,7 +279,21 @@ class RequiredFieldMarkerTest extends TestCase
            this file records that happening (see the notes above). They now carry the marker AND
            `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
            announced as well as drawn. */
-        $this->assertSame(190, $withMarker + count($without), sprintf(
+        /* 190 -> 193 [2026-12-06, lane G, `P05-09` + `MKT-007`], AND THE SPLIT IS MEASURED RATHER
+           THAN COUNTED FROM THE MARKUP, because the two disagree. The two screens add FIVE required
+           controls between them -- the campaign composer's name, subject and message
+           (`marketing/campaigns/create.blade.php`) and the recovery automation's minimum interval
+           and daily cap (`recovery_queue/index.blade.php`) -- and the detector finds THREE. Taken
+           out one at a time it reads 192 without the composer and 191 without the recovery queue,
+           so the composer's three controls resolve to ONE detected field and the queue's two to
+           two: this census judges per BLOCK, which its own note above records, and a reader
+           attributing the rise from the `required` attributes would have written 195 here and been
+           wrong by two in the direction that makes the ratchet vacuous.
+
+           BOTH RECOVERY-QUEUE LABELS SHIPPED UNMARKED and this ratchet is what caught them, which
+           is the fourth time this file records that happening: they now carry the marker, and the
+           `required` attribute on each input is what announces the constraint. */
+        $this->assertSame(193, $withMarker + count($without), sprintf(
             'The detector now finds %d required merchant fields; it measured 190 after '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '

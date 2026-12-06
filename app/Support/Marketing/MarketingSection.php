@@ -168,6 +168,21 @@ final class MarketingSection
             'description' => 'What your customers earn for shopping with you, and what a point is worth when they spend it.',
             'gate' => 'screen_access',
         ],
+        /*
+         * `MKT-003`. THE PROMOTION SITS NEXT TO COUPONS AND BEFORE THEM, because it is the discount
+         * a shopper does not have to know about: it resolves first and a coupon then applies to
+         * what is left to pay. `Manage Promotions` and not `Manage Marketing`, for the fourth time
+         * and the same reason as the three tiles above.
+         */
+        [
+            'name' => 'marketing_promotions',
+            'title' => 'Buy and get free',
+            'route' => 'marketing.promotions.index',
+            'permission' => 'Manage Promotions',
+            'icon' => 'gift',
+            'description' => 'Give an item away when a shopper buys enough of them. The cheapest qualifying item is the free one.',
+            'gate' => 'screen_access',
+        ],
         [
             'name' => 'coupon',
             'title' => 'Coupons',

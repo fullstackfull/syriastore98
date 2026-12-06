@@ -964,12 +964,32 @@ $menu->add([
             'permission' => 'Manage Loyalty'
         ]);
 
+        /*
+         * `MKT-003`. THE PROMOTION, BEFORE COUPONS, because that is the order the basket resolves
+         * them in: a free item comes off first and a coupon then applies to what is left to pay.
+         * The five items below each moved down one so that the menu reads in the order a shopper's
+         * basket is priced. `Manage Promotions` and not `Manage Marketing` -- see
+         * `BogoPromotionController::PERMISSION`.
+         */
+        $menu->add([
+            'title' => __('Buy and get free'),
+            'icon' => 'gift',
+            'name' => 'marketing_promotions',
+            'parent' => 'marketing',
+            'order' => 4,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'marketing.promotions.index',
+            'module' => $module,
+            'permission' => 'Manage Promotions'
+        ]);
+
         $menu->add([
             'title' => __('Coupon'),
             'icon' => 'home',
             'name' => 'coupon',
             'parent' => 'marketing',
-            'order' => 4,
+            'order' => 5,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'coupon.index',
@@ -982,7 +1002,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'newsletter',
             'parent' => 'marketing',
-            'order' => 5,
+            'order' => 6,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'newsletter.index',
@@ -994,7 +1014,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'flashsale',
             'parent' => 'marketing',
-            'order' => 6,
+            'order' => 7,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'flash-sale.index',
@@ -1007,7 +1027,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'wishlist',
             'parent' => 'marketing',
-            'order' => 7,
+            'order' => 8,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'wishlist.index',
@@ -1020,7 +1040,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'abandon_cart',
             'parent' => 'marketing',
-            'order' => 8,
+            'order' => 9,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'abandon.carts.handled',

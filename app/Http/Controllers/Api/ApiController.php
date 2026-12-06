@@ -1223,6 +1223,63 @@ public function saveStoreFcmToken(Request $request)
          * method publishes it as `coupon_info.coupon_final_amount` and the shipped Flutter app reads
          * that key. Changing what it means is a contract change, not a fix.
          */
+        /*
+         * `MKT-003` -- BOGO RESOLVES FIRST, AND THE COUPON THEN APPLIES TO WHAT REMAINS PAYABLE.
+         *
+         * THE SIGNED-IN TWIN of the block in `Cart::cart_list_cookie()`, and it must stay a twin:
+         * CLAUDE.md and this method's own tax note both record a guest / signed-in asymmetry that
+         * charged two shoppers differently for the same basket. Full reasoning, the refuted
+         * one-line alternative and the one-authority boundary are in
+         * {@see \App\Support\Promotions\BogoRule}.
+         *
+         * THIS IS ALSO THE ORDER PATH. `place_order()` prices through this method, so a line
+         * figure reduced here is the figure written to the order -- which is what makes the shopper
+         * charged what the basket showed them rather than discounted twice or not at all.
+         */
+        $ssBogoRule = \App\Support\Promotions\BogoRule::forStore((int) $store_id);
+
+        $ssBogo = \App\Support\Promotions\BogoRule::standsDownFor((int) $store_id)
+            ? \App\Services\Commerce\BogoBasketAllocator::none()
+            : \App\Services\Commerce\BogoBasketAllocator::forBasket($ssBogoRule, $coupon_lines);
+
+        foreach ($coupon_lines as $ssIndex => $ssBogoLine) {
+            $ssFree = $ssBogo->discountForLine($ssIndex);
+
+            if ($ssFree <= 0.0) {
+                continue;
+            }
+
+            $coupon_lines[$ssIndex]['final_price'] = max(0.0, (float) $ssBogoLine['final_price'] - $ssFree);
+            /*
+             * THE LINE IS CARRIED AS A DISCOUNT, NOT AS A LOWER PRICE, AND THE DIFFERENCE IS REAL
+             * MONEY. Measured 2026-12-06 on a 10% exclusive band.
+             *
+             * `SingleTaxApplication::lineComponents()` decides whether a line carries an embedded
+             * band by ASKING `Product::ProductPrice()` for the line and comparing its answer with
+             * the `pre_discount` it was handed -- the self-check that keeps it from inverting a
+             * price another engine produced. Reducing `final_price` alone therefore makes the
+             * comparison FAIL: the engine answers 330.00, the cart hands it 220.00, the line is
+             * reported as carrying no band, and the band is ADDED on top instead of extracted --
+             * 22.00 of tax where 20.00 is owed, on a basket whose Total row says 220.00. A
+             * promotion silently became a tax rise and an incoherent totals column.
+             *
+             * So the per-line figure is ALSO kept, and the tax call below adds it back into
+             * `pre_discount` while adding it to `discount` -- exactly how the coupon's share is
+             * already carried. `grossAfterDiscount` is unchanged, the self-check matches the engine
+             * again, and the band is extracted from what the shopper actually pays.
+             * `BogoBasketPricingTest::test_the_promotion_reduces_what_is_taxed_and_not_only_the_total`
+             * pins both figures.
+             */
+            $coupon_lines[$ssIndex]['bogo_discount'] = $ssFree;
+
+            if (isset($cart_array['product_list'][$ssIndex])) {
+                $cart_array['product_list'][$ssIndex]['bogo_discount'] = SetNumber($ssFree);
+            }
+        }
+
+        $ssBogoPrice = $ssBogo->total();
+        $cart_final_price = max(0.0, (float) $cart_final_price - $ssBogoPrice);
+
         $coupon = null;
 
         if (isset($request['coupon_code'])) {
@@ -1274,9 +1331,13 @@ public function saveStoreFcmToken(Request $request)
                 $tax_id = $line['tax_id'];
             }
 
+            /* MKT-003: the promotion is this line's FIRST discount -- see the note at the
+               allocation block above for the measured reason it is carried this way. */
+            $ssLineBogo = max(0.0, (float) ($line['bogo_discount'] ?? 0));
+
             $taxSplit = \App\Support\Commerce\SingleTaxApplication::lineComponents([
-                'pre_discount' => $linePrice,
-                'discount' => $discount,
+                'pre_discount' => $linePrice + $ssLineBogo,
+                'discount' => $discount + $ssLineBogo,
                 'product_id' => $line['product_id'],
                 'variant_id' => $line['variant_id'] ?? 0,
                 'qty' => $line['qty'] ?? 0,
@@ -1421,6 +1482,13 @@ public function saveStoreFcmToken(Request $request)
         $cart_array['net_product_price'] = SetNumber(max(0.0, $merchandise_charge - $tax_price));
         $cart_array['sub_total'] = $after_discount_final_price;
         $cart_array['total_coupon_price'] = $coupon_price;
+        /*
+         * `MKT-003` -- THREE ADDITIVE KEYS, the twin of the ones in `Cart::cart_list_cookie()`. No
+         * existing key's meaning changes: `total_coupon_price` is still the COUPON alone.
+         */
+        $cart_array['total_bogo_price'] = SetNumber($ssBogoPrice);
+        $cart_array['bogo_free_units'] = $ssBogo->freeUnits();
+        $cart_array['bogo_sentence'] = $ssBogo->discountsAnything() ? $ssBogoRule->sentence() : '';
         $cart_array['shipping_original_price'] = $shipping_price;
         $cart_array['coupon_code'] =  $request['coupon_code'] ?? null;
 
