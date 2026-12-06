@@ -81,9 +81,32 @@
                                         </tr>
                                     @endforeach
                                 @else
+                                    {{-- P02-I3 residual. TWO DEFECTS IN ONE ELEMENT, and the
+                                         second is the one no screenshot shows. This was
+                                         `<h6 class="text-center">{{ __('No Data found') }}</h6>`:
+                                         it said only that there was nothing, AND it put a message
+                                         into the document outline of a reports screen and into a
+                                         screen reader's heading list, between the real headings.
+                                         `dashboard.blade.php`'s own comment records fixing exactly
+                                         this for its table cells -- "A TABLE CELL'S VALUE IS NOT A
+                                         HEADING" -- and the empty branch of this table had the
+                                         same shape. `<x-ss.empty>` renders the sentence as a
+                                         paragraph and carries the next step beside it.
+
+                                         `colspan` IS WHAT MAKES THIS WORK ON A PHONE. This table
+                                         is now `.ss-table--stack`, and `labelTableCells()` gives a
+                                         cell whose colspan is greater than 1 an EMPTY
+                                         `data-ss-label` -- deliberately, after a measured defect in
+                                         which an empty-state sentence was broken
+                                         character-by-character into 55% of a card whose label
+                                         column read "ID". So the state renders full width with no
+                                         label, which is what it wants. --}}
                                     <tr>
                                         <td colspan="2">
-                                            <h6 class="text-center">{{ __('No Data found') }}</h6>
+                                            <x-ss.empty
+                                                :title="__('No Data found')"
+                                                :body="__('Visits are recorded once your storefront is published and a shopper opens it. Figures appear here the next time this page is loaded.')"
+                                                icon="chart-line" />
                                         </td>
                                     </tr>
                                 @endif

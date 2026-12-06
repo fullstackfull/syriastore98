@@ -123,6 +123,32 @@ class ArabicUiCoverageTest extends TestCase
         'resources/views/analytics/*.blade.php',
         'resources/views/platform/*.blade.php',
 
+        /*
+         * ADDED 2026-12-06, and this time the list was at fault with a LIVE defect behind it
+         * rather than a latent one -- the fourth time, by this file's own count.
+         *
+         * `P2.5-TBL-RESIDUAL` brought four hand-written merchant tables onto the design system,
+         * and measuring their translation keys afterwards found **NINE of the 28 keys in
+         * `resources/views/delivery-syria/index.blade.php` absent from `ar.json`**: `Balance`,
+         * `Parcels`, `parcels`, `Awaiting Transfer`, `Transferred`, `Tracking ID`,
+         * `Delivery Charge`, `No parcels found.` and `No wallet balance is available.` So an
+         * Arabic merchant read five of the parcels table's column headers, BOTH of its tab labels
+         * and its pagination count in English, on a live screen reached from the sidebar.
+         *
+         * `analytics/*` was already here and measured 0 missing, which is the control: the gap was
+         * the glob list, not the authors' discipline.
+         *
+         * MEASURED AFTER TRANSLATING THE NINE, before adding these three lines: delivery-syria 30
+         * keys / 0 missing, kyc 77 / 0, theme_analytic 35 / 0. So two of the three are latent
+         * gaps being closed and one was a live defect being fixed. `theme_analytic.blade.php` is
+         * named as a FILE because it sits at the `resources/views` root, where a directory glob
+         * cannot reach it -- the same non-recursive trap the `platform/content/` comment above
+         * records, in the other direction.
+         */
+        'resources/views/delivery-syria/*.blade.php',
+        'resources/views/kyc/*.blade.php',
+        'resources/views/theme_analytic.blade.php',
+
         // ADDED WITH THE SURFACE ITSELF (MKT-004, 2026-11-21), which is the only time this list has
         // ever been widened BEFORE a gap existed rather than after one was measured. This file's own
         // comments call out twice that a coverage test is only as wide as its list and that a narrow

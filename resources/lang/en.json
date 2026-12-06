@@ -6718,5 +6718,18 @@
     "One of those products is not in your store.": "One of those products is not in your store.",
     "One of those products no longer exists.": "One of those products no longer exists.",
     "That pricing rule is not available in your store.": "That pricing rule is not available in your store.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen."
+    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen.",
+    "Balance": "Balance",
+    "Parcels": "Parcels",
+    "parcels": "parcels",
+    "Awaiting Transfer": "Awaiting Transfer",
+    "Transferred": "Transferred",
+    "Tracking ID": "Tracking ID",
+    "Delivery Charge": "Delivery Charge",
+    "No parcels found.": "No parcels found.",
+    "No wallet balance is available.": "No wallet balance is available.",
+    "A parcel appears here once an order is handed to Delivery Syria. Use the two tabs above to switch between parcels awaiting transfer and those already transferred.": "A parcel appears here once an order is handed to Delivery Syria. Use the two tabs above to switch between parcels awaiting transfer and those already transferred.",
+    "A balance appears here once Delivery Syria has settled a collected-on-delivery payment to your account.": "A balance appears here once Delivery Syria has settled a collected-on-delivery payment to your account.",
+    "Visits are recorded once your storefront is published and a shopper opens it. Figures appear here the next time this page is loaded.": "Visits are recorded once your storefront is published and a shopper opens it. Figures appear here the next time this page is loaded.",
+    "Use the form below to have this report e-mailed to you on a schedule.": "Use the form below to have this report e-mailed to you on a schedule."
 }

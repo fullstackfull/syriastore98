@@ -164,6 +164,62 @@ class MerchantResidualTablesRenderTest extends SecurityTestCase
             . 'GAP-378 mechanism that pushed /platform/approvals sideways by 484px at 390px');
     }
 
+    /**
+     * P02-I3 residual — THE EMPTY STATE, DRIVEN, AND IN ARABIC.
+     *
+     * The same screen with NO schedule seeded. `P02-I3` is `VERIFIED COMPLETE` through
+     * `dataTableEmptyState()`, which is wired into `buildDataTable()` and therefore reaches only
+     * tables that go through `<x-datatable>` — so this screen, whose tables are hand-written, got
+     * none of it and said `You have no scheduled exports.` and nothing about what to do, directly
+     * above the form that does it.
+     *
+     * THE ARABIC LEG IS THE ONE THAT MATTERS HERE, and it is why this is a render test rather than
+     * a source test: the new sentence has to reach the page TRANSLATED. A literal, or a key
+     * missing from `ar.json`, renders English under `lang="ar"` while every source assertion
+     * passes — which is exactly how nine strings on `/delivery-syria` survived.
+     *
+     * @dataProvider combinations
+     */
+    public function test_the_analytics_empty_state_says_what_to_do_next(string $language, bool $rtl, bool $dark): void
+    {
+        [$merchant] = $this->makeTenant();
+        $this->grantPermission($merchant, 'Manage Reports');
+
+        $merchant->language = $language;
+        $merchant->save();
+
+        if ($dark) {
+            $this->darkMode($merchant);
+        }
+
+        $body = $this->renderAsMerchant($merchant, '/analytics', $rtl, $dark);
+
+        $this->assertStringContainsString('ss-empty', $body,
+            'the scheduled-exports panel has no `<x-ss.empty>` on a screen with no schedules, so '
+            . 'its empty branch is hand-written markup again');
+
+        // The NEXT STEP, in the language of the leg. `__()` is re-resolved here against the locale
+        // `renderAsMerchant()` has just set, so this asserts the rendered string and not a
+        // hard-coded English one.
+        $this->assertStringContainsString(
+            e(__('Use the form below to have this report e-mailed to you on a schedule.')),
+            $body,
+            'the empty state does not say what to do next in this language. In the Arabic leg '
+            . 'that means the key is missing from `ar.json` and the page is showing English'
+        );
+
+        if ($rtl) {
+            // PREMISE FOR THE ARABIC LEG: the sentence really is Arabic rather than the key
+            // falling back. A key present in `ar.json` whose VALUE is the English string passes
+            // every existence check and renders English.
+            $this->assertNotSame(
+                'Use the form below to have this report e-mailed to you on a schedule.',
+                __('Use the form below to have this report e-mailed to you on a schedule.'),
+                'premise: the Arabic value for this key is the English string'
+            );
+        }
+    }
+
     // =============================================================================================
     //  THE LEGS
     // =============================================================================================

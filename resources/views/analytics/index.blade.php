@@ -307,7 +307,13 @@
                     {{ __('Pausing keeps the name, the period and the cadence; stopping deletes them.') }}
                 </p>
             @else
-                <p>{{ __('You have no scheduled exports.') }}</p>
+                {{-- P02-I3 residual, and the easiest one to see once it is named: the form that
+                     creates a scheduled export is immediately below this, so "what to do next" was
+                     on screen and unsaid. --}}
+                <x-ss.empty
+                    :title="__('You have no scheduled exports.')"
+                    :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
+                    icon="calendar-time" />
             @endif
 
             <form method="POST" action="{{ route('analytics.schedules.store') }}" class="row g-2 align-items-end mt-2">

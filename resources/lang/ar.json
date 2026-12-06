@@ -6683,5 +6683,18 @@
     "One of those products is not in your store.": "أحد تلك المنتجات ليس في متجرك.",
     "One of those products no longer exists.": "أحد تلك المنتجات لم يعد موجوداً.",
     "That pricing rule is not available in your store.": "قاعدة التسعير تلك غير متوفّرة في متجرك.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "حدّد كلّ حدّ: أيّ المنتجات، وكم وحدة من كلّ منها، وكم عنصراً يمكن اختياره."
+    "State every limit: which products, how many of each, and how many may be chosen.": "حدّد كلّ حدّ: أيّ المنتجات، وكم وحدة من كلّ منها، وكم عنصراً يمكن اختياره.",
+    "Balance": "الرصيد",
+    "Parcels": "الشحنات",
+    "parcels": "شحنة",
+    "Awaiting Transfer": "في انتظار التحويل",
+    "Transferred": "تم التحويل",
+    "Tracking ID": "رقم التتبع",
+    "Delivery Charge": "أجرة التوصيل",
+    "No parcels found.": "لا توجد شحنات.",
+    "No wallet balance is available.": "لا يتوفّر رصيد في المحفظة.",
+    "A parcel appears here once an order is handed to Delivery Syria. Use the two tabs above to switch between parcels awaiting transfer and those already transferred.": "تظهر الشحنة هنا بعد تسليم الطلب إلى توصيل سوريا. استخدم التبويبين أعلاه للتبديل بين الشحنات التي تنتظر التحويل وتلك التي تم تحويلها.",
+    "A balance appears here once Delivery Syria has settled a collected-on-delivery payment to your account.": "يظهر الرصيد هنا بعد أن تسوّي توصيل سوريا دفعة محصّلة عند التسليم إلى حسابك.",
+    "Visits are recorded once your storefront is published and a shopper opens it. Figures appear here the next time this page is loaded.": "تُسجَّل الزيارات بعد نشر واجهة متجرك وفتحها من قِبَل أحد المتسوّقين. تظهر الأرقام هنا عند تحميل هذه الصفحة في المرة القادمة.",
+    "Use the form below to have this report e-mailed to you on a schedule.": "استخدم النموذج أدناه لإرسال هذا التقرير إلى بريدك الإلكتروني وفق جدول زمني."
 }
