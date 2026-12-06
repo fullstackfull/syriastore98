@@ -2,17 +2,22 @@
 
 namespace Tests\Feature\Security;
 
+use App\Models\AddOnManager;
+use App\Models\Utility;
 use App\Providers\EventServiceProvider;
 use App\Services\Orders\OrderDocumentToken;
 use App\Services\Orders\StampOrderDocumentCredentialOnMail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Mime\Email;
+use Tests\Support\ScansPhpMethods;
+use Tests\Support\StripsSourceComments;
 
 /**
  * THE EMAILED ORDER LINK WORKS FOR THE BUYER WHO RECEIVED IT.  `P01-LEDGER-ORD-09`.
@@ -40,6 +45,48 @@ use Symfony\Component\Mime\Email;
  * belongs to the store the SLUG names before it mints anything.
  *
  * -------------------------------------------------------------------------------------------------
+ * WHAT IN THAT PARAGRAPH IS EXECUTED AND WHAT IS READ — STATED, BECAUSE THE DIFFERENCE IS THE RISK
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The claim has three joints, and they are not equally well evidenced. A later reader should not
+ * have to rediscover which is which, so:
+ *
+ *   EXECUTED, in host code.  That the funnel renders an auction order's key into the CORE
+ *   `/order/` route is DRIVEN here, against `App\Models\Utility::replaceVariables()` — the single
+ *   place `{order_url}` is built, reached by every caller of `Utility::sendEmailTemplate()`, and
+ *   unconditional: there is no module branch on the URL. The same method then decrypts that one
+ *   parameter and looks the id up in `orders`, and looks the SAME id up in
+ *   `auction_product_orders` when the module is active. One parameter, two id spaces.
+ *   `test_the_host_funnel_renders_an_auction_orders_key_into_the_core_order_route` drives it and
+ *   then hands the funnel's OWN output to the stamper, so the refusal is measured against a real
+ *   emitted URL rather than one this test composed. Mutation-proved in both joints: pointing the
+ *   funnel at an auction-specific path reddens it, and making the stamper's ownership proof return
+ *   true reddens it.
+ *
+ *   EXECUTED, against the module's real schema.  `auction_product_orders` is NOT in the test
+ *   schema and `AuctionProduct` is NOT loaded by the suite — there is no `add_on_managers` row
+ *   under `RefreshDatabase` and `loadAddons()` is never reached for it, which is the structural
+ *   blindness `CLAUDE.md` records. This file therefore loads the module itself, by the recipe
+ *   `Price002WholesaleTierLayerMeasurementTest` established, and builds the table from the
+ *   module's OWN migration. It used to `Schema::create()` two columns here instead; that was
+ *   honest and weaker, because the auction half of the security case then rested on a shape the
+ *   test had invented. `giveTheSchemaTheAuctionTable()` carries the detail.
+ *
+ *   READ FROM SOURCE, and this is the residual.  That each module emitter hands
+ *   `Crypt::encrypt(<its own table's key>)` to the shared funnel is read, not driven, from
+ *   `Workdo\AuctionProduct\app\Http\Controllers\AuctionOrdersController::order_status_change()`
+ *   (the 'Status Change' template) and `Workdo\AuctionProduct\app\Console\Auction::handle()`
+ *   (the 'Order Created' template, after `new AuctionProductOrder()` ... `save()`).
+ *   `test_premise_both_module_emitters_mail_their_own_tables_key_through_the_funnel` pins both,
+ *   comment-stripped and scoped to the method, and that case also records WHY driving them is not
+ *   cheap: each wraps the send in a `catch` that swallows the failure, so a fixture mistake and a
+ *   real refusal are the same observation and a driving test would pass vacuously.
+ *
+ * Those are METHOD citations and not line citations deliberately: `CLAUDE.md` records 147 stale
+ * line citations across the test files alone, and a vendored file is the worst case for one,
+ * because a module update moves every line and nothing in this repository reviews the diff.
+ *
+ * -------------------------------------------------------------------------------------------------
  * THE OTHER HALF OF THE ROW'S SENTENCE IS DISPOSED OF BY MEASUREMENT, NOT BY CODE
  * -------------------------------------------------------------------------------------------------
  *
@@ -57,8 +104,20 @@ use Symfony\Component\Mime\Email;
 final class OrderDocumentMailLinkTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
+    use StripsSourceComments;
 
     private const AUCTION_TABLE = 'auction_product_orders';
+
+    private const AUCTION_MIGRATION = 'packages/workdo/AuctionProduct/src/database/migrations/'
+        . '2024_09_18_070205_create_auction_product_orders_table.php';
+
+    private const AUCTION_ORDER_MODEL = \Workdo\AuctionProduct\app\Models\AuctionProductOrder::class;
+
+    private const AUCTION_CONTROLLER = 'packages/workdo/AuctionProduct/src/app/Http/Controllers/'
+        . 'AuctionOrdersController.php';
+
+    private const AUCTION_COMMAND = 'packages/workdo/AuctionProduct/src/app/Console/Auction.php';
 
     /** @return array{0: \App\Models\Store, 1: \App\Models\Order} */
     private function storeWithOrder(): array
@@ -69,9 +128,22 @@ final class OrderDocumentMailLinkTest extends SecurityTestCase
     }
 
     /**
-     * The auction orders table is not in the test schema (`OrderDocumentTokenTest` records the
-     * same), so the two columns the stamper reads are created here. Only `id` and `store_id` are
-     * needed: nothing in this path reads another column.
+     * LOAD THE REAL MODULE AND BUILD ITS TABLE FROM ITS OWN MIGRATION.
+     *
+     * This helper used to `Schema::create()` a two-column table here, which was honest but weaker
+     * in exactly the way that matters: the auction half of this file's security case would then
+     * have rested on a shape invented by the test. `AuctionProduct` is not loaded by the suite --
+     * no `add_on_managers` row exists under `RefreshDatabase` and `loadAddons()` is never reached
+     * for it -- so the recipe is the one `Price002WholesaleTierLayerMeasurementTest` established:
+     * insert the row, flush the module caches, reflect into `PackageServiceProvider::loadAddons()`,
+     * then `require` the module's OWN migration and call `up()`. `Artisan::call('migrate')` is a
+     * silent no-op from inside the suite, and `RefreshDatabase` has already migrated by the time
+     * the addon is loaded.
+     *
+     * The two mechanisms are separate, as `CLAUDE.md` records: the row controls *reachability*
+     * (`Module::getByStatus(1)` IS that table) and `loadAddons()` controls whether the class and
+     * provider are *loaded*. This file needs both -- the table from the migration, the model class
+     * for the premise below.
      */
     private function giveTheSchemaTheAuctionTable(): void
     {
@@ -79,10 +151,61 @@ final class OrderDocumentMailLinkTest extends SecurityTestCase
             return;
         }
 
-        Schema::create(self::AUCTION_TABLE, function ($table) {
-            $table->id();
-            $table->unsignedBigInteger('store_id')->nullable();
-        });
+        AddOnManager::create([
+            'module' => 'AuctionProduct', 'name' => 'AuctionProduct',
+            'monthly_price' => 0, 'yearly_price' => 0, 'is_enable' => 1,
+            'package_name' => 'auction-product',
+        ]);
+
+        Cache::flush();
+
+        $provider = new \App\Providers\PackageServiceProvider($this->app);
+        (new \ReflectionMethod($provider, 'loadAddons'))->invoke($provider, ['AuctionProduct']);
+
+        $migration = require base_path(self::AUCTION_MIGRATION);
+        $migration->up();
+
+        $this->assertTrue(Schema::hasTable(self::AUCTION_TABLE),
+            'premise: the module\'s own migration created its table, so every auction figure below '
+            . 'is read through the shipped schema rather than one this test invented.');
+
+        $this->assertTrue(class_exists(self::AUCTION_ORDER_MODEL),
+            'premise: the module is loaded, so the id space this file reasons about is the real '
+            . 'one. Without this the suite is structurally blind to the module and the auction '
+            . 'half of the security case would be a claim about source only.');
+    }
+
+    /**
+     * The named method of a file, comments removed.
+     *
+     * TWO SHARED TOOLS COMPOSED, AND DELIBERATELY NO THIRD COPY OF EITHER. `StripsSourceComments`
+     * strips but cannot scope to a method; `ScansPhpMethods` scopes but does not strip, so a
+     * comment inside a method body would satisfy a signal -- the census-reads-comments trap, which
+     * `CLAUDE.md` records has now fired eight times. The stripper preserves line count, so the
+     * scanner reads the same shape it would read on disk. A second brace walk or a second
+     * stripper written here would be the duplicated-instrument hazard, and the duplicate was
+     * wrong AND passing the last time this project paid for it.
+     *
+     * The temporary file is uniquely named because the session scratchpad is shared by every lane
+     * while the worktrees are not.
+     */
+    private function methodWithoutComments(string $relative, string $method): string
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'ord09-method-');
+
+        try {
+            file_put_contents($path, $this->sourceWithoutComments(base_path($relative)));
+
+            foreach ($this->methodsIn($path) as $found) {
+                if ($found['name'] === $method) {
+                    return $found['body'];
+                }
+            }
+        } finally {
+            @unlink($path);
+        }
+
+        $this->fail('the census names ' . $method . '(), which ' . $relative . ' does not declare.');
     }
 
     private function auctionOrderIn(int $storeId): int
@@ -293,6 +416,126 @@ final class OrderDocumentMailLinkTest extends SecurityTestCase
             . 'row — another buyer\'s order with the same primary key — this is a working credential '
             . 'for somebody else\'s order, handed out by the platform in an e-mail.');
     }
+
+    /**
+     * THE HOST FUNNEL REALLY RENDERS AN AUCTION ORDER'S KEY INTO THE CORE `/order/` ROUTE.
+     *
+     * This is the executed half of the claim above, and it is executed in HOST code: nothing here
+     * reads module source. `Utility::replaceVariables()` is the single place `{order_url}` is
+     * built, it is reached by every caller of `Utility::sendEmailTemplate()`, and it builds the
+     * path unconditionally -- there is no module branch on the URL. So a module handing it its own
+     * table's primary key gets a core-order URL, and the crossing is a property of the funnel
+     * rather than of any one module.
+     *
+     * The funnel's own next statements say the same thing in the other direction, which is why
+     * this is not a reading of intent: it does `Crypt::decrypt($order)` and looks the id up in
+     * `orders`, then looks the SAME id up in `auction_product_orders` when the module is active.
+     * One parameter, two id spaces, and the URL already written.
+     */
+    #[Test]
+    public function test_the_host_funnel_renders_an_auction_orders_key_into_the_core_order_route(): void
+    {
+        $store = $this->makeStore($this->makeMerchant());
+        $auctionOrderId = $this->auctionOrderIn((int) $store->id);
+
+        $this->assertFalse(DB::table('orders')->where('id', $auctionOrderId)->exists(),
+            'premise: the key names a core order too, so this case cannot show the crossing.');
+
+        $rendered = Utility::replaceVariables(
+            '{order_url}',
+            ['order_id' => 'A-' . $auctionOrderId, 'order_status' => 'Pending'],
+            $store,
+            Crypt::encrypt($auctionOrderId)
+        );
+
+        $this->assertMatchesRegularExpression(
+            '#/' . preg_quote((string) $store->slug, '#') . '/order/#',
+            $rendered,
+            'the funnel did not render the CORE `/order/` path for an auction order key. If this '
+            . 'ever becomes an auction-specific route the stamper\'s cross-table proof is still '
+            . 'correct but is no longer load-bearing, and this file should say so.'
+        );
+
+        $this->assertStringNotContainsString('auction', strtolower($rendered),
+            'the rendered URL names the auction module, so the two id spaces no longer share one '
+            . 'route and the hazard this design is built around has been fixed upstream.');
+
+        // The id inside the rendered URL is the AUCTION row's key, read back out of the funnel's
+        // own output rather than from the value handed in.
+        $this->assertTrue((bool) preg_match('#/order/([^"\'\\s<>]+)#', $rendered, $m),
+            'no id could be read back out of the rendered URL.');
+
+        $this->assertSame($auctionOrderId, (int) Crypt::decrypt(rawurldecode($m[1])),
+            'the id in the emitted URL is not the auction row\'s key.');
+
+        // AND THE STAMPER REFUSES THAT EXACT BODY. The two measurements are joined here on
+        // purpose: the body below is the funnel's own output, not a URL this test composed.
+        $this->assertNull($this->credentialIn($this->stamp(
+            '<a href="' . strip_tags($rendered, '<a>') . '">x</a>' . $rendered
+        )),
+            'a credential was minted for the funnel\'s own auction URL, which is the live defect '
+            . 'this design exists to prevent rather than a hypothetical one.'
+        );
+    }
+
+    /**
+     * THE MODULE HALF, PINNED RATHER THAN BELIEVED -- and it is the ONE part of this file's
+     * security case that is read from source instead of driven.
+     *
+     * WHY IT IS NOT DRIVEN: both emitters wrap `Utility::sendEmailTemplate()` in a
+     * `try { } catch (\Exception)` that swallows the failure, so a test driving either one sees
+     * "no mail" for a fixture mistake and for a real refusal alike -- it would pass vacuously. To
+     * make the send actually happen the fixture needs an `EmailTemplate`, a matching
+     * `EmailTemplateLang` for the owner's language, an ACTIVE `UserEmailTemplate` and the admin
+     * mail settings, and `AuctionProductOrder::order_detail()` must return a
+     * `delivery_informations.email`. That is not cheap, and buying it would measure the vendored
+     * module\'s fixture surface rather than the stamper. The funnel measurement above is the part
+     * that matters, and it IS driven.
+     *
+     * So this census is the residual, and it is narrow on purpose: each emitter hands
+     * `Crypt::encrypt(<ITS OWN table\'s key>)` to the shared funnel. Comment-stripped and scoped
+     * to the method, so neither a docblock nor a neighbouring method can satisfy it, and it
+     * reddens if the vendored module is ever updated -- which is the point, because nothing else
+     * in the repository would notice.
+     */
+    #[Test]
+    public function test_premise_both_module_emitters_mail_their_own_tables_key_through_the_funnel(): void
+    {
+        $statusChange = $this->methodWithoutComments(self::AUCTION_CONTROLLER, 'order_status_change');
+
+        foreach ([
+            '$data[\'order_id\'] = $request->id;' => 'the id mailed is the request\'s own id',
+            'AuctionProductOrder::find($data[\'order_id\'])' => 'that id is looked up in the AUCTION table, so it is an auction key',
+            'Crypt::encrypt($data[\'order_id\'])' => 'the auction key is what gets encrypted',
+            "sendEmailTemplate('Status Change'" => 'the encrypted auction key goes into the shared funnel',
+        ] as $signal => $why) {
+            $this->assertStringContainsString($signal, $statusChange,
+                'AuctionOrdersController::order_status_change() no longer shows that ' . $why
+                . '. Re-read the emitter: the cross-table proof in the stamper may now be '
+                . 'guarding a path that no longer exists, or guarding the wrong one.');
+        }
+
+        $handle = $this->methodWithoutComments(self::AUCTION_COMMAND, 'handle');
+
+        // THE INSTRUMENT PROVES ITSELF ON THIS FILE. `Order Mail` appears in `handle()` only as a
+        // line comment, so if the stripper were not running the signal below would be found -- and
+        // every signal in this census could then be satisfied by prose about the code rather than
+        // by the code. This is the eighth-recorded trap asserted against, not just avoided.
+        $this->assertStringNotContainsString('Order Mail', $handle,
+            'a string that exists only in a comment was found in the stripped method body, so this '
+            . 'census is reading comments and none of its signals mean what they say.');
+
+        foreach ([
+            'new AuctionProductOrder()' => 'the row mailed about is an auction order',
+            'Crypt::encrypt($order->id)' => 'its own primary key is what gets encrypted',
+            "sendEmailTemplate('Order Created'" => 'the encrypted auction key goes into the shared funnel',
+        ] as $signal => $why) {
+            $this->assertStringContainsString($signal, $handle,
+                'Workdo\\AuctionProduct\\app\\Console\\Auction::handle() no longer shows that '
+                . $why . '.');
+        }
+    }
+
 
     #[Test]
     public function test_a_link_naming_another_stores_order_is_not_stamped(): void

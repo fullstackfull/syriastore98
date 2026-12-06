@@ -314,4 +314,78 @@ final class ThemeCustomizerHostLookupTest extends SecurityTestCase
             . 'could ever take it. The write rule and the read rule must agree about what "holds" '
             . 'means, and the scope must not have changed either of them.');
     }
+
+    /**
+     * THE ONE COMBINATION NO CENSUS CAN SEE: A GLOBAL SCOPE ON A `Cachable` MODEL.
+     *
+     * `Setting` is in the cached majority, so an Eloquent read here goes through the caching
+     * package's `CachedBuilder` and is answered from a key built from the query. The scope adds a
+     * `whereExists` whose subquery is built by a closure. If that predicate does not reach the key,
+     * then the scoped read and `withoutGlobalScope(...)`'s raw read COLLIDE: whichever runs first
+     * poisons the other, and the direction that matters is the dangerous one -- the module's
+     * composer being served the RAW row out of the cache, which is precisely the defect this scope
+     * exists to prevent, reinstated by a cache hit.
+     *
+     * `ClaudeMdCachableModelClaimTest` keys on the `Cachable` trait and `ClaudeMdScopedModelClaimTest`
+     * on `config/tenancy.php`, so neither can see this; it is asserted here, in both directions,
+     * because nothing else in the repository would notice.
+     */
+    #[Test]
+    public function test_the_scoped_and_the_raw_read_do_not_share_a_cache_entry(): void
+    {
+        // PREMISE, MEASURED, AND IT IS WHAT KEEPS THE TWO ASSERTIONS BELOW FROM PASSING FOR THE
+        // WRONG REASON: the caching package really answers THIS query shape from cache. A raw
+        // write never reaches the model layer and so never flushes -- the hazard `CLAUDE.md`
+        // records -- and here that is the instrument: with the flag flipped on underneath it, the
+        // cached read must still answer null. If the package ever stops caching this shape, this
+        // premise fails and says so, rather than the collision cases quietly measuring nothing.
+        $engaged = $this->claim('subdomain', 'engaged.example.test', false);
+
+        $this->assertNull($this->asTheComposerAsks('subdomain', 'engaged.example.test'));
+
+        \Illuminate\Support\Facades\DB::table('settings')
+            ->where('store_id', $engaged->id)
+            ->where('name', (string) HostClaims::flagFor('subdomain'))
+            ->update(['value' => 'on']);
+
+        $this->assertNull($this->asTheComposerAsks('subdomain', 'engaged.example.test'),
+            'premise: this query shape is NOT answered from cache, so neither direction below is '
+            . 'evidence about cache keys and both must be re-designed.');
+
+        (new Setting)->flushCache();
+
+        $this->assertNotNull($this->asTheComposerAsks('subdomain', 'engaged.example.test'),
+            'premise: the enabled holder answers once the cache is flushed, which is what makes '
+            . 'the previous null a CACHE reading rather than a wrong predicate.');
+
+        $this->claim('subdomain', 'scoped-first.example.test', false);
+
+        // SCOPED FIRST. The claim is off, so the scope answers null; a shared key would then serve
+        // that null to the raw read below, which must see the row.
+        $this->assertNull($this->asTheComposerAsks('subdomain', 'scoped-first.example.test'),
+            'premise: a holder whose flag is off does not answer the composer\'s question.');
+
+        $this->assertNotNull(
+            Setting::withoutGlobalScope(HostRowClaimScope::class)
+                ->where('name', 'subdomain')->where('value', 'scoped-first.example.test')->first(),
+            'the raw read was served the SCOPED read\'s cached null, so the two queries share a '
+            . 'cache entry and a writer that must see a disabled claim cannot see it.'
+        );
+
+        $this->claim('subdomain', 'raw-first.example.test', false);
+
+        // RAW FIRST, and this is the direction that would reinstate the defect: the module's
+        // composer must not be handed the unfiltered row out of the cache.
+        $this->assertNotNull(
+            Setting::withoutGlobalScope(HostRowClaimScope::class)
+                ->where('name', 'subdomain')->where('value', 'raw-first.example.test')->first(),
+            'premise: the raw read sees the row whatever the claim says.'
+        );
+
+        $this->assertNull($this->asTheComposerAsks('subdomain', 'raw-first.example.test'),
+            'the composer\'s question was answered from the RAW read\'s cache entry, so the flag '
+            . 'predicate is absent from the cache key and the seventh host lookup is unguarded '
+            . 'again whenever an unscoped read of the same host ran first.'
+        );
+    }
 }
