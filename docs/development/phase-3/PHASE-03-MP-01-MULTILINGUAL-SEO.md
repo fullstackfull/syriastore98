@@ -195,6 +195,115 @@ directly and keep their locale; mutating the gate to admit every route reddens s
 the storefront: a search URL is an unbounded, query-shaped address space, so giving it language
 versions multiplies crawl waste instead of reach. It is served exactly as before.
 
+## 7A. The official site's crawl policy and structured data — added 2026-12-06 (`(b)`/`(c)`)
+
+**MEASURED BEFORE A LINE WAS WRITTEN, over eight rendered pages in both locales.** Every public
+page of the official site and the documentation centre carried a `rel=canonical`, `hreflang` for
+`en`/`ar`/`x-default`, a per-page `<title>`, a per-page `<meta name="description">` and a `robots`
+directive. **Two things were not there.**
+
+### 7A.1 `(c)` Zero structured data on the platform's own site
+
+`application/ld+json` occurred **zero** times on all eight pages. The storefront's half shipped with
+`GAP-117` — `StorefrontSeo::render()` emits `Organization` and `Product` — so the company's own
+marketing site and its bilingual documentation centre were the one public surface with no
+machine-readable identity at all. `App\Support\Seo\PlatformSiteStructuredData` is the missing half:
+
+| route | published |
+|---|---|
+| `platform.home` | `Organization`, `WebSite` (with the documentation `SearchAction`) |
+| `platform.docs.category` | `BreadcrumbList` |
+| `platform.docs.article` | `TechArticle`, `BreadcrumbList` |
+| the other seven pages | nothing |
+
+**`TechArticle` rather than `Article`**, because schema.org defines it as the how-to/procedural
+type and that is what this corpus is. **`FAQPage` was rejected** — it makes claims about
+question-and-answer pairs these documents are not written as.
+
+**NOTHING IS INVENTED, AND THE ABSENCES ARE THE DECISION.** `Organization` carries `name` and `url`
+and stops. A postal address, a telephone number, an email, a founding date and a `logo` are all
+fields a crawler would publish as fact, and all of them are **owner content this installation has
+not been given** — `P03-C-03` records published contact details as owed, and `contact.blade.php`
+says so on the page rather than showing a placeholder. A `contactPoint` assembled from nothing would
+be a fabricated legal fact in the one form an aggregator repeats without reading the page. The test
+asserts the key set as an **exact literal** rather than checking four named fields are absent,
+because `schema.org/Organization` has dozens and a dangerous-spellings list is always short by one.
+
+`inLanguage` follows the **body**, not the request: `DocumentationLibrary::article()` serves English
+for an untranslated article and the page says so, so an annotation taken from the request would tell
+a consumer that English text is Arabic.
+
+### 7A.2 `(b)` The documentation search was an indexable crawl trap
+
+`PlatformSiteSeo`'s own docblock calls that URL *"an unbounded query-shaped address space"* and
+withholds `hreflang` from it for exactly that reason — and the layout then served it
+`<meta name="robots" content="index,follow">`, because the directive was a **literal**. Withholding
+the multiplier while keeping the invitation leaves `?q=order`, `?q=orders` and `?q=ORDER` as three
+indexable addresses with thin duplicated content and, by that same design, **no canonical to
+collapse them onto**. `PlatformSiteSeo::robotsDirectiveForCurrentRequest()` is the missing half.
+
+`noindex,follow` and **not** `noindex,nofollow`: the page's entire content is links to articles that
+*are* indexed, so `follow` is what makes it useful to a crawler at all.
+
+**KEYED ON `PublicLocales::PLATFORM_SITE_ROUTES`, the same list the canonical and the language
+versions read.** Three facts that must agree are read from one place, so a page added to the list
+becomes indexable, canonical and bilingual in one edit, and a page left off it gets none of the
+three. Measured first: exactly **eleven** views `@extends('platform.layout')` and exactly **one** —
+the documentation search — is not on that list, so this directive changes one page.
+
+### 7A.3 The raw print, and why this went the opposite way from its sibling
+
+`PlatformSiteSeo::headLinksForCurrentRequest()`'s docblock records this ratchet asking it for a
+classification, and the honest answer there was to **remove** the raw print because it *"did not
+need to be raw at all"*. **This one does.** The content of a `<script>` element is raw text, so a
+character reference inside it is never decoded: `{{ $json }}` would put `&quot;` where a `"` belongs
+and every consumer would read invalid JSON — a block that claims an identity and publishes nothing.
+
+So the safety is made **structural** instead of delegated. `PlatformSiteStructuredData::ENCODING`
+hex-escapes `<`, `>`, `&`, `'` and `"` wherever they occur in **data**; the only `"` left are the
+encoder's own structural ones, which are inert in a raw-text element, and a closing script tag
+cannot form. `Census::safeShapes()` carries the class on that basis — pinned to
+`forCurrentRequest()` alone, not `render()` — and the claim is proved by **executing** the builder
+with a payload, the way the `Form::`/`Html::` shape is proved. Census movement, measured in one
+pass: `scannableFiles` 503 → 504, sites 2,380 → 2,381, safe by shape 2,003 → 2,004; **the 377
+dispositions, the Blade-file count and the `Form::`/`Html::` figure all unchanged.**
+
+### 7A.4 One existing safeguard was SHARPENED, which in a diff looks like loosening one
+
+`PlatformDocsArticleRenderTest::test_the_code_block_content_is_escaped_and_not_rendered_as_markup`
+asserted `'<script'` appears **nowhere** on an article page. That was a true and convenient proxy
+while the site emitted no script at all; the claim it is about is *"nothing the RENDERER produces
+can be a script"*. It now asserts that inside `<article class="ss-ps-prose">` — the one element
+`{!! $html !!}` fills — **and** keeps a page-level accounting: every `<script` on the document is
+one of the JSON-LD blocks, and there are exactly as many as the builder publishes for an article.
+A smuggled script element anywhere on the page still fails, which a bare "scope it to the body"
+rewrite would have stopped catching. **Proved rather than argued**: the roster's *"an unrelated
+script element is smuggled into the layout"* mutation is CAUGHT.
+
+### 7A.5 Evidence
+
+`tests/Unit/Seo/PlatformSiteStructuredDataTest` (15 cases, 239 assertions) ·
+`tests/Feature/Seo/PlatformSiteStructuredDataRenderTest` (10 cases, 252 assertions — every page of
+the layout driven over HTTP in both locales, every block through `json_decode`) ·
+`tests/Support/bin/mutate-p03mp01-platform-structured-data.py` (**20 mutations, 18 caught, 2
+declared survivors**, exit 0).
+
+**THREE SURVIVORS IN THE FIRST RUN AND ALL THREE WERE INSTRUMENT PROBLEMS, NOT A REASON TO WEAKEN
+A MUTATION.** (1) *"An article publishes no block at all"* was a **no-op**: `[] ?: X` evaluates to
+`X`, so the mutated tree behaved identically and green was the correct answer — before believing a
+survivor, check the mutation changed anything. (2) The `inLanguage` mutation survived **188
+assertions**, because every shipped article exists in both languages, so the request locale and the
+body locale never disagree and a sweep over that population measures one thing many times. The case
+was rebuilt around a **created** counter-example — an English-only article requested in Arabic,
+written and deleted by the test — and the old sweep is kept beside it as the premise it really was,
+with the same mutation filed against it as a **declared survivor** so it cannot be mistaken for the
+measurement again. (3) The breadcrumb hole-guard is **unreachable from the corpus** — every name is
+a translated literal, a category title with the slug as its fallback, or an article title that the
+parser refuses to leave empty, and every URL is a `route()` over a resolved article — so no test can
+distinguish `return null` from `continue`. Declared, with the reason, and the guard kept: the trail
+gains a level the day the corpus gains sub-categories, and a `continue` there would publish a
+hierarchy missing a level, which is a wrong claim rather than a smaller one.
+
 ## 8. Omissions, bounds and residuals — named, not hidden
 
 1. **A parameter-addressed variant is the weakest of the three forms.** A path prefix or a subdomain

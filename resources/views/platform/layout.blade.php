@@ -99,7 +99,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', __('Overview')) — {{ $brand }}</title>
     <meta name="description" content="@yield('meta_description', __('Store Syria is a multi-store commerce platform for merchants in Syria: a themed online shop, a merchant dashboard and an admin app.'))">
-    <meta name="robots" content="index,follow">
+    {{-- P03-MP-01(b). THE DIRECTIVE IS NO LONGER A LITERAL, and the one page it changes is the
+         documentation search. `PlatformSiteSeo`'s own docblock already called that URL an unbounded
+         query-shaped address space and withheld `hreflang` from it for that reason; serving it
+         `index,follow` from here left the crawl waste the withholding was avoiding. The value is
+         computed from the same route list that decides the canonical and the language versions, so
+         the three cannot drift apart. --}}
+    <meta name="robots" content="{{ \App\Support\Seo\PlatformSiteSeo::robotsDirectiveForCurrentRequest() }}">
     {{-- P03-MP-01(a). The canonical URL and the Arabic/English language versions. The rules live in
          App\Support\Seo\PlatformSiteSeo, which hands this loop structured values; the escaping is
          Blade's own, so there is no raw print on this surface. The list is EMPTY for any route that
@@ -108,6 +114,18 @@
     @foreach (\App\Support\Seo\PlatformSiteSeo::headLinksForCurrentRequest() as $ssSeoLink)
         <link rel="{{ $ssSeoLink['rel'] }}"@isset($ssSeoLink['hreflang']) hreflang="{{ $ssSeoLink['hreflang'] }}"@endisset href="{{ $ssSeoLink['href'] }}">
     @endforeach
+    {{-- P03-MP-01(c). The schema.org blocks for this page, or nothing.
+
+         THE ONE RAW PRINT ON THIS SURFACE, AND IT CANNOT BE ANYTHING ELSE. The content of a
+         `<script>` element is raw text, so a character reference inside it is never decoded: `{{ }}`
+         would put `&quot;` where a `"` belongs and every consumer would read invalid JSON. The
+         safety is therefore structural rather than delegated -- `PlatformSiteStructuredData::ENCODING`
+         escapes `<`, `>`, `&`, `'` and `"` to `\uXXXX` wherever they occur in DATA, so no byte of
+         data can be an HTML-significant character and `</script>` cannot form. That is why
+         `Census::safeShapes()` carries the class, and the claim is proved by executing it with a
+         payload rather than by this comment. See the class docblock for the whole argument,
+         including why its sibling `PlatformSiteSeo` went the opposite way. --}}
+    {!! \App\Support\Seo\PlatformSiteStructuredData::forCurrentRequest() !!}
     <link rel="stylesheet" href="{{ asset('css/store-syria-ds.css') }}">
     <link rel="stylesheet" href="{{ asset('css/store-syria-platform.css') }}">
 </head>

@@ -35,8 +35,8 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,413 Blade
- * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
+ * **2,004 of the 2,381 raw-print sites are safe by shape. 377 are named here**, out of 1,413 Blade
+ * files of which 504 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -613,6 +613,59 @@ final class UnescapedOutputCensusTest extends TestCase
 
         $this->assertStringContainsString('&lt;img', $printed['textarea body'],
             'premise: the payload reached the output at all');
+    }
+
+    /**
+     * The premise of the `PlatformSiteStructuredData` safe shape. `P03-MP-01(c)`.
+     *
+     * THIS SHAPE'S CLAIM IS NOT "AN ESCAPER RAN" — it is that no byte of DATA can reach the
+     * document as `<`, `>`, `&`, `'` or `"`, because {@see PlatformSiteStructuredData::ENCODING}
+     * hex-escapes all five. A `<script>` element's content is raw text, so that property is the
+     * only thing standing between a value and a `</script>` break-out, and the shape is worthless
+     * if it is merely stated. So it is EXECUTED, over the whole builder rather than over
+     * `json_encode` directly: a future change that dropped a flag, or added a field assembled by
+     * string concatenation outside the encoder, has to fail here.
+     */
+    public function test_premise_the_platform_structured_data_builder_cannot_emit_markup(): void
+    {
+        $payload = '</script><img src=x onerror=alert(1)>&\'"';
+
+        $rendered = \App\Support\Seo\PlatformSiteStructuredData::render([
+            ['@type' => $payload, 'name' => $payload, 'nested' => ['deep' => [$payload]]],
+        ]);
+
+        $this->assertNotSame('', $rendered, 'premise: the builder produced nothing to measure');
+
+        /* The element's own wrapper is the only markup allowed. Everything between the tags is
+           data, and none of it may carry a character that can end the element or open a tag. */
+        $body = preg_replace('~^<script type="application/ld\+json">|</script>$~', '', $rendered);
+
+        $this->assertStringNotContainsString('</script', $body,
+            'a payload closed the script element, so Census::safeShapes() is wrong about this shape');
+        $this->assertStringNotContainsString('<img', $body);
+
+        foreach (['<', '>', "'"] as $character) {
+            $this->assertStringNotContainsString($character, $body,
+                "a `{$character}` from DATA survived into the script element");
+        }
+
+        $this->assertStringNotContainsString('&', $body,
+            'an `&` from DATA survived, so a character reference could be assembled');
+
+        /* `"` IS THE ONE THAT NEEDS SAYING OUT LOUD, because the output is full of them: the
+           encoder's own structural quotes stay, and they are inert inside a raw-text element. What
+           must not survive is a quote FROM DATA, which would close a JSON string and let the rest
+           of the payload be read as structure. So the test is that the payload's quote arrived as
+           an escape. */
+        $this->assertStringContainsString('\\u0022', $body,
+            'premise: the payload\'s own quote was not hex-escaped');
+        $this->assertStringContainsString('\\u003C', $body,
+            'premise: the payload reached the output at all, hex-escaped');
+
+        /* And it is still JSON a consumer can read. An encoding that made the block safe and
+           unparseable would satisfy every assertion above and publish nothing. */
+        $this->assertIsArray(json_decode($body, true),
+            'the hex-escaped block is not valid JSON: json_decode says '.json_last_error_msg());
     }
 
     /** The premise of disposition `J`: PHP escapes the solidus, so a value cannot close a script. */
@@ -1246,15 +1299,54 @@ final class UnescapedOutputCensusTest extends TestCase
            article title, the walkthrough title and summary that come from merchant-invisible but
            operator-authored Markdown front matter, and the `<time datetime>` value. So
            `self::INVENTORY` needs no entry. */
+        /* 2026-12-06, SECOND MOVE OF THE DAY [`P03-MP-01(c)`, the official site's structured
+           data]: ONE new raw print, the first on the platform site, and it is the one case on this
+           census where the print CANNOT be escaped away. `platform/layout.blade.php` emits
+           `App\Support\Seo\PlatformSiteStructuredData::forCurrentRequest()` inside a
+           `<script type="application/ld+json">`, and the content of a `<script>` element is raw
+           text: a character reference there is never decoded, so `{{ }}` would put `&quot;` where
+           a `"` belongs and every consumer would read invalid JSON.
+
+           THE PRECEDENT POINTED THE OTHER WAY AND WAS CHECKED RATHER THAN FOLLOWED.
+           `PlatformSiteSeo::headLinksForCurrentRequest()`'s docblock records this exact ratchet
+           asking it for a classification, and the honest answer there was to REMOVE the raw print,
+           because that one *"did not need to be raw at all"*. This one does, so the alternative
+           that file rejected -- declaring a safe shape -- is the correct answer here, and the
+           difference is a property of HTML rather than a preference.
+
+           A SAFE SHAPE AND NOT AN INVENTORY ENTRY, chosen on the census's own criterion (`safe
+           BECAUSE OF WHAT IT IS`) and not on convenience: `PlatformSiteStructuredData::ENCODING`
+           hex-escapes `<`, `>`, `&`, `'` and `"` wherever they occur in DATA, so no byte of data
+           can be an HTML-significant character and a closing script tag cannot form. It is pinned
+           to `forCurrentRequest()` alone -- `render()` takes a caller's array and is the seam a
+           future caller could widen -- and it is proved by EXECUTING the builder with a payload in
+           `test_premise_the_platform_structured_data_builder_cannot_emit_markup`, the way the
+           `Form::`/`Html::` shape is proved rather than asserted.
+
+           MEASURED IN ONE PASS, same discipline as the entry above:
+
+                bladeFiles      1,413 -> 1,413   UNCHANGED (no new view; one edited layout)
+                scannableFiles    503 ->   504
+                sites           2,380 -> 2,381
+                unsafe            377 ->   377   UNCHANGED
+                safe by shape   2,003 -> 2,004
+                Form::/Html::   1,907 -> 1,907   UNCHANGED
+
+           `unsafe` STANDING STILL IS THE WHOLE POINT OF THE CHOICE: the 377 dispositions and their
+           distribution are untouched, so `self::INVENTORY` needs no entry and no document that
+           quotes the disposition count moves. The three figures that did move each moved by
+           exactly one, in the direction a single new safe-by-shape print predicts -- which is the
+           cheap check that the shape matched the site it was written for rather than something
+           else. */
         $this->assertSame(1413, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(503, count(Census::scannableFiles($this->root())),
+        $this->assertSame(504, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2380, count($sites),
+        $this->assertSame(2381, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(2004, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
