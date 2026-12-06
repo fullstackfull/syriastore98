@@ -587,9 +587,19 @@ class SubscriptionLifecycleTest extends TestCase
     /**
      * THE ONE BEHAVIOUR THE AUTH SITES HAD THAT THIS DELIBERATELY KEEPS: a RECURRING plan whose
      * expiry column is empty was downgraded by them, because `new \DateTime('')` is now. That is a
-     * broken row rather than a lapse, and changing what the login does with it is a separate
-     * question from the off-by-one -- so the auth-site predicate answers true for it and
-     * `hasLapsed()`, which is about lifecycle rather than about those three call sites, does not.
+     * broken row rather than a lapse, and `hasLapsed()`, which is about lifecycle rather than about
+     * those three call sites, does not answer true for it.
+     *
+     * WHY THIS STILL HOLDS AFTER `SAAS-002` (c), FOR A NARROWER REASON THAN WHEN IT WAS WRITTEN.
+     * The sentence here used to add that *"changing what the login does with it is a separate
+     * question from the off-by-one"*. That question is answered: the predicate now consults
+     * `PaidThroughEvidence::forAccount()`, so a blank column downgrades only when no settled
+     * payment proves a period. This fixture is an in-memory `User` that was never saved, so it has
+     * no purchase history and no database is touched -- which is itself the bound that keeps this
+     * whole suite able to drive the predicate with no connection, and mutation 7 of
+     * `tests/Support/bin/mutate-saas002c-blank-expiry.py` is filtered onto this very case because
+     * removing that bound makes it throw `no such table: plans`.
+     * `tests/Feature/Saas/BlankExpiryIsReconstructedTest` drives the evidence half.
      */
     #[Test]
     public function test_the_auth_site_predicate_keeps_treating_an_empty_expiry_as_a_downgrade(): void
