@@ -223,3 +223,55 @@ asserts both that `guest.module.selection` is undefined and that the view still 
 goes red the day either changes, and the reader it sends to `GAP-480` now finds the owed
 measurement written on that row. A second test asserting the same two facts would be a duplicated
 figure with a different filename, which is the hazard this project records elsewhere, not a control.
+
+## `KYC-001` (c) was not an unclaimed residual — it is another lane's live work (2026-12-06)
+
+This lane proposed `KYC-001` (c) — *the end-to-end KYC path has never run with a real document* — as
+the only engineering-closable residual in its families, and the proposal was accepted. **Measured
+before starting, and it is overtaken.** The measurements, in the order taken:
+
+1. The brief named two premises to rebase for and one component to drive: `KycAccess::permitsReviewOf()`,
+   `kyc.queue` in `OperatorCapabilityMap::OPERATOR_SURFACE`, and the money gate
+   `KycWithdrawalRestriction`.
+2. **This worktree has none of the three.** `KycAccess` exposes `permitsOwnDocuments`,
+   `permitsReview`, `permitsAnyStore`, `ownStore`; no `KycWithdrawalRestriction` exists anywhere in
+   `app/`; and `KycStanding`'s own docblock says in terms that *"nothing in the product depends on a
+   verification — no payment method, no plan"*.
+3. **Neither does the branch the brief named to rebase onto.** `claude/affectionate-mendel-298yrd`
+   at `11da53905` carries a `KycAccess` whose public API is identical to this one's, and no
+   `KycWithdrawalRestriction` in `app`, `routes` or `tests`.
+4. **The work is on `origin/claude/p-i-trust`**, found by searching every remote branch for the
+   predicate rather than by trusting or dismissing the brief. That branch has
+   `permitsReview($user, $authority)`, `permitsReviewOf($user, $storeId, $authority)`,
+   `reviewableAuthorities()`, `app/Services/Kyc/KycWithdrawalRestriction.php`,
+   `StoreFinanceController` wired to it, and eight `tests/Feature/Kyc/` files including
+   `WithdrawalIsRefusedAfterAVerificationLapsesTest`, `ApprovalCarriesAValidityPeriodTest`,
+   `KycReviewerDelegationTest`, `DocumentsAreEncryptedAtRestTest` and
+   `KycScreensRenderBilinguallyTest`.
+5. **That branch's own `KYC-001` row records the residual as closed**: *"Validity periods, approvers
+   and 'what a lapse costs' are all answered and built (`D-29` 2026-12-06) … no engineering limb of
+   `J31` is open"*, with the struck sentence being the very one this worktree still carries. What is
+   left there is the owner's alone — document kinds for the two empty authorities, which need a
+   contracted provider and a known licence regime.
+
+So building the journey here would duplicate live work on the same files and measure a tree nobody
+ships. **Stopped, and reported.** It is the same refusal this lane made about grafting another
+lane's files, arriving from the opposite direction: that time the stale tree was the one being
+offered, this time it was **mine**.
+
+**The part worth carrying.** The row this lane corrected an hour earlier — `KYC-001`'s four stale
+dispatch fields — was corrected against *this* worktree, and the authoritative state of the row had
+already moved on a branch not in it. The corrections remain true for the premises they state, and
+nothing measured disagrees (the KYC lane's `KycDocumentKindsDecisionTest` asserts the same two
+filled cells this container measured), but the right resolution on merge is **the KYC lane's text**,
+and a precedence note now says so in the row itself. *A measurement of your own worktree is a
+measurement of one tree, which is the merge-shaped form of the hazard CLAUDE.md records for a suite
+spanning a merge.*
+
+**Not attempted: merging the integration branch here.** It conflicts in **17 files**, three of them
+cross-lane censuses (`RawQueryTenancyInventoryTest`, `UnescapedOutputCensusTest`,
+`AnalyticsEloquentTenancyCensusTest`) plus both language files and `PlatformOperatorOnly`. Resolving
+another lane's census by hand and then testing against the result is how a silent regression gets
+blessed, so the merge was aborted rather than arbitrated. Nothing in this lane's work needed it: the
+premise that *did* matter — who may review — was avoided instead, since a non-owning **platform
+operator** is admitted by both versions of `KycAccess` and is the intersection of their premises.
