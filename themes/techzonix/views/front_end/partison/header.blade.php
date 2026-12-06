@@ -31,8 +31,18 @@
             @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
                 <form class="hidden lg:flex flex-1 xl:max-w-sm max-w-[250px]" id="desktop-search-form" method="GET" action="{{ route('page.product-list', $slug) }}">
                     <div class="relative w-full">
-                        <input type="search" placeholder="Search products..." class="form-input pe-10 search_input"
-                            list="products" name="search_product" id="product">
+                        {{-- RULING D-26 -- THE `id` IS LOAD-BEARING AND WAS ABSENT HERE.
+                             `jQueryRoute`'s `handleSearch('#desktop-search-form', '#desktop-search-input')`
+                             is bound in every theme; in this one the input carried `id="product"`
+                             only, so the selector matched nothing, `.val()` was `undefined` and
+                             `.trim()` threw AFTER `preventDefault()` -- submitting this theme's
+                             header search did nothing whatever. greentic and stylique both carry
+                             `id="desktop-search-input"`, so this was a one-theme omission, not a
+                             design. The placeholder was also the only untranslated one of the
+                             three, which on an Arabic storefront read in English. --}}
+                        <input type="search" placeholder="{{ __('Search products...') }}"
+                            aria-label="{{ __('Search') }}" class="form-input pe-10 search_input"
+                            list="products" name="search_product" id="desktop-search-input">
 
                         <datalist id="products">
                             @foreach ($search_products as $pro_id => $pros)

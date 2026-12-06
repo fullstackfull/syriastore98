@@ -43,7 +43,13 @@ Four facts, each verified by driving the product rather than by reading it:
 3. **There is no search results surface in the product at all**, with or without script. The shipped
    script asks `search-product` for the first match and sends the browser to **that product**, or to
    the **404 page** with `?search=`. A shopper looking for "lamp" either lands on one lamp or on an
-   error screen.
+   error screen. **CORRECTED IN PLACE 2026-12-06, and the correction is the reason §9 exists: "the
+   first match" was this document's reading of the code and it was WRONG in two ways.** The handler
+   returns every partial match in no imposed order and the script took `response[0]`, so the product
+   was arbitrary rather than first-and-exact; and the 404 branch could not fire for a no-result term
+   at all, because the handler answers one with a one-element array whose url is `<slug>/error` —
+   the live road was the error page, not the 404 page. Both are measured in §9, which RULING D-26
+   closed.
 4. **The fragment's paginator is `<button onclick="product_page_filter(n)">`**, so page 2 was
    unreachable without script even though the handler honours `?page=`.
 
@@ -149,6 +155,9 @@ the same figures and a dated note.
 - **`J38`** — dynamic filters, a curated synonym dictionary, Persian/Urdu letter variants. Untouched,
   and nothing here should be read as having started them.
 - **`J36`** — the `status`-predicate population across the other storefront product reads.
+- ~~**The scripted search ends on an error screen** rather than on a results surface (§2 item 3).~~
+  **CLOSED 2026-12-06 by RULING D-26, §9** — which also removed an arbitrary partial-match jump and
+  two defects that made one theme's header search unusable.
 - ~~**The mobile search popup** — script-only, and its input has no `name` (§3).~~ **CLOSED 2026-12-06, §8.**
 - **The owner-run migration and backfill** for `products.name_normalised`: still unapplied in
   production, which this slice does not change. The predicate omits the folded limb entirely when
@@ -228,3 +237,91 @@ destination removed (greentic), the name removed (techzonix), the placeholder re
 English (stylique), and the toggle turned into a link. The roster size is asserted by
 `ShopperFavouritesMutationRosterIsLiveTest`.
 
+
+---
+
+## 9. The SCRIPTED search path — RULING D-26, built 2026-12-06
+
+**The authority.** The owner ruled on the residual this lane reported: *"change the scripted search
+path. Send it to the filtered catalogue, not to the 404 page"* — as *"the one-line redirect to
+`page.product-list?search_product=<term>`, in the one copy of `handleSearch` that serves both the
+header and the popup"*, with two conditions: **keep the first-exact-match jump** if that is what it
+does today, reporting rather than widening it if it is not, and **assert the 404 path is gone** for a
+no-result term **in both languages** with the no-script path still working, *"so the two halves
+cannot diverge again"*.
+
+### 9.1 The jump was NOT a first-exact-match jump. Reported, and narrowed to the ruled shape
+
+`HomeController::search_products()` returns **every** row matching `name LIKE %term%` through the
+shared `ProductNameIndex` fold, in no imposed order, and `handleSearch` took **`response[0].url`**.
+So a term matching forty products sent the shopper to whichever row the engine returned first — a
+partial match, chosen arbitrarily, presented as *the* answer. The condition's own instruction covers
+this case (*"say so and I will rule again; do not silently widen it"*): it is reported here and in
+the lane's report, and the jump now fires **only** on an exact name match (trimmed,
+case-insensitive, scanning the whole list rather than its head). Nothing was widened; a jump the
+ruling did not authorise was removed, and every other term is a result **set** and goes to the
+catalogue, which is the only surface that can show a set.
+
+### 9.2 The 404 branch was DEAD, and the live no-result road was worse
+
+The branch the ruling names — `theme.404?search=<term>` — could not fire for the case it was written
+for. `search_products()` answers a no-match with a **one-element array** whose `url` is
+`<slug>/error`, so `response.length > 0` was true and the shopper landed on the **error page**. Both
+roads led away from the products; the 404 branch was reachable only on a transport failure.
+
+### 9.3 The sentinel is why the gate needed a flag
+
+That no-match element's `name` is **the term the shopper typed**. So an exact-name comparison
+*matches the sentinel* and hands back the error url — the old behaviour wearing the new gate's
+clothes. `search_products()` now marks both branches with an **additive** `found` key (nothing
+renamed, nothing removed, the datalist still lists `value.name`), and both scripted paths skip
+`found === false`. `front-theme.js`'s `search_data()` carried exactly this defect and is fixed with
+the same key, as is the `change` handler that reads `searchData` after a blur.
+
+### 9.4 Two further defects measured on this path, both shopper-facing
+
+| What | Measured | Fixed as |
+|---|---|---|
+| **techzonix's header search did nothing at all** | `handleSearch('#desktop-search-form', '#desktop-search-input')` is bound in every theme; that theme's input carried `id="product"` only, so the selector matched nothing, `.val()` was `undefined` and `.trim()` threw **after** `preventDefault()` | the `id` added (greentic and stylique already had it), and the handler now returns **before** cancelling the submit when its input is absent, so a future theme with the same omission degrades to the working GET form |
+| **typing one character navigated away** | `front-theme.js`'s `$(document).on('input', '.search_input', …)` called back and replaced the page on **every keystroke**, to a product or to the error page. `.search_input` exists on techzonix's header alone, so that theme's search could not be typed into | the `input` handler now only refreshes the datalist; navigation stays on the explicit paths (submit, and picking an option) |
+
+Also fixed on the way: the term was concatenated **raw** into the url, so a term holding `&` or `#`
+lost everything after it (`encodeURIComponent`); techzonix's placeholder was the only untranslated
+one of the three and read in English on an Arabic storefront; and greentic's `#mobile-search` bar —
+which **nothing toggles**, measured across every view and asset, so no shopper has ever seen it — is
+now marked `aria-hidden`/`tabindex="-1"` with a translated placeholder and a comment saying why it
+is left in place rather than removed.
+
+### 9.5 Tests, and the two ways this slice's own tests passed for the wrong reason
+
+Six cases added to `tests/Feature/Storefront/ShopperCatalogueSearchWithoutJavascriptTest.php` (34
+cases, 310 assertions, green): the error url absent from the `handleSearch` block **in both
+languages**, keyed on the rendered `/<slug>/error` rather than the route name; the exact-match gate
+**executed in node** against five payloads (partial-only, exact-not-first, sentinel, case-and-space,
+empty) **and** asserted to be what the handler calls; the endpoint's two `found` branches; the
+no-script landing for a no-result term in both languages; the scripted destination asserted to be
+**the form's own `action`** rather than a literal, so the two halves are pinned to each other; the
+three theme headers enumerated as a safe set; and the datalist handler's body read by a brace walk.
+
+`tests/Support/bin/mutate-d26-catalogue-search-redirect.py` — **8 mutations, ALL CAUGHT**. Three
+survived the first run, and all three were defects in the instrument rather than in the code:
+
+1. **The call site.** Restoring `response[0]` **survived** every assertion, because the gate was run
+   in isolation. A correct function nobody calls is the same defect as a wrong one; the case now
+   asserts the handler calls it and contains no `response[0]`.
+2. **and 3. The census-reads-comments trap, twice, in the comments this slice wrote about the
+   change** — the techzonix header's comment quotes `` `id="desktop-search-input"` `` and the
+   `handleSearch` block's comment names `encodeURIComponent`, so both assertions were satisfied by
+   prose while the code was mutated. Blade comments are now stripped, and the
+   `encodeURIComponent` assertion is scoped to the function that builds the url.
+
+### 9.6 What is still open on this path
+
+- **The typeahead is still unbounded.** `search_products()` has no `limit`; a store with thousands
+  of products answers every keystroke-driven request with the whole matching set. A cap is a UX
+  decision and is reported, not taken.
+- **`.search_product_globaly` is a dead selector** — it exists in no view in any theme. Left alone;
+  removing shipped theme-asset bindings is not this slice's call.
+- **greentic and stylique never populate their `<datalist>`**, because their header inputs lack the
+  `.search_input` class the populating handler binds. Their `list="products"` therefore resolves to
+  an empty datalist. Reported; giving two more themes a live typeahead is a feature decision.

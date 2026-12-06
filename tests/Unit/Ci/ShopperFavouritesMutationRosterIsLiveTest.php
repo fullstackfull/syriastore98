@@ -31,6 +31,12 @@ use Tests\TestCase;
  * those four SURVIVED its first run and that survival is the whole reason the popup case is now a
  * data provider rather than a loop — see the docblock on
  * `ShopperCatalogueSearchWithoutJavascriptTest::test_the_mobile_search_popup_is_a_real_get_form()`.
+ *
+ * THE D-26 ROSTER (8) ARRIVED 2026-12-06 with the ruling that sends a scripted search to the
+ * catalogue instead of the error page. THREE of its eight survived their first run and none of the
+ * three was a code defect: one mutated a CALL SITE the case ran in isolation, and two were
+ * satisfied by the comments this slice itself wrote about the change — the census-reads-comments
+ * trap, inside the fix for it. §9.5 of the catalogue-search document names each.
  */
 class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
 {
@@ -38,6 +44,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
     private const ROSTERS = [
         'tests/Support/bin/mutate-shopper-favourites-no-script.py' => 9,
         'tests/Support/bin/mutate-catalogue-search-no-script.py' => 13,
+        'tests/Support/bin/mutate-d26-catalogue-search-redirect.py' => 8,
     ];
 
     #[Test]

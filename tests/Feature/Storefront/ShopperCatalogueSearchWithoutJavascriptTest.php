@@ -990,4 +990,376 @@ class ShopperCatalogueSearchWithoutJavascriptTest extends TestCase
         $this->assertSame(__('Search Products', [], 'ar'), trim($heading->textContent),
             'the popup heading is not the Arabic translation');
     }
+
+    // =============================================================================================
+    // RULING D-26 (owner, 2026-12-06) -- the SCRIPTED search ends on the catalogue, not on the
+    // 404 page, and the jump it keeps is an EXACT-match jump
+    // =============================================================================================
+
+    /**
+     * THE SCRIPT BLOCK, SCOPED. Every assertion below reads the `handleSearch` block ONLY.
+     *
+     * A rendered storefront page carries `theme404Page` as a page-level variable for
+     * `front-theme.js`'s own paths, so "the page does not mention the error url" is a question
+     * about a different thing and would answer the wrong way whatever this slice did.
+     */
+    private function scriptBlock(string $html, string $needle): string
+    {
+        $scripts = $this->document($html)->query('//script');
+
+        foreach ($scripts as $script) {
+            $text = $script->textContent;
+
+            if (str_contains($text, $needle)) {
+                return $text;
+            }
+        }
+
+        $this->fail('premise: no rendered <script> block contains ' . $needle);
+    }
+
+    /**
+     * BLADE COMMENTS REMOVED. This is not a precaution, it is a repair: the first run of the two
+     * cases that use it passed against a MUTATED file, because the comments this slice added to
+     * the techzonix header and to the `handleSearch` block quote the very strings those cases
+     * look for -- `id="desktop-search-input"` and `encodeURIComponent`. Two instances, in the
+     * paragraphs explaining the change, which is the census-reads-comments trap arriving inside
+     * the fix for it. Found by the mutation roster, not by reading.
+     */
+    private function withoutBladeComments(string $source): string
+    {
+        return (string) preg_replace('/\{\{--.*?--\}\}/s', '', $source);
+    }
+
+    /** One function's SOURCE, by a brace walk from its declaration -- so node can run it. */
+    private function jsFunction(string $block, string $name): string
+    {
+        $start = strpos($block, 'function ' . $name . '(');
+
+        $this->assertNotFalse($start, 'premise: the block declares no ' . $name . '()');
+
+        $depth = 0;
+        $seen = false;
+
+        for ($i = $start, $end = strlen($block); $i < $end; $i++) {
+            if ($block[$i] === '{') {
+                $depth++;
+                $seen = true;
+            } elseif ($block[$i] === '}') {
+                $depth--;
+
+                if ($seen && $depth === 0) {
+                    return substr($block, $start, $i - $start + 1);
+                }
+            }
+        }
+
+        $this->fail('premise: ' . $name . '() is not brace-balanced');
+    }
+
+    /**
+     * RUN the gate rather than read it. The same instrument as
+     * `tests/Unit/Ci/StorefrontKeyboardBandReadingIsLiveTest`: a source assertion would pass
+     * against a function that reads correctly and answers wrongly, and the whole point of this
+     * ruling is WHICH ROW is chosen.
+     */
+    private function runExactMatchGate(string $source, array $cases): array
+    {
+        $probe = $source . "\n"
+            . 'var cases = ' . json_encode($cases, JSON_THROW_ON_ERROR) . ";\n"
+            . 'var out = cases.map(function (c) {' . "\n"
+            . '    var row = ssFirstExactMatch(c.response, c.term);' . "\n"
+            . '    return row ? String(row.url) : null;' . "\n"
+            . '});' . "\n"
+            . 'process.stdout.write(JSON.stringify(out));';
+
+        $command = escapeshellcmd('node') . ' -e ' . escapeshellarg($probe) . ' 2>&1';
+        $output = shell_exec($command);
+
+        $this->assertIsString($output, 'node produced nothing. This case FAILS rather than skips: '
+            . 'a skipped case here is an unmeasured ruling.');
+
+        $decoded = json_decode(trim((string) $output), true);
+
+        $this->assertIsArray($decoded, 'node did not answer with the verdict array: ' . $output);
+
+        return $decoded;
+    }
+
+    /**
+     * THE 404 PATH IS GONE, IN BOTH LANGUAGES.
+     *
+     * Keyed on the RENDERED url (`/<slug>/error`), not on the route name: the block's own comment
+     * records the path it used to take, which is the census-reads-comments trap, and the rendered
+     * url appears in neither the comment nor anywhere else in the block.
+     */
+    #[Test]
+    public function test_the_scripted_search_no_longer_sends_a_shopper_to_the_error_page(): void
+    {
+        foreach ([$this->storeA, $this->storeB] as $store) {
+            $block = $this->scriptBlock($this->page($store), 'function handleSearch(');
+
+            $this->assertStringNotContainsString('/' . $store->slug . '/error', $block, sprintf(
+                'the scripted search on the %s storefront (%s) still names the error page. '
+                . 'RULING D-26 sends a search that resolves to nothing to the catalogue.',
+                $store->default_language,
+                $store->slug
+            ));
+
+            $this->assertStringContainsString('/' . $store->slug . '/product-list', $block,
+                'the scripted search does not name the catalogue page');
+            $this->assertStringContainsString('search_product=', $block,
+                'the scripted search does not carry the term in the key the catalogue reads');
+            /* SCOPED to the function that builds the url: the block's comment names this too. */
+            $this->assertStringContainsString('encodeURIComponent',
+                $this->jsFunction($block, 'ssCatalogueSearchUrl'),
+                'the term is concatenated raw, so a term holding & or # loses everything after it');
+        }
+    }
+
+    /**
+     * THE JUMP IS AN EXACT-MATCH JUMP -- MEASURED BY RUNNING IT.
+     *
+     * WHAT IT DID BEFORE, and the reason this case exists: `handleSearch` took
+     * `response[0].url`, and `HomeController::search_products()` returns EVERY `name LIKE %term%`
+     * row in no imposed order. So a term matching forty products sent the shopper to whichever row
+     * the engine happened to return first. Reported to the owner with this slice; the jump is kept
+     * only for the case the ruling authorised.
+     */
+    #[Test]
+    public function test_the_jump_fires_on_an_exact_name_match_and_on_nothing_else(): void
+    {
+        $block = $this->scriptBlock($this->page($this->storeA), 'function handleSearch(');
+        $gate = $this->jsFunction($block, 'ssFirstExactMatch');
+
+        $verdicts = $this->runExactMatchGate($gate, [
+            /* 0 -- partial matches only. The old code jumped to the first of these. */
+            ['term' => 'lamp', 'response' => [
+                ['name' => 'Brass lamp', 'url' => '/s/product/brass-lamp', 'found' => true],
+                ['name' => 'Lamp shade', 'url' => '/s/product/lamp-shade', 'found' => true],
+            ]],
+            /* 1 -- an exact match that is NOT first, so "first row" and "exact row" differ. */
+            ['term' => 'Lamp shade', 'response' => [
+                ['name' => 'Brass lamp', 'url' => '/s/product/brass-lamp', 'found' => true],
+                ['name' => 'Lamp shade', 'url' => '/s/product/lamp-shade', 'found' => true],
+            ]],
+            /* 2 -- the no-result SENTINEL, whose `name` IS the typed term. */
+            ['term' => 'nothing here', 'response' => [
+                ['name' => 'nothing here', 'url' => '/s/error', 'found' => false],
+            ]],
+            /* 3 -- case and surrounding space do not make an exact match inexact. */
+            ['term' => '  brass LAMP ', 'response' => [
+                ['name' => 'Brass lamp', 'url' => '/s/product/brass-lamp', 'found' => true],
+            ]],
+            /* 4 -- an empty answer. */
+            ['term' => 'lamp', 'response' => []],
+        ]);
+
+        $this->assertSame([
+            null,
+            '/s/product/lamp-shade',
+            null,
+            '/s/product/brass-lamp',
+            null,
+        ], $verdicts, 'the exact-match gate chose the wrong row. Verdict order: partial-only, '
+            . 'exact-not-first, sentinel, case/space, empty.');
+
+        /*
+         * AND THE HANDLER CALLS IT. Measured: a roster entry that restored `response[0]` at the
+         * CALL SITE survived every assertion above, because they run the gate in isolation. A
+         * correct function nobody calls is the same defect as a wrong one.
+         */
+        $handler = $this->jsFunction($block, 'handleSearch');
+
+        $this->assertStringContainsString('ssFirstExactMatch(response, searchTerm)', $handler,
+            'the submit handler does not use the exact-match gate');
+        $this->assertStringNotContainsString('response[0]', $handler,
+            'the submit handler still reads the first row directly, which is the arbitrary '
+            . 'partial-match jump this ruling removed');
+    }
+
+    /**
+     * THE SENTINEL IS WHY THE GATE NEEDED A FLAG. Measured at the handler, both branches.
+     *
+     * `search_products()` answers a no-match with ONE element whose `name` is the term the shopper
+     * typed, so an exact-name comparison matches it and hands back the error url. Without `found`
+     * the gate above would have reproduced the defect it replaces.
+     */
+    #[Test]
+    public function test_the_search_endpoint_marks_its_no_result_sentinel(): void
+    {
+        $hit = $this->getJson('/' . $this->storeA->slug . '/search-product?product=Brass lamp');
+
+        $hit->assertOk();
+        $this->assertSame('Brass lamp', $hit->json('0.name'));
+        $this->assertTrue($hit->json('0.found'), 'a real match is not marked found');
+
+        $miss = $this->getJson('/' . $this->storeA->slug . '/search-product?product=zzz-no-such-thing');
+
+        $miss->assertOk();
+        $this->assertSame('zzz-no-such-thing', $miss->json('0.name'),
+            'premise: the no-match branch still echoes the typed term, which is what makes an '
+            . 'exact-name comparison dangerous');
+        $this->assertFalse($miss->json('0.found'), 'the no-result sentinel is not marked');
+        $this->assertStringEndsWith('/error', (string) $miss->json('0.url'),
+            'premise: the sentinel still carries the error url, so the flag is the only thing '
+            . 'telling a client this is not a product');
+    }
+
+    /**
+     * THE NO-SCRIPT PATH STILL WORKS, AND IT IS THE SAME DESTINATION -- so the two halves cannot
+     * diverge again. Both languages.
+     */
+    #[Test]
+    public function test_a_no_result_term_lands_on_a_working_catalogue_page_with_no_script(): void
+    {
+        foreach ([$this->storeA, $this->storeB] as $store) {
+            $html = $this->page($store, ['search_product' => 'zzz-no-such-thing']);
+
+            $xpath = $this->document($html);
+            $form = $xpath->query('//form[@data-ss-section="catalogue-search"]')->item(0);
+
+            $this->assertNotNull($form, 'the catalogue search form is gone from ' . $store->slug);
+            $this->assertSame('GET', strtoupper($form->getAttribute('method')),
+                'the catalogue search form is not a GET form on ' . $store->slug);
+            $this->assertStringContainsString('/' . $store->slug . '/product-list',
+                $form->getAttribute('action'),
+                'the form does not point at the catalogue on ' . $store->slug);
+
+            $this->assertSame('0', $this->headingCount($store, ['search_product' => 'zzz-no-such-thing']),
+                'a term matching nothing should count zero products on a working page, not take '
+                . 'the shopper off the catalogue');
+
+            $input = $xpath->query('//input[@id="ss-catalogue-search"]')->item(0);
+
+            $this->assertNotNull($input, 'the term is not echoed back on ' . $store->slug);
+            $this->assertSame('zzz-no-such-thing', $input->getAttribute('value'));
+        }
+    }
+
+    /**
+     * THE DESTINATION THE SCRIPT USES IS THE URL THE FORM POSTS TO. The two halves are asserted
+     * against each other rather than each against a literal, which is what stops them drifting.
+     */
+    #[Test]
+    public function test_the_scripted_destination_is_the_forms_own_action(): void
+    {
+        $html = $this->page($this->storeA);
+
+        $action = $this->document($html)
+            ->query('//form[@data-ss-section="catalogue-search"]')
+            ->item(0)
+            ->getAttribute('action');
+
+        $block = $this->scriptBlock($html, 'function handleSearch(');
+
+        $this->assertStringContainsString("'" . $action . "'", $block,
+            'the scripted search does not send shoppers to the same url the no-script form '
+            . 'submits to: ' . $action);
+    }
+
+    /**
+     * EVERY THEME'S HEADER INPUT CARRIES THE ID `handleSearch` BINDS, and a translated placeholder.
+     *
+     * A SAFE-SET ENUMERATION over the three header copies, not a hunt. techzonix carried
+     * `id="product"` alone, so the selector matched nothing, `.val()` was `undefined` and `.trim()`
+     * threw AFTER `preventDefault()` -- that theme's header search did nothing at all, and no test
+     * over the other two themes could see it.
+     */
+    #[Test]
+    public function test_every_theme_header_search_input_is_the_one_the_script_binds(): void
+    {
+        $headers = [
+            'greentic' => 'themes/greentic/views/front_end/partison/header.blade.php',
+            'stylique' => 'themes/stylique/views/front_end/partison/header.blade.php',
+            'techzonix' => 'themes/techzonix/views/front_end/partison/header.blade.php',
+        ];
+
+        foreach ($headers as $theme => $path) {
+            $raw = file_get_contents(base_path($path));
+
+            $this->assertIsString($raw, 'premise: ' . $theme . ' has no header to read');
+
+            $source = $this->withoutBladeComments($raw);
+
+            $this->assertStringContainsString('id="desktop-search-input"', $source,
+                $theme . "'s header search input does not carry the id handleSearch binds, so "
+                . 'submitting it throws after preventDefault and nothing happens');
+
+            $this->assertStringContainsString('id="desktop-search-form"', $source,
+                $theme . "'s header search form does not carry the id handleSearch binds");
+
+            /*
+             * SCOPED TO THE FORM, which is this project's own rule: an assertion over a whole
+             * header answers "does this string appear anywhere in it". Run unscoped it found a
+             * real but different thing -- greentic's `#mobile-search` bar, which nothing toggles
+             * and no shopper can see -- and would have gone on failing for a reason that has
+             * nothing to do with the control this case is about.
+             */
+            $start = strpos($source, 'id="desktop-search-form"');
+            $block = substr($source, (int) $start, (int) (strpos($source, '</form>', (int) $start) - $start));
+
+            $this->assertDoesNotMatchRegularExpression('/placeholder="[A-Za-z][^"{]*"/', $block,
+                $theme . "'s header search input carries a literal English placeholder, which "
+                . 'reads in English on an Arabic storefront');
+        }
+    }
+
+    /**
+     * A THEME WHOSE INPUT IS MISSING DEGRADES TO THE PLAIN FORM, and the ORDER is the claim.
+     *
+     * `preventDefault()` cannot be called before the input is known to exist: that is precisely
+     * how techzonix's header search became a dead control -- the default was cancelled and the
+     * line that threw came next. Asserted as an order rather than a presence, because a guard
+     * placed after the cancellation reads identically to one placed before it.
+     */
+    #[Test]
+    public function test_the_handler_checks_for_its_input_before_cancelling_the_submit(): void
+    {
+        $block = $this->scriptBlock($this->page($this->storeA), 'function handleSearch(');
+        $handler = $this->jsFunction($block, 'handleSearch');
+
+        $guard = strpos($handler, '$input.length');
+        $cancel = strpos($handler, 'preventDefault');
+
+        $this->assertNotFalse($guard, 'the handler does not check that its input exists at all, so '
+            . 'a theme that omits the id has a dead search control instead of a working form');
+        $this->assertNotFalse($cancel, 'premise: the handler no longer cancels the submit');
+        $this->assertLessThan($cancel, $guard,
+            'the handler cancels the form submission BEFORE checking that its input exists, so a '
+            . 'theme that omits the id cannot fall back to the plain GET form');
+    }
+
+    /**
+     * THE DATALIST PATH IS A SECOND SCRIPTED SEARCH, and it reached the error page by its own
+     * road. Both handler bodies are read by a brace walk, so the assertion is about the HANDLER
+     * and not about whether a string appears in a 1,400-line asset.
+     */
+    #[Test]
+    public function test_the_datalist_search_path_neither_navigates_per_keystroke_nor_errors(): void
+    {
+        $asset = file_get_contents(base_path('public/assets/js/front-theme.js'));
+
+        $this->assertIsString($asset, 'premise: the theme asset is not readable');
+
+        $anchor = "\$(document).on('input',\".search_input\", function (e) {";
+        $start = strpos($asset, $anchor);
+
+        $this->assertNotFalse($start,
+            'premise: the per-keystroke handler is no longer declared the way this case finds it');
+
+        $body = substr($asset, $start, (int) (strpos($asset, '});', $start) + 3) - $start);
+
+        $this->assertStringNotContainsString('window.location', $body,
+            'typing one character in the header search still replaces the page. Measured: this '
+            . 'handler navigated on EVERY keystroke, to a product or to the error page, so '
+            . "techzonix's header search could not be typed into.");
+
+        $fallback = $this->jsFunction($asset, 'searchFallbackUrl');
+
+        $this->assertStringContainsString('catalogueSearchPage', $fallback,
+            'the datalist path still has no catalogue destination');
+        $this->assertStringContainsString('search_product=', $fallback,
+            'the datalist path does not carry the term in the key the catalogue reads');
+    }
 }

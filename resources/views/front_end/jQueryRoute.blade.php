@@ -202,6 +202,10 @@
     var size_module_active = {{ module_is_active('SizeGuideline') ? 'true' : 'false' }};
     var site_url = $('meta[name="base-url"]').attr('content');
     var theme404Page = "{{ route('theme.404', $store->slug) }}";
+    {{-- RULING D-26 -- `front-theme.js`'s datalist search paths read this instead of
+         `theme404Page`. It is declared beside it so the two cannot be confused: a search that
+         resolves to nothing is a result set of zero on the catalogue, not an error. --}}
+    var catalogueSearchPage = "{{ route('page.product-list', $store->slug) }}";
 </script>
 <script src="{{ asset('assets/js/floating-wpp.min.js') }}"></script>
 <script src="{{ asset('assets/js/plugins/notifier.js') }}"></script>
@@ -391,29 +395,104 @@
 @push('page-script')
 <script>
 $(document).ready(function() {
+    /*
+     * `CUST-003` / RULING D-26 (owner, 2026-12-06) -- A SEARCH ENDS ON THE CATALOGUE, NOT ON THE
+     * 404 PAGE. This is the one copy of `handleSearch` and it serves both the desktop header form
+     * and the mobile popup, in all three themes.
+     *
+     * WHAT IT DID, MEASURED BEFORE THE CHANGE: the no-result branch sent the browser to
+     * `theme.404?search=<term>` -- a page that cannot show results and from which the only way
+     * back to the catalogue is the chrome. Worse, that branch was DEAD for the case it was written
+     * for: `HomeController::search_products()` answers a no-match query with a ONE-ELEMENT array
+     * whose `url` is `<slug>/error`, so `response.length > 0` was true and the shopper landed on
+     * the error page instead. Both roads led away from the products.
+     *
+     * THE JUMP WAS NOT A FIRST-EXACT-MATCH JUMP, AND THIS IS THE PART WORTH READING.
+     * `search_products()` returns EVERY row matching `name LIKE %term%` (through the shared
+     * `ProductNameIndex` fold) in no imposed order, and this handler took `response[0].url`. So
+     * typing a word that matches forty products sent the shopper to whichever row the engine
+     * returned first -- a partial match, chosen arbitrarily, presented as "the" answer. The jump is
+     * now gated on an EXACT name match (trimmed, case-insensitive, scanning the list rather than
+     * only its head); everything else is a result SET and goes to the catalogue, which is the only
+     * surface that can show a set. The measurement was reported to the owner with this slice.
+     *
+     * THE SENTINEL HAD TO BE EXCLUDED BY NAME. On a no-match the handler echoes the TYPED TERM back
+     * as the single element's `name`, so an exact-name comparison matches the sentinel and would
+     * have jumped to `<slug>/error` -- the pre-change behaviour wearing the new gate's clothes.
+     * `search_products()` now marks both branches with `found`, and `found === false` is skipped
+     * here. `front-theme.js`'s datalist path (`search_data`) carried exactly this defect and is
+     * fixed with the same key.
+     *
+     * `encodeURIComponent` -- the old branch concatenated the raw term, so a term holding `&` or
+     * `#` lost everything after it.
+     *
+     * NO-SCRIPT IS UNCHANGED AND IS NOW PROTECTED FROM THIS FUNCTION: both forms are real
+     * `method="GET"` forms pointing at `page.product-list` with the term in `search_product`, and
+     * if the named input is not in the document this handler returns BEFORE `preventDefault()` so
+     * the browser submits the form itself. That is not hypothetical tidiness: techzonix's desktop
+     * input carried no `id`, so `$('#desktop-search-input').val()` was `undefined`, `.trim()` threw
+     * a TypeError after the default had already been prevented, and submitting that theme's header
+     * search did NOTHING AT ALL. The `id` is added in that theme's header; this guard is why a
+     * future theme with the same omission degrades to a working form instead of a dead one.
+     */
+    var ssCatalogueSearchPage = '{{ route("page.product-list", $store->slug) }}';
+
+    function ssCatalogueSearchUrl(term) {
+        return ssCatalogueSearchPage + '?search_product=' + encodeURIComponent(term);
+    }
+
+    function ssFirstExactMatch(response, searchTerm) {
+        if (!response || !response.length) {
+            return null;
+        }
+
+        // Trimmed HERE as well as at the call site, so the gate is correct for any caller
+        // rather than only for the one that happens to trim first.
+        var wanted = String(searchTerm === undefined || searchTerm === null ? '' : searchTerm).trim().toLowerCase();
+
+        if (!wanted) {
+            return null;
+        }
+
+        for (var i = 0; i < response.length; i++) {
+            var row = response[i];
+
+            if (!row || row.found === false || !row.url) {
+                continue;
+            }
+
+            if (String(row.name === undefined || row.name === null ? '' : row.name).trim().toLowerCase() === wanted) {
+                return row;
+            }
+        }
+
+        return null;
+    }
+
     function handleSearch(formId, inputId) {
         $(formId).on('submit', function(e) {
+            var $input = $(inputId);
+
+            if (!$input.length) {
+                return;
+            }
+
             e.preventDefault();
-            
-            const searchTerm = $(inputId).val().trim();
+
+            const searchTerm = String($input.val() === undefined || $input.val() === null ? '' : $input.val()).trim();
             if (!searchTerm) return;
-            
+
             $.ajax({
                 url: '{{ route("search.product", $store->slug) }}',
                 type: 'GET',
                 data: { product: searchTerm },
                 success: function(response) {
-                    if (response && response.length > 0) {
-                        // If we get a URL, redirect to the product page
-                        window.location.href = response[0].url;
-                    } else {
-                        // If no results, redirect to product list with search term
-                        window.location.href = '{{ route("theme.404", $slug) }}?search=' + searchTerm;
-                    }
+                    var exact = ssFirstExactMatch(response, searchTerm);
+
+                    window.location.href = exact ? exact.url : ssCatalogueSearchUrl(searchTerm);
                 },
                 error: function() {
-                    // On error, redirect to product list with search term
-                    window.location.href = '{{ route("theme.404", $slug) }}?search=' + searchTerm;
+                    window.location.href = ssCatalogueSearchUrl(searchTerm);
                 }
             });
         });

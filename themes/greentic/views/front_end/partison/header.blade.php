@@ -148,9 +148,16 @@
     </div>
     @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
     <!-- Mobile Search (Hidden by default) -->
-    <div id="mobile-search" class="md:hidden bg-white px-4 py-2 hidden">
+    {{-- `CUST-003` -- THIS BAR IS UNREACHABLE AND IS LEFT THAT WAY DELIBERATELY. Measured:
+         nothing in any view or asset toggles `#mobile-search`, so the `hidden` class is never
+         removed and no shopper ever sees it. The live mobile search is `<x-search-popup>`, a real
+         `method="GET"` form; this input has no `name`, no form and no handler, so it could not
+         search even if it were shown. The placeholder is translated because it was the last
+         untranslated English string left in the three headers and an Arabic-storefront census
+         cannot tell a hidden literal from a visible one. --}}
+    <div id="mobile-search" class="md:hidden bg-white px-4 py-2 hidden" aria-hidden="true">
       <div class="search-bar relative">
-        <input type="text" placeholder="Search for organic products..."
+        <input type="text" placeholder="{{ __('Search products...') }}" tabindex="-1"
           class="w-full ltr:pl-10 rtl:pr-10 py-2 border border-gray-300 rounded-full">
         <i class="fas fa-search absolute ltr:left-4 rtl:right-4 top-3 text-gray-400"></i>
       </div>

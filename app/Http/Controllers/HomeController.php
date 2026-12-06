@@ -1911,6 +1911,23 @@ class HomeController extends Controller
                 $productData[] = [
                     'name' => $product->name,
                     'url' => $url,
+                    /*
+                     * RULING D-26 -- `found` IS ADDITIVE AND IT EXISTS BECAUSE THE NO-MATCH BRANCH
+                     * BELOW IS INDISTINGUISHABLE FROM A MATCH WITHOUT IT.
+                     *
+                     * That branch answers with ONE element whose `name` is the TERM THE SHOPPER
+                     * TYPED and whose `url` is `<slug>/error`, so every consumer that asks "is
+                     * there a match" by `response.length` reads true, and every consumer that asks
+                     * "does a row's name equal the term" -- which is exactly what
+                     * `front-theme.js`'s `search_data()` does, and what `handleSearch`'s new
+                     * exact-match gate does -- matches the SENTINEL and navigates to the error
+                     * page. Both now skip `found === false`.
+                     *
+                     * The key is ADDED, nothing is renamed or removed: a client reading `name` and
+                     * `url` is unaffected, and the datalist that lists `value.name` still lists the
+                     * typed term as it does today.
+                     */
+                    'found' => true,
                 ];
             }
 
@@ -1920,6 +1937,7 @@ class HomeController extends Controller
              $productData[] = [
                     'name' => $request->product,
                     'url' => $url,
+                    'found' => false,
                 ];
             // Handle the case where no matching products were found
             return response()->json($productData);
