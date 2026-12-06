@@ -1,0 +1,29 @@
+{
+  "capture": "menu-editor-after__light-en.png",
+  "capturedAt": "2026-12-06T11:24:48.529Z",
+  "claimed": {
+    "surface": "/menus/1/edit",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/menus/1/edit",
+    "search": "",
+    "status": 200,
+    "title": "Store Syria - Menus",
+    "h1": "Menus",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 332,
+    "contentInnerTextLen": 332,
+    "contentHead": "Add Menu Items Adding menu items needs permission You can rename this menu and reorder the items already in it. To add categories, pages, brands or custom links",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8217/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "640177572596765c5572c607368923b6"
+  }
+}

@@ -368,21 +368,43 @@ final class MenuEditorLivePathRendersTest extends SecurityTestCase
         $this->assertStringContainsString('id="menu-name"', $markup,
             'the menu-name field is gone for an edit-only merchant; see the note above');
 
-        /* AND THE GATE NEITHER ADDED NOR REMOVED AN IMBALANCE. Both branches render +3, which is
-           worth asserting for two reasons. It proves the `@else` branch this slice wrote is itself
-           balanced -- a read-only state that leaked a div would have been invisible, since the
-           pinned figure belongs to the other branch. And it LOCATES the three: they survive a
-           branch that renders none of the four picker accordions, so they are not in the pickers.
-           Whoever repairs them should start in the right-hand column and the shared shell, not
-           here. Measured 2026-12-06: edit-only 63 open / 60 closed, create+edit 89 / 86. */
+        /* AND THE GATE NEITHER ADDED NOR REMOVED AN IMBALANCE. This figure was +3 in BOTH branches
+           when the gate was written, and the equality across branches is what located the three:
+           they survived a branch rendering none of the four picker accordions, so they were not in
+           the pickers. The three were then found and repaired -- an orphaned right-hand column
+           opened outside the dead branch holding its closer, and the section's two outermost
+           closers -- so the figure is now 0, and it is asserted at 0 in both branches for the
+           original reason: a read-only state that leaked or swallowed a div would otherwise be
+           invisible, the four-leg case below driving an actor who HOLDS the permission.
+           Measured 2026-12-06: edit-only 63 open / 60 closed BEFORE, 62 / 62 after. */
         $delta = substr_count($markup, '<div') - substr_count($markup, '</div>');
 
-        $this->assertSame(3, $delta, sprintf(
-            'the edit-only branch now renders %+d unclosed divs against the +3 of the branch with '
-            . '`Create Menu`. If the two differ, the read-only state this slice added has leaked '
-            . 'or swallowed a div -- which the pinned figure in the four-leg case cannot see, '
-            . 'because that case drives an actor who holds the permission.',
+        $this->assertSame(0, $delta, sprintf(
+            'the edit-only branch renders %+d unclosed divs. If this is +3 again the repair has '
+            . 'been reverted; any other value means the read-only state has leaked or swallowed a '
+            . 'div of its own, which the four-leg case cannot see because that case drives an '
+            . 'actor who holds `Create Menu`.',
             $delta,
+        ));
+
+        /* AND BALANCE IS NOT THE CLAIM -- STRUCTURE IS. A count of zero is reachable by markup
+           that is balanced and still wrong, so the two facts the repair actually rests on are
+           asserted by name. The orphan column was emitted on the live path and never closed, which
+           made the real content column its CHILD; the browser's error recovery then sized that
+           child to 73% of the width the grid had already given it (measured 598px inside 821px at
+           1440, and 236px inside 339px at 768 -- the worst case, an item editor barely wider than
+           a phone). `col-sm-9` was never the complement of the picker column's `col-xxl-3
+           col-lg-5 col-md-6` either, so the content column is the one that carries the matching
+           widths now. */
+        $this->assertStringNotContainsString('col-sm-9 cat-view', $markup,
+            'the live path emits the legacy `col-sm-9` content column again. That class is not the '
+            . 'complement of the picker column (6+9 and 5+9 both overflow a 12-column row), and it '
+            . 'only ever looked right because the orphan column above it was swallowing it.');
+        $this->assertSame(1, substr_count($markup, 'cat-view'), sprintf(
+            'the live path emits %d elements carrying `cat-view` where it should emit exactly one. '
+            . 'Two means the orphan column is back: it is opened outside the `@if ($menu == \'\')` '
+            . 'branch that holds its content and its closer, and that condition can never be true.',
+            substr_count($markup, 'cat-view'),
         ));
     }
 
@@ -501,23 +523,33 @@ final class MenuEditorLivePathRendersTest extends SecurityTestCase
             $markup = $this->withoutScripts($html);
             $delta = substr_count($markup, '<div') - substr_count($markup, '</div>');
 
-            /* PINNED AT THE MEASURED VALUE, NOT AT ZERO -- deliberately, and this is the one
-               judgement in the file worth arguing with. Three unclosed divs mean the browser
-               auto-closes them at `</body>`, so everything after them is nested inside the menu
-               builder's columns rather than beside them. Balancing the markup is necessary and NOT
-               sufficient: three closers put back in the wrong place balance the count and move the
-               layout, and this lane took no capture and measured no pixel, so it cannot tell the
-               difference. Pinning 3 makes the repair visible (this case goes red when someone
-               fixes it, and the fixer inverts it to 0 having LOOKED at the screen) and makes a
-               fourth one visible too. It does not bless the defect. */
-            $this->assertSame(3, $delta, sprintf(
-                'the menu editor\'s rendered `<div>` balance on the %s leg is now %+d, against the '
-                . 'measured %+d of 2026-12-06 and a control page that balances at %+d through the '
-                . 'same layout. If a repair closed them, invert this case to 0 -- but only after '
-                . 'looking at the rendered screen in this leg, because three closers in the wrong '
-                . 'place balance the count and change the layout. If the figure ROSE, a new '
-                . 'unclosed div arrived in the `@else` branch.',
-                $leg, $delta, 3, $controlDelta,
+            /* INVERTED TO 0 ON 2026-12-06, ON THE CONDITION THE SUPERSEDED COMMENT SET ITSELF.
+               It pinned 3 rather than 0 and said why: *"three closers put back in the wrong place
+               balance the count and move the layout, and this lane took no capture and measured no
+               pixel, so it cannot tell the difference. Pinning 3 makes the repair visible (this
+               case goes red when someone fixes it, and the fixer inverts it to 0 having LOOKED at
+               the screen)."* That is exactly how it went, and the condition was met rather than
+               waived: `docs/development/phase-2.5/tools/measure-menu-editor-grid.cjs` drove the
+               real route in all four combinations and at four viewport widths, before and after.
+
+               **The repair moved NOTHING, which is the fact that licenses this 0.** The outer
+               column's painted box is identical before and after at every width -- 821x366 at
+               1440, 499x327 at 1200, 545x300 at 1024, 339x327 at 768, same x and y, and
+               `scrollWidth` never exceeded the viewport in any leg. What changed is that the
+               content stopped being a CHILD of an orphan column and became that column: the inner
+               panel went 598 -> 821 at 1440 (+37%), 356 -> 499, 391 -> 545 and 236 -> 339 at 768,
+               a 44% gain in the worst case. So the browser had been recovering from the defect
+               into a plausible-looking layout and charging the merchant a quarter of the editor's
+               width for it -- which is why no status assertion and no screenshot eyeball had ever
+               caught this, and why the instrument had to be geometry. */
+            $this->assertSame(0, $delta, sprintf(
+                'the menu editor\'s rendered `<div>` balance on the %s leg is %+d, against the 0 '
+                . 'measured after the 2026-12-06 repair and a control page that balances at %+d '
+                . 'through the same layout. +3 means the repair has been reverted: the orphan '
+                . 'right-hand column is opened outside the `@if` branch that holds its closer, and '
+                . 'the section is short its two outermost closers. Any other value means a NEW '
+                . 'unclosed div, and the geometry harness above is how to find out what it costs.',
+                $leg, $delta, $controlDelta,
             ));
         }
     }

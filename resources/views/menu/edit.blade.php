@@ -291,8 +291,17 @@
                                 @endpermission
                             </div>
 
-                            <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">
-                                @if ($menu == '')
+                            {{-- `P2.5-F-02`. THIS COLUMN WAS OPENED OUTSIDE THE BRANCH THAT
+                                 HOLDS ITS CONTENT AND ITS CLOSER, so on the live path it was
+                                 emitted and never closed -- one of the three missing closers
+                                 measured over the real route. Everything below until the matching
+                                 @endif is unreachable: the condition compares a model to a string,
+                                 so it is `'{...}' == ''` for a loaded menu and `'[]' == ''` for an
+                                 empty one, and never true. Moving the opening tag INSIDE the
+                                 condition is what makes the dead code self-contained; deleting the
+                                 dead branch would be the larger change and is not this slice. --}}
+                            @if ($menu == '')
+                                <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">
                                     <h5>{{ __('Create New Menu') }}</h5>
                                     {!! Form::open(['route' => 'menus.index', 'data-validate', 'novalidate']) !!}
                                     <div class="row">
@@ -397,7 +406,15 @@
                         </div>
                         @endif
 
-                        <div class="col-sm-9 cat-view">
+                        {{-- `P2.5-F-02`. `col-sm-9` ALONE IS NOT THE COMPLEMENT OF THE PICKER
+                             COLUMN and never was: that column is `col-xxl-3 col-lg-5 col-md-6`, so
+                             a 9-of-12 content column overflows the row at md (6 + 9) and at lg
+                             (5 + 9) and wraps underneath. It did not LOOK broken only because the
+                             orphan above swallowed this column, which the parser then sized to 73%
+                             of the width the grid had already given it -- measured 598px inside
+                             821px, in all four of light/dark x LTR/RTL. These are the widths the
+                             dead branch's own newer markup declares: 3+9, 5+7, 6+6. --}}
+                        <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">
                             @if ($menu == '')
                             <h5>{{ __('Create New Menu') }}</h5>
                             {!! Form::open(['route' => 'menus.index', 'data-validate', 'novalidate']) !!}
@@ -458,6 +475,13 @@
                 </div>
             </div>
         </div>
+        {{-- `P2.5-F-02`. The two closers below were absent, so `col-xl-12` and the section's own
+             `row` were left open and the LAYOUT's closers were consumed closing them -- which is
+             why the stack dump of the rendered page named `dash-container` and `dash-content`, two
+             elements this view does not contain. Four other admin screens measured balanced on the
+             same shell, which is what proved the shell innocent and kept this out of `D-25`. --}}
+    </div>
+</div>
     @endsection
 
 

@@ -130,10 +130,15 @@ MUTATIONS = [
              'the branch stayed dead and the mutation SURVIVED against a correct test. An '
              'equivalent mutation reads exactly like a weak assertion',
         path=VIEW,
-        old='<div class="col-xxl-9 col-lg-7 col-md-6 cat-view">\n'
-            "                                @if ($menu == '')",
-        new='<div class="col-xxl-9 col-lg-7 col-md-6 cat-view">\n'
-            "                                @if ($menu->name != '')",
+        # RE-POINTED 2026-12-06: the `P2.5-F-02` repair swapped these two lines (the column's
+        # opening tag moved INSIDE the condition), so the old anchor matched nothing and `--check`
+        # said so immediately. This is the cheap case of the stale-key class -- the anchor is a
+        # string, not a line number, and it still rotted, because the change was to the very
+        # structure it named.
+        old="                            @if ($menu == '')\n"
+            '                                <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">',
+        new="                            @if ($menu->name != '')\n"
+            '                                <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">',
         test_file=RENDER,
         filter='test_the_dead_branches_send_nothing_and_the_live_branch_sends_its_heading',
     ),
@@ -189,6 +194,51 @@ MUTATIONS = [
         new='@if (true)',
         test_file=RENDER,
         filter='test_a_new_menu_is_served_with_no_drop_target_at_all',
+    ),
+    Mutation(
+        name='11. the right-hand column is re-orphaned -- its opening tag moves back OUTSIDE the '
+             'dead `@if` that holds its closer, which is the defect exactly as it shipped. This is '
+             'the mutant that matters: it is balanced in SOURCE (65/65) and unbalanced only when '
+             'rendered, so a source census cannot see it and a status assertion cannot either. '
+             'What it costs is 223px of the editor at 1440 and 103 of 339 at 768, because the '
+             'browser recovers by making the content column a CHILD of the orphan.',
+        path=VIEW,
+        old="                            @if ($menu == '')\n"
+            '                                <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">\n',
+        new='                            <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">\n'
+            "                                @if ($menu == '')\n",
+        test_file=RENDER,
+        filter='test_the_live_path_leaves_exactly_three_divs_unclosed_in_all_four_combinations',
+    ),
+    Mutation(
+        name="12. the section's two outermost closers go away again, leaving `col-xl-12` and the "
+             "section's own `row` open so the LAYOUT's closers are consumed closing them. The "
+             'stack dump then names `dash-container` and `dash-content`, two elements this view '
+             'does not contain -- which is how the defect was mistaken for shared chrome, and '
+             'four other admin screens measuring balanced on the same shell is what refuted that.',
+        path=VIEW,
+        old='    </div>\n</div>\n    @endsection\n',
+        new='    @endsection\n',
+        test_file=RENDER,
+        filter='test_the_live_path_leaves_exactly_three_divs_unclosed_in_all_four_combinations',
+    ),
+    Mutation(
+        name='13. the live content column goes back to `col-sm-9`, which balances the count and '
+             'is still wrong -- the exact failure the superseded "pinned at 3, not 0" comment '
+             'warned about. `col-sm-9` is not the complement of the picker column\'s `col-xxl-3 '
+             "col-lg-5 col-md-6`: 6+9 and 5+9 both overflow a 12-column row. It only ever looked "
+             'right because the orphan above was swallowing it.',
+        path=VIEW,
+        # THE ANCHOR CARRIES THE LINE ABOVE IT, AND THE REASON IS WORTH KEEPING. Written as the
+        # bare indented tag, it matched TWICE: the dead branch holds the same tag at 32 spaces, and
+        # a 24-space anchor is a SUBSTRING of a 32-space line. So a whitespace-led anchor can
+        # silently match a more deeply indented twin, and the "exactly once" rule is what caught it
+        # -- a mutation applied to the dead branch would have changed nothing a merchant can reach
+        # and SURVIVED, reading as a weak test.
+        old='--}}\n                        <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">\n',
+        new='--}}\n                        <div class="col-sm-9 cat-view">\n',
+        test_file=RENDER,
+        filter='test_an_edit_only_merchant_gets_a_readable_read_only_state_not_a_dead_form',
     ),
 ]
 

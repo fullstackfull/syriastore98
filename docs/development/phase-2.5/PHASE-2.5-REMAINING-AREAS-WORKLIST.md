@@ -591,6 +591,39 @@ that hand parses are always wrong. Two details that change the published figure:
   as a red case for whoever makes it with a screen in front of them, and a fourth unclosed div shows
   up too. Pinning is not blessing.
 
+**G (CLOSED 2026-12-06) — THE THREE ARE FOUND AND REPAIRED, AND THE PARAGRAPH ABOVE SET THE
+CONDITION THAT WAS MET RATHER THAN WAIVED.** It said the repair needs a capture because *"three
+closers in the wrong place balance the count and move the layout"*, and the test pinned **3** so the
+repair would arrive as a red case *"for whoever makes it with a screen in front of them"*. That is
+how it went: `docs/development/phase-2.5/tools/measure-menu-editor-grid.cjs` drove the real route in
+four combinations and at four viewport widths, before and after, and the two pinned cases are now
+asserted at **0**. Evidence, with eight `P2.5-B-02` sidecars and a PASS from
+`verify-capture-assertions.php`: `evidence/f02-menu-editor-grid-2026-12-06/`.
+
+**Where they were, and why every earlier guess looked outside the view.** An orphaned right-hand
+column — `<div class="col-xxl-9 col-lg-7 col-md-6 cat-view">` opened OUTSIDE the `@if ($menu == '')`
+branch that holds its content and its closer — plus the section's two outermost closers, for
+`col-xl-12` and its own `row`. Closers pair LIFO, so the rendered page's stack dump named
+`dash-container` and `dash-content`: **two elements this view does not contain**. That is what made
+the defect look like shared chrome and therefore `D-25`'s. Four other admin screens measured
+**balanced on the same shell** (`/dashboard`, `/product`, `/order`, `/profile`), which refuted it.
+
+**What it cost, which is the part no instrument in this document could have reported.** The browser
+recovers by making the real content column a CHILD of the orphan, and then sizes it to a fraction of
+the width the grid had already given it: **598px inside 821px at 1440, and 236px inside 339px at
+768** — an item editor barely wider than a phone, on a screen two columns wide. After the repair the
+outer column's painted box is **identical at every width** (same w, h, x and y; `scrollWidth` never
+over the viewport) and the content fills it: **+37% at 1440, +40% at 1200, +39% at 1024, +44% at
+768**. So this was never a tidy-up. It was a quarter of the editor, and it was invisible to a source
+census (source balances 65/65), to a status assertion (HTTP 200), and to looking at the screen.
+
+**And `col-sm-9` was never the picker column's complement.** That column is `col-xxl-3 col-lg-5
+col-md-6`, so 6+9 and 5+9 both overflow a 12-column row; the content column now carries the widths
+the dead branch's own newer markup declares. Pinned by three new mutants — re-orphan the column,
+remove the two closers, revert to `col-sm-9` — all caught, roster **15 as declared**. The third is
+exactly the "balanced and still wrong" case this paragraph warned about, which is why balance alone
+is not what the test asserts.
+
 **H. A live defect neither this document nor the census could see: `Create Menu` gates the whole
 left column.** `MenuController::edit()` admits anyone with `Edit Menu`, and all four live "Add to
 Menu" buttons are inside `@permission('Create Menu')`. An edit-only merchant is therefore served the
