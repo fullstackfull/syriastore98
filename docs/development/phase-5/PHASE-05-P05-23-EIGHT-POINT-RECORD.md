@@ -76,7 +76,7 @@ a directly re-executable artefact, which is why it gets its own column.
 | `P5-13` | D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED** | 6 | `ARTEFACT` (6/6) | `ARTEFACT` (3/6) |
 | `P5-14` | the PR #140 deletion audit — **FIXES LANDED LOCALLY; OWNER ITEMS RECORDED, NOT DECIDED** | 2 | `ARTEFACT` (2/2) | `NONE MAPPED` (0/2) |
 | `P5-16` | D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE** | 4 | `ARTEFACT` (4/4) | `ARTEFACT` (2/4) |
-| `P5-15` | D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN** | 4 | `ARTEFACT` (4/4) | `ARTEFACT` (1/4) |
+| `P5-15` | D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN** | 4 | `ARTEFACT` (4/4) | `ARTEFACT` (2/4) |
 
 The two figures are **identifiers covered out of identifiers named**, never files. A file count
 measures how popular a support class is: the first form of this script gave one slice 157 and
@@ -99,7 +99,7 @@ commit message, which is exactly the evidence `P05-23` says is not re-runnable.
 - **`P5-13`** — `RewardRedemptionCheckoutGateTest`, `RewardRedemptionEligibilityTest`, `StockMovement`
 - **`P5-14`** — `ReturnHandlerPlanInitialiserTest`, `SecondReturnTotalTest`
 - **`P5-16`** — `FinanceLedgerFiguresTest`, `LedgerCoverageTest`
-- **`P5-15`** — `Phase05BilingualAppearanceGateTest`, `AbandonedMessageDispatch`, `Channel`
+- **`P5-15`** — `Phase05BilingualAppearanceGateTest`, `AbandonedMessageDispatch`
 
 ## What points 1 to 3 have no test for
 
@@ -125,6 +125,8 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-disable-path-actor-census.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-downgrade-actor-census.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `OrderObserver`)
+  - `tests/Support/bin/mutate-mkt005-loyalty-programme.py` (mapped by `OrderObserver`)
+  - `tests/Support/bin/mutate-mkt006-loyalty-refund-reversal.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-p01d2-durable-claim.py` (mapped by `OrderObserver`)
 - **`P5-7`** — Platform/operator reporting — **COMPLETE (2026-11-20)**
   - `tests/Support/bin/mutate-cust005-storefront-review-list.py` (mapped by `HomeController`)
@@ -164,11 +166,13 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j39-authz-review.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j39-batch-five.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-mkt006-loyalty-refund-reversal.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p01-c5-restoration-bound.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p4f093-refund-notification.py` (mapped by `refund`)
 - **`P5-15`** — D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN**
   - `tests/Support/bin/mutate-d1-recovery-activation.py` (mapped by `ConsentLedgerCensusTest`)
+  - `tests/Support/bin/mutate-mkt008-consent-evidence.py` (mapped by `Channel`)
 
 ## The slices with nothing to map, which is the point of generating this
 
