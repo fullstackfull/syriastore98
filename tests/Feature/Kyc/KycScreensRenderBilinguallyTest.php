@@ -9,6 +9,7 @@ use App\Services\Kyc\KycReview;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\Kyc\AssertsKycScreens;
 use Tests\Support\Kyc\MakesKycFixtures;
 
 /**
@@ -46,6 +47,7 @@ use Tests\Support\Kyc\MakesKycFixtures;
  */
 class KycScreensRenderBilinguallyTest extends SecurityTestCase
 {
+    use AssertsKycScreens;
     use MakesKycFixtures;
     use RefreshDatabase;
 
@@ -279,30 +281,10 @@ class KycScreensRenderBilinguallyTest extends SecurityTestCase
         }
     }
 
-    private function assertDirection(string $locale, string $html): void
-    {
-        if ($locale === 'ar') {
-            $this->assertMatchesRegularExpression('/<html[^>]*dir="rtl"/', $html, 'Arabic must render RTL');
-
-            return;
-        }
-
-        $this->assertMatchesRegularExpression('/<html[^>]*dir="ltr"/', $html, 'English must render LTR');
-    }
-
-    /**
-     * No `kyc.`-prefixed translation key reached the page as text.
-     *
-     * Scoped to this feature's own prefix on purpose: the vendored theme has its own untranslated
-     * strings and an assertion over every dotted token on the page would be measuring somebody
-     * else's work.
+    /*
+     * `assertDirection()` and `assertNoRawTranslationKeys()` moved to
+     * `Tests\Support\Kyc\AssertsKycScreens` on 2026-12-06, unchanged, when
+     * `OperatorSeesTheVerifiedPopulationTest` needed the same two assertions — extracted rather
+     * than copied, for the reason that trait's docblock gives.
      */
-    private function assertNoRawTranslationKeys(string $html): void
-    {
-        $this->assertDoesNotMatchRegularExpression(
-            '/kyc\.(kind|authority|status)\./',
-            $html,
-            'a translation key reached the page as text'
-        );
-    }
 }

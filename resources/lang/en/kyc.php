@@ -48,4 +48,44 @@ return [
 
     ],
 
+    /*
+    |----------------------------------------------------------------------
+    | The status vocabulary, in the reader's language.
+    |----------------------------------------------------------------------
+    |
+    | Added 2026-12-06. The review queue printed the machine value raw, so an
+    | Arabic operator read `approved` on an otherwise Arabic page.
+    |
+    | THESE TWO VOCABULARIES ARE CLOSED CONSTANT LISTS, unlike the kinds above:
+    | `KycVerification::STATUSES` (6) and `KycDocument::STATUSES` (5) overlap in
+    | three values, for 8 distinct. So completeness is ASSERTABLE, and
+    | `OperatorSeesTheVerifiedPopulationTest` asserts it in BOTH locales against the constants rather
+    | than against this list — a status constant added without a label here
+    | fails that test instead of reaching a screen untranslated.
+    |
+    | `KycRoster::statusLabel()` falls back to the MACHINE NAME unchanged and
+    | deliberately does not humanise it: a humanised fallback is invisible to an
+    | English reader, which is the trap this file's own header records for kinds.
+    |
+    | THE WORDS ARE THE OPERATOR'S, NOT THE SCHEMA'S. `unsubmitted` is what the
+    | merchant has not sent yet; `superseded` is a document replaced by a newer
+    | one of the same kind, which is not a refusal and must not read like one.
+    |
+    */
+    'status' => [
+
+        /* `KycVerification` */
+        'unsubmitted' => 'Not submitted',
+        'submitted' => 'Submitted',
+        'in_review' => 'In review',
+        'approved' => 'Approved',
+        'rejected' => 'Rejected',
+        'expired' => 'Expired',
+
+        /* `KycDocument` adds these two. */
+        'pending' => 'Awaiting review',
+        'superseded' => 'Replaced by a newer file',
+
+    ],
+
 ];

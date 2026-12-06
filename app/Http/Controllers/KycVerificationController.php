@@ -13,6 +13,7 @@ use App\Services\Kyc\KycDocumentStore;
 use App\Services\Kyc\KycRefusal;
 use App\Services\Kyc\KycRenewal;
 use App\Services\Kyc\KycReview;
+use App\Services\Kyc\KycRoster;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -288,10 +289,31 @@ class KycVerificationController extends Controller
 
         $records = $query->limit(200)->get();
 
+        /*
+         * THE PLATFORM-WIDE PICTURE, beside the work queue rather than instead of it.
+         *
+         * The queue above reads `submitted`/`in_review`, so until 2026-12-06 an approved record left
+         * this screen and was never shown on any operator surface again — and a LAPSED one did the
+         * same, silently. `KycRoster`'s docblock carries the measurement and the tenancy statement:
+         * every read in it is deliberately platform-wide, which is legitimate for this principal and
+         * for no other, and this handler is its only caller. The authority filter is passed through
+         * unvalidated ON PURPOSE because the roster drops it unless `KycAuthority::isKnown()` —
+         * an allowlist of three constants. No store id crosses this boundary in either direction.
+         */
+        $roster = KycRoster::forOperator(null, is_string($authority) ? $authority : null);
+
+        $storeIds = $records->pluck('store_id')
+            ->merge($roster['current']->pluck('store_id'))
+            ->merge($roster['lapsed']->pluck('store_id'))
+            ->merge($roster['lapsing']->pluck('store_id'))
+            ->unique()
+            ->all();
+
         return view('kyc.queue', [
             'records' => $records,
+            'roster' => $roster,
             'stores' => Store::query()
-                ->whereIn('id', $records->pluck('store_id')->unique()->all())
+                ->whereIn('id', $storeIds)
                 ->pluck('name', 'id'),
             'documents' => KycDocument::query()
                 ->whereIn('kyc_verification_id', $records->pluck('id')->all() ?: [0])
