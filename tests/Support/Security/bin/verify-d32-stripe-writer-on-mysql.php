@@ -148,7 +148,7 @@ try {
     //    they own. `StoreSettingsAccess::permits()` admits the tenant owner with no role rows.
     $merchant = User::forceCreate([
         'name' => 'D32 Merchant', 'email' => 'd32-merchant-' . uniqid() . '@example.test',
-        'password' => bcrypt('x'), 'type' => 'admin', 'created_by' => 1, 'lang' => 'en',
+        'password' => bcrypt('x'), 'type' => 'admin', 'created_by' => 1, 'default_language' => 'en',
     ]);
     $store = Store::create([
         'name' => 'D32 Store', 'email' => 'd32-store-' . uniqid() . '@example.test',
@@ -166,8 +166,11 @@ try {
             );
         }
     };
-    $storedSecret = fn () => DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')->value('value');
-    $storedNamed = fn (string $n) => DB::table('settings')->where('store_id', $store->id)->where('name', $n)->value('value');
+    // `settings` has no unique key on (name, store_id) (P1-SEC-27), so a save APPENDS a row and the
+    // effective value is the NEWEST (the app's readers `pluck`, which is last-wins = highest id).
+    // Read back the same way, or the oldest row masks what a save actually did.
+    $storedSecret = fn () => DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')->orderByDesc('id')->value('value');
+    $storedNamed = fn (string $n) => DB::table('settings')->where('store_id', $store->id)->where('name', $n)->orderByDesc('id')->value('value');
 
     $seed([
         'CURRENCY' => '$', 'CURRENCY_NAME' => 'USD', 'is_stripe_enabled' => 'on',
@@ -177,6 +180,16 @@ try {
 
     $token = $merchant->createToken('d32')->plainTextToken;
 
+    config(['app.debug' => true]);
+    // The API is driven statelessly with a bearer token. Keep session/cache off the DB so the
+    // harness does not depend on a `sqlite` session connection (absent on a fresh checkout) --
+    // this mirrors the suite's own array stores and has nothing to do with the behaviour measured.
+    // The session manager may already have been resolved as a singleton bound to the `database`
+    // driver, so drop the resolved instances to force a rebuild from the new config.
+    config(['session.driver' => 'array', 'cache.default' => 'array']);
+    $app->forgetInstance('session');
+    $app->forgetInstance('session.store');
+    $app->forgetInstance(\Illuminate\Session\SessionManager::class);
     $drive = function (string $uri, string $method, array $body) use ($app, $token) {
         $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
         $request = Illuminate\Http\Request::create(
@@ -184,6 +197,9 @@ try {
             ['HTTP_AUTHORIZATION' => 'Bearer ' . $token, 'HTTP_ACCEPT' => 'application/json'],
         );
         $response = $kernel->handle($request);
+        if ($response->getStatusCode() >= 500) {
+            fwrite(STDERR, "  [500 body] " . substr((string) $response->getContent(), 0, 600) . "\n");
+        }
         // Reset any guard/container state the request left behind between drives.
         auth()->forgetGuards();
         return $response;
@@ -228,7 +244,14 @@ try {
     }
 
     // Re-seed and read back through the masked GET to confirm the read half agrees on MySQL too.
-    $seed(['is_stripe_enabled' => 'on', 'stripe_secret' => STORED_SECRET]);
+    // Append fresh rows (not updateOrInsert): the table is append-only and the reader takes the
+    // NEWEST, so a fresh row is what the GET must see. Flush the model cache because the scenario
+    // writes went in raw (DB::insert), which does not invalidate the Cachable layer.
+    DB::table('settings')->insert([
+        ['name' => 'stripe_secret', 'value' => STORED_SECRET, 'store_id' => $store->id, 'created_by' => $merchant->id, 'created_at' => now(), 'updated_at' => now()],
+        ['name' => 'is_stripe_enabled', 'value' => 'on', 'store_id' => $store->id, 'created_by' => $merchant->id, 'created_at' => now(), 'updated_at' => now()],
+    ]);
+    (new \App\Models\Setting())->flushCache();
     $read = $drive('/api/admin/get-stripe-payment?store_id=' . $store->id, 'GET', []);
     is_same(200, $read->getStatusCode(), 'read: get-stripe-payment answered the owner');
     $readBody = json_decode((string) $read->getContent(), true);

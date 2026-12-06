@@ -7194,7 +7194,13 @@ public function DeleteReview($id)
             // only tenant control on the read.
             $post['stripe_secret'] = \App\Support\SecretSetting::resolve(
                 $request->stripe_secret,
-                Setting::where('store_id', $store->id)->where('name', 'stripe_secret')->value('value'),
+                // `settings` has NO unique key on (name, store_id) (P1-SEC-27): these writers APPEND
+                // a row on every save, and the readers (GetStripePayment's `pluck`) see the NEWEST,
+                // i.e. the highest id. Read the current value the SAME way -- an unordered read could
+                // return a stale earlier row, and an empty save would then resurrect it as the new
+                // newest, silently rotating the live key backwards.
+                Setting::where('store_id', $store->id)->where('name', 'stripe_secret')
+                    ->orderByDesc('id')->value('value'),
             );
 
             if ($request->is_stripe_enabled == 'off') {
