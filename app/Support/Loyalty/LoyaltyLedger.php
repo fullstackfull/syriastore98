@@ -54,6 +54,31 @@ use RuntimeException;
  * exactly as it does today.
  *
  * -------------------------------------------------------------------------------------------------
+ * AND THEN THE AUTHORITY ARRIVED — 2026-12-06, `App\Support\Loyalty\LoyaltyProgramme`
+ * -------------------------------------------------------------------------------------------------
+ *
+ * EVERY PARAGRAPH ABOVE STILL DESCRIBES THIS CLASS, which is why none of it has been rewritten: this
+ * is still the only writer, it still reads nothing to price anything, and it still never writes
+ * `customers.total_club_point`. What changed is that option (a)'s absence had a consequence the
+ * reasoning above did not name — **on a platform where the vendored module is not installed, which
+ * is this one, nothing earned points and nothing spent them, so this log recorded movements that
+ * could never occur.** The requirement's «نقاط ولاء» clause was unbuilt, not deferred.
+ *
+ * {@see \App\Support\Loyalty\LoyaltyProgramme} is the authority, and it takes neither (a) nor the
+ * drift (a) was refused for. It never touches the vendored column; it derives its balance from its
+ * OWN rows in this table, selected by `source`; and it stands down entirely where
+ * `LoyaltyBalance::available()` is true, i.e. wherever the vendored module IS installed. So there is
+ * still exactly one authority over any balance at any time, which is the property the paragraphs
+ * above were protecting.
+ *
+ * TWO CONSEQUENCES FOR READERS OF THIS CLASS. `source` is now load-bearing rather than descriptive:
+ * rows written by `customer-observer` describe the VENDORED balance and rows written by
+ * `loyalty-programme` describe the first-party one, and summing both would invent a third figure
+ * that is neither. And `balance_before`/`balance_after` on a first-party row are that programme's
+ * own running balance — which cannot be confused with the other reading, because the two kinds of
+ * row can never exist in the same database.
+ *
+ * -------------------------------------------------------------------------------------------------
  * `Schema::hasTable()` AND NEVER `module_is_active()`
  * -------------------------------------------------------------------------------------------------
  *

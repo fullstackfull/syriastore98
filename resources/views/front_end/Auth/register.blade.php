@@ -112,7 +112,25 @@
   
                         <!-- Submit Button -->
                         {!! Form::hidden('login_type', 'customer') !!}
-                        @if (isset($ref) && module_is_active('ProductAffiliate'))
+                        {{--
+                            MKT-005 -- THE REFERRAL CODE TRAVELS WHEREVER THE PROGRAMME CAN PAY, AND
+                            THE MODULE GATE THAT USED TO STAND HERE IS WHY IT OFTEN COULD NOT.
+
+                            This read `@if (isset($ref) && module_is_active('ProductAffiliate'))`.
+                            `module_is_active()` depends on the STORE OWNER'S PLAN, so on a store
+                            whose plan does not carry the vendored affiliate module the field was
+                            never rendered -- the shopper's referrer was silently dropped at the
+                            form, after the link had worked and the code had been resolved against
+                            the store. Attribution is a `customers` column this application writes
+                            and reads itself, and whether it is PAYABLE is
+                            `ReferralProgramme::enabledFor()`'s question, asked at grant time.
+
+                            `> 0` RATHER THAN `isset()`: the controller now always passes an int,
+                            resolved against this store, and `0` means "no referrer" -- posting it
+                            is harmless but rendering an empty hidden field for every visitor is
+                            noise in the markup a reviewer then has to explain.
+                        --}}
+                        @if (! empty($ref) && (int) $ref > 0)
                             <input type="hidden" name="ref_code" value="{{ $ref }}">
                         @endif
                         <div class="flex flex-wrap items-center gap-2">

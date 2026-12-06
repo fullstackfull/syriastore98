@@ -1,0 +1,762 @@
+<?php
+
+namespace App\Support\Loyalty;
+
+use App\Models\Coupon;
+use App\Models\Customer;
+use App\Models\LoyaltyPointTransaction;
+use App\Models\Setting;
+use App\Scopes\StoreScope;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * `MKT-005` — «نقاط ولاء». THE FIRST-PARTY LOYALTY PROGRAMME: EARNING, REDEEMING, AND THE RULES A
+ * MERCHANT SETS.
+ * =================================================================================================
+ *
+ * {@see LoyaltyLedger} is the LOG and was built as *an observer of record, not an authority*: it
+ * writes a row when the vendored balance moves and reads nothing to price anything. Its own docblock
+ * names the consequence and reports it as an owner decision — so on this platform, where the
+ * vendored `RewardClubPoint` module's column is **not installed**, nothing earned points, nothing
+ * spent them, and no shopper had a balance at all. The requirement «نقاط ولاء وVIP وإحالات مع سجل
+ * حركات» had a log of movements that could never occur.
+ *
+ * This class is the authority the log was waiting for. It earns, it redeems, it reverses, and every
+ * movement is one `LoyaltyLedger::record()` call, so the "one writer" property the ledger was built
+ * around still holds.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * EXACTLY ONE AUTHORITY AT A TIME, AND THAT IS THE DESIGN DECISION OF THE SLICE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The drift the ledger's author refused was two writers over one money-adjacent balance: the
+ * vendored `AddRewardClubPointLis` writes `customers.total_club_point`, and a first-party writer of
+ * the same column would be a second authority that silently disagrees.
+ *
+ * SO THIS PROGRAMME NEVER TOUCHES THAT COLUMN AND STANDS DOWN WHERE IT EXISTS.
+ * {@see self::substrateAvailable()} requires `LoyaltyBalance::available()` to be **false** — i.e.
+ * the vendored module is not installed — and {@see self::balanceFor()} derives a balance from this
+ * programme's OWN ledger rows. Where the vendored module is installed it remains the authority,
+ * this programme refuses to switch on, and the merchant screen says so in words. There is never a
+ * moment when both are live.
+ *
+ * THAT INVARIANT ALSO KEEPS {@see LoyaltyReconciliation} HONEST. It walks every ledger row of a
+ * customer against the vendored balance, so a first-party row carrying a DIFFERENT chain's balance
+ * would report a break in both. It cannot happen: it returns `UNOBSERVABLE` before reading any row
+ * when the column is absent, and the column being absent is the only state in which a first-party
+ * row can exist. `LoyaltyProgrammeTest::test_the_programme_stands_down_where_the_vendored_balance_exists`
+ * pins it.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * POLICY DECISIONS
+ * -------------------------------------------------------------------------------------------------
+ *
+ * 1. **THE PROGRAMME SHIPS OFF AND EVERY RULE IS THE MERCHANT'S.** Points are money-adjacent; a
+ *    default earn rate would be this project inventing a monetary reward policy, which the recovered
+ *    plan's own reading of `MKT-005` forbids. The DEFAULTS below are the values a merchant sees
+ *    pre-filled on the form, not values that pay anything while the programme is off.
+ *
+ * 2. **POINTS ARE EARNED ON A SETTLED ORDER AND NEVER ON A PLACED ONE.** The predicate is
+ *    `ReferralRewards::paymentHasSettled()` — the same one the referral grant uses, so a
+ *    cash-on-delivery order that is never paid earns nothing and the two programmes cannot disagree
+ *    about what "paid" means.
+ *
+ * 3. **EARNING IS IDEMPOTENT PER ORDER.** The ledger is the idempotency store: an order that already
+ *    has an `earn` row from this source earns nothing more, however many times its status is
+ *    rewritten. A status column that is written 60-odd times across `app/` makes this mandatory
+ *    rather than defensive.
+ *
+ * 4. **REDEMPTION ISSUES A SINGLE-USE COUPON AND DOES NOT TOUCH THE CHECKOUT PRICE PATH.** This is
+ *    the decision with the most consequence and it is deliberate. The alternative — reading a point
+ *    balance inside checkout to discount an order — changes the input of every price computation in
+ *    the application, including the one the shipped Flutter app calls. A redemption instead debits
+ *    the ledger and writes a `coupons` row the existing checkout already honours: `flat`, single
+ *    use, expiring, with a `minimum_spend` that enforces the merchant's maximum-share rule
+ *    structurally. Nothing in the pricing path changes, and the shopper's journey is complete —
+ *    they press a button and get a code they can spend.
+ *
+ *    THE RESIDUAL IS STATED RATHER THAN HIDDEN: `coupons` has no customer column, so a redeemed code
+ *    is a bearer instrument. It is mitigated the way a gift-card code is — 12 random characters from
+ *    a 32-letter alphabet, shown only to the shopper who redeemed, single-use, and expiring — and it
+ *    is not mitigated by secrecy of the mechanism. A per-customer binding needs a column on a table
+ *    four shipped editors write, which is a schema decision this slice does not take alone.
+ *
+ * 5. **A REVERSAL TAKES BACK WHAT THE ORDER EARNED, CLAMPED AT THE BALANCE.** A shopper who earned
+ *    120 points and has already spent 100 cannot be driven to −80: the reversal takes the 20 that
+ *    remain and records the shortfall in its reason, which is the same clamp-and-record shape
+ *    `ReferralRewards::reverse()` uses for money. A negative balance would be a debt this product
+ *    has no mechanism to collect.
+ *
+ * 6. **POINTS DO NOT EXPIRE.** `LoyaltyLedger::EXPIRE` exists in the vocabulary with no producer,
+ *    and that stays true here: an expiry policy costs customers their balance and is an owner's
+ *    decision, not a default. The ledger has somewhere honest to write it when one is taken.
+ *
+ * NO NEW MODEL. The rules are `settings` rows and the movements are the existing
+ * `LoyaltyPointTransaction`; the coupon a redemption issues is the existing `Coupon`.
+ *
+ * @see \App\Support\Loyalty\LoyaltyLedger   the only writer of the log
+ * @see \App\Support\Loyalty\LoyaltyBalance  the vendored balance, and why null is not zero
+ */
+final class LoyaltyProgramme
+{
+    /** Which writer these rows belong to. `LoyaltyLedger`'s `source` column. */
+    public const SOURCE = 'loyalty-programme';
+
+    public const SETTING_ENABLED = 'loyalty_programme_enabled';
+
+    public const SETTING_POINTS_PER_UNIT = 'loyalty_points_per_unit';
+
+    public const SETTING_POINT_VALUE = 'loyalty_point_value';
+
+    public const SETTING_MIN_REDEEM = 'loyalty_min_redeem_points';
+
+    public const SETTING_MAX_ORDER_SHARE = 'loyalty_max_order_share';
+
+    public const SETTING_COUPON_DAYS = 'loyalty_coupon_days';
+
+    /** Pre-filled on the merchant's form. Nothing pays while the programme is off. */
+    public const DEFAULT_POINTS_PER_UNIT = 1.0;
+
+    public const DEFAULT_POINT_VALUE = 0.01;
+
+    public const DEFAULT_MIN_REDEEM = 100;
+
+    public const DEFAULT_MAX_ORDER_SHARE = 50;
+
+    public const DEFAULT_COUPON_DAYS = 90;
+
+    public const MAX_POINTS_PER_UNIT = 1000.0;
+
+    public const MAX_POINT_VALUE = 100.0;
+
+    public const MAX_MIN_REDEEM = 1000000;
+
+    public const MAX_COUPON_DAYS = 3650;
+
+    /** The redemption code's alphabet: no `0`/`O`, no `1`/`I`/`L`, so a shopper can read it aloud. */
+    private const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+    private const CODE_LENGTH = 12;
+
+    private const CODE_PREFIX = 'LP-';
+
+    private const CODE_ATTEMPTS = 25;
+
+    /** How many of a shopper's movements one screen reads. */
+    public const HISTORY_LIMIT = 50;
+
+    private function __construct(
+        public readonly int $storeId,
+        public readonly bool $enabled,
+        public readonly float $pointsPerUnit,
+        public readonly float $pointValue,
+        public readonly int $minRedeemPoints,
+        public readonly int $maxOrderSharePercent,
+        public readonly int $couponDays,
+    ) {
+    }
+
+    /** @return list<string> */
+    public static function settingNames(): array
+    {
+        return [
+            self::SETTING_ENABLED,
+            self::SETTING_POINTS_PER_UNIT,
+            self::SETTING_POINT_VALUE,
+            self::SETTING_MIN_REDEEM,
+            self::SETTING_MAX_ORDER_SHARE,
+            self::SETTING_COUPON_DAYS,
+        ];
+    }
+
+    /**
+     * IS THIS PROGRAMME ALLOWED TO OPERATE ON THIS PLATFORM AT ALL?
+     *
+     * The ledger's table has to exist, and the vendored balance column must NOT — see the class
+     * docblock's one-authority invariant. `Schema` is asked each call rather than memoised, because
+     * a migration can run between tests in one process and a memoised answer would describe the
+     * previous test's schema; {@see LoyaltyBalance::available()} records the same reasoning.
+     */
+    public static function substrateAvailable(): bool
+    {
+        return LoyaltyLedger::available() && ! LoyaltyBalance::available();
+    }
+
+    public static function off(int $storeId): self
+    {
+        return new self(
+            $storeId,
+            false,
+            self::DEFAULT_POINTS_PER_UNIT,
+            self::DEFAULT_POINT_VALUE,
+            self::DEFAULT_MIN_REDEEM,
+            self::DEFAULT_MAX_ORDER_SHARE,
+            self::DEFAULT_COUPON_DAYS,
+        );
+    }
+
+    public static function forStore(int $storeId): self
+    {
+        if ($storeId <= 0) {
+            return self::off($storeId);
+        }
+
+        $rows = Setting::where('store_id', $storeId)
+            ->whereIn('name', self::settingNames())
+            ->pluck('value', 'name')
+            ->all();
+
+        return new self(
+            $storeId,
+            trim((string) ($rows[self::SETTING_ENABLED] ?? '')) !== '',
+            self::readBoundedFloat($rows[self::SETTING_POINTS_PER_UNIT] ?? null, 0.0, self::MAX_POINTS_PER_UNIT, self::DEFAULT_POINTS_PER_UNIT),
+            self::readBoundedFloat($rows[self::SETTING_POINT_VALUE] ?? null, 0.0, self::MAX_POINT_VALUE, self::DEFAULT_POINT_VALUE),
+            (int) self::readBoundedFloat($rows[self::SETTING_MIN_REDEEM] ?? null, 1, self::MAX_MIN_REDEEM, self::DEFAULT_MIN_REDEEM),
+            (int) self::readBoundedFloat($rows[self::SETTING_MAX_ORDER_SHARE] ?? null, 1, 100, self::DEFAULT_MAX_ORDER_SHARE),
+            (int) self::readBoundedFloat($rows[self::SETTING_COUPON_DAYS] ?? null, 1, self::MAX_COUPON_DAYS, self::DEFAULT_COUPON_DAYS),
+        );
+    }
+
+    /**
+     * IS THE PROGRAMME ACTUALLY PAYING ANYBODY?
+     *
+     * The toggle AND a rate AND a point value, because a programme that earns 0 points, or earns
+     * points worth nothing, rewards nobody — the same "substrate and rule, both" question
+     * `ReferralProgramme::enabledFor()` asks, for the same reason: a surface must not invite a
+     * shopper to collect something that cannot be spent.
+     */
+    public function rewardsAnything(): bool
+    {
+        return $this->enabled
+            && $this->storeId > 0
+            && $this->pointsPerUnit > 0
+            && $this->pointValue > 0
+            && self::substrateAvailable();
+    }
+
+    public static function saveFor(
+        int $storeId,
+        int $actorId,
+        bool $enabled,
+        float $pointsPerUnit,
+        float $pointValue,
+        int $minRedeemPoints,
+        int $maxOrderSharePercent,
+        int $couponDays,
+    ): self {
+        Setting::putForStore(self::SETTING_ENABLED, $enabled ? '1' : '', $storeId, $actorId);
+        Setting::putForStore(self::SETTING_POINTS_PER_UNIT, (string) $pointsPerUnit, $storeId, $actorId);
+        Setting::putForStore(self::SETTING_POINT_VALUE, (string) $pointValue, $storeId, $actorId);
+        Setting::putForStore(self::SETTING_MIN_REDEEM, (string) $minRedeemPoints, $storeId, $actorId);
+        Setting::putForStore(self::SETTING_MAX_ORDER_SHARE, (string) $maxOrderSharePercent, $storeId, $actorId);
+        Setting::putForStore(self::SETTING_COUPON_DAYS, (string) $couponDays, $storeId, $actorId);
+
+        return self::forStore($storeId);
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * The balance, derived from this programme's own rows
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /**
+     * ONE SHOPPER'S POINTS IN ONE STORE.
+     *
+     * DERIVED AND NEVER STORED. There is no first-party balance column, by the one-authority
+     * invariant, so the balance is the sum of this source's signed deltas. That has a property worth
+     * having on a money-adjacent figure: it cannot drift from its own log, because it IS its log.
+     *
+     * THE SOURCE PREDICATE IS NOT DECORATION. The same table holds the vendored observer's rows
+     * (`customer-observer`), whose deltas describe the OTHER balance; summing both would invent a
+     * third figure that is neither. The store is stated because this model is absent from
+     * `scoped_models`, so no scope filters it for any principal and `customers.id` repeats across
+     * tenants.
+     *
+     * THE SUM IS TAKEN IN SQL ON AN INDEXED PREDICATE and clamped at zero: a negative total would
+     * mean the clamp in {@see self::reverseForOrder()} had failed, and showing a shopper a negative
+     * balance is worse than showing them zero while the reconciliation screen shows the rows.
+     */
+    public static function balanceFor(int $storeId, int $customerId): float
+    {
+        if (! self::substrateAvailable() || $storeId <= 0 || $customerId <= 0) {
+            return 0.0;
+        }
+
+        $total = (float) DB::table('loyalty_point_transactions')
+            ->where('store_id', $storeId)
+            ->where('customer_id', $customerId)
+            ->where('source', self::SOURCE)
+            ->sum('points_delta');
+
+        return max(0.0, round($total, 2));
+    }
+
+    /** What a balance is worth in money, to the minor unit. */
+    public function valueOf(float $points): float
+    {
+        if ($points <= 0 || $this->pointValue <= 0) {
+            return 0.0;
+        }
+
+        return round($points * $this->pointValue, 2);
+    }
+
+    /** How many points one order's total earns, to the ledger column's own two places. */
+    public function pointsFor(float $orderTotal): float
+    {
+        if ($orderTotal <= 0 || $this->pointsPerUnit <= 0) {
+            return 0.0;
+        }
+
+        return round($orderTotal * $this->pointsPerUnit, 2);
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * Earning
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /**
+     * CREDIT ONE ORDER, ONCE. Returns the points credited, or 0.0.
+     *
+     * NEVER THROWS AND NEVER FAILS A CHECKOUT. This is called from `OrderObserver`, i.e. from inside
+     * the request that just took a payment; CLAUDE.md records a post-commit insert throwing there and
+     * leaving a half-written order at HTTP 500. A missing points row is a smaller defect than a
+     * failed payment, so everything is caught and reported.
+     *
+     * THE STORE AND THE CUSTOMER COME FROM THE ORDER, never from a session: this runs on a
+     * merchant's status change, a courier webhook and a console command, where `auth('customers')`
+     * is null.
+     */
+    public static function earnForOrder(int $storeId, int $customerId, int $orderId, float $orderTotal): float
+    {
+        try {
+            if (! self::substrateAvailable() || $storeId <= 0 || $customerId <= 0 || $orderId <= 0) {
+                return 0.0;
+            }
+
+            $programme = self::forStore($storeId);
+
+            if (! $programme->rewardsAnything()) {
+                return 0.0;
+            }
+
+            if (self::alreadyEarned($storeId, $orderId)) {
+                return 0.0;
+            }
+
+            $points = $programme->pointsFor($orderTotal);
+
+            if ($points < LoyaltyLedger::EPSILON) {
+                return 0.0;
+            }
+
+            $before = self::balanceFor($storeId, $customerId);
+
+            LoyaltyLedger::observe(
+                storeId: $storeId,
+                customerId: $customerId,
+                kind: LoyaltyLedger::EARN,
+                delta: $points,
+                balanceBefore: $before,
+                balanceAfter: round($before + $points, 2),
+                source: self::SOURCE,
+                orderId: $orderId,
+                reason: 'Earned on a settled order',
+            );
+
+            return $points;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * HAS THIS ORDER ALREADY EARNED? Policy decision 3.
+     *
+     * THE LEDGER IS THE IDEMPOTENCY STORE, which is the cheapest correct answer available: the row
+     * that records the credit is the same row that proves it happened, so there is no second place
+     * to keep in step. `orders.payment_status` is written from dozens of sites and a merchant can
+     * move an order out of and back into a paid state, so this is mandatory rather than defensive.
+     */
+    public static function alreadyEarned(int $storeId, int $orderId): bool
+    {
+        if (! LoyaltyLedger::available() || $storeId <= 0 || $orderId <= 0) {
+            return false;
+        }
+
+        return DB::table('loyalty_point_transactions')
+            ->where('store_id', $storeId)
+            ->where('order_id', $orderId)
+            ->where('source', self::SOURCE)
+            ->where('kind', LoyaltyLedger::EARN)
+            ->exists();
+    }
+
+    /**
+     * TAKE BACK WHAT ONE ORDER EARNED. Policy decision 5. Returns the points removed.
+     *
+     * CLAMPED AT THE BALANCE AND THE SHORTFALL RECORDED. A shopper who earned 120 and spent 100
+     * cannot be driven to −80; the reversal takes the 20 that remain and says so in its reason. A
+     * negative balance is a debt with no mechanism to collect it.
+     *
+     * IDEMPOTENT THE SAME WAY EARNING IS: a second reversal of the same order finds its own row and
+     * does nothing, so a cancellation written from four screens cannot debit twice.
+     */
+    public static function reverseForOrder(int $storeId, int $customerId, int $orderId, string $reason): float
+    {
+        try {
+            if (! self::substrateAvailable() || $storeId <= 0 || $customerId <= 0 || $orderId <= 0) {
+                return 0.0;
+            }
+
+            $earned = (float) DB::table('loyalty_point_transactions')
+                ->where('store_id', $storeId)
+                ->where('order_id', $orderId)
+                ->where('source', self::SOURCE)
+                ->where('kind', LoyaltyLedger::EARN)
+                ->sum('points_delta');
+
+            if ($earned < LoyaltyLedger::EPSILON) {
+                return 0.0;
+            }
+
+            $alreadyReversed = (float) DB::table('loyalty_point_transactions')
+                ->where('store_id', $storeId)
+                ->where('order_id', $orderId)
+                ->where('source', self::SOURCE)
+                ->where('kind', LoyaltyLedger::ADJUST)
+                ->sum('points_delta');
+
+            if ($alreadyReversed <= -LoyaltyLedger::EPSILON) {
+                return 0.0;
+            }
+
+            $before = self::balanceFor($storeId, $customerId);
+            $take = min($earned, $before);
+
+            if ($take < LoyaltyLedger::EPSILON) {
+                /*
+                 * NOTHING LEFT TO TAKE, AND THE ROW IS STILL WORTH WRITING -- a zero movement is
+                 * refused by the ledger, so the fact is recorded where it can be read instead: the
+                 * shortfall is the whole of what the order earned.
+                 */
+                report(new \RuntimeException(
+                    'A loyalty reversal for order ' . $orderId . ' in store ' . $storeId
+                    . ' could take back nothing: ' . round($earned, 2) . ' points were earned and '
+                    . 'the balance is ' . round($before, 2) . '.'
+                ));
+
+                return 0.0;
+            }
+
+            $shortfall = round($earned - $take, 2);
+
+            LoyaltyLedger::observe(
+                storeId: $storeId,
+                customerId: $customerId,
+                kind: LoyaltyLedger::ADJUST,
+                delta: -$take,
+                balanceBefore: $before,
+                balanceAfter: round($before - $take, 2),
+                source: self::SOURCE,
+                orderId: $orderId,
+                reason: $shortfall >= LoyaltyLedger::EPSILON
+                    ? $reason . ' (short by ' . $shortfall . ' points already spent)'
+                    : $reason,
+            );
+
+            return round($take, 2);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return 0.0;
+        }
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * Redeeming
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /**
+     * WHAT A SHOPPER MAY REDEEM RIGHT NOW, as the panel states it.
+     *
+     * @return array{balance: float, value: float, min: int, can_redeem: bool, reason: string|null}
+     */
+    public function quoteFor(int $customerId): array
+    {
+        $balance = self::balanceFor($this->storeId, $customerId);
+
+        $quote = [
+            'balance' => $balance,
+            'value' => $this->valueOf($balance),
+            'min' => $this->minRedeemPoints,
+            'can_redeem' => false,
+            'reason' => null,
+        ];
+
+        if (! $this->rewardsAnything()) {
+            $quote['reason'] = 'programme_off';
+
+            return $quote;
+        }
+
+        if ($balance + LoyaltyLedger::EPSILON < $this->minRedeemPoints) {
+            $quote['reason'] = 'below_minimum';
+
+            return $quote;
+        }
+
+        if ($quote['value'] <= 0) {
+            $quote['reason'] = 'worth_nothing';
+
+            return $quote;
+        }
+
+        $quote['can_redeem'] = true;
+
+        return $quote;
+    }
+
+    /**
+     * SPEND THE WHOLE BALANCE ON ONE SINGLE-USE COUPON. Policy decision 4.
+     *
+     * Returns the coupon code, or null with nothing written. The debit and the coupon are ONE
+     * TRANSACTION: a coupon without its debit is free money, and a debit without its coupon is a
+     * shopper's points destroyed. Either is worse than the redemption failing.
+     *
+     * THE WHOLE BALANCE AND NOT AN AMOUNT THE SHOPPER TYPES, deliberately. A partial redemption
+     * needs a second validator over an attacker-controlled number on a money path, and it buys a
+     * shopper nothing they cannot get by redeeming again later; the minimum is the merchant's rule
+     * and the maximum is their whole balance.
+     *
+     * `minimum_spend` CARRIES THE MERCHANT'S MAXIMUM-SHARE RULE, which is what keeps this out of the
+     * pricing path altogether: a coupon worth 20.00 with a 50% share limit is written with a
+     * minimum spend of 40, so the existing checkout refuses it on a smaller basket without one line
+     * of pricing code changing. The column is an `integer`, so the bound is rounded UP — rounding
+     * down would let the share be exceeded by up to one unit.
+     */
+    public function redeemFor(int $customerId): ?string
+    {
+        $quote = $this->quoteFor($customerId);
+
+        if (! $quote['can_redeem']) {
+            return null;
+        }
+
+        $points = $quote['balance'];
+        $value = $quote['value'];
+
+        try {
+            return DB::transaction(function () use ($customerId, $points, $value): ?string {
+                /*
+                 * RE-READ INSIDE THE TRANSACTION. The quote above was taken outside it, and two
+                 * redemption clicks arriving together would otherwise each see the full balance and
+                 * each issue a coupon for it.
+                 */
+                $balance = self::balanceFor($this->storeId, $customerId);
+
+                if (abs($balance - $points) >= LoyaltyLedger::EPSILON) {
+                    return null;
+                }
+
+                $code = $this->issueCode();
+
+                if ($code === null) {
+                    return null;
+                }
+
+                $movement = LoyaltyLedger::record(
+                    storeId: $this->storeId,
+                    customerId: $customerId,
+                    kind: LoyaltyLedger::REDEEM,
+                    delta: -$points,
+                    balanceBefore: $balance,
+                    balanceAfter: 0.0,
+                    source: self::SOURCE,
+                    redemptionClaimed: true,
+                    reason: 'Redeemed for coupon ' . $code,
+                );
+
+                if ($movement === null) {
+                    return null;
+                }
+
+                Coupon::forceCreate([
+                    'coupon_name' => 'Loyalty points',
+                    'coupon_code' => $code,
+                    'coupon_type' => 'flat',
+                    'discount_amount' => $value,
+                    /*
+                     * THE SHARE RULE, STRUCTURALLY. See the method docblock: rounded UP, because
+                     * rounding down lets the configured share be exceeded.
+                     */
+                    'minimum_spend' => (int) ceil(($value * 100) / max(1, $this->maxOrderSharePercent)),
+                    'coupon_limit' => 1,
+                    'coupon_limit_user' => 1,
+                    'coupon_expiry_date' => Carbon::now()->addDays($this->couponDays)->toDateString(),
+                    'status' => 1,
+                    'store_id' => $this->storeId,
+                ]);
+
+                return $code;
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return null;
+        }
+    }
+
+    /**
+     * A CODE NOBODY CAN GUESS, UNIQUE WITHIN THE STORE.
+     *
+     * `random_int` AND NOT `rand`, because this is a bearer instrument: `rand()` is a predictable
+     * generator and the codes it produces are enumerable from one observed value. Twelve characters
+     * from a 31-letter alphabet is about 59 bits.
+     *
+     * THE UNIQUENESS CHECK STATES THE STORE, and the reason is the same one that made the referral
+     * issuer wrong: `Coupon` carries no global scope at all, so a check without a store predicate
+     * asks a platform-wide question and would eventually refuse a code for a reason no merchant can
+     * see.
+     */
+    private function issueCode(): ?string
+    {
+        $alphabetSize = strlen(self::CODE_ALPHABET);
+
+        for ($attempt = 0; $attempt < self::CODE_ATTEMPTS; $attempt++) {
+            $code = self::CODE_PREFIX;
+
+            for ($i = 0; $i < self::CODE_LENGTH; $i++) {
+                $code .= self::CODE_ALPHABET[random_int(0, $alphabetSize - 1)];
+            }
+
+            $taken = DB::table('coupons')
+                ->where('store_id', $this->storeId)
+                ->where('coupon_code', $code)
+                ->exists();
+
+            if (! $taken) {
+                return $code;
+            }
+        }
+
+        return null;
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * What each side sees
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /** One shopper's movements, newest first, for their own panel. */
+    public static function historyFor(int $storeId, int $customerId, int $limit = self::HISTORY_LIMIT): array
+    {
+        if (! self::substrateAvailable() || $storeId <= 0 || $customerId <= 0) {
+            return [];
+        }
+
+        return LoyaltyPointTransaction::query()
+            ->where('store_id', $storeId)
+            ->where('customer_id', $customerId)
+            ->where('source', self::SOURCE)
+            ->orderByDesc('id')
+            ->limit(max(1, min(500, $limit)))
+            ->get()
+            ->all();
+    }
+
+    /**
+     * THE MERCHANT'S VIEW OF THEIR OWN PROGRAMME.
+     *
+     * EVERY FIGURE IS ONE AGGREGATE OVER AN INDEXED PREDICATE, and the outstanding total is derived
+     * from the same two sums the balance is, so the screen and a shopper's panel cannot disagree.
+     *
+     * @return array{enabled: bool, substrate: bool, vendored: bool, members: int, earned: float, redeemed: float, reversed: float, outstanding: float, outstanding_value: float, redemptions: int}
+     */
+    public static function summaryFor(int $storeId): array
+    {
+        $programme = self::forStore($storeId);
+
+        $summary = [
+            'enabled' => $programme->rewardsAnything(),
+            'substrate' => self::substrateAvailable(),
+            'vendored' => LoyaltyBalance::available(),
+            'members' => 0,
+            'earned' => 0.0,
+            'redeemed' => 0.0,
+            'reversed' => 0.0,
+            'outstanding' => 0.0,
+            'outstanding_value' => 0.0,
+            'redemptions' => 0,
+        ];
+
+        if (! LoyaltyLedger::available() || $storeId <= 0) {
+            return $summary;
+        }
+
+        /*
+         * FOUR BUILDER AGGREGATES AND DELIBERATELY NO `selectRaw`. A `groupBy('kind')` with
+         * `selectRaw('count(*)')` and `selectRaw('sum(points_delta)')` is the obvious one-query
+         * version, and it was the first draft. It was rewritten because CLAUDE.md records what a raw
+         * projection costs on this surface: `BuilderRawQueryVisibilityTest` measures exactly those
+         * sites, 34 of them left `ReportController` for the same reason, and the benefit here is two
+         * saved round trips on a screen a merchant opens by hand. `sum()` and `count()` are builder
+         * aggregates, so these reach no raw-SQL census at all and run on both engines.
+         */
+        $base = static fn (): \Illuminate\Database\Query\Builder => DB::table('loyalty_point_transactions')
+            ->where('store_id', $storeId)
+            ->where('source', self::SOURCE);
+
+        $summary['earned'] = round((float) $base()->where('kind', LoyaltyLedger::EARN)->sum('points_delta'), 2);
+        $summary['redeemed'] = round(-(float) $base()->where('kind', LoyaltyLedger::REDEEM)->sum('points_delta'), 2);
+        $summary['reversed'] = round(-(float) $base()->where('kind', LoyaltyLedger::ADJUST)->sum('points_delta'), 2);
+        $summary['redemptions'] = (int) $base()->where('kind', LoyaltyLedger::REDEEM)->count();
+
+        $summary['outstanding'] = max(0.0, round(
+            $summary['earned'] - $summary['redeemed'] - $summary['reversed'],
+            2
+        ));
+        $summary['outstanding_value'] = $programme->valueOf($summary['outstanding']);
+
+        $summary['members'] = (int) $base()->distinct()->count('customer_id');
+
+        return $summary;
+    }
+
+    /** The shopper, read under the store, with the scope dropped. See `ReferralProgramme`. */
+    public static function customerInStore(int $storeId, int $customerId): ?Customer
+    {
+        if ($storeId <= 0 || $customerId <= 0) {
+            return null;
+        }
+
+        return Customer::withoutGlobalScope(StoreScope::class)
+            ->where('customers.store_id', $storeId)
+            ->where('customers.id', $customerId)
+            ->first();
+    }
+
+    private static function readBoundedFloat($raw, float $min, float $max, float $fallback): float
+    {
+        if ($raw === null || trim((string) $raw) === '') {
+            return $fallback;
+        }
+
+        $value = filter_var(trim((string) $raw), FILTER_VALIDATE_FLOAT);
+
+        if ($value === false) {
+            return $fallback;
+        }
+
+        return max($min, min($max, (float) $value));
+    }
+}

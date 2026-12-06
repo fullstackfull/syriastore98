@@ -229,7 +229,18 @@ final class VendoredCampaignModuleInventoryTest extends TestCase
 
         foreach (['impression', 'click', 'order', 'view_count'] as $outcome) {
             $this->assertStringNotContainsString($outcome, $body, sprintf(
-                '`Campaigns::productAnalytics()` now reads `%s`. It used to chart only the '
+                /*
+                 * `CampaignsController`, NOT `Campaigns`, AND THE CORRECTION WAS FORCED BY A
+                 * CENSUS RATHER THAN BY TASTE. The method is on the vendored module's
+                 * CONTROLLER (`packages/workdo/Campaigns/src/app/Http/Controllers/CampaignsController.php`),
+                 * never on its model, so the old spelling named a method its own class does not
+                 * have. It passed only because no first-party class was called `Campaigns`:
+                 * `P05-09` added `App\Support\Marketing\Campaigns`, the bare short name then
+                 * resolved to THAT, and `CitedMethodsExistTest` reported the citation as naming
+                 * nothing. The gate was right twice over -- the citation was wrong before the
+                 * collision, and a reader grepping `Campaigns` for it now lands in the wrong file.
+                 */
+                '`CampaignsController::productAnalytics()` now reads `%s`. It used to chart only the '
                 . "campaign's own duration and cost -- a receipt drawn as a chart -- which is "
                 . 'exactly why the inventory says it is not a rival analytics engine. If it now '
                 . 'measures an outcome, that verdict needs re-reading.',

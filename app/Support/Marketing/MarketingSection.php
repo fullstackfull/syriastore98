@@ -103,6 +103,71 @@ final class MarketingSection
      * @var list<array{name: string, title: string, route: string, permission: string, icon: string, description: string, gate: string}>
      */
     public const CAPABILITIES = [
+        /*
+         * `P05-09`. THE CAMPAIGN COMPOSER, FIRST, because it is the thing a merchant comes to this
+         * section to do and `MKT-002`'s «تجربة بسيطة افتراضياً» puts it before the discount
+         * mechanics. Its gate is `screen_access` -- the SHARED predicate, literally called by
+         * `MarketingCampaignController::resolveStore()` -- so the question this tile asks IS the
+         * question the route answers, which is the property the class docblock above calls the rule
+         * and which five of the other tiles also meet.
+         *
+         * ITS PERMISSION IS `Manage Campaigns` AND NOT THE SECTION'S OWN `Manage Marketing`, which
+         * this tile first shipped with for one release and which broke a different property of this
+         * screen: every principal who can reach the overview holds `Manage Marketing` by
+         * construction, so a tile asking for it is never filtered out and the honest empty state
+         * below became unreachable. `MarketingOverviewScreenTest::test_a_principal_entitled_to_the_
+         * section_and_nothing_in_it_is_told_so` is what said so. The name is seeded in
+         * `Utility::addNewData()`'s `$companyNewPermission`, which runs on every login, so this is
+         * not the lockout shape `GatedPermissionNamesAreSeededTest` guards against.
+         */
+        [
+            'name' => 'marketing_campaigns',
+            'title' => 'Campaigns',
+            'route' => 'marketing.campaigns.index',
+            'permission' => 'Manage Campaigns',
+            'icon' => 'send',
+            'description' => 'A message written once and sent to a group of shoppers who agreed to hear from you.',
+            'gate' => 'screen_access',
+        ],
+        /*
+         * `MKT-005`. THE REFERRAL PROGRAMME REPORT. Its gate is `screen_access` -- the shared
+         * predicate `ReferralProgrammeController::resolveStore()` literally calls -- so this tile
+         * asks the question the route answers.
+         *
+         * ITS PERMISSION IS `Manage Referrals` AND NOT THE SECTION'S OWN `Manage Marketing`, and
+         * the first attempt at this tile used the latter with a paragraph here arguing it was
+         * harmless because the campaign tile would still be filtered. THAT ARGUMENT WAS WRONG and
+         * is kept as a warning: the overview's empty state needs EVERY tile to be filterable, not
+         * just one, so a single tile asking for the section permission is enough to make it
+         * unreachable. `MarketingOverviewScreenTest::test_a_principal_entitled_to_the_section_and_
+         * nothing_in_it_is_told_so` is the test that says so, for the second time in two slices.
+         */
+        [
+            'name' => 'marketing_referrals',
+            'title' => 'Referral programme',
+            'route' => 'marketing.referrals.index',
+            'permission' => 'Manage Referrals',
+            'icon' => 'users',
+            'description' => 'What your customers have earned for introducing other customers, and what was taken back.',
+            'gate' => 'screen_access',
+        ],
+        /*
+         * `MKT-005` — «نقاط ولاء». THE LOYALTY PROGRAMME'S OWN TILE.
+         *
+         * `Manage Loyalty` AND NOT `Manage Marketing`, for the third time in three slices and with
+         * the reason now written in two other places: the overview filters its tiles by permission
+         * and `Manage Marketing` gates the overview itself, so a tile asking for it is visible to
+         * everybody who can reach the page and the honest empty state becomes unreachable.
+         */
+        [
+            'name' => 'marketing_loyalty',
+            'title' => 'Loyalty points',
+            'route' => 'marketing.loyalty.index',
+            'permission' => 'Manage Loyalty',
+            'icon' => 'award',
+            'description' => 'What your customers earn for shopping with you, and what a point is worth when they spend it.',
+            'gate' => 'screen_access',
+        ],
         [
             'name' => 'coupon',
             'title' => 'Coupons',

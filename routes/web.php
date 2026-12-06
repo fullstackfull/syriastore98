@@ -2236,6 +2236,48 @@ Route::get(
         ->name('customer-segments.members.remove');
 
     /*
+     * `P05-09` / `MKT-001` — THE CAMPAIGN COMPOSER. Write, preview, schedule, send, read the result.
+     *
+     * `Manage Marketing` IS THE GATE, through `MarketingScreenAccess::refusal()` — the ONE predicate
+     * the Marketing overview and five of its tiles already share. Operator first (Laratrust has no
+     * super-admin bypass), then the permission, then the two store guards that make `GAP-223(b)`'s
+     * refusal happen instead of store 1 being served to an operator who selected nothing. The name
+     * is seeded by `Utility::addNewData()` and granted to the `admin` role, so the tenant owner holds
+     * it; a new name would be a permanent 403 for everybody, which has happened here.
+     *
+     * NO `store_id` IS A PARAMETER on any of these, and every id is a METHOD ARGUMENT rather than a
+     * body field — `Request::__get` reads `all()` BEFORE route parameters, so a posted `id` would
+     * otherwise win over the URL, which is the project skill's §4 in one sentence.
+     *
+     * `campaigns/create` AND `campaigns/preview` ARE DECLARED BEFORE `campaigns/{id}` and that
+     * ordering is load-bearing: both are two-segment GETs/POSTs under the same prefix, and Laravel
+     * matches in declaration order, so `{id}` would otherwise swallow the literal. The ordering note
+     * on `platform/docs/search` in this file records the same trap arriving the other way round.
+     *
+     * NOTHING HERE SENDS TO ANYBODY THE LEDGER HAS NOT RECORDED AN EXPLICIT AGREEMENT FOR.
+     * `App\Support\Marketing\CampaignAudience` decides that, in every enforcement mode — see its
+     * docblock for why a composer built in this change does not inherit the send gate's `off`
+     * default — and the preview calls the same object, so the figure on the screen is the figure the
+     * send uses.
+     */
+    Route::get('marketing/campaigns', [\App\Http\Controllers\MarketingCampaignController::class, 'index'])
+        ->name('marketing.campaigns.index');
+    Route::get('marketing/campaigns/create', [\App\Http\Controllers\MarketingCampaignController::class, 'create'])
+        ->name('marketing.campaigns.create');
+    Route::post('marketing/campaigns/preview', [\App\Http\Controllers\MarketingCampaignController::class, 'preview'])
+        ->name('marketing.campaigns.preview');
+    Route::post('marketing/campaigns', [\App\Http\Controllers\MarketingCampaignController::class, 'store'])
+        ->name('marketing.campaigns.store');
+    Route::get('marketing/campaigns/{id}', [\App\Http\Controllers\MarketingCampaignController::class, 'show'])
+        ->name('marketing.campaigns.show');
+    Route::post('marketing/campaigns/{id}/schedule', [\App\Http\Controllers\MarketingCampaignController::class, 'schedule'])
+        ->name('marketing.campaigns.schedule');
+    Route::post('marketing/campaigns/{id}/send', [\App\Http\Controllers\MarketingCampaignController::class, 'send'])
+        ->name('marketing.campaigns.send');
+    Route::post('marketing/campaigns/{id}/cancel', [\App\Http\Controllers\MarketingCampaignController::class, 'cancel'])
+        ->name('marketing.campaigns.cancel');
+
+    /*
      * `P04-P4-02` / `INV-001` — THE MERCHANT'S DOOR ONTO THE WAREHOUSE DIMENSION.
      *
      * `App\Services\WarehouseInventory` carried the whole engine and nothing reached it: the
@@ -2370,15 +2412,63 @@ Route::get(
      * then the permission). It is the same seeded name the existing one-click recovery requires, so
      * the audience is the people who already follow baskets up -- neither widened nor narrowed.
      *
-     * TWO ROUTES AND NEITHER SENDS ANYTHING. There is deliberately no "send" or "release" route:
-     * automatic promotional sending stays disabled until the required consent enforcement is
-     * approved and active, and the per-basket follow-up a merchant can already do stays where it is
-     * (`carts.emailsend`), behind the ledger reservation it already uses.
+     * THREE ROUTES AND STILL NONE OF THEM SENDS ANYTHING, WHICH IS A STRONGER STATEMENT THAN THE
+     * ONE THIS COMMENT USED TO MAKE AND IS WORTH THE CORRECTION.
+     *
+     * It read: *"TWO ROUTES AND NEITHER SENDS ANYTHING. There is deliberately no send or release
+     * route: automatic promotional sending stays disabled until the required consent enforcement is
+     * approved and active."* `MKT-007`'s release slice built the sending, so the second sentence's
+     * premise is gone -- but the first sentence stays true BY DESIGN. There is still no route that
+     * sends: `recovery-queue.automation` writes a merchant's rules to `settings` and returns a
+     * redirect, and the sending happens in `marketing:release-recovery-nudges` on the scheduler,
+     * per store, with the consent ledger consulted per address. A web route that mailed a store's
+     * shoppers on a button press would be a request-shaped mass send, and nothing about this
+     * feature needs one.
+     *
+     * The per-basket follow-up a merchant can already do stays where it is (`carts.emailsend`),
+     * behind the same ledger reservation -- and the sweep now shares that reservation's identity
+     * key, so the two cannot double up on one basket.
      */
     Route::get('recovery-queue', [\App\Http\Controllers\RecoveryQueueController::class, 'index'])
         ->name('recovery-queue.index');
     Route::post('recovery-queue/ages', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAges'])
         ->name('recovery-queue.ages');
+    Route::post('recovery-queue/automation', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAutomation'])
+        ->name('recovery-queue.automation');
+
+    /*
+     * `MKT-005` — THE MERCHANT'S REFERRAL PROGRAMME REPORT. ONE ROUTE, READ-ONLY, NO WRITER.
+     *
+     * The rule lives in `affiliate_settings`, a vendored-owned table with a vendored editor, and a
+     * second writer for the same row is the "two authorities for the same rows" drift
+     * `ReferralRewards`'s docblock refuses. So there is deliberately no POST here and the screen
+     * says where the percentage is set.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Referrals` — ITS OWN NAME AND NOT THE SECTION'S `Manage Marketing`, which this
+     * sentence named until `MarketingOverviewScreenTest` went red: the overview filters its tiles
+     * by permission and `Manage Marketing` gates the overview itself, so a tile asking for it is
+     * visible to everybody who can reach the page and the honest empty state becomes unreachable.
+     * The name is seeded on every login by `Utility::addNewData()`, so its arrival locks nobody out.
+     */
+    Route::get('marketing/referrals', [\App\Http\Controllers\ReferralProgrammeController::class, 'index'])
+        ->name('marketing.referrals.index');
+
+    /*
+     * `MKT-005` — «نقاط ولاء». THE MERCHANT'S LOYALTY RULES. ONE READ AND ONE WRITE.
+     *
+     * UNLIKE THE REFERRAL SCREEN THIS ONE HAS A WRITER, and the difference is the table: the
+     * referral rule lives in vendored-owned `affiliate_settings` with a vendored editor, while
+     * these rules are `settings` rows this application owns outright and nothing else writes. One
+     * authority either way, which is the rule rather than the asymmetry.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Loyalty` — its own name, seeded on every login by `Utility::addNewData()`.
+     */
+    Route::get('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'index'])
+        ->name('marketing.loyalty.index');
+    Route::post('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'store'])
+        ->name('marketing.loyalty.store');
 
     // Customer Route
     /*

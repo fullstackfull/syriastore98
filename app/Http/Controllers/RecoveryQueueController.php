@@ -7,6 +7,7 @@ use App\Models\Setting;
 use App\Policies\UserPolicy;
 use App\Services\Marketing\MarketingSendGate;
 use App\Services\Marketing\NudgeThrottle;
+use App\Support\Marketing\AutomationPolicy;
 use App\Support\Marketing\RecoveryCandidates;
 use App\Support\Marketing\RecoveryRelease;
 use Illuminate\Http\Request;
@@ -77,13 +78,15 @@ class RecoveryQueueController extends Controller
         return $storeId;
     }
 
-    public function index(Request $request, MarketingSendGate $gate, NudgeThrottle $throttle)
+    public function index(Request $request, MarketingSendGate $gate, NudgeThrottle $throttle, RecoveryRelease $release)
     {
         $resolved = $this->resolveStore();
 
         if (! is_int($resolved)) {
             return $resolved;
         }
+
+        $automation = AutomationPolicy::forStore($resolved);
 
         return view('recovery_queue.index', [
             'candidates' => MarketingRecoveryCandidate::forStore($resolved)
@@ -98,6 +101,19 @@ class RecoveryQueueController extends Controller
              */
             'consentEnforced' => $gate->mode() === MarketingSendGate::MODE_ENFORCE,
             'cadenceConfigured' => $throttle->minIntervalSeconds() !== null,
+            /*
+             * `MKT-007` RELEASE — THE MERCHANT'S OWN AUTOMATION RULES, AND THE PLATFORM FLOOR THEY
+             * SIT UNDER. Both, because either alone misleads: a merchant who set a 24-hour cadence
+             * on a platform whose floor is 7 days is obeying 7 days, and a screen showing only
+             * their own number would be telling them something untrue about their own shop.
+             */
+            'automation' => $automation,
+            'effectiveCadenceHours' => (int) ceil($release->effectiveCadenceSecondsFor($automation) / 3600),
+            'platformCadenceHours' => $throttle->minIntervalSeconds() === null
+                ? null
+                : (int) ceil($throttle->minIntervalSeconds() / 3600),
+            'automationMaxHours' => AutomationPolicy::MAX_MIN_INTERVAL_HOURS,
+            'automationMaxCap' => AutomationPolicy::MAX_DAILY_CAP,
             /*
              * `D1` / `GAP-226` -- THE APPROVED ACTIVATION POINT, AND WHAT IT PERMANENTLY EXCLUDES.
              *
@@ -118,8 +134,27 @@ class RecoveryQueueController extends Controller
              * which is reversible, and calling that "permanent" would tell a merchant their queue
              * is dead when it is merely unapproved.
              */
-            'activationPoint' => RecoveryRelease::activationPoint(),
-            'permanentlyIneligible' => RecoveryRelease::permanentlyIneligibleCount($resolved),
+            /*
+             * `MKT-007` RELEASE — THE POINT THAT ACTUALLY BINDS THIS STORE, which is the LATER of
+             * the platform's approved point and the moment this merchant switched automation on.
+             * Showing the platform value alone would understate what is excluded for a store that
+             * enabled the feature yesterday, and that understatement is the one a merchant would
+             * act on.
+             *
+             * WITH AUTOMATION OFF THERE IS NO BINDING POINT, AND THE PLATFORM'S IS SHOWN INSTEAD
+             * RATHER THAN NOTHING. Two different facts share one sentence here and both are worth
+             * printing: "this store will never chase what is already waiting" (the stamp) and
+             * "nothing on this platform is chased from before this date" (the config). A store that
+             * has not opted in has no stamp, so with a platform date approved the honest line is
+             * still that date -- and the count below has to be computed the same way or the screen
+             * would name a date and then count against a different one.
+             */
+            'activationPoint' => $automation->activationFloorFor(RecoveryRelease::activationPoint())
+                ?? RecoveryRelease::activationPoint(),
+            'permanentlyIneligible' => RecoveryRelease::permanentlyIneligibleCount(
+                $resolved,
+                $automation->activationFloorFor(RecoveryRelease::activationPoint()) === null ? null : $automation
+            ),
         ]);
     }
 
@@ -195,6 +230,91 @@ class RecoveryQueueController extends Controller
             $configured === []
                 ? __('Recovery detection is off: no age is set.')
                 : __('Recovery ages updated.')
+        );
+    }
+
+    /**
+     * `MKT-007` RELEASE — SET WHETHER, HOW OFTEN AND WHEN THIS STORE FOLLOWS UP AUTOMATICALLY.
+     *
+     * THE SAME DOOR AS EVERY OTHER ACTION HERE: `resolveStore()` first, so the permission and the
+     * store are settled before a single input is read, and the store is never taken from the
+     * request. {@see AutomationPolicy::saveFor()} is the only write path and it is what stamps the
+     * activation point on the first enable.
+     *
+     * A VALIDATION FAILURE SAVES NOTHING AT ALL, rather than saving the fields that passed. Half of
+     * an automation policy is not a policy: a cadence accepted while a daily cap was rejected would
+     * leave the store sending on the new cadence under the old cap, which is a rule nobody chose.
+     *
+     * QUIET HOURS ARE REQUIRED TOGETHER OR NOT AT ALL, and equal bounds are refused. One bound is
+     * not a window; equal bounds read far more like a half-finished form than like "never send
+     * again", and {@see AutomationPolicy::sendableAt()} treats them as no window for that reason --
+     * so accepting them here would store a value the sweep deliberately ignores, which is the
+     * shape of every silent-no-op complaint in this product.
+     */
+    public function storeAutomation(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        $user = auth('web')->user();
+
+        $validator = \Validator::make($request->all(), [
+            'min_interval_hours' => 'required|integer|min:1|max:' . AutomationPolicy::MAX_MIN_INTERVAL_HOURS,
+            'daily_cap' => 'required|integer|min:1|max:' . AutomationPolicy::MAX_DAILY_CAP,
+            'quiet_from' => 'nullable|integer|min:0|max:23',
+            'quiet_until' => 'nullable|integer|min:0|max:23',
+        ]);
+
+        $validator->after(function ($validator) use ($request): void {
+            $from = $request->input('quiet_from');
+            $until = $request->input('quiet_until');
+            $given = static fn ($v) => $v !== null && trim((string) $v) !== '';
+
+            if ($given($from) !== $given($until)) {
+                $validator->errors()->add('quiet_from',
+                    __('Set both ends of the quiet hours, or leave both blank.'));
+
+                return;
+            }
+
+            if ($given($from) && (int) $from === (int) $until) {
+                $validator->errors()->add('quiet_from',
+                    __('The quiet hours must start and end at different times.'));
+            }
+        });
+
+        if ($validator->fails()) {
+            return redirect()->route('recovery-queue.index')
+                ->with('error', $validator->getMessageBag()->first());
+        }
+
+        $enabled = [];
+
+        foreach (array_keys(RecoveryCandidates::KINDS) as $kind) {
+            $enabled[$kind] = $request->boolean('release_' . $kind);
+        }
+
+        $quietFrom = $request->input('quiet_from');
+        $quietUntil = $request->input('quiet_until');
+
+        $policy = AutomationPolicy::saveFor(
+            $resolved,
+            (int) $user->id,
+            $enabled,
+            (int) $request->input('min_interval_hours'),
+            ($quietFrom === null || trim((string) $quietFrom) === '') ? null : (int) $quietFrom,
+            ($quietUntil === null || trim((string) $quietUntil) === '') ? null : (int) $quietUntil,
+            (int) $request->input('daily_cap'),
+        );
+
+        return redirect()->route('recovery-queue.index')->with(
+            'success',
+            $policy->releasesAnything()
+                ? __('Automatic follow-up is on. Only items first seen from now on will be followed up.')
+                : __('Automatic follow-up is off. Nothing will be sent.')
         );
     }
 }

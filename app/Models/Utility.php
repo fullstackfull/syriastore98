@@ -3152,6 +3152,13 @@ class Utility extends Model
             "Show Order",
             "Delete Order",
             "Manage Marketing",
+            /* `P05-09`. The campaign composer's name, so the ROW exists; it is granted to the
+               merchant `admin` role by $companyNewPermission below. See the note there. */
+            "Manage Campaigns",
+            /* `MKT-005`. The referral programme report's name. Same treatment, same reason. */
+            "Manage Referrals",
+            /* `MKT-005`. The loyalty rules screen. Same treatment, same reason. */
+            "Manage Loyalty",
             "Manage Woocommerce",
             "Manage Woocommerce Category",
             "Create Woocommerce Category",
@@ -3405,6 +3412,49 @@ class Utility extends Model
             'Show Cart',
             'Delete Cart',
             "Manage Marketing",
+            /*
+             * `P05-09` -- THE CAMPAIGN COMPOSER'S OWN NAME, SEEDED HERE RATHER THAN RE-USING
+             * "Manage Marketing", AND THE REASON IS A MEASURED TEST FAILURE RATHER THAN TASTE.
+             *
+             * The composer first shipped gated on `Manage Marketing` on the argument that a new
+             * seeded name would be granted to the `admin` role anyway and would only add lockout
+             * risk. The first half of that was right -- this very loop is what grants it, on every
+             * successful login, so an existing merchant holds it by the time they could look for
+             * the screen. The second half was wrong in a way nothing in the composer's own tests
+             * could see: `Manage Marketing` is the permission that gates the marketing OVERVIEW
+             * itself, so a tile asking for it is visible to everyone who can reach the page, and
+             * `MarketingOverviewScreenTest::test_a_principal_entitled_to_the_section_and_nothing_
+             * in_it_is_told_so` went red -- the overview's honest empty state had become
+             * unreachable, which would have meant deleting a case rather than fixing a cause.
+             *
+             * It is also the better product answer independently: mailing every consenting customer
+             * at once is the highest-consequence action in this section, and a merchant should be
+             * able to delegate coupons or the newsletter list without delegating that.
+             */
+            "Manage Campaigns",
+            /*
+             * `MKT-005` -- THE REFERRAL PROGRAMME REPORT'S OWN NAME, and the reason is the same
+             * structural one the note above records, measured a second time rather than assumed:
+             * the marketing overview filters its tiles by permission, and a tile asking for
+             * `Manage Marketing` -- the permission that gates the overview ITSELF -- is never
+             * filtered out, so the screen's honest empty state becomes unreachable and
+             * `MarketingOverviewScreenTest` goes red. It did, for this tile, on the first attempt
+             * at this slice: the comment beside that tile had reasoned that one such tile was
+             * harmless because the campaign tile would still be filtered, and that was wrong --
+             * the empty state needs EVERY tile to be filterable, not just one.
+             *
+             * It is also defensible on the merits, if less obviously than mass mail: this report
+             * shows what individual customers have earned, which a merchant may reasonably withhold
+             * from staff who manage coupons.
+             */
+            "Manage Referrals",
+            /*
+             * `MKT-005`. THE LOYALTY RULES, AND A SEPARATE NAME FOR THE SAME REASON ONE STEP
+             * STRONGER: these rules decide what every shopper earns and what a point is worth when
+             * they spend it, so the screen is a money control. A merchant may reasonably let staff
+             * run coupons without letting them change the earn rate.
+             */
+            "Manage Loyalty",
             'Manage Flash Sale',
             'Create Flash Sale',
             'Delete Flash Sale',
@@ -3521,10 +3571,30 @@ class Utility extends Model
 
         foreach ($companyNewPermission as $op) {
             // check if permission is not assign to owner then assign.
+            /*
+             * `P05-09` -- `findByName()` DOES NOT EXIST ON THIS PROJECT'S `Permission` MODEL AND
+             * THIS BRANCH RAISED `BadMethodCallException` THE FIRST TIME IT WAS EVER REACHED.
+             *
+             * Measured: adding the first `$companyNewPermission` name that is not also in
+             * `$arrPermissions` turned two passing tests into
+             * *"Call to undefined method App\Models\Permission::findByName()"* -- raised from
+             * `addNewData()`, which runs from `AuthenticatedSessionController::store()` and from
+             * registration, i.e. on LOGIN. It had never fired because every name in these two
+             * lists was also in `$arrPermissions`, so the guard above always skipped it. That is
+             * spatie's API; CLAUDE.md's first architectural fact is that this project is Laratrust,
+             * and the working spelling is already in this method -- the `$arrPermissions` loop
+             * above uses `where('name', 'LIKE', $ap)->first()`, which is what this now does.
+             *
+             * This is a latent-defect fix and not a behaviour change: the branch could not
+             * previously complete, so there is no prior behaviour to preserve. It stays rather
+             * than being deleted because it is the only thing that creates a row for a name
+             * granted here and not listed above, and a future name will land in exactly that case.
+             */
             if (!in_array($op, $arrPermissions)) {
-                $permission = (clone $permissionQuery)->findByName($op, 'web');
-                if (!$permission) {
+                $permission = (clone $permissionQuery)->where('name', 'LIKE', $op)->first();
+                if (empty($permission)) {
                     (clone $permissionQuery)->create(['name' => $op, 'guard_name' => 'web']);
+                    $ssSeedChanges++;
                 }
             }
 
@@ -3583,10 +3653,30 @@ class Utility extends Model
         //$superadminPermissions   = $superadminRole->getPermissionNames()->toArray();
         foreach ($superadminNewPermission as $op) {
             // check if permission is not assign to owner then assign.
+            /*
+             * `P05-09` -- `findByName()` DOES NOT EXIST ON THIS PROJECT'S `Permission` MODEL AND
+             * THIS BRANCH RAISED `BadMethodCallException` THE FIRST TIME IT WAS EVER REACHED.
+             *
+             * Measured: adding the first `$companyNewPermission` name that is not also in
+             * `$arrPermissions` turned two passing tests into
+             * *"Call to undefined method App\Models\Permission::findByName()"* -- raised from
+             * `addNewData()`, which runs from `AuthenticatedSessionController::store()` and from
+             * registration, i.e. on LOGIN. It had never fired because every name in these two
+             * lists was also in `$arrPermissions`, so the guard above always skipped it. That is
+             * spatie's API; CLAUDE.md's first architectural fact is that this project is Laratrust,
+             * and the working spelling is already in this method -- the `$arrPermissions` loop
+             * above uses `where('name', 'LIKE', $ap)->first()`, which is what this now does.
+             *
+             * This is a latent-defect fix and not a behaviour change: the branch could not
+             * previously complete, so there is no prior behaviour to preserve. It stays rather
+             * than being deleted because it is the only thing that creates a row for a name
+             * granted here and not listed above, and a future name will land in exactly that case.
+             */
             if (!in_array($op, $arrPermissions)) {
-                $permission = (clone $permissionQuery)->findByName($op, 'web');
-                if (!$permission) {
+                $permission = (clone $permissionQuery)->where('name', 'LIKE', $op)->first();
+                if (empty($permission)) {
                     (clone $permissionQuery)->create(['name' => $op, 'guard_name' => 'web']);
+                    $ssSeedChanges++;
                 }
             }
             // NULL GUARD -- the sibling of the `$companyRole` defect above. `$superadminRole`

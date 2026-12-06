@@ -164,6 +164,14 @@ final class ContextualHelp
             'customers/carts-left-behind',
         ],
         'promotions' => [
+            /* `P05-09`. THE CAMPAIGN COMPOSER'S OWN ARTICLE, FIRST, because the campaign screens are
+               what a merchant now reaches first under "Marketing" and because the article answers
+               the question the screen raises: who receives it, and why is the preview saying nobody.
+               `ContextualHelpPanelCoverageTest`'s own message is why this article was WRITTEN rather
+               than the mapping reused silently -- *"padding the map with a surface that does not
+               answer the screen is worse than either"*. The `marketing` segment already resolved to
+               this surface, so no segment was added; what was missing was the answer. */
+            'promotions/campaigns',
             'promotions/discount-coupons',
             'promotions/flash-sales',
             'promotions/email-to-your-customers',

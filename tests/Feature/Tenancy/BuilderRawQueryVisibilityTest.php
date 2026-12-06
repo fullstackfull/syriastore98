@@ -459,7 +459,54 @@ class BuilderRawQueryVisibilityTest extends TestCase
                and the `projection` bucket each move by one and `can widen` does not. The other
                seven are plain `where`/`updateOrInsert`/`first`/`exists` calls with bound
                parameters. */
-            ['app' => 413, 'packages' => 45],
+            /* 404 -> 417 on 2026-12-06 [`P05-09`, the campaign composer]: the thirteen raw entry
+               points of `App\Support\Marketing\Campaigns` and `App\Services\Marketing\CampaignSender`.
+               THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, recorded in full
+               against `RawQueryTenancyInventoryTest`'s own per-directory assertion, which also
+               carries why the tables cannot go through a model and which one statement deliberately
+               has no store predicate.
+
+               RELEVANT TO THIS FILE'S OWN SUBJECT: NOT ONE OF THE THIRTEEN IS BUILDER-RAW. They are
+               `where`/`first`/`count`/`update`/`insertGetId`/`insertOrIgnore`/`paginate` calls with
+               bound parameters, and neither file contains `DB::raw`, `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw` at all -- an early draft of `countsFor()` DID use a raw
+               projection with a `GROUP BY`, which would have landed in the blind spot this file
+               measures, and it was rewritten as bounded indexed counts for exactly that reason (the
+               method's own docblock records it). So the invisible-site count below does not move and
+               no new dynamic fragment needs declaring -- same disposition as the `SaasOperationsProbe`
+               note above, which is the precedent that prompted the rewrite. */
+            /* 417 -> 422 [2026-12-06, `MKT-005`, lane G, the referral journey]: the five
+               `App\Support\Referrals\ReferralProgramme` statements, attributed in full against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion.
+
+               RELEVANT TO THIS FILE'S SUBJECT: NOT ONE IS BUILDER-RAW, and an earlier draft of that
+               class WAS -- it summed the commission with a `selectRaw` product of
+               `final_price * commission`, because the ledger stores no amount column. That would
+               have landed squarely in the blind spot this file measures, for a figure that is
+               decoration on a merchant's dashboard. It is now a bounded read summed in PHP through
+               `ReferralRewards::commissionOn()`, so the invisible-site count does not move and no
+               new dynamic fragment needs declaring. */
+            /* 422 -> 428 [2026-12-06, `MKT-005`, lane G, the loyalty programme]: the six
+               `App\Support\Loyalty\LoyaltyProgramme` statements, attributed in full against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion.
+
+               RELEVANT TO THIS FILE'S SUBJECT: NOT ONE IS BUILDER-RAW, and the first draft of
+               `summaryFor()` WAS -- one `groupBy('kind')` carrying `selectRaw('count(*)')` and
+               `selectRaw('sum(points_delta)')`, i.e. two dynamic projections in the blind spot this
+               file measures, bought for two saved round trips on a screen a merchant opens by hand.
+               It is four builder `sum()`/`count()` aggregates instead, which reach no raw census and
+               run on both engines. */
+            /* 428 -> 437 ON 2026-12-06 AT INTEGRATION, AND THE FIGURE IS MEASURED ON THE MERGED
+               TREE. Five deltas from two lanes land in one number: +8 `INV-002` stock holds, +1
+               `PickList::forOrders()`, +13 `P05-09` campaign composer, +5 `MKT-005` referrals, +6
+               `MKT-005` loyalty. 404 + 8 + 1 + 13 + 5 + 6 = 437 AGREES with what the census reports
+               here, which is a cross-check and NOT the source -- each branch's own note above is
+               honest about its own tree and short against the merge, which is why both lanes' prose
+               is kept whole rather than reconciled into one paragraph. RELEVANT TO THIS FILE'S
+               SUBJECT: only the `INV-002` delta moves a bucket below (one projection); all 24 of the
+               marketing and pick-list statements are bound-parameter builder calls, as both notes
+               state and as the unchanged invisible-site figures confirm. */
+            ['app' => 437, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

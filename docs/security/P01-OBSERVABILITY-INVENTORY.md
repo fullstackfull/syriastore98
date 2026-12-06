@@ -115,6 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
+<<<<<<< HEAD
 ### `warning` — 414 lines
 
 > **[2026-12-06, INTEGRATION] 412 -> 414, AND BOTH CONTRIBUTING BRANCHES HONESTLY SAID 412.**
@@ -146,6 +147,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > sale, and the screen's over-committed figure is the surface a merchant sees instead. Neither line
 > carries a customer name, an address or a price: the context is the store id, the product and
 > variant ids, the holder type and id, and the units.
+=======
+### `warning` — 416 lines
+>>>>>>> claude/p-g-marketing
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -530,10 +534,16 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
 | `app/Services/ImageVariants.php` | an image variant could not be generated |
 | `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
+| `app/Services/Marketing/CampaignSender.php` | A campaign recipient could not be sent to |
+| `app/Services/Marketing/RecoveryNudgeReleaser.php` | A recovery nudge transport raised instead of reporting failure |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email held by consent enforcement |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email would be held by consent enforcement (report mode; it was sent) |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Email sender is not classified for marketing consent |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing consent listener failed |
+| `app/Services/Marketing/MailCampaignTransport.php` | A campaign message could not be sent |
+| `app/Services/Marketing/MailCampaignTransport.php` | A campaign unsubscribe link could not be issued |
+| `app/Services/Marketing/MailRecoveryNudgeTransport.php` | A recovery nudge could not be sent |
+| `app/Services/Marketing/MailRecoveryNudgeTransport.php` | A recovery unsubscribe link could not be issued |
 | `app/Services/Marketing/MarketingSendGate.php` | Marketing consent store could not be read |
 | `app/Services/Marketing/MarketingSendGate.php` | Marketing message held by consent enforcement |
 | `app/Services/Marketing/MarketingSendGate.php` | Marketing message would be held by consent enforcement (report mode; it was sent) |
@@ -698,6 +708,51 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The three rows added 2026-12-06 (`P05-09`, the campaign composer), with their destination and reader
+
+`app/Services/Marketing/CampaignSender.php` — *A campaign recipient could not be sent to*
+`app/Services/Marketing/MailCampaignTransport.php` — *A campaign message could not be sent*
+`app/Services/Marketing/MailCampaignTransport.php` — *A campaign unsubscribe link could not be issued*
+
+**Why they exist.** `P05-09` gives a merchant a campaign composer: one message, one customer
+segment, one send. Three things can go wrong on that path that are **not** consent refusals, and the
+whole design rests on a merchant being able to tell the two apart — a consent exclusion is the
+product working correctly, a send failure is it not working, and a merchant who reads them as one
+line draws the wrong conclusion in both directions. Each of these three records the second kind.
+
+- **The sender's line** fires when the transport *throws* rather than answering false. The shipped
+  transport catches its own exceptions, so this names a replacement transport or a bug in one; the
+  recipient is still recorded `failed` and the campaign continues, because one recipient's mail
+  server must not end everybody else's campaign.
+- **The transport's send line** fires when Laravel's mailer throws. The merchant sees the recipient
+  as `failed`, with the sentence *"The message could not be sent. This is not a consent refusal."*
+- **The transport's unsubscribe line** fires when no unsubscribe token could be minted — the store
+  has no slug, or the consent migrations have not reached this environment. **The message is then
+  NOT sent**, which is where this transport departs from
+  `StampUnsubscribeLinkOnMail`: that seam stamps opportunistically on behalf of senders it does not
+  own and is inert while the gate's mode is `off` (the shipped default), whereas a bulk promotional
+  message that cannot carry a way out is refused. So this line is the only record of a campaign
+  recipient dropped for a reason that is neither consent nor a mail failure.
+
+**What they carry, and what they do not.** The store id, the campaign id where the sender knows it,
+and the exception CLASS. **No address, and no exception message**: a `QueryException`'s message is
+the failing statement with its bound values substituted, which on this path includes the contact
+hash. That is the same rule `MarketingSendGate` and `StampUnsubscribeLinkOnMail` already follow, and
+it is why the class is logged rather than the text.
+
+**Every one of the three writes is guarded by its own `try`/`catch`, and the decision is taken
+before the line is written.** A log channel that throws — an unwritable file, a full disk — must not
+be able to turn a failed send into an exception out of the loop, or a refused message into a sent
+one. Both existing consent classes record the same discipline after a measured incident.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when a merchant asks why a campaign's result shows failures, alongside the campaign's own screen,
+which lists every recipient with its outcome and reason.
+`tests/Feature/Marketing/CampaignSendTest` and `CampaignMailTransportTest` drive all three paths.
+
 
 ### The row added 2026-12-03 (owner ruling `J181`, a coupon's unusable spend ceiling), with its destination and reader
 
@@ -2593,3 +2648,52 @@ the trap this document exists for and the level does not change that.
 | **why the two `info` lines are not `warning`** | Neither marks a failure or a control refusing anything. The first records that the engine's per-line entitlement contained more than merchandise — the recorded carriage and tax of a view that read as a whole-order return — and was narrowed to the component the ruling names; on a well-formed order with a readable line value the line ceiling has already done that, so this is the arm that holds where the ceiling cannot answer. The second records that an order's remaining entitlement could not carry the whole recorded delivery charge, so the component was withheld rather than apportioned. Both are the ordinary operation of a bound rather than a fault, which is the distinction this document's level split rests on. |
 | **a line this change deliberately does NOT add** | A first form of the fix gave the *"has another exchange already taken the delivery charge"* read its own query and its own fail-closed `warning`. It is gone, and not by relaxing anything: that answer now comes from `creditAlreadyCommitted()`'s existing read of the same rows, which already fails closed by answering `null` and making `record()` refuse the whole exchange. One snapshot of one set under one lock, one `catch`, one row in this document — a second query would have been a second snapshot to keep consistent and a second line to read. |
 | **none can become noise** | The `warning` line fires only from a `catch` over a single indexed read. The first `info` fires only when the engine's goods figure for a narrowed view exceeds the line's own recorded value, and the second only on an order whose exchanges and settled refunds have already consumed all but part of its entitlement. |
+
+### The three rows added 2026-12-06 (`MKT-007`, the recovery release sweep), with their destination and reader
+
+`app/Services/Marketing/MailRecoveryNudgeTransport.php` — *A recovery nudge could not be sent*
+`app/Services/Marketing/MailRecoveryNudgeTransport.php` — *A recovery unsubscribe link could not be issued*
+`app/Services/Marketing/RecoveryNudgeReleaser.php` — *A recovery nudge transport raised instead of reporting failure*
+
+**Why they exist.** `MKT-007`'s detection half has existed since 2026-11-21 and sent nothing; this
+is the half that sends. A merchant switches automatic follow-up on, and from then on a scheduled
+sweep mails the shoppers who left a basket or an unpaid order *and* have a current, explicit consent
+event on file for that address in that store. **Nobody is watching when it runs**, which is the
+whole reason these three lines exist: the merchant sees a queue whose rows carry a hold reason, and
+a reason is written for every refusal the pipeline itself decides — but a mail server that refuses,
+an unsubscribe link that cannot be minted, or a transport binding that raises instead of returning
+false are not decisions and would otherwise be visible nowhere at all.
+
+- **A recovery nudge could not be sent** — the mailer threw. The candidate is recorded
+  `transport_failed` and the ledger claim is released, so the next sweep retries it rather than the
+  basket becoming permanently unreachable. One row per failed recipient; the sweep continues,
+  because one shopper's mail server must not end everybody else's follow-up.
+- **A recovery unsubscribe link could not be issued** — the store's slug could not be read or the
+  token could not be minted. **The message is then not sent at all**, and that is the point: an
+  automated message goes to somebody who did not ask for that particular message, so a message that
+  cannot carry a way out is refused. This line is the only record of a follow-up that was withheld
+  for that reason, and a store whose slug is unreadable would otherwise look like a store with no
+  consenting shoppers.
+- **A recovery nudge transport raised instead of reporting failure** — the seam's contract is a
+  boolean, and the shipped binding honours it. This fires when some binding does not. It matters
+  more than it looks: without the surrounding `catch`, an exception would escape with a reservation
+  standing and no release, which makes that basket unrepeatable for ever — strictly worse than the
+  duplicate the reservation prevents.
+
+**What they carry, and what they do not.** The store id, and the exception's CLASS. No address, no
+shopper name, no basket contents and no exception message: an exception string can carry the
+recipient it failed on, and these logs are read by whoever administers the server rather than by the
+merchant whose customer it is. The hold reason the merchant needs is on the candidate row, on their
+own screen, in their own language.
+
+**Destination.** The default log channel, like every other line in this document; no new channel and
+no external sink.
+
+**Reader.** A human after the fact — the person asked why a store's follow-up is quiet, or why a
+sweep that reports `ran, sent 0` sent nothing. None of the three is read by code and none changes
+any outcome.
+
+**None can become noise.** Each sits inside a `catch` over a single operation, and the first two are
+additionally bounded by the merchant's own daily cap: a store that cannot mail at all logs at most
+`daily_cap` lines a day, not one per queued row. The third cannot fire at all against the shipped
+binding.

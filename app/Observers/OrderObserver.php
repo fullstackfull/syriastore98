@@ -225,6 +225,7 @@ class OrderObserver
     public function updated(Order $order): void
     {
         $this->reverseReferralRewardIfSettled($order);
+        $this->reverseLoyaltyPointsIfNoLongerFulfilled($order);
         $this->withdrawVerifiedPurchaseIfSettled($order);
 
         /*
@@ -243,10 +244,115 @@ class OrderObserver
         }
 
         if ($this->reverseReferralRewardIfNoLongerPaid($order)) {
+            $this->reverseLoyaltyPointsIfNoLongerPaid($order);
+
             return;
         }
 
         $this->grantReferralRewardIfPaid($order);
+        $this->earnLoyaltyPointsIfPaid($order);
+    }
+
+    /**
+     * `MKT-005` — «نقاط ولاء». CREDIT LOYALTY POINTS WHEN THE MONEY ARRIVES.
+     * =============================================================================================
+     *
+     * HERE, BESIDE THE REFERRAL GRANT, AND FOR THE SAME THREE REASONS that method's docblock sets
+     * out at length. This is the one place every order UPDATE passes through; `payment_status` is
+     * written from dozens of sites across `app/`, several of them in controllers over 1,300 lines;
+     * and a control that must be remembered at every branch is one that will be missed at one.
+     *
+     * THE SETTLEMENT PREDICATE IS THE REFERRAL ONE AND NOT A SECOND READING OF THE SAME COLUMN.
+     * `ReferralRewards::paymentHasSettled()` already owns the question "did the money arrive", over
+     * a free-text column whose spellings were measured once; a loyalty-specific copy would be a
+     * second vocabulary that drifts, and the two programmes disagreeing about whether one order was
+     * paid is a defect no screen would explain.
+     *
+     * `product_price` IS NOT THE BASIS — `final_price` IS, which is what the shopper actually paid.
+     * The vendored `AddRewardClubPointLis` earns on `product_price`, i.e. before shipping, tax and
+     * any coupon; that is the vendored module's policy and it keeps it. A first-party programme
+     * whose own rule is "points per unit spent" has to read the figure the shopper spent, or a
+     * coupon-heavy order earns points the merchant never took money for.
+     *
+     * IT CANNOT FAIL THE SAVE. `earnForOrder()` catches and reports everything, for the reason the
+     * referral methods record: this runs inside an order write, and letting points bookkeeping roll
+     * back a payment confirmation would be a far worse outcome than a missing points row.
+     */
+    private function earnLoyaltyPointsIfPaid(Order $order): void
+    {
+        if (! \App\Support\Referrals\ReferralRewards::paymentHasSettled(
+            $order->getAttributes()['payment_status'] ?? null
+        )) {
+            return;
+        }
+
+        $attributes = $order->getAttributes();
+
+        \App\Support\Loyalty\LoyaltyProgramme::earnForOrder(
+            (int) ($attributes['store_id'] ?? 0),
+            (int) ($attributes['customer_id'] ?? 0),
+            (int) ($attributes['id'] ?? 0),
+            (float) ($attributes['final_price'] ?? 0),
+        );
+    }
+
+    /**
+     * `MKT-005` — THE PAYMENT CAME UNDONE, SO THE POINTS DO TOO.
+     *
+     * The mirror of {@see self::reverseReferralRewardIfNoLongerPaid()}, and it runs in the same
+     * limb: an order that WAS settled and is no longer settled had its money taken back, so points
+     * earned on it are points earned on nothing. `LoyaltyProgramme::reverseForOrder()` clamps at the
+     * balance and records any shortfall, so a shopper who has already spent them is not driven
+     * negative.
+     */
+    private function reverseLoyaltyPointsIfNoLongerPaid(Order $order): void
+    {
+        $attributes = $order->getAttributes();
+
+        \App\Support\Loyalty\LoyaltyProgramme::reverseForOrder(
+            (int) ($attributes['store_id'] ?? 0),
+            (int) ($attributes['customer_id'] ?? 0),
+            (int) ($attributes['id'] ?? 0),
+            'The payment for this order is no longer settled',
+        );
+    }
+
+    /**
+     * `MKT-005` / `MKT-006` — A CANCELLED OR RETURNED ORDER'S POINTS ARE TAKEN BACK.
+     *
+     * THE STATE VOCABULARY IS READ AND NOT RESTATED, exactly as
+     * {@see self::reverseReferralRewardIfSettled()} does: `FulfilmentStateMachine::TERMINAL` is the
+     * authority on which `delivered_status` values mean the order is over, and reading it rather
+     * than naming the integers is what stops this limb and the state machine drifting apart.
+     *
+     * BOTH TERMINAL STATES, because `MKT-006`'s recovered words are «عكس المكافآت عند الإلغاء
+     * والاسترداد» — reverse rewards on cancellation AND refund — and a shopper keeping points for an
+     * order they sent back is the same defect in points that the referral reversal closed in money.
+     */
+    private function reverseLoyaltyPointsIfNoLongerFulfilled(Order $order): void
+    {
+        if (! $order->wasChanged('delivered_status')) {
+            return;
+        }
+
+        $state = \App\Support\Orders\FulfilmentStateMachine::stateOf(
+            $order->getAttributes()['delivered_status'] ?? null
+        );
+
+        if ($state === null || ! in_array($state, \App\Support\Orders\FulfilmentStateMachine::TERMINAL, true)) {
+            return;
+        }
+
+        $attributes = $order->getAttributes();
+
+        \App\Support\Loyalty\LoyaltyProgramme::reverseForOrder(
+            (int) ($attributes['store_id'] ?? 0),
+            (int) ($attributes['customer_id'] ?? 0),
+            (int) ($attributes['id'] ?? 0),
+            $state === \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED
+                ? 'This order was cancelled'
+                : 'This order was returned',
+        );
     }
 
     /**
