@@ -1798,6 +1798,30 @@ run_one verify-web-otp-credential-on-mysql \
   "MIG02_MYSQL_DATABASE=mig02_verify" "MIG02_MYSQL_USERNAME=${USER_NAME}" \
   "MIG02_MYSQL_PASSWORD=${PASS}"
 
+# -------------------------------------------------------------------------------------------
+# verify-null-store-order-report-on-mysql
+#
+# `P1-PLT-02`. The row's outstanding criterion is "Existing NULL-store rows are COUNTED and
+# reported (not modified)", and the run that satisfies it is an OPERATOR'S, against production,
+# which is MySQL. `NullStoreOrderReportScriptTest` proves the counting logic and the read-only
+# behaviour on SQLite; this proves the SQL is accepted by a real engine -- the script issues a
+# GROUP BY with a count(*) projection and two aggregates over a nullable column, and `P05-GATE-01`
+# in this same phase is a measured case of exactly that shape dying on MariaDB (SQLSTATE 1463)
+# while passing on SQLite every time.
+#
+# It builds the table from the product's own create_orders_table migration, runs the report twice
+# -- once under a sql_mode containing ONLY_FULL_GROUP_BY and once under a deliberately empty one --
+# and hashes every row and the DDL before and after, so a repair shows up as loudly as a deletion.
+#
+# It also keeps one finding visible: this application's `mysql` connection ships 'strict' => false,
+# which Laravel implements as `set session sql_mode='NO_ENGINE_SUBSTITUTION'` -- it REMOVES whatever
+# the server had. So an operator running the report through DB_CONNECTION=mysql measures under a
+# weakened mode however the server is configured; DB_CONNECTION=mariadb ships 'strict' => true.
+run_one verify-null-store-order-report-on-mysql \
+  "PLT02_MYSQL_SOCKET=${SOCK}" "PLT02_MYSQL_HOST=${HOST}" "PLT02_MYSQL_PORT=${PORT}" \
+  "PLT02_MYSQL_DATABASE=plt02_verify" "PLT02_MYSQL_USERNAME=${USER_NAME}" \
+  "PLT02_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
