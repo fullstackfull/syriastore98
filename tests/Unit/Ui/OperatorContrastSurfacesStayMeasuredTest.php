@@ -5,7 +5,7 @@ namespace Tests\Unit\Ui;
 use Tests\TestCase;
 
 /**
- * `ADM-002` — THE TWO STORE 360° SCREENS STAY ON THE OPERATOR CONTRAST HARNESS'S SURFACE LIST.
+ * `ADM-002` / `SUPPORT-004` — THE OPERATOR SCREENS THIS LANE MEASURED STAY ON THE HARNESS'S LIST.
  * =================================================================================================
  *
  * WHY THIS EXISTS, AND IT IS NOT A STYLE RULE. `ADM-002`'s only open verification residual was that
@@ -32,24 +32,35 @@ use Tests\TestCase;
  * `StripsSourceComments` is deliberately NOT used — it is the PHP tokenizer, and the harness is a
  * `.cjs` file, so the comment syntaxes are stripped the way `ProductActionOverlayTest` strips CSS.
  */
-class StoreThreeSixtyContrastSurfaceIsMeasuredTest extends TestCase
+class OperatorContrastSurfacesStayMeasuredTest extends TestCase
 {
     private const HARNESS = 'tests/Support/bin/measure-superadmin-premium-live.cjs';
 
-    /** Both screens are still declared, each beside the view that was measured. */
-    public function test_the_operator_contrast_harness_still_names_both_store_360_screens(): void
+    /**
+     * Every screen measured is still declared, each beside the view that was measured.
+     *
+     * `/platform/support-access` is `SUPPORT-004`/`SUPPORT-005`'s operator queue and was added on
+     * 2026-12-06 for a reason worth keeping: the 2026-12-01 control-views contrast run covered
+     * `/platform/feature-control` and `/platform/maintenance` only, and this screen shipped on
+     * 2026-12-05 — so it was the one operator control surface with no appearance measurement at
+     * all, and no row said so.
+     */
+    public function test_the_operator_contrast_harness_still_names_every_measured_screen(): void
     {
         $source = $this->harnessWithoutComments();
 
         foreach ([
             "['/platform/stores', 'resources/views/superadmin/store_360_index.blade.php']",
             "['/platform/stores/1', 'resources/views/superadmin/store_360.blade.php']",
+            "['/platform/support-access', 'resources/views/superadmin/support_access_queue.blade.php']",
+            "['/platform/feature-control', 'resources/views/platform/feature_control.blade.php']",
+            "['/platform/maintenance', 'resources/views/platform/maintenance.blade.php']",
         ] as $entry) {
             $this->assertStringContainsString(
                 $entry,
                 $source,
-                'the operator contrast harness no longer measures this ADM-002 screen, so a clean run '
-                . 'would say nothing about it'
+                'the operator contrast harness no longer measures this screen, so a clean run would '
+                . 'say nothing about it: ' . $entry
             );
         }
     }
@@ -60,6 +71,9 @@ class StoreThreeSixtyContrastSurfaceIsMeasuredTest extends TestCase
         foreach ([
             'resources/views/superadmin/store_360_index.blade.php',
             'resources/views/superadmin/store_360.blade.php',
+            'resources/views/superadmin/support_access_queue.blade.php',
+            'resources/views/platform/feature_control.blade.php',
+            'resources/views/platform/maintenance.blade.php',
         ] as $view) {
             $this->assertFileExists(base_path($view));
         }
@@ -77,7 +91,7 @@ class StoreThreeSixtyContrastSurfaceIsMeasuredTest extends TestCase
         $this->assertStringContainsString(
             "arg('combos', 'light-en,dark-en,light-ar,dark-ar')",
             $source,
-            'the harness no longer defaults to the four combinations ADM-002 was verified in'
+            'the harness no longer defaults to the four combinations these rows were verified in'
         );
     }
 
