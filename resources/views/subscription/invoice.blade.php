@@ -25,7 +25,16 @@
      prints is a real capability where a fabricated download link is not. --}}
 @extends('layouts.app')
 
-@section('page-title', __('Invoice'))
+@section('page-title', __('Invoice :number', ['number' => $invoice['number']]))
+
+{{-- THE LAYOUT'S HEADER, for the reason given in `subscription/index.blade.php`: setting the
+     section AND rendering `<x-ss.page-header>` prints the title twice. --}}
+@section('page-subtitle', __('A subscription payment you made to the platform.'))
+
+@section('action-button')
+    <button type="button" class="btn btn-outline-secondary" onclick="window.print()">{{ __('Print') }}</button>
+    <a class="btn btn-outline-secondary" href="{{ route('subscription.index') }}">{{ __('Back to subscription') }}</a>
+@endsection
 
 @section('breadcrumb')
     <li class="ss-breadcrumb__item">
@@ -35,13 +44,6 @@
 @endsection
 
 @section('content')
-    <x-ss.page-header :title="__('Invoice :number', ['number' => $invoice['number']])"
-        :subtitle="__('A subscription payment you made to the platform.')">
-        <x-slot:actions>
-            <button type="button" class="btn btn-outline-secondary" onclick="window.print()">{{ __('Print') }}</button>
-            <a class="btn btn-outline-secondary" href="{{ route('subscription.index') }}">{{ __('Back to subscription') }}</a>
-        </x-slot:actions>
-    </x-ss.page-header>
 
     <div class="row">
         <div class="col-xl-8">

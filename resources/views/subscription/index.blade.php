@@ -33,6 +33,18 @@
 
 @section('page-title', __('Subscription'))
 
+{{-- THE LAYOUT'S HEADER, NOT `<x-ss.page-header>`, AND THE REASON IS MEASURED RATHER THAN
+     STYLISTIC. A view that sets `@section('page-title')` AND renders the component prints the
+     title TWICE — two h1 elements, which `MerchantPageHeadingOutlineTest` forbids repo-wide and
+     caught here. The section cannot simply be dropped instead: the layout feeds
+     `@yield('page-title')` into `<title>`. So the subtitle and the action move onto the layout's
+     own header, which renders the same `.ss-page-header__subtitle` class and an action area. --}}
+@section('page-subtitle', __('Your plan, what you are using of it, and what you have paid.'))
+
+@section('action-button')
+    <a class="btn btn-primary" href="{{ route('plan.index') }}">{{ __('Change plan') }}</a>
+@endsection
+
 @section('breadcrumb')
     <li aria-current="page" class="ss-breadcrumb__item">{{ __('Subscription') }}</li>
 @endsection
@@ -52,12 +64,6 @@
 @endphp
 
 @section('content')
-    <x-ss.page-header :title="__('Subscription')"
-        :subtitle="__('Your plan, what you are using of it, and what you have paid.')">
-        <x-slot:actions>
-            <a class="btn btn-primary" href="{{ route('plan.index') }}">{{ __('Change plan') }}</a>
-        </x-slot:actions>
-    </x-ss.page-header>
 
     @if ($isOperator)
         {{-- THE OPERATOR IS TOLD WHOSE SUBSCRIPTION THEY ARE LOOKING AT, which is their OWN row.
