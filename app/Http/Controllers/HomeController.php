@@ -1556,7 +1556,27 @@ class HomeController extends Controller
          */
         $ssComplementaryProducts = \App\Services\ProductComplements::forStorefront($store->id, $product->id);
 
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts'));
+        /*
+         * `J62` / `PRD-005` CLAUSE (ii) — WHAT THIS PRODUCT'S BUNDLE MAY OFFER A SHOPPER.
+         *
+         * The owner directive asked for *"the shopper-facing flexible selector and its actual
+         * checkout integration"*, using *"the existing ProductBundle architecture and
+         * refusalForSelection contract"*. `BundleBasket::offer()` resolves the definition, every
+         * member's product row and every member's availability; the view renders it and decides
+         * nothing. `[]` when this product has no definition and when `carts.bundle_selection` has
+         * not been created, so the page is unchanged in both cases.
+         *
+         * `$store` and NOT `getCurrentStore()`, for the reason the reviews and complements reads
+         * above give: `getCurrentStore()` reads the default `web` guard, which is null for a
+         * shopper and answers for the WRONG store for a shopper who also holds a panel login.
+         * `$store` comes from `getStore($storeSlug)` at the top of this method — the route's own
+         * store — and `Product` is outside `config/tenancy.php`'s `scoped_models`, so the
+         * `$product` lookup above named `store_id` itself rather than trusting a scope that adds
+         * no predicate for anybody.
+         */
+        $ssBundleOffer = (new \App\Services\Commerce\BundleBasket())->offer($store, $product);
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssBundleOffer'));
 
     }
 

@@ -41,6 +41,7 @@ use App\Http\Controllers\PowertranzPaymentController;
 use App\Http\Controllers\SSLCommerzPaymentController;
 use App\Http\Controllers\PaymentSettingController;
 use App\Http\Controllers\ThemeCustomizeController;
+use App\Http\Controllers\BundleSelectionController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\ProductController;
@@ -228,6 +229,48 @@ Route::post(
     Route::post('{storeSlug?}/cart-remove', [CartController::class, 'cart_remove'])->name('cart.remove');
     Route::post('{storeSlug?}/cart-clear', [CartController::class, 'cartClear'])->name('cart.clear');
     Route::post('{storeSlug?}/get-tax-data', [CartController::class, 'get_tax_data'])->name('get.tax.data');
+
+    /*
+     * ============================================================================================
+     * `J62` / `PRD-005` CLAUSE (ii) — THE SHOPPER'S TWO BUNDLE DOORS. ONE CONTIGUOUS BLOCK.
+     * ============================================================================================
+     *
+     * The owner directive: *"Immediately complete the remaining PRD-005 functionality, including
+     * the shopper-facing flexible selector and its actual checkout integration."*
+     *
+     * BOTH ARE `POST` AND BOTH CARRY CSRF. `bootstrap/app.php`'s `validateCsrfTokens(except: …)`
+     * list does not name either path and must not: these doors write and delete basket rows, and
+     * `P1-SEC-01` item D is the measured instance of what an entry in that list costs (a bare
+     * `'/login'` made the merchant login exempt — login CSRF — while the form had been sending a
+     * token all along).
+     *
+     * NO `auth` MIDDLEWARE, AND THAT IS CORRECT RATHER THAN MISSING. A guest may fill a basket:
+     * that is what a storefront is, and the four cart routes declared immediately above carry no
+     * auth either. What bounds these two is the BASKET IDENTITY — a signed-in shopper's own
+     * `customers`-guard id, or a guest's own `cart` cookie — which `Cart::forCustomer()` and
+     * `Cart::forGuestCookie()` both refuse to interpret loosely (P1-SEC-23 / P1-SEC-24). The
+     * handler's own docblock carries the whole argument.
+     *
+     * THE PARENT PRODUCT IS A ROUTE SEGMENT, NOT A BODY KEY, because `Request::__get` reads
+     * `all()` BEFORE route parameters — so `$request->product` would resolve to a posted body key
+     * when both exist, and a handler that authorises one row while mutating another is not
+     * guarded. `BundleSelectionController::add()` takes `$productId` as a method argument, which
+     * is the route parameter and which no body key can change.
+     *
+     * NEITHER PATTERN SHADOWS ANYTHING, and neither is shadowed. `RouteCollection` indexes on
+     * method+domain+URI and a LATER declaration REPLACES an earlier one for the same slot,
+     * silently dropping its middleware (`CLAUDE.md` §1) — so these are checked against their
+     * neighbours rather than assumed: the literal `bundle` segment appears in no other storefront
+     * route, the three-segment add pattern ends in the literal `add`, and the two-segment remove
+     * pattern ends in the literal `remove`, so no value of `{storeSlug}` or `{product}` can make
+     * one match the other. `tests/Unit/Routing` holds the project's route-integrity assertions and
+     * `ShopperBundleSelectorTest` drives both names.
+     */
+    Route::post('{storeSlug?}/bundle/{product}/add', [BundleSelectionController::class, 'add'])
+        ->name('bundle.add');
+    Route::post('{storeSlug?}/bundle/remove', [BundleSelectionController::class, 'remove'])
+        ->name('bundle.remove');
+    /* ==================== end of the `J62` / `PRD-005` bundle block ==================== */
    
     Route::any('{storeSlug?}/blogs/filter/view', [BlogController::class, 'blog_filter'])->name('blogs.filter.view');
        

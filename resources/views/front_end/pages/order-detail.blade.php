@@ -73,6 +73,27 @@
                               {!! \App\Models\ProductVariant::variantlist($item['variant_id']) !!}
                           @endif
                         </p>
+                        {{-- `J62` / `PRD-005` clause (ii). WHAT THE SHOPPER BOUGHT THIS LINE AS.
+                             The directive requires both order screens to show the members and
+                             quantities, and this is the shopper's half. `BundleOrderLine` reads the
+                             key the cart readers wrote onto the line and names the members from the
+                             order's OWN sibling lines -- no catalogue query, because an order is a
+                             record of what was bought and `product_json` can name a product that
+                             has since been deleted or renamed. A line from before this feature has
+                             no key and is left unmarked rather than called a loose purchase.
+
+                             `.ss-badge--info` and `text-gray-600`, not a Tailwind colour utility
+                             outside the mapped set: `public/css/storefront-appearance.css`
+                             re-points a FIXED set of utilities for dark mode, so anything else
+                             would stay light on a dark page while passing every light-mode check.
+                             `text-gray-500` above IS in that set, which is why it is left alone. --}}
+                        @php $ssLineBundleSentence = \App\Support\Commerce\BundleOrderLine::sentence($item, $order['product']); @endphp
+                        @if ($ssLineBundleSentence !== '')
+                          <p class="m-0 mt-1" data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}">
+                            <span class="ss-badge ss-badge--info">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span>
+                            <span class="text-sm text-gray-600">{{ $ssLineBundleSentence }}</span>
+                          </p>
+                        @endif
                       </td>
                       <td class="px-4 py-3 text-center text-gray-600">
                             @if ($order['paymnet_type'] == 'POS')

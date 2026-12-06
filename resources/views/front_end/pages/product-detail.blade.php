@@ -253,6 +253,15 @@
                                 {!! \App\Models\Product::ProductcardButton($slug, $product) !!}
                             @endif
                         </div>
+                        {{-- `J62` / `PRD-005` clause (ii) -- the shopper's bundle selector, placed
+                             where the shopper decides: directly under the add-to-cart for the
+                             product itself, because a bundle is an alternative way of buying this
+                             product and not a recommendation strip. The include renders NOTHING at
+                             all when this product has no bundle definition, and nothing when
+                             `carts.bundle_selection` has not been created -- so a page without a
+                             bundle is byte-identical to the page before this feature existed, and
+                             `ShopperBundleSelectorTest` asserts that in both directions. --}}
+                        @include('front_end.pages.bundle-selector')
                         <div class="product-hook">
                             @include('front_end.hooks.product_detail_info_button')
                         </div>

@@ -1105,6 +1105,32 @@ public function saveStoreFcmToken(Request $request)
             $cart_array[ 'product_list' ][ $key ][ 'availability_note' ] =
                 \App\Support\Commerce\SaleAvailability::note( $ssLineAvailability[ 'state' ] );
 
+            /*
+             * `J62` / `PRD-005` CLAUSE (ii) — WHICH BUNDLE THIS LINE CAME FROM, AND WHAT WAS CHOSEN.
+             *
+             * ONE ADDITIVE KEY, and it is how the directive's *"order integration"* is delivered
+             * with no change to any order writer: `orders.product_json` is `json_encode()` of this
+             * very `product_list`, in `PaymentController`, `Api\ApiController::place_order()` and
+             * the seven gateway return handlers — so a key added here is on every line of every
+             * order placed afterwards. There are nine near-copies of that checkout block and a
+             * change to one of them would have to be a change to all nine; this is none of them.
+             * `App\Support\Commerce\BundleOrderLine` is what reads it back on the two order
+             * screens, and `availability` / `availability_note` are the precedent for exactly this
+             * (`INV-006`: *"`place_order()` writes product_json from the cart list verbatim"*).
+             *
+             * `[]` FOR AN ORDINARY LINE, and `[]` when `carts.bundle_selection` has not been
+             * created — `CartBundleSelection::on()` asks the live schema first — so no client's
+             * reading of an existing key moves and a pre-feature basket is unchanged.
+             *
+             * AND THE GUEST ARM IS NOT THE ONLY ARM. `CartController::cart_list_sidebar()` reads
+             * `Cart::cart_list_cookie()` for a guest and THIS method for a signed-in shopper, and
+             * both feed the same three basket views — so the identical key is written there too.
+             * Changing one would leave half the shoppers' baskets unable to show a bundle, which is
+             * the measured shape of `GAP-241`'s own first fix.
+             */
+            $cart_array[ 'product_list' ][ $key ][ 'bundle' ] =
+                \App\Support\Commerce\CartBundleSelection::on( $value );
+
             if (module_is_active('ProductPricing')) {
                 $admin  = User::find($store->created_by ?? null) ?? null;
                 $plan   = Plan::find($admin->plan_id ?? null) ?? null;

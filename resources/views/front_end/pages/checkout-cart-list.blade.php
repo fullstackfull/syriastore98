@@ -6,6 +6,11 @@
          failure here rather than a cosmetic one. Same shared partial as the cart page, so the two
          cannot drift. See GAP-241 / GAP-245. --}}
     @include('front_end.partials.cart-unavailable-notice')
+    {{-- `J62` / `PRD-005` clause (ii): every bundle in the basket, re-validated
+         against the merchant's CURRENT definition, with a one-click remove. Renders
+         nothing when the basket holds no bundle, and nothing where
+         `carts.bundle_selection` has not been created. --}}
+    @include('front_end.partials.cart-bundle-notice')
 
     <!-- Order Items -->
     <div class="space-y-4 mb-6">
@@ -30,6 +35,7 @@
                         {{-- `INV-006`: the LAST screen before payment. If the note is anywhere, it
                              has to be here. --}}
                         @include('front_end.partials.cart-line-availability')
+                        @include('front_end.partials.cart-line-bundle')
                     </div>
                     <div class="price">
                         {!! \App\Models\Product::ManageCheckoutPrice($product, $store) !!}

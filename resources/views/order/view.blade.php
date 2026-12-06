@@ -586,6 +586,23 @@
                                                                   data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
                                                         <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
                                                     @endif
+                                                    {{-- `J62` / `PRD-005` clause (ii). WHICH BUNDLE THIS LINE WAS BOUGHT AS.
+                                                         The same shape as the backorder badge above: a key the two cart
+                                                         readers already write onto every basket line, and therefore onto
+                                                         every `product_json` line of every order placed afterwards, read
+                                                         back by one class. `BundleOrderLine::sentence()` names the members
+                                                         and quantities from the order's OWN sibling lines and issues no
+                                                         query -- a catalogue lookup from an order line is the shape this
+                                                         view's own note above records as a measured cross-tenant read, and
+                                                         an order is a record of what was bought rather than of today's
+                                                         catalogue. A line from before this feature has no key at all and
+                                                         is left unmarked. --}}
+                                                    @php $ssLineBundleSentence = \App\Support\Commerce\BundleOrderLine::sentence($item, $order['product']); @endphp
+                                                    @if ($ssLineBundleSentence !== '')
+                                                        <br><span class="ss-badge ss-badge--info"
+                                                                  data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span>
+                                                        <br><span class="text-sm">{{ $ssLineBundleSentence }}</span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')
