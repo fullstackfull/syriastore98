@@ -11169,12 +11169,16 @@ public function Top_orders(Request $request)
     try {
         $adminUser = auth()->user();
 
+        /* The same ruling as `getCustomerOrdersApi()`, whose note above carries the reasoning: this
+           limb is reachable only by an AUTHENTICATED token whose owner is not a `User`, so the
+           answer is 403 and the 401 that force-logged-out the shipped app is gone. `custom.auth`'s
+           own 401 for a missing token is untouched, and the seventeen siblings are left alone. */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
@@ -12396,12 +12400,48 @@ public function getCustomerOrdersApi(Request $request)
 {
     try {
         $adminUser = auth()->user();
+        /*
+         * OWNER RULING [2026-12-06] -- 403, AND THIS REMOVES A 401 RATHER THAN ADDING ONE.
+         *
+         * THE PRINCIPAL THAT REACHES THIS LIMB IS AUTHENTICATED. The route carries `custom.auth`,
+         * which refuses a MISSING bearer token with its own 401 before this handler runs -- that
+         * 401 is correct and is untouched. What gets here is a token whose owner is not a `User`:
+         * `custom.auth` logs a token's owner into the guard matching its TOKENABLE CLASS, so a
+         * `Customer` lands in `customers` and a `DeliveryBoy` in `deliveryboy`, and `auth()->user()`
+         * -- the DEFAULT `web` guard -- stays null for both while the request is fully
+         * authenticated. Refusing them is an AUTHORIZATION answer, so 401 was wrong on the facts.
+         *
+         * AND IT WAS HARMFUL, not merely imprecise: the shipped Flutter app force-clears its
+         * session on ANY 401 (`network.dart`'s `case 401:` calls `onUnauthorized()`), so one stray
+         * call made with the wrong principal signed a real user out of the whole app. Narrowing to
+         * 403 can only REDUCE spurious logouts; the standing constraint forbids INTRODUCING a 401
+         * on a path a client calls, which is the opposite direction.
+         *
+         * A MERCHANT TOKEN CANNOT REACH THIS LIMB -- measured, not assumed, because the ruling made
+         * it a stop-and-report condition: a `User` token lands in `web`, so `auth()->user()` is the
+         * merchant and the branch is skipped. `NonUserTokenIsRefusedWithoutAForcedLogoutTest` keeps
+         * a positive control beside each refusal, so a door that refused everyone would fail it.
+         *
+         * SEVENTEEN SIBLINGS IN THIS FILE STILL ANSWER 401 ON THE SAME LIMB and are deliberately
+         * NOT changed here: the ruling named these two paths, and a sweep keyed on the two routes
+         * somebody happened to be looking at is how this codebase has produced a defect before.
+         * COUNTED, not estimated: 21 handlers in this file answer 401 on a null `auth()->user()`,
+         * of which `deliveryHome` and `deliveryTransaction` pass 401 as `error()`'s SECOND
+         * argument so their wire stays 200, and two are these. The census -- with each one's route
+         * and whether that route carries `custom.auth`, which is what decides whether the limb is
+         * reachable by an authenticated non-`User` token or only by an anonymous one -- is in the
+         * commit message, for one owner decision rather than nineteen drive-bys.
+         *
+         * The body keeps its shape (`status: 0`, `message: 'fail'`, `data.message`); only the code
+         * and the sentence change, and the sentence is the one `storePermissionDenied()` already
+         * answers on this surface, so it is already declared in both lang files.
+         */
         if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'fail',
-                'data' => ['message' => 'Unauthorized. Valid token is required.']
-            ], 401);
+                'data' => ['message' => __('You do not have permission to perform this action.')]
+            ], 403);
         }
 
         $storeId = $request->query('store_id');
