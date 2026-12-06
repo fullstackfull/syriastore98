@@ -262,6 +262,103 @@ final class GatewayReference
         return $bound > 0;
     }
 
+    /**
+     * Record a capture that is ALREADY KNOWN TO BELONG TO AN ORDER, bound in the one insert.
+     *
+     * WHY THIS IS NOT `claim()` FOLLOWED BY `bind()`, which is the obvious spelling and the wrong
+     * one here. Those two exist for the gateway RETURN, where the sequence is genuinely "may I
+     * proceed?" then "the order now exists": the claim is the replay control and it must happen
+     * BEFORE any write. This method serves the other shape -- `P04-P6-05`'s refund rail, where the
+     * provider's capture identifier was obtained at INITIATION and the order has just been saved,
+     * so there is nothing to decide and no window in which the row may sit unbound. A claim-then-
+     * bind pair there leaves an ORPHAN on any failure between the two, and an orphan is not
+     * cosmetic: {@see unreconciled()} is `whereNull('order_id')`, so it would appear in the
+     * merchant's "captures that produced no order" review queue -- a false report of a payment
+     * taken without an order, which is the one thing that queue exists to make trustworthy.
+     *
+     * IDEMPOTENT ON THE UNIQUE KEY, and `insertOrIgnore()` rather than a read-then-insert: the
+     * store/gateway/reference index is the authority, and a re-delivered return that records the
+     * same Stripe session twice must change nothing rather than raise. A row that is already there
+     * -- bound to this order or to another -- is LEFT EXACTLY AS IT IS, which is the same posture
+     * `bind()`'s `whereNull('order_id')` takes and for the same reason: a second statement about
+     * which order a capture produced is a defect to see, not a value to overwrite.
+     *
+     * @return bool true when this call wrote the row
+     */
+    public static function recordBoundCapture(
+        $storeId,
+        string $gateway,
+        string $reference,
+        $orderId,
+        ?string $amount = null,
+        string $captureState = self::UNKNOWN
+    ): bool {
+        if (! self::available() || ! self::usable($storeId, $reference) || empty($orderId)) {
+            return false;
+        }
+
+        try {
+            return DB::table(self::TABLE)->insertOrIgnore([
+                'store_id' => (int) $storeId,
+                'gateway' => $gateway,
+                'reference' => $reference,
+                'order_id' => (int) $orderId,
+                'amount' => $amount,
+                'capture_state' => self::state($captureState),
+                'bound_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]) > 0;
+        } catch (\Illuminate\Database\QueryException $theRowCouldNotBeWritten) {
+            /*
+             * NEVER FATAL TO THE CALLER. The only caller is on the checkout return, immediately
+             * after a PAID order has been saved: a refund reference that cannot be written is a
+             * refund that will refuse later for want of evidence, which is the honest degradation
+             * this whole rail is built on. Failing the request instead would lose the order.
+             */
+            Log::error('gateway capture could not be recorded against its order', [
+                'gateway' => $gateway,
+                'store_id' => $storeId,
+                'order_id' => $orderId,
+                'error' => $theRowCouldNotBeWritten->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * The PROVIDER's own capture reference for one order on one gateway, or null.
+     *
+     * The inverse of {@see orderFor()}, and the read `P04-P6-05`'s refund rail needs: a refund
+     * names the capture in the provider's identifier, and the order is what the merchant acts on.
+     * Indexed by `ogr_store_order_index`.
+     *
+     * STORE-SCOPED, like every other read here. `orders` is not in `config/tenancy.php`'s
+     * `scoped_models` and `null_tenant => 'open'` means the global scope adds no predicate for any
+     * principal, so a reference looked up by order id alone would cross tenants -- and the value it
+     * returns is about to be handed to a payment provider as the thing to take money back from.
+     *
+     * ONE ROW IS EXPECTED AND THE NEWEST WINS IF THERE ARE MORE. A store that recorded two captures
+     * against one order has a reconciliation break; this read is not where it is adjudicated, and
+     * returning the most recent is the answer least likely to name a superseded attempt.
+     */
+    public static function referenceFor($storeId, string $gateway, $orderId): ?string
+    {
+        if (! self::available() || ! is_numeric($storeId) || (int) $storeId <= 0 || empty($orderId)) {
+            return null;
+        }
+
+        $reference = DB::table(self::TABLE)
+            ->where('store_id', (int) $storeId)
+            ->where('gateway', $gateway)
+            ->where('order_id', (int) $orderId)
+            ->orderByDesc('id')
+            ->value('reference');
+
+        return is_string($reference) && trim($reference) !== '' ? trim($reference) : null;
+    }
+
     /** The order this capture produced, or null — which is the F216 review case, not an error. */
     public static function orderFor($storeId, string $gateway, string $reference)
     {

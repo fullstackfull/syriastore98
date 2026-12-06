@@ -189,15 +189,47 @@ class GatewayRefundRailTest extends TestCase
     {
         $service = app(RefundIntegrityService::class);
 
+        /*
+         * THE EXAMPLE MOVED FROM `stripe` TO `paypal` ON 2026-12-06 AND THE CLAIM DID NOT.
+         * `P04-P6-05` gave stripe a driver, so stripe is no longer an example of "a type with no
+         * driver" -- it is the one type that HAS one. Re-pointing the example at a gateway that
+         * genuinely has none keeps this case measuring the thing it was written for; asserting the
+         * old answer would have been asserting that the rail does not work.
+         */
         $this->assertSame(
             RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
             $service->settlementStatusFor(
+                'paypal',
+                RefundOutcome::settled('re_abc123', 54000, 'USD'),
+                __METHOD__
+            ),
+            'paypal has no driver, so nothing may be labelled refunded on it however good the '
+            . 'evidence looks. The evidence is necessary and not sufficient.'
+        );
+
+        /*
+         * AND THE CASE THE CLAUSE WAS REALLY ABOUT, WHICH ONLY A REGISTERED GATEWAY CAN SHOW: a
+         * driver that exists when the provider is asked and is GONE when the status is written.
+         * Condition 4 asks the registry at the moment of the write, so an outcome from a rail that
+         * no longer exists must not settle -- and with stripe registered in production that is now
+         * drivable rather than hypothetical.
+         */
+        $this->app->instance(RefundDriverRegistry::class, new class extends RefundDriverRegistry {
+            protected function drivers(): array
+            {
+                return [];
+            }
+        });
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            app(RefundIntegrityService::class)->settlementStatusFor(
                 'stripe',
                 RefundOutcome::settled('re_abc123', 54000, 'USD'),
                 __METHOD__
             ),
-            'stripe has no driver, so nothing may be labelled refunded on it however good the '
-            . 'evidence looks. The evidence is necessary and not sufficient.'
+            'a settlement for a gateway whose driver has been withdrawn is still not a settlement '
+            . 'this platform may label: the rail it came from is not there to stand behind it.'
         );
     }
 
@@ -331,14 +363,27 @@ class GatewayRefundRailTest extends TestCase
      * `settlementStatusFor()` and `resolveRefundStatus()`, both in this service, and the case
      * below enumerates them rather than quoting a remembered number.
      */
-    public function test_the_lookup_answers_false_for_every_payment_type_in_the_product(): void
+    public function test_the_lookup_answers_false_for_every_payment_type_but_the_one_with_a_rail(): void
     {
         $service = app(RefundIntegrityService::class);
 
+        /*
+         * THIS CASE WAS `test_the_lookup_answers_false_for_every_payment_type_in_the_product` AND
+         * ITS OWN CLOSING MESSAGE SAID WHAT TO DO WHEN THE REGISTRY STOPPED BEING EMPTY: *"every
+         * case in this file that asserts 'no rail' is stating something else and must be re-read
+         * rather than resynced."* `P04-P6-05` registered a Stripe driver on 2026-12-06, so this
+         * has been re-read rather than resynced: the claim is no longer "nothing has a rail", it is
+         * **"exactly one thing has a rail and the rest still do not"**, which is the fact a reader
+         * needs and the one a merchant's refusal depends on.
+         *
+         * THE CASE IS RENAMED RATHER THAN EDITED IN PLACE, because a name that says "every payment
+         * type" over a body that exempts one is the stale-citation failure this project keeps
+         * finding, one layer up: the name is read far more often than the body.
+         */
         $types = array_merge(
             RefundIntegrityService::OFFLINE_PAYMENT_TYPES,
             array_keys(app(RefundDriverRegistry::class)->unsupportedMatrix()),
-            [null, '', '  ', 'stripe', 'STRIPE', 'Stripe', 'paymera', 'not-a-gateway']
+            [null, '', '  ', 'paymera', 'not-a-gateway']
         );
 
         foreach ($types as $type) {
@@ -346,10 +391,19 @@ class GatewayRefundRailTest extends TestCase
                 'adding a driver must be deliberate: ' . var_export($type, true));
         }
 
-        $this->assertSame([], app(RefundDriverRegistry::class)->paymentTypes(),
-            'the registry is empty. When this stops being true, every case in this file that '
-            . 'asserts "no rail" is stating something else and must be re-read rather than '
-            . 'resynced.');
+        /* AND THE ONE THAT DOES, IN EVERY CAPITALISATION THE COLUMN CAN HOLD. The lookup
+           normalises, so a `case` label's spelling cannot hide a rail that exists. */
+        foreach (['stripe', 'STRIPE', 'Stripe', ' stripe '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': stripe has a refund rail since P04-P6-05, and a '
+                . 'lookup that missed it on capitalisation would refuse a refund the platform can '
+                . 'actually make.');
+        }
+
+        $this->assertSame(['stripe'], app(RefundDriverRegistry::class)->paymentTypes(),
+            'the registry holds exactly one driver. When THIS stops being true, every case in this '
+            . 'file that asserts "no rail" for a particular gateway is stating something else and '
+            . 'must be re-read rather than resynced -- which is what happened to this case.');
     }
 
     /**
@@ -363,8 +417,14 @@ class GatewayRefundRailTest extends TestCase
     {
         $registry = app(RefundDriverRegistry::class);
 
-        /* The provider's own SDK is installed, so the contract is here; the capture is not. */
-        foreach (['stripe', 'mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
+        /*
+         * `stripe` LEFT THIS LIST ON 2026-12-06 (`P04-P6-05`): it records the provider's own
+         * capture identifier now and has a driver, so it has no refusal to name at all -- which the
+         * assertion below this loop states positively rather than by its absence here. The other
+         * NINE are unchanged and still blocked by exactly this: the contract is in the repository
+         * and the capture it would name is not.
+         */
+        foreach (['mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
                   'AuthorizeNet', 'yookassa', 'paypal', 'coingate'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
@@ -374,6 +434,16 @@ class GatewayRefundRailTest extends TestCase
                 . 'original captured payment.'
             );
         }
+
+        /* THE GATEWAY WITH A RAIL HAS NO REFUSAL, and a reason printed for it would produce a
+           screen saying "unsupported" over a refund that worked -- which is why
+           `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
+           leaves it out. */
+        $this->assertNull($registry->unsupportedReason('stripe'),
+            'stripe is supported since P04-P6-05, so there is no cause to name.');
+        $this->assertArrayNotHasKey('stripe', $registry->unsupportedMatrix(),
+            'and it is not in the UNSUPPORTED matrix. An empty-string cause there reads as "no '
+            . 'reason was recorded" rather than as "this one works".');
 
         /* The capture reference IS recorded; no refund contract exists here. */
         foreach (['khalti', 'cinetpay', 'Tap', 'benefit'] as $type) {
@@ -536,9 +606,19 @@ class GatewayRefundRailTest extends TestCase
             . 'Trusting it would send a stripe order\'s refund to paypal\'s API.');
         $this->assertFalse($misregistered->supports('stripe'));
         $this->assertSame(
-            RefundDriverRegistry::NO_CAPTURE_REFERENCE,
+            RefundDriverRegistry::NO_USABLE_DRIVER,
             $misregistered->unsupportedReason('stripe'),
-            'and the refusal still names stripe\'s own cause rather than the registration fault'
+            /*
+             * THE EXPECTED CAUSE CHANGED ON 2026-12-06 AND THE CHANGE IS THE POINT OF THE FIFTH
+             * CONSTANT. It was `NO_CAPTURE_REFERENCE` -- true then, because stripe recorded no
+             * capture identifier. `P04-P6-05` gave it one, so with the gateway removed from
+             * `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` this fell through to *"neither a refund
+             * contract nor a capture reference"*: false twice over, and it sends a reader looking
+             * for an SDK that is installed. `NO_USABLE_DRIVER` is the honest cause for a gateway
+             * whose two axes are satisfied and whose driver did not resolve.
+             */
+            'a misregistered driver on a gateway that HAS both a contract and a capture reference '
+            . 'is a platform fault, and the cause must say so rather than blaming the gateway'
         );
     }
 

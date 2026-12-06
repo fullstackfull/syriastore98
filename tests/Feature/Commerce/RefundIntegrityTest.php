@@ -213,12 +213,28 @@ class RefundIntegrityTest extends TestCase
         }
     }
 
-    /** No refund driver exists for anything. Asserted, so adding one is deliberate. */
-    public function test_no_gateway_refund_driver_exists(): void
+    /**
+     * EXACTLY ONE GATEWAY HAS A REFUND DRIVER. Asserted in both directions, so adding a second is
+     * deliberate and losing the first is visible.
+     *
+     * THIS CASE WAS `test_no_gateway_refund_driver_exists` AND ITS CLAIM WAS *"no refund driver
+     * exists for anything"*, which was true until `P04-P6-05` (2026-12-06) gave Stripe one -- by
+     * persisting the `cs_...` Stripe already hands this server at initiation, which was the half
+     * `RefundDriverRegistry` measured as missing. The case is RENAMED rather than edited under its
+     * old name: a name asserting the opposite of its body is worse than no name, because a reader
+     * grepping for the claim finds the name and stops.
+     */
+    public function test_exactly_one_gateway_has_a_refund_driver(): void
     {
-        foreach ([null, 'paymera', 'stripe', 'cod'] as $type) {
-            $this->assertFalse($this->refunds->hasGatewayRefundDriver($type));
+        foreach ([null, 'paymera', 'paypal', 'cod'] as $type) {
+            $this->assertFalse($this->refunds->hasGatewayRefundDriver($type),
+                var_export($type, true) . ' has no refund rail, and a false positive here would '
+                . 'let a settlement be labelled on a gateway nobody can ask');
         }
+
+        $this->assertTrue($this->refunds->hasGatewayRefundDriver('stripe'),
+            'stripe has one since P04-P6-05. A false negative here is the whole rail silently '
+            . 'switched off, with every refund recorded as approved and not settled.');
     }
 
     // -----------------------------------------------------------------

@@ -19,7 +19,29 @@ namespace App\Services\Payments\Refunds;
  * the same money.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
- * THE TWO AXES, AND THE MEASUREMENT: **THEIR INTERSECTION IS EMPTY**
+ * THE TWO AXES, AND THE MEASUREMENT THAT **USED TO** MAKE THEIR INTERSECTION EMPTY
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * **READ THIS FIRST: THE INTERSECTION IS NO LONGER EMPTY, AND STRIPE IS IN IT** (`P04-P6-05`,
+ * 2026-12-06). The measurement below is kept VERBATIM because it is the reasoning that decided
+ * which gateway could have a rail at all, and because it is still true of the other fifty-six
+ * arms of `PaymentService::process()`. What changed is one half of axis B, and it changed by
+ * KEEPING A VALUE THE PLATFORM WAS ALREADY GIVEN rather than by asking a provider anything new:
+ * `processStripe()` calls `\Stripe\Checkout\Session::create()` and had `cs_...` -- Stripe's own
+ * identifier -- in hand at initiation, used it for the redirect, and dropped it.
+ * `App\Services\Payments\Refunds\StripeCaptureHandoff` now carries it to the order the return
+ * writes, `StripeRefundDriver` resolves it to a payment intent through Stripe's own API and
+ * refunds against that, and `GatewayRefundExecutor` is the one place that asks. So the sentence
+ * *"A driver for Stripe could be written today and would have nothing to pass as `payment_intent`
+ * or `charge`"* is the thing this change made false, and it was made false in the only way `I6`
+ * allows: by supplying the missing identifier, not by inventing one.
+ *
+ * **THE OTHER NINE GATEWAYS ON AXIS A ARE UNCHANGED AND STILL HAVE NO RAIL.** Each would need the
+ * same closure -- a provider-minted capture identifier persisted at initiation or at the return --
+ * and none of them has one today, which is why `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` still names
+ * all nine and `unsupportedReason()` still answers for them gateway by gateway.
+ *
+ * THE ORIGINAL MEASUREMENT, KEPT:
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
  * **AXIS A — is the provider's refund contract available IN THIS REPOSITORY?** For ten gateways it
@@ -50,32 +72,48 @@ namespace App\Services\Payments\Refunds;
  * reference of any kind either — not `payment_id`, not `transaction_id`, not `txn_id`, measured and
  * recorded in `2026_10_30_000100_create_order_gateway_references_table.php`.
  *
- * **SO: A ∩ B = ∅.** Not one of the ten gateways whose refund contract is in this repository
- * records the provider's own capture identifier, and not one of the three that records an
- * identifier has a refund contract here. A driver for Stripe could be written today and would have
- * **nothing to pass as `payment_intent` or `charge`**; a driver for Tap has a capture id and no
- * contract to use it with. That is the *"original captured payments"* clause of `I6` as a
- * measurement, and it is a **genuine dependency** in the ruling's own words — not a licence to
- * fabricate, and not a reason to defer the rail, which is why the rail exists and is empty.
+ * **SO: A ∩ B = ∅** — as measured on 2026-12-02, and the sentence that followed was *"a driver for
+ * Stripe could be written today and would have nothing to pass as `payment_intent` or `charge`"*.
+ * Not one of the ten gateways whose refund contract is in this repository recorded the provider's
+ * own capture identifier, and not one of the three that recorded an identifier had a refund
+ * contract here; a driver for Tap has a capture id and no contract to use it with, which is still
+ * true. That was the *"original captured payments"* clause of `I6` as a measurement, and it was a
+ * **genuine dependency** in the ruling's own words — not a licence to fabricate, and not a reason
+ * to defer the rail, which is why the rail existed and was empty. `P04-P6-05` closed it for Stripe
+ * by persisting the identifier Stripe already gave this server; see the note at the top.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
- * WHAT THIS CHANGES TODAY: NOTHING, AND THAT IS DELIBERATE AND ASSERTED
+ * WHAT THE WIRING BOUGHT BEFORE A DRIVER EXISTED — kept, because it is why one row was enough
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
  * `RefundIntegrityService::hasGatewayRefundDriver()` was a hardcoded `return false` and is now a
- * lookup here. With `DRIVERS` empty it answers `false` for every type, so every caller that
- * depends on that falseness being honest — the service itself, `OrderReplacement` (twice) and
- * `App\Support\Metrics\CompletedRefunds` — behaves exactly as before, and
- * `RefundIntegrityTest::test_no_gateway_refund_driver_exists` stays green on its own terms.
- * What has changed is that the answer is now DERIVED and the extension point is real: a driver
- * lands by adding one row here, and `OrderReplacement`'s docblock already promises it *"widens on
- * its own with no edit"*.
+ * lookup here. While `DRIVERS` was EMPTY it answered `false` for every type, so every caller that
+ * depended on that falseness being honest behaved exactly as before — which is what made it safe
+ * to land the rail before any driver existed. (The caller list that sentence used to give named
+ * four and was wrong about two; `RefundIntegrityService::hasGatewayRefundDriver()`'s own docblock
+ * carries the correction, and the live callers are enumerated by
+ * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_one_with_a_rail`
+ * rather than remembered here.) **THAT CASE'S NAME IS THE RECORD OF WHAT CHANGED:** it was
+ * `…_for_every_payment_type_in_the_product` and the premise case in `RefundIntegrityTest` was
+ * `test_no_gateway_refund_driver_exists`; both were INVERTED rather than resynced when the first
+ * driver landed, because a premise whose NAME asserts the opposite of the tree is worse than no
+ * premise. They are now `…_but_the_one_with_a_rail` and
+ * `RefundIntegrityTest::test_exactly_one_gateway_has_a_refund_driver`, and each still asserts the
+ * negative half — every OTHER payment type has no rail — so that half cannot decay silently.
+ * What the wiring bought is that the answer is DERIVED: a driver lands by adding one row here, and
+ * `OrderReplacement`'s docblock already promises it *"widens on its own with no edit"*.
  *
- * **CLOSING THE GAP IS ONE DECISION AND IT IS NOT ENGINEERING'S.** It needs the provider's capture
- * identifier persisted at the return — which means either the owner confirming which gateways are
- * contractually in use (so a reference field can be read for those rails), or a schema decision.
- * `J261` asks it. Until then this file states the truth plainly instead of leaving callers to
- * assume, which is the reason `hasGatewayRefundDriver()` was a method and not a constant.
+ * **CLOSING THE GAP WAS READ AS *"ONE DECISION AND IT IS NOT ENGINEERING'S"*, AND FOR STRIPE THAT
+ * WAS WRONG.** This paragraph said it *"needs the provider's capture identifier persisted at the
+ * return — which means either the owner confirming which gateways are contractually in use ... or a
+ * schema decision"*. Neither was needed: the identifier was already in this server's hands at
+ * INITIATION, the table to persist it in (`order_gateway_references`) already existed with a
+ * migration, and no owner question is answered by keeping a value Stripe returned. The reading was
+ * honest and it cost the feature a week. `J261` asks the question for the gateways where it IS the
+ * question — the nine on axis A whose rails send no reference this server ever sees, and the three
+ * on axis B with no refund contract here. For those, this file still states the truth plainly
+ * instead of leaving callers to assume, which is the reason `hasGatewayRefundDriver()` was a method
+ * and not a constant.
  */
 /*
  * NOT `final`, AND THE REASON IS A GUARD THAT WOULD OTHERWISE BE UNTESTABLE. The key/name
@@ -87,8 +125,21 @@ namespace App\Services\Payments\Refunds;
  */
 class RefundDriverRegistry
 {
-    /** @var array<string, class-string<RefundDriver>> payment type => driver. Empty; see above. */
-    private const DRIVERS = [];
+    /**
+     * @var array<string, class-string<RefundDriver>> payment type => driver.
+     *
+     * KEYED LOWER-CASE, which {@see normalise()} is what makes safe: `orders.payment_type` stores
+     * `PaymentService::process()`'s own `case` labels and seven of those carry a capital.
+     *
+     * ONE ENTRY. A gateway joins this map only when a driver meets {@see RefundDriver}'s whole
+     * contract WITH EVIDENCE, and the evidence for this one is
+     * `tests/Feature/Commerce/StripeGatewayRefundTest` driving every branch of it against a fake
+     * provider — no egress, because this container has it and a lane has already sent a fabricated
+     * credential to a live payment provider from here.
+     */
+    private const DRIVERS = [
+        'stripe' => StripeRefundDriver::class,
+    ];
 
     /**
      * The map, as one overridable read.
@@ -129,6 +180,24 @@ class RefundDriverRegistry
     public const NO_GATEWAY_NEEDED = 'the_merchant_returns_the_money_by_hand';
 
     /**
+     * BOTH AXES ARE SATISFIED AND THE DRIVER STILL DID NOT RESOLVE — the fifth cause, added with
+     * the first driver (`P04-P6-05`) because the first driver is what made it possible.
+     *
+     * While `DRIVERS` was empty, a gateway could only be unsupported for a reason ABOUT THE
+     * GATEWAY: no contract here, no capture reference, or neither. Stripe now has both, so when
+     * `for()` answers null for it the cause is about the PLATFORM — a driver registered under a key
+     * its own `paymentType()` disagrees with (the guard that stands between a stripe refund and
+     * paypal's API), or one whose constructor threw and was logged `critical`.
+     *
+     * MEASURED, AND IT IS WHY THIS CONSTANT EXISTS RATHER THAN A REUSED ONE: with stripe removed
+     * from `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` and no fifth cause, a misregistered stripe driver
+     * fell through to `NO_CONTRACT_AND_NO_REFERENCE` — *"neither a refund contract nor a capture
+     * reference"* — which is false twice over and sends a reader to look for a missing SDK that is
+     * installed. `GatewayRefundRailTest`'s misregistration case caught exactly that.
+     */
+    public const NO_USABLE_DRIVER = 'the_refund_driver_for_this_gateway_did_not_resolve';
+
+    /**
      * Payment types whose refund CONTRACT is available here (the provider's own SDK is installed)
      * and whose capture reference is not recorded. Spelled as `orders.payment_type` stores them —
      * including the capitalisation `PaymentService::process()`'s own `case` labels use, because
@@ -137,7 +206,12 @@ class RefundDriverRegistry
      * @var list<string>
      */
     private const CONTRACT_WITHOUT_A_CAPTURE_REFERENCE = [
-        'stripe', 'mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
+        /* `stripe` LEFT THIS LIST ON 2026-12-06 (`P04-P6-05`): it now records the provider's own
+           capture identifier and has a driver, so it is not unsupported and has no cause to name.
+           It is spelled out here rather than deleted silently because the list is a MEASUREMENT of
+           which rails still lack a reference, and a reader comparing it with the ten gateways named
+           in the docblock above would otherwise find nine and no explanation. */
+        'mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
         'AuthorizeNet', 'yookassa', 'paypal', 'coingate',
     ];
 
@@ -152,6 +226,19 @@ class RefundDriverRegistry
      * @var list<string>
      */
     private const CAPTURE_REFERENCE_WITHOUT_A_CONTRACT = ['khalti', 'cinetpay', 'Tap', 'benefit'];
+
+    /**
+     * Payment types that have BOTH the provider's refund contract here and the provider's own
+     * capture reference recorded — the intersection `RefundDriverRegistry`'s docblock measured as
+     * empty on 2026-12-02 and which `P04-P6-05` is not.
+     *
+     * A type here is normally SUPPORTED, so `unsupportedReason()` answers null for it and
+     * `unsupportedMatrix()` leaves it out. It is named so that the one case where it is NOT
+     * supported — a driver that did not resolve — has a true cause rather than the default's.
+     *
+     * @var list<string>
+     */
+    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe'];
 
     /**
      * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one
@@ -271,6 +358,11 @@ class RefundDriverRegistry
             return self::NO_REFUND_CONTRACT;
         }
 
+        if (in_array($type, $this->normaliseAll(self::CONTRACT_AND_CAPTURE_REFERENCE), true)) {
+            /* Both axes are satisfied and `for()` still answered null. See the constant. */
+            return self::NO_USABLE_DRIVER;
+        }
+
         return self::NO_CONTRACT_AND_NO_REFERENCE;
     }
 
@@ -286,9 +378,23 @@ class RefundDriverRegistry
         foreach (array_merge(
             self::CONTRACT_WITHOUT_A_CAPTURE_REFERENCE,
             self::CAPTURE_REFERENCE_WITHOUT_A_CONTRACT,
+            self::CONTRACT_AND_CAPTURE_REFERENCE,
             \App\Services\RefundIntegrityService::OFFLINE_PAYMENT_TYPES
         ) as $type) {
-            $matrix[$type] = (string) $this->unsupportedReason($type);
+            $reason = $this->unsupportedReason($type);
+
+            /*
+             * A SUPPORTED TYPE IS NOT IN THE **UNSUPPORTED** MATRIX, and before the first driver
+             * existed that distinction could not arise. `unsupportedReason()` answers null for a
+             * gateway with a rail, and `(string) null` is `''` — an empty cause, which reads as "no
+             * reason was recorded" rather than as "this one works". Skipping it keeps the matrix a
+             * list of things that do not work, which is what every caller reads it as.
+             */
+            if ($reason === null) {
+                continue;
+            }
+
+            $matrix[$type] = $reason;
         }
 
         return $matrix;

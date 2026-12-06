@@ -46,6 +46,27 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(\App\Support\Commerce\PendingGatewayClaim::class);
 
         /*
+         * `P04-P6-05`. THE PROVIDER CONVERSATION OF THE REFUND RAIL, BOUND BY INTERFACE SO A TEST
+         * CAN SUBSTITUTE IT -- which in this container is a safety control and not a convenience.
+         *
+         * CLAUDE.md records that `https_proxy` is set here and a payment provider's host is not in
+         * `no_proxy`, so a `curl_exec()` from a test really reaches the internet; a lane acting on
+         * a document that said otherwise sent a fabricated bearer token to a live payment provider.
+         * `App\Services\Payments\Refunds\StripeRefundDriver` therefore talks to
+         * `StripeRefundApi` and never to `\Stripe\StripeClient`, and the only class that touches
+         * the network is the thin implementation bound here.
+         *
+         * `bind` AND NOT `singleton`: the implementation is stateless and builds a client per call
+         * from the SECRET THE CALLER PASSED, because every store has its own Stripe account and a
+         * process-global key -- which is what `\Stripe\Stripe::setApiKey()` sets on the charging
+         * path -- is the shape in which one merchant's refund goes out on another's account.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\StripeRefundApi::class,
+            \App\Services\Payments\Refunds\StripeSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

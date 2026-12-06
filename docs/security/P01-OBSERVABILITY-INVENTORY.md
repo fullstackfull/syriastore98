@@ -115,7 +115,37 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 410 lines
+### `warning` — 414 lines
+> **[2026-12-06] 410 -> 414. FOUR LINES, FROM THE FIRST GATEWAY REFUND RAIL THIS PLATFORM HAS
+> (`P04-P6-05`).** Until this slice no refund request could leave this server:
+> `RefundDriverRegistry` was empty and carried the measurement that made it so. It now holds a
+> Stripe driver, and these four lines are what the rail says when it cannot do its job. **Destination
+> and reader:** the default channel, read by the platform operator, like every other line in this
+> section; two of them are also a MERCHANT-visible fact, surfaced as the refund screen's own
+> sentence rather than from the log.
+>
+> Each records a different failure and none is interchangeable with another, which is why there are
+> four rows and not one:
+>
+>   * *Gateway refund not attempted: no provider capture reference is recorded for this order* — a
+>     gateway WITH a rail and an order with nothing to aim it at. The ordinary shape for every order
+>     paid before the reference was being recorded, and for any environment where
+>     `order_gateway_references` is absent, which is production by owner decision. The refund records
+>     "approved, not settled", which is true.
+>   * *A settled gateway refund could not be recorded against its order* — **the money HAS gone back**
+>     and this platform has no durable record of the provider's reference for it. The refund status is
+>     unaffected (it follows the provider's answer, not this row), so this line is the only statement
+>     that reconciliation will be short one reference.
+>   * *Stripe capture reference not bound: it does not belong to this order* — the handoff refused to
+>     bind an identifier whose checkout, payment type or store disagrees with the order. The
+>     abandoned-checkout case: binding it would aim a later refund at a payment that is not this
+>     order's.
+>   * *Stripe capture reference was not recorded against the order* — a paid order that will have no
+>     gateway refund rail, because the table is absent or the reference was already recorded.
+>
+> NONE OF THEM CARRIES THE REFERENCE VALUE, deliberately: it is a provider identifier that a refund
+> ACTS on, and a log is not where it belongs. The presence or absence is the operational fact and is
+> what these lines state.
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -496,6 +526,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
 | `app/Services/GatewayReference.php` | gateway capture replayed: the reference is already recorded |
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
+| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: no provider capture reference is recorded for this order |
+| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A settled gateway refund could not be recorded against its order |
+| `app/Services/Payments/Refunds/StripeCaptureHandoff.php` | Stripe capture reference not bound: it does not belong to this order |
+| `app/Services/Payments/Refunds/StripeCaptureHandoff.php` | Stripe capture reference was not recorded against the order |
 | `app/Services/ImageVariants.php` | an image variant could not be generated |
 | `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email held by consent enforcement |

@@ -96,14 +96,31 @@ class RefundSettlementEvidenceGateTest extends SecurityTestCase
     */
 
     /**
-     * PREMISE: the production registry is empty, so every case below that binds one is measuring a
-     * branch production cannot reach — and every case that does NOT bind one measures today.
+     * PREMISE: WHICH GATEWAYS HAVE A RAIL IN PRODUCTION, so a reader knows which cases below are
+     * measuring a reachable branch and which are measuring a bound fake.
+     *
+     * **THIS CASE SAID THE REGISTRY WAS EMPTY, AND ITS OWN MESSAGE SAID WHAT TO DO IF THAT
+     * CHANGED:** *"if a driver has landed, GAP-1107 stops being latent: re-read its row before
+     * touching anything here."* `P04-P6-05` landed one for Stripe on 2026-12-06, so the row has
+     * been re-read, and the answer is that `GAP-1107` does NOT stop being latent — it stops being
+     * a question. The defect was `OrderReplacement::paymentVerdict()` inferring *"a refund is
+     * provably correct"* from *"a driver is registered"*, and that inference is GONE from the
+     * class: measured, `OrderReplacement` contains no call to `hasGatewayRefundDriver()` and no
+     * reference to `RefundDriverRegistry` outside its own prose about having removed them. The case
+     * below (`a collected payment is refused even when a driver exists`) is what holds it, and it
+     * binds its own driver for `paypal` rather than relying on the production registry — so it
+     * measures the same branch it always did.
+     *
+     * THE ASSERTION IS THE WHOLE SET AND NOT A COUNT. A count would be satisfied by the wrong
+     * gateway having the rail, and which gateway it is decides whose refunds can actually be made.
      */
-    public function test_premise_the_production_registry_has_no_driver(): void
+    public function test_premise_exactly_which_gateways_have_a_driver_in_production(): void
     {
-        $this->assertSame([], app(RefundDriverRegistry::class)->paymentTypes(),
-            'if a driver has landed, GAP-1107 stops being latent: re-read its row before touching '
-            . 'anything here');
+        $this->assertSame(['stripe'], app(RefundDriverRegistry::class)->paymentTypes(),
+            'stripe is the one gateway with a refund rail (P04-P6-05). If this set has grown, read '
+            . 'GAP-1107\'s row and OrderReplacement::paymentVerdict() before touching anything '
+            . 'here: that defect was an inference FROM the registry, and a second driver widens '
+            . 'whatever still makes one.');
     }
 
     /** THE DEFECT: a collected payment is refused even when a driver IS registered for its type. */

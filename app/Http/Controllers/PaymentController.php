@@ -4981,6 +4981,29 @@ public function handlePaymeraTrigger00($orderId)
                rollback must undo the attribution, not the movement. */
             $this->attributeStockEvidenceTo($order);
 
+            /*
+             * `P04-P6-05` -- BIND STRIPE'S OWN CAPTURE IDENTIFIER TO THE ORDER THAT HAS JUST BEEN
+             * WRITTEN, so a refund of this order has something to name.
+             *
+             * `PaymentService::processStripe()` kept the `cs_...` Stripe minted at initiation; this
+             * is the other end of that handoff, and it is here rather than anywhere earlier because
+             * `order_gateway_references.order_id` needs an order that EXISTS. Inside the
+             * transaction on purpose, for the same reason the attribution above is: a rollback must
+             * take the reference with it, or the platform would hold a capture reference for an
+             * order nobody has.
+             *
+             * THE CALL IS TOTAL AND ITS ANSWER IS DELIBERATELY IGNORED HERE. The order on this line
+             * has been PAID for; a refund reference that cannot be written is a refund that refuses
+             * later for want of evidence, which the rail states honestly, and that is a far smaller
+             * harm than losing the order.
+             * `App\Services\Payments\Refunds\StripeCaptureHandoff` logs every refusal with its
+             * cause, and checks the nonce, the payment type and the store before it binds anything.
+             */
+            app(\App\Services\Payments\Refunds\StripeCaptureHandoff::class)->bindToOrder(
+                $order,
+                $this->checkoutNonceOf($requests_data)
+            );
+
 
 
 

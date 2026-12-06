@@ -836,6 +836,36 @@ private function processPaymera00000($request, $slug)
                 ]
 
             );
+
+            /*
+             * `P04-P6-05` -- KEEP THE IDENTIFIER STRIPE JUST MINTED, so a refund can name the
+             * capture later.
+             *
+             * `$data->id` is Stripe's `cs_...` and it was used for exactly one thing -- `$data->url`
+             * below -- and then dropped. `RefundDriverRegistry` measured the consequence: this
+             * platform had no refund rail for ANY gateway, and the blocking half was not a missing
+             * SDK but that *"not one of the ten gateways whose refund contract is in this
+             * repository records the provider's own capture identifier"*. `RefundDriver` rule 1
+             * requires the PROVIDER's identifier; what the storefront rails record is
+             * `checkout:<nonce>`, this server's own uuid, which names no payment at Stripe.
+             *
+             * NOTHING IS ASKED OF STRIPE HERE AND NOTHING IS INVENTED: a value the provider already
+             * returned is kept instead of discarded. It goes into the SERVER session rather than
+             * into the `success_url` as `{CHECKOUT_SESSION_ID}` -- see
+             * `App\Services\Payments\Refunds\StripeCaptureHandoff` for why a reference that
+             * arrives in the shopper's redirect must not be the one a refund acts on.
+             *
+             * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits
+             * after the session has been created, so nothing here can stop the shopper reaching
+             * Stripe.
+             */
+            app(\App\Services\Payments\Refunds\StripeCaptureHandoff::class)->remember(
+                is_object($data) && isset($data->id) ? (string) $data->id : null,
+                $store->id ?? null,
+                is_array($request)
+                    ? ($request[self::CHECKOUT_NONCE_KEY] ?? null)
+                    : $request->input(self::CHECKOUT_NONCE_KEY)
+            );
             if (is_array($request)) {
                 // Convert the array to an Illuminate\Http\Request object
                 $request = Request::create('/', 'POST', $request);

@@ -2635,12 +2635,13 @@ class OrderRefundController extends Controller
             );
         }
 
-        // THE HONEST STATUS. There is no refund driver for any gateway anywhere
-        // in this platform, so for an online payment no money moves when this
-        // endpoint is called; the service returns the existing 'Accept' --
-        // approved, not settled -- instead of asserting a settlement that did
-        // not happen. For an offline type the merchant hands the cash back
-        // themselves and 'Refunded' stays true and unchanged.
+        // THE HONEST STATUS. For a gateway with no refund rail no money moves
+        // when this endpoint is called; the service returns the existing
+        // 'Accept' -- approved, not settled -- instead of asserting a
+        // settlement that did not happen. For an offline type the merchant
+        // hands the cash back themselves and 'Refunded' stays true and
+        // unchanged. For a gateway that HAS a rail -- Stripe, since
+        // `P04-P6-05` -- the provider is asked here and its answer decides.
         /*
          * `GAP-1109` -- THE `I6` GATE IS NOW WIRED, AND IT WAS WIRED TO NOTHING.
          * =========================================================================================
@@ -2651,22 +2652,28 @@ class OrderRefundController extends Controller
          * and `resources/`. The live writer of `order_refunds.refund_status` was this line, through
          * `resolveRefundStatus()`. So the gate was a rule somebody had to remember.
          *
-         * **THE OUTCOME IS `null`, AND THAT IS A MEASUREMENT RATHER THAN A PLACEHOLDER.** No refund
-         * rail exists: `RefundDriverRegistry` is empty and carries the measurement that makes it so
-         * -- the ten gateways whose refund contract is in this repository record no provider capture
-         * identifier, and the three that record one have no refund contract here, so A n B = 0. No
-         * provider has been asked, so there is no answer to pass. That is `I6`'s *"Missing
-         * credentials or provider capabilities are genuine dependencies, not authorization to
-         * fabricate functionality"*, and fabricating an outcome here is exactly what it forbids.
+         * **THE OUTCOME WAS `null` AND IS NOW A PROVIDER'S ANSWER (`P04-P6-05`, 2026-12-06).** This
+         * comment used to record *"no refund rail exists ... so A n B = 0. No provider has been
+         * asked, so there is no answer to pass"*, and the day a driver landed was named here as the
+         * day this line *"refuses rather than settles"*. That day is this commit, and both halves
+         * held: `App\Services\Payments\Refunds\GatewayRefundExecutor` asks the gateway and
+         * returns one of {@see \App\Services\Payments\Refunds\RefundOutcome}'s four states, and
+         * for every gateway that still has no driver it returns `null` -- so every one of those
+         * behaves exactly as it did, which is what the second assertion below is for.
          *
-         * WHAT THE WIRING BUYS TODAY, since the answer is identical for every type the product has
-         * (asserted, both arms, by `RefundSettlementEvidenceGateTest::
-         * test_the_wiring_does_not_move_any_status_the_platform_stores_today`): the day a driver
-         * lands, THIS line refuses rather than settles, because `settlementStatusFor()`'s condition
-         * 4 requires an outcome AND a driver. Under `resolveRefundStatus()` the same day produced
-         * `Accept` too -- but by a route that reasons about the TYPE, and whose own docblock records
-         * that it *"cannot know whether money moved"*. The gate that can know is now the one that
-         * decides, which is `GAP-1107`'s lesson applied to the other consumer.
+         * NOTHING ABOUT THE DECISION MOVED. The executor does not write a status, a ledger row or a
+         * column: it resolves the driver, converts the amount to the provider's unit, derives the
+         * idempotency key from the refund row and its order, asks, and hands back what it was told.
+         * The four conditions stay here, where they can compare the provider's figure with the one
+         * this request asked for -- a comparison made by the code that produced both figures would
+         * be vacuous.
+         *
+         * THE CAP IS STILL THE CAP, AND IT IS APPLIED BEFORE THE PROVIDER IS ASKED. `$amount` is
+         * `settlementAmount()`'s output: the merchant's figure capped at
+         * `refundEntitlementLimit()`'s ceiling. The gateway is asked for THAT, never for
+         * `$request->refund_amount` -- so a merchant who posts more than the entitlement has the
+         * smaller figure sent to Stripe, which is `I6`'s *"Never refund more than the eligible
+         * amount actually paid"* holding at the provider and not only in this platform's columns.
          *
          * THE EXPECTED AMOUNT AND CURRENCY ARE PASSED, so conditions 2 and 3 are live the moment an
          * outcome is. The amount is the SETTLED figure this request is about to record -- not
@@ -2675,23 +2682,28 @@ class OrderRefundController extends Controller
          * `resolveRefundStatus()` keeps its callers and its tightening; it remains the authority for
          * "what may be stored when nobody holds a provider's answer", which is what this call asks.
          */
+        /*
+         * `GAP-1116` -- THE `* 100` THAT USED TO BE HERE WAS INERT AND IS NOT ANY MORE.
+         *
+         * This call's expected figure was `(int) round($amount * 100)`, under a comment saying it
+         * *"ASSUMES A TWO-DECIMAL CURRENCY, AND THAT IS A PREMISE THE FIRST DRIVER MUST CHECK
+         * RATHER THAN INHERIT"* -- true for JPY, KRW and VND by a factor of 100. It was harmless
+         * while the outcome was `null`, because conditions 2 and 3 were never reached. With a
+         * provider answering, a correct refund of a zero-decimal order would have been recorded as
+         * a DISAGREEMENT and left at `Accept`. `GatewayRefundExecutor::minorUnitsFor()` is now the
+         * ONE conversion -- the same number is sent to the provider and compared against its
+         * answer, which is the only way those two cannot disagree by construction -- and for Stripe
+         * it is `App\Services\Payments\StripeMoney`, the list this project already uses to CHARGE.
+         */
+        $gatewayRefund = app(\App\Services\Payments\Refunds\GatewayRefundExecutor::class)
+            ->settle($order, $order_refund, $amount, __METHOD__);
+
         $targetStatus = $refundIntegrity->settlementStatusFor(
             $order->payment_type,
-            /* No driver exists for any type, so no provider has been asked. See above. */
-            null,
+            /* The provider's answer, or null for a gateway with no rail. See above. */
+            $gatewayRefund['outcome'],
             __METHOD__,
-            /*
-             * `* 100` ASSUMES A TWO-DECIMAL CURRENCY, AND THAT IS A PREMISE THE FIRST DRIVER MUST
-             * CHECK RATHER THAN INHERIT. ISO 4217 has zero-decimal currencies (JPY, KRW, VND) and
-             * three-decimal ones (KWD, BHD, TND), for which this figure is wrong by a factor of
-             * 100 or 10. It is INERT today -- the outcome below is `null`, so
-             * `settlementDisagreement()` is never reached -- and it is written now because the
-             * expected amount has to come from somewhere and a silent `* 100` is the kind of
-             * premise that is discovered by a mis-paid refund. The platform holds no minor-unit
-             * table; `config/currency.php` and `CurrencyRate` carry symbols and rates, not
-             * exponents. `GAP-1116` is where the first driver's dependencies are recorded.
-             */
-            (int) round($amount * 100),
+            $gatewayRefund['minor_units'],
             (string) ($order->currency_code ?? '')
         );
 
@@ -2974,13 +2986,27 @@ class OrderRefundController extends Controller
                  * enum the whole time and nothing in the codebase could reach it. Now one thing can.
                  *
                  * THE GATE IS `$targetStatus === STATE_REFUNDED`, AND THAT IS THE WHOLE POLICY.
-                 * `resolveRefundStatus()` is the only producer of that value and returns it ONLY for
-                 * an OFFLINE payment type. Every online gateway resolves to 'Accept' -- approved, not
-                 * settled -- and the Accept -> Refunded edge is unreachable by construction, because
-                 * `hasGatewayRefundDriver()` answers `false` for every type (`RefundDriverRegistry` is
-                 * empty, and carries the measurement that makes it so) and the two
-                 * gateway refund HTTP clients in this tree have zero callers. No refund request has
-                 * ever left this server.
+                 * **THE PARAGRAPH THAT STOOD HERE IS NOW FALSE IN ITS LAST SENTENCE AND IS QUOTED
+                 * RATHER THAN DELETED, BECAUSE IT RECORDS WHY THIS GATE WAS SAFE TO HANG A LEDGER
+                 * REVERSAL ON.** It said: *"`resolveRefundStatus()` is the only producer of that
+                 * value and returns it ONLY for an OFFLINE payment type. Every online gateway
+                 * resolves to 'Accept' ... and the Accept -> Refunded edge is unreachable by
+                 * construction, because `hasGatewayRefundDriver()` answers `false` for every type
+                 * ... No refund request has ever left this server."*
+                 *
+                 * SINCE `P04-P6-05` (2026-12-06) A REFUND REQUEST CAN LEAVE THIS SERVER, for one
+                 * gateway: Stripe. So the Accept -> Refunded edge IS reachable for an online type,
+                 * and it is reachable only through the provider's own confirmed answer --
+                 * `settlementStatusFor()`'s four conditions, of which condition 1 cannot be met
+                 * without `RefundOutcome::settled()`, which cannot be constructed without the
+                 * provider's reference. The gate is therefore unchanged in what it MEANS (this
+                 * money has gone back) and changed in how it can be reached, which is exactly the
+                 * direction the paragraph's own last clause anticipated.
+                 *
+                 * THE REVERSAL STILL INHERITS THAT TRANSITION'S EVIDENCE, which is the sentence
+                 * below and the reason nothing here needed rewriting: a settled Stripe refund has
+                 * STRONGER evidence than the offline arm it was written for, because a provider
+                 * named it.
                  *
                  * So the owner's "do not call a gateway refund complete without provider confirmation
                  * or independently evidenced manual settlement" holds here for a blunt reason, and
@@ -3031,8 +3057,11 @@ class OrderRefundController extends Controller
          *
          * `settled` is the action name whatever `$targetStatus` came back as, and the row carries
          * the status, so an operator reading the log can tell the OFFLINE payout (`Refunded`,
-         * money handed back out of band) from the online approval (`Accept`, no gateway driver
-         * exists so nothing left this server). Recording the figure matters more here than
+         * money handed back out of band) from the online approval (`Accept`). The parenthesis here
+         * used to read *"no gateway driver exists so nothing left this server"*, which `P04-P6-05`
+         * made false for Stripe: an `Accept` on a rail-bearing gateway now means the provider was
+         * asked and did not confirm, and `gateway_refund_state` below is the key that tells the two
+         * apart. Recording the figure matters more here than
          * anywhere else in this controller: `$amount` is what the merchant typed, capped
          * server-side against the order total, and `capped` says whether the cap bit.
          */
@@ -3100,15 +3129,63 @@ class OrderRefundController extends Controller
              * `true` here is a column that really was written.
              */
             'shipping_zeroed' => $theShippingColumnWillBeZeroed,
+            /*
+             * `P04-P6-05` -- WHAT THE GATEWAY SAID, IN THE DURABLE RECORD AND NOT ONLY IN A LOG.
+             *
+             * The audit row is *"what an operator reconstructs a payout from"* (the paragraph
+             * above), and from 2026-12-06 a payout can involve a provider. Four distinct facts
+             * reach this slot and each sends a reader somewhere different: `settled` (the money
+             * went back and the provider named it), `pending` (accepted, unconfirmed -- and this
+             * platform has no refund webhook, so the dashboard is the only place to finish the
+             * story), `rejected` (the provider said no), `unavailable` (**the money may or may not
+             * have moved**), and `none` for a gateway with no rail, which is every gateway but one
+             * and was the only possibility before this change.
+             *
+             * THE PROVIDER'S REFERENCE IS NOT IN THIS ROW. A settled refund's `re_...` is recorded
+             * in `order_gateway_references` under `GatewayRefundExecutor::REFUND_GATEWAY`, bound to
+             * the order -- the platform's one durable record of what a gateway said -- and
+             * duplicating it here would be a second statement about one fact, which is the defect
+             * `GAP-1221` was.
+             */
+            'gateway_refund_state' => (string) ($gatewayRefund['outcome']->state ?? 'none'),
         ], $currentStatus);
 
         // The message now reports what was actually stored. Silently storing a
         // capped figure, or reporting a settlement that did not occur, is the
         // defect -- so both are surfaced to the merchant rather than logged and
         // hidden.
+        /*
+         * `P04-P6-05` -- FOUR SENTENCES, BECAUSE THERE ARE NOW FOUR THINGS THAT CAN HAVE HAPPENED.
+         *
+         * The second arm used to be the only one: *"Refund approved. No gateway refund was issued,
+         * so the money has not been returned yet."* That is still EXACTLY true for every gateway
+         * with no rail, which is every one but Stripe, and it is kept verbatim for them. With a
+         * rail, three further answers are possible and they are not interchangeable: the provider
+         * accepted and has not confirmed, the provider refused, or the provider could not be
+         * reached -- and in the last case *"the money may or may not have moved"*, which is
+         * `RefundOutcome::UNAVAILABLE`'s whole meaning and the one state a merchant must not read
+         * as "nothing happened".
+         *
+         * THE PROVIDER'S OWN WORDING IS NOT INTERPOLATED, deliberately. `$outcome->reason` is
+         * English prose built from what Stripe said; putting it in a merchant's flash would be
+         * untranslatable as one key, and on a provider exception it can carry request detail. The
+         * STATE is what the merchant acts on, each state has its own translated sentence, and the
+         * reason is in the log line `GatewayRefundExecutor::settle()` writes -- where an operator
+         * reconciles from. This is the `GAP-316` rule (name the cause, not a number) applied to a
+         * cause that comes from outside this server.
+         */
         $message = $targetStatus === self::STATE_REFUNDED
             ? __('Refund Amount successfully!')
-            : __('Refund approved. No gateway refund was issued, so the money has not been returned yet.');
+            : match ($gatewayRefund['outcome']?->state) {
+                \App\Services\Payments\Refunds\RefundOutcome::PENDING
+                    => __('Refund approved, and the payment gateway has accepted it without confirming it yet. It stays approved rather than refunded until the gateway confirms the money has gone back.'),
+                \App\Services\Payments\Refunds\RefundOutcome::REJECTED
+                    => __('Refund approved, but the payment gateway refused to return the money, so nothing has gone back to the customer yet.'),
+                \App\Services\Payments\Refunds\RefundOutcome::UNAVAILABLE
+                    => __('Refund approved, but the payment gateway could not be asked to return the money, so it is not recorded as refunded. Check the gateway before trying again.'),
+                default
+                    => __('Refund approved. No gateway refund was issued, so the money has not been returned yet.'),
+            };
 
         /*
          * J39-a -- A PAYOUT THAT GREW SERVER-SIDE MUST SAY SO.

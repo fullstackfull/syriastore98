@@ -986,19 +986,38 @@ class OrderReplacementTest extends SecurityTestCase
      * test exists because the cancellation DOES reverse the merchant's balance.
      *
      * So there is a real temptation to read that reversal as "the money went back" and let a
-     * collected order through. The assertion is that the platform has no customer-refund mechanism
-     * at all — `hasGatewayRefundDriver()` is false for every provider — and that the service's
-     * refusal is keyed on that rather than on the wallet event which happens regardless.
+     * collected order through. The assertion is that the service's refusal is keyed on the absence
+     * of a CUSTOMER refund rather than on the wallet event, which happens regardless.
+     *
+     * **THIS CASE ASSERTED THAT THE PLATFORM HAS NO CUSTOMER-REFUND MECHANISM AT ALL, AND SINCE
+     * `P04-P6-05` (2026-12-06) IT HAS ONE FOR STRIPE.** Its own message said what to do: *"if that
+     * is real, D-15 condition 6 now has a satisfiable case and this test plus the service gate must
+     * be revisited together."* Revisited, and the answer is that the GATE DOES NOT MOVE. Condition
+     * 3 is *"refuse the automatic path for collected payments whose refund or transfer is not
+     * provably correct"*, and `GAP-1107` established that *"a driver is registered"* is not a proof
+     * that any refund happened — `OrderReplacement` therefore reads no registry at all, which is
+     * why the second half of this case still passes unchanged for a Stripe order. A rail that CAN
+     * be asked is not an answer from it; the automatic path would need a confirmed
+     * `RefundOutcome` for THAT order, which nothing on the `cancelAndReplace()` path constructs.
+     *
+     * So the loop below keeps every gateway whose rail is still absent, and the one that now has
+     * one is asserted POSITIVELY — because the thing worth pinning is that a gateway acquiring a
+     * rail did not widen the replacement path by one order.
      */
     public function test_a_merchant_wallet_reversal_is_never_read_as_a_customer_refund(): void
     {
         $refunds = app(\App\Services\RefundIntegrityService::class);
 
-        foreach ([null, 'cod', 'stripe', 'paypal', 'paytm', 'razorpay', 'bank_transfer'] as $type) {
+        foreach ([null, 'cod', 'paypal', 'paytm', 'razorpay', 'bank_transfer'] as $type) {
             $this->assertFalse($refunds->hasGatewayRefundDriver($type),
                 "a refund driver appeared for \"{$type}\"; if that is real, D-15 condition 6 now has "
                 . 'a satisfiable case and this test plus the service gate must be revisited together');
         }
+
+        $this->assertTrue($refunds->hasGatewayRefundDriver('stripe'),
+            'PREMISE: stripe HAS a rail since P04-P6-05, so the collected-stripe refusal below is '
+            . 'measuring a gateway the platform really can refund -- which is the case that would '
+            . 'have been let through had OrderReplacement kept its registry inference');
 
         /* And the gate is keyed on exactly that, for a collected order of every provider. */
         [$merchant, $store] = $this->makeTenant();

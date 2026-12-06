@@ -309,16 +309,27 @@ class RefundIntegrityService
      * answer is derived from {@see \App\Services\Payments\Refunds\RefundDriverRegistry}, which
      * is the sibling of `CaptureVerifierRegistry` for the other direction of the same money.
      *
-     * **THE ANSWER IS STILL `false` FOR EVERY TYPE, AND THE REGISTRY CARRIES THE MEASUREMENT THAT
-     * MAKES IT SO** -- the refund contracts available in this repository (ten vendored provider
-     * SDKs) and the captures that are identifiable here (three rails) do not intersect. A refund
-     * names its capture in the PROVIDER's identifier, and for the ten there is none to name. That
-     * is `I6`'s *"Missing credentials or provider capabilities are genuine dependencies, not
-     * authorization to fabricate functionality"*, as a measurement rather than a position.
+     * **THE ANSWER IS NOW `true` FOR EXACTLY ONE TYPE — `stripe` — AND `false` FOR EVERY OTHER, AND
+     * THIS PARAGRAPH SAID "STILL `false` FOR EVERY TYPE" UNTIL 2026-12-06.** It is corrected rather
+     * than deleted because the measurement it rested on was right and is the reason the rail could
+     * be built at all: the refund contracts available in this repository (ten vendored provider
+     * SDKs) and the captures that were identifiable here (three rails) did not intersect, so a
+     * refund had no provider identifier to name. That was `I6`'s *"Missing credentials or provider
+     * capabilities are genuine dependencies, not authorization to fabricate functionality"* as a
+     * measurement rather than a position. **What it was NOT is a credential dependency.** The
+     * missing identifier for Stripe was a value this server already held at initiation and dropped
+     * at the redirect; `StripeCaptureHandoff` now carries it across the return and binds it to the
+     * order, so axis B gained a member and `P04-P6-05` closed for that one gateway. The remaining
+     * gateways are still on one axis or the other, which is why this method is a lookup and not a
+     * literal in either direction.
      *
-     * So nothing about this platform's behaviour changes, and
-     * `RefundIntegrityTest::test_no_gateway_refund_driver_exists` is green on its own terms. What
-     * changed is that it is no longer a literal: adding a driver is one row in the registry.
+     * The premise case that pins this is
+     * `RefundIntegrityTest::test_exactly_one_gateway_has_a_refund_driver`, which asserts both
+     * halves — which gateway has a rail, and that every other one still does not. It was RENAMED
+     * when the rail landed: the old name, written here apart from its class because it no longer
+     * exists and `CitedTestMethodsExistTest` rightly refuses a citation of a method that does not,
+     * was `test_no_gateway_refund_driver_exists` — a name that would have asserted the opposite of
+     * the tree. That census is what found the four places still citing it, this docblock included.
      *
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      * **WHO ACTUALLY CALLS THIS, MEASURED -- THIS DOCBLOCK NAMED FOUR AND WAS WRONG ABOUT TWO**
@@ -338,9 +349,12 @@ class RefundIntegrityService
      *     capability and not evidence that a customer was refunded.
      *
      * The live callers are {@see settlementStatusFor()} and {@see resolveRefundStatus()}, both in
-     * this class. `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_in_the_product`
+     * this class.
+     * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_one_with_a_rail`
      * enumerates them rather than quoting a remembered number, which is why this paragraph gives
-     * the measurement and not a figure to keep in step by hand.
+     * the measurement and not a figure to keep in step by hand. **That case was renamed from
+     * `…_in_the_product` when the first rail landed**, because its old name asserted of the whole
+     * product what is now true only of the other forty-nine gateways.
      *
      * RESOLVED THROUGH THE CONTAINER rather than `new`, so a test (and a future driver) can bind a
      * registry.
@@ -640,10 +654,16 @@ class RefundIntegrityService
          * moved and must not say that it did. {@see settlementStatusFor()} is the method that takes
          * a {@see \App\Services\Payments\Refunds\RefundOutcome} and can.
          *
-         * A TIGHTENING WITH NO BEHAVIOURAL FOOTPRINT TODAY: the registry is empty, so this branch is
-         * unreachable either way and every online type still resolves to `STATUS_APPROVED_NOT_SETTLED`
-         * through the arm below. `RefundIntegrityTest::test_no_gateway_refund_driver_exists` and
-         * `GatewayRefundRailTest` pin both halves.
+         * IT WAS *"A TIGHTENING WITH NO BEHAVIOURAL FOOTPRINT TODAY"* AND IT HAS ONE NOW. That
+         * sentence said *"the registry is empty, so this branch is unreachable either way and every
+         * online type still resolves to `STATUS_APPROVED_NOT_SETTLED` through the arm below"*.
+         * `P04-P6-05` registered a Stripe driver on 2026-12-06, so this branch is LIVE for `stripe`
+         * and the tightening is the only thing standing between a Stripe refund that was never
+         * placed and a `Refunded` label. THE ANSWER IS UNCHANGED -- `STATUS_APPROVED_NOT_SETTLED`
+         * either way, which is why no caller of this method moved -- and what changed is which log
+         * line says so. `GatewayRefundRailTest` pins both halves, and the live refund door no longer
+         * asks this question at all: it asks {@see settlementStatusFor()} with the provider's own
+         * answer.
          */
         if ($this->hasGatewayRefundDriver($type)) {
             Log::warning('Refund recorded as approved but NOT settled: a driver exists and was not asked', [

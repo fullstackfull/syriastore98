@@ -174,17 +174,38 @@ class RefundEntitlementReversalTest extends SecurityTestCase
             . 'explicit prohibition.');
     }
 
-    /** PREMISE: no gateway refund driver exists, so no online refund can ever be settled. */
-    public function test_premise_no_gateway_refund_driver_exists(): void
+    /**
+     * PREMISE: WHICH GATEWAYS CAN REACH THE `Refunded` TRANSITION THIS FILE'S REVERSAL HANGS ON.
+     *
+     * **IT READ "no gateway refund driver exists, so no online refund can ever be settled", AND ITS
+     * OWN MESSAGE STATED THE CONDITION RATHER THAN THE COUNT:** the transition *"must stay
+     * unreachable for a gateway **until a real provider confirmation exists**."* `P04-P6-05` built
+     * the thing that produces one, so for Stripe the transition is reachable AND the condition is
+     * met -- which is the clause being honoured, not breached. Every other gateway is unchanged.
+     *
+     * NOTHING IN THIS FILE'S REVERSAL CASES CHANGES. They drive the offline rail
+     * (`bank_transfer`), where the merchant hands the cash back and `Refunded` has always been
+     * reachable; the reversal is keyed on the TRANSITION and not on the payment type, so a second
+     * way of reaching it reverses the same entitlement in the same place. A settled Stripe refund
+     * arrives there with STRONGER evidence than the offline arm these cases were written for,
+     * because a provider named it.
+     */
+    public function test_premise_which_gateways_can_reach_the_refunded_transition(): void
     {
         $service = app(RefundIntegrityService::class);
 
-        foreach (['stripe', 'paypal', 'tap', 'benefit', 'paytabs'] as $gateway) {
+        foreach (['paypal', 'tap', 'benefit', 'paytabs'] as $gateway) {
             $this->assertFalse($service->hasGatewayRefundDriver($gateway),
                 "a refund driver appeared for {$gateway}. The reversal in this file hangs on the "
                 . "'Refunded' transition, which must stay unreachable for a gateway until a real "
                 . 'provider confirmation exists.');
         }
+
+        $this->assertTrue($service->hasGatewayRefundDriver('stripe'),
+            'PREMISE: stripe has a rail since P04-P6-05, and reaches the transition only through '
+            . 'a confirmed provider answer -- settlementStatusFor()\'s condition 1, which cannot '
+            . 'be met without RefundOutcome::settled() and therefore without the provider\'s own '
+            . 'reference.');
     }
 
     /** PREMISE: the order's credit landed, so there is an entitlement to reverse. */
