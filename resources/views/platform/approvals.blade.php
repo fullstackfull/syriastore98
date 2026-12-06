@@ -56,16 +56,35 @@
 <div class="row mb-4">
     <div class="col-12">
         @if ($enforced)
-            <x-ss.attention :title="__('Two-person approval is ON')">
+            <x-ss.attention :title="__('Two-person approval is ON')"
+                            :severity="$approvalIsSatisfiable ? 'brand' : 'danger'">
                 <x-ss.attention-item
                     :count="$quorum"
                     :text="__('distinct platform operators are required: the requester, plus that many minus one different approvers.')" />
+                <x-ss.attention-item
+                    :count="$eligibleApprovers"
+                    :text="$approvalIsSatisfiable
+                        ? __('accounts can approve a request they did not make, so a governed action can complete.')
+                        : __('accounts can approve a request they did not make. That is fewer than the quorum, so EVERY governed action below is currently impossible: nobody can approve their own request. Grant the approvals capability to another operator account, or switch this control off until you have.')" />
             </x-ss.attention>
         @else
             <x-ss.card :title="__('Two-person approval is OFF')"
                        :note="__('Governed actions take effect immediately, exactly as they did before this mechanism existed. Nothing below is enforced.')">
-                <p class="ss-muted mb-0">
-                    {{ __('Switching it on needs a decision the application cannot make for you: at least two platform operator accounts must exist, and the action list below must be confirmed. With one operator account, two-person approval would make every governed action impossible.') }}
+                <p class="ss-muted">
+                    {{ __('Switching it on needs a decision the application cannot make for you: the action list below must be confirmed, and enough platform operator accounts must be able to approve. With one, two-person approval would make every governed action impossible.') }}
+                </p>
+                {{-- The one prerequisite that is a FACT rather than a decision, so it is measured
+                     here instead of left for the reader to go and count on another screen against
+                     a predicate written in a middleware. An operator account is not automatically
+                     an approver: a member whose delegation does not carry the approvals capability
+                     is an operator who cannot approve anything, so the figure counts who would
+                     really pass the door rather than how many operator rows exist. --}}
+                <p class="mb-0">
+                    @if ($approvalIsSatisfiable)
+                        {{ __(':count accounts can approve a request they did not make, which is enough for a quorum of :quorum. This control can be switched on.', ['count' => $eligibleApprovers, 'quorum' => $quorum]) }}
+                    @else
+                        <strong>{{ __('Not ready: :count account(s) can approve a request they did not make, and a quorum of :quorum is needed. Switching this on today would make every governed action impossible rather than safer.', ['count' => $eligibleApprovers, 'quorum' => $quorum]) }}</strong>
+                    @endif
                 </p>
             </x-ss.card>
         @endif

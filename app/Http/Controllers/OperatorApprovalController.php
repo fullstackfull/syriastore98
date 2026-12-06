@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\OperatorActionApproval;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Support\Iam\ApprovalEligibility;
 use App\Support\Iam\TwoPersonApproval;
 use Illuminate\Http\Request;
 
@@ -64,7 +65,26 @@ class OperatorApprovalController extends Controller
             'proposed' => (array) config('operator_approvals.proposed_actions', []),
             'pending' => TwoPersonApproval::pending(),
             'decided' => TwoPersonApproval::recentlyDecided(),
-            'viewer' => auth()->user(),
+            /*
+             * `auth('web')` AND NOT `auth()->user()`, which this line used to read. CLAUDE.md: the
+             * default guard is whatever was resolved last, and `CustomAuth` logs a token's owner
+             * into the guard matching the TOKENABLE CLASS — so on a request that passed through it
+             * the default guard can be `customers` while the operator sits in `web`. The gate
+             * above and `OperatorCapabilityGate` both read `web` explicitly for that reason, and a
+             * screen that reads a different guard than its gate is asking about a different person.
+             * `$viewer` only draws the "you requested this" explanation, so the consequence was
+             * cosmetic — but the correct spelling costs nothing and the wrong one is a pattern.
+             */
+            'viewer' => auth('web')->user(),
+            /*
+             * `IAM-003`'s one prerequisite that is NOT an owner decision: how many accounts could
+             * approve a request today. The screen already prints the SENTENCE naming it; until now
+             * it could not answer it. `ApprovalEligibility`'s docblock carries the measurement, the
+             * tenancy statement and why the predicate is the capability gate's own rather than a
+             * second reading of it.
+             */
+            'eligibleApprovers' => ApprovalEligibility::count(),
+            'approvalIsSatisfiable' => ApprovalEligibility::isSatisfiable(),
         ]);
     }
 

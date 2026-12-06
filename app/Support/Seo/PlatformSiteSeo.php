@@ -2,6 +2,7 @@
 
 namespace App\Support\Seo;
 
+use App\Support\Docs\DocumentationLibrary;
 use Illuminate\Http\Request;
 
 /**
@@ -132,7 +133,51 @@ final class PlatformSiteSeo
     {
         $url = $this->urlWithoutLocale();
 
-        return $url === null ? [] : PublicLocales::alternates($url, PublicLocales::officialSiteDefault());
+        return $url === null ? [] : PublicLocales::alternates(
+            $url,
+            PublicLocales::officialSiteDefault(),
+            $this->localesWithContent()
+        );
+    }
+
+    /**
+     * `P03-MP-01` — THE LANGUAGES THIS PAGE'S CONTENT REALLY EXISTS IN, or null for "all of them".
+     *
+     * EVERY OFFICIAL-SITE PAGE BUT ONE IS BILINGUAL BY CONSTRUCTION: its prose is `__()` keys in
+     * both catalogues, so the Arabic version exists whenever the English one does and there is
+     * nothing to check. Returning null for those is not laziness — it is the statement that the
+     * question does not arise, and it keeps `alternates()` behaving for them exactly as it did.
+     *
+     * A DOCUMENTATION ARTICLE IS THE EXCEPTION, because its content is a FILE and a file can be
+     * absent: `DocumentationLibrary::article()` then serves the other language with a notice, and
+     * an `hreflang` built from the route alone would advertise a version that is not one. Measured
+     * red first, against a one-language fixture, in
+     * `tests/Feature/Seo/UntranslatedArticleLanguageVersionsTest`.
+     *
+     * A CATEGORY IS DELIBERATELY NOT FILTERED, and the reason is the schema rather than a judgement
+     * call: a category page's own text is a translated title from `DocumentationLibrary`'s map plus
+     * the list of its articles, and `published()` already DROPS a category with no published
+     * articles in that locale — so a category page that renders in a locale has content in it. The
+     * one shape this leaves is a category whose articles are all one-language, where the listing is
+     * Arabic chrome over English titles; that is the fallback's own documented posture and not a
+     * missing page.
+     *
+     * @return list<string>|null
+     */
+    private function localesWithContent(): ?array
+    {
+        if ($this->routeName !== 'platform.docs.article') {
+            return null;
+        }
+
+        $category = $this->routeParameters['category'] ?? null;
+        $article = $this->routeParameters['article'] ?? null;
+
+        if (! is_string($category) || ! is_string($article)) {
+            return null;
+        }
+
+        return DocumentationLibrary::localesHolding($category, $article);
     }
 
     /**

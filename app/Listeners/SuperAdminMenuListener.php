@@ -510,6 +510,65 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `IAM-001` — OPERATOR STAFF, LAST IN THE GROUP AND ORDER 160.
+         *
+         * `OperatorPlatformNavigationTest::test_every_platform_wide_operator_screen_is_in_the_
+         * operators_navigation` computes its set from the booted route table — every GET route
+         * carrying `PlatformOperatorOnly` whose uri is `platform/<one segment>` with no parameter —
+         * so `platform/staff` is in that set and this entry is what keeps it reachable rather than
+         * URI-only. Four screens shipped unreachable before that mechanism existed; this one does
+         * not.
+         *
+         * LAST, not first, and that is a reading of what an operator comes here to do: the twelve
+         * screens above are the platform's work, and deciding who may see them is a quarterly act.
+         * **ORDER 160 AND NOT THE 140 THIS NOTE WAS WRITTEN WITH, renumbered at the merge and
+         * recorded here because the collision is the whole reason the value is arbitrary.** Two
+         * branches each took "the next free value after 130" and both wrote 140 — `platform-host-claims`
+         * above and this entry — which `menuTree()`'s comparator cannot separate at all: a tie
+         * returns 0 and `usort` is not stable, so the two would have ordered by whichever the
+         * event handler happened to add first and no test asserts that. 160 is the next free value
+         * after `platform-security-log` at 150, which keeps the reading below true (this is still
+         * last in the group) and keeps all three entries present, which is what the navigation
+         * census actually requires. The `order` runs on the group's tens, which `menuTree()`'s comparator
+         * (`$a['order'] - $b['order']`, returned to `usort`) can separate — a fractional order
+         * would be cast to int and read as a tie.
+         *
+         * `lock-access` AND THE NAME WAS GREPPED OUT OF THE STYLESHEET, not out of Tabler's
+         * documentation: `.ti-lock-access` is present in `public/assets/fonts/tabler-icons.min.css`,
+         * the one icon sheet the layout loads, while `users-group`, `user-shield`, `user-cog` and
+         * `id-badge-2` are all ABSENT from that pinned build and Tabler's own site lists every one
+         * of them. Measured, because an icon name is not checkable by eye;
+         * `NavigationIconGlyphsResolveTest` asks the stylesheet.
+         *
+         * `'permission' => ''` LIKE EVERY SIBLING, and here the reason is the requirement's own:
+         * `isAbleTo()` refuses the platform operator for any name they were not granted, so a
+         * permission on this entry could HIDE the screen from the only person allowed to open it.
+         * The gate is identity — `PlatformOperatorOnly` plus the handler's full-operator test — and
+         * `getMenu()` fires `SuperAdminMenuEvent` only for `type == 'super admin'`, so this entry
+         * cannot appear in a merchant's menu at all.
+         *
+         * **A SCOPED OPERATOR SEES THIS ENTRY AND IS REFUSED THE SCREEN, DELIBERATELY RATHER THAN
+         * BY OVERSIGHT.** `Menu::permits()` asks about the module and the permission, and neither
+         * knows about capabilities; hiding the entry would need a third kind of gate in the menu
+         * layer. Being told *"your delegated platform access does not include managing operator
+         * staff"* is better for the person than a sidebar that silently differs from a colleague's
+         * and leaves them unable to ask for what they cannot see. The refusal names the capability
+         * for exactly that reason.
+         */
+        $menu->add([
+            'title' => __('Operator staff'),
+            'icon' => 'lock-access',
+            'name' => 'platform-staff',
+            'parent' => 'platform-command',
+            'order' => 160,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.staff.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',

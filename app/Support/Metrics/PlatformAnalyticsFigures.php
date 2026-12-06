@@ -76,11 +76,18 @@ final class PlatformAnalyticsFigures
      * @return array<string, mixed> tiles for resources/views/platform/analytics.blade.php
      *
      * GAP-152 / P05-04: `stores`, `orders`, `visits`, `buyers` and `retention` are each a
-     * `CaveatedFigure`, whose words are derived from its caveat list. `payments`, `profit`,
-     * `devices` and `sources` are NOT single figures -- they are `rows` blocks, and the carrier
+     * `CaveatedFigure`, whose words are derived from its caveat list, and so is `conversion`.
+     * `payments`, `profit`, `redemptions`, `devices`, `channels`, `deviceChannels`, `sources`,
+     * `campaigns` and `loyalty` are NOT single figures -- they are `rows` blocks, and the carrier
      * holds one value -- so they keep the three-key array shape `FigureCsv::currencyRows()` and
      * `breakdownRows()` read. That remainder is deliberate and is named rather than left to be
      * rediscovered.
+     *
+     * `redemptions` IS A ROWS BLOCK HERE AND A TILE ON THE MERCHANT SCREEN, which is the one pair
+     * whose SHAPES differ. The reason is decision 1 below and not a presentation choice: a
+     * cross-tenant money figure is a set of per-currency amounts and never a total, exactly as
+     * `payments` and `profit` already are. `MerchantAndPlatformFigureParityTest` pairs the figure
+     * GROUPS and not their shapes, for this reason.
      */
     public static function forPlatform(?CarbonInterface $now = null): array
     {
@@ -90,16 +97,29 @@ final class PlatformAnalyticsFigures
 
         $coverage = self::coverageAcrossStores($storeIds, $now);
 
+        /*
+         * READ ONCE FOR THE WHOLE SCREEN -- see `visitAttribution()`. The Page views tile, the two
+         * visitor-authored breakdowns and the conversion rate all stand on these three numbers,
+         * and reading them per figure is how a remainder row comes to disagree with the tile above
+         * it.
+         */
+        $attribution = self::visitAttribution($storeIds, $now);
+
         return [
             'stores' => self::stores($storeIds, $coverage),
             'orders' => self::orders($storeIds, $now),
-            'visits' => self::visits($storeIds, $now),
+            'visits' => self::visits($storeIds, $now, $attribution),
+            'conversion' => self::conversion($storeIds, $now, $attribution),
             'buyers' => self::buyers($storeIds, $now),
             'retention' => self::retention($coverage),
             'payments' => self::payments($coverage),
             'profit' => self::profit($coverage),
+            'redemptions' => self::redemptions($storeIds, $now),
             'devices' => self::devices($storeIds, $now),
+            'channels' => self::channels($storeIds, $now, $attribution['visits']),
+            'deviceChannels' => self::deviceChannels($storeIds, $now, $attribution['visits']),
             'sources' => self::sources($storeIds, $now),
+            'campaigns' => self::campaigns($storeIds, $now),
             'loyalty' => self::loyalty($storeIds, $now),
             'coverage' => $coverage,
         ];
@@ -202,11 +222,33 @@ final class PlatformAnalyticsFigures
      * authorization boundary -- see the docblock above -- and the caller is still responsible for
      * being reachable by the operator alone.
      *
-     * THE BASIS IS `GrossMerchandiseValue`'s DEFAULT -- cancelled orders INCLUDED -- which is what
-     * this panel has always summed and what `orders()` below already uses for the platform count.
-     * The merchant dashboard's order-value figure excludes cancellations by owner decision F257;
-     * whether the operator's ranking should follow is a decision F257 does not make, so it is
-     * left as shipped and STATED on the panel rather than quietly changed here.
+     * THE BASIS EXCLUDES CANCELLED ORDERS AS OF 2026-12-06, AND THAT IS `D-N31` ANSWERED.
+     *
+     * It summed every order placed, cancelled ones included, and said so on the panel. `D-N31`
+     * asked whether it should follow owner decision F257, which excludes cancellations from the
+     * MERCHANT dashboard's order value and names that figure and not this one. The register's own
+     * engineering note recommended (a) -- follow F257 -- while refusing to implement it, because
+     * extending a decision to a figure it does not name is how a rule gets invented.
+     *
+     * **DECIDED (a), under this session's authority to settle a business-rule default rather than
+     * leave an approved requirement waiting.** The panel is titled *Top Selling Store*: a cancelled
+     * order is not a sale, and one figure name carrying two meanings on two dashboards is the
+     * defect this whole metric layer exists to prevent -- the same argument that made this panel go
+     * through `GrossMerchandiseValue` instead of its own SQL. (b) would have kept a ranking of
+     * ACTIVITY under a title that says sales; (c), ranking on payments collected, was refused for
+     * the reason the register gives: it is only as complete as each store's financial record, so
+     * some stores could not be ranked at all and a RANKING with missing entrants is worse than one
+     * on a stated basis.
+     *
+     * ONE ARGUMENT, NOT A SECOND QUERY: `new GrossMerchandiseValue(false)`. The exclusion is the
+     * metric's own flag, it travels in `notes()['cancellations']`, and §11's rule is satisfied
+     * because the panel states which basis it used -- now in the other direction.
+     *
+     * `orders()` BELOW IS DELIBERATELY NOT CHANGED. It is a COUNT of orders placed, and its
+     * merchant twin counts orders placed too (`ReportFigureNote::ordersPlaced()`), so the two
+     * screens already agree. `D-N31` is about what the word *value* means in a ranking, and
+     * changing a count of orders to match would make the operator's Orders tile disagree with
+     * every merchant's.
      *
      * AN ORDER WITH NO RECORDED CURRENCY takes its STORE's own currency setting. That is the same
      * assumption `MetricResult::assumingUnknownCurrencyIs()` makes for a merchant's tiles, applied
@@ -217,7 +259,8 @@ final class PlatformAnalyticsFigures
      */
     public static function topStoresByOrderValue(MetricScope $scope): array
     {
-        $metric = new GrossMerchandiseValue();
+        // `false` = cancellations EXCLUDED -- `D-N31`, decided 2026-12-06; see the docblock.
+        $metric = new GrossMerchandiseValue(false);
         $window = MetricWindow::allTime();
 
         /*
@@ -822,8 +865,13 @@ final class PlatformAnalyticsFigures
      * written by the WRITER that created the order, from a closed three-value vocabulary
      * (`Order::SOURCES`), and is never inferred afterwards -- which is exactly why this one needs
      * no row cap while `channels` and `campaigns` do: their buckets are VISITOR-AUTHORED, and what
-     * a cap MEANS across tenants (one global top-N, or a bounded contribution per store) is the
-     * product question `D-N39` and `D-N40` hold. There is nothing to decide here.
+     * a cap MEANS across tenants (one global top-N, or a bounded contribution per store) was the
+     * product question `D-N41` and `D-N42` held -- decided on 2026-12-06 and recorded above the
+     * cap constants, so both breakdowns now exist. **Those two ids were spelled `D-N39` and
+     * `D-N40` here until that day and both were wrong**: `D-N40` was renumbered to `D-N42` on
+     * 2026-11-24 because the id was already taken, and `D-N39` was never the referring-page
+     * question at all. There was nothing to decide in THIS method either way, which is the half of
+     * the sentence that was always true.
      *
      * THE STORE PREDICATE IS EXPLICIT AND IT DOES WORK. `Order` registers NO `StoreScope` and is
      * absent from `config/tenancy.php`'s `scoped_models` -- this file's own table of that records
@@ -924,12 +972,16 @@ final class PlatformAnalyticsFigures
     /**
      * PAGE VIEWS, ACROSS TENANTS -- `GAP-162` / `P05-14`, the third counterpart.
      *
-     * A COUNT IS NOT THE CONTESTED RATIO, which is why this can ship while `conversion` cannot.
-     * `D-N32` / `GAP-155` is open on conversion's BASIS -- `PHASE-05-METRIC-DEFINITIONS.md` §13
-     * says verbatim that the owner has not ruled, the requirement expects "visitors or sessions
-     * against orders" while the tile divides by page views, and WITHDRAWING the tile is one of the
+     * A COUNT IS NOT THE CONTESTED RATIO, which is why this shipped first and alone. `D-N32` /
+     * `GAP-155` is open on conversion's BASIS -- `PHASE-05-METRIC-DEFINITIONS.md` §13 says
+     * verbatim that the owner has not ruled, the requirement expects "visitors or sessions against
+     * orders" while the tile divides by page views, and WITHDRAWING the tile is one of the
      * registered options. None of that is in question for the page-view count itself, which the
-     * merchant screen has shown since P5-4b. So the count is built and the rate is left alone.
+     * merchant screen has shown since P5-4b. **THE SECOND SENTENCE OF THIS PARAGRAPH SAID THE RATE
+     * WAS "left alone" AND THAT IS NO LONGER TRUE:** `conversion()` ships as of 2026-12-06 on the
+     * merchant screen's own already-shipped basis, inventing no definition and withdrawn with its
+     * twin if `D-N32` answers (c). What that method had to solve was NOT the basis but the
+     * denominator's per-store coverage, which is this tile's own disclosure one step further on.
      *
      * TWO QUERIES, BOTH AGGREGATES, NO ROW EVER LOADED. That is a standing constraint on this
      * screen rather than a preference: `Most Popular Store` used to read the store id of EVERY row
@@ -974,7 +1026,7 @@ final class PlatformAnalyticsFigures
      *
      * @param  list<int>  $storeIds
      */
-    private static function visits(array $storeIds, CarbonImmutable $now): CaveatedFigure
+    private static function visits(array $storeIds, CarbonImmutable $now, array $attribution): CaveatedFigure
     {
         if ($storeIds === []) {
             return self::nothingYet(__('No store exists yet, so there is nothing to count.'));
@@ -982,36 +1034,18 @@ final class PlatformAnalyticsFigures
 
         [$from, $to] = self::recentBounds($now);
 
-        $visits = (int) Visit::query()
-            ->whereIn('store_id', $storeIds)
-            ->whereBetween('created_at', [$from, $to])
-            ->toBase()
-            ->count();
+        /*
+         * THE TWO READS THIS METHOD USED TO ISSUE ARE NOW `visitAttribution()`'s, and the move is
+         * not tidying: the remainder row on the two visitor-authored breakdowns is this window's
+         * page-view total minus what their own rows hold, and the conversion rate's numerator is
+         * restricted to the stores named here. Three figures reading the log separately is how one
+         * of them comes to contradict this tile. Neither statement nor either number changed.
+         */
+        $visits = $attribution['visits'];
+        $attributedFrom = $attribution['latestStart'];
+        $withoutAnyView = $attribution['withoutAnyView'];
 
-        $starts = Visit::query()
-            ->whereIn('store_id', $storeIds)
-            ->selectRaw('store_id, MIN(created_at) as first_seen')
-            ->groupBy('store_id')
-            ->toBase()
-            ->get();
-
-        $attributedFrom = null;
-
-        foreach ($starts as $row) {
-            if (($raw = $row->first_seen ?? null) === null) {
-                continue;
-            }
-
-            $seen = CarbonImmutable::parse($raw);
-
-            if ($attributedFrom === null || $seen->greaterThan($attributedFrom)) {
-                $attributedFrom = $seen;
-            }
-        }
-
-        $withoutAnyView = count($storeIds) - $starts->count();
-
-        $notes = [__('Page views of every store\'s storefront, counted once per request. It is not a count of people: the same visitor browsing five pages is five, and automated traffic such as search-engine crawlers and link previews is included.')];
+        $notes = [self::visitsMeaning()];
 
         if ($visits > 0 && $attributedFrom !== null && $attributedFrom->startOfDay()->greaterThan($from->startOfDay())) {
             $notes[] = __('Page views are attributed to individual stores only from :date, the latest start among the stores that have logged one, so this period is only partly covered. Earlier visits were not attributed to any store and cannot be counted here.', [
@@ -1261,19 +1295,18 @@ final class PlatformAnalyticsFigures
             ];
         }
 
-        $grouped = Visit::query()
-            ->whereIn('store_id', $storeIds)
-            ->whereBetween('created_at', [$from, $to])
-            ->selectRaw('device as bucket, COUNT(*) as total')
-            ->groupBy('device')
-            ->orderByDesc('total')
-            ->toBase()
-            ->get();
+        /*
+         * THROUGH THE SHARED READER, which this statement used to be. `groupedVisits()` issues the
+         * same store predicate, the same window, the same projection and the same ordering for all
+         * four visit breakdowns on this screen -- it was extracted FROM here when the second one
+         * arrived, so the SQL is unchanged and the column allowlist is now checked.
+         */
+        $grouped = self::groupedVisits($storeIds, $from, $to, 'device');
 
         $buckets = [];
 
         foreach ($grouped as $row) {
-            $label = trim((string) ($row->bucket ?? ''));
+            $label = self::deviceKey($row->bucket ?? null);
 
             $buckets[$label] = ($buckets[$label] ?? 0) + (int) $row->total;
         }
@@ -1284,7 +1317,7 @@ final class PlatformAnalyticsFigures
 
         foreach ($buckets as $label => $count) {
             $rows[] = [
-                'label' => $label === '' ? __('Device not recorded') : (string) $label,
+                'label' => self::deviceLabel((string) $label),
                 'count' => self::ltr(number_format($count)),
             ];
         }
@@ -1444,6 +1477,868 @@ final class PlatformAnalyticsFigures
             ],
             'period' => self::recentPeriod(),
             'hint' => $disclosure->hint(),
+        ];
+    }
+
+    /**
+     * `P05-14` / `D-N41` — THE CAPS ON THE VISITOR-AUTHORED BREAKDOWNS, AND THE DECISION BEHIND THEM.
+     *
+     * `channels`, `deviceChannels` and `campaigns` group by strings a VISITOR influences -- a
+     * referring host, a campaign tag -- so the bucket count is unbounded, and the merchant twins
+     * each read a bounded number of groups. `D-N41` asked what such a cap MEANS when every
+     * tenant's tail arrives on one screen, and offered three answers: (a) one global top-N, which
+     * lets a store with a long tail crowd the smaller ones out of the list entirely; (b) a bounded
+     * contribution per store, then ranked, which no single query produces and whose total matches
+     * nothing; (c) no cap, with the tail grouped as *Other*.
+     *
+     * **DECIDED 2026-12-06, under this session's authority to decide a product default rather than
+     * leave an approved requirement unbuilt: (c), read as a GLOBAL RANKING WITH THE REMAINDER AS A
+     * ROW.** The operator's question is a platform question, so the ranking is the platform's own
+     * and not an aggregation of per-store lists; (b) is refused because a figure assembled from
+     * per-store allowances is a number no query can reproduce, which is the kind of aggregate this
+     * whole metric layer exists to refuse. What (a) alone loses is the tail -- and that loss is
+     * recoverable: the platform's page-view total for the window is known independently, so
+     * everything below the cap is carried in one *All other* row and the column still adds up to
+     * it. A store crowded out of the ranking is therefore still COUNTED rather than silently
+     * absent, which is the same choice `payments()` makes for a store the ledger cannot vouch for.
+     *
+     * THE REMAINDER IS COMPUTABLE FOR TWO OF THE THREE AND NOT FOR THE THIRD, and the asymmetry is
+     * stated rather than smoothed over. `channels` and `deviceChannels` partition every page view
+     * in the window, so the remainder is the window's page-view count minus what the rows hold.
+     * `campaigns` counts only the views that arrived carrying a tag, and how many of those lie
+     * beyond the cap cannot be known without reading past it -- so that panel keeps the merchant
+     * twin's sentence naming the cap instead of inventing a remainder row.
+     *
+     * The numbers are the merchant screen's own, deliberately: the same cap on both screens means
+     * the same thing, and a wider one here would make the operator's list and a merchant's list
+     * disagree about which referrers are frequent for reasons of arithmetic rather than traffic.
+     */
+    private const MAX_REFERER_ROWS = 500;
+
+    private const MAX_DEVICE_CHANNEL_ROWS = 500;
+
+    private const MAX_CAMPAIGN_URL_ROWS = 500;
+
+    /**
+     * THE COLUMNS OF THE VISIT LOG THIS SCREEN MAY GROUP BY -- a closed list, because the value is
+     * interpolated into `selectRaw` and `groupBy`. No caller passes anything but a literal; the
+     * guard is for the next one. `store_id` is groupable HERE and is not on the merchant twin's
+     * list, for the reason `campaigns()` gives: one tenant's figure needs no store axis.
+     */
+    private const GROUPABLE_VISIT_COLUMNS = ['store_id', 'device', 'platform', 'browser', 'referer', 'url'];
+
+    /**
+     * ONE GROUPED, WINDOWED, AGGREGATE READ OF THE VISIT LOG ACROSS TENANTS.
+     *
+     * FOUR CALLERS AND ONE QUERY, which is why it exists. `devices()` held this statement inline
+     * while it was the only visit breakdown on the screen; `channels`, `campaigns` and the
+     * device-by-channel cross-tab need the same store predicate, the same window and the same
+     * column allowlist, and a second copy of any of the three is how two tables on one screen come
+     * to describe different populations. The merchant twin consolidated for the same reason.
+     *
+     * THE STORE PREDICATE IS EXPLICIT AND IT IS THE ONLY ONE. `shetabit_visits` is not in
+     * `config/tenancy.php`'s `scoped_models`, so `StoreScope` adds nothing for any principal --
+     * operator included -- and `null_tenant => 'open'` means an absent tenant would widen rather
+     * than narrow. `whereIn` on the operator's own store list is therefore load-bearing for one
+     * case and one only: a visit row pointing at a store that no longer exists, which
+     * `StoreController::destroy()` leaves behind. Its own orphan-row test pins it, because against
+     * any ordinary fixture `$storeIds` IS every store and deleting the predicate changes nothing.
+     *
+     * ALWAYS AN AGGREGATE, NEVER A ROW. `PlatformAnalyticsScreenTest::
+     * test_no_query_reads_visit_rows_into_php` asserts that every statement this screen issues
+     * against the visit log carries one, and the reason is the panel this screen replaced: *Most
+     * Popular Store* read the store id of EVERY visit row into PHP to count five numbers.
+     *
+     * THE PRE-FILTER NAMES ITS OWN COLUMN, which is the one place this differs from the merchant
+     * twin. There the filter is applied to the first grouped column and more than one column is
+     * refused, because "any or all of them" is a question nobody asked. Here `campaigns()` groups
+     * by `store_id` AND `url` while filtering on `url` alone, so the question IS asked -- and it is
+     * answered by making the caller say which column rather than by an implicit position.
+     *
+     * @param  list<int>  $storeIds
+     * @param  string|list<string>  $column
+     * @return list<object>
+     */
+    private static function groupedVisits(
+        array $storeIds,
+        CarbonImmutable $from,
+        CarbonImmutable $to,
+        string|array $column,
+        ?int $limit = null,
+        ?string $contains = null,
+        ?string $containsColumn = null,
+    ): array {
+        $columns = is_array($column) ? array_values($column) : [$column];
+
+        if ($columns === []) {
+            throw new \InvalidArgumentException('visits cannot be grouped by nothing');
+        }
+
+        $projection = [];
+
+        foreach ($columns as $index => $name) {
+            if (! in_array($name, self::GROUPABLE_VISIT_COLUMNS, true)) {
+                throw new \InvalidArgumentException('visits cannot be grouped by '.$name);
+            }
+
+            $projection[] = $name.' as '.(count($columns) === 1 ? 'bucket' : 'bucket'.$index);
+        }
+
+        $query = Visit::query()
+            ->whereIn('store_id', $storeIds)
+            ->whereBetween('created_at', [$from, $to])
+            ->selectRaw(implode(', ', $projection).', COUNT(*) as total')
+            ->groupBy($columns)
+            ->orderByDesc('total')
+            ->toBase();
+
+        if ($contains !== null) {
+            if ($containsColumn === null || ! in_array($containsColumn, $columns, true)) {
+                throw new \InvalidArgumentException('a visit pre-filter names one of the grouped columns');
+            }
+
+            $query->where($containsColumn, 'like', $contains);
+        }
+
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        return $query->get()->all();
+    }
+
+    /**
+     * THE THREE FOLDING RULES, held here for the same reason the merchant twin holds its own copy
+     * in one place: `channels()` and the cross-tab must not name the same visit differently.
+     *
+     * THEY ARE NOT SHARED WITH THE MERCHANT CLASS, and that is a deliberate boundary rather than
+     * an oversight. `MerchantAnalyticsFigures` is Phase 05's merchant surface and this is the
+     * operator's; a cross-call would make one screen's refactor the other's regression. What
+     * prevents the two copies from drifting is not the sharing -- it is
+     * `PlatformCrossTenantBreakdownTest::test_a_single_store_platform_folds_referers_exactly_as_the_merchant_screen_does`,
+     * which drives BOTH producers over the same awkward referers on a one-store platform and
+     * compares the labels. A behavioural assertion catches a divergence a shared helper would only
+     * have made impossible in one direction, and it keeps working if either side is rewritten.
+     */
+    private static function deviceKey(mixed $raw): string
+    {
+        return trim((string) ($raw ?? ''));
+    }
+
+    private static function deviceLabel(string $key): string
+    {
+        return $key === '' ? __('Device not recorded') : $key;
+    }
+
+    /** `''` for no referer, `'?'` for one that is not a URL, else the lower-cased host. */
+    private static function refererHostKey(mixed $raw): string
+    {
+        $referer = trim((string) ($raw ?? ''));
+
+        if ($referer === '') {
+            return '';
+        }
+
+        $host = parse_url($referer, PHP_URL_HOST);
+
+        // An unparseable referer is not a host and must not be printed as one.
+        return is_string($host) && $host !== '' ? strtolower($host) : '?';
+    }
+
+    private static function refererHostLabel(string $key): string
+    {
+        return match ($key) {
+            '' => __('No referring page recorded'),
+            '?' => __('Referring page could not be read'),
+            default => $key,
+        };
+    }
+
+    /**
+     * REFERRING PAGES, ACROSS TENANTS -- `P05-14` / `GAP-162`, released by `D-N41`.
+     *
+     * ONE RANKING FOR THE WHOLE PLATFORM. The read groups by `referer` alone and never by store,
+     * so the list is the platform's own biggest referrers rather than an assembly of per-store
+     * lists -- see the cap constants above for why that is the decision and why the remainder is a
+     * row rather than a sentence.
+     *
+     * THE FOLD IS IN PHP AND HAS TO BE. SQL groups NULL and the empty string apart, and the host
+     * is reduced from a full URL, which SQLite cannot do at all -- so two distinct URLs on one host
+     * are one row here exactly as they are on the merchant screen.
+     *
+     * ONE ORDERER. The buckets are formed AFTER the read, and two absences can merge into a bucket
+     * larger than the named one, so the engine's `order by total` cannot decide the ranking it
+     * returns -- `arsort()` does. The merchant twin records why there must not be two: with both,
+     * reverting either leaves the other producing the right answer and neither mutation can be
+     * caught.
+     *
+     * NO HOST IS FILED UNDER A MARKETING CHANNEL, the same refusal as the merchant screen: that
+     * would need a maintained list of search and social domains, and a visit filed under the wrong
+     * channel is worse than one shown under its own domain.
+     *
+     * @param  list<int>  $storeIds
+     * @param  int  $visits  the window's page-view count, read ONCE in `forPlatform()` so this
+     *                       table's remainder row and the Page views tile cannot disagree
+     * @return array{rows: list<array{label: string, count: string}>, period: string, hint: string}
+     */
+    private static function channels(array $storeIds, CarbonImmutable $now, int $visits): array
+    {
+        if ($storeIds === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store exists yet, so there is nothing to count.'),
+            ];
+        }
+
+        [$from, $to] = self::recentBounds($now);
+
+        /*
+         * MAX + 1, SO "EXACTLY FULL" IS DISTINGUISHABLE FROM "MORE THAN FITS". Reading MAX and
+         * testing `>= MAX` told a reader with precisely 500 distinct referring pages that the list
+         * was truncated when it was not, which trains them to ignore the sentence.
+         */
+        $raw = self::groupedVisits($storeIds, $from, $to, 'referer', self::MAX_REFERER_ROWS + 1);
+        $capped = count($raw) > self::MAX_REFERER_ROWS;
+
+        if ($capped) {
+            $raw = array_slice($raw, 0, self::MAX_REFERER_ROWS);
+        }
+
+        $hosts = [];
+
+        foreach ($raw as $row) {
+            $key = self::refererHostKey($row->bucket ?? null);
+
+            $hosts[$key] = ($hosts[$key] ?? 0) + (int) $row->total;
+        }
+
+        arsort($hosts);
+
+        $rows = [];
+
+        foreach ($hosts as $host => $count) {
+            $rows[] = [
+                'label' => self::refererHostLabel((string) $host),
+                'count' => self::ltr(number_format($count)),
+            ];
+        }
+
+        $remainder = $capped ? max(0, $visits - array_sum($hosts)) : 0;
+
+        if ($remainder > 0) {
+            $rows[] = [
+                'label' => __('All other referring pages'),
+                'count' => self::ltr(number_format($remainder)),
+            ];
+        }
+
+        $notes = [];
+
+        if ($rows === []) {
+            $notes[] = __('No visits were recorded in this period, so there is no referrer breakdown. Nothing is estimated.');
+        } else {
+            $notes[] = self::visitsMeaning();
+            $notes[] = __('Each line is the host the visitor\'s browser named, counted across every store. No host is filed under a marketing channel: that would need a maintained list of search and social domains, and a visit filed under the wrong channel is worse than one shown under its own domain. A store\'s own domain appears here when a shopper moved between its pages.');
+            $notes[] = __('A visit with no referring page is shown as not recorded, NOT as direct: a privacy setting, an in-app browser, a bookmark or an HTTPS-to-HTTP hop all remove it.');
+            $notes[] = __('This is ONE ranking across every store and not a ranking per store, so a store that supplies many of the platform\'s referring pages can fill the list.');
+        }
+
+        if ($remainder > 0) {
+            $notes[] = __('Only the :count most common referring pages were read individually; everything below that is carried in the "All other referring pages" row, so the column still adds up to the page views for this period.', [
+                'count' => self::ltr(number_format(self::MAX_REFERER_ROWS)),
+            ]);
+        } elseif ($capped) {
+            $notes[] = __('Only the :count most common referring pages were read, so a rarely used referring page may not be represented in any row.', [
+                'count' => self::ltr(number_format(self::MAX_REFERER_ROWS)),
+            ]);
+        }
+
+        return [
+            'rows' => $rows,
+            'period' => self::recentPeriod(),
+            'hint' => implode(' ', $notes),
+        ];
+    }
+
+    /**
+     * DEVICE *BY* REFERRING PAGE, ACROSS TENANTS -- `P05-14`, released by `D-N41`.
+     *
+     * THE CROSS-TAB OF THE TWO BREAKDOWNS BESIDE IT, and it is blocked by -- and released by --
+     * exactly the same decision as `channels`, not by analogy: one of its two axes IS `channels`'
+     * axis. Pairing it with the device axis makes the bucket count larger and never smaller, so it
+     * could not have been buildable while `channels` was not.
+     *
+     * THE COMPOSITE LABEL IS BUILT HERE AND NOWHERE ELSE, so the screen and the file cannot
+     * disagree about what a pair is called. The two parts also travel separately, because the
+     * export writes them as their own columns.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{label: string, device: string, channel: string, count: string}>, period: string, hint: string}
+     */
+    private static function deviceChannels(array $storeIds, CarbonImmutable $now, int $visits): array
+    {
+        if ($storeIds === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store exists yet, so there is nothing to count.'),
+            ];
+        }
+
+        [$from, $to] = self::recentBounds($now);
+
+        $raw = self::groupedVisits($storeIds, $from, $to, ['device', 'referer'], self::MAX_DEVICE_CHANNEL_ROWS + 1);
+        $capped = count($raw) > self::MAX_DEVICE_CHANNEL_ROWS;
+
+        if ($capped) {
+            $raw = array_slice($raw, 0, self::MAX_DEVICE_CHANNEL_ROWS);
+        }
+
+        /*
+         * FOLDED IN PHP, which is not optional: SQL groups NULL and the empty string apart on BOTH
+         * columns, so one absence can arrive as up to four rows.
+         */
+        $pairs = [];
+
+        foreach ($raw as $row) {
+            $key = self::deviceKey($row->bucket0 ?? null)."\x00".self::refererHostKey($row->bucket1 ?? null);
+
+            $pairs[$key] = ($pairs[$key] ?? 0) + (int) $row->total;
+        }
+
+        arsort($pairs);
+
+        $rows = [];
+
+        foreach ($pairs as $key => $count) {
+            [$deviceKey, $hostKey] = explode("\x00", (string) $key, 2);
+
+            $rows[] = [
+                'label' => self::deviceLabel($deviceKey).' — '.self::refererHostLabel($hostKey),
+                'device' => self::deviceLabel($deviceKey),
+                'channel' => self::refererHostLabel($hostKey),
+                'count' => self::ltr(number_format($count)),
+            ];
+        }
+
+        $remainder = $capped ? max(0, $visits - array_sum($pairs)) : 0;
+
+        if ($remainder > 0) {
+            $rows[] = [
+                'label' => __('All other pairs'),
+                'device' => __('All other pairs'),
+                'channel' => __('All other pairs'),
+                'count' => self::ltr(number_format($remainder)),
+            ];
+        }
+
+        if ($rows === []) {
+            return [
+                'rows' => [],
+                'period' => self::recentPeriod(),
+                'hint' => __('No visits were recorded in this period, so there is no breakdown by device and referring page. Nothing is estimated.'),
+            ];
+        }
+
+        $notes = [
+            self::visitsMeaning(),
+            __('Each row is one device paired with one referring page, so a device appears once per referring page it arrived from.'),
+            __('There is no link in this product between a page view and an order, so no row here can be turned into a conversion rate.'),
+            __('This is ONE ranking across every store and not a ranking per store, so a store that supplies many of the platform\'s referring pages can fill the list.'),
+        ];
+
+        if ($remainder > 0) {
+            $notes[] = __('Only the :count most common device and referring-page pairs were read individually; everything below that is carried in the "All other pairs" row, so the column still adds up to the page views for this period.', [
+                'count' => self::ltr(number_format(self::MAX_DEVICE_CHANNEL_ROWS)),
+            ]);
+        } elseif ($capped) {
+            $notes[] = __('Only the :count most common device and referring-page pairs were read, so a rare pair may not be represented in any row.', [
+                'count' => self::ltr(number_format(self::MAX_DEVICE_CHANNEL_ROWS)),
+            ]);
+        }
+
+        return [
+            'rows' => $rows,
+            'period' => self::recentPeriod(),
+            'hint' => implode(' ', $notes),
+        ];
+    }
+
+    /**
+     * CAMPAIGN TRAFFIC, ACROSS TENANTS -- `P05-14`, released by `D-N42`.
+     *
+     * `D-N42` asked whether the operator's campaign traffic should be AGGREGATED by label across
+     * tenants -- one row per label, which silently merges unrelated campaigns that happen to share
+     * a name -- or ATTRIBUTED per store, one row per (store, label), which is honest and is a
+     * different figure from the merchant tile. Its third option was to aggregate AND show the store
+     * count beside each label.
+     *
+     * **DECIDED 2026-12-06, under this session's authority to decide a product default rather than
+     * leave an approved requirement unbuilt: the third.** One row per label keeps the figure the
+     * same shape and the same name as the merchant tile, which is what *"the same metrics across
+     * tenants"* asks for. The hazard in plain aggregation is real and is exactly the one `D-N42`
+     * names -- `spring` in nine stores is nine campaigns and one row -- so the number of stores is
+     * printed beside the row and the merge becomes visible instead of hidden. Per-store attribution
+     * is refused for this panel because it multiplies the rows by tenants and turns a platform
+     * figure into a per-store table that the row cap then truncates by store rather than by
+     * traffic.
+     *
+     * SO THE READ GROUPS BY `store_id` AND `url`, and the store axis exists ONLY to count the
+     * distinct stores behind each label. No store is named, which matters: a campaign tag is
+     * visitor-authored text, and pairing it with a named tenant on a shared screen would publish a
+     * merchant's campaign vocabulary beside their identity for no reporting gain.
+     *
+     * THREE CLAIMS THIS REFUSES, inherited whole from the merchant twin because they are properties
+     * of the data and not of the scope: no attribution and no campaign revenue (nothing links a
+     * visit row to an order row -- `D-N33`); it counts LANDINGS and not people or sessions; and
+     * last-touch is not assumed, only the request that actually carried the tag is counted.
+     *
+     * NO REMAINDER ROW HERE, unlike the two breakdowns above. They partition every page view in the
+     * window, so what the cap leaves out is computable from the window's own total. This panel
+     * counts only the views that arrived carrying a tag, and how many tagged views lie beyond the
+     * cap cannot be known without reading past it -- so the cap is stated in words and no number is
+     * invented for it.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{label: string, stores: string, detail: string, count: string}>, period: string, hint: string}
+     */
+    private static function campaigns(array $storeIds, CarbonImmutable $now): array
+    {
+        if ($storeIds === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store exists yet, so there is nothing to count.'),
+            ];
+        }
+
+        [$from, $to] = self::recentBounds($now);
+
+        /*
+         * THE PRE-FILTER IS A SUPERSET, DELIBERATELY. `LIKE '%utm%'` narrows the read cheaply and
+         * decides nothing: what counts as a tag is settled by parsing the query string, so
+         * `/products/autumn-outmoded-hat` is read and then dropped. A tighter SQL pattern would
+         * have to reason about LIKE's own `_` wildcard and could silently MISS campaign traffic,
+         * which is the worse failure of the two. Without it the cap would be spent on untagged
+         * storefront URLs and campaign traffic would be dropped systematically.
+         */
+        $raw = self::groupedVisits(
+            $storeIds,
+            $from,
+            $to,
+            ['store_id', 'url'],
+            self::MAX_CAMPAIGN_URL_ROWS + 1,
+            '%utm%',
+            'url',
+        );
+
+        $capped = count($raw) > self::MAX_CAMPAIGN_URL_ROWS;
+
+        if ($capped) {
+            $raw = array_slice($raw, 0, self::MAX_CAMPAIGN_URL_ROWS);
+        }
+
+        $buckets = [];
+        $storesPerLabel = [];
+
+        foreach ($raw as $row) {
+            $tags = self::campaignTags((string) ($row->bucket1 ?? ''));
+
+            if ($tags === null) {
+                continue;
+            }
+
+            [$source, $campaign] = $tags;
+
+            // A campaign name and a source are different questions and both are shown; a
+            // half-tagged link keeps its own row, because half-tagged links are what people paste.
+            $label = $campaign === '' ? $source : $campaign.' — '.$source;
+
+            $buckets[$label] = ($buckets[$label] ?? 0) + (int) $row->total;
+            $storesPerLabel[$label][(int) ($row->bucket0 ?? 0)] = true;
+        }
+
+        arsort($buckets);
+
+        $rows = [];
+
+        foreach ($buckets as $label => $count) {
+            $rows[] = [
+                /*
+                 * THE LABEL IS ISOLATED BECAUSE A VISITOR WROTE IT. Blade's `{{ }}` escapes the
+                 * HTML, so this is not an injection -- what `e()` does NOT neutralise is a Unicode
+                 * BIDI OVERRIDE, which is not markup and survives escaping intact: a tag carrying
+                 * one reorders the glyphs of whatever follows it, including the rows after it.
+                 * `ltr()` wraps the value in an ISOLATE, so the worst a crafted tag can do is
+                 * scramble its own cell. It is also the ordinary bilingual fix.
+                 */
+                'label' => self::ltr((string) $label),
+                'stores' => self::ltr(number_format(count($storesPerLabel[$label] ?? []))),
+                /*
+                 * THE SAME TWO VALUES THE SCREEN'S THIRD COLUMN SHOWS, COMPOSED ONCE, FOR THE FILE.
+                 * `FigureCsv::breakdownRows()` writes a label and a count; the store count is the
+                 * `D-N42` disclosure that makes a merged label visible, so a download without it
+                 * would carry a number belonging to no single campaign. It is composed here rather
+                 * than in the handler so the file and the panel cannot name the same row
+                 * differently -- the omission this screen's export has already made three times.
+                 */
+                'detail' => __('used by :count store(s)', [
+                    'count' => number_format(count($storesPerLabel[$label] ?? [])),
+                ]),
+                'count' => self::ltr(number_format($count)),
+            ];
+        }
+
+        $notes = [];
+
+        if ($rows === []) {
+            $notes[] = __('No visit in this period arrived on a link carrying campaign tags, so there is nothing to break down. Nothing is estimated.');
+        } else {
+            $notes[] = __('Each line counts landings: requests that arrived carrying campaign tags. It is not a count of people or of sessions, and a visitor who arrives on a tagged link and then browses further adds one line here and several page views to the figure above, so the two are not comparable.');
+            $notes[] = __('No order is linked to a campaign anywhere in the data, so this cannot say what a campaign earned and no revenue figure is offered. It reports arrivals only.');
+            $notes[] = __('A link tagged with a source but no campaign name is shown under its source alone.');
+            $notes[] = __('Campaign tags are written by whoever shared the link, and the same tag can be used by several stores for unrelated campaigns. Each line adds up every store that used the tag, and the Stores column says how many that is, so a line whose Stores figure is above one is not one campaign.');
+        }
+
+        if ($capped) {
+            $notes[] = __('Only the :count most common tagged landing addresses were read, so a rarely used tagged link may not be represented in any row.', [
+                'count' => self::ltr(number_format(self::MAX_CAMPAIGN_URL_ROWS)),
+            ]);
+        }
+
+        return ['rows' => $rows, 'period' => self::recentPeriod(), 'hint' => implode(' ', $notes)];
+    }
+
+    /**
+     * The `[source, campaign]` a URL carries, or NULL when it carries no usable tag.
+     *
+     * A campaign with no SOURCE returns null: `utm_campaign=spring` alone names a campaign but not
+     * where it ran, and a row labelled only `spring` would sit beside rows labelled
+     * `spring — newsletter` and read as a third channel.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    private static function campaignTags(string $url): ?array
+    {
+        $query = parse_url($url, PHP_URL_QUERY);
+
+        if (! is_string($query) || $query === '') {
+            return null;
+        }
+
+        parse_str($query, $parameters);
+
+        $values = [];
+
+        foreach (['utm_source', 'utm_campaign'] as $tag) {
+            $raw = $parameters[$tag] ?? '';
+            // An array-shaped parameter (`utm_source[]=x`) is not a tag; `trim` would fatal on it.
+            $values[$tag] = is_string($raw) ? trim($raw) : '';
+        }
+
+        if ($values['utm_source'] === '') {
+            return null;
+        }
+
+        return [$values['utm_source'], $values['utm_campaign']];
+    }
+
+    /**
+     * CONVERSION, ACROSS TENANTS -- `P05-14`, and the one figure on this screen whose BASIS is a
+     * question somebody else has to answer.
+     *
+     * `D-N32` is open on what a conversion rate should divide BY. The requirement expects visitors
+     * or sessions; the storefront records one row per request, no visit is linked to the order it
+     * led to, and WITHDRAWING the tile is one of that decision's three registered options. The
+     * previous reading of `P05-14` therefore left this counterpart unbuilt, so that the contested
+     * basis would not reach a second screen.
+     *
+     * **BUILT ON 2026-12-06, AND NOTHING ABOUT THE BASIS IS DECIDED HERE.** The basis is already
+     * shipped: `MerchantAnalyticsFigures::conversion()` has divided orders by page views on the
+     * merchant screen since P5-4b, with its disclosure, and `PHASE-05-METRIC-DEFINITIONS.md` §13 is
+     * where that definition lives and where `D-N32` is recorded. The requirement is *"the same
+     * metrics across tenants"*; showing the operator the same quantity under the same name invents
+     * no definition, and a withdrawal under `D-N32`(c) removes this tile with its twin rather than
+     * leaving one behind. What engineering may not do is redefine the figure, and this does not.
+     *
+     * ONE THING IS GENUINELY HARDER ACROSS TENANTS, AND IT IS NOT THE BASIS. Page views are
+     * attributed per store and a store that has never logged one contributes NO denominator -- so
+     * dividing every store's orders by only some stores' page views would overstate the platform's
+     * rate by an unbounded amount, for a reason that has nothing to do with `D-N32`. **So the
+     * numerator is restricted to the stores that have logged a page view, and the stores left out
+     * are COUNTED AND DISCLOSED** -- the same choice `payments()` makes for a store the ledger
+     * cannot vouch for, and the reason this method takes the attribution read rather than the plain
+     * order count. The denominator needs no restriction: a store with no visit row anywhere has
+     * none inside the window either, so the window's page-view total already belongs to exactly
+     * the included stores.
+     *
+     * NO VISITS MEANS NO RATIO, not zero per cent: dividing by nothing is undefined, and a platform
+     * whose visit log is empty would otherwise be told its conversion is 0%, which reads as a
+     * failure rather than as no data.
+     *
+     * NO BASELINE AND NO TREND. The merchant tile compares against the previous equally long window
+     * and suppresses the comparison when that window reaches back past page-view coverage. Across
+     * tenants the suppression test would have to hold for every store at once, and a platform trend
+     * computed from a denominator whose store set changed between the two windows would report a
+     * movement in coverage as a movement in conversion. That is the figure this method refuses to
+     * print, so no comparison is offered at all.
+     *
+     * @param  list<int>  $storeIds
+     * @param  array{visits: int, storeIds: list<int>, latestStart: ?CarbonImmutable, withoutAnyView: int}  $attribution
+     */
+    private static function conversion(array $storeIds, CarbonImmutable $now, array $attribution): CaveatedFigure
+    {
+        if ($storeIds === []) {
+            return self::nothingYet(__('No store exists yet, so there is nothing to divide.'));
+        }
+
+        [$from, $to] = self::recentBounds($now);
+
+        $meaning = [
+            __('Orders divided by storefront page views in this period, across the stores whose page views are recorded.'),
+            self::visitsMeaning(),
+            __('The same basis as the merchant screen\'s own conversion figure: one page view per request, and every order the store took, including orders entered by hand and taken at a point of sale. No page view is linked to the order it led to anywhere in this product, so this is not a funnel.'),
+        ];
+
+        if ($attribution['withoutAnyView'] > 0) {
+            $meaning[] = __('Stores left out of both halves of this rate because they have never logged a page view: :count. Counting their orders against other stores\' page views would raise the rate for a reason that has nothing to do with selling.', [
+                'count' => self::ltr(number_format($attribution['withoutAnyView'])),
+            ]);
+        }
+
+        if ($attribution['latestStart'] !== null && $attribution['latestStart']->startOfDay()->greaterThan($from->startOfDay())) {
+            $meaning[] = __('Page views are attributed to individual stores only from :date, the latest start among the stores that have logged one, so the lower half of this rate covers only part of the period.', [
+                'date' => self::ltr($attribution['latestStart']->locale(app()->getLocale())->isoFormat('D MMM YYYY')),
+            ]);
+        }
+
+        if ($attribution['visits'] <= 0) {
+            return CaveatedFigure::of(null, self::recentPeriod(), [], array_merge($meaning, [
+                __('No page views were recorded in this period, so there is nothing to divide by.'),
+            ]));
+        }
+
+        $orders = $attribution['storeIds'] === [] ? 0 : (int) \App\Models\Order::query()
+            ->whereIn('store_id', $attribution['storeIds'])
+            ->whereBetween('order_date', [$from, $to])
+            ->toBase()
+            ->count();
+
+        $rate = ($orders / $attribution['visits']) * 100;
+
+        if ($orders > $attribution['visits']) {
+            $meaning[] = __('There are more orders than recorded page views, so some orders arrived by a route that logs no page view.');
+        }
+
+        /* A RATIO OF TWO COUNTS, so no money caveat applies; what limits it -- the stores left out
+           and when attribution began -- is stated above and neither is a `MetricCaveat` key,
+           because the vocabulary has none for page-view coverage. */
+        return CaveatedFigure::of(
+            // Two decimals, because a real storefront rate is commonly under 5% and whole numbers
+            // hide it. The merchant tile's own precision, so the two cannot read differently.
+            self::ltr(number_format($rate, 2).'%'),
+            self::recentPeriod(),
+            [],
+            $meaning,
+        );
+    }
+
+    /**
+     * COUPON DISCOUNTS GIVEN, ACROSS TENANTS -- `P05-14`, and the blocker it was declared under is
+     * REFUTED.
+     *
+     * **THE DECLARED GATE WAS THE WRONG FACT.** `P05-14`'s Gap and
+     * `MerchantAndPlatformFigureParityTest` both recorded this figure as blocked because
+     * `order_coupon_details` carries no `store_id`, so a redemption could not be attributed to a
+     * store. The column really is absent -- measured, and still asserted as a premise. It is not
+     * the gate: `CouponRedemption::for()` has never queried that table directly. It joins from
+     * `orders`, takes its tenant predicate from the order, and its own docblock says exactly that;
+     * `windowIsFullyRecorded()` already has a cross-tenant branch which decides coverage PER STORE
+     * and ANDs the answers, written for this case. So attribution across tenants was built before
+     * the gate was written, and nothing here adds a query.
+     *
+     * WHAT IS TRUE, and is the reason the figure is usually withheld rather than shown: the window
+     * is authoritative only if EVERY included store's redemption records are complete for it. One
+     * store still carrying pre-fix history (P4-F134 under-counted, P4-F135 over-counted, and
+     * history is deliberately not backfilled by owner decision D1) makes the summed figure carry
+     * those errors too -- so across many tenants the honest answer will often be "we cannot say",
+     * with the reason. That state is not a failure of this panel; it is the one the merchant tile
+     * has shipped since P5-5, and a merchant shown a figure beside a sentence saying it cannot be
+     * trusted reads the figure.
+     *
+     * PER CURRENCY AND NEVER SUMMED, which is why this is a rows block where the merchant twin is a
+     * tile. Decision 1 of this class: a cross-tenant money figure is a SET of per-currency amounts.
+     * `total()` is not called -- on a multi-currency platform it throws by design, and the answer
+     * it would give does not exist for want of a historical exchange rate.
+     *
+     * THE SCOPE IS EVERY STORE AND NOT THE LEDGER'S INCLUDED SET. A coupon redemption is recorded
+     * on `order_coupon_details`, not on `store_order_financials`, so `LedgerCoverage` says nothing
+     * about whether a redemption was logged -- excluding a store for want of a financial row would
+     * drop coupons for a reason that has nothing to do with coupons. Coverage here is
+     * `CouponRedemptionCoverage`'s, inside the metric.
+     *
+     * THE CAVEAT SENTENCES ARE THE METRIC'S OWN, WHOLE. `FLOAT_PRECISION` is unconditional --
+     * `order_coupon_details.coupon_discount_amount` is a FLOAT -- and one of the two coupon caveats
+     * always applies. A rows block has no carrier to derive its words from, so they are appended
+     * from `caveatMessages()` rather than restated here: a hand-written subset is the per-view
+     * omission `CaveatedFigure` exists to prevent, wearing a different hat.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{currency: string, amount: string}>, period: string, hint: string}
+     */
+    private static function redemptions(array $storeIds, CarbonImmutable $now): array
+    {
+        if ($storeIds === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store exists yet, so there is nothing to total. Nothing is reconstructed.'),
+            ];
+        }
+
+        $result = (new CouponRedemption())->for(
+            MetricScope::stores($storeIds),
+            self::recentWindow($now),
+        );
+
+        if (! $result->isAuthoritative()) {
+            /*
+             * WITHHELD, WITH THE REASON AND WITH THE COUNT OF STORES BEHIND IT. "Not authoritative"
+             * is one verdict over every store, and an operator cannot act on it without knowing
+             * whether it is one tenant's history or all of them -- so the stores whose records
+             * cannot vouch for this window are counted here. The count is read from
+             * `CouponRedemptionCoverage`, the same source the metric's own verdict comes from, so
+             * the sentence and the verdict cannot disagree.
+             */
+            $incomplete = 0;
+
+            foreach ($storeIds as $storeId) {
+                $coverage = CouponRedemptionCoverage::forStore((int) $storeId);
+
+                $completeFrom = $coverage->completeFrom();
+
+                if (! $coverage->isComplete()
+                    && ($completeFrom === null || $completeFrom->greaterThan(self::recentBounds($now)[0]))) {
+                    $incomplete++;
+                }
+            }
+
+            $notes = [__('Coupon redemptions are recorded in full only for part of this period in at least one store, so no cross-store total is shown. Earlier redemptions are not reconstructed, and a total that mixed a complete store with an incomplete one would carry the incomplete store\'s errors without saying so.')];
+
+            if ($incomplete > 0) {
+                $notes[] = __('Stores whose coupon records cannot vouch for the whole of this period: :count.', [
+                    'count' => self::ltr(number_format($incomplete)),
+                ]);
+            }
+
+            return [
+                'rows' => [],
+                'period' => self::recentPeriod(),
+                'hint' => implode(' ', array_merge($notes, $result->caveatMessages())),
+            ];
+        }
+
+        $byCurrency = $result->byCurrency();
+
+        // Deterministic order, for the reason `payments()` and `profit()` record: `GROUP BY`
+        // guarantees none.
+        ksort($byCurrency);
+
+        $rows = [];
+
+        foreach ($byCurrency as $currency => $amount) {
+            $rows[] = [
+                'currency' => MoneyText::currencyLabel((string) $currency),
+                'amount' => self::ltr(number_format($amount, 2)),
+            ];
+        }
+
+        $notes = [__('What coupons cost every store in this period, read from the coupon records attached to each order. Each currency is shown on its own line and the lines are NOT added together: converting them would need the exchange rate on each order\'s own date, and no such record exists.')];
+
+        if (array_key_exists(MetricResult::UNKNOWN_CURRENCY, $byCurrency)) {
+            $notes[] = self::unknownCurrencyRowNote();
+        }
+
+        return [
+            'rows' => $rows,
+            'period' => self::recentPeriod(),
+            'hint' => implode(' ', array_merge($notes, $result->caveatMessages())),
+        ];
+    }
+
+    /**
+     * THE ONE SENTENCE EVERY VISIT-DERIVED FIGURE ON THIS SCREEN CARRIES.
+     *
+     * Extracted from `visits()` when `channels`, `deviceChannels` and `conversion` arrived and
+     * needed the same words: four surfaces quoting one sentence is one translation and one claim,
+     * and four copies of it is how a screen comes to describe the same count two ways.
+     */
+    private static function visitsMeaning(): string
+    {
+        return __('Page views of every store\'s storefront, counted once per request. It is not a count of people: the same visitor browsing five pages is five, and automated traffic such as search-engine crawlers and link previews is included.');
+    }
+
+    /**
+     * WHEN PAGE-VIEW ATTRIBUTION BEGAN, WHICH STORES HAVE NEVER LOGGED ONE, AND HOW MANY VIEWS THE
+     * WINDOW HOLDS -- read ONCE for the whole screen.
+     *
+     * Three figures now depend on these: the Page views tile, the two breakdowns whose remainder
+     * row is the window's total minus what their rows hold, and the conversion rate whose
+     * numerator is restricted to the attributed stores. Reading them per figure would let the
+     * remainder row disagree with the tile above it, which is the defect this screen exists to
+     * avoid rather than one it may introduce.
+     *
+     * TWO AGGREGATE STATEMENTS, NO ROW LOADED. The grouped scan returns at most one row per store.
+     * It is computed over ALL TIME and not over the window, because the question is when recording
+     * started, not what happened lately.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{visits: int, storeIds: list<int>, latestStart: ?CarbonImmutable, withoutAnyView: int}
+     */
+    private static function visitAttribution(array $storeIds, CarbonImmutable $now): array
+    {
+        if ($storeIds === []) {
+            return ['visits' => 0, 'storeIds' => [], 'latestStart' => null, 'withoutAnyView' => 0];
+        }
+
+        [$from, $to] = self::recentBounds($now);
+
+        $visits = (int) Visit::query()
+            ->whereIn('store_id', $storeIds)
+            ->whereBetween('created_at', [$from, $to])
+            ->toBase()
+            ->count();
+
+        $starts = Visit::query()
+            ->whereIn('store_id', $storeIds)
+            ->selectRaw('store_id, MIN(created_at) as first_seen')
+            ->groupBy('store_id')
+            ->toBase()
+            ->get();
+
+        $latestStart = null;
+        $attributed = [];
+
+        foreach ($starts as $row) {
+            $attributed[] = (int) ($row->store_id ?? 0);
+
+            if (($raw = $row->first_seen ?? null) === null) {
+                continue;
+            }
+
+            $seen = CarbonImmutable::parse($raw);
+
+            if ($latestStart === null || $seen->greaterThan($latestStart)) {
+                $latestStart = $seen;
+            }
+        }
+
+        return [
+            'visits' => $visits,
+            'storeIds' => $attributed,
+            'latestStart' => $latestStart,
+            'withoutAnyView' => count($storeIds) - $starts->count(),
         ];
     }
 

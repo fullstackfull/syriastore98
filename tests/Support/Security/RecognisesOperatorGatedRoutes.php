@@ -3,6 +3,7 @@
 namespace Tests\Support\Security;
 
 use App\Http\Middleware\DocumentationEditorialAccessOnly;
+use App\Http\Middleware\KycReviewerOnly;
 use App\Http\Middleware\PlatformOperatorOnly;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
@@ -104,6 +105,16 @@ trait RecognisesOperatorGatedRoutes
             . 'permission and the documentation_reviewers delegation lookup. Owner ruling I10/I19; '
             . 'the only principal it admits that PlatformOperatorOnly did not is a user holding '
             . 'that permission AND an unrevoked delegation row, which only the operator can write.',
+        KycReviewerOnly::class =>
+            'App\Support\Kyc\KycAccess::permitsReview() — `instanceof User` first, then '
+            . 'UserPolicy::isOperator() returning true, BEFORE the KycReviewers::isDelegate() '
+            . 'lookup. Owner-delegated ruling J31; the only principal it admits that '
+            . 'PlatformOperatorOnly did not is a user holding Review Store Verification AND an '
+            . 'unrevoked kyc_reviewers row, which only the operator can write. Its decision door '
+            . 'is NARROWER still — KycAccess::permitsReviewOf() adds a conflict-of-interest clause '
+            . 'so a delegate cannot approve a verification of their own tenant — but that is a '
+            . 'per-RECORD check inside the handler, not part of what admits a principal to the '
+            . 'screen, which is what this list is about.',
     ];
 
     /** @return list<class-string> */

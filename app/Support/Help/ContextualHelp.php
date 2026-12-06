@@ -3,6 +3,7 @@
 namespace App\Support\Help;
 
 use App\Support\Docs\DocumentationLibrary;
+use App\Support\Docs\DocumentationVideo;
 
 /**
  * PHASE 06 `SUPPORT-002` — «مساعدة سياقية» : THE HELP FOR THE SCREEN THE MERCHANT IS ON.
@@ -248,6 +249,39 @@ final class ContextualHelp
             'your-account/money-and-payouts',
             'your-account/verify-your-identity',
         ],
+        /*
+         * `messaging` — THE LAST DEFERRAL IN THIS MAP, CLOSED 2026-12-06 BY DECISION RATHER THAN
+         * BY A SECOND MEASUREMENT.
+         *
+         * `lynomia` was the one entry in `SEGMENTS_WITH_NO_MERCHANT_HELP` that was a DEFERRAL and
+         * not a statement — 33 screens, the largest single gap left, declared because *"writing
+         * [an article] would mean describing a module this slice has not driven"*. That reason was
+         * honest and it was also a reason that never expires on its own, which is exactly the
+         * shape the December directive refuses: a conservative choice that leaves an approved
+         * requirement permanently unbuilt. So the module was read and four bilingual articles were
+         * written from its own screens — the connection states, the shared inbox's assignment
+         * model, the audience/template/campaign order of work, and the consent distinction between
+         * an order update and an offer.
+         *
+         * THE KEY IS `messaging` AND NOT `lynomia`, FOR THE SAME REASON `overview` IS NOT
+         * `dashboard`: a surface key is compiled into the shipped Flutter app, so it must not be a
+         * name this repository's routing table owns, and it must not be a vendor's name either —
+         * the module could be replaced without the merchant's question changing.
+         *
+         * ONE SURFACE FOR ALL 33, INCLUDING THE MODULE'S JSON ENDPOINTS, AND THAT IS NOT
+         * SLOPPINESS. `surfaceForRoute()` compares the whole FIRST dot segment and every one of
+         * these routes is `lynomia.*`, so the map cannot distinguish the module's screens from its
+         * `*.api.*` fragments. Mapping them together is inert rather than wrong: the panel is
+         * rendered by a view, and a JSON endpoint renders none. The alternative — teaching the
+         * resolver a second segment — would change a deliberately asserted property of this class
+         * for no merchant-visible gain.
+         */
+        'messaging' => [
+            'communication-and-marketing/connect-your-store',
+            'communication-and-marketing/conversations-and-your-team',
+            'communication-and-marketing/campaigns-audiences-and-templates',
+            'communication-and-marketing/consent-and-what-you-may-send',
+        ],
     ];
 
 
@@ -269,12 +303,18 @@ final class ContextualHelp
      * decides which it is; that is the whole mechanism, and it is what stops this requirement
      * drifting back to 16% with a green suite.
      *
-     * ONE ENTRY IS A DEFERRAL AND SAYS SO (`lynomia`, 33 screens). The rest are statements that
-     * the screen should not carry merchant contextual help. Keeping the two in one list with
-     * reasons is deliberate: a separate "to do later" list is a list nobody reads, while a reason
-     * a reader disagrees with is a reason they can act on.
+     * EVERY ENTRY IS NOW A STATEMENT THAT THE SCREEN SHOULD NOT CARRY MERCHANT CONTEXTUAL HELP,
+     * AND NONE IS A DEFERRAL. This paragraph said the opposite until 2026-12-06 — *"ONE ENTRY IS A
+     * DEFERRAL AND SAYS SO (`lynomia`, 33 screens)"* — and keeping a deferral in the same list as
+     * the statements was the right call at the time, for the reason it gave: a separate "to do
+     * later" list is a list nobody reads, while a reason a reader disagrees with is a reason they
+     * can act on. A reader did disagree with it, which is the mechanism working. The module's help
+     * is written and the segment is mapped; see the `messaging` surface.
      *
-     * THE REASONS ARE SHARED CONSTANTS RATHER THAN 104 COPIES of eight sentences -- the same rule
+     * THE REASONS ARE SHARED CONSTANTS RATHER THAN ONE COPY PER ENTRY of eight sentences (the
+     * count was 104 when this was written and is 103 since `lynomia` was mapped; the number is
+     * deliberately not restated here, because a figure duplicated in prose is only safe if
+     * something checks it) -- the same rule
      * CLAUDE.md states for a duplicated figure, applied to prose: one statement, one place to
      * correct it.
      */
@@ -320,12 +360,20 @@ final class ContextualHelp
         . '`getting-started/create-your-account` and is readable in the documentation centre without a '
         . 'panel session.';
 
-    private const WHY_LYNOMIA_DEFERRED =
-        'DEFERRED, and named as a deferral rather than as a decision: 33 screens, the largest single gap '
-        . 'left in this map. `lynomia.*` is the first-party chat and campaign module and this requirement\'s '
-        . 'documentation corpus has no article about it. Writing one would mean describing a module this '
-        . 'slice has not driven, which is the filler `SUPPORT-002`\'s own row warns against -- so it is '
-        . 'declared, counted, and left for whoever covers that module\'s help.';
+    /*
+     * THE `lynomia` DEFERRAL CONSTANT IS GONE, AND ITS ABSENCE IS THE RECORD.
+     *
+     * It read: *"DEFERRED, and named as a deferral rather than as a decision: 33 screens, the
+     * largest single gap left in this map ... declared, counted, and left for whoever covers that
+     * module's help."* That was true when it was written and it was removed on 2026-12-06 by
+     * writing the help rather than by relabelling the gap — the `messaging` surface above carries
+     * the decision. The sentence is quoted here instead of deleted because a reader who finds the
+     * old wording in a document should be able to see what replaced it.
+     *
+     * SO EVERY REMAINING ENTRY IN `SEGMENTS_WITH_NO_MERCHANT_HELP` IS A STATEMENT AND NONE IS A
+     * DEFERRAL, which is a stronger claim than the list made before and is asserted by
+     * `ContextualHelpLynomiaCoverageTest`.
+     */
 
     /** @var array<string, string>  route-name first segment => why it carries no merchant help */
     public const SEGMENTS_WITH_NO_MERCHANT_HELP = [
@@ -439,8 +487,6 @@ final class ContextualHelp
         'password' => self::WHY_SIGN_IN_PLUMBING,
         'verification' => self::WHY_SIGN_IN_PLUMBING,
         'verify-email' => self::WHY_SIGN_IN_PLUMBING,
-        /* lynomia deferred */
-        'lynomia' => self::WHY_LYNOMIA_DEFERRED,
     ];
 
     /**
@@ -595,7 +641,37 @@ final class ContextualHelp
             'contacts' => 'content',
 
             'support_ticket' => 'support',
+            /*
+             * `SUPPORT-001` — THE TEAM SCREEN, ON THE DESK'S OWN SURFACE RATHER THAN A NEW ONE.
+             *
+             * A team is how a merchant decides WHO answers a ticket, so the question a reader
+             * arrives with is answered where the desk itself is explained. A separate surface
+             * would duplicate that explanation and then go stale from the other side — and this
+             * test's own message is the reason it was not padded with a new article instead:
+             * *"padding this map with a surface that does not answer the screen is worse than
+             * declaring the screen unhelped."* `support/your-customers-tickets` does answer it.
+             *
+             * THE SEGMENT IS THE ROUTE NAME'S, `support_team`, WITH AN UNDERSCORE — while the URI
+             * is `support-team` with a hyphen. `surfaceForRoute()` splits the NAME on a dot, so the
+             * hyphenated spelling would never match; `support_ticket` above is the same shape
+             * (`support_ticket/{id}`), and `stockReport` records the same lesson in camel case.
+             */
+            'support_team' => 'support',
+
+            /* `SUPPORT-001` — THE QUEUE SCREEN, on the same surface and for the same reason as the
+               team screen above it: *"what my desk owes and who owes it"* is the desk's own
+               question, and `support/your-customers-tickets` answers it. A fourth support surface
+               would restate the desk's explanation and then drift from it. Underscore again, for
+               the reason spelled out above — the URI is `support-queue` and the name is
+               `support_queue.index`, and this map keys on the NAME. */
+            'support_queue' => 'support',
+
             'support-access' => 'support',
+
+            /* `lynomia` — the first-party chat and campaign module, mapped 2026-12-06 after being
+               the one declared DEFERRAL in this file. See the `messaging` surface for the decision
+               and for why one segment covers all 33 of its routes. */
+            'lynomia' => 'messaging',
             /* `merchant.*` IS THE PLATFORM TALKING TO THE MERCHANT -- help, announcements, release
                notes, notifications and search -- which is what `announcements-and-what-is-new`
                answers. Two of its nine routes are about features and sales channels instead, and
@@ -727,6 +803,38 @@ final class ContextualHelp
         }
 
         return $resolved;
+    }
+
+    /**
+     * `SUPPORT-001`'s VIDEO LIMB, ASKED PER ARTICLE — AND DELIBERATELY NOT A NEW KEY IN THE ARRAY
+     * ABOVE.
+     * =============================================================================================
+     *
+     * `articlesForSurface()`'s row is the shape the FLUTTER APP reads: `SupportHelpEndpointContract
+     * Test` asserts its key list with `assertSame`, and the admin app compiles the names in. Adding
+     * `has_video` there would be a change to a shipped API contract for a badge only the web panel
+     * can draw today, and this project's rules put a material API-compatibility change to the
+     * owner. So the web surfaces ASK, the contract does not move, and the key goes into the
+     * endpoint on the day the app has a screen that reads it — a parity item, recorded rather than
+     * taken.
+     *
+     * The id is the corpus id (`category/slug`), which that row already carries, so this adds one
+     * library lookup and no second source of truth. The locale question is the same one the row
+     * answers: a reader asking for Arabic gets the Arabic article's video, and the English one when
+     * Arabic does not exist, because `DocumentationLibrary::article()` already applies the
+     * fallback — a badge that disagreed with the page it links to would be worse than no badge.
+     */
+    public static function hasVideo(string $id, ?string $locale = null): bool
+    {
+        [$category, $slug] = array_pad(explode('/', $id, 2), 2, '');
+
+        if ($category === '' || $slug === '') {
+            return false;
+        }
+
+        $article = DocumentationLibrary::article(self::normaliseLocale($locale), $category, $slug);
+
+        return $article !== null && DocumentationVideo::isPresent($article['video'] ?? []);
     }
 
     /**

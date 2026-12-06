@@ -150,7 +150,7 @@ final class FigureCsv
      * A breakdown that vanishes from a file reads as a breakdown with no data, which is a different
      * claim from "we recorded no visits in this period".
      *
-     * @param  array{rows: list<array{label: string, count: string}>, period: string, hint: string}  $breakdown
+     * @param  array{rows: list<array{label: string, count: string, detail?: string}>, period: string, hint: string}  $breakdown
      * @return list<list<string>>
      */
     public static function breakdownRows(array $breakdown, string $label): array
@@ -158,6 +158,25 @@ final class FigureCsv
         $rows = [];
 
         foreach ($breakdown['rows'] as $row) {
+            /*
+             * AN OPTIONAL PER-ROW DETAIL, APPENDED TO THE LABEL -- `P05-14`, 2026-12-06.
+             *
+             * A breakdown row is a label and a count, and that was the whole shape until the
+             * operator's cross-tenant campaign panel arrived. Its screen carries a THIRD value per
+             * row -- how many stores used the tag -- and that value is not decoration: `D-N42`'s
+             * whole hazard is that one label can merge unrelated campaigns across tenants, and the
+             * store count is what makes the merge visible. A file that dropped it would state a
+             * number belonging to no single campaign with no way to tell which rows are merged,
+             * which is the omission this class's three other notes each record happening once.
+             *
+             * `detail` is ABSENT on every pre-existing breakdown row, so this adds nothing to any
+             * file that exists today: the merchant's device, referrer, cross-tab, channel and
+             * campaign rows and the operator's device, channel, cross-tab and loyalty rows all
+             * carry label and count only, and `?? ''` leaves their labels byte-identical. A
+             * producer opts in by setting the key.
+             */
+            $detail = trim((string) ($row['detail'] ?? ''));
+
             $rows[] = [
                 /*
                  * THE LABEL IS PLAINED TOO, and until 2026-11-22 only the count was.
@@ -172,7 +191,8 @@ final class FigureCsv
                  * hand. `plain()` is a no-op on every label that was already clean, so this
                  * changes no existing output.
                  */
-                self::plain($label . ' — ' . (string) ($row['label'] ?? '')),
+                self::plain($label . ' — ' . (string) ($row['label'] ?? '')
+                    . ($detail === '' ? '' : ' — ' . $detail)),
                 self::plain((string) ($row['count'] ?? '')),
                 self::plain((string) ($breakdown['period'] ?? '')),
                 self::plain((string) ($breakdown['hint'] ?? '')),

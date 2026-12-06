@@ -164,6 +164,28 @@ final class DowngradeActorCensusTest extends TestCase
          * different rate reddens rather than passing.
          */
         'kyc:expire' => 'ExpireKycVerifications: transitions lapsed KYC documents and records, removing nothing',
+        /*
+         * ADDED 2026-12-06 AT INTEGRATION, both read against `EX-011` and `SAAS-006` before being
+         * declared, as this case's failure message requires -- and read in the SERVICE as well as
+         * the command, because a command that deletes nothing itself can drive something that does.
+         * Measured: `(->|::)delete(`, `forceDelete`, `truncate(` and `(->|::)destroy(` occur ZERO
+         * times in `ReleaseRecoveryNudges`, `SendDueMarketingCampaigns`,
+         * `App\Services\Marketing\RecoveryNudgeReleaser` and
+         * `App\Services\Marketing\CampaignSender`. Neither sweep removes a row of any kind, so
+         * neither can prune merchant content by subscription state, which is what those two
+         * decisions forbid. Both only SEND, and both are gated on the merchant's own switch: the
+         * release sweep runs only for stores whose merchant enabled automation, and the campaign
+         * sweep only claims campaigns the merchant scheduled.
+         *
+         * THEY ARRIVED ON A DIFFERENT BRANCH FROM THIS FILE, which is why they were undeclared: the
+         * marketing lane added two `Schedule::command` lines to `routes/console.php` and this
+         * census lives in `tests/Unit/Saas`, in no part of that lane's per-slice set. The ratchet
+         * did its job -- it reddened at integration with both names in the failure message -- and
+         * the cost of that working is that the declaration is written by whoever merges rather than
+         * by whoever knows the command best, so both entries were written from the source.
+         */
+        'marketing:send-due-campaigns' => 'SendDueMarketingCampaigns: sends campaigns the merchant scheduled, removing nothing',
+        'marketing:release-recovery-nudges' => 'ReleaseRecoveryNudges: sends queued recovery nudges for stores whose merchant enabled automation, removing nothing',
     ];
 
     /** @var array<string, string> command name => class file */
@@ -173,6 +195,8 @@ final class DowngradeActorCensusTest extends TestCase
         'analytics:check-metric-thresholds' => 'app/Console/Commands/CheckMetricThresholds.php',
         'marketing:detect-recovery-candidates' => 'app/Console/Commands/DetectRecoveryCandidates.php',
         'kyc:expire' => 'app/Console/Commands/ExpireKycVerifications.php',
+        'marketing:send-due-campaigns' => 'app/Console/Commands/SendDueMarketingCampaigns.php',
+        'marketing:release-recovery-nudges' => 'app/Console/Commands/ReleaseRecoveryNudges.php',
     ];
 
     /**

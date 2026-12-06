@@ -198,6 +198,47 @@ class BuilderRawQueryVisibilityTest extends TestCase
            and are not `DB::` entry points, so they do not land here; they are covered by
            `ChannelOutboundSyncTest::test_every_statement_in_the_channels_namespace_names_the_tenant`,
            which requires the tenant column to be named in the statement's own SOURCE. */
+            /* 429 -> 435 in app/ on 2026-12-06 [`J31`'s approver limb, lane I]: six `DB::table()`
+               statements in the new {@see \App\Services\Kyc\KycReviewers}. The attribution, and
+               why `kyc_reviewers` has no `store_id` column to name, are recorded against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than restated
+               here -- this file's premise exists to agree with that census, and a second copy of
+               the reasoning is a second thing to go stale.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: not one of the six is builder-raw. They are
+               `where`/`whereNull`/`pluck`/`first`/`update`/`insertGetId` with bound parameters, and
+               the file contains no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw`
+               anywhere -- deliberately: `all()` wants live rows first and takes `orderBy('revoked_at')`
+               ascending (NULLs first on both engines this project runs) rather than the obvious
+               `orderByRaw('revoked_at is null desc')`, which would have bought nothing and added a
+               builder-raw site to two censuses for a sort order. So the invisible-site count below
+               does not move and no new dynamic fragment needs declaring. */
+            /* 427 -> 429 in app/ on 2026-12-06 [`SUPPORT-001`, lane I, same day as the entry
+               below]: TWO `DB::table()` statements in
+               {@see \App\Services\SupportTicketAssignments::handOver()} -- the confined ticket's
+               existing assignment row read, then the one update that re-owns it without touching
+               `response_due_at` (`assign()` restamps that and would clear a breach as a side
+               effect of reassigning a departed colleague's late tickets). Both are declared in
+               `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN` and that file's caller
+               ratchet now covers THREE callers; `$scoped` did not move.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: neither is builder-raw. They are
+               `where`/`first`/`update` with bound parameters, and `app/Services/SupportQueue.php`
+               and `app/Support/SupportAccess/SupportAccessTrail.php` -- the other two files of this
+               slice -- contain no `DB::` entry point at all (both are Eloquent), nor any `DB::raw`,
+               `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw`, so the invisible-site count
+               below does not move and no new dynamic fragment needs declaring. */
+            /* 404 -> 427 in app/ on 2026-12-06 [`SUPPORT-001` / `IAM-001`, lane I]: seventeen
+               `DB::table()` statements in `app/Services/SupportTeams.php` and six in
+               `app/Support/Iam/OperatorDelegations.php`. THE CENSUS THAT MOVED IS THE LIVE ONE AND
+               THE REASON IS KNOWN, which is what this premise's own message asks for: the
+               attribution is recorded against `RawQueryTenancyInventoryTest`'s own assertion, with
+               the note that both censuses had been red for two commits before anybody ran this
+               directory.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: not one of the twenty-three is builder-raw.
+               They are `where`/`whereIn`/`insert`/`update`/`delete`/`insertGetId` with bound
+               parameters, and neither file contains `DB::raw`, `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw` anywhere -- so the invisible-site count below does not
+               move and neither file needs a dynamic-fragment declaration. The one new declaration
+               in this file comes from `P05-14` instead, and is `PlatformAnalyticsFigures`'. */
             /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
@@ -609,6 +650,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                is only the entry-point total. The `store_id` predicate is on the same statement,
                and `RawQueryTenancyInventoryTest`'s per-table map records that `orders` gains a
                site with its no-`store_id` count unchanged. */
+            /* HAND-OFF, 2026-12-06 [lane I, re-derivation asked for at the `D-29` hand-off]:
+               the integrator reports this premise re-pointed to **437** for `app/` on the
+               integration tree, after folding in five deltas from two lanes that are not on this
+               branch. 427 is the MEASURED reading of THIS branch and is left standing, because the
+               merge resolution is a re-measurement and not `437 + 23`: the paragraph four comments
+               above records a lane doing exactly that arithmetic and being wrong, and the two
+               readings BRACKET rather than add whenever any delta is shared. What the integrator
+               needs from here is the attribution, which arithmetic cannot recover: this branch adds
+               **23** `app/` entry points, all named above (17 in `app/Services/SupportTeams.php`,
+               6 in `app/Support/Iam/OperatorDelegations.php`), and **one** builder-raw site, the
+               `ApprovalEligibility` conjunctive `whereRaw` that moves the three figures below by one
+               each. `D-29` adds none: `App\Services\Kyc\KycWithdrawalRestriction` holds no `DB::`
+               entry point and no raw fragment at all -- measured, not assumed. */
             ['app' => 496, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
@@ -640,6 +694,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
 
         $this->assertSame(
             [
+                /* 87 -> 88 on 2026-12-06 [lane I, `IAM-003`]: ONE builder-raw line,
+                   `App\Support\Iam\ApprovalEligibility::approvers()`'s
+                   `whereRaw('LOWER(type) LIKE ?', ['super admin%'])`, classified as a
+                   `conjunctive filter` below. It is a PRE-FILTER and not the decision: the
+                   authority is `UserPolicy::isOperator()` applied in PHP to each row, and the SQL
+                   exists only to keep the candidate set small on a platform with many merchants.
+                   RAW RATHER THAN `where('type', 'like', ...)` DELIBERATELY: that predicate
+                   lowercases and right-trims SPACES ONLY, so `'Super Admin '` IS an operator, and
+                   a non-raw LIKE would inherit the column's COLLATION — case-insensitive on this
+                   project's MySQL and on SQLite, but case-SENSITIVE under a `_bin`/`_cs` column,
+                   where the pre-filter would silently become NARROWER than the predicate and drop
+                   an account the capability door admits. `LOWER()` makes the comparison the
+                   engine-independent one. The bind is a parameter, so nothing is concatenated and
+                   the site is STATIC by this file's whitelist. */
                 /* 69 -> 71 on 2026-11-26 [the integration reconciliation]. TWO builder-raw lines,
                    from two branches, and each is classified below rather than counted here:
 
@@ -945,6 +1013,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
            never be reconciled on its own. */
         /* 131 -> 132 [2026-12-06, lane L / `P05-04`]: the one `CustomerOrderValue` projection.
            DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 132 [2026-12-06, lane I / `IAM-003`]: the one `ApprovalEligibility` conjunctive
+           filter. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
             148,
             $blind,
@@ -1087,6 +1157,24 @@ class BuilderRawQueryVisibilityTest extends TestCase
            column not in `GROUPABLE_VISIT_COLUMNS` with an InvalidArgumentException, and its
            docblock says why: "a name from a request would be an injection point". */
         'app/Support/Metrics/MerchantAnalyticsFigures.php' => [
+            'count' => 1,
+            'mechanism' => 'column checked against a closed list (in_array + throw) before use',
+        ],
+
+        /* THE SAME ALLOWLIST, ON THE OPERATOR SIDE [`P05-14`, 2026-12-06]. `PlatformAnalyticsFigures
+           ::groupedVisits()` is the merchant reader's twin: four visit breakdowns on the cross-tenant
+           screen go through it, every grouped column is checked against this class's own
+           `GROUPABLE_VISIT_COLUMNS` with an `InvalidArgumentException` on anything else, and no
+           caller passes anything but a literal. Its one difference from the merchant twin is that
+           an optional `LIKE` pre-filter names the column it applies to explicitly, which must also
+           be one of the grouped columns -- so the second argument cannot widen the allowlist either.
+
+           The screen it serves takes NO request input at all (`PlatformAnalyticsController::index()`
+           has no store, date or filter parameter, by the design its docblock states), so there is no
+           request text in the process that could reach this fragment even if the allowlist were
+           removed. The allowlist is still the control, because that property is a fact about today's
+           one caller and the list is a fact about the method. */
+        'app/Support/Metrics/PlatformAnalyticsFigures.php' => [
             'count' => 1,
             'mechanism' => 'column checked against a closed list (in_array + throw) before use',
         ],
@@ -1522,6 +1610,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
            sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
+                /* conjunctive filter 85 -> 86 on 2026-12-06 [lane I, `IAM-003`]: the single
+                   `ApprovalEligibility` site itemised in the blind-spot note above. `LIKE` with a
+                   bound prefix, ANDed against nothing else on one column of the same table, so it
+                   can only shrink the candidate set — and the set it shrinks is then filtered
+                   AGAIN in PHP by the authorization predicate, so even a wrongly-widened SQL set
+                   could not widen the ANSWER. `projection`, `refusal` and `can widen` are
+                   UNCHANGED, and `can widen` is the figure that would have needed an argument. */
                 /* projection 78 -> 79 and conjunctive filter 82 -> 83 [2026-12-05, the `f-mkt`
                    integration merge]: the two `ReferralPrecisionSchema` lines above, one each. The
                    `selectRaw` cannot add a row to any result, so it is a projection; the `whereRaw`

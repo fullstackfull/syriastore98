@@ -71,9 +71,58 @@ use Illuminate\Support\Facades\Log;
  * install path that already copes, and `AnonymousLandingCacheFlushTest::
  * test_a_fresh_install_is_still_seeded_on_the_first_visit` asserts that path. The census test pins
  * `LandingPage` as guarded, so if that ever stops being true this reasoning fails loudly.
+ *
+ * **AND SINCE 2026-12-06 THAT EXCLUSION NO LONGER DEPENDS ON A CALL SITE NOT CALLING THIS CLASS.**
+ * `MARKET-002` recorded the fatal as *"unreachable through the product's enable path rather than
+ * fixed at source"*, and that scoping was exact: `package:seed` is first-party
+ * ({@see \App\Console\Commands\PackageSeed}) and it asked this guard nothing, so a manual run, a
+ * deploy script, and above all `package:seed` with NO ARGUMENT -- which loops all 70 packages and
+ * used to abandon the rest on the first fatal -- were all unguarded. The command now preflights,
+ * which makes this guard's own `Artisan::call` double-check: one extra `exists()` query, and the
+ * price of a choke point that does not trust its callers. The exemption moved with the check, into
+ * {@see SELF_HEALING}.
  */
 final class ModuleSeedGuard
 {
+    /**
+     * PACKAGES WHOSE OWN SEEDERS CREATE THE ROLE THEY LOOK UP, and which a role preflight must
+     * therefore NOT refuse.
+     *
+     * **THIS WAS A PROPERTY OF A CALL SITE UNTIL 2026-12-06, WHICH IS WHY IT IS A CONSTANT NOW.**
+     * `HomeController::ensureLandingPageInstalled()` seeds `LandingPage` on an anonymous first
+     * visit to a brand-new deployment, and it survived the preflight *because it happened not to
+     * call this guard* — an exemption no census could see, one tidy-up away from being lost by
+     * somebody routing the five `package:seed` call sites through one helper. Now that
+     * {@see \App\Console\Commands\PackageSeed} preflights the COMMAND, every caller reaches the
+     * check, so the exemption has to be stated where the check is.
+     *
+     * `LandingPage` IS HERE AND `LynomiaChat` IS NOT, and the difference is the whole criterion.
+     * Both are among the only two of the tree's 40 role lookups that test the lookup before
+     * dereferencing it (`VendoredSeederRoleLookupCensusTest` measures that). But `LandingPage`
+     * **creates** `super admin` when it is absent, so refusing it would break the one install path
+     * that already copes; `LynomiaChat` tests and skips, so refusing it costs an operator one
+     * sentence and exempting it would run a seeder whose role is missing for no gain.
+     * `PackageSeedCommandGuardTest` asserts both directions, and asserts from the vendored source
+     * that `LandingPage` really does still create a role — so if the vendor changes that seeder the
+     * exemption fails loudly instead of quietly admitting a package that would now dereference
+     * null.
+     *
+     * @var list<string>
+     */
+    public const SELF_HEALING = ['LandingPage'];
+
+    /**
+     * Whether a package's own seeders handle a missing role, so the preflight must not refuse it.
+     *
+     * Case-sensitive, because a package name is a directory name and a namespace segment on a
+     * case-sensitive filesystem, and a case-insensitive match here would exempt `landingpage` —
+     * a name that resolves to no package at all on Linux.
+     */
+    public static function isSelfHealing(string $module): bool
+    {
+        return in_array($module, self::SELF_HEALING, true);
+    }
+
     /**
      * The role names this package's seeders expect to find, that do not exist.
      *

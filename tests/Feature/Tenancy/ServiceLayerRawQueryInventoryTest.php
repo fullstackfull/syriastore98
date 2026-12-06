@@ -712,6 +712,27 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'stores; ratcheted by '
             . '`test_every_support_assignment_caller_confines_the_ticket_first()`.',
 
+        /* `SUPPORT-001` (2026-12-06, lane I): THE HAND-OVER'S UPDATE ARM, and it is store-less for
+           the SAME schema reason as the rest of this service rather than a new one --
+           `support_ticket_assignments.store_id` MIRRORS the nullable ticket's, so a predicate on it
+           would make an operator-owned assignment unreadable by its own door.
+
+           WHY IT IS A SEPARATE STATEMENT AT ALL, since `assign()` already writes this row: `assign()`
+           restamps `response_due_at`, which would CLEAR A BREACH as a side effect of reassigning the
+           late tickets of a colleague who has left -- the one case the hand-over exists for. So
+           `handOver()` writes `assigned_to`, `assigned_by` and `updated_at` and nothing else.
+           {@see \App\Services\SupportTicketAssignments::handOver()} carries the argument.
+
+           IT KEYS ON `$existing->id`, A ROW THIS SERVICE JUST READ by the confined ticket id, and
+           the read above it is the declared fragment immediately preceding. The caller discipline is
+           the check and it is ratcheted, now across THREE callers:
+           `test_every_support_assignment_caller_confines_the_ticket_first()`. */
+        "DB::table(self::TABLE)->where('id', \$existing->id)->update([" =>
+            'The hand-over\'s only write: the assignment row of a ticket the CALLER has already '
+            . 'confined, re-owned without touching `response_due_at`. Store-less for this '
+            . 'service\'s standing nullable-mirror reason; ratcheted by '
+            . '`test_every_support_assignment_caller_confines_the_ticket_first()`.',
+
         /* The upsert's INSERT arm, and it is the SIXTH of lane B's six. It is SCOPED IN FACT and
            store-less to this census: `$values` is built eight lines above with
            `'store_id' => $storeId`, taken from the TICKET and never from the actor, so the
@@ -758,6 +779,41 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            pre-write miss for the rest of the process, and its `saving` event is
            `HostClaims::assertFree()` -- the very rule the challenge is a precondition of. */
 
+        /* ---- `SUPPORT-001` (2026-12-06, lane I): the SUPPORT TEAM DESK. Seventeen statements
+           across three tables, declared BY TABLE rather than one by one, because the reason is a
+           property of the SCHEMA and not of any individual statement: `support_teams`,
+           `support_team_members` and `support_team_routes` carry NO `store_id` COLUMN AT ALL.
+
+           THE DESK'S TENANT IS THE OWNER, NOT THE STORE, and that is inherited from the feature it
+           extends rather than invented here. `SupportTicketController` resolves the acting tenant
+           as a type-`admin` USER (`ResolvesActingTenantRoot::actingTenantRoot()`), the assignable
+           staff set is that user's, and `SupportTicketAssignments` -- declared a few entries above
+           -- keys on the same thing. A merchant may hold several stores; their support desk is one
+           desk. A `store_id` column here would have no value to write for a merchant whose ticket
+           queues span two stores, and the migration's own header records that choice.
+
+           SO `owner_id` IS THE PREDICATE, and every statement carries it in one of three shapes.
+           The shapes are what a reader should check, and they are exhaustive:
+
+             (a) `owner_id` WRITTEN IN THE STATEMENT -- every read, update and delete against
+                 `support_teams` and `support_team_routes`. Both tables have the column and both
+                 use it; a team or route id alone never finds a row.
+             (b) AN OWNER SUB-SELECT -- the three statements against `support_team_members`, which
+                 has no owner column because the TEAM owns the row. `SupportTeams::ownedTeamIds()`
+                 puts the owner in the SQL (`support_team_id in (select id from support_teams
+                 where owner_id = ?)`), so a caller that forgot to resolve the team first still
+                 reads and deletes nothing. They were confined only by caller discipline until this
+                 census asked, which is the shape its own message refuses to take on trust.
+             (c) IN AN INSERT PAYLOAD -- the three INSERTs. An INSERT has no predicate to carry: the
+                 teams and routes inserts write `owner_id` as a value, and the one membership
+                 insert writes a `support_team_id` the same method has already resolved through
+                 `find($ownerId, $teamId)`. That last one is the only statement in the group that
+                 rests on its caller, and `SupportTeamRoutingTest` drives the cross-tenant case
+                 (another owner's team id is refused before any write) rather than reading it.
+
+           NOTHING HERE IS PLATFORM-WIDE. Every one of the seventeen resolves rows belonging to one
+           owner, so the population an operator could reach through this service is one merchant's
+           desk, which is also what the screen behind it shows. */
         "DB::table('settings')->where('id', \$existing)->update([ 'value' => \$encoded," =>
             'The challenge row for ONE store, overwritten with that store\'s own challenges. '
             . '`$existing` is the id `HostControlProof::put()` has just read with '
@@ -1449,6 +1505,31 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                that paragraph's exception list reintroduces the stale-read hazard `AuditLog`
                exists to avoid. A record whose entire purpose is to answer "why is this 7 and not
                9" must never be served out of a cache warmed before the write it is explaining. */
+               /*
+               195 -> 212 ON 2026-12-06 [`SUPPORT-001`, lane I -- the support TEAM desk, a
+               different slice from lane B's assignment service above]: all seventeen are
+               `App\Services\SupportTeams`', every one store-less and every one declared BY TABLE
+               in `STORE_LESS_BY_DESIGN`, because the reason is the schema's rather than any
+               statement's -- the three support-team tables carry no `store_id` column and the
+               desk's tenant is the OWNER, exactly as lane B's assignment rows are.
+
+               AND THE SAME LATENESS, IN THE SAME DIRECTORY, TWO DAYS LATER. This figure moved
+               with the commit that added the service and that commit did not touch this file, so
+               this census and `RawQueryTenancyInventoryTest`'s were both red for two commits on
+               the lane branch. The paragraph above says why -- `tests/Feature/Tenancy` is in no
+               lane's per-slice set -- and it happened again to the lane that had just read it.
+               The practical remedy is in the entry rather than in a figure: three statements that
+               would have needed a caller ratchet now carry an owner sub-select in their own SQL,
+               so the risk this census names is closed at the statement and not at the call. */
+            /* 212 -> 214 on 2026-12-06 [`SUPPORT-001`, lane I]: TWO statements, both in
+             * {@see \App\Services\SupportTicketAssignments::handOver()} -- the confined ticket's
+             * existing assignment row read, then the single update that re-owns it. `$scoped` is
+             * UNCHANGED and `$storeLess` moves 87 -> 89, which is the pair that says the hand-over
+             * reached no tenant-discriminated table: 125 + 89 = 214. The write deliberately omits
+             * `response_due_at`, because `assign()` restamps it and would clear a breach as a side
+             * effect of reassigning the late tickets of a colleague who has left. Both statements
+             * are declared in `STORE_LESS_BY_DESIGN` and the caller ratchet now covers three
+             * callers rather than one. */
             229,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
@@ -1571,7 +1652,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
            looks store-less because its predicate is in an insert payload. Every one is declared
            by name with its reason, and the five that rest on "the caller checks" are ratcheted by
-           `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so
+           `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so (212 and 87 after the team desk below)
            the split still accounts for the whole total and no statement fell between the buckets. */
         /* 70 -> 72 ON 2026-12-06 [`INV-002`]: both of `StockHolds`' store-less statements,
            each declared by name above on its own argument -- the hold's subject read and the
@@ -1600,6 +1681,30 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            every one of the five predicates on `store_id`; `$scoped` went 130 -> 135 and
            135 + 72 = 207. That an audit trail added nothing HERE is the fact worth reading -- the
            total would have risen either way. */
+        /* 70 -> 87 ON 2026-12-06 [`SUPPORT-001`, lane I -- the support TEAM desk, which is a
+           different slice from lane B's assignment service a few entries above]: ALL SEVENTEEN of
+           its statements land here and `$scoped` did NOT move, which is the pair to read -- a
+           support-desk feature that had reached a tenant-discriminated table without a predicate
+           would have moved the other figure instead. Every one is declared by table in
+           `STORE_LESS_BY_DESIGN` with the schema reason and the three predicate shapes, and the
+           three that rested on caller discipline now carry an owner sub-select in their own SQL
+           rather than a caller ratchet. 125 + 87 = 212, so the split still accounts for the whole
+           total and no statement fell between the buckets.
+
+           212 -> 214 AND 87 -> 89 on 2026-12-06 [`SUPPORT-001`, lane I]: the hand-over writer,
+           {@see \App\Services\SupportTicketAssignments::handOver()}, is TWO statements -- the
+           confined ticket's existing row read, then the one update. Both are store-less and both
+           are declared in `STORE_LESS_BY_DESIGN` (the second one newly, the first by the fragment
+           that already covered `forTicket()`'s read). `$scoped` did NOT move, which is the pair to
+           read: a hand-over that had reached a tenant-discriminated table without a predicate would
+           have moved the other figure instead. 125 + 89 = 214.
+
+           AND IT WAS RED BEFORE THIS EDIT, which is worth recording rather than smoothing over:
+           the figure moved with the commit that added the service on 2026-12-06 and that commit
+           did not move it here, so this census and its sibling in
+           `RawQueryTenancyInventoryTest` were both failing for two commits. CLAUDE.md names
+           exactly this -- a census red that lands on the integrator two merges later -- and it was
+           found by running the tenancy suites for an unrelated slice. */
         $this->assertCount(83, $storeLess, 'statements naming store_id nowhere');
     }
 
@@ -1873,7 +1978,19 @@ PHP);
         sort($callers);
 
         $this->assertSame(
-            ['app/Http/Controllers/SupportTicketController.php'],
+            /* ONE -> THREE on 2026-12-06 [`SUPPORT-001`, lane I]: the support QUEUE, which is the
+               desk's own view of its work and the hand-over used when a staff member leaves. Each
+               new caller's confinement is proved BELOW in its own shape rather than assumed from
+               its presence in this list, because the two shapes genuinely differ: the controller
+               resolves ticket ids from a confined query, and the service never resolves one at all
+               -- it is HANDED the confined builder and reads ids out of its own rows. Listing a
+               caller without proving its shape is the half of this ratchet that would stay green
+               while the risk was live, which this test's own docblock says in terms. */
+            [
+                'app/Http/Controllers/SupportQueueController.php',
+                'app/Http/Controllers/SupportTicketController.php',
+                'app/Services/SupportQueue.php',
+            ],
             $callers,
             'SupportTicketAssignments reads, overwrites and DELETES the assignment row of whatever '
             . 'ticket id it is handed, with no store predicate of its own — which is declared in '
@@ -1916,6 +2033,62 @@ PHP);
             . 'guard on the null it can return, and the counts no longer agree. A lookup whose '
             . 'null is not guarded reaches the service with a 0 id at best and dereferences null '
             . 'at worst; either way the confinement stopped being a refusal.'
+        );
+
+        /* -------------------------------------------------------------------------------------- */
+        /*  CALLER 2 — `SupportQueueController`, WHICH RESOLVES ITS IDS FROM A CONFINED QUERY      */
+        /* -------------------------------------------------------------------------------------- */
+
+        $queueController = $this->sourceWithoutComments(
+            base_path('app/Http/Controllers/SupportQueueController.php')
+        );
+
+        $this->assertSame(
+            2,
+            preg_match_all(
+                '/confineToTenant\(\s*SupportTicket::query\(\)\s*,\s*\$storeIds\s*\)/',
+                $queueController
+            ),
+            'SupportQueueController has two doors and each must build its ticket set through '
+            . 'confineToTenant(SupportTicket::query(), $storeIds): the queue screen hands that '
+            . 'builder to SupportQueue, and the hand-over plucks ids from it and skips any ticket '
+            . 'the intersection does not contain. A `from` naming another tenant\'s user therefore '
+            . 'intersects to nothing. If this count fell, one of the two doors is resolving ticket '
+            . 'ids from somewhere other than the acting principal\'s own stores.'
+        );
+
+        $this->assertSame(
+            2,
+            preg_match_all('/if \(\$storeIds === \[\]\) \{/', $queueController),
+            'each door must REFUSE when the acting principal resolves no store, rather than '
+            . 'proceeding with an empty predicate. `null_tenant => \'open\'` means an empty set is '
+            . 'not a narrow query, so a missing refusal here is the whole table.'
+        );
+
+        /* -------------------------------------------------------------------------------------- */
+        /*  CALLER 3 — `SupportQueue`, WHICH NEVER RESOLVES A TICKET AND MUST NOT START            */
+        /* -------------------------------------------------------------------------------------- */
+
+        $queueService = $this->sourceWithoutComments(base_path('app/Services/SupportQueue.php'));
+
+        $this->assertStringContainsString(
+            'Builder $tickets',
+            $queueService,
+            'SupportQueue must be HANDED the confined builder and must not take a bare store id, '
+            . 'an owner id alone, or a list of ticket ids. Its `$ownerId` parameter keys the TEAM '
+            . 'routing rule, not the tickets.'
+        );
+
+        $this->assertSame(
+            0,
+            substr_count($queueService, 'SupportTicket::'),
+            'SupportQueue builds NO query of its own against SupportTicket — every ticket it reads '
+            . 'comes from `(clone $tickets)`, the builder its caller confined. The moment this '
+            . 'service writes `SupportTicket::query()` or `SupportTicket::find()` it stops '
+            . 'inheriting the caller\'s predicate and becomes a second, unratcheted door onto the '
+            . 'assignment writer: `SupportTicket` is in `scoped_models`, but `null_tenant => '
+            . '\'open\'` adds no predicate for a principal that resolves no tenant. Measured 0 on '
+            . '2026-12-06; the only mentions of the class in this file are in prose.'
         );
     }
 

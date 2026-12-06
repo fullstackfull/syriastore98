@@ -69,7 +69,13 @@
     <div class="d-flex gap-2 mb-3 flex-wrap ss-finance-actions">
         
         {{-- ✅ زر طلب السحب --}}
-        @if(auth()->user()->isAbleTo('Request Finance Withdrawal'))
+        {{-- D-29, ruled 2026-12-06: a lapsed verification restricts withdrawals and nothing else.
+             The button is hidden rather than disabled, because a disabled control a merchant cannot
+             act on invites the guess that the balance is gone; the sentence below says what is
+             paused, what is not, and what to do. THIS IS NOT THE CONTROL -- the handler refuses an
+             arriving POST whatever this renders, which is the ruling's own instruction and the
+             reason the test drives the door and not the markup. --}}
+        @if(auth()->user()->isAbleTo('Request Finance Withdrawal') && ! ($kycWithdrawalsBlocked ?? false))
         <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#withdrawalModal">
             <i class="ti ti-wallet me-1"></i> {{ __('Request Withdrawal') }}
         </button>
@@ -97,7 +103,31 @@
         @endif
 
     </div>
-    
+
+    {{-- D-29. What a lapse costs, said on the money screen itself. The refusal sentence is built in
+         `KycWithdrawalRestriction::refusalMessage()` and not here, because the verification screen
+         says the same thing and a second copy of a money refusal's wording is how one surface comes
+         to promise something the door does not do. --}}
+    @if ($kycWithdrawalsBlocked ?? false)
+        <div class="col-12">
+            <x-ss.card :title="__('Withdrawals are paused')">
+                <p class="mb-0">{{ $kycWithdrawalRefusal }}</p>
+            </x-ss.card>
+        </div>
+    @elseif (($kycWithdrawalNotices ?? collect())->isNotEmpty())
+        <div class="col-12">
+            <x-ss.attention :title="__('Verification expires soon')" severity="warning">
+                @foreach ($kycWithdrawalNotices as $ssKycNotice)
+                    <x-ss.attention-item
+                        :count="optional($ssKycNotice->expires_on)->toDateString()"
+                        :text="__(':kind expires then. Withdrawals will be paused until a current document is approved; selling and payments into your balance will carry on.', ['kind' => \App\Services\Kyc\KycAuthority::label($ssKycNotice->authority)])"
+                        :href="route('kyc.index')"
+                        :action="__('Upload a document')" />
+                @endforeach
+            </x-ss.attention>
+        </div>
+    @endif
+
     {{-- بطاقات الإحصائيات --}}
     {{-- D2 + GAP-222: THE LABELS SAY WHAT THE FIGURES ARE, AND THE FIGURES SAY WHICH MONEY THEY ARE IN.
          All five are columns of the SAME `store_wallets` row and were all printed as bare decimals. The

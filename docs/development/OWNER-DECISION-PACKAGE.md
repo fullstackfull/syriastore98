@@ -1523,6 +1523,25 @@ verification: no payment method, no plan.
 `authority` ∈ `{store_syria, payment_provider, government_licence}`, and **no column anywhere
 answers "is this store verified" without naming an authority** — asserted in all six ordered pairs.
 
+**UPDATE 2026-12-06 — TWO OF THIS QUESTION'S FOUR LIMBS ARE NOW CLOSED, so the paragraph above is
+kept as the question you were asked and is no longer the state of the product.** The document list
+was answered on 2026-11-30 (*"Store Syria cells only, for now"*) and two of the six cells hold nine
+kinds, so `config('kyc.document_kinds')` does **not** ship empty and an individual and a company can
+both be verified for the Store Syria authority today. And **what a lapse costs is ruled and built**:
+a lapsed or expired verification pauses **withdrawals** from that store's balance — per authority,
+configurable, defaulting to restrict, with the existing notice window and grace period — and
+nothing else. The store keeps selling, its orders are unaffected and payments into its balance carry
+on. So *"nothing in the product depends on a verification"* has stopped being true, which is the
+sentence a reader of this page would otherwise still act on. The refusal is taken at both withdrawal
+doors in `StoreFinanceController` rather than on the screen, and the operator's review queue now
+states the consequence and its limits in Arabic and English.
+
+**WHAT REMAINS YOURS ON THIS QUESTION:** validity periods per authority, and who may approve beyond
+the platform operator. Also unchanged: the four `payment_provider` and `government_licence` document
+cells stay empty by your own answer, so those two authorities still refuse every upload — and the
+withdrawal restriction cannot fire on them, because a verification that was never valid cannot
+lapse.
+
 ### J32 — **SECURITY**: identity documents are stored under a document root that serves files
 
 **This is the one entry in section K that is not merely a policy blank.**
@@ -4652,7 +4671,12 @@ positive rather than an intention. Both were proved in both directions: with the
 reverted the cadence case and the premise count fail, and with it restored all seven pass.
 
 **Still open, and untouched by this:** what a lapse COSTS a merchant — suspension, payment
-withdrawal, plan change — is `D-P6-46`, and this ruling explicitly declines to invent it. The sweep
+withdrawal, plan change — is `D-P6-46`, and this ruling explicitly declines to invent it. **ANSWERED
+2026-12-06 and built: it is the withdrawal, and only the withdrawal — see `J31`'s update above. This
+paragraph is left standing because the sentence after it is still exactly true, and it is the reason
+the answer was cheap to implement: the sweep changes no entitlement answer, so the restriction reads
+the stored DATES at the withdrawal door and a missed sweep can therefore never GRANT a withdrawal.**
+The sweep
 changes the stored status and the trail; it changes no entitlement answer, which
 `test_the_sweep_changes_no_entitlement_answer` drives across all three shapes a record can have.
 

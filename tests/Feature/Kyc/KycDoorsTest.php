@@ -444,21 +444,39 @@ class KycDoorsTest extends SecurityTestCase
      * replaces an earlier one and silently drops its middleware — `OrderDocumentAccessGuard`'s
      * docblock has the measured instance, where a vendored module's re-declaration removed
      * `Authenticate` with the action name unchanged.
+     *
+     * THE EXPECTATION NAMES THE GATE RATHER THAN SAYING "OPERATOR OR NOT", and that is a
+     * STRENGTHENING made necessary by `J31`'s approver limb (2026-12-06). The three review routes
+     * moved to `KycReviewerOnly`, which admits the operator and a delegated reviewer, because
+     * `PlatformOperatorOnly` cannot un-abort and would have refused every delegate before any
+     * handler ran. A boolean column could only say the operator gate had LEFT those routes — the
+     * same reading as no gate at all, which is the opposite fact. So every row now states the exact
+     * class expected, and every OTHER gate in this family is asserted absent; a route that swapped
+     * one for the other, or that quietly lost both, fails either way.
      */
     public function test_the_routes_carry_the_middleware_they_are_believed_to(): void
     {
+        $operatorOnly = \App\Http\Middleware\PlatformOperatorOnly::class;
+        $reviewerGate = \App\Http\Middleware\KycReviewerOnly::class;
+
+        /* The merchant's own five carry `auth` and no platform gate at all; their authorization is
+           the handler's own `KycAccess` call against the row. */
         $expected = [
-            'kyc.index' => false,
-            'kyc.documents.store' => false,
-            'kyc.submit' => false,
-            'kyc.documents.download' => false,
-            'kyc.documents.access-log' => false,
-            'kyc.queue' => true,
-            'kyc.documents.decide' => true,
-            'kyc.records.decide' => true,
+            'kyc.index' => null,
+            'kyc.documents.store' => null,
+            'kyc.submit' => null,
+            'kyc.documents.download' => null,
+            'kyc.documents.access-log' => null,
+            'kyc.queue' => $reviewerGate,
+            'kyc.documents.decide' => $reviewerGate,
+            'kyc.records.decide' => $reviewerGate,
+            /* NARROWER THAN THE SCREEN THEY SIT ON: a delegate must not delegate onward, or the
+               operator's revocation stops being reliable. */
+            'kyc.reviewers.delegate' => $operatorOnly,
+            'kyc.reviewers.revoke' => $operatorOnly,
         ];
 
-        foreach ($expected as $name => $operatorOnly) {
+        foreach ($expected as $name => $gate) {
             $route = \Illuminate\Support\Facades\Route::getRoutes()->getByName($name);
 
             $this->assertNotNull($route, $name . ' is not declared');
@@ -471,11 +489,13 @@ class KycDoorsTest extends SecurityTestCase
                 $name . ' does not carry `auth`, so an anonymous caller would reach the handler'
             );
 
-            $this->assertSame(
-                $operatorOnly,
-                in_array(\App\Http\Middleware\PlatformOperatorOnly::class, $middleware, true),
-                $name . ': the operator gate is ' . ($operatorOnly ? 'missing' : 'present and should not be')
-            );
+            foreach ([$operatorOnly, $reviewerGate] as $candidate) {
+                $this->assertSame(
+                    $candidate === $gate,
+                    in_array($candidate, $middleware, true),
+                    $name . ': ' . $candidate . ' is ' . ($candidate === $gate ? 'missing' : 'present and should not be')
+                );
+            }
         }
     }
 }

@@ -198,6 +198,40 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
         'DashboardController::createOrderViaApi' => 'admin Flutter app, POST api/admin/createOrderViaApi — ungated pending the owner ruling [2026-12-04]',
         'PosController::store' => 'POS till, POST pos and POST pos/data/store — ungated pending the owner ruling [2026-12-04]',
         'OrderReplacement::cancelAndReplace' => 'exchange/replacement service, no route of its own — ungated pending the owner ruling [2026-12-04]',
+        /*
+         * ADDED 2026-12-06 AT INTEGRATION. `P04-CH-01`'s sales-channel import arrived on another
+         * branch, and this census is in no part of that lane's per-slice set -- so the ratchet is
+         * what found it, with the method named in the failure message, which is the whole reason
+         * the default is INCLUSION.
+         *
+         * **IT IS IN BUCKET 3 AND NOT GATED, AND THE ENGINEERING FACT THAT PUTS IT HERE IS
+         * STRONGER THAN FOR THE FOUR ROWS ABOVE -- WHICH IS A REASON TO CLASSIFY IT, NOT A LICENCE
+         * TO RULE ON IT.** Every row above creates an order for a sale being made NOW: a phone
+         * order, a till, the admin app, a replacement. This one records a sale that has ALREADY
+         * CONCLUDED on another channel -- the shopper bought on a marketplace, paid there, and the
+         * payload is the receipt. Refusing the import therefore cannot prevent the sale; it can
+         * only lose the record of it, and because the importer also moves stock through
+         * `ProductStockService`, a refused import leaves this store's stock claiming it still has
+         * goods that are already on their way to somebody. So a gate here would not restrict
+         * selling, it would corrupt inventory for a merchant whose subscription lapsed and then
+         * oversell to the next shopper.
+         *
+         * THAT IS STILL NOT THE OWNER'S ANSWER, AND THE DISTINCTION MATTERS: it says what gating
+         * this door would DO, which is engineering, and it does not say whether a lapsed
+         * subscription should keep importing from paid sales channels, which is commercial and is
+         * `SAAS-004`'s open question. The row stays ungated and awaiting the ruling like its four
+         * neighbours. **DO NOT read the paragraph above as a decision** -- it is the input the
+         * ruling should have, and it is recorded in the owner question document rather than only
+         * here.
+         *
+         * It has no route of its own: `ChannelOrderFetcher` drives it, which is itself driven by
+         * the channel sync. So there is no middleware to attach even if the ruling said to gate
+         * it, and the guard would have to live in the importer -- another reason the engineering
+         * shape is worth stating before the ruling rather than after.
+         */
+        'ChannelOrderImporter::writeOrder' => 'sales-channel import (P04-CH-01), no route of its own — '
+            . 'records a sale already concluded on another channel, so gating it would lose the record '
+            . 'and desynchronise stock rather than prevent a sale — ungated pending the owner ruling [2026-12-06]',
     ];
 
     /**

@@ -65,7 +65,15 @@ final class KycReview
             throw new KycRefusal('decision', (string) __('That is not a decision.'));
         }
 
-        if (! KycAccess::permitsReview($actor)) {
+        /*
+         * `J31`'s APPROVER LIMB: THE RECORD-AWARE GATE, not the bare "may they review".
+         * `permitsReviewOf()` adds the authority scope — a `store_syria` delegate may not decide a
+         * payment-provider document, because `KYC-003`'s separation would be worth nothing if the
+         * delegation ignored it — and the conflict-of-interest refusal, a delegate deciding a record
+         * of their OWN tenant. The store id and the authority come from the ROW, never from request
+         * input.
+         */
+        if (! KycAccess::permitsReviewOf($actor, (int) $document->store_id, (string) $document->authority)) {
             // The refusal is logged against the document, so an attempt leaves a trace.
             KycDocumentStore::refuse($document, 'not_a_reviewer', $actor instanceof User ? $actor : null);
 
@@ -145,7 +153,8 @@ final class KycReview
             throw new KycRefusal('decision', (string) __('That is not a decision.'));
         }
 
-        if (! KycAccess::permitsReview($actor)) {
+        /* The record-aware gate — see `decideDocument()` above for why it is not `permitsReview()`. */
+        if (! KycAccess::permitsReviewOf($actor, (int) $record->store_id, (string) $record->authority)) {
             KycAccessLog::record(
                 KycAccessLog::REFUSED,
                 $record,
@@ -177,7 +186,26 @@ final class KycReview
             $record->review_note = $note === null ? null : mb_substr($note, 0, 1000);
 
             if ($expiresOn !== null) {
+                /*
+                 * THE REVIEWER'S OWN DATE WINS. They are looking at the document; a policy default
+                 * that overrode them would be the product telling the person holding the evidence
+                 * that it knows better. {@see \App\Services\Kyc\KycValidity} carries the ordering.
+                 */
                 $record->expires_on = $expiresOn;
+            } elseif ($decision === self::APPROVE && $record->expires_on === null) {
+                /*
+                 * `J31`'s VALIDITY PERIOD, AND THIS BRANCH IS THE DEFECT IT CLOSES. `$expiresOn` is
+                 * optional and `KycVerification::isCurrent()` answers TRUE for an approval whose
+                 * `expires_on` is null — correctly, since a record with no expiry has not expired.
+                 * So an approval with the field left blank was PERMANENT, and `KycRenewal`, the
+                 * operator's roster and `D-29`'s withdrawal restriction were all reading a fact
+                 * nobody had written. Measured as a red test: approve with no date, move the clock
+                 * ten years, still current.
+                 *
+                 * ONLY ON APPROVE, and only when the record carries no date already: a rejection
+                 * expires nothing, and an earlier explicit date is not overwritten by a policy.
+                 */
+                $record->expires_on = KycValidity::expiryFor((string) $record->authority);
             }
 
             $record->save();

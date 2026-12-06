@@ -358,6 +358,35 @@ class RequiredFieldMarkerTest extends TestCase
            shared `x-ss.period-picker` and carry their own defaults; and the delete, pause, resume
            and stop forms carry no control at all -- `@csrf`, `@method` and a hidden name -- which is
            why six forms on one screen contribute three counted blocks. */
+        /* 190 -> 196 ON 2026-12-06 [`IAM-001`, the operator staff delegation screen]: SIX, on
+           `superadmin/operator_staff.blade.php` -- the five fields of the provisioning form (the
+           member's name, their email, the first password twice, and why this person has this
+           access) plus the per-member "why this change" note on each edit row. Every one of the
+           six is refused by name rather than marked to satisfy this census: `name`, `email` and
+           `password|confirmed` by the handler's `validate()`, and both notes by
+           `OperatorDelegations::delegate()`, whose "A delegation must state why it was given."
+           clause is mutation-tested (roster entry 11 in `mutate-iam001.py`).
+
+           The capability fieldset's legend carries the marker too and is NOT one of the six: the
+           detector keys on the `required` attribute, and a group of checkboxes cannot carry one
+           without requiring EVERY box. The handler enforces "at least one" instead. */
+        /* 198 -> 199 ON 2026-12-06 [`SUPPORT-001`, the support QUEUE screen]: ONE, on
+           `support_queue/index.blade.php` -- the "hand these tickets to" colleague picker on the
+           hand-over form, which is the one control on the screen that writes anything. It is
+           refused by name rather than marked to satisfy this census: `SupportQueueController::reassign()`
+           answers *"Choose who the tickets are moving from and to."* for a missing or non-integer
+           value and *"That is not a member of this team."* for one outside `assignableUserIds()`,
+           both driven. The hidden `from` field carries no marker and is not one of the one: it is
+           not a control a merchant fills in, and marking it would draw an asterisk beside nothing. */
+        /* 199 -> 201 [2026-12-06, `J31`'s approver limb, lane I]: TWO on the operator's delegation
+           form in `kyc/queue.blade.php` -- the reviewer's email address and which kind of
+           verification they may review. Both are genuinely required and both are refused by name
+           as well as marked: `KycVerificationController::delegateReviewer()` validates the address
+           and then answers *"No reviewer was delegated: that address does not belong to a user of
+           this platform."* for one with no row, and *"That is not a kind of verification this
+           platform issues."* for an authority outside the three-constant allowlist -- so the
+           asterisk is a courtesy and the refusal is the control. The optional note carries no
+           marker, which is the point of marking at all. */
         $this->assertSame(201, $withMarker + count($without), sprintf(
             'The detector now finds %d required merchant fields; it measured 194 after '
             . 'lane G\'s marketing surfaces added three (the campaign composer resolving to one '

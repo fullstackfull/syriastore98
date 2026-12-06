@@ -36,7 +36,7 @@ use PHPUnit\Framework\Attributes\Test;
  * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. It went
  * to 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the 23 standing
  * here. A SIXTH, `SUPPORT-004`/`SUPPORT-005`, added the operator's support-access queue -- five
- * routes, four of them writers -- and it went to 63, again measured by running this test rather
+ * routes, four of them writers -- and IT WAS THEN 63, again measured by running this test rather
  * than added up: the ratchet reddened first and the arithmetic came out of its failure message. The arithmetic would have reached the same number this time; it is still not where the
  * number came from, because four earlier rounds established that arithmetic over two diffs cannot
  * see a branch that did not conflict.
@@ -45,13 +45,35 @@ use PHPUnit\Framework\Attributes\Test;
  * written out so the arithmetic is checkable from the file rather than trusted:
  *
  *     LynomiaChat super-admin group   15
- *     platform/* operator screens     38   (the file said "three", then 9, then 11/12/14/17/23/29/34/35)
+ *     platform/* operator screens     42   (the file said "three", then 9, then
+ *                                           11/12/14/17/23/29/34/35/38/39/40)
  *     plan-coupon                      7
  *     plan.order.refund, plan.disable,
  *       order.approve, order.reject    4
  *     zid/{storeId}/*                  2
  *                                     --
- *                                     66
+ *                                     70
+ *
+ * A SEVENTH, `IAM-001`, added the operator-staff and capability-delegation screen -- five routes,
+ * four of them writers -- taking it to 68, again measured by running this test. It is the first
+ * set on this gate whose subject is the OPERATOR SURFACE ITSELF: every route above decides
+ * something about a merchant, a plan, a feature or the platform's own words, and these five decide
+ * who may open the others. So the clause below now stands between a non-`User` principal and the
+ * delegation of platform access, and the handlers carry a THIRD refusal of their own -- a SCOPED
+ * operator is refused here as well as a non-operator, because one request on that screen is
+ * permanent self-escalation.
+ *
+ * AN EIGHTH ROUND IS WHY THE TOTAL IS 70 AND NOT 68, AND IT IS THE ONLY ROUND SO FAR THAT WAS NOT
+ * ONE WORKSTREAM'S: two landed on this gate from the same base and were merged. `IAM-001` with
+ * `J31` measured 67 (five `platform/staff` routes joined, the three `platform/verification` ones
+ * LEFT for `KycReviewerOnly`, two `platform/verification/reviewers` writers joined), and
+ * `P01-LEDGER-SEC-32`/`P01-F7` measured 66 (two `platform/host-claims` routes and one
+ * `platform/security-log`). Neither figure was wrong and neither is the merged one: the partition
+ * is a UNION, so every route both rounds named is in the `platform/*` row above, the subtraction
+ * stays subtracted, and the total was MEASURED by running this test on the merged tree. The
+ * arithmetic is written out only so a reader can check it -- the ninth round should not trust it
+ * either, for the reason the fifth and sixth rounds record: arithmetic over two diffs cannot see a
+ * branch that did not conflict.
  *
  * The figure grew with the Lynomia group and with the `platform/*` screens that `GAP-192`,
  * `GAP-195`, `GAP-232` (Store 360's two), `IAM-003` (three `platform/approvals`),
@@ -146,7 +168,44 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         //       HTTP test agrees with. The new middleware's operator limb is this one's own.
         //   +1  `platform/documentation/delegate`, which is deliberately NARROWER than the screen
         //       it sits on: a delegate must not be able to delegate onward.
-        'platform/' => 38,
+        //
+        // 2026-12-06, `J31`: 40 -> 39, THE SECOND TIME ROUTES LEFT THIS GATE and the first time a
+        // movement was NET NEGATIVE. Three movements again, so the net -1 is written out:
+        //   -3  `platform/verification` queue and both decision writers LEFT for
+        //       `KycReviewerOnly`. `J31`'s ruling puts the approver set at the operator PLUS a
+        //       delegated reviewer, and `PlatformOperatorOnly` abort(403)s every non-operator
+        //       before any handler runs -- so the delegate would have been refused before the
+        //       handler's own gate was reached, and the whole approver limb would have been dead
+        //       code every HTTP test agreed with. The identical shape as `I19`'s two routes below,
+        //       deliberately: `KycReviewerOnly`'s operator limb is this gate's own, through the
+        //       same `UserPolicy::isOperator()` call behind the same `instanceof User` clause in
+        //       the same order, and the only principal it adds holds `Review Store Verification`
+        //       AND an unrevoked `kyc_reviewers` row only an operator can write.
+        //   +2  `platform/verification/reviewers` and its revoke writer, which are deliberately
+        //       NARROWER than the screen they sit on: a delegate must not delegate onward, or the
+        //       operator's revocation stops being reliable.
+        //
+        // 2026-12-06, `IAM-001`: 35 -> 40. `platform/staff` index plus four writers — the operator
+        // staff and capability-delegation screen `PHASE-06-IAM-FAMILY.md` §3 names as this
+        // requirement's missing mechanism, and the provisioning path `IAM-003` §5.2 was waiting on
+        // ("at least two operator accounts provisioned ... there is no self-service path — that is
+        // `IAM-001`"). They are on this gate for the reason every neighbour is, and the handlers
+        // carry a THIRD refusal of their own: a SCOPED operator is refused here as well as a
+        // non-operator, because one request on this screen is permanent self-escalation.
+        //
+        // 2026-12-06, AT THE MERGE: 39 AND 38 BOTH BECAME 42, and the entry is here rather than in
+        // a commit message because the two sides' figures are both still correct about their own
+        // branch and neither is this file's answer. `IAM-001`/`J31` above measured 39; a second
+        // round measured 38 for the same group, having added `platform/host-claims` index and
+        // release (`P01-LEDGER-SEC-32`) and `platform/security-log` (`P01-F7`) to the base of 35.
+        // The group is a UNION of both: 35 + 5 staff - 3 verification + 2 reviewers + 2 host-claims
+        // + 1 security-log = 42, and the figure was MEASURED by running this test on the merged
+        // tree, not reached by that sum. The sum is written out only so a reader can check it.
+        // **The reason it is worth a note at all: taking either side's number would have been a
+        // green test asserting a partition that omits the other side's routes** -- a count that
+        // agrees with itself while the table underneath it has stopped accounting for every route,
+        // which is the one failure this ratchet exists to make impossible.
+        'platform/' => 42,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -191,24 +250,35 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
     /**
      * THE FIGURE THIS FILE AND THE MIDDLEWARE BOTH GOT WRONG, now asserted instead of stated.
      *
-     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62, then 63. IT IS
- * 66 -- a SEVENTH round, 2026-12-06: `P01-LEDGER-SEC-32`'s two `platform/host-claims` routes and
- * `P01-F7`'s `platform/security-log`, all three in the `platform/` group, measured by running this
- * test and read out of its failure message (`'platform/' => 35` against a real 38).
- *
- * AND THE METHOD'S NAME NO LONGER CARRIES THE FIGURE, which is the seventh round's actual lesson.
- * This docblock used to argue that putting the count in the name made drift visible. It made the
- * NAME the stalest copy: it read `…_is_still_63` while the assertion below said 66, and the name
- * was cited in EIGHT places outside this file -- `PlatformOperatorOnly` twice,
- * `OperatorPlanDeletionApprovalTest` once and five documents -- so correcting the number would have
- * left eight citations pointing at a method that no longer exists, and leaving it would have left a
- * name that lies. That is CLAUDE.md's line-citation decay in a third form: a figure inside a symbol
- * is a line number wearing a method's clothes. The name is now figure-free and cannot go stale, the
- * eight citations were re-pointed once, and the next round changes one const and one table.
-     * measured by
+     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62, 63, and
+     * then 66 and 67 and 68 on three more. IT IS 70, measured by
      * running this test against the booted route table -- and this sentence said "It is 39" while
-     * the assertion below said 51, which is the drift a figure in prose always has and the reason
-     * the number is in the method's NAME as well. A count living only in prose is exactly what
+     * the assertion below said 51, which is the drift a figure in prose always has.
+     *
+     * **THE FIGURE WAS IN THIS METHOD'S NAME UNTIL 2026-12-06, AND THAT WAS THE SAME MISTAKE ONE
+     * LEVEL UP.** The name read `..._is_still_63` on one branch and `..._is_still_68` on another,
+     * which made the method's own identifier a duplicated figure -- and because nine files cite
+     * this method BY NAME (`CitedMethodsExistTest` enforces that they resolve), the next legitimate
+     * movement of the gate had exactly two outcomes available: leave a name that states a number
+     * the assertion contradicts, or rename and re-point nine citations. This is CLAUDE.md's own
+     * *cite a method, never a line* rule applied to the method name itself -- a key carrying a
+     * figure is a figure nothing checks.
+     *
+     * **TWO BRANCHES REACHED THAT CONCLUSION INDEPENDENTLY AND PICKED DIFFERENT NAMES, WHICH IS
+     * THE PART WORTH RECORDING.** One renamed to `..._matches_the_recorded_partition`, the other to
+     * `..._is_unchanged`, and each re-pointed every citation it could see -- so the merge arrived
+     * with eighteen citations split across two names for one method, and `CitedMethodsExistTest`
+     * would have reddened on whichever half lost. The surviving name is
+     * `..._matches_the_recorded_partition`, chosen because it states what the assertion actually
+     * does: it compares a measured partition against a recorded one. *"Is unchanged"* states a
+     * claim about HISTORY that the method does not check -- the gate is expected to grow, and this
+     * test's job is not to say it has not, but to say the table underneath still accounts for every
+     * route. The number lives only in `GROUP_SIZES`, which is asserted. **The lesson is one step
+     * past "do not put a figure in a key": a rename is itself a shared edit, so two lanes fixing
+     * the same key concurrently produce a split key, which is the one failure mode the original
+     * figure-in-the-name did not have.**
+     *
+     * A count living only in prose is exactly what
      * went stale here, so the
      * partition is measured against the booted route table in both directions: a group that grows
      * fails, and a group that shrinks fails too. When it does fail, update BOTH this const and the
@@ -266,9 +336,9 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            66,
+            70,
             array_sum($measured),
-            'the group counts no longer sum to the 66 this file documents.'
+            'the group counts no longer sum to the 70 this file documents.'
         );
     }
 

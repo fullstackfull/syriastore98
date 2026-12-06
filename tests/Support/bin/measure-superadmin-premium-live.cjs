@@ -237,6 +237,52 @@ const TIER_A = [
    * is the whole argument of the note above.
    */
   ['/platform/release-notes', 'resources/views/platform/release_notes.blade.php'],
+  /*
+   * `IAM-001` -- THE TWELFTH, AND THE CENSUS CAUGHT IT TOO, WHICH IS NOW THE SECOND IN A ROW.
+   *
+   * `/platform/staff` (`PlatformStaffController::index`) is a `PlatformOperatorOnly` page-rendering
+   * GET in the admin chrome: one card per Super Admin staff member, each with a capability
+   * checklist, role-template buttons and the two access-withdrawal forms. It meets this list's
+   * derivation rule and arrived with `18846e008` without being added here.
+   *
+   * NEITHER EXEMPTION IS TRUE: it is not `NOT_A_SURFACE` -- it is the densest operator form on
+   * this list, and the one whose checkbox groups and quiet-danger buttons are most likely to carry
+   * a contrast finding -- and it is not `NOT_THE_ADMIN_CHROME`, because it `@extends`
+   * `layouts/app.blade.php` like every surface above it.
+   *
+   * THE CAPTURE HAS NOT BEEN TAKEN, on the same terms as `/platform/release-notes` above: this
+   * declaration makes the instrument aware of the surface, and the four-combination
+   * (AR/EN x light/dark) run is the contrast workstream's. A declared surface with no capture is a
+   * known gap; an undeclared one is invisible, which is the argument of both notes above.
+   */
+  ['/platform/staff', 'resources/views/superadmin/operator_staff.blade.php'],
+  /*
+   * `P01-LEDGER-SEC-32` AND `P01-F7` -- THE THIRTEENTH AND FOURTEENTH, AND THE CENSUS CAUGHT BOTH
+   * AT A MERGE, WHICH IS A THIRD WAY FOR THIS TO HAPPEN AND THE ONE THE NOTES ABOVE DO NOT COVER.
+   *
+   * The twelve before these arrived on a branch that forgot this file. These two did not: they
+   * arrived on a branch that forgot it AND the branch that carried the census was a different one,
+   * so neither branch was red on its own and the pair only reddened once both were in one tree.
+   * That is worth writing down because the lesson everybody drew from the first twelve -- *run the
+   * census in your slice* -- would not have caught it. Nothing but the merge could.
+   *
+   *   /platform/host-claims   `SuperAdminHostClaimsController::index` -> superadmin.host_claims
+   *   /platform/security-log  `SuperAdminSecurityLogController::index` -> superadmin.security_log
+   *
+   * NEITHER EXEMPTION IS TRUE FOR EITHER, and both were checked rather than assumed.
+   * `NOT_A_SURFACE` means *there is nothing to look at*: the host-claims screen is a table of
+   * claims with a release form per row, and the security-log screen is a filter form and a line
+   * table. `NOT_THE_ADMIN_CHROME` means *drawn in another layout*: both `@extends`
+   * `layouts/app.blade.php`, like every surface above them and unlike the documentation preview.
+   *
+   * THE CAPTURE HAS NOT BEEN TAKEN, on the same terms as the two notes above. Both screens are
+   * worth a real look rather than a formality: the host-claims table carries a `certificate` glyph
+   * beside rows that are deliberately NOT a verified state, and the security-log table renders
+   * refusal lines whose severity colouring is the first thing a contrast run would question --
+   * which is lane H's measured `btn-outline-*`-on-dark family, one screen along.
+   */
+  ['/platform/host-claims', 'resources/views/superadmin/host_claims.blade.php'],
+  ['/platform/security-log', 'resources/views/superadmin/security_log.blade.php'],
 ];
 
 const TIER_B = [

@@ -150,18 +150,49 @@
                         try {
                             /* The header row is translated: a merchant reading the admin in
                                Arabic was handed a CSV with English column names. */
+                            {{-- P05-15(a) / D-N38. THE SIXTH TERM IS DELIBERATELY COMMA-FREE, in
+                                 en.json and in ar.json, so this header still needs no quoting --
+                                 which is what `ReportCsvHeaderLocalisationTest` holds this file to
+                                 as its exemplar, on the ground that widening the diff without
+                                 evidence is its own defect. The ROW's cell is a different matter
+                                 and is quoted below: it is prose, and prose carries commas. --}}
                             var header = [
                                 @json(__('Period')),
                                 @json(__('Orders from registered customers')),
                                 @json(__('Orders from guests')),
                                 @json(__('New registered customers')),
                                 @json(__('New guests')),
+                                @json(__('What these figures count and which rows they leave out')),
                             ].join(',');
 
                             var csvContent = "data:text/csv;charset=utf-8,﻿" + header + "\n";
+                            var csvField = function (v) {
+                                return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+                            };
+
+                            {{-- THE DISCLOSURE IS A COLUMN, REPEATED ON EVERY ROW, which is the
+                                 choice `App\Support\Metrics\FigureCsv` and the five other report
+                                 exports already made, for the measured reason: a caveat in a header
+                                 row or a trailing line does not survive sorting, filtering or
+                                 copying a range out of a spreadsheet, which is precisely what a
+                                 merchant does to a downloaded file. A column cannot be separated
+                                 from its number.
+
+                                 THESE ARE COUNTS AND THEY STILL NEED IT. `D-N38` asked whether a
+                                 qualifier on a count is a caveat under this requirement and was
+                                 decided as (a): a count read apart from what it counts misleads as
+                                 easily as a sum does. The sentences come from the server
+                                 (`ReportFigureNote::customerRowHint()`, the same method this
+                                 screen's own tiles call), so they are already in this request's
+                                 locale and cannot drift from the screen.
+
+                                 Empty when the key is absent, so a session stored before this
+                                 change still downloads a well-formed file rather than the word
+                                 "undefined". --}}
+                            var note = (typeof data.figureNote === 'string') ? data.figureNote : '';
                             for (var i = 0; i < data.monthList.length; i++) {
                                 csvContent +=
-                                    `${data.monthList[i]},${data.userTotal[i]},${data.guest[i]},${data.registerTotal[i]},${data.newguestTotal[i]}\n`;
+                                    `${data.monthList[i]},${data.userTotal[i]},${data.guest[i]},${data.registerTotal[i]},${data.newguestTotal[i]},${csvField(note)}\n`;
                             }
 
                             var encodedUri = encodeURI(csvContent);

@@ -118,7 +118,32 @@ class HostUtilityCensusPopulationTest extends TestCase
      * @var array<string, string>  route identity => the screen, and the commit that added it
      */
     private const ADDED_SINCE_GAP_179 = [
-        'kyc.queue' => 'KYC-001..003 operator verification queue, platform/verification (4774ddbc8)',
+        /*
+         * `kyc.queue` WAS HERE AND IS DELIBERATELY GONE RATHER THAN MOVED TO THE THIRD LIST, and
+         * the reason is a limit of that list worth stating where somebody will hit it again.
+         *
+         * It joined this population as `KYC-001..003`'s operator verification queue (`4774ddbc8`)
+         * and LEFT on 2026-12-06 under owner-delegated ruling `J31`, whose gate is now
+         * `KycReviewerOnly` -- the `platform.documentation.*` shape exactly, for the same reason,
+         * so that a delegated reviewer is not `abort(403)`ed before the handler's own gate runs.
+         * It is still an operator screen, still in the operator's sidebar, still contrast-measured
+         * as `/platform/verification`, and its named rule is declared in
+         * `RecognisesOperatorGatedRoutes::NAMED_OPERATOR_RULES`.
+         *
+         * **IT IS NOT IN `MOVED_OFF_THE_OPERATOR_GATE` BECAUSE THAT LIST IS SUBTRACTED, AND ONLY A
+         * DEPARTURE FROM GAP-179's OWN NINETEEN MAY BE.** `kyc.queue` was never one of the
+         * nineteen; it was an addition. Listing a departed ADDITION there would subtract it from a
+         * sum it was never added to, and the count would be wrong by one in the other direction --
+         * which is how I found this at all: the arithmetic read 31 declared against 30 measured
+         * while every set difference was clean, because a route can be declared as present and be
+         * gone without any membership comparison noticing. An addition that leaves is deleted from
+         * this list and recorded here; a departure from the nineteen goes in the third list.
+         *
+         * The change that moved it declared the new rule in two censuses and left this one alone,
+         * which is the integration shape rather than an oversight by that lane: this file's own
+         * docblock says it must NOT use the shared recognition, so the trait that every other
+         * operator census reads cannot tell it anything.
+         */
         'platform.approvals.index' => 'IAM two-person approval queue (1a722c08e)',
         'platform.incidents.index' => "OPS-003 the platform's own incident record (7006d474d)",
         'platform.incidents.show' => 'OPS-003 one incident, parameterised (7006d474d)',
@@ -128,7 +153,10 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.stores.index' => 'ADM-002 Store 360 index (3d72820e6)',
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
         'platform.support_access.index' => "SUPPORT-004 (b) / SUPPORT-005 operator support-access request and approval queue -- the half both requirement rows name as missing and put on Phase 06",
+        'platform.staff.index' => 'IAM-001 the operator delegates fine-grained platform capabilities to Super Admin staff (18846e008)',
         'platform.release_notes.index' => 'J46 the operator writes the merchant-readable release notes (2026-12-02); the same change left it out of the operator sidebar and out of the contrast harness, both named by their own censuses',
+        'platform.host-claims.index' => 'P01-LEDGER-SEC-32 the operator reads the DNS-proved domain claims and releases one (b7c726edb); its release writer is the first route in this population behind two-person approval, wired as the host_claim.release action',
+        'platform.security-log.index' => 'P01-F7 the operator reads the enumerated security log (5262daba7); the only route in this population whose subject is the record of refusals on the others',
     ];
 
     /**

@@ -34,6 +34,13 @@
                                 @foreach ($cat['articles'] as $entry)
                                     <li>
                                         <a href="{{ route('platform.docs.article', [$cat['slug'], $entry['slug']]) }}">{{ $entry['title'] }}</a>
+
+                                        {{-- SUPPORT-001's video limb. The same badge as the category
+                                             listing's and the help screen's, so one word means one
+                                             thing wherever a merchant meets it. --}}
+                                        @if (\App\Support\Docs\DocumentationVideo::isPresent($entry['video'] ?? []))
+                                            <span class="ss-ps-tag">{{ __('Walkthrough') }}</span>
+                                        @endif
                                     </li>
                                 @endforeach
                             </ul>

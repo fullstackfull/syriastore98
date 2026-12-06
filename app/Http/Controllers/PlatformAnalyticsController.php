@@ -77,7 +77,15 @@ class PlatformAnalyticsController extends Controller
     {
         return [
             'devices' => __('Devices'),
+            /*
+             * THE THREE VISITOR-AUTHORED BREAKDOWNS, released by `D-N41` and `D-N42` on
+             * 2026-12-06. Their labels are the merchant screen's own strings, so one quantity
+             * carries one name on both screens and in both files.
+             */
+            'channels' => __('Referring pages'),
+            'deviceChannels' => __('Devices by referring page'),
             'sources' => __('Orders by channel'),
+            'campaigns' => __('Campaign traffic'),
             'loyalty' => __('Loyalty points'),
         ];
     }
@@ -106,6 +114,13 @@ class PlatformAnalyticsController extends Controller
             'visits' => __('Page views'),
             'buyers' => __('Buyers'),
             'retention' => __('Repeat purchase'),
+            /*
+             * `P05-14`, 2026-12-06. A single figure and therefore a `rows()` entry rather than a
+             * breakdown: it is the merchant screen's own conversion quantity read across tenants,
+             * on the basis that screen already ships. `PlatformAnalyticsFigures::conversion()`
+             * holds why the numerator is restricted to the stores whose page views are recorded.
+             */
+            'conversion' => __('Conversion'),
         ];
     }
 
@@ -160,6 +175,19 @@ class PlatformAnalyticsController extends Controller
          * `breakdownRows()` emits its own "Not available" row for an empty breakdown, so a
          * platform with no visits still produces a line rather than a hole in the file.
          */
+        /*
+         * COUPON DISCOUNTS, THE THIRD PER-CURRENCY BLOCK -- `P05-14`, 2026-12-06. Same shape as
+         * payments and profit (`{rows: [{currency, amount}], period, hint}`), so the same renderer,
+         * one row per currency, no total, and the disclosure repeated per row. When the figure is
+         * WITHHELD -- which across many tenants is the common case, because one store still
+         * carrying pre-fix redemption history makes the summed figure carry its errors --
+         * `currencyRows()` writes its own `Not available` row and the reason travels in the
+         * disclosure column, so the file says "we cannot say" rather than omitting the block.
+         */
+        foreach (\App\Support\Metrics\FigureCsv::currencyRows($figures['redemptions'], __('Coupon discounts given')) as $row) {
+            $rows[] = $row;
+        }
+
         foreach (self::breakdownLabels() as $key => $label) {
             if (isset($figures[$key])) {
                 foreach (\App\Support\Metrics\FigureCsv::breakdownRows($figures[$key], $label) as $row) {

@@ -95,7 +95,7 @@ class PlatformOperatorOnly
          * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
          * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
          * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * **66** routes.
+         * **70** routes.
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
@@ -135,14 +135,27 @@ class PlatformOperatorOnly
          *     LynomiaChat super-admin group                                      15
          *     platform/* operator screens (NOT three: analytics x2, resources,
          *       revenue, site-content x3, stores x2, approvals x3,
-         *       verification x3, operations, incidents x5, feature-control x4,
-         *       maintenance x2, release-notes x2, documentation/delegate,
-         *       support-access x5, host-claims x2, security-log)                  38
+         *       verification/reviewers x2, operations, incidents x5,
+         *       feature-control x4, maintenance x2, release-notes x2,
+         *       documentation/delegate, support-access x5, host-claims x2,
+         *       security-log, staff x5)                                           42
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        66
+         *                                                                        70
+         *
+         * 2026-12-06 -- 66 AND 67 BOTH BECAME 70 AT THE MERGE, which is worth a line of its own
+         * because neither branch's total was wrong and neither was the answer. Two rounds landed
+         * on this gate from the same base: `P01-LEDGER-SEC-32`/`P01-F7` (+3, measured 66) and
+         * `IAM-001`/`J31` (+5 then -3 then +2, measured 67). The partition is a UNION, so the
+         * merged `platform/*` row carries every route both rounds named -- `verification x3` LEFT
+         * for `KycReviewerOnly` and does not come back because one side still listed it -- and the
+         * total was then MEASURED from the booted route table by the ratchet below rather than
+         * reconciled by arithmetic. Taking either side's figure would have dropped the other's
+         * routes out of a partition whose entire purpose is to account for every one, which is the
+         * mistake the paragraph above records the integrator making at 42.
+         *
          *
          * 2026-12-06 -- 63 -> 66, A SEVENTH ROUND, and the first in which one of the new routes is
          * ALSO governed by two-person approval. `P01-LEDGER-SEC-32` added `platform/host-claims`
@@ -153,6 +166,34 @@ class PlatformOperatorOnly
          * operator cannot use alone once `operator_approvals.enforced` is on -- which is the
          * direction this docblock's whole argument has been asking for since it recorded that this
          * middleware is the ONLY check on every route in the table.
+         *
+         *
+         * 2026-12-06 -- 68 -> 67, OWNER-DELEGATED RULING `J31`, AND THE FIRST NET-NEGATIVE
+         * MOVEMENT THIS GATE HAS HAD. The three `platform/verification` routes LEFT for
+         * `KycReviewerOnly` and two `platform/verification/reviewers` writers joined. The reason is
+         * `I10`/`I19`'s exactly: `J31` puts the approver set at the operator PLUS a delegated
+         * reviewer -- a user holding `Review Store Verification` AND an unrevoked `kyc_reviewers`
+         * row that only an operator can write -- and this middleware cannot express that, because
+         * it `abort(403)`s every non-operator before any handler runs, so the delegate would have
+         * been refused before the handler's own gate was reached and every HTTP test would have
+         * agreed. Nothing is widened: `KycReviewerOnly`'s operator limb is the clause below,
+         * through the same `UserPolicy::isOperator()` call behind the same `instanceof User` check
+         * in the same order. The two writers that JOINED are deliberately narrower than the screen
+         * they sit on -- a delegate must not delegate onward, or revoking one row leaves a row it
+         * created standing -- which is `platform/documentation/delegate`'s asymmetry again.
+         * `KycReviewerDelegationTest` drives both halves alone before driving them together, and
+         * calls both writers with the route gate removed.
+         *
+         * 2026-12-06 -- 63 -> 68, `IAM-001`'s `platform/staff` index and four writers: the operator
+         * staff and capability-delegation screen. **THE FIRST SET ON THIS GATE WHOSE SUBJECT IS THE
+         * OPERATOR SURFACE ITSELF.** Every route above decides something about a merchant, a plan, a
+         * feature or the platform's own words; these five decide who may open the others, so the
+         * clause below now stands between a non-`User` principal and the delegation of platform
+         * access. `OperatorStaffController` repeats the test in all five actions AND adds a third
+         * refusal that none of its neighbours has -- `refuseAnyoneButAFullOperator()` refuses a
+         * SCOPED operator too, because one request there is permanent self-escalation -- and
+         * `OperatorCapabilityDelegationTest` drives every one of them with the route gate removed,
+         * mandatory here for `GAP-307`'s measured reason.
          *
          * 2026-12-02 -- 62 -> 63, AND IT IS THE FIRST TIME ROUTES LEFT THIS GATE. Three movements,
          * written out because the net +1 hides them:

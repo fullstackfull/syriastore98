@@ -6,6 +6,8 @@ use App\Http\Controllers\HomeController;
 use App\Models\Store;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\Security\ProvesHostControl;
+
 
 /**
  * THE SHARED ADMIN CHROME MUST RENDER FOR A PRINCIPAL WHO RESOLVES NO STORE.
@@ -45,6 +47,7 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 final class StorelessChromeRendersTest extends SecurityTestCase
 {
+    use ProvesHostControl;
     use RefreshDatabase;
 
     public function test_the_storefront_link_is_absent_rather_than_fatal_when_no_store_resolves(): void
@@ -85,6 +88,18 @@ final class StorelessChromeRendersTest extends SecurityTestCase
             'name' => 'enable_domain', 'value' => 'on',
             'store_id' => $store->id, 'created_by' => $merchant->id,
         ]);
+        /*
+         * THE DNS-CONTROL PROOF IS A FIXTURE PRECONDITION NOW, and it is not this test's subject.
+         * `P01-LEDGER-SEC-32` (c) refuses a custom-domain write that would make a claim LIVE unless
+         * the store has proved control (owner decision `D-07`); `enable_domain` is already on above,
+         * so the `domains` write below IS that live claim and was refused the moment that guard
+         * merged -- a ValidationException from `Setting::save()`, which is the guard working rather
+         * than a defect here. Proving control first is also what makes the premise honest: a live
+         * custom domain is a VERIFIED one, so the link this case asserts is the link a real
+         * verified store has.
+         */
+        $this->proveHostControl($store, 'this-shop.example');
+
         \App\Models\Setting::create([
             'name' => 'domains', 'value' => 'this-shop.example',
             'store_id' => $store->id, 'created_by' => $merchant->id,
@@ -127,6 +142,16 @@ final class StorelessChromeRendersTest extends SecurityTestCase
             'store_id' => $store->id,
             'created_by' => $merchant->id,
         ]);
+        /*
+         * SAME FIXTURE PRECONDITION AS THE CASE ABOVE, and here it makes the premise STRONGER
+         * rather than merely legal. This case asserts that no other store's domain is borrowed when
+         * no store resolves, and it is only worth asserting if that domain WOULD otherwise win --
+         * so the store has to hold a live, verified claim, not a refused write. Without the proof
+         * the `domains` row would never have been created at all and the null answer would have
+         * been null for the wrong reason, which is this file's own stated hazard one layer down.
+         */
+        $this->proveHostControl($store, 'someone-elses-shop.example');
+
         \App\Models\Setting::create([
             'name' => 'domains',
             'value' => 'someone-elses-shop.example',

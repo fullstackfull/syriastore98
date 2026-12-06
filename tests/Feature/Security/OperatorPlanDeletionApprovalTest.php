@@ -940,7 +940,34 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            THE OTHER THREE FIGURES IN THIS METHOD DID NOT MOVE, which is why they are measured
            separately and in one pass: `handlerGated` stayed 37 and the closure count stayed 2, so
            arithmetic on this one figure would have been right here and is still not the method. */
-        $this->assertSame(65, count($gated),
+        /* 62 -> 67 ON 2026-12-06 (`IAM-001`): the five `platform/staff` handlers of
+           `OperatorStaffController`, each on its own route and each classified `safe` in
+           `route_dispositions` with the reasoning there. 68 gated routes - 1 collapsed `Closure`
+           duplicate = 67 handlers, so the reconciliation below still holds. */
+        /* 67 -> 66 ON 2026-12-06 (`J31`), AND THE NET OF MINUS ONE IS FIVE MOVEMENTS, which is why
+           this is re-measured and never adjusted. `KycVerificationController@queue`,
+           `@decideDocument` and `@decideRecord` LEFT the gate for `KycReviewerOnly` (-3) under the
+           owner-delegated `J31` ruling, so their entries came out of the config as `$stale` rather
+           than being re-pointed -- the `I10`/`I19` precedent above, followed rather than
+           reinvented; and `@delegateReviewer` and `@revokeReviewer` arrived (+2, both
+           `route_dispositions.safe`). Arithmetic on the old figure would have landed on 66 by luck
+           here, but on 67 for anyone who read the change as "KYC gained a delegation screen".
+           67 gated routes - 1 collapsed `Closure` duplicate = 66 handlers, so the reconciliation
+           below still holds. */
+        /* 65 AND 66 BOTH BECAME 69 AT THE MERGE, re-measured by running this test on the merged
+           tree. The two blocks above are two branches' movements from the same base of 62, and
+           NEITHER of their totals is this one: the handler sets are a UNION -- the three KYC
+           handlers that LEFT stay gone because one side removed them, and the host-claims,
+           security-log, staff and reviewer-delegation handlers all arrived. 70 gated routes - 1
+           collapsed `Closure` duplicate = 69 handlers, so the reconciliation with
+           `PlatformOperatorOnlyPrincipalTest`'s route partition still holds and still differs by
+           exactly the two `zid/{storeId}/*` diagnostics that share a key.
+
+           **This is the fourth consecutive movement whose arithmetic would have been wrong, and
+           the first where BOTH available arithmetics would have been.** 65 omits five of the
+           other side's handlers; 66 omits three of this side's. The instruction in the failure
+           message below -- re-measure here and classify every new handler -- is what produced 69. */
+        $this->assertSame(69, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

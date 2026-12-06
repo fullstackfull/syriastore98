@@ -40,22 +40,24 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,434 Blade
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,437 Blade
  * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
- * 1,429, then 1,430, then 1,433, then 1,434 during the 2026-12-06 integration, which took NINE merges to settle -- and the other four
+ * 1,429, then 1,430, then 1,433, then 1,434, then 1,437 during the 2026-12-06 integration, which took TEN merges to settle -- and the other four
  * figures did not move for any of the last four, measured each time rather than inferred. The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
- * this census was in no per-merge set.) That is the same order as the two earlier partial
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,418 Blade
- * files of which 503 hold a raw print at all. (1,414 until the 2026-12-06 integration and 1,417
- * until `INV-003`'s stock-history view later the same day, which holds no raw print of any
- * spelling and so moved this figure alone; the
- * integrator note beside the `bladeFiles` assertion records why a branch's own total is not the
- * merged one, and the other four figures did NOT move -- measured, not inferred.) That is the same order as the two earlier partial
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,417 Blade
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,412 Blade
- * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
+ * this census was in no per-merge set.
+ *
+ * FOUR STALE COPIES OF THIS VERY SENTENCE WERE DELETED FROM THIS DOCBLOCK ON 2026-12-06, and the
+ * reason is a correction to how these merges are being resolved. Each arriving branch carries its
+ * own copy of this paragraph with its own total, and the resolver that merges this file keeps BOTH
+ * sides' prose -- which is the right default for an ARGUMENT, because a branch's reasoning about
+ * its own change is not replaceable, and the wrong one for a RESTATED FIGURE: ten merges had left
+ * sentences reading 1,412, 1,414, 1,417 and 1,418 standing beside the live one, every one of them
+ * false and none of them asserted, because `assertStringContainsString` is satisfied by the live
+ * copy and says nothing about its neighbours. A figure's history belongs in the parenthesis above,
+ * where it is explicitly historical; a second declarative sentence stating an old total is the
+ * duplicated-figure hazard this census was built to measure, growing inside the census.) That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1389,7 +1391,37 @@ final class UnescapedOutputCensusTest extends TestCase
            probe rather than read off successive failing runs -- PHPUnit stops at the first failing
            `assertSame`, so the five that had not moved would have read as unmeasured: 1,412 / 503 /
            2,380 / 377 / 2,003, `Form::`/`Html::` at 1,907. */
-        $this->assertSame(1434, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,413 ON 2026-12-06 [`SUPPORT-001` / `IAM-001`, lane I]: TWO new views,
+           `resources/views/support_team/index.blade.php` (the merchant's support-team screen) and
+           `resources/views/superadmin/operator_staff.blade.php` (the operator's delegated-staff
+           screen). BOTH HOLD ZERO RAW PRINTS -- checked rather than assumed, and `scannableFiles`
+           standing still at 503 is this census's own confirmation of it -- so `sites`, `unsafe`,
+           `safe by shape` and the `Form::`/`Html::` figure did NOT move and the inventory below
+           needs no entry. Neither view writes a form with `Form::open()`; both are plain
+           `<form method="POST">`, which is why the `Form::`/`Html::` figure is unchanged.
+           AND THE RED REACHED THE INTEGRATOR'S DIRECTORY RATHER THAN THE SLICE THAT CAUSED IT,
+           which is the hazard CLAUDE.md §3 names: the two views landed in two earlier commits on
+           this branch, neither of which ran `tests/Unit/Security`, and this census was found red by
+           a LATER slice running it for an unrelated reason. A new Blade file is a census edit. */
+        /* 1,413 -> 1,414 ON 2026-12-06 [`SUPPORT-001`, the support QUEUE screen]: ONE new view,
+           `resources/views/support_queue/index.blade.php`. IT HOLDS ZERO RAW PRINTS -- checked
+           rather than assumed, and `scannableFiles` standing still at 503 is this census's own
+           confirmation of it -- so `sites`, `unsafe`, `safe by shape` and the `Form::`/`Html::`
+           figure did NOT move and the inventory below needs no entry. Its one form is a plain
+           `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
+           figure is unchanged. THIS TIME THE SLICE THAT ADDED THE VIEW RAN THIS DIRECTORY, which is
+           the habit the paragraph above was written after paying for. */
+        /* 1434 -> 1437 ON 2026-12-06 AT THE LANE I MERGE, AND THE THREE ROWS BELOW DID NOT MOVE --
+           which is a measurement and not an inference from the count. Three new views arrived:
+           `superadmin/operator_staff.blade.php` (`IAM-001`), `support_queue/index.blade.php`
+           (`SUPPORT-001`) and `support_team/index.blade.php`. Each was grepped for `{!!`, `<?=`
+           and `<?php echo` and each holds ZERO, so the raw-print file count, the raw-print site
+           count and the safe-by-shape count are all unchanged and the inventory below needs no
+           entry. Worth recording because the arriving branch's own copy of this figure read 1414:
+           it was correct about its own tree and three rounds behind this one, so neither side's
+           number was the merged tree's and the figure was MEASURED here -- the failure message
+           below is literally where 1437 came from. */
+        $this->assertSame(1437, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

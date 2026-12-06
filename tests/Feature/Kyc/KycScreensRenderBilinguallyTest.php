@@ -9,6 +9,7 @@ use App\Services\Kyc\KycReview;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\Kyc\AssertsKycScreens;
 use Tests\Support\Kyc\MakesKycFixtures;
 
 /**
@@ -46,6 +47,7 @@ use Tests\Support\Kyc\MakesKycFixtures;
  */
 class KycScreensRenderBilinguallyTest extends SecurityTestCase
 {
+    use AssertsKycScreens;
     use MakesKycFixtures;
     use RefreshDatabase;
 
@@ -108,6 +110,110 @@ class KycScreensRenderBilinguallyTest extends SecurityTestCase
         $this->assertDirection($locale, $html);
         $this->assertStringContainsString($store->name, $html, 'the queue row is missing');
         $this->assertStringContainsString('name="decision"', $html, 'the decision form is absent');
+        $this->assertNoRawTranslationKeys($html);
+    }
+
+    /**
+     * `J31`'s VALIDITY PERIOD HAS TO BE READABLE, IN THE READER'S OWN LANGUAGE, ON BOTH SCREENS.
+     *
+     * A setting a merchant cannot read is not a policy they can plan around, and the Arabic half is
+     * where this fails silently: `trans_choice` falls back to ENGLISH for a key missing from
+     * `ar.json`, so the sentence renders, the page is 200, and the only symptom is English prose on
+     * an Arabic page. `mutate-j31-validity.py` drives exactly that by deleting the Arabic entry.
+     *
+     * @dataProvider locales
+     */
+    public function test_the_validity_period_is_stated_on_both_screens_in_both_languages(string $locale): void
+    {
+        Storage::fake('kyc');
+        $this->configureKycKinds(KycVerification::COMPANY, KycAuthority::STORE_SYRIA, ['commercial_register']);
+
+        [$merchant, $store] = $this->kycMerchantWithStore();
+        $merchant->language = $locale;
+        $merchant->save();
+
+        $record = $this->kycRecord($store, KycAuthority::STORE_SYRIA);
+        KycDocumentStore::store($record, $this->kycPngUpload('register.png'), 'commercial_register', $merchant);
+        KycReview::submit($record->fresh(), $merchant);
+
+        $expected = $locale === 'ar' ? 'صالح لمدة سنة واحدة بعد الموافقة.' : 'Valid for one year after approval.';
+        $expectedNone = $locale === 'ar' ? 'لا يوجد تجديد دوري' : 'No periodic renewal';
+
+        /* THE MERCHANT'S SCREEN — every authority's policy, including the two that have none. */
+        $merchantHtml = $this->actingAs($merchant->fresh())->get('/verification')->getContent();
+
+        $this->assertStringContainsString('data-ss-kyc-validity="store_syria"', $merchantHtml);
+        $this->assertStringContainsString($expected, $merchantHtml,
+            'the merchant cannot read how long their own verification lasts');
+        $this->assertStringContainsString($expectedNone, $merchantHtml,
+            'an authority with NO platform period must say so in words — printing nothing reads as '
+            . '"nothing is known about renewal", which is the state this closes');
+
+        /* THE OPERATOR'S FORM — what leaving the date blank will do. */
+        $operator = $this->makePlatformAdmin(['language' => $locale]);
+
+        $queueHtml = $this->actingAs($operator)->get('/platform/verification')->getContent();
+
+        $this->assertStringContainsString($expected, $queueHtml,
+            'the approve form does not say what a blank date applies, which is how "forever" '
+            . 'became the shipped default in the first place');
+        $this->assertStringContainsString('aria-describedby="kyc-record-expires-help-', $queueHtml,
+            'the help text must be programmatically associated with the date field, not merely '
+            . 'next to it');
+
+        $this->assertNoRawTranslationKeys($merchantHtml);
+        $this->assertNoRawTranslationKeys($queueHtml);
+    }
+
+    /**
+     * `J31`'s DELEGATION SECTION, IN BOTH LANGUAGES AND BOTH DIRECTIONS.
+     *
+     * THE ARABIC HALF IS WHERE THIS FAILS SILENTLY, which is why the expected strings are the
+     * ARABIC sentences rather than the keys: `__()` returns the KEY itself when `ar.json` has no
+     * entry, and the key here is an English sentence — so a missing translation renders English
+     * prose on an Arabic page at HTTP 200, with no error anywhere. `assertNoRawTranslationKeys()`
+     * cannot see it either, because the key IS readable English.
+     *
+     * AND THE FORM'S OWN STATE IS ASSERTED, not just its presence: the required marker (the design
+     * system's `ss-label__required`, which `RequiredFieldMarkerTest` ratchets across the merchant
+     * tree) and the `aria-describedby` tying the email field to its help text. A form that renders
+     * in both languages and announces neither constraint is not a finished surface.
+     *
+     * @dataProvider locales
+     */
+    public function test_the_delegation_section_renders_in_both_directions(string $locale): void
+    {
+        $operator = $this->makePlatformAdmin(['language' => $locale]);
+
+        $expected = $locale === 'ar' ? 'من يجوز له مراجعة التوثيقات' : 'Who may review verifications';
+        $expectedConjunction = $locale === 'ar'
+            ? 'يلزم أمران معًا'
+            : 'Two things are needed together';
+        $expectedConflict = $locale === 'ar'
+            ? 'لا يجوز لأحد مراجعة توثيق يخص متجرًا يملكه'
+            : 'Nobody may review a verification belonging to a store they own';
+
+        $html = $this->actingAs($operator)->get('/platform/verification')->getContent();
+
+        $this->assertDirection($locale, $html);
+
+        $this->assertStringContainsString('id="kyc-reviewers"', $html, 'the delegation section is absent');
+        $this->assertStringContainsString($expected, $html);
+        $this->assertStringContainsString($expectedConjunction, $html,
+            'the screen must say that the permission and the delegation are needed TOGETHER — a '
+            . 'half-made delegation grants nothing, and an operator who is not told reads the '
+            . 'feature as broken');
+        $this->assertStringContainsString($expectedConflict, $html,
+            'the self-tenant refusal is a rule the operator has to know before delegating, not a '
+            . 'surprise at decision time');
+
+        $this->assertStringContainsString('name="email"', $html, 'the grant form is absent');
+        $this->assertStringContainsString('name="authority"', $html);
+        $this->assertStringContainsString('ss-label__required', $html,
+            'the two required fields must carry the design system\'s required marker');
+        $this->assertStringContainsString('aria-describedby="kyc-reviewer-email-help"', $html,
+            'the help text must be programmatically associated with the field, not merely beside it');
+
         $this->assertNoRawTranslationKeys($html);
     }
 
@@ -279,30 +385,10 @@ class KycScreensRenderBilinguallyTest extends SecurityTestCase
         }
     }
 
-    private function assertDirection(string $locale, string $html): void
-    {
-        if ($locale === 'ar') {
-            $this->assertMatchesRegularExpression('/<html[^>]*dir="rtl"/', $html, 'Arabic must render RTL');
-
-            return;
-        }
-
-        $this->assertMatchesRegularExpression('/<html[^>]*dir="ltr"/', $html, 'English must render LTR');
-    }
-
-    /**
-     * No `kyc.`-prefixed translation key reached the page as text.
-     *
-     * Scoped to this feature's own prefix on purpose: the vendored theme has its own untranslated
-     * strings and an assertion over every dotted token on the page would be measuring somebody
-     * else's work.
+    /*
+     * `assertDirection()` and `assertNoRawTranslationKeys()` moved to
+     * `Tests\Support\Kyc\AssertsKycScreens` on 2026-12-06, unchanged, when
+     * `OperatorSeesTheVerifiedPopulationTest` needed the same two assertions — extracted rather
+     * than copied, for the reason that trait's docblock gives.
      */
-    private function assertNoRawTranslationKeys(string $html): void
-    {
-        $this->assertDoesNotMatchRegularExpression(
-            '/kyc\.(kind|authority|status)\./',
-            $html,
-            'a translation key reached the page as text'
-        );
-    }
 }

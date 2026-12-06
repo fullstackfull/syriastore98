@@ -6,6 +6,7 @@ use App\Classes\Menu;
 use App\Events\CompanyMenuEvent;
 use App\Events\SuperAdminMenuEvent;
 use App\Http\Middleware\DocumentationEditorialAccessOnly;
+use App\Http\Middleware\KycReviewerOnly;
 use App\Http\Middleware\PlatformOperatorOnly;
 use App\Models\User;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -196,6 +197,48 @@ final class OperatorPlatformNavigationTest extends SecurityTestCase
                 'Tests\Feature\Documentation\EditorialWorkflowGateTest::test_a_merchant_cannot_open_it',
                 'Tests\Feature\Documentation\DocumentationDelegationTest::test_the_editorial_screen_admits_a_delegate_and_refuses_the_three_others',
                 'Tests\Feature\Security\AnalyticsRouteAuthorizationCensusTest::test_the_named_gate_platform_handlers_are_exactly_the_declared_ones',
+            ],
+        ],
+        /*
+         * ADDED 2026-12-06 AT INTEGRATION, and it is the SECOND named rule to appear on this
+         * census -- which is worth a word, because the first one's note argued that declaring the
+         * rules pre-empts neither answer to `J431` and this entry is the test of that claim. It
+         * does not: no route's admitted set is changed here either, and nothing is exempted.
+         *
+         * THE SHAPE IS THE DOCUMENTATION SCREEN'S, DELIBERATELY RATHER THAN BY COINCIDENCE. Owner
+         * ruling `J31` puts the verification approver set at the operator PLUS a delegated reviewer
+         * -- a user holding `Review Store Verification` AND an unrevoked `kyc_reviewers` row that
+         * only an operator can write -- and `PlatformOperatorOnly` `abort(403)`s every non-operator
+         * before any handler runs, so the delegate's whole limb would have been dead code every
+         * HTTP test agreed with. That is CLAUDE.md's *a handler-level check behind an `abort()`ing
+         * middleware is invisible to an HTTP test* read forwards instead of backwards, and it is
+         * the same reason the documentation screen left this gate under `I10`/`I19`.
+         *
+         * **AND THE SCREEN IS STILL IN THIS CENSUS, WHICH IS THE POINT OF DECLARING RATHER THAN
+         * EXEMPTING.** `platform/verification` remains a platform-wide operator instrument and must
+         * stay in the operator's navigation; what changed is who ELSE may open it, not whether the
+         * operator can find it. A rule that forgot the operator limb would lock them out of their
+         * own screen, which is why `admits_the_operator_through` names the call and its ORDER.
+         */
+        'kyc.queue' => [
+            'rule' => KycReviewerOnly::class,
+            'admits_the_operator_through' => 'App\Support\Kyc\KycAccess::permitsReview()'
+                . ' — the operator limb is UserPolicy::isOperator(), reached after the'
+                . ' `instanceof User` clause and BEFORE the delegation limb'
+                . ' (KycReviewers::isDelegate()), so the operator is admitted without a'
+                . ' `kyc_reviewers` row and cannot be locked out of their own screen.',
+            'why' => 'Owner-delegated ruling J31 asked for a delegated reviewer on store '
+                . 'verification. PlatformOperatorOnly abort(403)s every non-operator before any '
+                . 'handler runs and middleware cannot un-abort, so the delegation half would have '
+                . 'been dead code that every HTTP test agreed with — the documentation screen\'s '
+                . 'I10/I19 precedent, followed rather than reinvented. The screen is still a '
+                . 'platform-wide operator instrument and still belongs in the operator\'s '
+                . 'navigation, which is why it is declared here and not exempt.',
+            'held_by' => [
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_the_permission_alone_grants_nothing',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_the_delegation_row_alone_grants_nothing',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_both_halves_together_admit_the_reviewer',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_a_reviewer_may_not_decide_a_record_of_their_own_tenant',
             ],
         ],
     ];

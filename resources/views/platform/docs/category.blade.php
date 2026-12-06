@@ -43,9 +43,22 @@
                                          reader only discovers after opening the wrong article. See
                                          the article view for why the key is translated here and
                                          why `everyone` draws nothing. --}}
-                                    @if (\App\Support\Docs\DocumentationAudience::isNamed($entry['audience'] ?? ''))
+                                    @if (\App\Support\Docs\DocumentationAudience::isNamed($entry['audience'] ?? '')
+                                        || \App\Support\Docs\DocumentationVideo::isPresent($entry['video'] ?? []))
                                         <p class="ss-ps-body">
-                                            <span class="ss-ps-tag">{{ __(\App\Support\Docs\DocumentationAudience::labelKeyFor($entry['audience'])) }}</span>
+                                            @if (\App\Support\Docs\DocumentationAudience::isNamed($entry['audience'] ?? ''))
+                                                <span class="ss-ps-tag">{{ __(\App\Support\Docs\DocumentationAudience::labelKeyFor($entry['audience'])) }}</span>
+                                            @endif
+
+                                            {{-- SUPPORT-001's video limb, IN THE LISTING, for the
+                                                 reason the role badge is: a merchant looking for a
+                                                 walkthrough should not have to open articles to
+                                                 find out which one has it. The badge is drawn only
+                                                 when a video is really usable, so a mistyped
+                                                 address advertises nothing. --}}
+                                            @if (\App\Support\Docs\DocumentationVideo::isPresent($entry['video'] ?? []))
+                                                <span class="ss-ps-tag">{{ __('Walkthrough') }}</span>
+                                            @endif
                                         </p>
                                     @endif
                                 </li>

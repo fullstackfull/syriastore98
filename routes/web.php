@@ -79,6 +79,8 @@ use App\Http\Controllers\ProductQuestionController;
 use App\Http\Controllers\AccountProfileController;
 use App\Http\Controllers\AddonController;
 use App\Http\Controllers\WishlistController;
+use App\Http\Controllers\SupportQueueController;
+use App\Http\Controllers\SupportTeamController;
 use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\OrderController;
@@ -1789,6 +1791,76 @@ Route::get(
         ->name('platform.support_access.revoke');
 
     /*
+     |--------------------------------------------------------------------------
+     | `IAM-001` — OPERATOR STAFF AND THEIR DELEGATED CAPABILITIES
+     |--------------------------------------------------------------------------
+     |
+     | Recovered decision text (plan section **06-G**, the IAM table, row 1):
+     | *«صلاحيات دقيقة لموظفي Super Admin.»* — fine-grained permissions for Super Admin **staff**.
+     |
+     | `PHASE-06-IAM-FAMILY.md` §2 classified this requirement **MISSING FUNCTIONALITY (large)** and
+     | §3 said what it would need: *"a capability namespace a tenant cannot reach at all — not a
+     | `permissions` row. Concretely: a first-party list of operator capabilities, a grant table
+     | keyed on `users.id`, and `PlatformOperatorOnly` re-expressed as 'operator AND holds this
+     | capability', with the owner (a full operator) holding every capability implicitly so the
+     | control cannot lock the platform out."* That is `App\Support\Iam\OperatorCapabilities`,
+     | `operator_capability_grants`, and `App\Http\Middleware\OperatorCapabilityGate` — which is a
+     | SEPARATE middleware on the `web` and `api` groups rather than a clause inside
+     | `PlatformOperatorOnly`, because reversing that middleware's operator-first ordering is a
+     | lockout rather than a tightening (`FinancePermission`, six unseeded finance names) and
+     | because the surface is bigger than the one it gates: `PlanController@destroy` is a dangerous
+     | operator door in this very group with its gate in the handler, which `IAM-003` §4.1a
+     | measured as the shape *"a surface census cannot see"*.
+     |
+     | `PlatformOperatorOnly` AND NOT A PERMISSION NAME, for the same reason as every neighbour
+     | above, and here the reason is the requirement itself: a merchant creates their own roles
+     | through the product, so a `permissions` name is substantially self-assignable, and
+     | `permissions_as_gates => false` means `isAbleTo()` refuses the platform operator anyway.
+     | §3 of the family document calls that *"wrong in both directions at once"*.
+     |
+     | THE GATE IS REPEATED IN EVERY HANDLER and that is not redundant: this middleware `abort()`s,
+     | so `GAP-307` applies — the route answers 403 whether or not the handler checks anything, and
+     | `PlanController::planDisable` admitted a `Customer` typed `super admin` behind exactly such a
+     | green gate. `OperatorCapabilityDelegationTest` calls all five handlers directly.
+     |
+     | **A THIRD REFUSAL SITS IN THE HANDLER AND IS NOT A COPY OF THE OTHER TWO:**
+     | `refuseAnyoneButAFullOperator()` refuses a SCOPED operator as well as a non-operator, because
+     | one request here is permanent self-escalation. `OperatorCapabilities::PLATFORM_STAFF` is
+     | absent from `GRANTABLE` and `OperatorDelegations::delegate()` refuses an actor who holds a
+     | delegation, so three independent clauses say the same thing about the one screen whose
+     | compromise would make the family decorative.
+     |
+     | FOUR WRITERS AND ONE READER. They take `platform/` to 40 and the gate's blast radius to 68;
+     | `PlatformOperatorOnly`'s own partition table and
+     | `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` move in the same change, because a count
+     | that lives only in prose is what went stale there six times.
+     |
+     | NO ROUTE-MODEL BINDING ON `{user}`, for the support-access desk's reason: the handler reads
+     | the segment as an id and applies the `type` predicate as part of the LOOKUP, so it cannot
+     | hand back a merchant for a caller to then delegate to, and a segment that is not a run of
+     | digits is `0`, which is never a key.
+     */
+    Route::get('platform/staff', [\App\Http\Controllers\OperatorStaffController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.index');
+
+    Route::post('platform/staff', [\App\Http\Controllers\OperatorStaffController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.store');
+
+    Route::post('platform/staff/{user}/capabilities', [\App\Http\Controllers\OperatorStaffController::class, 'capabilities'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.capabilities');
+
+    Route::post('platform/staff/{user}/revoke', [\App\Http\Controllers\OperatorStaffController::class, 'revoke'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.revoke');
+
+    Route::post('platform/staff/{user}/restore', [\App\Http\Controllers\OperatorStaffController::class, 'restore'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.restore');
+
+    /*
      * GAP-107 / P03-D-04 — THE DOCUMENTATION CENTRE'S EDITORIAL SURFACE, for the platform
      * operator only.
      *
@@ -2295,6 +2367,61 @@ Route::get(
      * Ticket` check and tenant confinement are inside `SupportTicketController::assign()`.
      */
     Route::post('ticket/{id}/assign', [SupportTicketController::class, 'assign'])->name('support_ticket.assign');
+
+    /**
+     * `SUPPORT-001` — SUPPORT TEAMS, the third of gap (a) after the assignee and SLA halves.
+     *
+     * FIVE ROUTES, ALL INSIDE THIS GROUP, so `auth` answers an anonymous request before any
+     * handler runs. The authorization that matters is in `SupportTeamController::refuse()` and is
+     * asserted by CALLING the handlers rather than by driving these paths: CLAUDE.md / `GAP-307`
+     * records that a handler-level check behind an `abort()`ing or redirecting middleware is
+     * invisible to an HTTP test, because the route answers the same whether or not the handler
+     * checks anything.
+     *
+     * NOT A `Route::resource`, deliberately. A resource would declare `create`, `show` and `edit`
+     * routes this screen does not have — and an unhandled named GET route is exactly what
+     * `ContextualHelpPanelCoverageTest` demands a help surface for, so the three phantoms would
+     * each need a help article about a screen that does not exist.
+     *
+     * `support-team/{team}` COLLIDES WITH NOTHING: the ticket desk's own members are
+     * `support_ticket/{id}` and `ticket/{id}/...`. Checked rather than assumed, because CLAUDE.md
+     * records that a later declaration REPLACES an earlier one for the same method+URI and
+     * silently drops the earlier middleware — which is how `support_ticket.view` survived the
+     * resource being restricted.
+     *
+     * The team id is a ROUTE PARAMETER on every member route, never a body key: the skill's §4
+     * rule, after a door that read `input('id')` where its handler took the identifier as an
+     * argument pointed its record at a plan no URL named.
+     */
+    Route::get('support-team', [SupportTeamController::class, 'index'])->name('support_team.index');
+    Route::post('support-team', [SupportTeamController::class, 'store'])->name('support_team.store');
+    Route::post('support-team/{team}/rename', [SupportTeamController::class, 'update'])->name('support_team.rename');
+    Route::post('support-team/{team}/members', [SupportTeamController::class, 'members'])->name('support_team.members');
+    Route::post('support-team/{team}/queues', [SupportTeamController::class, 'routes'])->name('support_team.queues');
+    Route::delete('support-team/{team}', [SupportTeamController::class, 'destroy'])->name('support_team.destroy');
+
+    /**
+     * `SUPPORT-001` — THE SUPPORT QUEUE, the fourth of gap (a): what the desk owes, and who owes it.
+     *
+     * TWO ROUTES, inside this group so `auth` answers an anonymous request first. The authorization
+     * is `SupportQueueController::refuse()`'s and is asserted by CALLING the handlers, for
+     * `GAP-307`'s reason: a handler-level check behind a redirecting middleware is invisible to an
+     * HTTP test, because the route answers the same whether or not the handler checks anything.
+     *
+     * THE ROUTE NAME'S FIRST SEGMENT IS `support_queue`, WITH AN UNDERSCORE, while the URI is
+     * `support-queue` with a hyphen — deliberately matching `support_team` and `support_ticket`,
+     * because `ContextualHelp::surfaceForRoute()` splits the NAME on a dot and keys on the first
+     * segment, so a hyphenated name would resolve no help surface however the map is written. That
+     * is recorded in `ContextualHelp`'s own map beside the `support_team` entry.
+     *
+     * `support-queue/reassign` IS A POST AND CARRIES NO IDENTIFIER IN THE PATH, which is the one
+     * place this block departs from the team routes' *"the id is a route parameter"* rule — and it
+     * is not an exception to it: the hand-over names a person it is moving tickets FROM and a person
+     * it is moving them TO, and neither is the resource the URL addresses. The tickets are selected
+     * from the tenant-confined query, never from the path.
+     */
+    Route::get('support-queue', [SupportQueueController::class, 'index'])->name('support_queue.index');
+    Route::post('support-queue/reassign', [SupportQueueController::class, 'reassign'])->name('support_queue.reassign');
 
     //Question-answer
     Route::resource('product-question', ProductQuestionController::class);
@@ -3841,15 +3968,40 @@ Route::get(
   Route::post('support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessConsentController::class, 'revoke'])
       ->name('support-access.revoke');
 
+  /*
+   | `J31`'s APPROVER LIMB -- THE REVIEW ROUTES ADMIT A DELEGATED REVIEWER, THE DELEGATION ROUTES
+   | DO NOT.
+   |
+   | The three review routes carry `KycReviewerOnly` (operator OR a user holding
+   | `Review Store Verification` AND an unrevoked `kyc_reviewers` row), because
+   | `PlatformOperatorOnly` cannot un-abort and would have refused every delegate before any
+   | handler ran -- making the approver half of the ruling dead code every HTTP test agreed with.
+   | That middleware's docblock carries the full argument and the ratchet arithmetic.
+   |
+   | THE TWO DELEGATION WRITERS STAY ON `PlatformOperatorOnly`, DELIBERATELY NARROWER THAN THE
+   | SCREEN THEY SIT ON: a delegate must not be able to delegate onward, which would make the
+   | operator's revocation unreliable -- revoke one row and a row that row created still stands.
+   | `platform/documentation/delegate` is the same asymmetry for the same reason.
+   |
+   | POST ONLY for both writers, and `{delegation}` is NOT route-model bound: `kyc_reviewers` has
+   | no model at all (it is a raw-table repository, `KycReviewers`), so there is nothing to bind
+   | and no scope to be wrong about. The handler's lookup is the authorization.
+   */
   Route::get('platform/verification', [\App\Http\Controllers\KycVerificationController::class, 'queue'])
-      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
       ->name('kyc.queue');
   Route::post('platform/verification/documents/{document}/decide', [\App\Http\Controllers\KycVerificationController::class, 'decideDocument'])
-      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
       ->name('kyc.documents.decide');
   Route::post('platform/verification/{record}/decide', [\App\Http\Controllers\KycVerificationController::class, 'decideRecord'])
-      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
       ->name('kyc.records.decide');
+  Route::post('platform/verification/reviewers', [\App\Http\Controllers\KycVerificationController::class, 'delegateReviewer'])
+      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->name('kyc.reviewers.delegate');
+  Route::post('platform/verification/reviewers/{delegation}/revoke', [\App\Http\Controllers\KycVerificationController::class, 'revokeReviewer'])
+      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->name('kyc.reviewers.revoke');
   });
   // ^^^ the `auth` group now closes HERE, after the administrative block.
 

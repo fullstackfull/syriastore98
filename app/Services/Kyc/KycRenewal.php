@@ -15,12 +15,19 @@ use Illuminate\Support\Collection;
  * WHAT THIS DOES: moves an `approved` document or verification whose `expires_on` has passed into
  * `expired`, writes one access-log row per transition, and answers "what lapses in the next N days".
  *
- * WHAT THIS DELIBERATELY DOES **NOT** DO, and the omission is the requirement being respected rather
- * than ducked: NOTHING ELSE HAPPENS. It does not suspend the store, does not disable payments, does
- * not notify, does not withdraw a plan. What happens to a store whose verification lapses is an
- * owner decision — `D-P6-46` in `docs/development/phase-6/PHASE-06-OWNER-DECISION-PACKAGE.md` — and
- * a sweep that invented a consequence would be a business rule nobody approved, enforced by a cron
- * job. The three approved sentences say "manage renewal"; they do not say what a lapse costs.
+ * WHAT THIS DELIBERATELY DOES **NOT** DO: NOTHING ELSE HAPPENS **HERE**. It does not suspend the
+ * store, does not disable payments, does not notify, does not withdraw a plan. A sweep that invented
+ * a consequence would be a business rule nobody approved, enforced by a cron job.
+ *
+ * **AND SINCE `D-29` (2026-12-06) A LAPSE DOES COST SOMETHING — BUT NOT ONE THIS COMMAND APPLIES,
+ * WHICH IS THE DISTINCTION WORTH KEEPING.** The ruling is that a lapsed verification restricts
+ * WITHDRAWALS and nothing else: the store keeps trading and keeps accruing, money cannot leave until
+ * it re-verifies. That restriction is evaluated AT THE WITHDRAWAL DOOR from the stored dates
+ * (`App\Services\Kyc\KycWithdrawalRestriction`), so it is already in force the moment an expiry
+ * passes, whether or not this sweep has run — exactly as the gate paragraph below describes. **A
+ * missed sweep therefore cannot GRANT a withdrawal, and this command gaining the power to restrict
+ * one would be the single change that made a missed cron run permissive.** The three approved
+ * sentences say "manage renewal"; the cost of a lapse came from the owner, not from here.
  *
  * AND THE GATE DOES NOT WAIT FOR THIS COMMAND TO BE CORRECT. `KycVerification::isCurrent()` and
  * `KycDocument::isCurrent()` read the stored DATE, so a record whose expiry passed an hour ago is

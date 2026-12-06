@@ -79,15 +79,34 @@ them will be gated without a decision from you.
 | `DashboardController::createOrderViaApi` | `POST api/admin/createOrderViaApi` | the shipped admin Flutter app creating an order |
 | `PosController::store` | `POST pos`, `POST pos/data/store` | a POS till serving someone standing in the shop |
 | `OrderReplacement::cancelAndReplace` | no route of its own | an exchange that replaces a returned item |
+| `ChannelOrderImporter::writeOrder` | no route of its own; the channel sync drives it | a sale that already completed on another sales channel being recorded here |
 
-A fifth sits in a vendored module and is not ours to edit in any case:
+**The fifth row arrived on 2026-12-06 and it is not like the four above it, which changes what the
+question needs from you rather than adding another case of the same kind.** The first four create an
+order for a sale being made *now*. The import records a sale that has **already concluded
+elsewhere**: the shopper bought on the other channel, paid there, and the payload is the receipt. So
+refusing the import cannot prevent a sale. It can only lose the record of one — and because the
+importer also moves stock through `ProductStockService`, a refused import leaves this store's stock
+claiming goods that are already on their way to a customer, so the next shopper here can buy them
+again. A gate on this door would not restrict selling; it would corrupt inventory and then oversell.
+
+That is an engineering statement about what gating this door would *do*, and it is deliberately not
+an answer: whether a lapsed subscription should keep pulling orders from paid sales channels is the
+same commercial question as the rest of this document. It is written down so that the ruling has it,
+because the consequence is invisible from the writer's name. **Nothing is gated on the strength of
+it.** If your answer is "gate everything", this row is the one worth a second look, and the safe
+shape would be to keep importing and refuse something else — the import is how the merchant finds
+out what they owe a customer.
+
+A sixth sits in a vendored module and is not ours to edit in any case:
 `packages/workdo/LotteryPrizes/.../LotteryResultController::store` saves a `Paid` order per winning
 ticket when a merchant draws a lottery result.
 
 **The question, exactly:**
 
 > After the grace period has expired, should a merchant still be able to create an order from the
-> merchant panel, the admin app, the POS till, or the exchange/replacement path?
+> merchant panel, the admin app, the POS till, or the exchange/replacement path — and should the
+> sales-channel import keep recording orders that have already been paid for on another channel?
 
 ### Why engineering is not answering it
 

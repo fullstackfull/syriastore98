@@ -388,6 +388,22 @@ final class FigureExportTest extends SecurityTestCase
             'payments' => __('Payments collected'),
             // A per-currency money block, so its cells read "<label> — <CURRENCY>".
             'profit' => __('Estimated gross profit'),
+            /*
+             * THE THIRD PER-CURRENCY BLOCK, 2026-12-06 (`P05-14`). It is hard-coded here for the
+             * same reason the two above are -- `export()` calls `currencyRows()` for it rather
+             * than putting it in a map this test could read -- and it is the figure whose
+             * declared blocker (`order_coupon_details` carries no `store_id`) was measured to be
+             * the wrong fact: the metric joins from `orders` and always has.
+             *
+             * ITS CELL IS USUALLY THE BARE LABEL AND THAT IS THE CORRECT STATE, not a fallback
+             * this premise should close: across tenants the figure is authoritative only if EVERY
+             * store's coupon records cover the window, so `currencyRows()` writes its
+             * `Not available` row and the reason travels in the disclosure column. The two money
+             * blocks above have a premise forcing them onto their populated branch; forcing this
+             * one would mean manufacturing complete redemption coverage for both fixtures, which
+             * would test the fixture rather than the export.
+             */
+            'redemptions' => __('Coupon discounts given'),
         ];
 
         /*

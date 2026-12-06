@@ -183,6 +183,106 @@ return [
 
     'expiry_grace_days' => 0,
 
+    /*
+    |--------------------------------------------------------------------------
+    | How long an approval lasts — `J31`'s validity periods, decided 2026-12-06
+    |--------------------------------------------------------------------------
+    |
+    | KEYED BY AUTHORITY, like `restrictions.withdrawals` below, because the
+    | merits differ by authority rather than by document. The full argument is
+    | in `App\Services\Kyc\KycValidity`; the short form:
+    |
+    |   store_syria         365. Store Syria performs this check, so it decides
+    |                       how long it trusts it. Annual re-verification is the
+    |                       ordinary periodic-review cadence and a year is short
+    |                       enough to catch a person who has moved or let a
+    |                       paper expire within one cycle.
+    |   payment_provider    null. Store Syria RECORDS this one and does not
+    |                       perform it (`KYC-003`), so a period invented here
+    |                       would expire a record whose authority is somebody
+    |                       else's while the provider still considers the
+    |                       merchant verified.
+    |   government_licence  null. The licence carries its own expiry, set by the
+    |                       regime that issued it. A different number would
+    |                       either expire a valid licence or outlive an invalid
+    |                       one, and both are worse than reading the paper.
+    |
+    | NULL IS A DECISION AND THE SCREENS SAY SO — *"no periodic renewal, the
+    | document's own expiry applies"* rather than a blank. A reviewer's own
+    | explicit date ALWAYS wins over the period: they are looking at the
+    | document, and a default that overrode them would be the product telling a
+    | person holding the evidence that it knows better.
+    |
+    | WHAT THIS CLOSES: `KycVerification::isCurrent()` answers true for an
+    | approval whose `expires_on` is NULL, and that column was filled in by
+    | whoever remembered to type into an optional field. So an approval with the
+    | date left blank was PERMANENT, and `KycRenewal`, the operator's roster
+    | and `D-29`'s withdrawal restriction all measured a fact nobody wrote.
+    |
+    | Zero or a negative reads as null rather than as "expires today": a period
+    | of no days is not a policy, and treating a typo as one would restrict
+    | every withdrawal for that authority overnight.
+    |
+    */
+
+    'validity_days' => [
+        'store_syria' => 365,
+        'payment_provider' => null,
+        'government_licence' => null,
+    ],
+
     'renewal_notice_days' => 30,
+
+    /*
+    |--------------------------------------------------------------------------
+    | What a lapse costs — `D-29`, ruled 2026-12-06
+    |--------------------------------------------------------------------------
+    |
+    | THE RULING, verbatim in its load-bearing part: *a lapsed or expired KYC
+    | verification restricts WITHDRAWALS, not selling. Per-authority,
+    | configurable, with notice and a grace period.*
+    |
+    | So a store with a lapsed verification KEEPS TRADING and keeps accruing;
+    | money cannot LEAVE the platform until it re-verifies. The reasoning is
+    | recorded with the decision: financial correctness is the interest KYC
+    | actually serves, while blocking selling would punish the merchant's
+    | shoppers for a date on a document.
+    |
+    | TRUE MEANS RESTRICT, AND ALL THREE SHIP TRUE, WHICH IS THE RULED DEFAULT.
+    | A default of "a lapse costs nothing" is the state this feature was found
+    | in, and it is the one that makes the operator's roster decoration.
+    |
+    | **AND THE RESTRICTION BITES ON A LAPSE, NEVER ON AN ABSENCE — without
+    | that clause these three `true`s would block EVERY withdrawal on the
+    | platform the day they shipped.** Four of the six `document_kinds` cells
+    | above are deliberately EMPTY, so no store can ever be verified for
+    | `payment_provider` or `government_licence`; if "not verified" counted as
+    | a lapse, every merchant would lose withdrawals for a verification nobody
+    | has decided to collect. A lapse is a verification that WAS valid and
+    | stopped being: `approved` past its expiry, or `expired`. A store with no
+    | record, or an `unsubmitted`, `submitted` or `in_review` one, is NOT
+    | restricted, because the platform never told it that document was
+    | required. `KycWithdrawalRestriction` states this as its central rule and
+    | `WithdrawalIsRefusedAfterAVerificationLapsesTest` drives both halves.
+    |
+    | THE GRACE PERIOD AND THE NOTICE ARE THE TWO SETTINGS BELOW, REUSED AND
+    | NOT DUPLICATED. `expiry_grace_days` is the same window the gate
+    | (`KycVerification::isCurrent()`) and the operator's roster already read,
+    | so the merchant's restriction, the operator's figure and the renewal
+    | sweep cannot disagree about which day a verification stopped counting.
+    | `renewal_notice_days` is how far ahead the merchant is warned — the
+    | ruling's *"notice before the cliff, not at it"*.
+    |
+    */
+
+    'restrictions' => [
+
+        'withdrawals' => [
+            'store_syria' => true,
+            'payment_provider' => true,
+            'government_licence' => true,
+        ],
+
+    ],
 
 ];

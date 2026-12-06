@@ -1495,6 +1495,64 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            from the schedule row's own `store_id` on the runner path, never from request input
            (asserted in both directions). So the per-table map below moves `orders` 17 -> 18 in
            TOTAL and leaves its no-`store_id` count at 2. */
+        /* 404 -> 427 ON 2026-12-06 [`SUPPORT-001` and `IAM-001`, lane I], AND IT WAS RED FOR TWO
+           COMMITS BEFORE ANYBODY LOOKED. Fully attributed, measured with comments stripped by
+           `token_get_all()` because both files' docblocks quote `DB::table()` in prose and a naive
+           grep reads 24: `app/Services/SupportTeams.php` +17 (the support TEAM desk -- three
+           tables with no `store_id` column, whose tenant is the OWNER, each statement declared by
+           table with its predicate shape in `ServiceLayerRawQueryInventoryTest`'s
+           `STORE_LESS_BY_DESIGN`) and `app/Support/Iam/OperatorDelegations.php` +6 (the
+           operator-capability delegation store, which is PLATFORM data by definition -- a
+           delegation is made by the operator to their own staff and no store is party to it).
+           `packages` is UNCHANGED at 45, the half that says no lane reached into vendored code.
+
+           THE PER-TABLE MAP BELOW IS CORRECTLY UNCHANGED, which is the figure to read beside this
+           one: all 23 are `DB::table(self::CONSTANT)`, so they fall under this class's LIMIT 2 --
+           not attributable to a literal table name, counted in this total only -- and
+           `test_only_these_tables_are_both_tenant_discriminated_and_rawly_unscoped` does not move
+           either, because none of the five tables involved carries a `store_id` to be unscoped
+           against.
+
+           THE LATENESS IS THE LESSON AND IT IS NOT A NEW ONE. `tests/Feature/Tenancy` is in no
+           lane's per-slice set, so a lane can ship a green slice twice over while three censuses
+           in this directory are red; CLAUDE.md records the same shape costing a day when
+           `ReportController`'s raw projections left. This was found by running the directory for
+           an unrelated slice, two commits after the first of the two that moved it. */
+        /* 427 -> 429 in app/ on 2026-12-06 [`SUPPORT-001`, lane I]: the support QUEUE and the
+           HAND-OVER used when a staff member leaves. Both statements are in
+           {@see \App\Services\SupportTicketAssignments::handOver()} -- the confined ticket's
+           existing assignment row read, then the single update that re-owns it. Neither names
+           `store_id`, for this service's standing reason: `support_ticket_assignments.store_id`
+           MIRRORS the ticket's and the ticket's is NULLABLE, so a predicate on it would make an
+           operator-owned assignment unreadable by its own door. The check is the CALLER's
+           confinement and it is ratcheted across three callers by
+           `ServiceLayerRawQueryInventoryTest::test_every_support_assignment_caller_confines_the_ticket_first()`,
+           which asserts each caller's shape and not merely its presence. The slice's other two new
+           files, `app/Services/SupportQueue.php` and
+           `app/Support/SupportAccess/SupportAccessTrail.php`, add NO raw entry point: the queue
+           reads the builder its caller confined and the trail reads `AuditLog` through Eloquent. */
+
+           /* 429 -> 435 in app/ on 2026-12-06 [`J31`'s approver limb, lane I]: SIX `DB::table()`
+              statements in the new {@see \App\Services\Kyc\KycReviewers} -- the reviewer's live
+              authorities read, the existing-grant read, the refresh update, the insert, the
+              revocation update, and the operator's history read.
+
+              **NONE OF THE SIX NAMES `store_id`, AND IT IS NOT AN OMISSION: `kyc_reviewers` HAS NO
+              SUCH COLUMN AND MUST NOT.** A delegation is a PLATFORM authorisation -- the operator
+              appointing somebody to review other tenants' identity papers -- so a `store_id` on it
+              would be meaningless at best and, if any reader took it for a tenant predicate, would
+              suggest a merchant could hold one. Every read is keyed on `reviewer_id` (the
+              authenticated principal's own id, never request input) or on the row's own primary
+              key; what confines a REVIEW is the authority list these rows produce, applied by
+              `KycVerificationController::queue()` and `KycAccess::permitsReviewOf()`, and the
+              conflict-of-interest refusal there is the only place a store id is compared at all.
+
+              A SEVENTH `DB::table(` IS IN THE FILE AND IS DELIBERATELY NOT ONE OF THE SIX: it is in
+              the class docblock, explaining why this service is a raw-table repository rather than a
+              model. `grep -c` reads 7; this census strips comments and reads 6. That is the
+              census-reads-comments trap landing in the paragraph that declares the figure, so the
+              number is stated as the census measures it and the discrepancy is written down rather
+              than left for the next reader to rediscover as a defect. */
         $this->assertSame(['app' => 496, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
@@ -1772,6 +1830,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 449 -> 450 [2026-12-06, `ANA-003`(b)]: `CustomReportRun`'s one `DB::table('orders')`
         // statement; this figure only follows the per-directory map above and is its sum by
         // this test's own construction.
+        // 449 -> 472 [2026-12-06, `SUPPORT-001` and `IAM-001`, lane I]: the twenty-three
+        // statements attributed file by file on the per-directory assertion above; this figure
+        // only follows that map and is its sum by this test's own construction.
+        // 472 -> 474 [2026-12-06, `SUPPORT-001`, lane I]: the hand-over writer's two statements,
+        // attributed on the per-directory assertion above; this figure only follows that map and is
+        // its sum by this test's own construction.
+        // 474 -> 480 [2026-12-06, `J31`, lane I]: `KycReviewers`' six statements, attributed on
+        // the per-directory assertion above; this figure only follows that map and is its sum by
+        // this test's own construction.
+        $this->assertSame(480, array_sum($perDir));
         $this->assertSame(541, array_sum($perDir));
     }
 

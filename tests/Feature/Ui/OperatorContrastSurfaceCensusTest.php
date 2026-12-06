@@ -344,10 +344,26 @@ class OperatorContrastSurfaceCensusTest extends TestCase
 
         /* 37 -> 38 on 2026-12-02: `/platform/release-notes` (`J46`), the eleventh operator screen
            to ship unmeasured, named by this census rather than found by accident. The entry in the
-           harness says the capture itself has not been taken. */
-        $this->assertSame(38, count($declared),
+           harness says the capture itself has not been taken.
+
+           38 -> 39 on 2026-12-06: `/platform/staff` (`IAM-001`, the operator's delegation of
+           fine-grained platform capabilities to Super Admin staff), the TWELFTH such screen and
+           the SECOND IN A ROW named by this census rather than found by accident -- which is the
+           first evidence that the instrument now catches them faster than they arrive. Its harness
+           entry also records that the capture has not been taken. Cross-checked against node's own
+           `ALL.length` (39) rather than against this parse alone, which is what this premise is
+           for.
+
+           39 -> 41 on 2026-12-06 at integration: `/platform/host-claims` and
+           `/platform/security-log` (`P01-LEDGER-SEC-32` and `P01-F7`), the THIRTEENTH and
+           FOURTEENTH such screens -- and the first pair this census could not have caught in
+           either slice, because the screens and the census arrived on different branches, so
+           neither branch was red alone. Both harness entries record that the capture has not been
+           taken. Cross-checked the way this premise asks: node's own `ALL.length` evaluated from
+           the three list literals reads 41, and this parse reads 41. */
+        $this->assertSame(41, count($declared),
             'the parse of ' . self::HARNESS . " read " . count($declared) . ' surfaces where node '
-            . "reads 38 for its own `ALL`. Either the list grew (update this figure and say which\n"
+            . "reads 41 for its own `ALL`. Either the list grew (update this figure and say which\n"
             . "surface), or it is no longer three literal arrays and this census needs re-deriving\n"
             . 'rather than re-counting. Read: ' . implode(' ', $declared));
 

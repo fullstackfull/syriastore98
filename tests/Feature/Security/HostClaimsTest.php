@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Services\HostClaims;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\Security\ProvesHostControl;
 use Tests\Support\StripsSourceComments;
 
 /**
@@ -27,6 +28,7 @@ use Tests\Support\StripsSourceComments;
  */
 class HostClaimsTest extends SecurityTestCase
 {
+    use ProvesHostControl;
     use StripsSourceComments;
 
     use RefreshDatabase;
@@ -57,59 +59,15 @@ class HostClaimsTest extends SecurityTestCase
         }
     }
 
-    /**
-     * `P01-LEDGER-SEC-32` (c) ARRIVED AFTER THIS SUITE, AND THIS IS THE FIXTURE IT NEEDS.
-     *
-     * `HostClaims::assertFree()` now also refuses a CUSTOM-DOMAIN claim whose store has never
-     * proven DNS control of the host (owner decision `D-07`; the rule and the boundary are in
-     * `App\Services\HostControlProof`). Every test below that writes a host its store is entitled
-     * to therefore has to satisfy that precondition first, exactly as a real merchant does by
-     * publishing a TXT record and pressing Verify.
-     *
-     * NOTHING IN THIS SUITE IS WEAKENED BY THAT, and the distinction is the point: the (c)
-     * precondition is satisfied for the hosts a test's store is SUPPOSED to be able to take, and
-     * never for the host the test is proving it CANNOT take. Every (a)/(b) refusal below is still
-     * asserted, and `HostClaimControlProofTest` covers (c) in both directions on its own.
-     *
-     * WRITTEN RAW AND MERGED rather than overwritten, because several tests prove control of more
-     * than one host and a second call must not discard the first. The token is a fixed literal: it
-     * is never compared here (no resolver is bound in this suite), only `proven_at` is read.
+    /*
+     * `proveControl()` LIVED HERE AND IS NOW `Tests\Support\Security\ProvesHostControl`, moved on
+     * 2026-12-06 rather than copied. `P01-LEDGER-SEC-32` (c) made a DNS-control proof a
+     * precondition of any live custom-domain write (owner decision `D-07`), so this suite needed a
+     * fixture for it -- and then two cases in `StorelessChromeRendersTest`, about
+     * `HomeController::getThemeUrl()` and nothing to do with domain claims, needed the identical
+     * one. The trait carries the whole argument, including why it writes raw and merges. Every
+     * `proveHostControl()` call below is the same fixture it always was.
      */
-    private function proveControl($store, string ...$hosts): void
-    {
-        $row = DB::table('settings')
-            ->where('name', \App\Services\HostControlProof::SETTING)
-            ->where('store_id', $store->id)
-            ->orderBy('id')
-            ->first(['id', 'value']);
-
-        $challenges = $row === null ? [] : (json_decode((string) $row->value, true) ?: []);
-
-        foreach ($hosts as $host) {
-            $challenges[HostClaims::normalise($host)] = [
-                'token' => str_repeat('a', 32),
-                'issued_at' => 1,
-                'proven_at' => 1,
-            ];
-        }
-
-        $encoded = json_encode($challenges);
-
-        if ($row !== null) {
-            DB::table('settings')->where('id', $row->id)->update(['value' => $encoded, 'updated_at' => now()]);
-
-            return;
-        }
-
-        DB::table('settings')->insert([
-            'name' => \App\Services\HostControlProof::SETTING,
-            'value' => $encoded,
-            'created_by' => (string) $store->id,
-            'store_id' => $store->id,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-    }
 
     private function hostResolvesTo(string $name, string $host): ?int
     {
@@ -171,7 +129,7 @@ class HostClaimsTest extends SecurityTestCase
 
     public function test_premise_the_victim_resolves_to_the_victim_and_the_older_owner_can_write_their_own_domain(): void
     {
-        $this->proveControl($this->olderStore, 'another-older.example.test');
+        $this->proveHostControl($this->olderStore, 'another-older.example.test');
 
         $this->assertSame($this->victimStore->id, $this->hostResolvesTo('domains', self::HOST));
 
@@ -262,7 +220,7 @@ class HostClaimsTest extends SecurityTestCase
 
     public function test_theme_settings_still_saves_a_free_custom_domain_for_its_owner(): void
     {
-        $this->proveControl($this->olderStore, 'brand-new.example.test');
+        $this->proveHostControl($this->olderStore, 'brand-new.example.test');
 
         $fake = $this->recordingWebuzo();
 
@@ -286,7 +244,7 @@ class HostClaimsTest extends SecurityTestCase
         // proven control. The victim deliberately has NOT -- which is beside the point of this
         // test and is why its re-enable assertion below still fails on (a)/(b): the refusal names
         // `enable_domain` either way, so the stored flag is asserted too.
-        $this->proveControl($this->olderStore, self::HOST);
+        $this->proveHostControl($this->olderStore, self::HOST);
 
         DB::table('settings')->where('store_id', $this->victimStore->id)->where('name', 'enable_domain')->update(['value' => 'off']);
 
@@ -487,7 +445,7 @@ class HostClaimsTest extends SecurityTestCase
             }
         });
 
-        $this->proveControl($this->victimStore, self::HOST);
+        $this->proveHostControl($this->victimStore, self::HOST);
 
         Setting::create(['name' => 'theme_color', 'value' => '#fff', 'created_by' => $this->olderOwner->id, 'store_id' => $this->olderStore->id]);
         Setting::create(['name' => 'Enable_Domain ', 'value' => ' ON', 'created_by' => $this->olderOwner->id, 'store_id' => $this->victimStore->id]);
@@ -503,8 +461,8 @@ class HostClaimsTest extends SecurityTestCase
     public function test_a_store_already_in_a_duplicate_can_resave_what_it_already_has(): void
     {
         // data from before this fix: both stores are enabled holders of the host (P1-OWN-11)
-        $this->proveControl($this->olderStore, self::HOST, 'brand-new.example.test');
-        $this->proveControl($this->victimStore, self::HOST);
+        $this->proveHostControl($this->olderStore, self::HOST, 'brand-new.example.test');
+        $this->proveHostControl($this->victimStore, self::HOST);
 
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'domains')->update(['value' => self::HOST]);
 
@@ -549,7 +507,7 @@ class HostClaimsTest extends SecurityTestCase
     /** Request order puts the flag first; the host row has to be written first, or the flag is judged against the stale host it replaces. */
     public function test_theme_settings_writes_the_host_before_the_flag_that_switches_it_on(): void
     {
-        $this->proveControl($this->olderStore, 'brand-new.example.test');
+        $this->proveHostControl($this->olderStore, 'brand-new.example.test');
 
         $this->recordingWebuzo();
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'enable_domain')->update(['value' => 'off']);
@@ -657,7 +615,7 @@ class HostClaimsTest extends SecurityTestCase
     /** The domain CHANGES while the old one is also another store's: the new one is added, the old one is left at the panel. */
     public function test_replacing_a_stale_domain_another_store_now_holds_does_not_delete_it_at_the_panel(): void
     {
-        $this->proveControl($this->olderStore, 'brand-new.example.test');
+        $this->proveHostControl($this->olderStore, 'brand-new.example.test');
 
         $fake = $this->recordingWebuzo();
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'enable_domain')->update(['value' => 'off']);
@@ -724,7 +682,7 @@ class HostClaimsTest extends SecurityTestCase
         // `x` is the VALUE, i.e. the host this write would claim, and the older store's flag is
         // on from the fixture -- so (c) would refuse the write before the engine was ever asked
         // the question this test is about.
-        $this->proveControl($this->olderStore, 'x');
+        $this->proveHostControl($this->olderStore, 'x');
 
         Setting::create(['name' => $name, 'value' => 'x', 'created_by' => $this->olderOwner->id, 'store_id' => $this->olderStore->id]);
 
@@ -1113,7 +1071,7 @@ class HostClaimsTest extends SecurityTestCase
      */
     public function test_a_host_that_is_not_the_platforms_is_still_free(string $host): void
     {
-        $this->proveControl($this->olderStore, $host);
+        $this->proveHostControl($this->olderStore, $host);
 
         $this->withPlatformUrl('https://platform.example.test', function () use ($host) {
             $this->assertFalse(HostClaims::isReserved($host), "'{$host}' was wrongly treated as reserved.");

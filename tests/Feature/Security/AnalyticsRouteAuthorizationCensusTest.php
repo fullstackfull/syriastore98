@@ -300,6 +300,63 @@ class AnalyticsRouteAuthorizationCensusTest extends TestCase
                 'Tests\Feature\Documentation\DocumentationDelegationTest::test_a_delegation_for_one_language_does_not_cover_the_other',
             ],
         ],
+        /*
+         * `J31`, 2026-12-06 -- THE SECOND NAMED GATE UNDER THIS PREFIX, AND THE SAME SHAPE AS THE
+         * FIRST. `KycReviewerOnly` admits the platform operator (through
+         * `PlatformOperatorOnly`'s own `UserPolicy::isOperator()` call, behind the same
+         * `instanceof User` check, in the same order) and a DELEGATED REVIEWER: a user holding
+         * `Review Store Verification` AND an unrevoked `kyc_reviewers` row only an operator can
+         * write. The operator gate could not express that -- it `abort(403)`s before any handler
+         * runs, so `J31`'s approver limb would have been dead code every HTTP test agreed with.
+         *
+         * THE CONJUNCTION IS WHY THE PERMISSION NAME IS NOT THE RULE: a merchant mints their own
+         * roles, so a permission-only gate here would open every tenant's identity papers to every
+         * merchant. `held_by` therefore names the two cases that drive each half ALONE as well as
+         * the one that drives them together -- without those, a green "both halves work" is equally
+         * consistent with either half being ignored.
+         */
+        'App\Http\Controllers\KycVerificationController@queue' => [
+            'rule' => \App\Http\Middleware\KycReviewerOnly::class,
+            'why' => 'The review queue, scoped in the handler to the authorities this principal\'s '
+                . 'own delegations name -- all three for the operator. The gate is asked WITHOUT an '
+                . 'authority (has this user any live delegation at all) and the narrowing happens '
+                . 'in the handler from the reviewer\'s own rows, never from the `?authority=` query '
+                . 'string the same screen takes for filtering. The platform-wide roster and the '
+                . 'delegation section are the operator\'s alone and are null for a delegate.',
+            'held_by' => [
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_the_permission_alone_grants_nothing',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_the_delegation_row_alone_grants_nothing',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_both_halves_together_admit_the_reviewer',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_the_queue_shows_only_the_authorities_the_delegation_names',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_the_platform_wide_roster_and_the_delegation_section_are_the_operators_alone',
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_revoking_ends_the_access_and_keeps_the_history',
+            ],
+        ],
+        'App\Http\Controllers\KycVerificationController@decideDocument' => [
+            'rule' => \App\Http\Middleware\KycReviewerOnly::class,
+            'why' => 'Approves or refuses ONE document of a record. Same middleware, and the '
+                . 'handler then asks `KycAccess::permitsReviewOf()` with the store and the '
+                . 'authority taken from the ROW -- so a `store_syria` delegate cannot decide a '
+                . 'payment-provider document, which is `KYC-003`\'s separation at the door where it '
+                . 'matters most. That per-row narrowing is why this is not simply the queue\'s gate '
+                . 'repeated.',
+            'held_by' => [
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_a_delegate_may_not_reach_a_document_of_another_authority',
+                'Tests\Feature\Kyc\KycDoorsTest::test_the_routes_carry_the_middleware_they_are_believed_to',
+            ],
+        ],
+        'App\Http\Controllers\KycVerificationController@decideRecord' => [
+            'rule' => \App\Http\Middleware\KycReviewerOnly::class,
+            'why' => 'Approves or refuses the verification itself, and stamps its validity period. '
+                . 'Same middleware, plus the refusal no middleware can express: NOBODY may decide a '
+                . 'record belonging to a store they own, checked at DECISION time from the row '
+                . 'because the operator cannot know at delegation time which stores a person will '
+                . 'later own.',
+            'held_by' => [
+                'Tests\Feature\Kyc\KycReviewerDelegationTest::test_a_reviewer_may_not_decide_a_record_of_their_own_tenant',
+                'Tests\Feature\Kyc\KycDoorsTest::test_the_routes_carry_the_middleware_they_are_believed_to',
+            ],
+        ],
         'App\Http\Controllers\DocumentationEditorialController@review' => [
             'rule' => \App\Http\Middleware\DocumentationEditorialAccessOnly::class,
             'why' => 'Records a review DECISION against a revision of the text -- a row about the '

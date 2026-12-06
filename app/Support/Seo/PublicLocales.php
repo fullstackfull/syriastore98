@@ -332,9 +332,29 @@ final class PublicLocales
      *
      * The default locale comes FIRST, so the rendered block leads with the page's own language.
      *
+     * `$onlyLocales` NARROWS THE CLAIM TO THE LANGUAGES THE PAGE IS REALLY IN, and null — the
+     * default — means every locale, which is the behaviour every caller had before it existed.
+     * `P03-MP-01`: this function is ROUTE-shaped. It knows a URL has two addressable forms and
+     * nothing about whether the content behind them exists twice, which is true of every surface
+     * on this site EXCEPT the documentation centre: `DocumentationLibrary::article()` falls back
+     * across locales on purpose, so an English-only article is served, correctly and with a
+     * notice, at its Arabic address — and this function then advertised `hreflang="ar"` for a page
+     * in English, in the head and in the sitemap. **MEASURED as a red test before it was changed**
+     * (`UntranslatedArticleLanguageVersionsTest`), against a one-language fixture, because the
+     * shipped corpus is paired and cannot exhibit it.
+     *
+     * A LANGUAGE VERSION THAT IS NOT REALLY A VERSION IS THE DEFECT `J112` NAMED, one level in:
+     * there the hrefs did not vary, here the href varies and the LANGUAGE does not. The remedy is
+     * the same — state nothing rather than state something untrue.
+     *
+     * `x-default` IS KEPT WHATEVER THE FILTER SAYS, because it names an address and makes no claim
+     * about a language. But a set holding ONLY `x-default` claims nothing at all, so it is returned
+     * empty instead: one tag whose href duplicates a canonical is the shape `J112` rejects.
+     *
+     * @param  list<string>|null  $onlyLocales  the locales whose content really exists, or null for all
      * @return array<string,string> hreflang value => URL
      */
-    public static function alternates(string $url, string $default): array
+    public static function alternates(string $url, string $default, ?array $onlyLocales = null): array
     {
         /*
          * FAIL CLOSED ON A DEFAULT THAT IS NOT A LANGUAGE TAG, and this is a defect found in this
@@ -366,14 +386,23 @@ final class PublicLocales
 
         $bare = self::withLocale($url, $default, $default);
 
-        $alternates = [$default => $bare];
+        /* Null means "no filter". An EMPTY array is a filter that admits nothing, and the two must
+           not collapse: the second is reachable (an article in no locale) and must emit nothing. */
+        $holds = static fn (string $locale): bool => $onlyLocales === null || in_array($locale, $onlyLocales, true);
+
+        $alternates = $holds($default) ? [$default => $bare] : [];
 
         foreach (self::LOCALES as $locale) {
-            if ($locale === $default) {
+            if ($locale === $default || ! $holds($locale)) {
                 continue;
             }
 
             $alternates[$locale] = self::withLocale($url, $locale, $default);
+        }
+
+        if ($alternates === []) {
+            /* Only `x-default` would remain, and it claims no language. See the docblock. */
+            return [];
         }
 
         $alternates['x-default'] = $bare;
