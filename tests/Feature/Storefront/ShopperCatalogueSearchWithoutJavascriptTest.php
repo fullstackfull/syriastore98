@@ -1362,4 +1362,274 @@ class ShopperCatalogueSearchWithoutJavascriptTest extends TestCase
         $this->assertStringContainsString('search_product=', $fallback,
             'the datalist path does not carry the term in the key the catalogue reads');
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // the typeahead -- bounded, and still exact
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * THE SUGGESTION ENDPOINT IS BOUNDED. `CUST-003`, and the decision is recorded on
+     * `HomeController::SEARCH_SUGGESTION_LIMIT`.
+     *
+     * MEASURED BEFORE THE CAP: `search_products()` answered with EVERY published product whose
+     * name matched, on every keystroke -- so a shop with two thousand products serialised two
+     * thousand rows per character typed. Twelve is `PRODUCT_GRID_PER_PAGE`, so a shopper who types
+     * and a shopper who browses are told about the same number of products at a time.
+     *
+     * The fixture is deliberately larger than the cap by a margin: a cap asserted against exactly
+     * `limit + 1` rows passes for an off-by-one.
+     */
+    #[Test]
+    public function test_the_typeahead_answers_at_most_the_suggestion_limit(): void
+    {
+        for ($i = 1; $i <= 20; $i++) {
+            $this->product($this->storeA, sprintf('Aaa lamp %02d', $i));
+        }
+
+        $rows = $this->suggestions($this->storeA, 'lamp');
+
+        $this->assertGreaterThan(
+            \App\Http\Controllers\HomeController::SEARCH_SUGGESTION_LIMIT,
+            21,
+            'premise: the fixture does not exceed the cap, so this case cannot measure it'
+        );
+
+        $this->assertCount(\App\Http\Controllers\HomeController::SEARCH_SUGGESTION_LIMIT, $rows);
+
+        foreach ($rows as $row) {
+            $this->assertTrue($row['found'] ?? null, 'a capped answer carried the no-match sentinel');
+            $this->assertStringContainsString('lamp', strtolower((string) $row['name']));
+        }
+
+        /*
+         * AND IT IS THE ALPHABETICAL TWELVE, which is what makes the cap a DECISION rather than
+         * whatever twelve rows the engine produced. `limit` with no `order by` differs between
+         * MySQL and SQLite, so an unordered cap would be a different dozen in production than in
+         * every test here — and this fixture catches it, because insertion order puts `Brass lamp`
+         * (from `setUp`) first and alphabetical order puts it thirteenth.
+         */
+        $this->assertSame([
+            'Aaa lamp 01', 'Aaa lamp 02', 'Aaa lamp 03', 'Aaa lamp 04', 'Aaa lamp 05', 'Aaa lamp 06',
+            'Aaa lamp 07', 'Aaa lamp 08', 'Aaa lamp 09', 'Aaa lamp 10', 'Aaa lamp 11', 'Aaa lamp 12',
+        ], array_column($rows, 'name'), 'the capped answer is not the alphabetical twelve');
+    }
+
+    /**
+     * AND THE EXACTLY-NAMED PRODUCT SURVIVES THE CAP.
+     *
+     * THIS IS THE CASE THE CAP COULD HAVE BROKEN SILENTLY. `RULING D-26` made `handleSearch` jump
+     * straight to a product whose name EQUALS what the shopper typed and fall through to the
+     * filtered catalogue otherwise. The jump reads the endpoint's answer, so a cap that dropped the
+     * exact row would have sent the one shopper who typed a whole product name -- the most
+     * confident search there is -- to a filtered list instead of to the product, and nothing about
+     * that is visible in a cap assertion.
+     *
+     * The twenty decoys are named so they sort BEFORE the exact row, which is what puts it outside
+     * the first twelve: ordering is by name, so a fixture whose exact row sorts first would pass
+     * with the extra query removed.
+     */
+    #[Test]
+    public function test_an_exactly_named_product_survives_the_cap(): void
+    {
+        for ($i = 1; $i <= 20; $i++) {
+            $this->product($this->storeA, sprintf('Aaa lamp %02d', $i));
+        }
+
+        $exact = $this->product($this->storeA, 'lamp');
+
+        $rows = $this->suggestions($this->storeA, 'lamp');
+        $names = array_column($rows, 'name');
+
+        $this->assertCount(\App\Http\Controllers\HomeController::SEARCH_SUGGESTION_LIMIT, $rows,
+            'the restored row widened the answer past the cap');
+
+        $this->assertContains('lamp', $names,
+            'the exactly-named product was dropped by the cap, so the search path RULING D-26 '
+            . 'built jumps to the filtered catalogue instead of to the product');
+
+        $position = array_search('lamp', $names, true);
+
+        $this->assertSame(
+            url($this->storeA->slug . '/product/' . $exact->slug),
+            $rows[$position]['url'],
+            'the restored row does not carry the product\'s own url'
+        );
+    }
+
+    /**
+     * THE NO-MATCH SENTINEL IS UNCHANGED BY ANY OF IT.
+     *
+     * `RULING D-26` rests on that branch: one row, `found` false, the typed term as its `name` and
+     * `<slug>/error` as its url, which both scripted consumers now skip. The cap and the
+     * exact-match query are both upstream of it, and either could have turned a no-match into a
+     * match -- the exact query especially, since it runs precisely when nothing was found.
+     */
+    #[Test]
+    public function test_a_term_that_matches_nothing_still_answers_the_sentinel(): void
+    {
+        $rows = $this->suggestions($this->storeA, 'zzzznothing');
+
+        $this->assertCount(1, $rows);
+        $this->assertFalse($rows[0]['found']);
+        $this->assertSame('zzzznothing', $rows[0]['name']);
+        $this->assertStringEndsWith('/error', (string) $rows[0]['url']);
+    }
+
+    /**
+     * NEITHER THE CAP NOR THE EXACT QUERY CROSSES A STORE.
+     *
+     * `Product` is absent from `config/tenancy.php`'s `scoped_models`, so `StoreScope` adds NO
+     * predicate for any principal and the handler's own `store_id` is the whole isolation. The new
+     * exact-match query is a SECOND query with a SECOND `store_id` -- the shape that produced
+     * `GAP-341` in this door's API twin, where an ungrouped `orWhere` escaped the tenant predicate
+     * because `AND` binds tighter than `OR`. Driven in the direction that catches it: the other
+     * store holds the only product with the exact name.
+     */
+    #[Test]
+    public function test_the_typeahead_does_not_reach_another_stores_catalogue(): void
+    {
+        for ($i = 1; $i <= 20; $i++) {
+            $this->product($this->storeB, sprintf('Aaa lamp %02d', $i));
+        }
+
+        $this->product($this->storeB, 'teapot');
+
+        $rows = $this->suggestions($this->storeA, 'lamp');
+
+        foreach ($rows as $row) {
+            $this->assertStringNotContainsString('Aaa lamp', (string) $row['name'],
+                'the typeahead offered another store\'s product');
+        }
+
+        $this->assertSame(['Brass lamp'], array_column($rows, 'name'),
+            'this store has exactly one published product matching "lamp"');
+
+        // AND THE EXACT LIMB, WHICH IS THE ONE THAT RUNS WHEN THIS STORE HAS NOTHING.
+        $foreign = $this->suggestions($this->storeA, 'teapot');
+
+        $this->assertCount(1, $foreign);
+        $this->assertFalse($foreign[0]['found'],
+            'the exact-match query answered with another store\'s product');
+    }
+
+    /**
+     * AN UNPUBLISHED PRODUCT IS STILL NOT OFFERED, BY EITHER QUERY.
+     *
+     * `$this->hidden` is `Unpublished lamp`. The `status = 1` predicate was `CUST-003`'s own
+     * earlier finding on this handler; the exact-match query is a new site that had to repeat it,
+     * and a second query missing a predicate the first one has is how `GAP-351` happened across
+     * four search doors.
+     */
+    #[Test]
+    public function test_the_typeahead_never_offers_an_unpublished_product(): void
+    {
+        $rows = $this->suggestions($this->storeA, 'Unpublished lamp');
+
+        $this->assertCount(1, $rows);
+        $this->assertFalse($rows[0]['found'],
+            'an unpublished product was offered by name, and the link would have worked');
+    }
+
+    /**
+     * THE SHARED `<datalist>` IS CAPPED ON THE SAME NUMBER.
+     *
+     * The heavier half, and invisible because it is a view variable rather than a request:
+     * `ViewServiceProvider` shared the WHOLE published catalogue into `$search_products`, which
+     * every theme header renders as `<option>` elements -- on EVERY page of the storefront, before
+     * a shopper has typed anything.
+     */
+    #[Test]
+    public function test_the_shared_datalist_is_capped_on_the_same_number(): void
+    {
+        for ($i = 1; $i <= 20; $i++) {
+            $this->product($this->storeA, sprintf('Aaa lamp %02d', $i));
+        }
+
+        $xpath = $this->document($this->page($this->storeA));
+        $options = $xpath->query('//datalist[@id="products"]/option');
+
+        $this->assertGreaterThan(0, $options->length, 'premise: the header renders no datalist at '
+            . 'all, so a cap assertion over it would pass on an empty document');
+
+        $this->assertLessThanOrEqual(
+            \App\Http\Controllers\HomeController::SEARCH_SUGGESTION_LIMIT,
+            $options->length,
+            'the header still serialises the whole catalogue into every page'
+        );
+    }
+
+    /**
+     * ALL THREE THEMES HAVE A LIVE TYPEAHEAD.
+     *
+     * MEASURED: `front-theme.js` binds its `input` and `change` handlers to `.search_input`, and
+     * only techzonix's header carried the class. So greentic and stylique showed the twelve
+     * server-shared suggestions and never narrowed them, which is also why capping the share
+     * WITHOUT this would have been a real reduction -- twelve products and no way to reach the
+     * thirteenth from the box. Stylique is the trap: its wrapper `div` is `search-input` with a
+     * HYPHEN, a different selector no handler reads.
+     *
+     * Comments stripped BOTH ways, because the paragraphs this slice added to those headers name
+     * the class they look for -- the same trap, in the same place, for the third time in this
+     * lane's work (`§4.1`).
+     */
+    #[Test]
+    public function test_all_three_theme_headers_bind_the_live_typeahead(): void
+    {
+        foreach (['greentic', 'stylique', 'techzonix'] as $theme) {
+            $path = 'themes/' . $theme . '/views/front_end/partison/header.blade.php';
+            $source = $this->withoutBladeComments($this->sourceWithoutComments($path));
+
+            $inputs = [];
+            preg_match_all('/<input[^>]*list="products"[^>]*>/', $source, $inputs);
+
+            $this->assertCount(1, $inputs[0], $theme . ' does not have exactly one input bound to '
+                . 'the shared datalist');
+
+            $input = $inputs[0][0];
+
+            $this->assertMatchesRegularExpression('/class="[^"]*\bsearch_input\b/', $input,
+                $theme . "'s search input is not bound to front-theme.js's handlers, so its "
+                . 'suggestion list never narrows as the shopper types');
+
+            $this->assertSame(1, preg_match_all('/\sid="/', $input), $theme . "'s search input "
+                . 'carries more than one id attribute — a browser keeps the first and the rest '
+                . 'name nothing');
+        }
+    }
+
+    /** AND THE CLASS SURVIVES INTO THE RENDERED PAGE, not only into the source. */
+    #[Test]
+    public function test_the_rendered_header_input_carries_the_typeahead_class(): void
+    {
+        $xpath = $this->document($this->page($this->storeA));
+        $inputs = $xpath->query('//input[@list="products"]');
+
+        $this->assertGreaterThan(0, $inputs->length, 'premise: the rendered page has no input '
+            . 'bound to the datalist');
+
+        $this->assertStringContainsString('search_input', $inputs->item(0)->getAttribute('class'),
+            'the rendered input is not bound to the live typeahead');
+    }
+
+    /**
+     * THE ENDPOINT'S ANSWER, DECODED. A premise on the status and on the shape, because a 500 and
+     * a `{}` both decode to an empty list and an assertion over one would read as "no suggestions".
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function suggestions(Store $store, string $term): array
+    {
+        $response = $this->get('/' . $store->slug . '/search-product?product=' . urlencode($term));
+
+        $this->assertSame(200, $response->getStatusCode(), 'premise: the suggestion endpoint '
+            . 'answered HTTP ' . $response->getStatusCode());
+
+        $rows = json_decode((string) $response->getContent(), true);
+
+        $this->assertIsArray($rows, 'premise: the suggestion endpoint did not answer a json list');
+        $this->assertNotSame([], $rows, 'premise: the endpoint answered an EMPTY list, which this '
+            . 'handler never does — it answers the no-match sentinel instead');
+
+        return $rows;
+    }
 }

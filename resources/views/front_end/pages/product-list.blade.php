@@ -50,12 +50,17 @@
                      and cannot move there, so it joins this form by its HTML5 `form` attribute --
                      and it needed a `name`, which it never had.
 
-                     WHAT IS STILL SCRIPT-ONLY, AND IS NOT `J38`: the price slider. It has no
-                     `name`, and the hidden `max_price` below it is what the script writes; so with
-                     no script the form submits the catalogue's own maximum, which narrows nothing
-                     -- today's behaviour exactly, not a regression. A no-script price control is a
-                     UI decision (two number fields, or a submit beside the slider) and is recorded
-                     in the slice document rather than taken here. `J38`'s dynamic filters and
+                     WHAT IS STILL SCRIPT-ONLY, AND IS NOT `J38`: CHANGING the price band. The
+                     slider has no `name`, so dragging it submits nothing without script. AMENDED
+                     IN PLACE: this paragraph used to end "the form submits the catalogue's own
+                     maximum, which narrows nothing", and that was true only because
+                     `$selected_max_price` reached this view from nowhere.
+                     `HomeController::product_page()` now passes it, so a band already in the url
+                     is rendered by the three readers below and carried by the hidden field through
+                     the next submission -- a no-script shopper KEEPS a price band they arrived
+                     with, and only setting a new one still needs script. A no-script price control
+                     is a UI decision (two number fields, or a submit beside the slider) and is
+                     recorded in the slice document rather than taken here. `J38`'s dynamic filters and
                      synonyms remain untouched and are a different question: this is the panel the
                      product already has, made to work without script. --}}
                 <form method="GET" action="{{ route('page.product-list', $slug) }}"
@@ -97,6 +102,15 @@
                                     id="sliderValue">{{ currency_format_with_sym($selected_max_price ?? $max_price, $store->id) }}</span></span>
                         </div>
                     </div>
+                    {{-- BOTH BOUNDS, because the price predicate is a `whereBetween` and the
+                         scripted path sends both keys. MEASURED: with only `max_price` submitted,
+                         `whereBetween('price', [null, 70])` rejected every row and a no-script
+                         submission of this panel answered an EMPTY catalogue -- the hidden field
+                         below is always submitted, so that was EVERY submission. The handler's own
+                         fallback is the other half of the repair
+                         (`HomeController::product_page_filter()`); this field is what makes the
+                         two paths send the same thing. --}}
+                    <input type="hidden" name="min_price" value="{{ $min_price }}">
                     <input type="hidden" name="max_price" max="{{ $selected_max_price ?? $max_price }}" id="maxPriceInput"
                         value="{{ $selected_max_price ?? $max_price }}">
 
@@ -273,8 +287,13 @@ var storeSlug = '{{ $slug ?? '' }}';
 $(document).ready(function() {
     let urlParams = new URLSearchParams(window.location.search);
 
-    $('#min_price_select').val(urlParams.get('min_price'));
-    $('#max_price_select').val(urlParams.get('max_price'));
+    // `CUST-003` -- TWO RESTORES REMOVED HERE, and they are the price half of the same defect as
+    // the `#tag_`/`#brand_` prefixes below. `#min_price_select` and `#max_price_select` are
+    // `<span>` elements: jQuery's `.val()` writes the `value` PROPERTY, which a span does not
+    // render, so re-opening a filtered url never showed the band it named -- measured, in every
+    // theme, since the control was a span. The server renders both figures and the slider from
+    // `$selected_max_price` now, which is one source rather than a script that silently did
+    // nothing. `#filter_product` is a real `<select>` and its restore stays.
     $('#filter_product').val(urlParams.get('filter_product'));
 
     let product_tag = urlParams.get('product_tag');

@@ -123,13 +123,31 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
              * `products.status` is `integer default 1 comment '0 => Inactive, 1 => Active'`, so a
              * store that has never deactivated anything sees no change at all.
              *
-             * NOT BOUNDED, and that is deliberate: this is still the WHOLE published catalogue on
-             * every page, which is a real performance problem. A `limit()` would silently drop
-             * products out of the dropdown, which is a UX decision and not this change's to take.
-             * Reported rather than guessed at.
+             * BOUNDED AS OF `CUST-003`'s typeahead slice, on the SAME number the live endpoint
+             * uses (`HomeController::SEARCH_SUGGESTION_LIMIT`). It was reported rather than taken
+             * when this share was last touched, because dropping products out of a dropdown is a
+             * UX decision; the decision has since been made and the constant carries it.
+             *
+             * WHAT THIS SHARE IS: the `<datalist id="products">` every theme header renders before
+             * a shopper has typed anything. Unbounded, it was the whole published catalogue
+             * serialised into EVERY page of the storefront -- the heavier half of the typeahead's
+             * cost, and invisible because it is a view variable rather than a request.
+             *
+             * THE CAP IS SAFE ONLY BECAUSE THE DROPDOWN IS LIVE IN ALL THREE THEMES. The initial
+             * twelve are a starting set; `front-theme.js`'s `search_data()` replaces them from
+             * `search.product` as the shopper types, and the same slice that capped this gave
+             * greentic and stylique the `.search_input` class their inputs lacked, without which
+             * their lists never refreshed. Capping this WITHOUT that would have been a real
+             * reduction: a shopper would have been offered twelve products and no way to reach the
+             * thirteenth from the box.
+             *
+             * `orderBy('name')` for the same reason the endpoint has it: a `limit` with no order is
+             * whichever rows the engine produced, which differs between MySQL and SQLite.
              */
             $search_products = Product::where('store_id', $store->id)
             ->where('status', 1)
+            ->orderBy('name')
+            ->limit(\App\Http\Controllers\HomeController::SEARCH_SUGGESTION_LIMIT)
             ->pluck('name', 'id');
             $languages = Utility::languages();
             

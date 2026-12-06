@@ -568,4 +568,229 @@ class ShopperCatalogueFiltersWithoutJavascriptTest extends TestCase
         $this->assertStringContainsString('Olive lamp', $grid,
             'the Arabic storefront could not filter its own catalogue');
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // the price band -- the one control of this panel that item 11 did not reach
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * THE SLIDER SHOWS THE BAND THE URL NAMES.
+     *
+     * MEASURED BEFORE THIS: `product-list.blade.php` reads `$selected_max_price` in three places --
+     * the range input's `value`, the figure printed beside it, and the hidden `max_price` the form
+     * submits -- and NO handler had ever passed it, so `?? $max_price` won every time. A shopper
+     * who filtered to 80 got a narrowed grid beside a control reading the catalogue's maximum: the
+     * filter applied and invisible, which is the same defect as the unticked checkboxes item 11
+     * closed, in the one control that slice did not touch (it only changed the fields it had made
+     * into form inputs).
+     *
+     * Asserted on the CONTROL, not on the url: the attribute is what a shopper sees and what the
+     * next submission carries.
+     */
+    #[Test]
+    public function test_the_price_slider_shows_the_band_the_url_names(): void
+    {
+        $xpath = $this->document($this->page($this->storeA, ['max_price' => 40]));
+
+        $slider = $xpath->query('//input[@id="priceRangeSlider"]')->item(0);
+        $hidden = $xpath->query('//input[@id="maxPriceInput"]')->item(0);
+
+        $this->assertNotNull($slider, 'the panel has no price slider');
+        $this->assertNotNull($hidden, 'the panel has no hidden max_price field');
+
+        $this->assertSame('40', $slider->getAttribute('value'),
+            'the slider renders at the catalogue maximum however low a maximum the url names');
+        $this->assertSame('40', $hidden->getAttribute('value'),
+            'the hidden field carries the catalogue maximum, so the next submission WIDENS the '
+            . 'band the shopper arrived with');
+
+        $this->assertSame('70', $slider->getAttribute('max'), 'premise: the catalogue maximum is '
+            . 'not 70, so "40 is not the maximum" is not what this case measured');
+    }
+
+    /** WITH NOTHING IN THE URL IT IS THE CATALOGUE'S MAXIMUM — the first render, unchanged. */
+    #[Test]
+    public function test_a_first_render_still_offers_the_whole_price_range(): void
+    {
+        $xpath = $this->document($this->page($this->storeA));
+
+        $slider = $xpath->query('//input[@id="priceRangeSlider"]')->item(0);
+
+        $this->assertSame('70', $slider->getAttribute('value'));
+        $this->assertSame('70', $slider->getAttribute('max'));
+    }
+
+    /**
+     * A VALUE OUTSIDE THE RANGE IS CLAMPED INTO IT, AND THE GRID IS UNAFFECTED EITHER WAY.
+     *
+     * A `value` outside an input's own `min`/`max` is a control in an invalid state showing a
+     * figure no shopper can drag back to. The grid is filtered by `product_page_filter()` from the
+     * REQUEST, not from this variable, so this changes what the panel says and never what the
+     * catalogue shows -- which is the half that makes the clamp safe to apply.
+     */
+    #[Test]
+    public function test_a_price_outside_the_catalogues_range_is_clamped_to_the_control(): void
+    {
+        $above = $this->document($this->page($this->storeA, ['max_price' => 9999]));
+        $this->assertSame('70', $above->query('//input[@id="priceRangeSlider"]')->item(0)->getAttribute('value'));
+
+        $below = $this->document($this->page($this->storeA, ['max_price' => -5]));
+        $this->assertSame('0', $below->query('//input[@id="priceRangeSlider"]')->item(0)->getAttribute('value'));
+
+        $this->assertStringContainsString('Brass lamp', $this->grid($this->storeA, ['max_price' => 9999]),
+            'a price above the catalogue maximum narrowed the grid');
+    }
+
+    /**
+     * AND THE SCRIPT'S OWN "undefined" IS NOT A PRICE.
+     *
+     * `product_page_filter()` tests for the literal string `'undefined'` because this surface's
+     * script really sends it, and a handler that trusted it would render a slider at `0` -- an
+     * empty-looking band on a page with products in it.
+     */
+    #[Test]
+    public function test_the_scripts_undefined_is_not_read_as_a_price(): void
+    {
+        $xpath = $this->document($this->page($this->storeA, ['max_price' => 'undefined']));
+
+        $this->assertSame('70', $xpath->query('//input[@id="priceRangeSlider"]')->item(0)->getAttribute('value'),
+            'the literal string "undefined" was read as a price');
+    }
+
+    /**
+     * THE PANEL IS SUBMITTED EXACTLY AS A BROWSER WOULD SUBMIT IT — AND THIS IS THE CASE THAT
+     * FOUND THE DEFECT EVERY OTHER CASE IN THIS FILE WAS BLIND TO.
+     *
+     * Every other narrowing case here hands `page()` a query array it built itself, which is a
+     * field set NO browser produces: it names the keys the case is about and nothing else. A real
+     * submission sends EVERY field of the form, and the panel carries a hidden `max_price` on every
+     * submission. MEASURED: that alone emptied the catalogue, because the handler's lower bound was
+     * `null` whenever the request named no minimum and `price >= NULL` rejects every row. The panel
+     * this lane made submittable therefore answered an EMPTY grid for every no-script shopper, and
+     * fifteen green cases in this file could not see it.
+     *
+     * So the field set is READ OFF THE RENDERED FORM rather than written here. A field added to the
+     * panel later is submitted by this case without anybody remembering to add it, which is the
+     * only version of this oracle that cannot go stale.
+     */
+    #[Test]
+    public function test_submitting_the_panel_as_a_browser_would_still_lists_the_products(): void
+    {
+        $fields = $this->panelFields($this->storeA);
+
+        $this->assertArrayHasKey('max_price', $fields, 'premise: the panel no longer submits a '
+            . 'price bound, so this case is not measuring what it was written for');
+        $this->assertArrayHasKey('min_price', $fields);
+        $this->assertArrayHasKey('filter_product', $fields, 'premise: the sort select has left the '
+            . 'form, so a browser-equivalent submission no longer carries it');
+
+        $grid = $this->grid($this->storeA, $fields);
+
+        foreach (['Brass lamp', 'Wool rug', 'Southern lamp'] as $name) {
+            $this->assertStringContainsString($name, $grid, 'submitting the panel with nothing '
+                . 'touched dropped "' . $name . '" — the fields the form sends are not the fields '
+                . 'the handler can read');
+        }
+
+        // AND WITH ONE BOX TICKED IT STILL NARROWS, so the case above cannot pass merely because
+        // the handler ignores the whole field set.
+        $narrowed = $this->grid($this->storeA, $fields + ['categories' => [$this->lamps->id]]);
+
+        $this->assertStringContainsString('Brass lamp', $narrowed);
+        $this->assertStringNotContainsString('Wool rug', $narrowed);
+    }
+
+    /**
+     * A URL THAT NAMES ONLY A MAXIMUM STILL LISTS PRODUCTS — THE HANDLER'S OWN HALF OF THE REPAIR.
+     *
+     * The panel now submits both bounds, which fixes the submission path and HIDES the defect: with
+     * `min_price=0` always present the handler's fallback is never reached. But a url naming only a
+     * maximum is a perfectly ordinary request -- a bookmark, a shared link, the `?max_price=40` the
+     * price-slider cases above drive -- and before this change it answered an EMPTY catalogue,
+     * because `whereBetween('price', [null, 70])` rejects every row. Two sufficient halves, so each
+     * one needs its own case or a mutation to either reads as covered by the other.
+     */
+    #[Test]
+    public function test_a_url_that_names_only_a_maximum_still_lists_products(): void
+    {
+        $grid = $this->grid($this->storeA, ['max_price' => 70]);
+
+        $this->assertStringContainsString('Brass lamp', $grid,
+            'a url naming only a maximum emptied the catalogue');
+
+        // AND THE BOUND IS REALLY APPLIED, so the line above cannot pass because the predicate was
+        // dropped altogether. Every product in this fixture is priced 70.
+        $this->assertStringNotContainsString('Brass lamp', $this->grid($this->storeA, ['max_price' => 50]),
+            'a maximum below every product in the catalogue listed products anyway');
+    }
+
+    /**
+     * EVERY FIELD THE RENDERED FILTER FORM WOULD SUBMIT WITH NOTHING TOUCHED.
+     *
+     * Unchecked boxes are omitted, as a browser omits them; a `<select>` contributes its selected
+     * option, or its first, as a browser does. Fields that join the form by the HTML5 `form`
+     * attribute are included wherever they sit in the document — the sort select is one, and a
+     * query built by hand would always have missed it.
+     *
+     * @return array<string, string>
+     */
+    private function panelFields(Store $store): array
+    {
+        $xpath = $this->document($this->page($store));
+        $form = $xpath->query('//form[@id="ss-catalogue-filter-form"]')->item(0);
+
+        $this->assertNotNull($form, 'premise: the page renders no filter form at all');
+
+        $out = [];
+
+        $nodes = array_merge(
+            iterator_to_array($xpath->query('.//input[@name] | .//select[@name]', $form)),
+            iterator_to_array($xpath->query('//*[@form="ss-catalogue-filter-form"][@name]'))
+        );
+
+        foreach ($nodes as $node) {
+            $name = $node->getAttribute('name');
+
+            if ($name === '' || str_ends_with($name, '[]')) {
+                /* An array field is a checkbox group here; unticked, a browser sends nothing. */
+                continue;
+            }
+
+            if ($node->nodeName === 'select') {
+                $options = $xpath->query('.//option', $node);
+                $chosen = null;
+
+                foreach ($options as $option) {
+                    if ($option->hasAttribute('selected')) {
+                        $chosen = $option;
+                        break;
+                    }
+                }
+
+                $chosen = $chosen ?: $options->item(0);
+
+                if ($chosen !== null) {
+                    $out[$name] = $chosen->hasAttribute('value')
+                        ? $chosen->getAttribute('value')
+                        : trim($chosen->textContent);
+                }
+
+                continue;
+            }
+
+            $type = strtolower($node->getAttribute('type'));
+
+            if (in_array($type, ['checkbox', 'radio'], true) && ! $node->hasAttribute('checked')) {
+                continue;
+            }
+
+            if ($type === 'submit' || $type === 'button') {
+                continue;
+            }
+
+            $out[$name] = $node->getAttribute('value');
+        }
+
+        return $out;
+    }
 }

@@ -43,6 +43,29 @@ class HomeController extends Controller
      */
     public const PRODUCT_GRID_PER_PAGE = 12;
 
+    /**
+     * HOW MANY SUGGESTIONS THE TYPEAHEAD OFFERS. `CUST-003`, and a UX decision taken under the
+     * Phase 02 working rules rather than reported again.
+     *
+     * TWELVE, for one reason that can be checked: it is `PRODUCT_GRID_PER_PAGE`. A shopper who
+     * types a word and a shopper who browses the catalogue are told about the same number of
+     * products at a time, and this project already has two surfaces on that number (the grid and
+     * the favourites list). A SEPARATE constant and not a reference to that one, because they are
+     * different decisions that happen to agree today: a later change to the grid's page size must
+     * not silently resize a dropdown.
+     *
+     * WHAT WAS THERE BEFORE: no bound at all. `search_products()` answered with every published
+     * product whose name matched, on every keystroke -- and `ViewServiceProvider` separately shares
+     * the WHOLE published catalogue into every page's `<datalist>`, which is the heavier half of
+     * the same problem and is capped on the same number there.
+     *
+     * The cap is a bound on SUGGESTIONS and on nothing else. The filtered catalogue behind
+     * `page.product-list` is paginated and complete, and `handleSearch` sends a shopper there for
+     * anything the dropdown does not resolve, so no product becomes unreachable by searching for
+     * it.
+     */
+    public const SEARCH_SUGGESTION_LIMIT = 12;
+
     public function __construct(Request $request)
     {
 
@@ -1452,6 +1475,38 @@ class HomeController extends Controller
         $filter_tag = $MainCategoryList;
 
         /*
+         * `CUST-003` — THE PRICE SLIDER COMES BACK WHERE THE SHOPPER LEFT IT.
+         *
+         * MEASURED: `product-list.blade.php` reads `$selected_max_price` in THREE places -- the
+         * range input's `value`, the figure printed beside it, and the hidden `max_price` the form
+         * submits -- and NO handler has ever passed it. So `?? $max_price` won every time and the
+         * slider rendered at the catalogue's maximum however low a maximum the url named: the grid
+         * was filtered and the control that filtered it said "everything". The same class of defect
+         * as the unticked checkboxes beside it, and the one half of this panel that survived item
+         * 11 because that slice only touched the controls it had made into form fields.
+         *
+         * NULL WHEN THE REQUEST NAMES NOTHING, which is what keeps `?? $max_price` as the first
+         * render's behaviour rather than silently changing it. `'undefined'` is a real value this
+         * surface's own script sends (see `product_page_filter()`, which tests for the literal
+         * string) and `is_numeric()` refuses it along with everything else that is not a number.
+         *
+         * CLAMPED INTO THE CONTROL'S OWN RANGE rather than echoed: a `value` outside an input's
+         * `min`/`max` is a control in an invalid state, and it would show a figure no shopper could
+         * return to by dragging. The GRID is unaffected either way -- `product_page_filter()`
+         * filters on the request's own value, not on this -- so this changes what the panel SAYS
+         * and never what the catalogue shows.
+         */
+        $requestedMaxPrice = $request->get('max_price');
+        $selected_max_price = null;
+
+        if (is_numeric($requestedMaxPrice)) {
+            $selected_max_price = max(
+                (float) $min_price,
+                min((float) $max_price, (float) $requestedMaxPrice)
+            );
+        }
+
+        /*
          * `CUST-003` — THE GRID IS RENDERED BY THE SERVER, and the script still replaces it.
          *
          * MEASURED BEFORE THIS WAS WRITTEN: this method passed NO products to its view. The grid
@@ -1500,7 +1555,7 @@ class HomeController extends Controller
         $ssGridPages = (int) ceil($ssGridCount / self::PRODUCT_GRID_PER_PAGE);
         $ssGridPage = max(1, (int) $request->get('page', 1));
 
-        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'ssGridHtml', 'ssGridCount', 'ssSearchTerm', 'ssGridPages', 'ssGridPage'];
+        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'selected_max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'ssGridHtml', 'ssGridCount', 'ssSearchTerm', 'ssGridPages', 'ssGridPage'];
 
         return view('front_end.pages.product-list', compact($compact));
     }
@@ -1525,8 +1580,30 @@ class HomeController extends Controller
          */
         $product_tag = $this->ssFilterIds($request, 'categories', 'product_tag');
         $product_brand = $this->ssFilterIds($request, 'dietary_preferences', 'product_brand');
-        $min_price = $request->min_price !== 'undefined' ? $request->min_price : 0;
-        $max_price = $request->max_price !== 'undefined' ? $request->max_price : null;
+        /*
+         * `CUST-003` — A PRICE BOUND THAT IS NOT A NUMBER IS NOT A BOUND, AND `null` AS THE LOWER
+         * BOUND EMPTIES THE CATALOGUE.
+         *
+         * MEASURED, and it is a live defect of the panel this lane made submittable: the price
+         * predicate below is `whereBetween('price', [$min_price, $max_price])`, and
+         * `price >= NULL` is NULL in both engines, so EVERY row is rejected. The old line here read
+         * `$request->min_price !== 'undefined' ? $request->min_price : 0`, which answers `null` for
+         * a request that simply does not name a minimum -- so `?max_price=70` listed NOTHING.
+         *
+         * THAT IS WHAT A NO-SCRIPT SUBMISSION OF THE FILTER PANEL SENDS. The panel's hidden
+         * `max_price` field is always submitted and `min_price` had no field at all, while the
+         * scripted path builds both keys from the slider's attributes -- so the two paths sent
+         * different field sets and only the scripted one worked. The form now carries both fields
+         * (`product-list.blade.php`), and this is the root-cause half: a missing or non-numeric
+         * bound falls back to a bound that includes everything, which is what "no price filter"
+         * means.
+         *
+         * `'undefined'` is kept as a case this must survive -- the surface's own script really
+         * sends that literal -- but it is no longer the ONLY case tested for, which is how the
+         * `null` reached `whereBetween` in the first place.
+         */
+        $min_price = is_numeric($request->min_price) ? $request->min_price : 0;
+        $max_price = is_numeric($request->max_price) ? $request->max_price : null;
 
         $products_query = Product::where('product_type', null)
             ->where('store_id', $store->id)
@@ -1951,8 +2028,10 @@ class HomeController extends Controller
          * `Product::where('product_type', null)->where('store_id', …)->where('status', 1)`. So this
          * applies a rule the sibling door already applies rather than deciding a new one.
          *
-         * STILL UNBOUNDED (`get()`, no `limit`), deliberately: a cap on a typeahead is a UX decision
-         * about how many suggestions to show and is reported rather than taken here.
+         * BOUNDED AS OF THIS CHANGE (`SEARCH_SUGGESTION_LIMIT`). The cap was reported rather than
+         * taken when this handler was last touched, because how many suggestions to show is a UX
+         * decision; it has since been given to this lane and is taken here. See the constant for
+         * the number and for why an exact name is fetched separately so the cap cannot drop it.
          */
         /*
          * CUST-003 / GAP-190 / J38 — THE ARABIC HALF. «بحث ذكي ومرادفات وفلاتر ديناميكية».
@@ -1975,7 +2054,54 @@ class HomeController extends Controller
         $products = ProductNameIndex::applyNameFilter(
             Product::where('store_id', $store->id)->where('status', 1),
             $search_pro
-        )->get();
+        )
+            /*
+             * ORDERED BEFORE IT IS CAPPED, because `limit` with no order is "whichever rows the
+             * engine happened to produce" -- which differs between MySQL and SQLite and so between
+             * production and every test in this repository. By name rather than by id: the cap
+             * makes this a visible choice of WHICH twelve a shopper is offered, and the
+             * alphabetical twelve is the one a reader of the list can reason about.
+             */
+            ->orderBy('name')
+            ->limit(self::SEARCH_SUGGESTION_LIMIT)
+            ->get();
+
+        /*
+         * AND THE EXACTLY-NAMED PRODUCT IS PUT BACK IF THE CAP DROPPED IT.
+         *
+         * RULING D-26 made `handleSearch` jump straight to a product whose name EQUALS what the
+         * shopper typed, and fall through to the filtered catalogue otherwise. A bare cap would
+         * have quietly broken that: a shop with thirty products containing "lamp" and one called
+         * exactly "Lamp" answers twelve rows that need not include it, so the one shopper who typed
+         * the whole name -- the most confident search there is -- would land on a filtered list
+         * instead of on the product. The jump is a client-side scan of the whole answer, so only
+         * INCLUSION matters and the position of this row does not.
+         *
+         * Both spellings are asked for in a GROUPED closure: `products.name` as stored, and the
+         * stored fold, which is what makes the equality case-insensitive on an engine whose `=` is
+         * not. The group is the tenant control -- `AND` binds tighter than `OR`, and `Product` is
+         * absent from `config/tenancy.php`'s `scoped_models`, so the `store_id` above is the whole
+         * isolation (`GAP-341`).
+         */
+        $exactTerm = trim((string) (is_scalar($search_pro) ? $search_pro : ''));
+
+        if ($exactTerm !== '' && ! $products->contains(fn ($row) => $row->name === $exactTerm)) {
+            $exact = Product::where('store_id', $store->id)
+                ->where('status', 1)
+                ->where(function ($inner) use ($exactTerm) {
+                    $inner->where('name', $exactTerm);
+
+                    if (ProductNameIndex::isStored()) {
+                        $inner->orWhere(ProductNameIndex::COLUMN, ProductNameIndex::normalise($exactTerm));
+                    }
+                })
+                ->orderBy('name')
+                ->first();
+
+            if ($exact && ! $products->contains('id', $exact->id)) {
+                $products = $products->prepend($exact)->take(self::SEARCH_SUGGESTION_LIMIT);
+            }
+        }
        
         // Check if any matching products were found
         if (!$products->isEmpty()) {

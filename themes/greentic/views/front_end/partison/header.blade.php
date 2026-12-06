@@ -18,7 +18,13 @@
         <div class="hidden md:block mx-4 flex-1 max-w-[400px] w-full">
           <form id="desktop-search-form" method="GET" action="{{ route('page.product-list', $slug) }}">
           <div class="search-bar">
-            <input type="text" placeholder="{{ __('Search...') }}" id="desktop-search-input" aria-label="{{ __('Search') }}" list="products" name="search_product" id="product" class="ltr:pl-4 rtl:pr-4 rtl:text-left">
+            {{-- `CUST-003` -- THE LIVE TYPEAHEAD, which this theme's input was not wired to.
+                 `front-theme.js` binds its `input` and `change` handlers to `.search_input`, and
+                 only techzonix's header carried the class -- so this list only ever held the
+                 twelve products the server shared and never narrowed as a shopper typed. The
+                 second `id` attribute went with it: the element had TWO, and a browser keeps the
+                 first, so `id="product"` named nothing and the duplicate is invalid markup. --}}
+            <input type="text" placeholder="{{ __('Search...') }}" id="desktop-search-input" aria-label="{{ __('Search') }}" list="products" name="search_product" class="search_input ltr:pl-4 rtl:pr-4 rtl:text-left">
             <datalist id="products">
                 @foreach ($search_products as $pro_id => $pros)
                     <option value="{{ $pros }}"></option>
