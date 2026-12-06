@@ -1,0 +1,571 @@
+<?php
+
+namespace Tests\Feature\Storefront;
+
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\ProductBrand;
+use App\Models\Store;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * `CUST-003` / ITEM 11 — THE CATALOGUE FILTER PANEL, FOR A SHOPPER WITH NO JAVASCRIPT.
+ * =================================================================================================
+ *
+ * WHAT WAS MEASURED BEFORE THIS SUITE EXISTED, and why none of it was visible to the suite that
+ * already covers this page:
+ *
+ * 1. **The panel was not in a form.** Its category boxes carry `name="categories[]"` and its brand
+ *    boxes `name="dietary_preferences[]"`, and nothing on the page submitted them. "Apply Filters"
+ *    was a `<button>` whose only behaviour was a click handler that rebuilt a query string and
+ *    fetched the grid by AJAX. With scripting off every box was tickable and nothing applied.
+ *
+ * 2. **The handler read the other spelling.** `product_page_filter()` `explode(',')`d
+ *    `product_tag` and `product_brand` — the joined strings the page's own script builds — so even
+ *    a hand-made `?categories[]=3` was ignored. The markup and the handler had never agreed.
+ *
+ * 3. **The checked state came from the route only.** `$category_ids` was filled from a category
+ *    SLUG in the path, so a form submission would have returned with every box clear beside a
+ *    narrowed grid: the filters applied and invisible, which is worse than no form at all.
+ *
+ * 4. **The sort select had no `name`**, so a sort choice lived only inside the script's query
+ *    string, and `$('#tag_' + id)` / `$('#brand_' + id)` — the script's own restore-from-url step —
+ *    matched NO element in any theme, because the boxes are `#category-{id}` and `#diet_{id}`.
+ *
+ * THE TRAPS THIS SUITE IS BUILT AROUND (the same ones the search suite beside it records):
+ *
+ * - **The grid, not the page.** The header `<datalist>` names every product of the store on every
+ *   page, so a product name read off the whole document says nothing about what was rendered.
+ *   Every listing assertion here reads the `product_filter` container alone.
+ * - **The route's store is not store 1 and its owner is not user 1**, so a handler that filters by
+ *   the wrong number cannot pass by coincidence.
+ * - **`Product` and `Category` are absent from `config/tenancy.php`'s `scoped_models`**, so
+ *   `StoreScope` adds NO predicate for any principal and every isolation assertion here is about
+ *   the handler's own `store_id`, not about a scope.
+ * - **A 200 is not a screen.** The panel is asserted by DOM shape — the form's method, action and
+ *   fields, and the boxes' `checked` attribute — never by a status code.
+ */
+class ShopperCatalogueFiltersWithoutJavascriptTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Store $storeA;
+
+    private Store $storeB;
+
+    private Category $lamps;
+
+    private Category $rugs;
+
+    private ProductBrand $northern;
+
+    private ProductBrand $southern;
+
+    private Product $brassLamp;
+
+    private Product $woolRug;
+
+    private Product $southernLamp;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->makeTenant('fil-burn-one', 'en');
+        $this->makeTenant('fil-burn-two', 'en');
+
+        $this->storeA = $this->makeTenant('fil-store-a', 'en');
+        $this->storeB = $this->makeTenant('fil-store-b', 'ar');
+
+        $this->lamps = $this->category($this->storeA, 'Lamps');
+        $this->rugs = $this->category($this->storeA, 'Rugs');
+
+        $this->northern = $this->brand($this->storeA, 'Northern');
+        $this->southern = $this->brand($this->storeA, 'Southern');
+
+        $this->brassLamp = $this->product($this->storeA, 'Brass lamp', $this->lamps, $this->northern);
+        $this->woolRug = $this->product($this->storeA, 'Wool rug', $this->rugs, $this->northern);
+        $this->southernLamp = $this->product($this->storeA, 'Southern lamp', $this->lamps, $this->southern);
+
+        /* Another store's row in the same category NAME, to catch a predicate that keys on names. */
+        $foreignCategory = $this->category($this->storeB, 'Lamps');
+        $this->product($this->storeB, 'Olive lamp', $foreignCategory, $this->brand($this->storeB, 'Northern'));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // fixture
+    // ---------------------------------------------------------------------------------------------
+
+    private function makeTenant(string $slug, string $language): Store
+    {
+        $merchant = User::forceCreate([
+            'name' => 'Merchant ' . $slug,
+            'email' => $slug . '@example.test',
+            'password' => bcrypt('x'),
+            'type' => 'admin',
+            'created_by' => 1,
+            'email_verified_at' => now(),
+        ]);
+
+        $store = Store::forceCreate([
+            'name' => 'Store ' . $slug,
+            'email' => 'store-' . $slug . '@example.test',
+            'slug' => $slug,
+            'theme_id' => 'stylique',
+            'created_by' => $merchant->id,
+            'is_active' => 1,
+            'default_language' => $language,
+        ]);
+
+        $merchant->current_store = $store->id;
+        $merchant->save();
+
+        return $store;
+    }
+
+    private function category(Store $store, string $name): Category
+    {
+        return Category::forceCreate([
+            'name' => $name,
+            'slug' => Str::slug($name) . '-' . $store->id,
+            'status' => 1,
+            'store_id' => $store->id,
+        ]);
+    }
+
+    private function brand(Store $store, string $name): ProductBrand
+    {
+        return ProductBrand::forceCreate([
+            'name' => $name,
+            'slug' => Str::slug($name) . '-' . $store->id,
+            'status' => 1,
+            'store_id' => $store->id,
+            'created_by' => $store->created_by,
+        ]);
+    }
+
+    private function product(Store $store, string $name, Category $category, ProductBrand $brand): Product
+    {
+        return Product::forceCreate([
+            'name' => $name,
+            'slug' => Str::slug($name) . '-' . $store->id,
+            'price' => 70.00,
+            'product_stock' => 4,
+            'track_stock' => 0,
+            'variant_product' => 0,
+            'status' => 1,
+            'stock_status' => 'in_stock',
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+            'store_id' => $store->id,
+            'created_by' => $store->created_by,
+        ]);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // oracles
+    // ---------------------------------------------------------------------------------------------
+
+    private function document(string $html): \DOMXPath
+    {
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        return new \DOMXPath($dom);
+    }
+
+    private function page(Store $store, array $query = []): string
+    {
+        $url = '/' . $store->slug . '/product-list' . ($query === [] ? '' : '?' . http_build_query($query));
+
+        $response = $this->get($url);
+
+        $this->assertSame(200, $response->getStatusCode(),
+            'premise: ' . $url . ' answered HTTP ' . $response->getStatusCode());
+
+        return (string) $response->getContent();
+    }
+
+    /** THE GRID ONLY — trap 1. */
+    private function grid(Store $store, array $query = []): string
+    {
+        $html = $this->page($store, $query);
+
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $container = (new \DOMXPath($dom))->query('//*[contains(@class, "product_filter")]')->item(0);
+
+        $this->assertNotNull($container, 'premise: the catalogue page lost its grid container');
+
+        $inner = '';
+
+        foreach ($container->childNodes as $child) {
+            $inner .= $dom->saveHTML($child);
+        }
+
+        return $inner;
+    }
+
+    /** @return array<int, string> the ids of the boxes the SERVER rendered as checked */
+    private function checkedBoxes(Store $store, array $query = []): array
+    {
+        $nodes = $this->document($this->page($store, $query))
+            ->query('//form[@id="ss-catalogue-filter-form"]//input[@type="checkbox"][@checked]');
+
+        $ids = [];
+
+        foreach ($nodes as $node) {
+            $ids[] = $node->getAttribute('id');
+        }
+
+        sort($ids);
+
+        return $ids;
+    }
+
+    // =============================================================================================
+    // the panel is a form a browser can submit
+    // =============================================================================================
+
+    /** THE PANEL IS A REAL GET FORM POINTING AT THE CATALOGUE. */
+    #[Test]
+    public function test_the_filter_panel_is_a_plain_get_form(): void
+    {
+        $form = $this->document($this->page($this->storeA))
+            ->query('//form[@id="ss-catalogue-filter-form"]')
+            ->item(0);
+
+        $this->assertNotNull($form, 'the filter panel is not inside a form, so with scripting off '
+            . 'every box is tickable and nothing is ever applied');
+        $this->assertSame('GET', strtoupper($form->getAttribute('method')),
+            'the filter panel is not a GET form, so a filtered catalogue cannot be bookmarked, '
+            . 'sent or reloaded');
+        $this->assertStringContainsString('/' . $this->storeA->slug . '/product-list',
+            $form->getAttribute('action'),
+            'the filter panel does not submit to the catalogue page');
+        $this->assertSame('catalogue-filters', $form->getAttribute('data-ss-section'));
+    }
+
+    /** THE BOXES ARE INSIDE IT, with the names the handler now reads. */
+    #[Test]
+    public function test_every_filter_box_is_inside_the_form(): void
+    {
+        $xpath = $this->document($this->page($this->storeA));
+
+        /* Two categories and two brands in this store's fixture; `$filter_tag` and `$brands` are
+           the status-1 rows of the store, so these counts ARE the panel. */
+        foreach (['categories[]' => 2, 'dietary_preferences[]' => 2] as $name => $expected) {
+            $inside = $xpath->query(
+                '//form[@id="ss-catalogue-filter-form"]//input[@name="' . $name . '"]'
+            );
+
+            $this->assertSame($expected, $inside->length, sprintf(
+                'expected %d %s boxes inside the filter form, found %d. A box outside the form is '
+                . 'not submitted, which is the defect this slice closed.',
+                $expected,
+                $name,
+                $inside->length
+            ));
+        }
+    }
+
+    /** ONE CONTROL, TWO PATHS: the apply button is a submit AND the scripted handler cancels it. */
+    #[Test]
+    public function test_the_apply_button_submits_and_the_script_cancels_it(): void
+    {
+        $button = $this->document($this->page($this->storeA))
+            ->query('//form[@id="ss-catalogue-filter-form"]//button[@id="product_filter_btn"]')
+            ->item(0);
+
+        $this->assertNotNull($button, 'the apply button is not inside the filter form');
+        $this->assertSame('submit', $button->getAttribute('type'),
+            'the apply button does not submit, so the form cannot be applied without script');
+
+        $source = file_get_contents(base_path('resources/views/front_end/pages/product-list.blade.php'));
+        $start = strpos((string) $source, "on('click', '#product_filter_btn'");
+
+        $this->assertNotFalse($start, 'premise: the scripted apply handler is gone');
+
+        $handler = substr((string) $source, $start, 600);
+
+        $this->assertStringContainsString('preventDefault', $handler,
+            'the scripted path no longer cancels the submission it would otherwise also perform, '
+            . 'so a shopper WITH script navigates away and the AJAX refresh is thrown away');
+    }
+
+    /** THE SEARCH TERM TRAVELS WITH A FILTER SUBMISSION. The search form is a separate form. */
+    #[Test]
+    public function test_a_filter_submission_carries_the_search_term(): void
+    {
+        $hidden = $this->document($this->page($this->storeA, ['search_product' => 'lamp']))
+            ->query('//form[@id="ss-catalogue-filter-form"]//input[@name="search_product"]')
+            ->item(0);
+
+        $this->assertNotNull($hidden, 'a filter submission would drop the shopper\'s search term, '
+            . 'because the search control is a different form');
+        $this->assertSame('lamp', $hidden->getAttribute('value'));
+    }
+
+    /** THE SORT SELECT JOINS THE FORM BY ITS `form` ATTRIBUTE, and it has a name at last. */
+    #[Test]
+    public function test_the_sort_select_is_submitted_with_the_filters(): void
+    {
+        $select = $this->document($this->page($this->storeA))
+            ->query('//select[@id="filter_product"]')
+            ->item(0);
+
+        $this->assertNotNull($select, 'premise: the sort select is gone');
+        $this->assertSame('filter_product', $select->getAttribute('name'),
+            'the sort select has no name, so a sort choice cannot survive a submission or a reload');
+        $this->assertSame('ss-catalogue-filter-form', $select->getAttribute('form'),
+            'the sort select is outside the filter form and does not join it, so applying filters '
+            . 'silently resets the sort');
+    }
+
+    // =============================================================================================
+    // the handler reads the spelling the markup sends
+    // =============================================================================================
+
+    /** THE ARRAY SPELLING NARROWS THE GRID — the spelling the boxes have always had. */
+    #[Test]
+    public function test_the_array_spelling_narrows_the_catalogue(): void
+    {
+        $grid = $this->grid($this->storeA, ['categories' => [$this->rugs->id]]);
+
+        $this->assertStringContainsString($this->woolRug->name, $grid,
+            'a `categories[]` submission did not narrow the grid. The handler read only the joined '
+            . '`product_tag`, which is the one spelling the panel does NOT send.');
+        $this->assertStringNotContainsString($this->brassLamp->name, $grid);
+        $this->assertStringNotContainsString($this->southernLamp->name, $grid);
+    }
+
+    /** THE JOINED SPELLING STILL WORKS — the script's own, which must not regress. */
+    #[Test]
+    public function test_the_joined_spelling_still_narrows_the_catalogue(): void
+    {
+        $grid = $this->grid($this->storeA, ['product_tag' => (string) $this->rugs->id]);
+
+        $this->assertStringContainsString($this->woolRug->name, $grid,
+            'the scripted spelling regressed, which would break the filter for every shopper WITH '
+            . 'script');
+        $this->assertStringNotContainsString($this->brassLamp->name, $grid);
+    }
+
+    /** BOTH SPELLINGS AT ONCE ARE MERGED, not one silently dropped. */
+    #[Test]
+    public function test_both_spellings_in_one_request_are_merged(): void
+    {
+        $grid = $this->grid($this->storeA, [
+            'categories' => [$this->rugs->id],
+            'product_tag' => (string) $this->lamps->id,
+        ]);
+
+        $this->assertStringContainsString($this->woolRug->name, $grid,
+            'the array spelling was dropped when both were present');
+        $this->assertStringContainsString($this->brassLamp->name, $grid,
+            'the joined spelling was dropped when both were present');
+    }
+
+    /** THE BRAND BOXES, whose name is `dietary_preferences[]` — a template leftover, kept. */
+    #[Test]
+    public function test_the_brand_boxes_narrow_the_catalogue(): void
+    {
+        $grid = $this->grid($this->storeA, ['dietary_preferences' => [$this->southern->id]]);
+
+        $this->assertStringContainsString($this->southernLamp->name, $grid,
+            'a `dietary_preferences[]` submission did not narrow the grid, so the brand half of '
+            . 'the panel is still decoration');
+        $this->assertStringNotContainsString($this->brassLamp->name, $grid);
+        $this->assertStringNotContainsString($this->woolRug->name, $grid);
+    }
+
+    /** CATEGORY AND BRAND TOGETHER, which is what a shopper actually does. */
+    #[Test]
+    public function test_a_category_and_a_brand_narrow_together(): void
+    {
+        $grid = $this->grid($this->storeA, [
+            'categories' => [$this->lamps->id],
+            'dietary_preferences' => [$this->northern->id],
+        ]);
+
+        $this->assertStringContainsString($this->brassLamp->name, $grid);
+        $this->assertStringNotContainsString($this->southernLamp->name, $grid,
+            'the brand predicate was not applied beside the category one');
+        $this->assertStringNotContainsString($this->woolRug->name, $grid);
+    }
+
+    /** RUBBISH IS IGNORED RATHER THAN THROWN. The literal `undefined` is a value this page sends. */
+    #[Test]
+    public function test_nonsense_filter_values_leave_the_catalogue_whole(): void
+    {
+        foreach ([
+            ['categories' => ['undefined']],
+            ['product_tag' => 'undefined'],
+            ['categories' => ['', '0', '-4', 'abc']],
+            ['categories' => 'undefined'],
+        ] as $query) {
+            $grid = $this->grid($this->storeA, $query);
+
+            $this->assertStringContainsString($this->brassLamp->name, $grid,
+                'a filter value of ' . json_encode($query) . ' narrowed or broke the catalogue. '
+                . 'The shipped script really sends the literal string `undefined`.');
+        }
+    }
+
+    /** A FILTER DOES NOT CROSS INTO ANOTHER STORE, with `Category` carrying no live scope. */
+    #[Test]
+    public function test_a_filter_cannot_reach_another_stores_catalogue(): void
+    {
+        $foreign = Category::withoutGlobalScopes()
+            ->where('store_id', $this->storeB->id)
+            ->first();
+
+        $this->assertNotNull($foreign, 'premise: the other store has no category');
+
+        $grid = $this->grid($this->storeA, ['categories' => [$foreign->id]]);
+
+        $this->assertStringNotContainsString('Olive lamp', $grid,
+            'store B\'s product was listed inside store A\'s catalogue. `Category` and `Product` '
+            . 'are both absent from `scoped_models`, so the handler\'s own `store_id` is the whole '
+            . 'isolation here.');
+    }
+
+    // =============================================================================================
+    // the panel comes back ticked
+    // =============================================================================================
+
+    /** THE CHECKED STATE SURVIVES A SUBMISSION — the array spelling. */
+    #[Test]
+    public function test_the_boxes_come_back_ticked_after_an_array_submission(): void
+    {
+        $this->assertSame(
+            ['category-' . $this->rugs->id, 'diet_' . $this->southern->id],
+            $this->checkedBoxes($this->storeA, [
+                'categories' => [$this->rugs->id],
+                'dietary_preferences' => [$this->southern->id],
+            ]),
+            'the panel came back with the wrong boxes ticked. Clear boxes beside a narrowed grid '
+            . 'is worse than no form: the filters are applied and invisible.'
+        );
+    }
+
+    /** AND THE JOINED SPELLING TOO, so a scripted url re-opened is still readable. */
+    #[Test]
+    public function test_the_boxes_come_back_ticked_after_a_joined_submission(): void
+    {
+        $this->assertSame(
+            ['category-' . $this->lamps->id, 'diet_' . $this->northern->id],
+            $this->checkedBoxes($this->storeA, [
+                'product_tag' => (string) $this->lamps->id,
+                'product_brand' => (string) $this->northern->id,
+            ])
+        );
+    }
+
+    /** NOTHING IS TICKED WHEN NOTHING IS ASKED. The complement, so the above cannot pass vacuously. */
+    #[Test]
+    public function test_no_box_is_ticked_on_the_whole_catalogue(): void
+    {
+        $this->assertSame([], $this->checkedBoxes($this->storeA),
+            'boxes are ticked on an unfiltered catalogue, which would mean the seeding reads '
+            . 'something it should not');
+    }
+
+    /** ARRIVING BY A CATEGORY SLUG STILL TICKS ITS BOX — the behaviour that was already there. */
+    #[Test]
+    public function test_the_route_slug_still_ticks_its_own_box(): void
+    {
+        /*
+         * THE SLUG ROUTE IS `collections/{list}`, not a second segment on `product-list`.
+         * Measured: `page.product-list` takes the store slug only; `collections.all` and
+         * `brands.all` are the two routes that reach `product_page()` with a category slug. A
+         * first draft of this case drove `/product-list/<slug>` and read ZERO ticked boxes --
+         * which is what a 404 looks like through an XPath query, i.e. a case that would have
+         * "failed" for a reason unrelated to its claim.
+         */
+        $xpath = $this->document((string) $this->get(
+            '/' . $this->storeA->slug . '/collections/' . $this->rugs->slug
+        )->getContent());
+
+        $checked = $xpath->query(
+            '//form[@id="ss-catalogue-filter-form"]//input[@id="category-' . $this->rugs->id . '"][@checked]'
+        );
+
+        $this->assertSame(1, $checked->length,
+            'the category-slug route no longer ticks its own box, which this slice must not change');
+    }
+
+    /** THE RESTORE-FROM-URL SCRIPT AGREES WITH THE MARKUP'S IDS. */
+    #[Test]
+    public function test_the_scripted_restore_uses_the_ids_the_markup_has(): void
+    {
+        $source = (string) file_get_contents(
+            base_path('resources/views/front_end/pages/product-list.blade.php')
+        );
+
+        $this->assertStringContainsString("\$('#category-' + tag)", $source,
+            'the script re-ticks categories by a prefix the markup does not use. Measured: '
+            . '`#tag_{id}` and `#brand_{id}` exist in no theme, so re-opening a filtered url '
+            . 'never re-ticked a box.');
+        $this->assertStringContainsString("\$('#diet_' + brand)", $source);
+        $this->assertStringNotContainsString("\$('#tag_' + tag)", $source);
+        $this->assertStringNotContainsString("\$('#brand_' + brand)", $source);
+    }
+
+    // =============================================================================================
+    // bilingual
+    // =============================================================================================
+
+    /** THE ARABIC STORE GETS THE SAME FORM, IN ARABIC, UNDER RTL. */
+    #[Test]
+    public function test_the_arabic_store_renders_the_filter_panel_in_arabic(): void
+    {
+        $html = $this->page($this->storeB);
+        $xpath = $this->document($html);
+
+        $form = $xpath->query('//form[@id="ss-catalogue-filter-form"]')->item(0);
+
+        $this->assertNotNull($form, 'the Arabic storefront has no filter form');
+
+        $this->assertMatchesRegularExpression('/<html[^>]+dir="rtl"/', $html,
+            'the Arabic storefront is not rendered RTL, so no judgement about this panel in '
+            . 'Arabic means anything');
+
+        $button = $xpath->query('//button[@id="product_filter_btn"]')->item(0);
+
+        $this->assertNotNull($button, 'the Arabic storefront has no apply button');
+        $this->assertSame(__('Apply Filters', [], 'ar'), trim($button->textContent),
+            'the apply button is not the Arabic translation');
+
+        $heading = $xpath->query('//form[@id="ss-catalogue-filter-form"]//h3')->item(0);
+
+        $this->assertNotNull($heading);
+        $this->assertMatchesRegularExpression('/[\x{0600}-\x{06FF}]/u', trim($heading->textContent),
+            'the panel\'s first heading reads in English on an Arabic storefront');
+    }
+
+    /** AND IT NARROWS THERE TOO, which is the half a markup assertion cannot see. */
+    #[Test]
+    public function test_the_arabic_store_can_filter_without_script(): void
+    {
+        $foreignCategory = Category::withoutGlobalScopes()
+            ->where('store_id', $this->storeB->id)
+            ->first();
+
+        $grid = $this->grid($this->storeB, ['categories' => [$foreignCategory->id]]);
+
+        $this->assertStringContainsString('Olive lamp', $grid,
+            'the Arabic storefront could not filter its own catalogue');
+    }
+}

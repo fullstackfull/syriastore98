@@ -29,6 +29,40 @@
                         </button>
                     </div>
 
+                {{-- `CUST-003` / ITEM 11 — THE FILTER PANEL IS A REAL `method="GET"` FORM.
+                     =====================================================================
+                     MEASURED BEFORE THIS: the panel was not inside a form at all. Its boxes
+                     carried `name="categories[]"` and `name="dietary_preferences[]"` and nothing
+                     ever submitted them; "Apply Filters" was a `<button>` with a click handler
+                     that rebuilt a query string and fetched the grid by AJAX. With scripting off
+                     the whole sidebar was decoration -- every box tickable, nothing applied -- on
+                     the one surface a shopper narrows a catalogue from.
+
+                     THE FORM CHANGES NOTHING FOR A SHOPPER WITH SCRIPT. The Apply button is now a
+                     `type="submit"` and its existing handler cancels the submission, so the
+                     scripted path is the same AJAX refresh it was; with no script the same button
+                     submits the same fields to the same handler. One control, two paths, which is
+                     why there is no second `<noscript>` button to drift out of step.
+
+                     THE TERM AND THE SORT TRAVEL WITH IT. The search form above is a separate
+                     form, so a filter submission would otherwise drop a shopper's search; the
+                     hidden field below carries it. The sort `<select>` sits in the products header
+                     and cannot move there, so it joins this form by its HTML5 `form` attribute --
+                     and it needed a `name`, which it never had.
+
+                     WHAT IS STILL SCRIPT-ONLY, AND IS NOT `J38`: the price slider. It has no
+                     `name`, and the hidden `max_price` below it is what the script writes; so with
+                     no script the form submits the catalogue's own maximum, which narrows nothing
+                     -- today's behaviour exactly, not a regression. A no-script price control is a
+                     UI decision (two number fields, or a submit beside the slider) and is recorded
+                     in the slice document rather than taken here. `J38`'s dynamic filters and
+                     synonyms remain untouched and are a different question: this is the panel the
+                     product already has, made to work without script. --}}
+                <form method="GET" action="{{ route('page.product-list', $slug) }}"
+                      id="ss-catalogue-filter-form" data-ss-section="catalogue-filters">
+
+                    <input type="hidden" name="search_product" value="{{ $ssSearchTerm ?? '' }}">
+
                     <!-- Categories -->
                     <div class="mb-4 md:mb-6">
                         <h3 class="font-semibold mb-2 md:mb-3">{{ __('Categories')}}</h3>
@@ -83,9 +117,10 @@
                         </div>
                     </div>
 
-                    <button class="btn-primary w-full btn checkout-btn" id="product_filter_btn">
+                    <button type="submit" class="btn-primary w-full btn checkout-btn" id="product_filter_btn">
                         {{ __('Apply Filters')}}
                     </button>
+                </form>
                 </div>
             </div>
 
@@ -121,8 +156,11 @@
                         </div>
 
                         <div class="relative max-w-[190px] w-full">
+                            {{-- `CUST-003` / ITEM 11 — `name` and `form`: this select had NEITHER, so
+                                 a sort choice existed only inside the script's own query string and
+                                 could not survive a plain submission or a reload. --}}
                             <select class="block w-full border rounded-md focus:outline-none focus:ring-primary focus:border-primary filter_product select2"
-                                id="filter_product">
+                                id="filter_product" name="filter_product" form="ss-catalogue-filter-form">
                                 <option value="all"  {{ empty($filter_product) || (!empty($filter_product) && $filter_product == 'all') ? 'selected="selected"' : '' }}>{{ __('All') }}</option>
                                 <option value="manual">{{ __('Featured') }}</option>
                                 <option value="best-selling"
@@ -242,15 +280,20 @@ $(document).ready(function() {
     let product_tag = urlParams.get('product_tag');
     let product_brand = urlParams.get('product_brand');
 
+    // `CUST-003` / ITEM 11 -- THESE PREFIXES MATCHED NOTHING. The boxes are `id="category-{id}"`
+    // and `id="diet_{id}"`; `#tag_{id}` and `#brand_{id}` exist in no theme, so re-opening a
+    // filtered url never re-ticked a box. The server now renders the checked state from the same
+    // ids (`HomeController::product_page()`), and these lines agree with the markup so the two
+    // paths cannot disagree about what is ticked.
     if (product_tag) {
         product_tag.split(',').forEach(tag => {
-            $('#tag_' + tag).prop('checked', true);
+            $('#category-' + tag).prop('checked', true);
         });
     }
 
     if (product_brand) {
         product_brand.split(',').forEach(brand => {
-            $('#brand_' + brand).prop('checked', true);
+            $('#diet_' + brand).prop('checked', true);
         });
     }
 
@@ -289,7 +332,12 @@ $(document).ready(function() {
     });
 });
 
-$(document).on('click', '#product_filter_btn', function() {
+$(document).on('click', '#product_filter_btn', function(e) {
+    // `CUST-003` / ITEM 11 -- the button is a real `type="submit"` now, so the scripted path must
+    // cancel the submission it would otherwise ALSO perform. Without this the browser navigates
+    // and the AJAX refresh is thrown away mid-flight.
+    e.preventDefault();
+
     let page = $('.page-item.active .page-link').text() || 1;
     product_page_filter(page);
 });

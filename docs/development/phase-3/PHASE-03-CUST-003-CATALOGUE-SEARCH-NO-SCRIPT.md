@@ -325,3 +325,83 @@ survived the first run, and all three were defects in the instrument rather than
 - **greentic and stylique never populate their `<datalist>`**, because their header inputs lack the
   `.search_input` class the populating handler binds. Their `list="products"` therefore resolves to
   an empty datalist. Reported; giving two more themes a live typeahead is a feature decision.
+
+---
+
+## 10. The FILTER PANEL — item 11, built 2026-12-06
+
+**Assigned as:** *"accept the `categories[]` array spellings alongside the comma-joined ones the
+handler reads today, wrap the panel in a GET form with a submit, keep the server-rendered `checked`
+state it already derives from `$category_ids`"*, and *"keep it distinct from `J38` in the record"*.
+
+**IT IS DISTINCT FROM `J38`, and the line is this:** `J38` is *what filtering should MEAN* — dynamic
+filters, a curated synonym dictionary, letter variants. Nothing here changes a predicate's meaning.
+This is the panel the product already ships, with the fields it already has, made to work for a
+shopper whose browser runs no script. No facet was added, none was renamed, and no new query shape
+exists.
+
+### 10.1 What was measured first
+
+| | Measured |
+|---|---|
+| **The panel was not in a form** | Its boxes carry `name="categories[]"` and `name="dietary_preferences[]"` and nothing on the page submitted them. "Apply Filters" was a bare `<button>` whose only behaviour was a click handler that rebuilt a query string and fetched the grid by AJAX. With scripting off the whole sidebar was decoration: every box tickable, nothing applied |
+| **The handler read the other spelling** | `product_page_filter()` `explode(',')`d `product_tag` and `product_brand` — the joined strings the script builds. The markup and the handler had **never** agreed, so even a hand-made `?categories[]=3` was ignored |
+| **The checked state came from the route alone** | `$category_ids` was filled from a category slug in the path (`collections/{list}`), so the panel would have returned from every submission with every box **clear** beside a narrowed grid — the filters applied and invisible |
+| **The sort select had no `name`** | A sort choice existed only inside the script's query string; it could not survive a submission or a reload |
+| **The script's own restore step matched nothing** | `$('#tag_' + id)` and `$('#brand_' + id)`, against boxes that are `#category-{id}` and `#diet_{id}`. Those prefixes exist in **no** theme, so re-opening a filtered url never re-ticked a box — a defect on the *scripted* path, found only because this slice had to agree with it |
+
+### 10.2 What was built
+
+- **`HomeController::ssFilterIds()`** — one normaliser, used by both `product_page()` and
+  `product_page_filter()`, accepting the array spelling **and** the joined one and **merging**
+  them. Merging rather than preferring, because a submission legitimately carries both: the form
+  posts the boxes while the script rebuilds the joined string from the same boxes, and preferring
+  one silently drops the other for any url holding both. The literal string `'undefined'` is still
+  honoured as "absent" — the shipped script really sends it.
+- **The panel is a `method="GET"` form** pointing at `page.product-list`, opened after the panel's
+  own header so the `×` close button is not swept into it. **One control, two paths:** the Apply
+  button became `type="submit"` and its existing click handler now calls `preventDefault()`, so a
+  shopper with script gets exactly the AJAX refresh they had and a shopper without script submits
+  the same fields to the same handler. There is deliberately **no second `<noscript>` button** to
+  drift out of step.
+- **The term and the sort travel with it** — a hidden `search_product` (the search control is a
+  separate form, so a filter submission would otherwise discard a shopper's search), and the sort
+  `<select>`, which cannot move out of the products header, joins by its HTML5 `form` attribute and
+  gained the `name` it never had.
+- **The checked state is seeded from the request**, through the same normaliser the filter uses, so
+  "what is ticked" and "what was filtered" cannot disagree; arriving by a category or brand slug
+  behaves exactly as before.
+- **The script's restore prefixes now match the markup.**
+
+### 10.3 What is still script-only, and is NOT `J38`
+
+**The price slider.** It has no `name`; the hidden `max_price` beside it is what the script writes.
+With no script the form therefore submits the catalogue's own maximum, which narrows nothing —
+**today's behaviour exactly, not a regression**. A no-script price control is a UI decision (two
+number fields, or a submit beside the slider) and is recorded here rather than taken. Related and
+also left: `$selected_max_price` is never passed to this view, so the slider always renders at the
+maximum even when a url names a lower one.
+
+### 10.4 Tests and mutations
+
+`tests/Feature/Storefront/ShopperCatalogueFiltersWithoutJavascriptTest.php` — **19 cases, 80
+assertions, green.** The form's method, action and fields; every box counted **inside** the form;
+the submit-and-cancel pair asserted on both sides; the term and the sort; the array spelling, the
+joined spelling and **both at once**; brands; category-and-brand together; rubbish values including
+the literal `undefined`; the cross-store case (`Category` and `Product` are both outside
+`scoped_models`, so the handler's own `store_id` is the whole isolation); the ticked state after each
+spelling **and the complement** — nothing ticked on an unfiltered catalogue, so the positive cases
+cannot pass vacuously; the slug route still ticking its own box; and the Arabic storefront, both as
+markup under RTL and as a filter that really narrows.
+
+`tests/Support/bin/mutate-item11-catalogue-filter-panel.py` — **12 mutations, ALL CAUGHT**,
+including the pre-slice handler shape in both directions, preferring instead of merging, the form
+reverted to a `<div>`, the submit type removed, the cancellation removed, and the store predicate
+dropped.
+
+**One premise error worth recording, because it is the fourth way a test over this surface passes
+or fails for the wrong reason:** the first draft of the slug case drove `/product-list/<slug>`,
+which is not a route — `page.product-list` takes the store slug only, and `collections/{list}` is
+the door that reaches `product_page()` with a category. An XPath query over a 404 body reads **zero
+ticked boxes**, so the case failed with a message about the checked state while measuring a missing
+route.

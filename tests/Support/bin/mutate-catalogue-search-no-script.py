@@ -103,8 +103,15 @@ MUTATIONS = [
     Mutation(
         name='5. the page form loses its destination',
         path=VIEW,
-        old="""                <form method="GET" action="{{ route('page.product-list', $slug) }}\"""",
-        new="""                <form method="GET" action="\"""",
+        # RE-POINTED 2026-12-06: the anchor was the opening `<form method="GET" action=...>` alone,
+        # which became AMBIGUOUS the moment item 11 wrapped the filter panel in a form with the
+        # same action -- `check()` reported `anchor appears 2 times ... proves NOTHING`, which is
+        # the fifth way a mutation run lies, caught by the liveness test rather than by a reader.
+        # It now carries the search form's own `data-ss-section`, which only that form has.
+        old="""                <form method="GET" action="{{ route('page.product-list', $slug) }}"
+                      class="flex flex-wrap items-end gap-3 mb-6" data-ss-section="catalogue-search">""",
+        new="""                <form method="GET" action=""
+                      class="flex flex-wrap items-end gap-3 mb-6" data-ss-section="catalogue-search">""",
         test_file=TEST,
         filter='test_the_search_control_is_a_plain_get_form_with_an_accessible_name',
     ),

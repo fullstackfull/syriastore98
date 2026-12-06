@@ -1328,6 +1328,63 @@ class HomeController extends Controller
 
     }
 
+    /**
+     * `CUST-003` / ITEM 11 — ONE FILTER, TWO SPELLINGS, AND THE PANEL ONLY EVER SENT THE OTHER ONE.
+     *
+     * MEASURED BEFORE THIS EXISTED: the sidebar's category boxes are `name="categories[]"` and its
+     * brand boxes `name="dietary_preferences[]"`, while `product_page_filter()` read ONLY the
+     * comma-joined `product_tag` and `product_brand` that the page's own script builds. The panel
+     * was not in a form at all, so with scripting off there was nothing to submit; and the moment
+     * it became a form, the array spellings the markup already had would have arrived at a handler
+     * that ignored them. Both spellings are now accepted and merged, so the scripted request (one
+     * joined string) and the plain form submission (repeated keys) reach the same predicate.
+     *
+     * WHY MERGE RATHER THAN PREFER: a submission can legitimately carry both — the filter form
+     * posts the boxes AND the hidden term/sort fields, and the script rebuilds the joined string
+     * from the same boxes. Preferring one silently drops the other for any URL that holds both,
+     * which is exactly the shape a shopper gets by submitting the form and then using a filter.
+     *
+     * `'undefined'` IS A VALUE THIS SURFACE REALLY SENDS: the shipped script puts the literal
+     * string there when an input is missing, which is why the handler's own cleaning step compares
+     * against it. That is preserved rather than reasoned away.
+     *
+     * The result is ids, positive and unique: these go straight into `whereIn('category_id', …)`,
+     * and ids are the only thing the boxes carry.
+     */
+    private function ssFilterIds(Request $request, string $arrayKey, string $joinedKey): array
+    {
+        $collected = [];
+
+        foreach ([$arrayKey, $joinedKey] as $key) {
+            $value = $request->get($key);
+
+            if (is_array($value)) {
+                $collected = array_merge($collected, $value);
+                continue;
+            }
+
+            if (is_string($value) && $value !== '' && $value !== 'undefined') {
+                $collected = array_merge($collected, explode(',', $value));
+            }
+        }
+
+        $ids = [];
+
+        foreach ($collected as $candidate) {
+            if (is_array($candidate)) {
+                continue;
+            }
+
+            $id = (int) trim((string) $candidate);
+
+            if ($id > 0 && ! in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
     public function product_page(Request $request, $storeSlug, $categorySlug = null)
     {
         $store = getStore($storeSlug);
@@ -1365,6 +1422,30 @@ class HomeController extends Controller
         $min_price = 0;
         $max_price = Product::where('variant_product', 0)->orderBy('price', 'DESC')->where('product_type', null)->where('store_id', $store_id)->first();
         $max_price = !empty($max_price->price) ? $max_price->price : '0';
+
+        /*
+         * `CUST-003` / ITEM 11 — THE CHECKED STATE AFTER A FORM SUBMISSION.
+         *
+         * `$category_ids` and `$brand_select` are what the view ticks its boxes from, and they were
+         * derived from the ROUTE's category slug alone. So the panel, once it became a real GET
+         * form, would have come back from every submission with every box CLEAR while the grid
+         * beside it was narrowed — the filters applied and invisible, which is worse than no form.
+         *
+         * Seeded from the request only when the request names something, so arriving by a category
+         * or brand slug keeps working exactly as before; and seeded THROUGH the same normaliser the
+         * filter handler uses, so "what is ticked" and "what was filtered" cannot disagree.
+         */
+        $requestedCategories = $this->ssFilterIds($request, 'categories', 'product_tag');
+
+        if ($requestedCategories !== []) {
+            $category_ids = $requestedCategories;
+        }
+
+        $requestedBrands = $this->ssFilterIds($request, 'dietary_preferences', 'product_brand');
+
+        if ($requestedBrands !== []) {
+            $brand_select = $brand_ids = $requestedBrands;
+        }
 
         $product_tag = implode(',', $category_ids);
         $product_brand = implode(',', $brand_ids);
@@ -1437,18 +1518,15 @@ class HomeController extends Controller
 
         // Clean parameters
         $filter_value = $request->get('filter_product') !== 'undefined' ? $request->get('filter_product') : null;
-        $product_tag = $request->product_tag !== 'undefined' ? $request->product_tag : null;
-        $product_brand = $request->product_brand !== 'undefined' ? $request->product_brand : null;
+        /*
+         * `CUST-003` / ITEM 11 — both spellings, through the shared normaliser. The two `explode`
+         * calls that stood here read the joined string only, which is the one spelling the panel's
+         * own markup does NOT send. See `ssFilterIds()`.
+         */
+        $product_tag = $this->ssFilterIds($request, 'categories', 'product_tag');
+        $product_brand = $this->ssFilterIds($request, 'dietary_preferences', 'product_brand');
         $min_price = $request->min_price !== 'undefined' ? $request->min_price : 0;
         $max_price = $request->max_price !== 'undefined' ? $request->max_price : null;
-
-        if (!empty($product_tag)) {
-            $product_tag = explode(',', $product_tag);
-        }
-
-        if (!empty($product_brand)) {
-            $product_brand = explode(',', $product_brand);
-        }
 
         $products_query = Product::where('product_type', null)
             ->where('store_id', $store->id)
