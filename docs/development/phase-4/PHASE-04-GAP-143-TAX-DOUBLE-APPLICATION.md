@@ -792,6 +792,17 @@ component. Both halves pinned by `RecordedCouponDoesNotInflateMerchandiseTest` (
 caught, one of them proving the fix is not merely *"pass zero"*), and the two Residual cases went
 green **without being edited**, which is how one can tell whose defect it was.
 
+> **2026-12-06 — THE NON-RECONCILING ROW IS GONE, BY THE OTHER ANSWER.** Owner decision `P4-F118`
+> made `fixed product discount` apply to the products it names, and the coupon in that fixture names
+> its only product, so the discount is now really given: re-measured on the same route and basket,
+> `final_price` **93.00**, `coupon_price` **7.00**, `product_price` **100.00**, and
+> `100 + 0 + 0 - 7 = 93` reconciles. A coupon whose scope refuses the basket records **0.00** rather
+> than its configured number, so the shape this paragraph describes is no longer producible through
+> `ordersave()` at all. The claim above about `product_price` is unchanged and is still what the test
+> asserts; the reconciliation assertion is inverted, with the old one quoted verbatim in the test's
+> class docblock, and a third case added for the refused scope. The reasoning for having preferred a
+> visible disagreement to a balanced-away one still governs any future row of that shape.
+
 **(b) THE STRIPE PAYMENT SHEET'S PREMISE WAS A DESCRIPTION OF THE DEFECT, and its own message said
 what to do.** `PaymentSheetAmountAuthorityTest` asserted `total_sub_price == 121.00` with the note
 *"If the platform has been fixed, this test should be re-derived rather than adjusted."* It has been:

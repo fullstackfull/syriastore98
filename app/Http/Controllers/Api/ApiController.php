@@ -5303,10 +5303,45 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                             $price -= $amount;
                         }
                         if ($coupon->coupon_type == 'fixed product discount') {
-                            $coupon_applied = explode(',', ($coupon->applied_product));
-                            $exclude_product = explode(',', $coupon->exclude_product);
-                            $applied_categories = explode(',', $coupon->applied_categories);
-                            $exclude_categories = explode(',', $coupon->exclude_categories);
+                            /*
+                             * `P4-F118`, OWNER DECISION 2026-12-06: *"a `fixed product discount`
+                             * coupon applies to the products it NAMES, minus any the merchant has
+                             * excluded. Fix both sites and unify them."*
+                             *
+                             * WHAT STOOD HERE WAS ~210 LINES OF NESTED `if`/`else` OVER ONE ITEM,
+                             * AN INDEPENDENT SECOND COPY OF A RULE `Cart::getCouponTotalAmount()`
+                             * also held -- with the OPPOSITE SIGN. Measured on one basket with one
+                             * named and one unnamed product and the coupon at 10.00: this endpoint
+                             * reported 10.00 off the NAMED product and the charge took 10.00 off
+                             * the UNNAMED one. A shopper saw a preview that disagreed with what
+                             * they were charged. This copy was right about the direction, and it
+                             * had a defect of its own the charge did not: it reported a discount on
+                             * a product the coupon EXPLICITLY EXCLUDED -- found by mutating the
+                             * test that pinned its direction, which is the only reason it is on the
+                             * record.
+                             *
+                             * ONE PREDICATE NOW, `FixedProductDiscountScope::appliesTo()`, shared
+                             * with the charge; its docblock carries the rule, the ruling and the
+                             * three sub-defects it closes by construction.
+                             *
+                             * WHAT IS PRESERVED, DELIBERATELY, BECAUSE THE RULING DOES NOT REACH
+                             * IT. The AMOUNT is this endpoint's own -- `$amount * $item->qty`,
+                             * i.e. per unit -- while the charge subtracts `discount_amount` once
+                             * per line. That is a second kind of divergence, in the figure rather
+                             * than in the scope, and it is a product question about what a
+                             * per-product discount means on a quantity; it is measured and recorded
+                             * rather than decided here. The `coupon_limit_x_item` tail below and
+                             * the not-applicable refusal after it are untouched. The flash-sale
+                             * exemption is preserved too, and its query is now read ONCE rather
+                             * than once per basket line -- loop-invariant, same result, N-1 fewer
+                             * queries.
+                             *
+                             * AND EVERY LINE IS NOW ACCOUNTED FOR. Several of the old branches
+                             * appended nothing to `$total_price` when no inner condition matched,
+                             * so `array_sum()` summed a basket with lines missing and
+                             * `$discount_amounts` came out LARGER than any discount given. The
+                             * conditional below is total.
+                             */
                             $total_price = [];
                             $quty = [];
                             $product = [];
@@ -5316,204 +5351,44 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                             }
                             $final_sub_total_sum = array_sum($product);
 
-                            foreach ($response->data->product_list as $item) {
+                            $saleproduct = [];
 
+                            if ($coupon->sale_items != 0) {
+                                $currentDate = Carbon::now()->toDateString();
+                                $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
+                                $saleEnableArray = [];
+                                foreach ($falsh_sale as $sale) {
+                                    $decoded = json_decode($sale->sale_product, true);
+                                    /* A row whose `sale_product` is null or not an array made the
+                                       old `array_merge(...$saleEnableArray)` a TypeError. Same
+                                       result for well-formed data, no fatal for the rest. */
+                                    if (is_array($decoded)) {
+                                        $saleEnableArray[] = $decoded;
+                                    }
+                                }
+                                $saleproduct = $saleEnableArray === []
+                                    ? []
+                                    : array_unique(array_merge(...$saleEnableArray));
+                            }
+
+                            foreach ($response->data->product_list as $item) {
                                 $quty[] = $item->qty;
 
                                 $cat = Product::where('id', $item->product_id)->where('store_id', $store->id)->pluck('category_id')->first();
 
-                                if ($coupon->sale_items != 0) {
-                                    $currentDate = Carbon::now()->toDateString();
-                                    $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                                    $saleEnableArray = [];
-                                    foreach ($falsh_sale as $sale) {
-                                        $saleEnableArray[] = json_decode($sale->sale_product, true);
-                                    }
-                                    $combinedArray = array_merge(...$saleEnableArray);
-                                    $saleproduct = array_unique($combinedArray);
-                                } else {
-                                    $saleproduct = [];
-                                }
-                                if ($applied_categories[0] !=  '' ||  $exclude_categories[0] !=  '') {
-                                    $common_cat = array_intersect($applied_categories, $exclude_categories);
-                                    if (in_array($cat, $common_cat)) {
-                                        $apply_product  = $item->final_price;
-                                        $apply_product -= 0;
-                                        $total_price[] = $apply_product;
-                                    } else {
-                                        if ($applied_categories[0] ==  ''  &&  $exclude_categories[0] !=  '') {
-                                            if ($exclude_categories[0] !=  '' && $applied_categories[0] ==  '' && $coupon_applied[0] ==  '') {
-                                                if (in_array($cat, $exclude_categories)) {
-                                                    $apply_product = $item->final_price;
-                                                    $apply_product -= 0;
-                                                    $total_price[] = $apply_product;
-                                                } else {
-                                                    if (in_array($item->product_id, $exclude_product)) {
-                                                        $apply_product = $item->final_price;
-                                                        $apply_product -= 0;
-                                                        $total_price[] = $apply_product;
-                                                    } else {
-                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                            $apply_product  = $item->final_price;
-                                                            $apply_product -= 0;
-                                                            $total_price[] = $apply_product;
-                                                        } else {
-                                                            $apply_product = $item->final_price;
-                                                            $apply_product -= $amount * $item->qty;
-                                                            $total_price[] = $apply_product;
-                                                        }
-                                                    }
-                                                }
-                                            } else {
-                                                if (in_array($cat, $exclude_categories)) {
-                                                    if (in_array($item->product_id, $coupon_applied) == true) {
-                                                        $apply_product = $item->final_price;
-                                                        $apply_product -= 0;
-                                                        $total_price[] = $apply_product;
-                                                    } else {
-                                                        if (in_array($item->product_id, $coupon_applied) == true) {
-                                                            if (in_array($item->product_id, $saleproduct)) {
-                                                                $apply_product  = $item->final_price;
-                                                                $apply_product -= 0;
-                                                                $total_price[] = $apply_product;
-                                                            } else {
-                                                                $apply_product = $item->final_price;
-                                                                $apply_product -= $amount * $item->qty;
-                                                                $total_price[] = $apply_product;
-                                                            }
-                                                        } else {
-                                                            $apply_product = $item->final_price;
-                                                            $apply_product -= 0;
-                                                            $total_price[] = $apply_product;
-                                                        }
-                                                    }
-                                                } else {
-                                                    if (in_array($item->product_id, $coupon_applied) == true) {
-                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                            $apply_product  = $item->final_price;
-                                                            $apply_product -= 0;
-                                                            $total_price[] = $apply_product;
-                                                        } else {
-                                                            $apply_product = $item->final_price;
-                                                            $apply_product -= $amount * $item->qty;
-                                                            $total_price[] = $apply_product;
-                                                        }
-                                                    } else {
-                                                        $apply_product = $item->final_price;
-                                                        $apply_product -= 0;
-                                                        $total_price[] = $apply_product;
-                                                    }
-                                                }
-                                            }
-                                        } else {
+                                $ssInScope = \App\Support\Commerce\FixedProductDiscountScope::appliesTo(
+                                    $coupon,
+                                    $item->product_id,
+                                    $cat
+                                ) && ! in_array($item->product_id, $saleproduct);
 
-                                            if (in_array($cat, $applied_categories)) {
-                                                // if exxlude product and applied_categories
-                                                if (in_array($item->product_id, $exclude_product) == true) {
-                                                    $apply_product  = $item->final_price;
-                                                    $apply_product -= 0;
-                                                    $total_price[] = $apply_product;
-                                                } else {
-                                                    if (in_array($cat, $applied_categories) && in_array($item->product_id, $coupon_applied)) {
-                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                            $apply_product  = $item->final_price;
-                                                            $apply_product -= 0;
-                                                            $total_price[] = $apply_product;
-                                                        } else {
-                                                            $apply_product = $item->final_price;
-                                                            $apply_product -= $amount * $item->qty;
-                                                            $total_price[] = $apply_product;
-                                                        }
-                                                    } else {
-                                                        $apply_product  = $item->final_price;
-                                                        $apply_product -= 0;
-                                                        $total_price[] = $apply_product;
-                                                    }
-                                                }
-                                            } else {
-                                                // if not this product catgory in  applied_categories but product in  coupon_applied
-                                                $apply_product  = $item->final_price;
-                                                $apply_product -= 0;
-                                                $total_price[] = $apply_product;
-                                            }
-                                        }
-                                    }
-
-                                    $price = array_sum($total_price);
-                                    $discount_amounts = $final_sub_total_sum - $price;
-                                } else {
-                                    if ($coupon_applied[0] ==  '' &&  $exclude_product[0] ==  '') {
-                                        if (in_array($item->product_id, $saleproduct)) {
-                                            $apply_product  = $item->final_price;
-                                            $apply_product -= 0;
-                                            $total_price[] = $apply_product;
-                                        } else {
-                                            if (in_array($item->product_id, $saleproduct)) {
-                                                $apply_product  = $item->final_price;
-                                                $apply_product -= 0;
-                                                $total_price[] = $apply_product;
-                                            } else {
-                                                $apply_product = $item->final_price;
-                                                $apply_product -= $amount * $item->qty;
-                                                $total_price[] = $apply_product;
-                                            }
-                                        }
-
-                                        $price = array_sum($total_price);
-                                        $discount_amounts = $final_sub_total_sum - $price;
-                                    } else {
-
-                                        if ($coupon_applied[0] ==  '') {
-                                            if (in_array($item->product_id, $exclude_product)) {
-                                                $apply_product  = $item->final_price;
-                                                $apply_product -= 0;
-                                                $total_price[] = $apply_product;
-                                            } else {
-                                                if (in_array($item->product_id, $saleproduct)) {
-                                                    $apply_product  = $item->final_price;
-                                                    $apply_product -= 0;
-                                                    $total_price[] = $apply_product;
-                                                } else {
-                                                    $apply_product = $item->final_price;
-                                                    $apply_product -= $amount * $item->qty;
-                                                    $total_price[] = $apply_product;
-                                                }
-                                            }
-                                        } else {
-
-                                            $common_values = array_intersect($coupon_applied, $exclude_product);
-
-                                            if (in_array($item->product_id, $coupon_applied)) {
-
-                                                if (in_array($item->product_id, $common_values)) {
-                                                    $apply_product  = $item->final_price;
-                                                    $apply_product  -= 0;
-                                                    $total_price[] = $apply_product;
-                                                } else {
-
-                                                    if (in_array($item->product_id, $saleproduct)) {
-                                                        $apply_product  = $item->final_price;
-                                                        $apply_product -= 0;
-                                                        $total_price[] = $apply_product;
-                                                    } else {
-                                                        $apply_product = $item->final_price;
-                                                        $apply_product -= $amount * $item->qty;
-                                                        $total_price[] = $apply_product;
-                                                    }
-                                                }
-                                            } else {
-
-                                                $apply_product  = $item->final_price;
-                                                $apply_product -= 0;
-                                                $total_price[] = $apply_product;
-                                            }
-                                        }
-
-                                        $price = array_sum($total_price);
-                                        $discount_amounts = $final_sub_total_sum - $price;
-                                    }
-                                }
+                                $total_price[] = $ssInScope
+                                    ? $item->final_price - ($amount * $item->qty)
+                                    : $item->final_price;
                             }
+
+                            $price = array_sum($total_price);
+                            $discount_amounts = $final_sub_total_sum - $price;
 
                             if ($coupon->coupon_limit_x_item != null) {
                                 $intArray = array_map('intval', $quty);
@@ -5653,10 +5528,52 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                             $price -= $amount;
                                         }
                                         if ($coupon->coupon_type == 'fixed product discount') {
-                                            $coupon_applied = explode(',', ($coupon->applied_product));
-                                            $exclude_product = explode(',', $coupon->exclude_product);
-                                            $applied_categories = explode(',', $coupon->applied_categories);
-                                            $exclude_categories = explode(',', $coupon->exclude_categories);
+                                            /*
+                                         * THE SECOND COPY IN THIS METHOD, in the `$shipping_Methods != null` arm. There were THREE
+                                         * copies of this scope rule in the product, not two: the whole spend-gate block is
+                                         * duplicated for the free-shipping path and carried its own 218-line nest. Found by the
+                                         * unification census in `FixedProductDiscountTwoAnswersTest`, which refuses a
+                                         * `$coupon_applied` membership list anywhere in this file -- i.e. the instrument written
+                                         * for the two found the third.
+                                         *
+                                             * `P4-F118`, OWNER DECISION 2026-12-06: *"a `fixed product discount`
+                                             * coupon applies to the products it NAMES, minus any the merchant has
+                                             * excluded. Fix both sites and unify them."*
+                                             *
+                                             * WHAT STOOD HERE WAS ~210 LINES OF NESTED `if`/`else` OVER ONE ITEM,
+                                             * AN INDEPENDENT SECOND COPY OF A RULE `Cart::getCouponTotalAmount()`
+                                             * also held -- with the OPPOSITE SIGN. Measured on one basket with one
+                                             * named and one unnamed product and the coupon at 10.00: this endpoint
+                                             * reported 10.00 off the NAMED product and the charge took 10.00 off
+                                             * the UNNAMED one. A shopper saw a preview that disagreed with what
+                                             * they were charged. This copy was right about the direction, and it
+                                             * had a defect of its own the charge did not: it reported a discount on
+                                             * a product the coupon EXPLICITLY EXCLUDED -- found by mutating the
+                                             * test that pinned its direction, which is the only reason it is on the
+                                             * record.
+                                             *
+                                             * ONE PREDICATE NOW, `FixedProductDiscountScope::appliesTo()`, shared
+                                             * with the charge; its docblock carries the rule, the ruling and the
+                                             * three sub-defects it closes by construction.
+                                             *
+                                             * WHAT IS PRESERVED, DELIBERATELY, BECAUSE THE RULING DOES NOT REACH
+                                             * IT. The AMOUNT is this endpoint's own -- `$amount * $item->qty`,
+                                             * i.e. per unit -- while the charge subtracts `discount_amount` once
+                                             * per line. That is a second kind of divergence, in the figure rather
+                                             * than in the scope, and it is a product question about what a
+                                             * per-product discount means on a quantity; it is measured and recorded
+                                             * rather than decided here. The `coupon_limit_x_item` tail below and
+                                             * the not-applicable refusal after it are untouched. The flash-sale
+                                             * exemption is preserved too, and its query is now read ONCE rather
+                                             * than once per basket line -- loop-invariant, same result, N-1 fewer
+                                             * queries.
+                                             *
+                                             * AND EVERY LINE IS NOW ACCOUNTED FOR. Several of the old branches
+                                             * appended nothing to `$total_price` when no inner condition matched,
+                                             * so `array_sum()` summed a basket with lines missing and
+                                             * `$discount_amounts` came out LARGER than any discount given. The
+                                             * conditional below is total.
+                                             */
                                             $total_price = [];
                                             $quty = [];
                                             $product = [];
@@ -5666,210 +5583,44 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                             }
                                             $final_sub_total_sum = array_sum($product);
 
-                                            foreach ($response->data->product_list as $item) {
+                                            $saleproduct = [];
 
+                                            if ($coupon->sale_items != 0) {
+                                                $currentDate = Carbon::now()->toDateString();
+                                                $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
+                                                $saleEnableArray = [];
+                                                foreach ($falsh_sale as $sale) {
+                                                    $decoded = json_decode($sale->sale_product, true);
+                                                    /* A row whose `sale_product` is null or not an array made the
+                                                       old `array_merge(...$saleEnableArray)` a TypeError. Same
+                                                       result for well-formed data, no fatal for the rest. */
+                                                    if (is_array($decoded)) {
+                                                        $saleEnableArray[] = $decoded;
+                                                    }
+                                                }
+                                                $saleproduct = $saleEnableArray === []
+                                                    ? []
+                                                    : array_unique(array_merge(...$saleEnableArray));
+                                            }
+
+                                            foreach ($response->data->product_list as $item) {
                                                 $quty[] = $item->qty;
 
                                                 $cat = Product::where('id', $item->product_id)->where('store_id', $store->id)->pluck('category_id')->first();
 
-                                                if ($coupon->sale_items != 0) {
-                                                    $currentDate = Carbon::now()->toDateString();
-                                                    $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                                                    $saleEnableArray = [];
-                                                    foreach ($falsh_sale as $sale) {
-                                                        $saleEnableArray[] = json_decode($sale->sale_product, true);
-                                                    }
-                                                    $combinedArray = array_merge(...$saleEnableArray);
-                                                    $saleproduct = array_unique($combinedArray);
-                                                } else {
-                                                    $saleproduct = [];
-                                                }
-                                                if ($applied_categories[0] !=  '' ||  $exclude_categories[0] !=  '') {
-                                                    $common_cat = array_intersect($applied_categories, $exclude_categories);
-                                                    if (in_array($cat, $common_cat)) {
-                                                        $apply_product  = $item->final_price;
-                                                        $apply_product -= 0;
-                                                        $total_price[] = $apply_product;
-                                                    } else {
-                                                        if ($applied_categories[0] ==  ''  &&  $exclude_categories[0] !=  '') {
-                                                            if ($exclude_categories[0] !=  '' && $applied_categories[0] ==  '' && $coupon_applied[0] ==  '') {
-                                                                if (in_array($cat, $exclude_categories)) {
-                                                                    $apply_product = $item->final_price;
-                                                                    $apply_product -= 0;
-                                                                    $total_price[] = $apply_product;
-                                                                } else {
-                                                                    if (in_array($item->product_id, $exclude_product)) {
-                                                                        $apply_product = $item->final_price;
-                                                                        $apply_product -= 0;
-                                                                        $total_price[] = $apply_product;
-                                                                    } else {
-                                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                                            $apply_product  = $item->final_price;
-                                                                            $apply_product -= 0;
-                                                                            $total_price[] = $apply_product;
-                                                                        } else {
-                                                                            $apply_product = $item->final_price;
-                                                                            $apply_product -= $amount * $item->qty;
-                                                                            $total_price[] = $apply_product;
-                                                                        }
-                                                                    }
-                                                                }
-                                                            } else {
-                                                                if (in_array($cat, $exclude_categories)) {
-                                                                    if (in_array($item->product_id, $coupon_applied) == true) {
+                                                $ssInScope = \App\Support\Commerce\FixedProductDiscountScope::appliesTo(
+                                                    $coupon,
+                                                    $item->product_id,
+                                                    $cat
+                                                ) && ! in_array($item->product_id, $saleproduct);
 
-                                                                        $apply_product = $item->final_price;
-                                                                        $apply_product -= 0;
-                                                                        $total_price[] = $apply_product;
-                                                                    } else {
-                                                                        if (in_array($item->product_id, $coupon_applied) == true) {
-
-                                                                            if (in_array($item->product_id, $saleproduct)) {
-                                                                                $apply_product  = $item->final_price;
-                                                                                $apply_product -= 0;
-                                                                                $total_price[] = $apply_product;
-                                                                            } else {
-                                                                                $apply_product = $item->final_price;
-                                                                                $apply_product -= $amount * $item->qty;
-                                                                                $total_price[] = $apply_product;
-                                                                            }
-                                                                        } else {
-                                                                            $apply_product = $item->final_price;
-                                                                            $apply_product -= 0;
-                                                                            $total_price[] = $apply_product;
-                                                                        }
-                                                                    }
-                                                                } else {
-                                                                    if (in_array($item->product_id, $coupon_applied) == true) {
-
-                                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                                            $apply_product  = $item->final_price;
-                                                                            $apply_product -= 0;
-                                                                            $total_price[] = $apply_product;
-                                                                        } else {
-                                                                            $apply_product = $item->final_price;
-                                                                            $apply_product -= $amount * $item->qty;
-                                                                            $total_price[] = $apply_product;
-                                                                        }
-                                                                    } else {
-
-                                                                        $apply_product = $item->final_price;
-                                                                        $apply_product -= 0;
-                                                                        $total_price[] = $apply_product;
-                                                                    }
-                                                                }
-                                                            }
-                                                        } else {
-
-                                                            if (in_array($cat, $applied_categories)) {
-                                                                // if exxlude product and applied_categories
-                                                                if (in_array($item->product_id, $exclude_product) == true) {
-
-                                                                    $apply_product  = $item->final_price;
-                                                                    $apply_product -= 0;
-                                                                    $total_price[] = $apply_product;
-                                                                } else {
-                                                                    if (in_array($cat, $applied_categories) && in_array($item->product_id, $coupon_applied)) {
-                                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                                            $apply_product  = $item->final_price;
-                                                                            $apply_product -= 0;
-                                                                            $total_price[] = $apply_product;
-                                                                        } else {
-                                                                            $apply_product = $item->final_price;
-                                                                            $apply_product -= $amount * $item->qty;
-                                                                            $total_price[] = $apply_product;
-                                                                        }
-                                                                    } else {
-                                                                        $apply_product  = $item->final_price;
-                                                                        $apply_product -= 0;
-                                                                        $total_price[] = $apply_product;
-                                                                    }
-                                                                }
-                                                            } else {
-                                                                // if not this product catgory in  applied_categories but product in  coupon_applied
-                                                                $apply_product  = $item->final_price;
-                                                                $apply_product -= 0;
-                                                                $total_price[] = $apply_product;
-                                                            }
-                                                        }
-                                                    }
-
-                                                    $price = array_sum($total_price);
-                                                    $discount_amounts = $final_sub_total_sum - $price;
-
-                                                } else {
-                                                    if ($coupon_applied[0] ==  '' &&  $exclude_product[0] ==  '') {
-                                                        if (in_array($item->product_id, $saleproduct)) {
-                                                            $apply_product  = $item->final_price;
-                                                            $apply_product -= 0;
-                                                            $total_price[] = $apply_product;
-                                                        } else {
-                                                            if (in_array($item->product_id, $saleproduct)) {
-                                                                $apply_product  = $item->final_price;
-                                                                $apply_product -= 0;
-                                                                $total_price[] = $apply_product;
-                                                            } else {
-                                                                $apply_product = $item->final_price;
-                                                                $apply_product -= $amount * $item->qty;
-                                                                $total_price[] = $apply_product;
-                                                            }
-                                                        }
-
-                                                        $price = array_sum($total_price);
-                                                        $discount_amounts = $final_sub_total_sum - $price;
-                                                    } else {
-
-                                                        if ($coupon_applied[0] ==  '') {
-                                                            if (in_array($item->product_id, $exclude_product)) {
-                                                                $apply_product  = $item->final_price;
-                                                                $apply_product -= 0;
-                                                                $total_price[] = $apply_product;
-                                                            } else {
-                                                                if (in_array($item->product_id, $saleproduct)) {
-                                                                    $apply_product  = $item->final_price;
-                                                                    $apply_product -= 0;
-                                                                    $total_price[] = $apply_product;
-                                                                } else {
-                                                                    $apply_product = $item->final_price;
-                                                                    $apply_product -= $amount * $item->qty;
-                                                                    $total_price[] = $apply_product;
-                                                                }
-                                                            }
-                                                        } else {
-
-                                                            $common_values = array_intersect($coupon_applied, $exclude_product);
-
-                                                            if (in_array($item->product_id, $coupon_applied)) {
-
-                                                                if (in_array($item->product_id, $common_values)) {
-                                                                    $apply_product  = $item->final_price;
-                                                                    $apply_product  -= 0;
-                                                                    $total_price[] = $apply_product;
-                                                                } else {
-
-                                                                    if (in_array($item->product_id, $saleproduct)) {
-                                                                        $apply_product  = $item->final_price;
-                                                                        $apply_product -= 0;
-                                                                        $total_price[] = $apply_product;
-                                                                    } else {
-                                                                        $apply_product = $item->final_price;
-                                                                        $apply_product -= $amount * $item->qty;
-                                                                        $total_price[] = $apply_product;
-                                                                    }
-                                                                }
-                                                            } else {
-
-                                                                $apply_product  = $item->final_price;
-                                                                $apply_product -= 0;
-                                                                $total_price[] = $apply_product;
-                                                            }
-                                                        }
-
-                                                        $price = array_sum($total_price);
-                                                        $discount_amounts = $final_sub_total_sum - $price;
-                                                    }
-                                                }
+                                                $total_price[] = $ssInScope
+                                                    ? $item->final_price - ($amount * $item->qty)
+                                                    : $item->final_price;
                                             }
+
+                                            $price = array_sum($total_price);
+                                            $discount_amounts = $final_sub_total_sum - $price;
 
                                             if ($coupon->coupon_limit_x_item != null) {
                                                 $intArray = array_map('intval', $quty);

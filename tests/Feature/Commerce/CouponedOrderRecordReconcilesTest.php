@@ -62,11 +62,27 @@ use Tests\Support\Commerce\SeedsTaxedCheckoutFixture;
  * Flutter admin app. So the residual is a **component-recording decision**, not the arithmetic bug
  * the finding's wording suggests, and it is recorded as such rather than guessed at here.
  *
+ * -------------------------------------------------------------------------------------------------
+ * THE OWNER DECIDED IT ON 2026-12-06, AND THE DECISION IS *"LEAVE THE THREE COLUMNS ALONE"*
+ * -------------------------------------------------------------------------------------------------
+ * Verbatim: *"`applied_discount_amount` is the authoritative applied-discount figure, and
+ * `orders.coupon_price` is the line-level component — not the total. Do not redefine
+ * `product_price` as gross or `tax_price` as pre-coupon; three money columns that Phase 05 reads
+ * and one of which goes out on `/vieworder` are not worth re-basing to make one column read more
+ * intuitively."*
+ *
+ * So the measurement above stops being a residual and becomes the definition, and the work the
+ * decision asks for is that the distinction stop being implicit. It is now named in
+ * `AppliedCouponDiscount`'s docblock, at `OrderFinancialService::createForOrder()` and at
+ * `RefundIntegrityService::howTheTaxWasCharged()` — the two readers that consume the pair — and the
+ * counterfactual case below keeps the arithmetic that rules out the other reading.
+ *
  * WHAT THIS FILE THEREFORE DOES. It asserts the row reconciles AS RECORDED, states the alternative
- * arithmetic as a figure so nobody has to re-derive it, and asserts the applied figure IS available
- * (so the decision is a recording question and not a missing-data question). A later change that
- * corrects `coupon_price` turns the first case red with a message naming the other two columns —
- * which is the whole point of writing it down.
+ * arithmetic as a figure so nobody has to re-derive it, asserts the applied figure IS available (so
+ * the decision was a recording question and not a missing-data question), and pins the PAIR that
+ * the merchandise reader actually consumes. A later change that corrects `coupon_price` turns the
+ * first case red with a message naming the other two columns — which is the whole point of writing
+ * it down.
  *
  * NOTHING HERE RECOMPUTES MONEY. `OrderTotalReconciler` is asked, `AppliedCouponDiscount` is asked,
  * and the cart's own figure is read from the order it wrote. The one arithmetic expression in this
@@ -86,6 +102,18 @@ class CouponedOrderRecordReconcilesTest extends SecurityTestCase
 
     private const CHARGED_WITHOUT_COUPON = 245.0;
     private const CHARGED_WITH_COUPON = 223.0;
+
+    /** `orders.product_price` as recorded: the 200.00 of goods less the 10.00 the column absorbed. */
+    private const RECORDED_PRODUCT = 190.0;
+
+    /** `orders.tax_price` as recorded: 20.00 less the 2.00 of the discount that landed on the tax. */
+    private const RECORDED_TAX = 18.0;
+
+    /**
+     * And what `OrderFinancialService::createForOrder()` reads as merchandise: the PAIR,
+     * `product_price - coupon_price`. Not either column on its own.
+     */
+    private const MERCHANDISE_NET = 180.0;
 
     protected function setUp(): void
     {
@@ -245,5 +273,61 @@ class CouponedOrderRecordReconcilesTest extends SecurityTestCase
                 $column
             ));
         }
+    }
+
+    /**
+     * `P4-F120`, OWNER DECISION 2026-12-06 — THE MERCHANDISE FIGURE IS THE PAIR, AND NEITHER COLUMN
+     * ON ITS OWN IS IT.
+     *
+     * `OrderFinancialService::createForOrder()` computes merchandise as
+     * `product_price - coupon_price` and subtracts the product cost from it for the gross profit.
+     * On this row that is `190.00 - 10.00 = 180.00`. The two readings the decision rules out are
+     * stated here as figures rather than as prose:
+     *
+     *   - `product_price` alone is 190.00, which overstates merchandise by the 10.00 the coupon
+     *     column holds;
+     *   - the AUTHORITATIVE applied figure, `AppliedCouponDiscount::capFor()` = 22.00, substituted
+     *     into that subtraction gives 168.00, which understates merchandise by 12.00 — the part of
+     *     the discount `product_price` and `tax_price` have already absorbed — and with it the gross
+     *     profit on every couponed order.
+     *
+     * That second figure is the whole reason the decision went the way it did, so it is asserted
+     * rather than described: a future change that "corrects" the reader to use the applied total
+     * turns this case red with the 12.00 named.
+     */
+    public function test_the_merchandise_net_is_the_pair_and_not_either_column(): void
+    {
+        $f = $this->codCheckoutWithACoupon();
+        $row = $f->order;
+
+        $this->assertSame(self::RECORDED_PRODUCT, (float) $row->product_price,
+            'premise: `orders.product_price` as recorded on this basket');
+        $this->assertSame(self::RECORDED_TAX, (float) $row->tax_price,
+            'premise: `orders.tax_price` as recorded on this basket — the other 2.00 of the '
+            . 'discount lives here, which is why the applied total is not the component');
+        $this->assertSame(self::RATE, (float) $row->coupon_price,
+            'premise: and the coupon column holds the line-level component');
+
+        $this->assertSame(self::MERCHANDISE_NET,
+            round((float) $row->product_price - (float) $row->coupon_price, 2),
+            'THE PAIR NO LONGER GIVES THE MERCHANDISE NET. '
+            . '`OrderFinancialService::createForOrder()` reads exactly this subtraction and '
+            . 'subtracts the product cost from it, so if the columns have been re-based this '
+            . 'reader is now wrong about gross profit on every couponed order.');
+
+        $cap = AppliedCouponDiscount::capFor(
+            \App\Models\OrderCouponDetail::withoutGlobalScopes()->find($f->printed->id)
+        );
+
+        $this->assertSame(self::MONEY, $cap,
+            'premise: the authoritative applied figure is the money, as the other case asserts');
+
+        $this->assertSame(self::MERCHANDISE_NET - 12.0,
+            round((float) $row->product_price - $cap, 2),
+            'THE UNDERSTATEMENT THE 2026-12-06 DECISION RULES OUT: substituting the authoritative '
+            . 'applied total into the merchandise subtraction reads 168.00 against a real 180.00, '
+            . 'understating merchandise — and so the gross profit — by exactly the 12.00 that '
+            . '`product_price` and `tax_price` already absorbed. The two figures answer different '
+            . 'questions and are not interchangeable.');
     }
 }

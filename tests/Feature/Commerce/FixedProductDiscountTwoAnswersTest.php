@@ -9,55 +9,56 @@ use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
- * `P04-P2-03` / `P4-F118` — THE `fixed product discount` SCOPE HAS **TWO** IMPLEMENTATIONS AND THEY
- * DISAGREE ABOUT WHICH PRODUCTS THE COUPON IS FOR.
+ * `P04-P2-03` / `P4-F118` — ONE SCOPE RULE FOR `fixed product discount`, ASSERTED AT BOTH SITES.
  * =================================================================================================
  *
- * `P4-F118` is recorded as three defects in ONE arm: *"the membership test is inverted"*, *"the
- * other four arms are unreachable"* and *"an empty `exclude_categories` refuses everything"*. All
- * three are measured in `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`'s
- * docblock and the Cart-side behaviour is pinned there. **The finding names one site.** There are
- * two, they are independent implementations, and the second one is not wrong in the same direction:
+ * OWNER DECISION, 2026-12-06, verbatim:
  *
- *   - `Cart::getCouponTotalAmount()` — the CHARGE. `! in_array($productId, $coupon_applied)`: the
- *     discount goes to the products the coupon does **not** name.
- *   - `Api\ApiController::apply_coupon()` — the PREVIEW, which the storefront and the shipped app
- *     call before checkout. `in_array($item->product_id, $coupon_applied) == true`: the discount
- *     goes to the products the coupon **does** name.
+ *     "A `fixed product discount` coupon applies to the products it NAMES, minus any the merchant
+ *      has excluded. Fix both sites and unify them. ... the charge's predicate is INVERTED, not
+ *      merely different ... it is not a defensible alternative scope rule, it is a sign error, and
+ *      the merchant form's own label (applied products) says so. The preview is right about
+ *      direction and wrong about exclusions ... financial correctness ranks above backward
+ *      compatibility in this phase's order, and the present behaviour is not a compatible contract
+ *      but a wrong number. No backfill of existing orders."
  *
- * So the two answers are opposites, and on a basket holding both a named and an unnamed product
- * they produce different money. This file measures that rather than arguing it, with the figures.
+ * THE FILE NAME RECORDS THE DEFECT IT WAS WRITTEN TO MEASURE, AND IS KEPT ON PURPOSE. There really
+ * were TWO ANSWERS, and three of this file's cases asserted them. It is now the agreement test, and
+ * each inverted case quotes what it used to assert — renaming it would buy a tidier name at the
+ * cost of making three citations stale, which is the hazard this project records at length.
  *
  * -------------------------------------------------------------------------------------------------
- * WHY IT IS MEASURED AND NOT FIXED HERE, WHICH IS A DECISION AND NOT A SHRUG
+ * WHAT THIS FILE ASSERTED BEFORE THE DECISION, AND NOW ASSERTS
  * -------------------------------------------------------------------------------------------------
  *
- * A fix has to choose ONE scope rule, and whichever it chooses changes which of a merchant's
- * products their existing coupons discount — live charging behaviour on every store with a
- * `fixed product discount` coupon. `CLAUDE.md` §2 reserves what a shopper is charged, and the
- * governing instruction for this lane adds the condition this case meets exactly: *if a figure
- * needs a second expression, that is the signal to stop*. This figure HAS two expressions, in two
- * files, with opposite signs — so the decision is reported with its arithmetic attached instead of
- * taken quietly, and the current behaviour of BOTH sites is pinned so that whichever way it goes,
- * the change is visible in both places at once. Unifying them is one slice; choosing the rule is
- * not engineering's.
+ * | case                                   | asserted before                      | asserts now |
+ * |---|---|---|
+ * | the charge's scope                     | 0.00 on the NAMED product            | 10.00 on it |
+ * | the preview's scope                    | 10.00 on the NAMED product           | unchanged   |
+ * | an excluded product                    | charge 0.00, preview 10.00           | both 0.00   |
+ * | one predicate or two                   | `ApiController` does NOT call it     | it DOES     |
  *
- * THE MERCHANT FORM IS EVIDENCE ABOUT THE INTENT AND IS NOT THE DECISION EITHER. `coupon/create.
- * blade.php` labels the field *applied products*, which reads as "the products this applies to" —
- * i.e. the PREVIEW's rule and not the charge's. Recorded because it is the strongest available
- * evidence of what was meant, and still not a licence to re-price live baskets.
+ * The figures are the same two-product basket throughout: one named and one unnamed product at
+ * 100.00 each, qty 1, with the coupon configured at 10.00 per product.
  *
- * THE THIRD SUB-DEFECT IS WHAT MAKES THE FIXTURE LOOK ODD. `exclude_categories` is set to the
- * sentinel `'999'` rather than left empty, because with an empty column the arm's last limb is
- * `in_array(null, [''])`, which PHP 8 reads as TRUE and refuses every line — so an empty exclusion
- * list silently discounts nothing. A fixture that left it empty would measure 0.00 everywhere and
- * read as "no divergence", which is the trap the register records this fixture being built around.
+ * -------------------------------------------------------------------------------------------------
+ * WHAT IS STILL TWO ANSWERS, MEASURED HERE AND NOT DECIDED BY THIS RULING
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The scope is one rule. The **AMOUNT** is not: the preview subtracts `$amount * $item->qty` (per
+ * UNIT) and the charge subtracts `discount_amount` once per LINE, so on a line with qty > 1 the two
+ * still report different money — measured below as a figure rather than asserted away. The ruling
+ * is about WHICH products a coupon is for; what a per-product discount means on a quantity is a
+ * separate product question, and `FixedProductDiscountScope`'s docblock lists it among the things
+ * deliberately left where they were.
  */
 class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use StripsSourceComments;
 
     /** The per-product discount the coupon is configured with. */
     private const UNIT_DISCOUNT = 10.0;
@@ -158,6 +159,25 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
         return self::UNIT_PRICE - $after;
     }
 
+    /** The PREVIEW endpoint's raw answer, accepted or refused. */
+    private function previewAnswer(): array
+    {
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $this->shopper->createToken('scope')->plainTextToken,
+            'Accept' => 'application/json',
+        ])->postJson('/api/' . $this->store->slug . '/apply-coupon', [
+            'coupon_code' => 'SCOPEFIX',
+            'customer_id' => $this->shopper->id,
+            'sub_total' => self::UNIT_PRICE * count($this->products),
+        ]);
+
+        $this->assertSame(200, $response->status(),
+            'premise: the preview endpoint answered. `ApiResponser::error()` is HTTP 200 with '
+            . '`status: 0`, so a refusal is 200 too and the status is read by the caller.');
+
+        return (array) $response->json();
+    }
+
     /** What the PREVIEW endpoint reports for the whole basket. */
     private function previewDiscount(): float
     {
@@ -207,23 +227,35 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
     //  THE CHARGE'S RULE
     // =============================================================================================
 
-    public function test_the_charge_discounts_the_product_the_coupon_does_not_name(): void
+    /**
+     * INVERTED BY THE 2026-12-06 DECISION. It read:
+     *
+     *     assertSame(0.0, $named)       "MEASURED, NOT WANTED: `Cart::getCouponTotalAmount()`
+     *                                    gives the NAMED product 0.00"
+     *     assertSame(10.00, $unnamed)   "and it gives the UNNAMED product the whole per-product
+     *                                    discount, which is the inversion `P4-F118` names"
+     *
+     * Both figures swap. The charge now takes 10.00 off the product the coupon names and nothing
+     * off the one it does not, which is the ruling and is what the dead fifth branch of the arm
+     * this replaced already said (`if (in_array($productId, $coupon_applied))`).
+     */
+    public function test_the_charge_discounts_the_product_the_coupon_names(): void
     {
         $named = $this->chargeDiscountFor($this->products['named']);
         $unnamed = $this->chargeDiscountFor($this->products['unnamed']);
 
-        $this->assertSame(0.0, $named, sprintf(
-            'MEASURED, NOT WANTED: `Cart::getCouponTotalAmount()` gives the NAMED product %s. '
-            . '`P4-F118` records the membership test as inverted; if this is now %s the scope rule '
-            . 'has been decided and both this case and the preview case below must change TOGETHER '
-            . '— they are the two halves of one decision.',
-            number_format($named, 2),
-            number_format(self::UNIT_DISCOUNT, 2)
+        $this->assertSame(self::UNIT_DISCOUNT, $named, sprintf(
+            'the CHARGE must take the per-product discount off the product the coupon NAMES. It '
+            . 'gave %s. Before the decision this assertion was its exact opposite — see the '
+            . 'docblock — so a regression here is a return of the sign error, not a new rule.',
+            number_format($named, 2)
         ));
 
-        $this->assertSame(self::UNIT_DISCOUNT, $unnamed,
-            'and it gives the UNNAMED product the whole per-product discount, which is the '
-            . 'inversion `P4-F118` names. This is the money the shopper really gets.');
+        $this->assertSame(0.0, $unnamed, sprintf(
+            'and it must take NOTHING off a product the coupon does not name. It gave %s, which is '
+            . 'the inversion `P4-F118` recorded.',
+            number_format($unnamed, 2)
+        ));
     }
 
     // =============================================================================================
@@ -233,31 +265,29 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
     public function test_the_preview_discounts_the_product_the_coupon_does_name(): void
     {
         $this->assertSame(self::UNIT_DISCOUNT, $this->previewDiscount(), sprintf(
-            'THE PREVIEW AND THE CHARGE DISAGREE AND THIS IS THE MEASUREMENT OF IT. '
-            . '`Api\ApiController::apply_coupon()` asks `in_array($item->product_id, '
-            . '$coupon_applied) == true`, so it discounts the ONE named product: %s. '
-            . '`Cart::getCouponTotalAmount()` asks the negation and discounts the other one, for '
-            . 'the same %s. Same basket, same coupon, two answers — and on a basket where the '
-            . 'named and unnamed lines have different prices the FIGURES differ too, not just '
-            . 'which line carries them.',
-            number_format(self::UNIT_DISCOUNT, 2),
+            'THE PREVIEW MUST REPORT WHAT THE CHARGE WILL TAKE, which is %s off the one named '
+            . 'product on this basket. This case is UNCHANGED by the 2026-12-06 decision — the '
+            . 'preview was already right about the direction — and it is now an AGREEMENT '
+            . 'assertion: the case above measures the charge on the same basket and expects the '
+            . 'same figure on the same line. A shopper who sees this number is charged it.',
             number_format(self::UNIT_DISCOUNT, 2)
         ));
     }
 
     /**
-     * A FOURTH SUB-DEFECT, FOUND BY MUTATING THIS FILE AND KEPT AS A CASE.
+     * THE FOURTH SUB-DEFECT, FOUND BY MUTATING THIS FILE, AND NOW CLOSED. It read:
      *
-     * `P4-F118` names three defects, all in the charge's copy. Proving the preview assertion above
-     * could fail meant making the preview discount nothing — so the named product was added to
-     * `exclude_product`, which should refuse it outright. **The preview discounted it anyway**, and
-     * the charge did not. So the two rules disagree about EXCLUSION as well as about application,
-     * and the preview is the one that ignores a merchant's explicit "not this product".
+     *     assertSame(0.0, charge)       "premise: the CHARGE honours `exclude_product`"
+     *     assertSame(10.00, preview)    "MEASURED, NOT WANTED: the PREVIEW still reports 10.00 off
+     *                                    a product the coupon EXPLICITLY EXCLUDES"
      *
-     * It is measured here rather than filed as a fifth finding id because it is the same defect
-     * class and the same slice: one scope rule, in one place, asked by both readers.
+     * `P4-F118` named three defects, all in the charge's copy. Proving the preview's direction
+     * assertion could fail meant making the preview discount nothing, so the named product was
+     * added to `exclude_product` — and the preview discounted it anyway. That is the only reason
+     * the fourth defect is on the record, and it is why `FixedProductDiscountScope` asks the
+     * exclusion FIRST and lets it win over every inclusion. Both sites now answer 0.00.
      */
-    public function test_an_excluded_product_is_refused_by_the_charge_and_discounted_by_the_preview(): void
+    public function test_an_excluded_product_is_refused_by_both_sites(): void
     {
         DB::table('coupons')->where('id', $this->coupon->id)
             ->update(['exclude_product' => (string) $this->products['named']->id]);
@@ -265,38 +295,142 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
         $this->coupon = Coupon::withoutGlobalScopes()->findOrFail($this->coupon->id);
 
         $this->assertSame(0.0, $this->chargeDiscountFor($this->products['named']),
-            'premise: the CHARGE honours `exclude_product` — its arm begins '
-            . '`! in_array($productId, $exclude_product)`, so an excluded product is refused '
-            . 'whatever else the coupon says');
+            'the CHARGE must refuse a product the merchant has excluded, even though the same '
+            . 'coupon names it. An exclusion is absolute.');
 
-        $this->assertSame(self::UNIT_DISCOUNT, $this->previewDiscount(), sprintf(
-            'MEASURED, NOT WANTED: the PREVIEW still reports %s off a product the coupon '
-            . 'EXPLICITLY EXCLUDES. A merchant who excludes a product is shown a discount on it '
-            . 'and then not charged one — or, read the other way, the preview is wrong in two '
-            . 'independent ways at once. If this is now 0.00 the preview\'s exclusion handling has '
-            . 'been fixed, which is part of the same one-rule slice, and this case should become '
-            . 'an agreement assertion rather than be deleted.',
+        $this->assertSame(0.0, $this->chargeDiscountFor($this->products['unnamed']),
+            'and the unnamed product earns nothing either, so this basket has no line in scope at '
+            . 'all — which is what makes the preview\'s answer below the interesting one');
+
+        $answer = $this->previewAnswer();
+
+        /*
+         * AND THE PREVIEW NOW REFUSES THE COUPON OUTRIGHT RATHER THAN REPORTING 0.00, which is a
+         * BETTER answer than the one this case was written to demand and is not a new behaviour:
+         * `apply_coupon()`'s own pre-existing tail is `if ($coupon->discount_amount != 0 &&
+         * $discount_amounts == 0) return $this->error(...)`. It was unreachable on this
+         * configuration while the nest discounted an excluded product. So the shopper is told the
+         * coupon does not apply to their basket instead of being shown a discount they will not
+         * get. Asserted on the MESSAGE, not on a status code: `ApiResponser::error()` answers
+         * HTTP 200.
+         */
+        $this->assertSame(0, $answer['status'] ?? null, sprintf(
+            'the PREVIEW must not accept a coupon that applies to nothing in the basket. Before '
+            . 'the 2026-12-06 decision it reported %s off a product the coupon EXPLICITLY '
+            . 'EXCLUDES — see the docblock. It answered: %s',
+            number_format(self::UNIT_DISCOUNT, 2),
+            json_encode($answer['data'] ?? $answer)
+        ));
+
+        $this->assertSame(
+            __(' Sorry, this coupon is not applicable to selected products.'),
+            $answer['data']['message'] ?? null,
+            'and the refusal must be the handler\'s own existing sentence — which was already '
+            . 'written for exactly this case and could not be reached while the nest discounted an '
+            . 'excluded product. No new string, so no untranslated message reaches an Arabic '
+            . 'shopper.'
+        );
+    }
+
+    /**
+     * WHAT IS STILL TWO ANSWERS: THE AMOUNT, ON A LINE WITH A QUANTITY. MEASURED, NOT DECIDED.
+     *
+     * The 2026-12-06 ruling settles WHICH products a `fixed product discount` coupon is for. It
+     * says nothing about what "per product" means when a line carries more than one unit, and the
+     * two sites answer differently:
+     *
+     *     the CHARGE   `$subTotal - $coupon->discount_amount`   -> once per LINE
+     *     the PREVIEW  `$amount * $item->qty`                   -> once per UNIT
+     *
+     * So the scope now agrees and the FIGURE still does not, on any line with qty > 1. That is
+     * recorded here as an exact pair rather than left for someone to rediscover: it is the same
+     * class of defect (one figure, two expressions) one level down, and it is a product question —
+     * a merchant configuring "10.00 off this product" may mean either, and `coupon_limit_x_item`
+     * exists beside it, which suggests per unit was intended and is not evidence enough to act on.
+     *
+     * NOT folded into the unification, deliberately. Choosing per-unit would double the discount on
+     * every multi-unit line of every such coupon; choosing per-line would halve what the preview
+     * has been promising. Both are re-pricings, and this lane's stop condition is exactly that.
+     */
+    public function test_the_two_sites_still_disagree_about_the_amount_on_a_line_with_a_quantity(): void
+    {
+        DB::table('carts')
+            ->where('customer_id', $this->shopper->id)
+            ->where('product_id', $this->products['named']->id)
+            ->update(['qty' => 2]);
+
+        $lineSubtotal = self::UNIT_PRICE * 2;
+
+        $charge = $lineSubtotal - (float) Cart::getCouponTotalAmount(
+            $this->coupon,
+            $lineSubtotal,
+            $this->products['named']->id,
+            $this->categoryId
+        );
+
+        $this->assertSame(self::UNIT_DISCOUNT, $charge, sprintf(
+            'the CHARGE takes the discount ONCE PER LINE: %s off a two-unit line of the named '
+            . 'product. If this is now %s the amount question has been decided per UNIT and the '
+            . 'preview assertion below must be checked with it.',
+            number_format($charge, 2),
+            number_format(self::UNIT_DISCOUNT * 2, 2)
+        ));
+
+        $this->assertSame(self::UNIT_DISCOUNT * 2, $this->previewDiscount(), sprintf(
+            'the PREVIEW takes it ONCE PER UNIT: %s off the same line. MEASURED, NOT WANTED — a '
+            . 'shopper is promised %s and charged %s on a two-unit line, and the 2026-12-06 ruling '
+            . 'does not reach it. If both of these now agree, the amount question has been decided '
+            . 'and this case should become an agreement assertion rather than be deleted.',
+            number_format(self::UNIT_DISCOUNT * 2, 2),
+            number_format(self::UNIT_DISCOUNT * 2, 2),
             number_format(self::UNIT_DISCOUNT, 2)
         ));
     }
 
-    public function test_the_two_sites_are_not_one_shared_predicate(): void
+    /**
+     * INVERTED, AND THIS IS THE CASE THE DECISION ASKED FOR BY NAME. It read:
+     *
+     *     assertStringNotContainsString('Cart::getCouponTotalAmount', $api)
+     *         "THE PREVIEW NOW CALLS THE CHARGE'S PREDICATE, which is the unification `P4-F118`'s
+     *          residual asks for. If that is deliberate, the two cases above are no longer
+     *          opposites and this file should be rewritten to assert the single rule"
+     *
+     * It was a tripwire against a silent unification; it is now a guard against a silent
+     * DIVERGENCE. Both sites must reference `FixedProductDiscountScope`, and neither may carry a
+     * membership test of its own over `applied_product` — which is the spelling both sign errors
+     * were written in, and the thing a reader "simplifying" either site would reach for first.
+     */
+    public function test_the_two_sites_are_one_shared_predicate(): void
     {
-        $cart = (string) file_get_contents(base_path('app/Models/Cart.php'));
-        $api = (string) file_get_contents(base_path('app/Http/Controllers/Api/ApiController.php'));
+        /*
+         * COMMENTS STRIPPED, AND IT WAS NOT OPTIONAL: both sites' new docblocks QUOTE the old
+         * `! in_array($productId, $coupon_applied)` limb while explaining that it is gone, so a
+         * census over the raw bytes reads prose about the defect as the defect. This is the
+         * census-reads-comments trap landing inside the change that records it, which is the
+         * ninth instance `CLAUDE.md` tracks.
+         */
+        $cart = $this->sourceWithoutComments('app/Models/Cart.php');
+        $api = $this->sourceWithoutComments('app/Http/Controllers/Api/ApiController.php');
 
         $this->assertStringContainsString('fixed product discount', $cart,
-            'premise: the charge\'s own copy of the scope rule is still in `Cart`');
+            'premise: the charge still has an arm for this coupon type at all');
         $this->assertStringContainsString('fixed product discount', $api,
-            'premise: and the preview\'s own copy is still in `ApiController`');
+            'premise: and so does the preview');
 
-        $this->assertStringNotContainsString(
-            'Cart::getCouponTotalAmount',
-            $api,
-            'THE PREVIEW NOW CALLS THE CHARGE\'S PREDICATE, which is the unification `P4-F118`\'s '
-            . 'residual asks for. If that is deliberate, the two cases above are no longer '
-            . 'opposites and this file should be rewritten to assert the single rule — do not '
-            . 'delete it, because what it guards is that there is only ONE rule.'
-        );
+        foreach (['app/Models/Cart.php' => $cart, 'app/Http/Controllers/Api/ApiController.php' => $api] as $file => $source) {
+            $this->assertStringContainsString('FixedProductDiscountScope::appliesTo', $source, sprintf(
+                '%s no longer asks the shared scope predicate. The 2026-12-06 decision is "one '
+                . 'rule, both sites"; a site that answers for itself again is how this figure came '
+                . 'to have two expressions with opposite signs.',
+                $file
+            ));
+
+            $this->assertStringNotContainsString('$coupon_applied', $source, sprintf(
+                '%s has a membership list of its own again. `$coupon_applied` is the spelling both '
+                . 'copies of the inverted rule were written in, so its return is the signature of '
+                . 'the defect rather than merely a style question.',
+                $file
+            ));
+        }
     }
 }
