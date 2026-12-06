@@ -40,30 +40,15 @@
 @php
     use App\Support\Saas\PlanEntitlements;
     use App\Support\Saas\SubscriptionLifecycle;
+    use App\Support\Saas\SubscriptionStateText;
 
-    /* THE STATE VOCABULARY IS `SubscriptionLifecycle`'s OWN, mapped to a tone and a sentence here
-       and nowhere else. A view that invented its own words for these would be a second answer to
-       "where is this subscription in its lifecycle", which is the class that exists to be the
-       only one. */
-    $stateTone = match ($state) {
-        SubscriptionLifecycle::ACTIVE, SubscriptionLifecycle::NO_EXPIRY => 'success',
-        SubscriptionLifecycle::TRIALLING => 'info',
-        SubscriptionLifecycle::IN_GRACE => 'warning',
-        SubscriptionLifecycle::PAST_GRACE => 'danger',
-        default => 'neutral',
-    };
-
-    $stateLabel = match ($state) {
-        SubscriptionLifecycle::ACTIVE => __('Active'),
-        SubscriptionLifecycle::NO_EXPIRY => __('Active, with no end date'),
-        SubscriptionLifecycle::TRIALLING => __('Trial'),
-        SubscriptionLifecycle::IN_GRACE => __('Ended — in the grace period'),
-        SubscriptionLifecycle::PAST_GRACE => __('Ended — new selling is stopped'),
-        SubscriptionLifecycle::NO_PLAN => __('No subscription'),
-        SubscriptionLifecycle::EXPIRED_GRACE_UNDEFINED => __('Ended'),
-        SubscriptionLifecycle::EXPIRY_UNREADABLE => __('We cannot read this subscription\'s end date'),
-        default => __('Not available'),
-    };
+    /* THE STATE VOCABULARY IS `SubscriptionLifecycle`'s OWN, put into words by
+       `SubscriptionStateText` and by nothing else. IT LIVED IN THIS FILE AS TWO `match`
+       EXPRESSIONS UNTIL 2026-12-06, when the operator's Store 360 needed the same words: two
+       glossaries for one set of constants is how a merchant reads "in the grace period" while the
+       operator looking at the same row reads something else. */
+    $stateTone = SubscriptionStateText::tone($state);
+    $stateLabel = SubscriptionStateText::label($state);
 @endphp
 
 @section('content')

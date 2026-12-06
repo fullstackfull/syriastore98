@@ -20,6 +20,11 @@ use App\Support\Metrics\MetricScope;
 use App\Support\Metrics\MetricWindow;
 use App\Support\Metrics\MoneyText;
 use App\Support\OrderStatusTone;
+use App\Support\Saas\PlanEntitlements;
+use App\Support\Saas\SubscriptionCancellations;
+use App\Support\Saas\SubscriptionInvoices;
+use App\Support\Saas\SubscriptionLifecycle;
+use App\Support\Saas\SubscriptionStateText;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -199,6 +204,74 @@ final class StoreThreeSixty
             'owner_plan_requests' => $owner === null
                 ? 0
                 : PlanRequest::query()->where('user_id', $owner->id)->count(),
+        ] + self::lifecycle($owner);
+    }
+
+    /**
+     * THE LIFECYCLE HALF OF THE SUBSCRIPTION BLOCK, ADDED 2026-12-06 WITH `SAAS-004`'s RULING.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * WHY THE RAW FIELDS ABOVE ARE NOT ENOUGH, AND THIS IS NOT A COSMETIC ADDITION. Until this
+     * method existed the block printed `plan_expire_date` and `plan_is_active` as they sit in the
+     * row, and the operator had to do the arithmetic that `SubscriptionLifecycle` exists to do
+     * once -- the arithmetic `GAP-353` recorded SIX surfaces getting separately wrong, three of
+     * them cutting a merchant off ON the expiry date itself. Worse, since `SAAS-004` a merchant
+     * past the grace period CANNOT TAKE NEW ORDERS, and that refusal is a flash message the
+     * merchant sees and no operator screen showed: a support call arriving as *"my store will not
+     * accept orders"* had no answer anywhere in the platform's own administration.
+     *
+     * NOTHING HERE IS COMPUTED LOCALLY. The state, the selling consequence and its reason come
+     * from `SubscriptionLifecycle`; the quota rows from `PlanEntitlements`, which is the same
+     * authority the doors themselves refuse with, so this screen cannot disagree with a live
+     * refusal; the stop request from `SubscriptionCancellations`; the invoices from
+     * `SubscriptionInvoices`.
+     *
+     * THE INVOICE READ PASSES `$issueMissing = false` DELIBERATELY. `forMerchant()` will issue the
+     * invoices a merchant's settled payments have earned, which is right on the merchant's own
+     * page and wrong here: an operator opening a 360° screen must not CREATE a financial document
+     * as a side effect of looking. So the operator sees the invoices that exist, and a merchant
+     * whose invoices have never been issued reads as having none -- which is a true statement
+     * about `plan_invoices` and not a guess.
+     *
+     * @return array<string, mixed>
+     */
+    private static function lifecycle(?User $owner): array
+    {
+        $plan = $owner === null ? null : Plan::find($owner->plan_id);
+        $state = SubscriptionLifecycle::stateFor($owner, $plan);
+
+        $restricted = $owner === null
+            ? null
+            : SubscriptionLifecycle::restrictsNewSelling($owner, $plan);
+
+        $stop = $owner === null ? null : SubscriptionCancellations::current($owner->id);
+
+        /* THE WHOLE TENANT CONTROL ON THIS READ IS THE OWNER PREDICATE, and the owner came from
+           `stores.created_by` rather than from anything a caller supplied -- CLAUDE.md records
+           that a predicate built from request input is not a tenant check and has produced four
+           defects here. `platform/stores/{store}` binds a `Store`, and the operator gate is what
+           allows the cross-tenant reach; the owner id is derived, never read. */
+        $invoices = $owner === null ? [] : SubscriptionInvoices::forMerchant($owner->id, false);
+
+        return [
+            'state' => $state,
+            'state_label' => SubscriptionStateText::label($state),
+            'state_tone' => SubscriptionStateText::tone($state),
+            'new_selling_restricted' => $restricted,
+            'selling_sentence' => SubscriptionStateText::sellingSentence(
+                $restricted,
+                $owner === null ? null : SubscriptionLifecycle::whyNotRestricted($owner, $plan),
+            ),
+            'grace_days' => SubscriptionLifecycle::graceDays(),
+            'quotas' => $owner === null ? [] : PlanEntitlements::forOwner($owner)->rows(),
+            'plan_modules' => $owner === null ? [] : PlanEntitlements::forOwner($owner)->moduleNames(),
+            'stop_requested_at' => $stop === null ? null : ($stop['requested_at'] ?? null),
+            'stop_effective_at' => $stop === null ? null : ($stop['effective_at'] ?? null),
+            /* NEWEST FIRST AND CAPPED. The merchant's own page lists every invoice; this block is
+               one of eight on a 360° screen and a merchant with four years of monthly payments
+               would push the rest of the screen off the page. */
+            'invoices' => array_slice($invoices, 0, 6),
+            'invoice_count' => count($invoices),
         ];
     }
 
