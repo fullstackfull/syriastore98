@@ -1968,10 +1968,32 @@ public function noti(Request $request)
     $notifications = $scope()->latest()->paginate(20);
     $count = (int) $scope()->count();
 
+    /*
+     * `P02-K12` -- `unread_count`, ADDITIVE, BESIDE `count` AND NOT INSTEAD OF IT.
+     *
+     * `count` is the TOTAL rows this caller may read and keeps that meaning exactly: the shipped
+     * app subtracts a device-local `last_notification_count` from it
+     * (`NotificationController._calculateUnreadCount`), so narrowing it to unread would change
+     * that arithmetic in an installed binary rather than add to it. This is the figure that
+     * arithmetic was standing in for -- how many are actually unread -- which is the quantity the
+     * WEB bell shows (`MerchantNotificationController::unreadCount()`) and the only one two
+     * devices can agree about.
+     *
+     * THE SAME `$scope()` AS THE LIST AND THE TOTAL, so all three answer about one set: the rows
+     * of this store, of the types this caller may read. Re-deriving the predicate here is how the
+     * badge and the list would come to disagree.
+     *
+     * A client that does not know the key ignores it; the one that does reads an ABSENT key as
+     * "keep what you have" rather than as zero, which is why this is a real count and never a
+     * placeholder `0`.
+     */
+    $unreadCount = (int) $scope()->where('is_read', false)->count();
+
     return response()->json([
         'status' => true,
         'data' => $notifications,
         'count' => $count,
+        'unread_count' => $unreadCount,
     ]);
 }
 
@@ -4279,12 +4301,35 @@ public function ViewOrder(Request $request)
         return $this->error($order);
     }
 
+    /*
+     * `P02-K8` G9 -- `author_name`, RESOLVED ON THE SERVER BECAUSE ONLY THE SERVER CAN.
+     *
+     * `OrderNote::authorNameFor(?User $viewer)` is an INSTANCE method and the viewer is the
+     * AUTHENTICATED principal, never a request value: it answers a name only when `created_by` is
+     * set, the user still exists, and the author is inside the viewer's tenant or the viewer is
+     * the platform operator. (An escalation document wrote this as a static call, which would not
+     * have compiled; the signature is checked here rather than remembered.)
+     *
+     * THE SHIPPED APP HOLDS NO USER TABLE AND NO TENANT MAP, so the only attribution it could
+     * compute client-side is the name of whoever is READING the screen -- which is the exact
+     * defect the web removed and now guards against
+     * (`OrderDetailTest::test_a_note_is_not_attributed_to_the_person_reading_the_page`). Hence a
+     * server-resolved key and no fallback word.
+     *
+     * NULL IS AN ABSENCE AND SO IS AN EMPTY NAME. `authorNameFor()` trims and answers null for a
+     * blank name, so `""` never reaches the wire; the client renders nothing for an absence rather
+     * than a dangling "by". `\Auth::user()` is the `web` guard, which is the merchant on this
+     * surface -- a shopper's or driver's token never reaches here, because the permission gate
+     * above refused it.
+     */
+    $ssNoteViewer = \Auth::user();
+
     $notes = OrderNote::query()
         ->where('order_id', $orderModel->id)
         ->where('store_id', $store->id)
         ->latest('id')
         ->get()
-        ->map(function (OrderNote $note) {
+        ->map(function (OrderNote $note) use ($ssNoteViewer) {
             return [
                 'id' => $note->id,
                 'order_id' => $note->order_id,
@@ -4292,12 +4337,37 @@ public function ViewOrder(Request $request)
                 'note' => $note->notes,
                 'note_type' => $note->note_type,
                 'status' => $note->status,
+                'author_name' => $note->authorNameFor($ssNoteViewer),
                 'created_at' => $note->created_at?->toISOString(),
                 'updated_at' => $note->updated_at?->toISOString(),
             ];
         });
 
     $order['notes'] = $notes;
+
+    /*
+     * `P02-K8` G8's DETAIL LIMB -- `order_source`, IN THE HANDLER AND NOT IN
+     * `Order::order_detail()`, for the reason the ORD-008 block below states in full: that method
+     * also builds the STOREFRONT's `api/{slug}/order-detail` payload and the merchant web order
+     * screen, so widening it would put this key on a shopper's own order detail. `notes`,
+     * `currency_code` and the `fulfilment_*` keys are the established precedent, and
+     * `order_source`'s exclusion from `order_detail()` is deliberate and recorded at
+     * `OrderController::order_view()`.
+     *
+     * THE VALUE IS THE COLUMN, PASSED THROUGH UNCHANGED, which is what makes this surface and the
+     * order LIST agree by construction: `OrderList` paginates whole `Order` models, so the app
+     * already reads this exact value for the same order one screen earlier. NULL stays NULL --
+     * `order_source` is NULL on every row written before the column existed and `Order`'s own
+     * docblock is explicit that there is deliberately no `SOURCE_UNKNOWN`: naming that absence
+     * would present a thing nobody established as a thing somebody recorded. The client renders
+     * an unrecognised or absent value as no chip at all.
+     *
+     * `$orderModel` IS THE ROW THIS HANDLER FETCHED with its own `where('store_id', $store->id)`
+     * predicate -- never `$request->store_id`, which would only compare the caller's own two
+     * values. `Order` is in neither `scoped_models` nor under any global scope, so that explicit
+     * predicate is the whole tenancy control.
+     */
+    $order['order_source'] = $orderModel->order_source;
 
     $currencyCode = \App\Models\Utility::GetValueByName('defult_currancy', $store->id) ?? 'USD';
 
@@ -10941,7 +11011,15 @@ public function Top_orders(Request $request)
             ->with(['CustomerData' => function ($query) {
                 $query->select('id', 'first_name', 'last_name');
             }])
-            ->select('id', 'product_order_id', 'customer_id', 'order_date', 'final_price', 'payment_status', 'delivered_status')
+            /*
+             * `P02-K8` G8 -- `order_source` ADDED TO THE PROJECTION, AND THAT IS ONLY HALF OF IT:
+             * the map below needs its own line or this column never reaches the wire. This
+             * `select()` is the shape `ShippedClientResponseKeysContractTest` was written about --
+             * the sibling `OrderList` carries the key only because it paginates whole models, so
+             * the edit that would blank a merchant's chip was already written here, next door, by
+             * somebody with no reason to know an installed app reads the column.
+             */
+            ->select('id', 'product_order_id', 'customer_id', 'order_date', 'final_price', 'payment_status', 'delivered_status', 'order_source')
             ->orderBy('final_price', 'desc')
             ->limit(5)
             ->get();
@@ -10964,6 +11042,13 @@ public function Top_orders(Request $request)
                 'payment_status' => $order->payment_status,
                 'delivered_status' => $order->delivered_status,
                 'delivered_status_text' => $order->delivered_status_string ?? 'Pending',
+
+                /* `P02-K8` G8 -- THE SECOND HALF. The `select()` above makes the column
+                   available; this literal array is what is actually serialised, so without this
+                   line the projection change puts nothing on the wire. Both halves are needed and
+                   both are asserted (`NotificationReadStateAndOrderSourceKeysContractTest`). The
+                   value is the column, NULL included: no `SOURCE_UNKNOWN` is substituted. */
+                'order_source' => $order->order_source,
             ];
         });
 
@@ -12306,6 +12391,24 @@ public function getCustomerOrdersApi(Request $request)
                 });
 
             $detail['notes'] = $notes;
+
+            /*
+             * `P02-K8` G8 -- `order_source` ON EACH ROW OF THE CUSTOMER'S ORDER HISTORY.
+             *
+             * ONE DECISION, TWO LINES: these rows come from `Order::order_detail($order->id)` too,
+             * and that method deliberately does NOT carry this key (it also builds the storefront's
+             * own order detail), so each HANDLER adds it to its own payload. `ViewOrder()` has the
+             * twin line with the full argument; this is not a second decision, it is the second
+             * surface of the same one, and writing it in `order_detail()` instead would have put
+             * the key on a shopper's response.
+             *
+             * `$order` IS THE ROW `$ordersQuery` RETURNED, and that query carries
+             * `where('store_id', $storeId)` on both of its branches -- the predicate `P2.5-PKG-C`
+             * added after this list was found returning every store's rows. The value is the
+             * column, unchanged, NULL included: there is no `SOURCE_UNKNOWN` to substitute.
+             */
+            $detail['order_source'] = $order->order_source;
+
             $detail['id'] = (int) $order->id;
             $detail['is_guest'] = (int) ($order->is_guest ?? 0);
             $detail['order_id'] = $order->product_order_id ?? ('#ORD-' . str_pad($order->id, 4, '0', STR_PAD_LEFT));
