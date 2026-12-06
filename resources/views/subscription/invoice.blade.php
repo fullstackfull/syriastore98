@@ -32,8 +32,20 @@
 @section('page-subtitle', __('A subscription payment you made to the platform.'))
 
 @section('action-button')
-    <button type="button" class="btn btn-outline-secondary" onclick="window.print()">{{ __('Print') }}</button>
-    <a class="btn btn-outline-secondary" href="{{ route('subscription.index') }}">{{ __('Back to subscription') }}</a>
+    {{--
+        THE SAME UTILITY AS `subscription/index.blade.php`'s footer, which measured 4.08:1 light and
+        3.36:1 dark on 2026-12-06. Converted with it rather than left for a later pass: the two
+        screens are one journey, and a merchant who reaches an invoice got here through the control
+        that was fixed above.
+
+        NOT re-measured on this screen, and that is stated rather than implied: reaching it needs an
+        issued `plan_invoices` row, and the operator-side read deliberately passes
+        `$issueMissing = false` so no instrument creates one as a side effect of looking. The
+        conversion is safe in both directions -- `.ss-btn--secondary` measured 16.88:1 / 11.81:1 on
+        this chrome -- so it is applied, while the MEASUREMENT for this surface stays owed.
+    --}}
+    <button type="button" class="btn ss-btn ss-btn--secondary" onclick="window.print()">{{ __('Print') }}</button>
+    <a class="btn ss-btn ss-btn--secondary" href="{{ route('subscription.index') }}">{{ __('Back to subscription') }}</a>
 @endsection
 
 @section('breadcrumb')

@@ -131,8 +131,28 @@
                 @endif
 
                 <x-slot:footer>
-                    <a class="btn btn-outline-secondary btn-sm" href="{{ route('plan.index') }}">{{ __('Change plan') }}</a>
-                    <a class="btn btn-outline-secondary btn-sm" href="{{ route('plan-request.index') }}">{{ __('Ask for a custom plan') }}</a>
+                    {{--
+                        MEASURED 2026-12-06, AND THIS ONE FAILS IN **LIGHT** MODE TOO, which is why it
+                        is worse than the operator-side instance of the same utility:
+
+                            light  4.08:1  rgb(108,117,125) on rgb(238,239,241)   (the card footer)
+                            dark   3.36:1  rgb(108,117,125) on rgb(31,35,42)
+
+                        both labels, both languages, 8 of 8 below the 4.5 floor. These are the two
+                        controls a merchant uses to act on their own billing.
+
+                        IT WAS INVISIBLE FOR A REASON WORTH KEEPING: this screen needs `Manage Plan`,
+                        the dev fixture merchant did not have it, and `SubscriptionController::gate()`
+                        answers a REDIRECT -- so anything pointed at `/subscription` silently measured
+                        `/dashboard` and reported it clean. The probe that found this printed the final
+                        URL, which is the only reason the substitution was noticed.
+
+                        `.ss-btn--secondary` takes `var(--ss-fg)`: measured 16.88:1 light and 11.81:1
+                        dark on this same chrome. `btn` and `btn-sm` are kept; only the pure colour
+                        utility is replaced.
+                    --}}
+                    <a class="btn btn-sm ss-btn ss-btn--secondary ss-btn--sm" href="{{ route('plan.index') }}">{{ __('Change plan') }}</a>
+                    <a class="btn btn-sm ss-btn ss-btn--secondary ss-btn--sm" href="{{ route('plan-request.index') }}">{{ __('Ask for a custom plan') }}</a>
                 </x-slot:footer>
             </x-ss.card>
 

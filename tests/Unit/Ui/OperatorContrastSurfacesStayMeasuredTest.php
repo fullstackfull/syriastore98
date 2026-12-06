@@ -235,6 +235,85 @@ class OperatorContrastSurfacesStayMeasuredTest extends TestCase
             . 'its ink does not flip with the theme');
     }
 
+    /**
+     * THE SECOND DEFECT OF THE SAME FAMILY, AND THE MERCHANT ONE IS THE WORSE OF THE TWO.
+     *
+     * `subscription/index.blade.php`'s footer carries the two controls a merchant uses to act on
+     * their own billing — *Change plan* and *Ask for a custom plan*. Measured 2026-12-06, both
+     * labels, both languages, **8 of 8 below the floor**, and unlike the operator instance it fails
+     * in LIGHT mode too:
+     *
+     *     light  4.08:1  rgb(108,117,125) on rgb(238,239,241)
+     *     dark   3.36:1  rgb(108,117,125) on rgb(31,35,42)
+     *
+     * After conversion: 16.88:1 light, 11.81:1 dark, measured on the same chrome.
+     *
+     * WHY NO INSTRUMENT HAD SEEN IT, which is the part worth keeping: the screen needs the
+     * `Manage Plan` permission, the dev fixture merchant did not hold it, and
+     * `SubscriptionController::index()` answers a REDIRECT — so anything pointed at
+     * `/subscription` rendered `/dashboard` with HTTP 200 and reported it clean. The dashboard even
+     * carries four `.ss-btn--secondary` controls of its own at 11.81:1, so the substituted reading
+     * looked like a healthy measurement of a healthy screen. Only printing the FINAL URL exposed it,
+     * which is the same control the operator harness applies for `redirect()->back()`.
+     *
+     * `subscription/invoice.blade.php` is converted with it and is deliberately NOT claimed as
+     * measured: reaching it needs an issued `plan_invoices` row, and the operator read passes
+     * `$issueMissing = false` so no instrument creates a financial document by looking.
+     */
+    public function test_the_merchant_subscription_controls_do_not_use_the_fixed_outline_ink(): void
+    {
+        foreach ([
+            'resources/views/subscription/index.blade.php',
+            'resources/views/subscription/invoice.blade.php',
+        ] as $view) {
+            $path = base_path($view);
+
+            $this->assertFileExists($path);
+
+            $source = (string) preg_replace('#\{\{--.*?--\}\}#s', '', (string) file_get_contents($path));
+
+            $this->assertStringNotContainsString('btn-outline-secondary', $source,
+                $view.' is back on Bootstrap\'s fixed outline ink, measured 4.08:1 LIGHT and 3.36:1 '
+                . 'dark on the merchant billing screen');
+
+            $this->assertStringContainsString('ss-btn--secondary', $source,
+                $view.' no longer declares the design system\'s secondary button, so its ink does not '
+                . 'flip with the theme');
+        }
+    }
+
+    /**
+     * THE CLAIM I OVERSTATED THIS MORNING, PINNED AS THE NARROWER TRUTH IT TURNED OUT TO BE.
+     *
+     * I wrote that `btn-outline-*` is a known-bad family on any dark operator surface. It is not.
+     * `btn-outline-primary` has carried a dark-mode override since an earlier slice measured it
+     * failing — `html[data-ss-theme="dark"] body .btn-outline-primary` in `public/css/custom.css`,
+     * one of four selectors that arm names as *"the ones that measured failing, not a sweep"* — and
+     * `btn-outline-secondary` has no such arm. THAT asymmetry, not the prefix, is why
+     * `/platform/decisions` and the subscription footer failed while the three views still carrying
+     * `btn-outline-primary` (`platform/analytics`, `/stores`, `/modules/list`) measure clean with
+     * their controls really rendered: 1, 5 and 73 controls, 0 failing, four combinations each.
+     *
+     * And the right fix for `-secondary` is NOT to add it to that arm: the arm paints BRAND ink,
+     * which is correct for a primary control and wrong for a neutral one. Per-site conversion to
+     * `.ss-btn--secondary` is the fix, which is what both defects got.
+     *
+     * This test pins the override's existence, so if it is ever removed the three clean readings
+     * above stop being explained and somebody re-measures instead of trusting them.
+     */
+    public function test_premise_the_primary_outline_utility_has_a_dark_override_and_the_secondary_does_not(): void
+    {
+        $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(base_path('public/css/custom.css')));
+
+        $this->assertStringContainsString('html[data-ss-theme="dark"] body .btn-outline-primary', $css,
+            'the dark override for btn-outline-primary is gone, so the clean readings on '
+            . 'platform/analytics, /stores and /modules/list are no longer explained');
+
+        $this->assertStringNotContainsString('body .btn-outline-secondary', $css,
+            'btn-outline-secondary has gained a global arm; the per-site conversions may now be '
+            . 'redundant and the reasoning above needs re-reading');
+    }
+
     /** @return list<string> */
     private function harnessSurfaces(): array
     {
