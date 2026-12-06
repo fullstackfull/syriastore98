@@ -157,6 +157,18 @@
                     </p>
                 @endif
 
+                {{-- `J31`'s validity period, stated on the screen the merchant plans from. The
+                     sentence comes from `KycValidity::noticeFor()` rather than being written here,
+                     because the operator's approve form prints the SAME sentence and two copies
+                     would be two things to keep in step with one config value. It is shown whether
+                     or not a record exists: "how long will this last" is a question asked BEFORE
+                     uploading anything, and an authority with no platform period says so in words
+                     rather than by printing nothing -- a merchant who cannot tell a policy from an
+                     omission cannot plan. --}}
+                <p class="ss-muted" data-ss-kyc-validity="{{ $authority }}">
+                    {{ \App\Services\Kyc\KycValidity::noticeFor($authority) }}
+                </p>
+
                 @if ($record && $record->review_note)
                     <p class="ss-muted">{{ $record->review_note }}</p>
                 @endif

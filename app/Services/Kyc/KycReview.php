@@ -177,7 +177,26 @@ final class KycReview
             $record->review_note = $note === null ? null : mb_substr($note, 0, 1000);
 
             if ($expiresOn !== null) {
+                /*
+                 * THE REVIEWER'S OWN DATE WINS. They are looking at the document; a policy default
+                 * that overrode them would be the product telling the person holding the evidence
+                 * that it knows better. {@see \App\Services\Kyc\KycValidity} carries the ordering.
+                 */
                 $record->expires_on = $expiresOn;
+            } elseif ($decision === self::APPROVE && $record->expires_on === null) {
+                /*
+                 * `J31`'s VALIDITY PERIOD, AND THIS BRANCH IS THE DEFECT IT CLOSES. `$expiresOn` is
+                 * optional and `KycVerification::isCurrent()` answers TRUE for an approval whose
+                 * `expires_on` is null — correctly, since a record with no expiry has not expired.
+                 * So an approval with the field left blank was PERMANENT, and `KycRenewal`, the
+                 * operator's roster and `D-29`'s withdrawal restriction were all reading a fact
+                 * nobody had written. Measured as a red test: approve with no date, move the clock
+                 * ten years, still current.
+                 *
+                 * ONLY ON APPROVE, and only when the record carries no date already: a rejection
+                 * expires nothing, and an earlier explicit date is not overwritten by a policy.
+                 */
+                $record->expires_on = KycValidity::expiryFor((string) $record->authority);
             }
 
             $record->save();

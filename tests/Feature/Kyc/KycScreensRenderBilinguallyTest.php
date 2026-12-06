@@ -114,6 +114,58 @@ class KycScreensRenderBilinguallyTest extends SecurityTestCase
     }
 
     /**
+     * `J31`'s VALIDITY PERIOD HAS TO BE READABLE, IN THE READER'S OWN LANGUAGE, ON BOTH SCREENS.
+     *
+     * A setting a merchant cannot read is not a policy they can plan around, and the Arabic half is
+     * where this fails silently: `trans_choice` falls back to ENGLISH for a key missing from
+     * `ar.json`, so the sentence renders, the page is 200, and the only symptom is English prose on
+     * an Arabic page. `mutate-j31-validity.py` drives exactly that by deleting the Arabic entry.
+     *
+     * @dataProvider locales
+     */
+    public function test_the_validity_period_is_stated_on_both_screens_in_both_languages(string $locale): void
+    {
+        Storage::fake('kyc');
+        $this->configureKycKinds(KycVerification::COMPANY, KycAuthority::STORE_SYRIA, ['commercial_register']);
+
+        [$merchant, $store] = $this->kycMerchantWithStore();
+        $merchant->language = $locale;
+        $merchant->save();
+
+        $record = $this->kycRecord($store, KycAuthority::STORE_SYRIA);
+        KycDocumentStore::store($record, $this->kycPngUpload('register.png'), 'commercial_register', $merchant);
+        KycReview::submit($record->fresh(), $merchant);
+
+        $expected = $locale === 'ar' ? 'صالح لمدة سنة واحدة بعد الموافقة.' : 'Valid for one year after approval.';
+        $expectedNone = $locale === 'ar' ? 'لا يوجد تجديد دوري' : 'No periodic renewal';
+
+        /* THE MERCHANT'S SCREEN — every authority's policy, including the two that have none. */
+        $merchantHtml = $this->actingAs($merchant->fresh())->get('/verification')->getContent();
+
+        $this->assertStringContainsString('data-ss-kyc-validity="store_syria"', $merchantHtml);
+        $this->assertStringContainsString($expected, $merchantHtml,
+            'the merchant cannot read how long their own verification lasts');
+        $this->assertStringContainsString($expectedNone, $merchantHtml,
+            'an authority with NO platform period must say so in words — printing nothing reads as '
+            . '"nothing is known about renewal", which is the state this closes');
+
+        /* THE OPERATOR'S FORM — what leaving the date blank will do. */
+        $operator = $this->makePlatformAdmin(['language' => $locale]);
+
+        $queueHtml = $this->actingAs($operator)->get('/platform/verification')->getContent();
+
+        $this->assertStringContainsString($expected, $queueHtml,
+            'the approve form does not say what a blank date applies, which is how "forever" '
+            . 'became the shipped default in the first place');
+        $this->assertStringContainsString('aria-describedby="kyc-record-expires-help-', $queueHtml,
+            'the help text must be programmatically associated with the date field, not merely '
+            . 'next to it');
+
+        $this->assertNoRawTranslationKeys($merchantHtml);
+        $this->assertNoRawTranslationKeys($queueHtml);
+    }
+
+    /**
      * @dataProvider locales
      */
     public function test_the_access_log_screen_renders_in_both_directions(string $locale): void

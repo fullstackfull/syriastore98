@@ -6942,5 +6942,11 @@
     "Signed in as you": "Signed in as you",
     "You": "You",
     "The support person": "The support person",
-    "Store Syria staff": "Store Syria staff"
+    "Store Syria staff": "Store Syria staff",
+    "{1} Valid for one year after approval.|[2,*] Valid for :count years after approval.": "{1} Valid for one year after approval.|[2,*] Valid for :count years after approval.",
+    "{1} Valid for one month after approval.|[2,*] Valid for :count months after approval.": "{1} Valid for one month after approval.|[2,*] Valid for :count months after approval.",
+    "{1} Valid for one day after approval.|[2,*] Valid for :count days after approval.": "{1} Valid for one day after approval.|[2,*] Valid for :count days after approval.",
+    "No periodic renewal. The document's own expiry date applies, and a reviewer may record it.": "No periodic renewal. The document's own expiry date applies, and a reviewer may record it.",
+    "Leave blank to apply the standard period.": "Leave blank to apply the standard period.",
+    "Leave blank only if this verification does not expire.": "Leave blank only if this verification does not expire."
 }

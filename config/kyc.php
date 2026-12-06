@@ -183,6 +183,54 @@ return [
 
     'expiry_grace_days' => 0,
 
+    /*
+    |--------------------------------------------------------------------------
+    | How long an approval lasts — `J31`'s validity periods, decided 2026-12-06
+    |--------------------------------------------------------------------------
+    |
+    | KEYED BY AUTHORITY, like `restrictions.withdrawals` below, because the
+    | merits differ by authority rather than by document. The full argument is
+    | in `App\Services\Kyc\KycValidity`; the short form:
+    |
+    |   store_syria         365. Store Syria performs this check, so it decides
+    |                       how long it trusts it. Annual re-verification is the
+    |                       ordinary periodic-review cadence and a year is short
+    |                       enough to catch a person who has moved or let a
+    |                       paper expire within one cycle.
+    |   payment_provider    null. Store Syria RECORDS this one and does not
+    |                       perform it (`KYC-003`), so a period invented here
+    |                       would expire a record whose authority is somebody
+    |                       else's while the provider still considers the
+    |                       merchant verified.
+    |   government_licence  null. The licence carries its own expiry, set by the
+    |                       regime that issued it. A different number would
+    |                       either expire a valid licence or outlive an invalid
+    |                       one, and both are worse than reading the paper.
+    |
+    | NULL IS A DECISION AND THE SCREENS SAY SO — *"no periodic renewal, the
+    | document's own expiry applies"* rather than a blank. A reviewer's own
+    | explicit date ALWAYS wins over the period: they are looking at the
+    | document, and a default that overrode them would be the product telling a
+    | person holding the evidence that it knows better.
+    |
+    | WHAT THIS CLOSES: `KycVerification::isCurrent()` answers true for an
+    | approval whose `expires_on` is NULL, and that column was filled in by
+    | whoever remembered to type into an optional field. So an approval with the
+    | date left blank was PERMANENT, and `KycRenewal`, the operator's roster
+    | and `D-29`'s withdrawal restriction all measured a fact nobody wrote.
+    |
+    | Zero or a negative reads as null rather than as "expires today": a period
+    | of no days is not a policy, and treating a typo as one would restrict
+    | every withdrawal for that authority overnight.
+    |
+    */
+
+    'validity_days' => [
+        'store_syria' => 365,
+        'payment_provider' => null,
+        'government_licence' => null,
+    ],
+
     'renewal_notice_days' => 30,
 
     /*

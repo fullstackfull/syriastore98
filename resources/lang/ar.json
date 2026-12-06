@@ -6907,5 +6907,11 @@
     "Signed in as you": "سجّل الدخول بصفتك",
     "You": "أنت",
     "The support person": "موظف الدعم",
-    "Store Syria staff": "موظفو ستور سيريا"
+    "Store Syria staff": "موظفو ستور سيريا",
+    "{1} Valid for one year after approval.|[2,*] Valid for :count years after approval.": "{1} صالح لمدة سنة واحدة بعد الموافقة.|[2,*] صالح لمدة :count سنوات بعد الموافقة.",
+    "{1} Valid for one month after approval.|[2,*] Valid for :count months after approval.": "{1} صالح لمدة شهر واحد بعد الموافقة.|[2,*] صالح لمدة :count أشهر بعد الموافقة.",
+    "{1} Valid for one day after approval.|[2,*] Valid for :count days after approval.": "{1} صالح لمدة يوم واحد بعد الموافقة.|[2,*] صالح لمدة :count يومًا بعد الموافقة.",
+    "No periodic renewal. The document's own expiry date applies, and a reviewer may record it.": "لا يوجد تجديد دوري. يُعتمد تاريخ انتهاء الوثيقة نفسها، ويمكن للمراجع تسجيله.",
+    "Leave blank to apply the standard period.": "اتركه فارغًا لتطبيق المدة القياسية.",
+    "Leave blank only if this verification does not expire.": "اتركه فارغًا فقط إذا كان هذا التوثيق لا ينتهي."
 }

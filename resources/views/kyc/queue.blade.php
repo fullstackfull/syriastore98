@@ -147,7 +147,24 @@
                         @csrf
                         <label class="form-label" for="kyc-record-expires-{{ $record->id }}">{{ __('Verification valid until') }}</label>
                         <input class="form-control" type="date" id="kyc-record-expires-{{ $record->id }}" name="expires_on"
-                               value="{{ optional($record->expires_on)->toDateString() }}">
+                               value="{{ optional($record->expires_on)->toDateString() }}"
+                               aria-describedby="kyc-record-expires-help-{{ $record->id }}">
+
+                        {{-- `J31`. WHAT LEAVING THIS BLANK DOES, said on the form rather than left
+                             to be discovered. It used to mean "never expires", which is why the
+                             period exists; now it means this authority's own period, or nothing for
+                             an authority the platform only RECORDS. A reviewer who types a date
+                             still wins -- they are holding the document. --}}
+                        <p class="ss-muted" id="kyc-record-expires-help-{{ $record->id }}"
+                           data-ss-kyc-validity="{{ $record->authority }}">
+                            @if (\App\Services\Kyc\KycValidity::hasPeriod((string) $record->authority))
+                                {{ __('Leave blank to apply the standard period.') }}
+                                {{ \App\Services\Kyc\KycValidity::noticeFor((string) $record->authority) }}
+                            @else
+                                {{ \App\Services\Kyc\KycValidity::noticeFor((string) $record->authority) }}
+                                {{ __('Leave blank only if this verification does not expire.') }}
+                            @endif
+                        </p>
 
                         <label class="form-label" for="kyc-record-note-{{ $record->id }}">{{ __('Note to the merchant') }}</label>
                         <input class="form-control" type="text" id="kyc-record-note-{{ $record->id }}" name="note" maxlength="1000">
