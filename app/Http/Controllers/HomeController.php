@@ -29,6 +29,8 @@ use App\Support\Metrics\GrossMerchandiseValue;
 use App\Support\Metrics\MetricScope;
 use App\Support\Metrics\MetricWindow;
 use App\Support\Search\ProductNameIndex;
+use App\Support\Storefront\ProductFacets;
+use App\Support\Storefront\StorefrontProductQuery;
 
 class HomeController extends Controller
 {
@@ -1347,19 +1349,68 @@ class HomeController extends Controller
         $product_brand = $request->brands;
         
         if (!empty($product_brand)) {
-            $brand_select = ProductBrand::where('id', $product_brand)->pluck('id')->toArray();
+            /*
+             * CUST-003. THE STORE PREDICATE WAS ABSENT. `ProductBrand` is not in
+             * `config/tenancy.php`'s `scoped_models`, so `where('id', ...)` matched the WHOLE
+             * table and this echoed back a foreign brand id as a "checked" selection. It could
+             * not disclose a name -- only ids the caller already sent come back -- but a tenant
+             * predicate built from caller input is not a tenant check (`CLAUDE.md` §1), and the
+             * id is the store's own.
+             */
+            $brand_select = ProductBrand::where('id', $product_brand)->where('store_id', $store_id)->pluck('id')->toArray();
         }
-        
-        /* For Filter */
-        $min_price = 0;
-        $max_price = Product::where('variant_product', 0)->orderBy('price', 'DESC')->where('product_type', null)->where('store_id', $store_id)->first();
-        $max_price = !empty($max_price->price) ? $max_price->price : '0';
+
+        /*
+         * THE FILTER PANEL. `CUST-003` «فلاتر ديناميكية».
+         *
+         * The three widgets this page used to render -- categories, a price band and brands --
+         * were the whole filter set, on every theme and in both languages, whatever the merchant
+         * had configured. `App\Support\Storefront\ProductFacets::forStore()` adds the
+         * merchant's OWN attributes as facets, derived from this store's published catalogue, and
+         * the decision behind "derived" is in that class's docblock.
+         */
+        $facets = ProductFacets::forStore($store_id);
+        $facet_selections = ProductFacets::selections($request->input(ProductFacets::REQUEST_KEY), $store_id);
+        $in_stock_only = $request->boolean(ProductFacets::IN_STOCK_KEY);
+        $selected_rating = StorefrontProductQuery::rating($request->get('rating'));
+
+        /*
+         * THE PRICE BAND'S CEILING WAS WRONG IN TWO WAYS, AND BOTH ARE SHOPPER-FACING.
+         *
+         *   (a) NO `status` PREDICATE, so an unpublished product's price set the public slider's
+         *       maximum -- the same disclosure family as `GAP-351`, which closed four search
+         *       doors that offered unpublished products. A draft priced at ten times the
+         *       catalogue made every shopper's slider span a range nothing in the shop occupies.
+         *
+         *   (b) `where('variant_product', 0)` IGNORED VARIANT PRODUCTS ENTIRELY, so a store that
+         *       sells only variant products got `max_price = 0`: a slider whose whole range is
+         *       the single point 0, i.e. no price filter at all.
+         *
+         * `StorefrontProductQuery::priceBounds()` answers from the published catalogue including
+         * variant rows, and the filter handler's band now matches variant prices too -- without
+         * which every variant product would VANISH the moment a shopper touched the slider.
+         */
+        [$min_price, $max_price] = StorefrontProductQuery::priceBounds($store_id);
+
+        $selected_min_price = StorefrontProductQuery::boundedPrice($request->get('min_price'), $min_price, $max_price, $min_price);
+        $selected_max_price = StorefrontProductQuery::boundedPrice($request->get('max_price'), $min_price, $max_price, $max_price);
 
         $product_tag = implode(',', $category_ids);
         $product_brand = implode(',', $brand_ids);
         $filter_tag = $MainCategoryList;
 
-        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product'];
+        /*
+         * WHAT THE URL ALREADY SAID, HANDED TO THE PAGE. The panel's checkboxes used to be
+         * restored by a script that looked for `#tag_<id>` and `#brand_<id>` while the markup
+         * renders `#category-<id>` and `#diet_<id>`: both selectors matched NOTHING, so a
+         * reloaded or shared filter URL came back with every control cleared while the query
+         * string still described a filtered listing. The restore is now server-side, from values
+         * validated against this store.
+         */
+        $category_ids = StorefrontProductQuery::ids($request->get('product_tag')) ?: $category_ids;
+        $brand_select = StorefrontProductQuery::ids($request->get('product_brand')) ?: $brand_select;
+
+        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'facets', 'facet_selections', 'in_stock_only', 'selected_rating', 'selected_min_price', 'selected_max_price'];
 
         return view('front_end.pages.product-list', compact($compact));
     }
@@ -1390,6 +1441,17 @@ class HomeController extends Controller
             $product_brand = explode(',', $product_brand);
         }
 
+        /*
+         * THESE FOUR STAY UNQUALIFIED, AND THAT IS A DECISION RATHER THAN THE ORIGINAL SPELLING
+         * SURVIVING BY ACCIDENT. A draft of this slice wrote `where('products.status', 1)` for
+         * symmetry with the clauses below, and `SearchDoesNotOfferUnpublishedProductsTest`'s
+         * census of unfiltered storefront readers went RED: it recognises a status predicate as
+         * `/where\(\s*['"]status['"]\s*,\s*1/`, so a qualified column reads as NO PREDICATE and
+         * this handler joined a population it does not belong to. The census was right to redden
+         * and the qualification was unnecessary: the outer FROM holds only `products`, and
+         * `product_variants` appears solely inside the price band's correlated subquery, so
+         * nothing here is ambiguous to either engine.
+         */
         $products_query = Product::where('product_type', null)
             ->where('store_id', $store->id)
             ->where('status', 1);
@@ -1404,10 +1466,46 @@ class HomeController extends Controller
         }
 
         if (!empty($max_price)) {
-            $products_query->where(function ($query) use ($min_price, $max_price) {
-                $query->whereBetween('price', [$min_price, $max_price]);
-            });
+            /*
+             * CUST-003. THE BAND NOW MATCHES A VARIANT PRODUCT'S OWN PRICES.
+             *
+             * This was `whereBetween('price', [$min, $max])` on `products.price`, which is 0 for
+             * most variant products because the sellable figure lives on `product_variants`. So
+             * the moment a shopper moved the slider off the ceiling, EVERY variant product left
+             * the listing -- a silent hide, not an empty state, because the categories and brands
+             * beside it kept working. `StorefrontProductQuery::applyPriceBand()` adds the variant
+             * limb inside a parenthesised group; the group is what keeps the `store_id` predicate
+             * above from being escaped by `OR` precedence (`GAP-341`).
+             */
+            StorefrontProductQuery::applyPriceBand($products_query, (float) $min_price, (float) $max_price);
         }
+
+        /*
+         * THE RATING CONTROL EXISTED AND NOTHING APPLIED IT. `CUST-003` / `P03-A-03`.
+         *
+         * `resources/views/front_end/common/product/filter.blade.php` renders a five-star radio
+         * group and pushes `rating` into the query string -- and that view is `@include`d by
+         * NOTHING, so the control has never been on a page. The live panel now carries it and
+         * this is the clause that answers it, bound and range-checked
+         * (`StorefrontProductQuery::applyRating()`); the API's equivalent concatenated the raw
+         * request value into `whereRaw` and was a cross-tenant injection (`GAP-341`).
+         */
+        StorefrontProductQuery::applyRating($products_query, StorefrontProductQuery::rating($request->get('rating')));
+
+        /*
+         * THE MERCHANT'S OWN ATTRIBUTES, AND AVAILABILITY. `CUST-003` «فلاتر ديناميكية».
+         *
+         * One `whereIn` on `products.id`, or nothing at all when the shopper has selected neither.
+         * The selections are validated against this store's own panel first, so an attribute id or
+         * a term naming another tenant's row resolves away rather than reaching a query. See
+         * `App\Support\Storefront\ProductFacets`.
+         */
+        ProductFacets::applyTo(
+            $products_query,
+            $store->id,
+            ProductFacets::selections($request->input(ProductFacets::REQUEST_KEY), $store->id),
+            $request->boolean(ProductFacets::IN_STOCK_KEY)
+        );
 
         if (!empty($filter_value)) {
             switch ($filter_value) {

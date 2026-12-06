@@ -72,9 +72,9 @@ final class VariantOptionTerms
             return [];
         }
 
-        $tokens = self::tokens($values);
-
-        if ($tokens === []) {
+        /* Asked before the query, exactly as before the resolver was extracted: a product with no
+           stored tokens for this attribute offers nothing and must not cost a round trip. */
+        if (self::tokens($values) === []) {
             return [];
         }
 
@@ -85,6 +85,65 @@ final class VariantOptionTerms
             ->where('attribute_id', $attributeId)
             ->get(['id', 'terms']);
 
+        return self::resolveWith(self::mapsFromOptions($options), $values);
+    }
+
+    /**
+     * EVERY ATTRIBUTE'S VOCABULARY FOR ONE STORE, IN ONE QUERY. `CUST-003`.
+     *
+     * `forAttribute()` answers for one attribute of one product and is the hot product-page path.
+     * The storefront's facet panel (`App\Support\Storefront\ProductFacets`) has to resolve EVERY
+     * published product's stored tokens against EVERY attribute of the store, so calling
+     * `forAttribute()` per product per attribute would be a query per pair.
+     *
+     * **THIS EXISTS SO THERE IS ONE RESOLVER AND NOT TWO.** The token-to-term rule is not obvious --
+     * terms before ids, because a shoe-size option named `38` is a numeric term and option id 38
+     * may exist in the same store -- and `CLAUDE.md` §3 records what a second copy of a walk
+     * costs: the copy was wrong AND passing. So the maps are built here, the loop lives in
+     * `resolveWith()`, and `forAttribute()` goes through it too rather than keeping its own.
+     *
+     * THE STORE PREDICATE IS EXPLICIT, for the reason the class docblock gives:
+     * `ProductAttributeOption` is absent from `config/tenancy.php`'s `scoped_models`, so nothing
+     * underneath adds one.
+     *
+     * @return array<string, array{byTerm: array<string, string>, byId: array<string, string>}>
+     *         keyed by attribute id as a string
+     */
+    public static function vocabularyForStore(int $storeId): array
+    {
+        if ($storeId <= 0) {
+            return [];
+        }
+
+        $options = ProductAttributeOption::query()
+            ->where('store_id', $storeId)
+            ->orderBy('order')
+            ->orderBy('id')
+            ->get(['id', 'attribute_id', 'terms']);
+
+        $byAttribute = [];
+
+        foreach ($options as $option) {
+            $byAttribute[(string) $option->attribute_id][] = $option;
+        }
+
+        $maps = [];
+
+        foreach ($byAttribute as $attributeId => $rows) {
+            $maps[(string) $attributeId] = self::mapsFromOptions($rows);
+        }
+
+        return $maps;
+    }
+
+    /**
+     * The two lookup maps for one attribute's option rows.
+     *
+     * @param  iterable<object>  $options  rows carrying `id` and `terms`
+     * @return array{byTerm: array<string, string>, byId: array<string, string>}
+     */
+    private static function mapsFromOptions(iterable $options): array
+    {
         $byTerm = [];
         $byId = [];
 
@@ -94,6 +153,29 @@ final class VariantOptionTerms
             }
             $byId[(string) $option->id] = (string) $option->terms;
         }
+
+        return ['byTerm' => $byTerm, 'byId' => $byId];
+    }
+
+    /**
+     * Resolve one product's stored tokens against one attribute's vocabulary.
+     *
+     * THE ONE COPY OF THE RULE. `forAttribute()` and the facet panel both end up here.
+     *
+     * @param  array{byTerm: array<string, string>, byId: array<string, string>}  $maps
+     * @param  mixed  $values
+     * @return list<string>
+     */
+    public static function resolveWith(array $maps, $values): array
+    {
+        $tokens = self::tokens($values);
+
+        if ($tokens === []) {
+            return [];
+        }
+
+        $byTerm = $maps['byTerm'] ?? [];
+        $byId = $maps['byId'] ?? [];
 
         $resolved = [];
 

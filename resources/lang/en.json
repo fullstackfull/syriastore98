@@ -6718,5 +6718,9 @@
     "One of those products is not in your store.": "One of those products is not in your store.",
     "One of those products no longer exists.": "One of those products no longer exists.",
     "That pricing rule is not available in your store.": "That pricing rule is not available in your store.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen."
+    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen.",
+    "In stock only": "In stock only",
+    "Clear all filters": "Clear all filters",
+    "1 star": "1 star",
+    ":count stars": ":count stars"
 }
