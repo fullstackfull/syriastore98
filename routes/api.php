@@ -12,6 +12,7 @@ use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use App\Http\Controllers\Api\DeliverySyriaOrderController;
 use App\Http\Controllers\DeliveryBoyNotificationController;
 use App\Http\Controllers\Api\DeliveryBoyApiController;
+use App\Http\Controllers\MerchantNotificationController;
 
 use App\Http\Controllers\DeliverySyriaStatusController;
 /*
@@ -255,6 +256,35 @@ Route::post(
 
 
     Route::get('notification', [DashboardController::class, 'noti'])->middleware(['custom.auth','AdminApiLog']);
+
+/*
+ * `P02-K12` -- THE MERCHANT'S NOTIFICATION READ STATE, WHICH REACHED NO SERVER AT ALL.
+ *
+ * The shipped app's `markAsRead` / `markAllAsRead` mutated an in-memory list and a `Prefs` set of
+ * "tapped" ids and made NO request, so every reading a merchant did was destroyed by the next
+ * refresh, a second device never saw it, and the web bell never moved -- while
+ * `store_notifications.is_read` was already on this app's wire, parsed, and written by the web
+ * panel. These two routes are where that write goes.
+ *
+ * **THE PATHS ARE SINGULAR, AND THAT IS LOAD-BEARING RATHER THAN STYLISTIC.** The PLURAL
+ * `notifications/mark-as-read` and `notifications/mark-all-as-read` are already declared ABOVE, in
+ * this same group, against `DeliveryBoyNotificationController` -- the COURIER app's own read state
+ * on a different table, the second of them as a `GET`. CLAUDE.md records that a later declaration
+ * of the same method+URI REPLACES the earlier one and silently drops its middleware, so declaring
+ * either plural path here would take the courier app's route away with nothing to say so. The
+ * merchant's own list route is the singular `notification`, immediately above, so the singular
+ * prefix is both free and consistent with the surface it belongs to.
+ *
+ * The handlers are ADAPTERS over `MerchantNotificationController::markRead` / `::markAllRead`, the
+ * reviewed web writers -- see `apiMarkRead()`'s docblock for the four things those two settle and
+ * why none of them is restated. `['custom.auth','AdminApiLog']`, the same pair every sibling here
+ * carries: the first is the authentication, the second only logs.
+ */
+Route::post('notification/mark-as-read', [MerchantNotificationController::class, 'apiMarkRead'])
+    ->middleware(['custom.auth','AdminApiLog']);
+Route::post('notification/mark-all-as-read', [MerchantNotificationController::class, 'apiMarkAllRead'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
 Route::post(
     '/orders/update-status',
     [DashboardController::class, 'updateStatus']
@@ -569,6 +599,24 @@ Route::post('deliveryboysReset-password/{id}', [DeliveryBoyApiController::class,
 
 
     //product-brand
+    /*
+     * LANE N ITEM 3 [2026-12-06] -- THE TWO LISTS THIS FAMILY NEVER HAD.
+     *
+     * Nine brand/label routes were declared in this block and not one READ the set, so the shipped
+     * admin app could create, rename, delete and toggle a brand it could never list, and
+     * `ProductModel.fromJson()` parses `brand_id` and `label_id` off a product with nothing to
+     * resolve either id against.
+     *
+     * GET, because they read; `['custom.auth','AdminApiLog']` matches every sibling in this block,
+     * so a list is in the same API log as the writes beside it. No duplicate declaration of either
+     * URI exists anywhere in this file -- checked, because a later same-method+URI declaration
+     * REPLACES the earlier one and silently drops its middleware. `productbrandlist` and
+     * `productlabellist` follow the `categorylist`/`productlist`/`variantlist` spelling of the
+     * seven list routes above rather than the vendor's `addproductlable` misspelling, which
+     * survives in the controller method names (`AddProductLable`) and in `addproductlable`.
+     */
+    Route::get('productbrandlist', [DashboardController::class, 'ProductBrandList'])->middleware(['custom.auth','AdminApiLog']);
+    Route::get('productlabellist', [DashboardController::class, 'ProductLabelList'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('addproductbrand', [DashboardController::class, 'AddProductBrand'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updateproductbrand', [DashboardController::class, 'UpdateProductBrand'])->middleware(['custom.auth','AdminApiLog']); 
     Route::delete('deleteproductbrand', [DashboardController::class, 'DeleteProductBrand'])->middleware(['custom.auth','AdminApiLog']);

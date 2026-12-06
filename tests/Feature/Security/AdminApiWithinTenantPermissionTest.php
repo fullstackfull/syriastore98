@@ -1599,8 +1599,23 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
 
         $this->assertLessThan(500, $byDriver->status(),
             'a driver token crashed this handler rather than being refused by it: ' . $this->body($byDriver));
-        $this->assertSame('Unauthorized.', $byDriver->json('message'),
-            'a driver token is no longer refused by the handler\'s own unauthenticated check, so the '
+        /*
+         * THE SENTENCE MOVED ON 2026-12-06, NOT THE CLAIM. An owner ruling converted this
+         * handler's non-`User` limb from 401 to 403 -- the principal passed `custom.auth` and is
+         * authenticated, so the refusal is an authorization answer, and the shipped app
+         * force-clears its session on any 401. It used to answer `'Unauthorized.'` with 401.
+         *
+         * THE DISTINCTION THIS CASE DEPENDS ON STILL EXISTS, which is why it can still be
+         * asserted: this handler's PERMISSION refusal answers `'Permission denied.'`, so a driver
+         * token reaching the permission gate would read differently from one stopped at the limb
+         * above it. If both ever answer the same sentence, this case needs a different observable
+         * rather than a looser one.
+         */
+        $this->assertNotSame(401, $byDriver->status(),
+            'a driver token was refused with 401, which force-clears the shipped app\'s session');
+        $this->assertSame(403, $byDriver->status(), $this->body($byDriver));
+        $this->assertSame(__('You do not have permission to perform this action.'), $byDriver->json('message'),
+            'a driver token is no longer refused by the handler\'s own non-`User` check, so the '
             . 'new gate may be receiving a principal that is not a `User`: ' . $this->body($byDriver));
     }
 

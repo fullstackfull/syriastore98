@@ -46,11 +46,36 @@ class DeliveryBoyApiController extends Controller
     {
         $operator = auth()->user();
 
+        /*
+         * OWNER RULING [2026-12-06] -- 403, AND THE 24TH SITE OF THE CLASS, FOUND BY A SOURCE
+         * CENSUS AFTER A BEHAVIOURAL ONE COULD NOT REACH IT.
+         *
+         * THE PRINCIPAL HERE IS AUTHENTICATED. Every route that reaches this helper carries
+         * `custom.auth`, which refuses a MISSING bearer token with its own 401 before any handler
+         * runs -- that 401 is correct and is untouched. What arrives here is a token whose owner is
+         * not a `User`: `custom.auth` logs a token's owner into the guard matching its TOKENABLE
+         * CLASS, so a `Customer` lands in `customers` and a `DeliveryBoy` in `deliveryboy` while
+         * `auth()->user()` -- the DEFAULT `web` guard -- stays null. Refusing them is an
+         * AUTHORIZATION answer, and the shipped app force-clears its session on ANY 401, so this
+         * signed a real user out of the whole app. The change REMOVES a 401 and adds none.
+         *
+         * WHY IT WAS NOT IN THE FIRST CENSUS, which is the part worth keeping: a drive of every
+         * `api/admin/*` route with an authenticated shopper token read **400** for all five routes
+         * that reach this helper, because each validates `store_id` ABOVE it. A behavioural census
+         * cannot see a limb that sits below a validator, and a source census scoped to the file
+         * somebody was looking at cannot see another controller. Both instruments now run in
+         * `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest`, and this site is why.
+         *
+         * THE OWNERSHIP LIMB BELOW KEEPS ITS 404. Three shipped suites assert that status for a
+         * foreign tenant (`CredentialBoundaryTest`, `DeliveryBoyScopeTest`, `TenantRootSinksTest`);
+         * only the non-`User` limb moves, and the sentence is the one this surface already answers
+         * for a permission refusal, already declared in both language files.
+         */
         if (! $operator instanceof \App\Models\User) {
             return response()->json([
                 'status' => 'error',
-                'message' => __('Unauthenticated.')
-            ], 401);
+                'message' => __('You do not have permission to perform this action.')
+            ], 403);
         }
 
         if (strtolower(trim((string) $operator->type)) === 'super admin') {

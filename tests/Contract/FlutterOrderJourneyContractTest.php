@@ -462,12 +462,25 @@ class FlutterOrderJourneyContractTest extends SecurityTestCase
      * shopper's token passes the middleware and arrives with `auth()->user()` **null**, and the
      * handler's kept `!$adminUser` limb answers 401.
      *
-     * THAT 401 IS CORRECT AND IS DELIBERATELY NOT CHANGED. It is the one branch where the caller is
-     * genuinely not a panel principal at all, which is what 401 means; the shipped ADMIN app can
-     * never produce it, because it only ever holds a `User` token. This case exists to pin the thing
-     * that actually matters about those principals — **they cannot write** — and to record that the
-     * status is a decision rather than an oversight, so the next reader who finds a 401 here does
-     * not "fix" it into a 403 and thereby tell a non-principal that their session is fine.
+     * **THE STATUS IS NOW 403, BY OWNER RULING [2026-12-06], AND THIS PARAGRAPH USED TO FORBID
+     * EXACTLY THAT — kept and corrected, because a docblock arguing against the behaviour the code
+     * now has is worse than no docblock.** It read: *"THAT 401 IS CORRECT AND IS DELIBERATELY NOT
+     * CHANGED … so the next reader who finds a 401 here does not 'fix' it into a 403 and thereby
+     * tell a non-principal that their session is fine."*
+     *
+     * WHAT THE RULING ANSWERED. The caller is not a PANEL principal, but it IS authenticated: it
+     * passed `custom.auth`, which refuses a missing or unknown bearer token with its own 401 first.
+     * 401 therefore says "your session is not valid" to a session that is perfectly valid, and the
+     * shipped app acts on it by force-clearing that session — so the old status was not merely
+     * imprecise, it ended a real user's session on any client that ever took the path. The
+     * correction REMOVES a 401 and introduces none, which is the only direction the standing
+     * constraint allows.
+     *
+     * WHAT THIS CASE PINS IS UNCHANGED AND IS THE PART THAT MATTERS: those principals **cannot
+     * write**. The status assertion is now 403 plus an explicit "never 401", so the direction
+     * cannot quietly go back either way. Twenty-four sites of this shape moved together;
+     * `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest` drives the whole admin surface with
+     * both tokens and declares the 401s that legitimately remain.
      */
     public function test_a_driver_or_shopper_token_cannot_write_a_customer(): void
     {
@@ -496,12 +509,19 @@ class FlutterOrderJourneyContractTest extends SecurityTestCase
                     'email' => 'taken-over-by-' . $label . '@example.test',
                 ]);
 
-            $this->assertSame(401, $response->status(), sprintf(
+            $this->assertNotSame(401, $response->status(), sprintf(
+                'a %s token was refused with 401. The request passed `custom.auth`, so the session '
+                . 'IS valid, and the shipped app force-clears it on any 401 — the owner ruling of '
+                . '2026-12-06 removed every 401 of this shape. Body: %s',
+                $label,
+                substr((string) $response->getContent(), 0, 200)
+            ));
+
+            $this->assertSame(403, $response->status(), sprintf(
                 'a %s token did not take the non-panel limb. `custom.auth` logs it into the %s '
                 . 'guard by tokenable class while the handler reads the default `web` guard, so '
-                . '`auth()->user()` is null and the documented answer is 401. If this is now a 403 '
-                . 'the limb has been changed; if it is 200 a non-panel principal can rewrite a '
-                . 'shopper\'s record. Body: %s',
+                . '`auth()->user()` is null and the documented answer is 403. If this is 200 a '
+                . 'non-panel principal can rewrite a shopper\'s record. Body: %s',
                 $label,
                 $label === 'driver' ? 'deliveryboy' : 'customers',
                 substr((string) $response->getContent(), 0, 200)

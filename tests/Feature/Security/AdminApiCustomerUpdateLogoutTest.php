@@ -65,12 +65,19 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
  *
  *   staff WITH `Manage Customer`  — was 401 (forced logout) → now 200, the update runs.
  *   staff WITHOUT it              — was 401 (forced logout) → now 403, session intact.
- *   a caller with no `web` principal at all — **401, unchanged**. That branch is kept deliberately:
- *   it is the only one where the caller is genuinely not a panel principal, and `custom.auth` makes
- *   it reachable by a `Customer` or `DeliveryBoy` token (their tokenable class logs them into a
- *   DIFFERENT guard, so `auth()->user()` is null while the middleware passed). Changing it would be
- *   a behaviour change on a path no client in either repository is known to take, and the shipped
- *   ADMIN app cannot produce it — it only ever holds a `User` token. Recorded rather than widened.
+ *   a caller with no `web` principal at all — was **401**, and is **403 since 2026-12-06** under an
+ *   owner ruling. This line used to say "401, unchanged ... recorded rather than widened", and the
+ *   reasoning it gave is still correct as far as it went: the branch is the only one where the
+ *   caller is genuinely not a panel principal; `custom.auth` makes it reachable by a `Customer` or
+ *   `DeliveryBoy` token, whose tokenable class logs them into a DIFFERENT guard so `auth()->user()`
+ *   is null while the middleware passed; and the shipped ADMIN app cannot produce it, holding only
+ *   `User` tokens. What the ruling added is the direction: having passed the middleware, that
+ *   caller IS authenticated, so the refusal is an authorization answer — and because the app
+ *   force-clears its session on ANY 401, the limb was a latent session-killer for any client that
+ *   ever did take the path. The correction REMOVES a 401 and introduces none. Twenty-four sites of
+ *   the same shape across three controllers moved together, and
+ *   `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest` now drives the whole admin surface with
+ *   shopper and driver tokens and asserts the per-method set of the 401s that remain.
  *
  * -------------------------------------------------------------------------------------------------
  * THE TRIPWIRE IN THE SIBLING FILE HAS BEEN UPDATED — DONE, not outstanding.
