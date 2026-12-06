@@ -450,6 +450,32 @@ class PowertranzPaymentController extends Controller
                 ])->post($url, $request->SpiToken);
                 $response_data = $response->json();
                 if (isset($response_data['Approved']) && $response_data['Approved'] == true && isset($response_data['IsoResponseCode']) && $response_data['IsoResponseCode'] == "00") {
+                    /*
+                     * `P04-PAY-01`. POWERTRANZ'S OWN `SpiToken`, CARRIED TO THE REQUEST THAT
+                     * WRITES THE ORDER.
+                     *
+                     * This handler reads the token and POSTs it to Powertranz's payment endpoint,
+                     * so it is the identity that gateway settles against -- and on the line below
+                     * it used to be dropped: the redirect carries only the slug, the NEXT request
+                     * writes the order, and the reference existed nowhere an operator could
+                     * reconcile against. `plan_orders.txn_id` unset by two plan rails is the same
+                     * defect; this is its storefront shape.
+                     *
+                     * ONLY ON THE APPROVED BRANCH, so a declined or errored attempt leaves
+                     * nothing behind: a reference recorded for a payment that did not happen
+                     * would key a claim against money that never moved.
+                     *
+                     * THE STATE, NOT A ROW, and `ProviderCaptureReference`'s docblock holds the
+                     * reason -- a row written here would have `order_id` NULL, which is exactly
+                     * what `GatewayReference::unreconciled()` reports to an operator as "a
+                     * capture with no order". It never creates a state, so with none this is a
+                     * logged no-op and the return behaves as before.
+                     */
+                    \App\Support\Commerce\ProviderCaptureReference::rememberInCheckoutState(
+                        $request->SpiToken,
+                        'powertranz'
+                    );
+
                     return redirect()->route('store.payment.status', $slug);
                 } else {
                     return redirect()->route('checkout', $slug)->with('error', __('Transaction has been failed.'));

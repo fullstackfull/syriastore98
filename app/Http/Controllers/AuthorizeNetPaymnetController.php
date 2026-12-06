@@ -1302,6 +1302,31 @@ class AuthorizeNetPaymnetController extends Controller
                      * capture and this line -- the earlier comment's worry was $response, which IS
                      * reassigned by the cart read, and that is why the record is not built from it.
                      */
+                    /*
+                     * `P04-PAY-01`. AUTHORIZE.NET'S OWN TRANSACTION ID, PERSISTED RATHER THAN
+                     * SPELT OUT IN A SENTENCE.
+                     *
+                     * `getTransId()` was already parsed here -- it went into the free text of the
+                     * verification message one line below and nowhere else, so for a real capture
+                     * the provider's reference was readable in a log string and absent from every
+                     * column an operator can query or reconcile against. That is the same defect
+                     * as a `txn_id` a plan writer never set: a reference parsed and then not
+                     * stored.
+                     *
+                     * SAME POSITION, SAME REASON. It sits beside `recordVerification()` for the
+                     * control the comment above states: `$tresponse` is in scope, is not
+                     * reassigned between the capture and here, and there is no window above this
+                     * line for a refusal to leave a record behind. The recorder RECORDS and never
+                     * refuses -- a refusal after an approved capture would leave money taken and
+                     * no order, and the replay it would be refusing is already refused by the
+                     * claim at the top of this handler.
+                     */
+                    $this->recordProviderCaptureReference(
+                        'authorizenet',
+                        $requests_data,
+                        $tresponse->getTransId()
+                    );
+
                     $this->gatewayReturnVerifier()->recordVerification(
                         'authorizenet',
                         \App\Services\PaymentVerificationResult::verified(

@@ -9751,6 +9751,98 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             return $this->orderStateChangePermissionDenied();
         }
 
+        /*
+         * THE RETURN WINDOW, AT THE SECOND SHOPPER DOOR.  OWNER DECISION 10, 2026-12-05.
+         * `P04-RET-02`, closed here as `P4-F154`.
+         * =========================================================================================
+         *
+         * *"Authorize a configurable return window. The proposed initial default is 14 calendar
+         * days from confirmed delivery, not from order creation. ... Do not use the setting to
+         * remove mandatory rights relating to defective, incorrect or otherwise protected goods."*
+         *
+         * `AccountProfileController::order_refund_request()` enforced this and said it was *"the
+         * ONE place"*, on the premise that it is *"the only one that creates an `order_refunds` row
+         * from a shopper's request"*. THE PREMISE IS TRUE AND THE CONCLUSION DOES NOT FOLLOW. This
+         * door creates no refund row and does something LARGER: `Order::product_return()` credits
+         * `products.product_stock` and subtracts the line from `orders.return_price` and
+         * `orders.final_price`. Measured before this gate -- a shopper's own token, 60 days after
+         * delivery, a 14-day window configured: `status: 1`, stock 5 -> 7, `final_price`
+         * 50.00 -> 0.00. So the merchant's configured window bounded the website and not the API
+         * the storefront and the shipped app call. That sentence in the other door is corrected
+         * rather than left to be read as a survey of the codebase.
+         *
+         * THE SHOPPER ARM ONLY, AND THE ARM IS READ FROM THE AUTHENTICATED PRINCIPAL. The web
+         * door's reasoning is carried over unchanged: *"A merchant marking a late return ... is NOT
+         * gated: accepting one is a merchant's prerogative, and refusing it there would be a new
+         * restriction on the merchant dressed as a customer protection."* This door admits a
+         * `Customer` AND a permitted panel `User` (the assigned courier is already refused outright
+         * above), so the arm is decided by `resolveStoreCustomer()` -- the shared predicate, reused
+         * rather than copied -- and NEVER from request input. `custom.auth` logs exactly one guard
+         * per tokenable class, so a merchant's or driver's token leaves `auth('customers')` null
+         * and this block is skipped for them, which is the intended reading of that trap rather
+         * than an accident of it.
+         *
+         * AN UNSTATED REASON IS DISCRETIONARY, SO THE WINDOW APPLIES. This door posts no reason
+         * today. *"Every uncertainty favours the shopper"* governs evidence about the ORDER -- no
+         * snapshot, no delivery date -- and not a claim the shopper never made: a statutory
+         * exemption attaches to a STATED reason, and the web door requires one. Reading silence as
+         * protected would make this gate a no-op, i.e. would leave the setting bypassable by
+         * posting to this door instead of the other one, which is the one outcome that cannot be
+         * right. A shopper returning defective goods states the reason and is exempt exactly as on
+         * the web.
+         *
+         * `return_reason` IS THE FIELD, AND THE WEB DOOR'S `refund_reason` IS HONOURED AS AN ALIAS.
+         * Two spellings are normally a smell; the alias is kept because it is MONOTONE IN THE
+         * SHOPPER'S FAVOUR -- a reason is protected or it is not, a non-protected reason behaves
+         * exactly like none, so the alias can only ever turn a refusal into a permission and never
+         * the reverse. A client already speaking the web door's vocabulary must not be read as
+         * having stated nothing.
+         *
+         * EVERY UNCERTAINTY FAVOURS THE SHOPPER, as there. `refusalFor()` permits when the snapshot
+         * table does not exist (production until an owner runs the migration), when the order has
+         * no recorded policy (*"no retrospective denial of existing legitimate return rights"*),
+         * when the delivery date is not recorded (*"do not invent a delivery date for historical
+         * orders"*), and for the three statutory reasons. So this block can only refuse an order
+         * whose terms were recorded, whose delivery is evidenced, and whose reason is discretionary.
+         *
+         * PLACED AFTER ownership and the GAP-277 permission gate and BEFORE the writer, so a window
+         * refusal only ever reaches a shopper whose request would otherwise have been performed --
+         * and `Order::performProductReturn()`'s own refusals keep their established sentences,
+         * including the not-delivered one (`forOrder()` answers `STATE_NOT_DELIVERED` there and
+         * `refusalFor()` permits, so this gate is silent for it).
+         *
+         * HTTP 200 WITH `status: 0`, like every other refusal this door gives -- never 401, which
+         * the shipped Flutter app treats as a session loss. Driven by `ReturnWindowApiDoorTest`,
+         * whose refusal assertions are keyed on the window's own SENTENCE because five different
+         * refusals on this path share the status code.
+         */
+        $ssShopper = $this->resolveStoreCustomer($store);
+
+        if ($ssShopper !== null) {
+            $ssStatedReason = $request->input('return_reason');
+
+            if (! is_string($ssStatedReason) || trim($ssStatedReason) === '') {
+                $ssStatedReason = $request->input('refund_reason');
+            }
+
+            /*
+             * HANDED STRAIGHT TO THE POLICY, NOT NORMALISED FIRST. An earlier version wrote
+             * `is_string($ssStatedReason) ? $ssStatedReason : null` here, and that is the SAME
+             * refusal expressed twice: `ReturnWindowPolicy::isStatutoryProtected()` opens with
+             * `if (! is_string($reason)) { return false; }`. Measured -- deleting the ternary
+             * changed no test, which is the definition of a guard that cannot be mutated, so it is
+             * gone and the service's own guard is the one that is asserted
+             * (`test_an_array_reason_is_treated_as_no_reason_and_does_not_crash` drives a posted
+             * array end to end). The `is_string()` in the alias test above is NOT redundant: it
+             * keeps `trim()` off a non-string, which is a TypeError on PHP 8.
+             */
+            $ssReturnWindowRefusal = \App\Services\ReturnWindowPolicy::refusalFor($order, $ssStatedReason);
+
+            if ($ssReturnWindowRefusal !== null) {
+                return $this->error(['message' => $ssReturnWindowRefusal], $ssReturnWindowRefusal);
+            }
+        }
+
         $data['product_id'] = $request->product_id;
         $data['variant_id'] = $request->variant_id;
         $data['order_id']   = $order->id;

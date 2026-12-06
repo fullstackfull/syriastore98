@@ -249,13 +249,42 @@ class FixedProductDiscountScope
      * own coupon excluded -- and it is the second limb in this family found to be inert exactly
      * where the money is.
      *
-     * THE UNIT OF THE LIMIT IS READ FROM THE PRODUCT, NOT CHOSEN: the column is
-     * `coupon_limit_x_item`, the label says *items*, and the only shipped implementation summed
-     * `$item->qty`. So the limit counts UNITS. **There is a fork here that this fixture cannot
-     * settle and that is escalated rather than guessed** -- see the note in
-     * `PHASE-04-FINDINGS-REGISTER.md` under `P4-F153`: the owner's amount ruling made the discount
-     * **per LINE**, so on a qualifying line of qty 2 with a limit of 1 the units reading gives 5.00
-     * and a lines reading gives 10.00, and the two cannot both be right.
+     * THE DENOMINATOR IS UNITS BY OWNER RULING (2026-12-06), NOT BY INFERENCE, AND A FUTURE READER
+     * MUST NOT "SIMPLIFY" IT TO A LINE COUNT.
+     * ---------------------------------------------------------------------------------------------
+     * Ruled verbatim: *"`coupon_limit_x_item` counts UNITS, not lines. The column name, the
+     * merchant-facing label and the only shipped implementation all say units, and a merchant
+     * reading 'Limit usage to X items' on a qty-2 line expects one item discounted, not two."* And
+     * the reason the question arose at all, also ruled: *"My earlier per-LINE amount ruling was
+     * about where the discount ATTACHES, not about what the cap COUNTS; it does not extend here."*
+     *
+     * **PER-LINE WAS CONSIDERED AND REFUSED, AND THE TWO READINGS DIFFER BY THE WHOLE CAP.** On one
+     * qualifying line of quantity 2 against a limit of 1:
+     *
+     *     units:  2 qualifying units > 1  ->  the coupon keeps 1/2  ->   5.00   <- RULED
+     *     lines:  1 qualifying line  <= 1  ->  no cap at all        ->  10.00
+     *
+     * They COINCIDE on a basket of qty-1 lines, which is why this is written out: a reader who
+     * meets such a fixture cannot tell the two apart, and the ruling was made explicit precisely so
+     * it would not be re-litigated there.
+     *
+     * A BOGO-FREE UNIT STILL CONSUMES THE ALLOWANCE -- ALSO RULED, WITH TWO REASONS.
+     * ---------------------------------------------------------------------------------------------
+     * `qty` is read off the cart line, so a unit the vendored `ProductPricing` engine has made free
+     * is still counted. Ruled deliberately: **(a)** the cap is the merchant's limit on how many
+     * items one coupon may discount, and a unit the pricing engine made free is still an item in
+     * the basket the coupon would otherwise have discounted; **(b)** and the stronger reason --
+     * **there is no authoritative "units bought" figure to read.** Measured by census over the
+     * comment-stripped vendored engine: `ProductPricingRule::productPricingApply()` assigns exactly
+     * two keys, `final_price` and `product_discount_price`, and writes a quantity NOWHERE, while
+     * `ApiController::cart_list()` consumes no quantity from it. So counting units-bought would
+     * mean DERIVING a second quantity basis beside the cart's -- a parallel pricing engine, which
+     * the standing instruction forbids.
+     *
+     * Driven, not reasoned: `PricingModulePremiseTest::test_a_bogo_free_unit_still_consumes_the_per_item_coupon_allowance()`
+     * loads `ProductPricing`, fires a `buy_x_get_x` rule that makes the second unit free (measured
+     * `product_discount_price` 100.00, basket 220.00 -> 120.00) and reads the coupon at **5.00** of
+     * its 10.00 with the line's `qty` still 2.
      *
      * ONLY `fixed product discount` IS AFFECTED, deliberately. A `flat` coupon is one amount per
      * basket and a `percentage` is a proportion of it; neither has a per-item quantity for a

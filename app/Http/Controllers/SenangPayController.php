@@ -236,6 +236,35 @@ class SenangPayController extends Controller
                 }
             }elseif(isset($senangPaySession['slug']) && !empty($senangPaySession['slug'])){
                 $slug=$senangPaySession['slug'];
+
+                /*
+                 * `P04-PAY-01`. SENANGPAY'S OWN `transaction_id`, CARRIED TO THE REQUEST THAT
+                 * WRITES THE ORDER.
+                 *
+                 * The PLAN branch above stores exactly this field in `plan_orders.txn_id`, with
+                 * its own comment -- "Upstream recorded time(), which identifies nothing" -- and
+                 * the storefront branch, three lines as it stood, parsed nothing and kept
+                 * nothing: the same field, already read from the same request, thrown away on the
+                 * side of the house where the money is a shopper's. Carrying it is the storefront
+                 * half of the fix that branch already has.
+                 *
+                 * REACHED ONLY INSIDE `status_id == 1` AND AFTER THE SESSION IS CONSUMED, so a
+                 * failed transaction leaves nothing behind. This branch takes no money itself and
+                 * writes no order; the next request does both, and
+                 * `GuardsGatewayReturn::durableGatewayIdentities()` is where this value becomes a
+                 * claim -- bounded there by the `F9` rule, not here.
+                 *
+                 * THE HASH IS NOT VERIFIED ON THIS BRANCH and this change does not alter that:
+                 * the plan branch above aborts 403 on a mismatch, the storefront branch has never
+                 * checked, and adding the check here would change which payments are accepted,
+                 * which is a separate decision from persisting a reference. Recorded in the
+                 * report for this slice rather than silently widened.
+                 */
+                \App\Support\Commerce\ProviderCaptureReference::rememberInCheckoutState(
+                    $request->transaction_id,
+                    'senangpay'
+                );
+
                 return redirect()->route('store.payment.status',$slug);
             }else{
                 return redirect()->back()->with('error', 'Oops something went wrong.');

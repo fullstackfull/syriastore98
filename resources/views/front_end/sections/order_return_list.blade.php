@@ -1,16 +1,60 @@
-<table class="order-history-tbl">
-    <thead>
+{{--
+    P04-RET-03 -- THE SHOPPER'S RETURNS AND EXCHANGES LIST, PORTED TO THE STOREFRONT.
+
+    THIS FRAGMENT WAS WRITTEN FOR A PARENT THAT DOES NOT EXIST ON THE STOREFRONT. Measured, and
+    recorded here because every item is a separate defect that a status-code assertion reads
+    straight through:
+
+      1. `get_order(url)`, called by the old pagination buttons, is defined NOWHERE in the
+         repository -- `resources/`, `themes/`, `public/` and `app/` hold only the two call sites,
+         one here and one in `front_end/sections/reward_list.blade.php`. Clicking either control
+         raised a ReferenceError.
+      2. The previous-page URL was computed under `currentPage() < 1`, which is never true, so Back
+         was dead by arithmetic as well. See
+         `front_end/pages/partials/account-pagination.blade.php`, which now carries both.
+      3. `order-history-tbl`, `right-result-tbl`, `form-container`, `d-flex`,
+         `align-items-center`, `justify-content-end`, `btn`, `btn-sm`, `btn-primary`, `me-2`,
+         `btn-secondary` and `continue-btn` are all defined in `public/css/custom.css` /
+         `rtl-custom.css`, which `resources/views/layouts/app.blade.php` and `layouts/guest.blade.php`
+         -- the MERCHANT ADMIN layouts -- load and no storefront layout does. The table and both
+         buttons were styled by nothing here.
+      4. THE ROW'S ONLY CONTROL HAD NO VISIBLE CONTENT AND NO ACCESSIBLE NAME. It was
+         `<i class="ti ti-eye text-white">` inside a button with no text: `ti` is the Tabler icon
+         font, which the admin loads and no storefront theme does, so the glyph never arrived --
+         and `text-white` left what did arrive white on a near-white panel. A shopper saw a blank
+         button; a screen reader announced "button". It now carries a real label.
+      5. `text-right` on the old summary line IS a Tailwind utility and the storefront loads the
+         runtime JIT build, which picks up classes on nodes inserted after load -- so that one
+         class DID apply, and applied the wrong side on every Arabic page.
+
+    The table now follows the account screens that DO render -- `front_end/pages/account.blade.php`'s
+    recent-orders table: an `overflow-x-auto` frame with a `min-w-[...]` table so a narrow phone
+    scrolls the table instead of breaking the panel, `ltr:text-left rtl:text-right` on the head so
+    the heading row follows the document direction rather than a hardcoded side, and `divide-y`
+    rows. Those utilities are in the fixed set `public/css/storefront-appearance.css` re-points to
+    design-system tokens under `[data-ss-theme="dark"]`, so dark mode is inherited and that file --
+    whose header records that no rule in it touches light mode -- needs nothing added.
+
+    THE EXCHANGE CELL IS NOT TOUCHED. Its `shopper-exchange-*` elements and every string in them
+    belong to `RET-003`/`J330`/`J332` and are asserted by `ShopperSeesTheirExchangeTest` and
+    `J330ExchangeCollectionDoorTest`; this change is presentation and reachability only, and
+    re-wording a settlement sentence inside it would be a money-path edit wearing a layout costume.
+--}}
+<div class="overflow-x-auto">
+    <table class="order-history-tbl md:w-full min-w-[720px]">
+        <caption class="sr-only">{{ __('Returns and exchanges') }}</caption>
+    <thead class="ltr:text-left rtl:text-right bg-primary/10 border border-b">
         <tr>
-            <th scope="col"> {{ __('Order ID') }}</th>
-            <th scope="col"> {{ __('Order Date') }}</th>
-            <th scope="col"> {{ __('Product') }}</th>
-            <th scope="col"> {{ __('Refund Status') }}</th>
-            <th scope="col"> {{ __('Refund Reason') }}</th>
-            <th scope="col"> {{ __('Exchange') }}</th>
-            <th scope="col"> {{ __('Action') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Order ID') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Order Date') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Product') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Refund Status') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Refund Reason') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Exchange') }}</th>
+            <th scope="col" class="py-3 px-4 text-sm font-semibold text-gray-700">{{ __('Action') }}</th>
         </tr>
     </thead>
-    <tbody>
+    <tbody class="divide-y">
         @if (count($order_refunds))
             @foreach ($order_refunds as $key => $order_refund)
                 @php
@@ -18,9 +62,9 @@
                     $product_refund_ids = json_decode($order_refund->product_refund_id, true);
                 @endphp
                 <tr>
-                    <td>{{ $order_data->product_order_id }} </td>
-                    <td>{{ $order_data->delivery_date }} </td>
-                    <td>
+                    <td class="py-3 px-4 text-sm align-top">{{ $order_data->product_order_id }}</td>
+                    <td class="py-3 px-4 text-sm align-top">{{ $order_data->delivery_date }}</td>
+                    <td class="py-3 px-4 text-sm align-top">
                         @foreach ($product_refund_ids as $product_refund_id)
                             @php
                                 $product = json_decode($order_data->product_json, true);
@@ -37,11 +81,11 @@
                             @endif
                         @endforeach
                     </td>
-                    <td> {{ $order_refund->refund_status }} </td>
+                    <td class="py-3 px-4 text-sm align-top">{{ $order_refund->refund_status }}</td>
                     @if($order_refund->refund_reason != 'Other')
-                        <td> {{ $order_refund->refund_reason }} </td>
+                        <td class="py-3 px-4 text-sm align-top">{{ $order_refund->refund_reason }}</td>
                     @else
-                        <td>{{ $order_refund->custom_refund_reason }}</td>
+                        <td class="py-3 px-4 text-sm align-top">{{ $order_refund->custom_refund_reason }}</td>
                     @endif
                     {{--
                         RET-003 / RET-004 / RET-007 -- WHAT HAPPENED TO THE GOODS, IN THE SHOPPER'S
@@ -67,7 +111,7 @@
                         are left out as well, because this surface renders under both an LTR and an
                         RTL layout.
                     --}}
-                    <td>
+                    <td class="py-3 px-4 text-sm align-top">
                         @forelse ($exchangesByOrder[$order_refund->order_id] ?? [] as $exchange)
                             <div class="shopper-exchange">
                                 <div class="shopper-exchange-item">
@@ -268,54 +312,31 @@
                             <span class="shopper-exchange-none">&mdash;</span>
                         @endforelse
                     </td>
-                    <td>
-                        <button class="btn btn-sm btn-primary me-2"
+                    <td class="py-3 px-4 text-sm align-top">
+                        <button type="button"
+                                class="inline-flex items-center gap-1 justify-center bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 py-2 px-4 rounded-md transition-all duration-300 text-sm font-medium"
                                 data-url="{{ route('order.refund', [$store->slug, $order_refund->id]) }}"
                                 data-size="lg"
                                 data-ajax-popup="true"
                                 data-title="{{ __('Order Refund') }}">
-                            <i class="ti ti-eye text-white py-1"></i>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" class="h-4 w-4" aria-hidden="true" focusable="false">
+                                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            {{ __('View Details') }}
                         </button>
                     </td>
                 </tr>
             @endforeach
         @else
             <tr>
-                <td colspan="7"><h2>{{ __('No records found') }}</h2></td>
+                <td colspan="7" class="py-6 px-4 text-center text-gray-500">{{ __('No records found') }}</td>
             </tr>
         @endif
 
     </tbody>
-</table>
-@if(isset($order_refunds) && $order_refunds->total() > 10)
-<div class="right-result-tbl text-right">
-    <b>Showing {{ $order_refunds->firstItem() }}</b> to {{ $order_refunds->lastItem() }} of {{ $order_refunds->currentPage() }} ({{ $order_refunds->lastPage() }} Pages)
+    </table>
 </div>
-
-<div class="form-container">
-    <div class="d-flex acc-back-btn-wrp align-items-center justify-content-end">
-        @php
-            $previousPageUrl = '';
-            $nextPageUrl = '';
-            if ($order_refunds->currentPage() < 1) {
-                $previousPageUrl = $order_refunds->previousPageUrl();
-            }
-            if ($order_refunds->lastPage() > 1 && $order_refunds->currentPage() != $order_refunds->lastPage()) {
-                $nextPageUrl = $order_refunds->nextPageUrl();
-            }
-        @endphp
-        <button class="btn-secondary back-btn-acc" onclick="get_order('{{ $previousPageUrl }}')">
-            <svg xmlns="http://www.w3.org/2000/svg" width="35" height="14" viewBox="0 0 35 14" fill="none">
-                <path d="M25.0749 14L35 7L25.0805 0L29.12 6.06667H0V7.93333H29.12L25.0749 14Z"></path>
-            </svg>
-            {{ __('Back') }}
-        </button>
-        <button class="btn continue-btn" onclick="get_order('{{ $nextPageUrl }}')">
-            {{ __('Next') }}
-            <svg xmlns="http://www.w3.org/2000/svg" width="35" height="14" viewBox="0 0 35 14" fill="none">
-                <path d="M25.0749 14L35 7L25.0805 0L29.12 6.06667H0V7.93333H29.12L25.0749 14Z"></path>
-            </svg>
-        </button>
-    </div>
-</div>
-@endif
+@include('front_end.pages.partials.account-pagination', ['paginator' => $order_refunds ?? null])

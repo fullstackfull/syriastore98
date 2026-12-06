@@ -267,4 +267,136 @@ final class PricingModulePremiseTest extends SecurityTestCase
             'and the filesystem answer is unchanged by loading, which is premise 1 from the other '
             . 'side: `has()` was already true before any of this.');
     }
+
+    // =============================================================================================
+    //  THE PREMISE USED FOR ITS FIRST REAL MEASUREMENT: THE BOGO / `coupon_limit_x_item` RULING
+    // =============================================================================================
+
+    /**
+     * A BOGO-FREE UNIT STILL CONSUMES THE MERCHANT'S PER-ITEM COUPON ALLOWANCE — DRIVEN, NOT
+     * REASONED.
+     *
+     * `P4-F153` escalated this and the owner ruled on 2026-12-06 that the free unit DOES consume
+     * the allowance, for two reasons recorded in `FixedProductDiscountScope::itemLimitFactor()`.
+     * The ruling was made on a census (the engine writes no quantity anywhere; the reader consumes
+     * none), and the instruction was to turn that reading into a driven case now that leg 5 has
+     * established the module loads.
+     *
+     * THE SCENARIO: one product, TWO units at 100.00, a `buy_x_get_x` rule that takes 100.00 off
+     * (the second unit free), and a `fixed product discount` coupon worth 10.00 on that product
+     * with `coupon_limit_x_item = 1`.
+     *
+     * THE TWO ASSERTIONS ARE INDEPENDENT AND BOTH ARE NEEDED. The first proves the ENGINE FIRED —
+     * without it the case would measure the module-absent arm and report it as the module's, which
+     * is premise 3's trap. The second is the ruling: the coupon keeps **1/2**, i.e. 5.00 of its
+     * 10.00, because `qualifyingUnits()` reads `qty` off the cart line and the engine never
+     * rewrote it. Counting "units bought" instead would read 1 unit, within the limit, and pay the
+     * whole 10.00 — and would require deriving a second quantity basis beside the cart's, which is
+     * the parallel pricing engine the standing instruction forbids.
+     */
+    public function test_a_bogo_free_unit_still_consumes_the_per_item_coupon_allowance(): void
+    {
+        $this->seedTaxedCheckout(100.0, 2, 10.0, 25.00, [
+            'price_type' => 'exclusive', 'shop_price' => 'exclusive',
+        ]);
+
+        $owner = User::find($this->ssStore->created_by);
+
+        /*
+         * `ProductPricing` ALONE in the plan column, and the reason is leg 4 in action rather than
+         * tidiness: listing BOTH modules opens the `WholesaleProduct` gate too, and the reader then
+         * answers **HTTP 500**, `Class "Workdo\WholesaleProduct\app\Models\WholesaleProduct" not
+         * found` -- measured while building this case. The gate a plan column opens must be matched
+         * by a module that is actually loaded, which is exactly the reachability-versus-loading
+         * distinction this file exists to state.
+         */
+        Plan::where('id', $owner->plan_id)->update(['modules' => 'ProductPricing']);
+        $this->enableRows();
+        Cache::flush();
+
+        $provider = new \App\Providers\PackageServiceProvider($this->app);
+        (new \ReflectionMethod($provider, 'loadAddons'))->invoke($provider, ['ProductPricing']);
+
+        $migration = require base_path(
+            'packages/workdo/ProductPricing/src/database/migrations/'
+            . '2024_05_29_065901_create_product_pricing_rules_table.php'
+        );
+        $migration->up();
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('product_pricing_rules'),
+            'premise: the module\'s OWN migration object built its table. `RefreshDatabase` runs '
+            . 'before the addon is loaded, so this table does not exist until it is required and '
+            . 'run directly -- the pattern `Price002WholesaleTierLayerMeasurementTest` records.');
+
+        /*
+         * `all_rules_condition` governs the engine's outer switch, whose only cases are
+         * `apply_first_rule` and `apply_all_rules`; its default is `none`, under which NOTHING
+         * applies. So this row is not decoration -- without it the engine loads, is reachable, and
+         * changes no price, which is a fourth way this case could have passed for the wrong
+         * reason.
+         */
+        DB::table('settings')->insert([
+            'name' => 'all_rules_condition', 'value' => 'apply_first_rule',
+            'created_by' => $owner->id, 'store_id' => $this->ssStore->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        DB::table('product_pricing_rules')->insert([
+            'pricing_method' => 'buy_x_get_x',
+            'quantity_type' => 'product',
+            'rule_status' => 'apply_this_rule_and_disregard_other_rules',
+            'field_json' => json_encode([[
+                'buy_quantity' => 1, 'get_quantity' => 1,
+                'discount_type' => 'fixed_discount', 'discount_value' => 100,
+            ]]),
+            'product_json' => json_encode([]),
+            'conditions' => json_encode([]),
+            'created_by' => $owner->id, 'store_id' => $this->ssStore->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        DB::table('coupons')->insert([
+            'coupon_name' => 'bogo limit', 'coupon_code' => 'BOGOLIMIT',
+            'coupon_type' => 'fixed product discount', 'discount_amount' => 10.00,
+            'coupon_limit' => 50, 'status' => 1,
+            'coupon_limit_x_item' => 1,
+            'applied_product' => (string) $this->ssProduct->id,
+            'exclude_product' => '', 'applied_categories' => '', 'exclude_categories' => '',
+            'coupon_expiry_date' => now()->addYear()->toDateString(),
+            'store_id' => $this->ssStore->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        Cache::flush();
+
+        $resp = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $this->ssShopper->createToken('bogo')->plainTextToken,
+        ])->postJson('/api/' . $this->ssStore->slug . '/cart-list', [
+            'customer_id' => $this->ssShopper->id, 'coupon_code' => 'BOGOLIMIT',
+        ]);
+        $data = (array) ($resp->json('data') ?? []);
+
+        $this->assertCount(1, $data['product_list'] ?? [],
+            'premise: one line, two units -- the shape the ruling is about');
+
+        $this->assertSame(2, (int) ($data['product_list'][0]['qty'] ?? 0),
+            'premise: the CART LINE still says two units. This is the ruling\'s whole basis -- the '
+            . 'engine rewrites the price and leaves the quantity alone, so there is no '
+            . '"units bought" figure to read.');
+
+        $this->assertSame(100.0, round((float) ($data['product_discount_price'] ?? -1), 2),
+            'THE ENGINE FIRED. 0.00 here means the module arm was never entered and this case '
+            . 'would be measuring the product\'s own arithmetic while claiming to measure the '
+            . 'module\'s -- premise 3\'s trap. 100.00 is the second unit made free by the '
+            . 'buy_x_get_x rule, and the line also carries `sale_price` 120 and a `qty_json` '
+            . 'naming the rule.');
+
+        $this->assertSame(120.0, round((float) ($data['sub_total'] ?? -1), 2),
+            'and the basket the shopper is charged on is 220.00 less that 100.00');
+
+        $this->assertSame(5.0, round((float) ($data['coupon_info']['coupon_discount_amount'] ?? -1), 2),
+            'THE RULING, MEASURED: the free unit still counts, so two qualifying units against a '
+            . 'limit of one keep HALF the coupon -- 5.00 of 10.00. 10.00 here would mean the limit '
+            . 'counted only units the shopper paid for, which is the reading the owner refused '
+            . 'because it would require a second quantity basis beside the cart\'s.');
+    }
 }

@@ -1988,25 +1988,38 @@ means nothing to them.
 
 #### Two things escalated rather than guessed
 
-**(1) THE UNIT OF THE LIMIT — AND THIS FIXTURE CANNOT SETTLE IT.** The column is
+**(1) THE UNIT OF THE LIMIT — ESCALATED, THEN RULED THE SAME DAY: UNITS.** The column is
 `coupon_limit_x_item`, the label says *items*, and the only shipped implementation summed
-`$item->qty`, so **units** is what the product says and that is what is implemented. But the owner's
-amount ruling made the discount **per LINE**, not per unit — so the two readings diverge on a
+`$item->qty`, so **units** is what the product says and that is what was implemented. But the
+owner's amount ruling had made the discount **per LINE**, so the two readings diverge on a
 qualifying line of quantity 2 with a limit of 1:
 
 ```
-reading "units":  2 qualifying units > 1  ->  the coupon keeps 1/2  ->  5.00
-reading "lines":  1 qualifying line  <= 1  ->  no cap at all        -> 10.00
+reading "units":  2 qualifying units > 1  ->  the coupon keeps 1/2  ->   5.00   <- RULED
+reading "lines":  1 qualifying line  <= 1  ->  no cap at all        ->  10.00
 ```
 
-Both are defensible and they differ by the whole of the cap. A ruling flips one expression
-(`itemLimitFactor()`'s denominator) and one test expectation. **Noted with the figures because a
-basket of qty-1 lines makes the two readings coincide**, which is this family's standing lesson: a
-fixture whose two candidate bases agree cannot test which one a call site uses.
+**RULED 2026-12-06, verbatim:** *"`coupon_limit_x_item` counts UNITS, not lines … a merchant reading
+'Limit usage to X items' on a qty-2 line expects one item discounted, not two."* With the ground that
+settles the apparent conflict: *"My earlier per-LINE amount ruling was about where the discount
+ATTACHES, not about what the cap COUNTS; it does not extend here."* So the implementation stands and
+the **reasons** were added to `FixedProductDiscountScope::itemLimitFactor()`'s docblock, including
+that per-line was considered and that the two differ by the whole cap — **because a basket of qty-1
+lines makes the readings coincide**, and the ruling was made explicit so whoever meets such a fixture
+does not re-litigate it. That is this family's standing lesson again: a fixture whose two candidate
+bases agree cannot test which one a call site uses.
 
 **(2) THE `D-18` BOGO ORDERING, AND THE ENGINE IT NAMES IS VENDORED.** There is no buy-X-get-Y
 feature of this project's own; the engine is **`packages/workdo/ProductPricing`**, whose rules carry
-`buy_quantity` / `get_quantity`, and it is the same module `P4-F069` is about. It rewrites the LINE
+`buy_quantity` / `get_quantity`, and it is the same module `P4-F069` is about.
+
+**A NAMING MISMATCH, REPORTED AND NOT RESOLVED HERE, BECAUSE RESOLVING IT WOULD MEAN INVENTING
+SOMETHING.** The BOGO ordering was handed to this lane as decision **`D-18`**, while `D-18` in this
+repository's own registers names a different decision entirely — the `$plan` fix hold. So the
+ordering decision is real and was quoted verbatim, but its id does not resolve against the registers
+here, and nothing in this entry depends on which id it carries. Recorded so that a reader who greps
+`D-18` and lands on the `$plan` hold knows the two are not the same decision, rather than concluding
+one of them is misfiled. It rewrites the LINE
 PRICE inside both cart readers and leaves the cart row's `qty` unchanged, so a unit it has made free
 is still a unit. With the limit counted in units, **a free unit consumes part of the merchant's
 per-item coupon allowance**:
@@ -2018,25 +2031,42 @@ one qualifying line, qty 2, BOGO makes the 2nd unit free, coupon limit 1 item
 ```
 
 So `coupon_limit_x_item` and *"BOGO resolves BEFORE a coupon"* can disagree on a real basket.
-**NOT DRIVEN, BUT READ-VERIFIED AT BOTH ENDS BY CENSUS, WHICH IS STRONGER THAN THE "REASONED FROM
-THE MECHANISM" THIS ENTRY FIRST CLAIMED.** Over the comment-stripped vendored
-`ProductPricingRule.php`, `productPricingApply()` assigns exactly **two** keys — `final_price` and
-`product_discount_price` — and writes a quantity **nowhere**: zero occurrences of `$item->qty =`,
-`$cart_value->qty =`, any `$product_list_values['...qty...']` target, and zero `->update(`. At the
-other end, `ApiController::cart_list()` consumes only `product_discount_price`, `final_price`,
-`sale_price`, `apply_conditions`, `qty_json` (published to the client as display metadata) and
-`totalQtyDiscount` — **never the line's `qty`** — and `qualifyingUnits()` reads `qty` off the cart
-line. So a unit the engine has made free is still a unit to the limit, by reading, at both ends.
-**AND IT IS DRIVABLE, CONTRARY TO WHAT THIS ENTRY FIRST SAID:** `loadAddons()` loads the module and
-a sibling test already drives it (see the `P4-F069` premise section), so whoever rules on this can
-have it measured rather than read. It is flagged rather than resolved because the ruling is the
-owner's, not because the measurement is out of reach.
+**ESCALATED ON A CENSUS, THEN RULED AND THEN DRIVEN — in that order, and the order matters because
+this entry twice claimed the measurement was out of reach.** The census, over the comment-stripped
+vendored `ProductPricingRule.php`: `productPricingApply()` assigns exactly **two** keys —
+`final_price` and `product_discount_price` — and writes a quantity **nowhere** (zero `$item->qty =`,
+zero `$cart_value->qty =`, zero `$product_list_values['...qty...']` targets, zero `->update(`). At
+the other end `ApiController::cart_list()` consumes only `product_discount_price`, `final_price`,
+`sale_price`, `apply_conditions`, `qty_json` (client display metadata) and `totalQtyDiscount` —
+**never the line's `qty`** — while `qualifyingUnits()` reads `qty` off the cart line.
 
-**Pinned by** `PreviewAndChargeAgreePerCouponTypeTest` — six new cases: the limit binding on the
+**RULED 2026-12-06: the free unit DOES consume the allowance**, on two grounds, the second of which
+is the census above. *"(a) The cap is the merchant's limit on how many items one coupon may discount;
+a unit the pricing engine made free is still an item in the basket the coupon would otherwise have
+discounted. (b) There is no authoritative 'units bought' figure to read … counting units-bought would
+mean DERIVING a second quantity basis beside the cart's — a parallel pricing engine, which §9
+forbids."* Both are in `itemLimitFactor()`'s docblock.
+
+**AND NOW DRIVEN RATHER THAN READ**, per the instruction, using the premise work below:
+`PricingModulePremiseTest::test_a_bogo_free_unit_still_consumes_the_per_item_coupon_allowance()`
+loads `ProductPricing`, runs the module's own migration, sets `all_rules_condition` and fires a
+`buy_x_get_x` rule making the second unit free. MEASURED: `product_discount_price` **100.00**,
+`sub_total` **220.00 → 120.00**, the line's `qty` still **2**, and the coupon at **5.00** of its
+10.00 — the ruling, on a real basket. **Three ways that case could have passed for the wrong reason
+are each closed by an assertion of its own:** the engine not firing (proved load-bearing — setting
+`all_rules_condition` to `none` reads 0.00 against the expected 100.00), the line's quantity having
+been rewritten after all, and the unit count being a line count (mutating `qualifyingUnits()` to
+`$units += 1` reddens it). **A fourth was met while building it and is recorded in the case:** listing
+BOTH modules in the plan column opens the `WholesaleProduct` gate too and the reader answers HTTP 500
+on a class that is not loaded — leg 4 of the premise arriving as an obstacle in the first real use of
+the premise.
+
+**Pinned by** `PreviewAndChargeAgreePerCouponTypeTest` — eight new cases: the limit binding on the
 charge, the halving on two qualifying units, the unrelated product that must not move the figure, the
 **doubling** a limit larger than the basket would produce without the clamp, a **no-limit control**
-proving the new expression bought nothing, and a comment-stripped census asserting that only
-`CouponController` and `FixedProductDiscountScope` may name the column. The
+proving the new expression bought nothing, a comment-stripped census asserting that only
+`CouponController` and `FixedProductDiscountScope` may name the column, and **two on the guest
+reader** (see below). The
 `sale_items` referrer census moved 4 → 5 files **and said so**, which is the guard working:
 `FixedProductDiscountScope` now asks the exclusion predicate, as a consumer rather than a second
 copy — it names no column of its own, so the writer census still reads exactly two.
@@ -2058,9 +2088,21 @@ That is the second time in two days a mutation which cannot fail read as a caugh
 was `(array) $decoded` — and the first time the response was to remove the thing that could not
 fail rather than to find a sharper mutation.
 
-**One honest coverage limit:** the test drives the **signed-in** reader
-(`ApiController::cart_list()`), so the guest twin in `Cart::cart_list_cookie()` is wired identically
-and is **not** driven by these cases — mutating the guest call site alone reddens nothing here.
+**THE GUEST TWIN IS NOW DRIVEN, AND "WIRED IDENTICALLY" IS WHY IT HAD TO BE.** The first version of
+this entry recorded the guest reader as a coverage limit: `Cart::cart_list_cookie()` takes the same
+fourth argument, and the only thing said about it was that it LOOKS like the path next door — which
+is a money path whose evidence is a resemblance. Two cases now drive the guest reader itself: the
+limit binding (**5.00** on two qualifying units against a limit of one) and the unrelated guest line
+that must not move the figure (**10.00**). **Mutating the guest call site ALONE — dropping its unit
+count and leaving the signed-in one intact — reddens exactly one case and nothing in the signed-in
+set**, which is the proof that the two readers are each covered by their own evidence rather than one
+covering for the other. The unrelated-line case does **not** redden under that mutation, correctly:
+with one qualifying unit the factor is 1.0 either way, so it guards the divisor rather than the
+pass-through, and that is stated rather than left as an apparent gap. **And its premise assertion
+earned its place immediately:** the helper first read `product_list` off the top level, where
+`cart_list_cookie()` returns the WRAPPED `{status, message, data}` payload, so both cases were
+reading a key that does not exist — the premise check failed instead of agreeing with the
+expectation.
 
 ### P4-F152 — the first `sale_items` arm still spreads an unguarded `array_merge`
 
@@ -2085,7 +2127,7 @@ as a mutation. Restoring the real pre-fix expression, `array_merge($ids, ...[$de
 row, reddens that case with a `TypeError`. **A mutation that does not redden is not evidence until
 you have checked it is actually a mutation.**
 
-**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **20 cases / 167
+**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **22 cases / 177
 assertions** (13 / 112 before `P4-F153` and `D-28`; 8 / 71 when the three divergences were still
 measurements): the type enumeration, the
 three agreements, the `sale_items` two-file census, the three ruled cases above with their post-fix
@@ -2154,5 +2196,518 @@ this same directory. An earlier draft of this entry said the opposite, that the 
 be driven here at all; it was refuted by running the directory rather than the file, and the
 refutation is kept because a disposition that overstates an obstacle parks a buildable requirement.
 
-**5 cases / 20 assertions.** Built with `SecurityTestCase` for `satisfyUpdaterGate()`, per the
+**6 cases / 29 assertions.** Built with `SecurityTestCase` for `satisfyUpdaterGate()`, per the
 instruction.
+
+---
+
+### P4-F154 — the merchant's configured return window bounded the WEBSITE and not the API the storefront and the app call
+
+**CONFIRMED, FIXED and mutation-proven, 2026-12-06.** Owner Decision 10 (`P04-RET-02`).
+`ReturnWindowApiDoorTest` — **11 cases / 57 assertions**.
+
+**The shape is the third instance of this lane's signature class**, after `P4-F151`
+(`coupons.sale_items`) and `P4-F153` (`coupon_limit_x_item`): **a setting that is fully
+configurable, fully documented, and read by only one of its two readers.** Here the two readers are
+two SHOPPER DOORS.
+
+| | the web door | the API door |
+|---|---|---|
+| route | `POST /{slug}/order-refund-request/{id}` | `POST api/{slug}/product-return` |
+| handler | `AccountProfileController::order_refund_request()` | `Api\ApiController::product_return()` |
+| what it does | creates an `order_refunds` row (a *request*) | **performs the return**: credits `products.product_stock`, writes `orders.return_price`, reduces `orders.final_price` |
+| window consulted | yes, since Decision 10 | **no — zero occurrences on the whole path** |
+| who calls it | the storefront website | the storefront **and the shipped app** |
+
+**THE PREMISE WAS TRUE AND THE CONCLUSION DID NOT FOLLOW**, which is the part worth carrying. The
+web door's own docblock said
+
+> *"THIS IS THE ONE PLACE IT IS ENFORCED, and the choice is deliberate. This is the shopper's own
+> door — the only one that creates an `order_refunds` row from a shopper's request"*
+
+and that sentence is *accurate about refund rows*. The API door creates none; it does something
+**larger**, and a reader checking whether a second door needed the gate would have stopped at the
+word "ONE". **A false survey is worse than no survey**, so the sentence is corrected in
+`AccountProfileController::order_refund_request()` as part of this fix rather than only noted here,
+and it now carries the census (below) instead of a claim about it.
+
+**MEASURED BEFORE THE FIX**, a shopper's own Sanctum token, 60 days after delivery, the merchant's
+window at the default 14 days: `status: 1`, `products.product_stock` **5 → 7**, `orders.final_price`
+**50.00 → 0.00**. No permission failed, nothing was logged, and the shopper's own app showed success.
+
+**THE CENSUS OF THE LINE-LEVEL WRITER, which is what makes "two doors" a fact rather than a guess.**
+`Order::product_return()` has exactly **three** callers besides the one fixed here, and all three are
+PANEL doors: `OrderController::order_return()` (`order.return`, the admin AJAX door —
+`routes/web.php`'s own evidence block records that no shipped theme references it and every caller is
+an admin view), `LotteryOrderController::order_return()` (vendored, inside the admin group), and
+`Order::order_status_change()`'s `returned` word. **None of them is gated, and that is the decision,
+not an omission:** accepting a late return is a merchant's prerogative, and refusing it there would
+be a new restriction on the merchant dressed as a customer protection — the web door's reasoning,
+carried over verbatim. The exchange path was checked in the same pass: there is **no
+shopper-initiated exchange door at all** (`routes/web.php`'s `order-exchange` and
+`order-exchange-collection` are admin; the shopper's only exchange route is
+`exchange-payment-response`, *answering* a merchant's payment request), so the window — a bound on
+the shopper's discretionary period — has nothing to bind there.
+
+**THE THREE DECISIONS TAKEN UNDER LANE AUTONOMY**, each recorded in the handler beside the code:
+
+1. **The window binds the SHOPPER ARM of this door and not the panel arm**, and the arm is read from
+   the authenticated principal through the shared `resolveStoreCustomer()` predicate — never from
+   request input. `custom.auth` logs exactly one guard per tokenable class, so a merchant's token
+   leaves `auth('customers')` null and skips the gate: **the CLAUDE.md trap used in the intended
+   direction rather than tripped over.**
+2. **An unstated reason is DISCRETIONARY, so the window applies.** *"Every uncertainty favours the
+   shopper"* governs evidence about the **order** — no snapshot, no delivery date — and not a claim
+   the shopper never made: a statutory exemption attaches to a **stated** reason, and the web door
+   requires one. Reading silence as protected would have made the gate a no-op and left the setting
+   bypassable by posting to the other door, which is the one outcome that cannot be right.
+3. **`return_reason` is the field and the web door's `refund_reason` is honoured as an alias.** Two
+   spellings are normally a smell; this one is kept because it is **monotone in the shopper's
+   favour** — a reason is protected or it is not, a non-protected reason behaves exactly like none,
+   so the alias can only ever turn a refusal into a permission and never the reverse.
+
+**NULL-SAFE AND NON-RETROSPECTIVE BY CONSTRUCTION, asserted in four cases:** `refusalFor()` permits
+when the snapshot table does not exist (production until an owner runs the migration), when the
+order has no recorded policy (*"no retrospective denial of existing legitimate return rights"*), when
+the delivery date is not recorded (*"do not invent a delivery date for historical orders"*), and for
+the three statutory reasons. So the gate can only refuse an order whose terms were recorded, whose
+delivery is evidenced, and whose reason is discretionary. The transport is unchanged —
+`ApiResponser::error()`'s **HTTP 200 with `status: 0`**, never a 401, which the shipped app treats as
+a session loss.
+
+**EVERY REFUSAL ASSERTION IS KEYED ON THE SENTENCE, NOT THE STATUS, and that is forced rather than
+stylistic:** *five* different refusals on this path answer HTTP 200 with `status: 0` — `Order not
+found.`, `You do not have permission to perform this action.`, `The product has not been
+delivered...`, `The product has already been returned.`, and now the window's own
+`MESSAGE_CLOSED`. A status assertion cannot tell them apart, and `assertRefusedByTheWindow()` says so
+in its failure message so the next reader does not have to re-derive it. Every acceptance is keyed on
+the three WRITES, read raw because `Order` and `Product` are both `Cachable`.
+
+**MUTATION-PROVEN, AND ONE GUARD WAS DELETED FOR FAILING TO BE.** Three limbs of the fix were
+mutated individually: gating every caller instead of the shopper arm reddens exactly the merchant
+case; dropping the `refund_reason` alias reddens exactly the alias case; dropping the `is_string()`
+that keeps `trim()` off a non-string reddens exactly the posted-array case. **A fourth mutation
+survived:** `is_string($reason) ? $reason : null` on the call into the policy changed nothing,
+because `ReturnWindowPolicy::isStatutoryProtected()` opens with that same test. That is the
+standing rule — *a guard that cannot be mutated is not a guard* — so the duplicate was **deleted**
+rather than kept, the service's own guard is the one the test asserts end to end, and the deletion
+is recorded where it was, with the measurement.
+
+**One test-health note, pre-existing and not from this change:** at this branch tip
+`tests/Feature/Tenancy` carries **4 red** — `app/` raw `DB::` entry points read 405 against an
+asserted 404 (`orders` 17 → 18, its **no-`store_id` count unchanged at 2**, attributable to
+`df1bde86f`'s `DB::table('orders')->where('store_id', $store)` in the ORD-008 pick list) and
+`AnalyticsTenancyCensus::NOT_WATCHED` still exempts `ShippingMethod`, which the censused files no
+longer read. Verified pre-existing by stashing this slice and re-running: the identical four fail.
+Reported rather than resynced — the figures are the integrator's to set.
+
+---
+
+### P4-F155 — the return window was shown everywhere except the form where the shopper decides
+
+**CONFIRMED, FIXED and mutation-proven, 2026-12-06.** Owner Decision 10 (`P04-RET-02`), the
+*"expose the policy consistently through the storefront"* clause.
+`ReturnWindowOnTheRefundFormTest` — **8 cases / 49 assertions**.
+
+**MEASURED BEFORE THIS SLICE.** The window was on the shopper's order **list**
+(`front_end/pages/order_list_filter.blade.php`), on the merchant's order screen
+(`order/view.blade.php`), in `Order::order_detail()`'s payload and in the admin API — and
+**nowhere on `front_end/pages/refund_order.blade.php`**, which is the one screen where the shopper
+picks a reason, enters quantities, attaches evidence and submits. So the journey was: see the
+window on the list, click through, fill the form in with no indication of the policy, submit, and
+meet *"The return window for this order closed on …"* as a flash error afterwards.
+
+**AND ON THIS FORM THE LINE IS NOT MERELY EARLIER NOTICE — IT IS THE INSTRUCTION FOR THE FIELD
+UNDERNEATH.** The reason select immediately below decides the outcome: a discretionary reason is
+refused once the window closes and a statutory one is not. A shopper shown nothing cannot choose;
+a shopper shown only *"closed"* concludes they have no rights at all, which is untrue and which
+Decision 10 forbids the setting doing. The partial already prints the carve-out sentence beside
+every "closed", so including it put the right two sentences above the right field. The include is
+placed **above** the reason, deliberately, so it is read before the choice it governs.
+
+**ONE RENDERER, TWO SOURCES — and the second source is not indirection, which the mutation
+settled.** The partial now takes an optional `$returnWindow` (`ReturnWindowPolicy::forOrder()`'s
+own array) and falls back to asking the policy when handed a model, so the five sentences, the
+five-way switch and the legal carve-out stay in **one** file. The refund form passes
+`Order::order_detail()`'s own window keys rather than letting the partial re-derive, for two
+measured reasons — **the second of which was found by the premise case failing, not by reading**:
+
+1. the payload's `delivery_date` is `Order::getDeliveryDateAttribute()`'s value, and that accessor
+   suppresses the column for any status but delivered;
+2. **the payload does not carry `delivered_status` at all** — it speaks `order_status` and
+   `order_status_text` — so the policy reads a null status before it ever reaches the suppressed
+   date.
+
+On a delivered, window-closed, then returned order the model answers `closed` and the payload
+answers `not_delivered`. **The mutation then showed how wide the mistake would have been:**
+because reason 2 holds for *every* order, swapping the include to `['order' => $order]` reddens
+**seven of the eight cases** — the form would have told every shopper, including one whose window
+is open and one whose window closed yesterday, that *"the return window starts when this order is
+delivered."* Deleting the include outright reddens the same seven. Only the source-level
+direction-safety case stays green in both, which is the measurement that says it is a census and
+not a control.
+
+**BILINGUAL AND BIDIRECTIONAL, and the Arabic case cost two wrong instruments before it measured
+anything** — both recorded in the case, because each looked right:
+
+- `app()->setLocale('ar')` in the test body. `themelanguage` runs on this route and resolves the
+  locale **per request**, so anything set beforehand is overwritten: a test that sets the locale
+  itself cannot tell a translated view from an untranslated one.
+- `?lang=ar`. That parameter is honoured **only on indexable public SEO routes** —
+  `PublicLocales::forRequest()` returns null for any other route name, and `order.refund` is not
+  one, so the query string was simply ignored.
+
+The case now sets `stores.default_language = 'ar'`, which is an Arabic merchant's real storefront
+and the last durable rung of `ThemeLanguage`'s ladder. All six sentences were already in **both**
+catalogues, so this slice adds no string and the fix is bilingual by construction. A third
+instrument lesson came with it: the liveness marker had to stop being the English label
+`Order Refund Reason`, because the Arabic case then failed on its **premise** rather than its
+subject — **a locale-dependent liveness control stops working in exactly the case that needs it
+most** — so it is the form's `id` attribute, which reads the same in both languages.
+
+**DIRECTION AND DARK MODE ARE ASSERTED AS PROPERTIES, NOT AS SCREENSHOTS.** Direction: a
+comment-stripped census over the partial's own source refuses `ml-`, `mr-`, `pl-`, `pr-`,
+`text-left`, `text-right`, `float-left`, `float-right`, with a positive control so a partial
+emptied of classes could not pass. Dark mode: every state is carried by a **full sentence** and the
+state is also marked as `data-return-window="…"`, so the line is readable with no stylesheet at all
+and no meaning rests on a colour — the shape Claude B's 1.00:1 white-on-white finding is an
+instance of.
+
+**THE MERCHANT HALF, SAME DAY, SAME ROW.** `resources/views/order/refund_details.blade.php` — the
+screen the merchant approves or declines on — printed the shopper's REASON and nothing about the
+policy, while `OrderRefundController::show()` had already called `Order::order_detail()` and so held
+the five window keys all along. So the merchant could not see whether the request arrived inside the
+window **they themselves configured**, nor whether the stated reason is one the setting cannot
+bound. `ReturnWindowOnTheRefundDecisionScreenTest` — **7 cases / 41 assertions**.
+
+**A DIFFERENT STATEMENT, NOT A SECOND COPY OF THE SHOPPER'S.** Two reasons and the second is the
+real one: the storefront partial is Tailwind and this is the Bootstrap 5 WorkDo admin, and the
+merchant is reading *"was this request within the window, and does the window even apply to the
+reason given"* — two facts for a decision — rather than *"when may I return this"*. So it is not the
+five-way switch `order/view.blade.php` carries, and `not_delivered` / `policy_not_recorded` print
+nothing there on purpose.
+
+**THE SCREEN JUDGES EXACTLY WHAT THE DOORS JUDGE, AND AN EARLIER DRAFT OF MY OWN DID NOT.** The
+first version read `custom_refund_reason` when the select said `Other` — and both shopper doors pass
+the STORED SELECT VALUE to `ReturnWindowPolicy::refusalFor()`, so that draft would have told a
+merchant a request was statutorily protected **where the server had refused it**: the screen looser
+than the door, which is worse than no line at all. Corrected to `refund_reason` alone, with the
+reason recorded at the site. **The mutation fails in both directions**, which is why that case is
+worth having: judging the free text instead reddens the free-text case (too loose) *and* the genuine
+statutory case (the `x` in the free-text box shadows a real protected reason). Removing the block
+reddens five of seven; forcing the statutory flag true reddens two.
+
+**ONE NEW STRING, IN BOTH CATALOGUES, WITH A REAL ARABIC TRANSLATION** — and a case asserts both
+halves plus that the Arabic value is not the English sentence and carries Arabic script, because an
+untranslated value in `ar.json` is a visible defect rather than a missing nicety. It appends at the
+end of each file, which is this project's convention (neither catalogue is sorted), and it does not
+move `EnglishValueInventoryRatchetTest`'s two figures because its English value equals its key.
+
+**TWO INSTRUMENT LESSONS FROM THE MERCHANT SIDE, both diagnosed rather than guessed.** (a) The
+screen answered **302 to `http://localhost` with the flash `Something Went wrong.`** — `show()`
+catches every throwable, so an incomplete fixture reads as an absent sentence in both directions
+rather than as an error; the cause was the `products` row the refund line names not existing, and
+the premise is now asserted on a MARKER (`data-merchant-return-window`) rather than a label, since
+every label on that screen is translated. (b) `order_refunds.refund_status` is NOT NULL, and a raw
+insert without it fails inside a case about wording.
+
+**AND ONE PRE-EXISTING GATE FIRED CORRECTLY, MID-EDIT, WHICH IS WORTH RECORDING AS A SUCCESS RATHER
+THAN A FLAKE.** `Unit\Ui\RefundActionBarHierarchyTest::test_the_view_introduces_no_untranslated_string`
+went red during the long gate run: the new sentence was in the view before it was in the catalogues,
+and that test scans exactly that view for exactly that. It is green on the settled tree (24 passed /
+181 assertions). The run itself was also the hazard CLAUDE.md records — PHPUnit reads source lazily,
+so a suite spanning an edit measures a mixture of trees; the single failure was re-verified
+individually before anything was concluded from it.
+
+**AND THE SHOPPER'S OWN ORDER PAGE WAS THE THIRD SCREEN WITH THE SAME HOLE.**
+`front_end/sections/order_view.blade.php` — the page a shopper opens to ask *"can I still send this
+back?"* — included the INV-008 parcels partial and not the window one. Fixed with the same include
+and the same three payload keys, placed directly after the parcels (both answer what happens next to
+this order) and before the totals (which answer what it cost). So the shopper's journey now states
+the policy at the list, at the order, and on the form, and the merchant's at the decision.
+`ReturnWindowOnTheRefundFormTest` covers both shopper screens from one fixture — **11 cases / 58
+assertions** — because a third file would have been a third copy of the same order, shopper and
+policy setup.
+
+**MUTATION, ON THIS SITE TOO, BECAUSE A SECOND INCLUDE IS A SECOND CHANCE TO PASS `$order`:**
+removing the include reddens exactly the three order-page cases, and swapping it to
+`['order' => $order]` reddens the same three — including the OPEN-window one, which is the second
+confirmation that the payload derivation is wrong on *every* state rather than only on a returned
+order.
+
+**ONE MORE FIXTURE LESSON, AND IT COST A WRONG FIRST DIAGNOSIS.** The new order-page cases first
+answered **HTTP 500**, which looks exactly like a broken include. It was not: `customerorder()`
+opens with `Crypt::decrypt()`, so a plain order id raises `DecryptException: The payload is
+invalid.` — surfaced only with `withoutExceptionHandling()`, and proved not to be the include by
+stashing the view change and re-running (still 500). **A 500 from a route's own id decoding is
+indistinguishable from a 500 in the markup you just added, and the cheap discriminator is to stash
+the change rather than read it.** (The encryption there is an ENCODING, not a control — CLAUDE.md
+records that `APP_KEY` is in git history and unrotated — so the test spells it that way to match the
+route and says so.)
+
+**Compiled-view lint, per CLAUDE.md's Blade-compiler rule:** every compiled template the suite
+produced passes `php -l`, and all four edited Blades were checked for the three comment traps (a
+raw-PHP directive NAME inside a `{{-- --}}` comment, a nested delimiter, an unbalanced open) —
+0 risks, 25 comments, balanced.
+
+### P4-F156 — two built, tenant-safe, tested shopper screens with no entrance anywhere in the product
+
+**Status: FIXED (`P04-RET-03`).** Found while closing `P4-F155`; reported in that slice's commit
+message and deliberately not fixed there, because an account-sidebar entry and a page route are a
+navigation surface rather than an include.
+
+**THE MEASUREMENT.** The route names `order.return.list` — the shopper's own returns and exchanges
+list — and `reward.list` — their reward-point history — were referenced by **nothing**: zero
+occurrences across `resources/`, `themes/`, `public/` and `app/`. Neither had a page route. Both
+answer `response()->json(['html' => ...])`, so neither is a document a shopper can open. And
+`front_end/common/account-tab.blade.php` offered Orders, Address, Wishlist, My Account, Support
+Ticket, Communication preferences and Logout — no Returns and no Rewards.
+
+Both handlers were already *correct*: `AccountProfileController::order_return_list()` carries the
+`P1-ORD-07` customer predicate (the recorded defect where this store-scoped list had no customer
+predicate at all, so one shopper read every other shopper's refund reasons), the `J41`/`RET-003`
+exchange reads and the `J330` settlement reads. Two security fixes and three feature slices had been
+spent on a screen a shopper could reach only by typing a URL that did not exist. That is the
+directive's own definition of an unfinished feature: *a controller, an endpoint, a table or a
+backend alone is not a finished feature.*
+
+**AND THE PAGE ROUTE ALONE WOULD HAVE SHIPPED A REACHABLE SCREEN THAT STILL DID NOT WORK.** Both
+fragments were written for the merchant-admin parent, not the storefront. Five separate defects,
+every one invisible to a status assertion:
+
+| | what | measured |
+|---|---|---|
+| 1 | the pagination controls called `get_order(url)` / `get_reward(url)` | **neither function is defined anywhere in the repository** — those two files hold the only occurrences of either name; a click raised a ReferenceError |
+| 2 | the previous-page URL was computed under `currentPage() < 1` | never true, so Back was the empty string on every page — **supplying the missing function would not have fixed it** |
+| 3 | `order-history-tbl`, `right-result-tbl`, `form-container`, `d-flex`, `btn-primary`, `me-2`, `continue-btn` … | all defined in `public/css/custom.css` / `rtl-custom.css`, which only `layouts/app.blade.php` and `layouts/guest.blade.php` — the **admin** layouts — load; no storefront layout loads either, so the table and both buttons were styled by nothing |
+| 4 | the row's only control was `<i class="ti ti-eye text-white">` in a button with no text | `ti` is the Tabler font, which the admin loads and no theme does: a shopper saw a **blank button** and a screen reader announced `button` |
+| 5 | `text-right` on the summary line | this one **did** apply — it is a real Tailwind utility and the storefront loads the runtime JIT build, which picks up classes on nodes inserted after load — on the wrong side of every Arabic page |
+
+**THE PARENT WAS DELETED RATHER THAN BUILT.** The instruction was to say so if a fragment assumed a
+parent that does not exist, rather than building one around it. So the undefined-function contract
+is **gone**: both fragments now paginate with anchors inside `.pagination`, which is what
+`front_end/pages/order_list_filter.blade.php` — the one account fragment that was already reachable
+— does, and which its host intercepts with `$(document).on('click', '.pagination a')`. An anchor
+needs no host function to exist, is focusable and activable by keyboard with no `tabindex`, and
+shows where it goes. The presentation follows `front_end/pages/account.blade.php`'s table, whose
+utilities are in the fixed set `public/css/storefront-appearance.css` already re-points to tokens
+under `[data-ss-theme="dark"]` — so dark mode is **inherited**, and that file, whose own header
+records that no rule in it touches light mode, needed nothing added.
+
+`order_list_filter.blade.php` is deliberately **not** converted to the shared partial: it is a
+reachable, tested surface, and refactoring live code inside a slice whose purpose is to make two
+other screens reachable is the wrong risk. The duplication is one pattern in two places, not a
+duplicated figure.
+
+**THE SIDEBAR ENTRIES ARE NOT BEHIND A THEME SETTING**, and that is the decision rather than an
+omission — the same one `MKT-009(d)` recorded for Communication preferences. Every sibling item is
+gated on an `account_tab_<x>_status` flag with its label in `account_tab_<x>_title`; a new flag is
+**absent from every store created before this change**, so it reads as off and the entry would still
+be unreachable for all of them — the defect re-created by the mechanism meant to fix it. Signed-in
+only, because both pages sit behind `EnsureCustomerAuthenticated`.
+
+**`{storeSlug}` IS REQUIRED ON BOTH ROUTES**, unlike nearly every sibling in `routes/customer.php`.
+With an optional slug the bare `/returns` is a valid URL *and* the one `route('returns')` builds with
+no argument, and for that shape `EnsureCustomerAuthenticated` has no slug to build the **store's**
+customer login from and falls back to `route('customer.login')`, i.e. `/login`, which
+`routes/auth.php` claims first and which is the **merchant** login. That is the correction the D8-3
+review made to `marketing.preferences.show` after the fact; here it is applied up front. The
+assertion is keyed on the route's declared URI, because no driven request can reach the defect —
+every case builds the URL *with* a slug.
+
+**EVIDENCE.** `tests/Feature/Commerce/ShopperReturnsNavigationTest` — **14 cases / 76 assertions**.
+The sidebar is rendered directly (one copy of the partial, no theme overrides it) from a fixture
+store that predates the feature, so every negative case has a control. The page cases then **follow
+the href**, so "reachable" rests on the real chain. The page assertions are keyed on the **fragment
+route URL** rather than the status, because a page that renders a heading and names no fragment is a
+200 with an empty panel — the exact shape CLAUDE.md records a status assertion photographing as
+success.
+
+**Both source censuses are comment-stripped**, via `Tests\Support\StripsSourceComments`: this
+finding's own subject is a pair of function names, and the ported fragments' docblocks *name* them
+while recording that they are gone. A census over raw source would have been satisfied by the prose
+about its own subject, in both directions — CLAUDE.md's census-reads-comments trap, which this
+register now records being met for the ninth time.
+
+**MUTATION — seven, all caught, baseline restored and re-measured at 14 passed:**
+
+| mutation | result |
+|---|---|
+| the two sidebar entries removed | **3 red** |
+| the entries offered to a signed-out visitor | **1 red** (the guard case; the order-link control holds) |
+| the returns page stops naming the fragment route | **1 red** |
+| the broken pagination restored (`get_order` + `currentPage() < 1`) | **3 red** |
+| the admin icon button restored with no label | **3 red** — the row-action case on the missing label, and the direction census on `me-2` |
+| `{storeSlug?}` on the returns route | **1 red** |
+| a hardcoded side back in the pagination partial | **1 red** |
+
+**The shared output-escaping census moved and was updated in both places it is quoted**, per its own
+convention: `UnescapedOutputCensusTest`'s Blade-file figure **1,414 → 1,417** (three new views) with
+a dated note, and the same figure in `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md`. `scannableFiles`
+standing still at **503** is the census's own confirmation that none of the three carries a raw
+print, which was deliberate: every interpolated value in them is a route URL, a translated label or
+a paginator integer. Per that file's `ORD-008` note, none of the three docblocks spells the
+unescaped directive out in prose either — the pre-filter reads **raw** source, so a sentence saying
+"no raw print here" is counted as one.
+
+**Suites run:** `tests/Unit/Seo` + `Unit/Ui` + `Unit/Localisation` **2,479 passed**;
+`tests/Unit/Security` + `Unit/Tenancy` + `Unit/Governance` **621 passed, 1 skipped** (the accepted
+one); `tests/Unit/Routing` + `Unit/Seo` **73 passed**; and the eight Feature files that drive the two
+fragments, the sidebar and the SEO classification — `StorefrontOrderRefundOwnershipTest`,
+`ShopperSeesTheirExchangeTest`, `J330ExchangeCollectionDoorTest`, `CustomerAccountBoundaryTest`,
+`UnauthenticatedRouteBoundaryTest`, `CommunicationPreferencesAreReachableTest`,
+`StorefrontSeoIndexingTest` and the new file — **199 passed, 1 skipped**, plus
+`CustomerJourneyTest` and `JourneyCrossTenantSweepTest` **15 passed**. Every compiled template
+passes `php -l`.
+
+**BOTH NEW ROUTE NAMES ARE CLASSIFIED IN `StorefrontSeo::WITHHELD_ROUTES`**, which is not optional:
+the default for an unlisted storefront route is `noindex` and `StorefrontSeoRouteCensusTest` turns a
+blocking Unit gate red until a new one is ruled on either way. Withheld for the same reason as
+`order` and `my-account.index` — per-visitor state behind the customer session, so a crawler gets a
+login redirect and indexing the URL would publish nothing but that.
+
+### P4-F157 — three rails parse the provider's own capture reference and then throw it away
+
+**Status: FIXED (`P04-PAY-01`).** Lane D measured this defect class LIVE on the SaaS side of the
+house: `SspayController` and `ToyyibpayController` never set `plan_orders.txn_id`, which is
+`NOT NULL`, and with `'strict' => false` MySQL stored `''` and said nothing — so the provider's
+reference for a real plan payment was lost on every one of those payments and no test could see it.
+This row is the same defect on the storefront side, where the money is a shopper's.
+
+**THE MEASUREMENT, AND HOW THE SAFE SET WAS BUILT.** The temptation is a list of field names a
+reader thinks a gateway sends. That is the dangerous-spellings shape CLAUDE.md warns about — always
+short by the one nobody thought of — so the safe set was enumerated instead: each candidate
+handler's own `$request` / `$response` reads, extracted with `token_get_all()` and with comments
+dropped **before** the brace walk. (A first pass with a Python brace walker returned 28-line bodies
+for several controllers, because comments contain braces: a false measurement that would have made
+these handlers look like thin wrappers.) Of the eight guarded `claimGatewayReturn()` labels plus the
+extra storefront return handlers, **three already persist** the reference, **three were parsing it
+and dropping it**, and the rest parse none here:
+
+| rail | the reference | disposition |
+|---|---|---|
+| khalti | `payload.token` | **already persisted** — `gatewayTransactionIdentity()` |
+| cinetpay | `cpm_trans_id` | **already persisted** — same |
+| storefront-return (tap / benefit) | `tap_id` | **already persisted** — same (`GAP-285`) |
+| **authorizenet** | `$tresponse->getTransId()` | **NOW PERSISTED** — was parsed into the free text of a verification MESSAGE and nowhere else |
+| **powertranz** | `$request->SpiToken` | **NOW PERSISTED** — was POSTed to the provider, then dropped at the redirect |
+| **senangpay** | `$request->transaction_id` | **NOW PERSISTED** — the PLAN branch of the same method stores it as `plan_orders.txn_id`; the storefront branch dropped it |
+| paymera | — | not persisted: the field NAMES are config-driven and the repository records them as not knowable from here |
+| phonepe | — | not persisted: the handler reads only `success` and `state` |
+| paynow | — | not persisted: `paynowgetstatus()` answers a boolean |
+| payu, easebuzz | `txnid` | not persisted: platform-minted, not the provider's. `mihpayid` / `easepayid` appear nowhere in this repository |
+| skrill | `transaction_id` | not persisted: it is **this platform's** `md5(uniqid(...))`, not Skrill's |
+| iyzipay | `['id']` | not persisted: that `id` is the BUYER, not the payment |
+| nmi, dpo, paiementpro | — | not persisted: none parsed. paiementpro branches only on `responsecode` |
+| paypal, yookassa | `$response['id']` / `$payment['id']` | **deliberately not persisted** — see below |
+
+**PAYPAL AND YOOKASSA ARE A DESIGN REFUSAL, NOT AN OMISSION.** Both parse a provider id, but at
+**initiation**, before the shopper has approved anything. `GatewayReference::unreconciled()` is the
+operator's review queue for *"a capture with no order"* — so a row written there would put every
+abandoned checkout into the one place an operator looks for real money that went missing. Recording
+them needs a different column, which is a schema decision and not this slice.
+
+**TWO MECHANISMS, BECAUSE THE THREE RAILS FAIL IN TWO DIFFERENT SHAPES.**
+
+`authorizenet` is not a return at all: `AuthorizeNetPaymnetController::getOrderPaymentStatus()`
+BUILDS the authCaptureTransaction and sends it, so the gateway's id arrives roughly a thousand lines
+BELOW the `claimGatewayReturn()` at the top of the handler. It needs
+`GuardsGatewayReturn::recordProviderCaptureReference()`, a same-request recorder placed beside
+`recordVerification()` — and the POSITION is the control, not a style choice: that handler's own
+comment traces six reachable returns between the capture and that point, every one an ordinary HTTP
+200 that SAVES the session, so a record planted above them can be consumed by a different checkout.
+
+`powertranz` and `senangpay` parse theirs in a DIFFERENT request from the one that writes the order.
+`App\Support\Commerce\ProviderCaptureReference` carries the value in the checkout state the next
+request already reads, and `durableGatewayIdentities()` turns it into a claim. The state and not a
+row, for the `unreconciled()` reason above; `PendingGatewayClaim` cannot serve it because it is
+request-scoped by construction, deliberately, so a worker cannot leak one unit of work into the next.
+
+**IT RECORDS; IT NEVER REFUSES.** Every other use of `GatewayReference` in that trait is a gate. A
+gate in the recorder would be wrong in the one direction that costs real money — it runs after an
+approved capture, so refusing would leave the shopper's money taken and no order written, strictly
+worse than the duplicate it would prevent, and that duplicate is already refused by the claim at the
+top of the same handler. A replay is logged and the handler carries on.
+
+**A SIDE EFFECT WORTH NAMING: A NONCE-LESS RETURN IS NOW CLAIMABLE.** With no `checkout_nonce` in
+the state and a gateway that sends no reference on its return, `gatewayReturnClaimKeys()` answered
+`[]` — the logged *"falling back to the session control alone"* branch, which proceeds. A replay of
+such a return met **nothing** in either layer. The carried reference is an identity, so the second
+arrival is refused; and it is store-scoped, so a future gateway whose reference is a per-merchant
+sequence cannot let one tenant's payment deny another's.
+
+**ONE GUARD DELETED RATHER THAN KEPT.** The recorder's first cut opened with
+`if (! is_numeric($storeId) || (int) $storeId <= 0) { return; }` — `GatewayReference::usable()`'s
+predicate character for character. The mutation that deleted it **SURVIVED**, correctly, because the
+service refuses the same input one call later. That is the standing rule arriving in practice: two
+guards that make each other untestable are not twice as safe. The copy is gone, and the duplicate
+was worse than redundant rather than merely redundant — it returned **silently**, where `claimState()`
+logs the case at `warning` and names it a caller fault. The regression case is now keyed on that
+message.
+
+**AND A CENSUS HAD TO BE STRENGTHENED, IN THE DIRECTION THAT MATTERS.**
+`GatewayReplayGuardCensusTest::test_premise_both_claims_key_on_the_same_two_sources` discovers each
+claim helper's input sources by scanning for `self::` constants and `$this->…($request` calls. The
+carried reference is neither: it is a STATIC call on another class taking the stored state. Both
+helpers read it, so the comparison still matched — but it matched because the scan could not SEE it
+on either side, which is exactly the green-while-diverged failure that case was rebuilt to catch.
+A third branch was added and the floor raised from 2 to 3.
+
+`PendingPaymentGatewayCensusTest` was **broken** by this slice before it was fixed: it read raw
+`file_get_contents`, and the new support class's docblock explains why it does NOT create a checkout
+state — mentioning `storedCheckoutState()` in that sentence, which the census counts. The tenth
+recorded instance of the census-reads-comments trap. Both needles now run over comment-stripped
+source, which also closes the dangerous direction: a handler that does NOT settle a pending balance
+could previously have been classified as a SETTLER by a comment mentioning
+`PartialPayments::ManagePartialPayment()` — the khalti defect passing the census that exists to find
+it. Measured population change: writers **10 → 8** (`PaymentService`, which mentions the needle only
+in prose, and the new class) and settlers **10 → 8** (the two `Concerns` traits, both already
+declared MECHANISM) — a tightening; the premise floor of 6 still holds, and the unclassified set is
+still empty.
+
+**EVIDENCE.** `tests/Feature/Commerce/ProviderCaptureReferencePersistedTest` — **31 cases /
+88 assertions**. **MUTATION — ten, all caught:**
+
+| mutation | result |
+|---|---|
+| powertranz drops the carry again | **1 red** |
+| senangpay drops the carry again | **1 red** |
+| authorizenet keeps the id in prose only | **1 red** |
+| the carried reference is no longer a durable identity | **2 red** |
+| the carried reference is dropped from the CACHE claim only | **1 red** (the divergence census) |
+| the recorder REPLACES the claim instead of adding to it | **1 red** |
+| the recorder refuses a replay instead of recording and carrying on | **1 red** |
+| the `F9` length bound is dropped from the recorder | **1 red** |
+| the recorder names a hard-coded tenant instead of the state's | **1 red** |
+| the recorder reports the no-store refusal silently again | **1 red** |
+
+**NO OUTBOUND CALL WAS MADE, AND THAT IS A PROPERTY OF THE CONTAINER RATHER THAN OF THIS SLICE.**
+This container HAS egress — `https_proxy` is set — and a lane acting on a document that claimed
+otherwise sent a fabricated bearer token to a live payment provider. So the powertranz case uses
+`Http::fake()`, which answers inside the HTTP client, with `Http::assertSentCount(1)` so a case that
+stopped exercising the POST cannot pass quietly; the senangpay branch under test makes no call at
+all; and the authorizenet site is asserted over **comment-stripped source**, positionally (inside
+`getOrderPaymentStatus()` and ABOVE `recordVerification()`), because driving it means that gateway's
+SDK with credentials. What is unproven is the reachability of that one line, which is stated here
+rather than implied — the recorder it calls is driven behaviourally by six cases.
+
+**Suites run:** `tests/Unit/Security` **450 passed, 1 skipped** (the accepted one),
+`tests/Unit/Tenancy` **26 passed**, `tests/Unit/Governance` **145 passed**; and sixteen Feature and
+Unit files covering the replay guards, the reference service, the plan rails and the classification
+inventories — `GatewayReplayGuardCensusTest`, `GatewayReturnDurableClaimTest`,
+`GatewayReferenceClaimOutcomeTest`, `GatewayReferenceIdempotencyTest`,
+`GatewayReturnTrustBoundaryTest`, `BenefitChargeClaimTest`, `PayuReturnTakesItsReplayClaimTest`,
+`PaymeraPostCommitClaimTest`, `PaymeraCallbackIdempotencyTest`, `PendingPaymentGatewayCensusTest`,
+`GatewayClassificationInventoryTest`, `CrossRailCheckoutAdoptionTest`,
+`UnverifiedGatewayStaysPendingTest`, `UnreconciledCaptureReviewTest`,
+`GatewayIdentityNormalisationTest` and `PlanReturnReplayCensusTest` — **all green**.
+
+**REPORTED, NOT FIXED (out of this slice).** `PowertranzPaymentController::storeGetPowertranzStatus()`
+reads its merchant credentials — mode, merchant id, processing password, production URL — keyed on
+the **caller-supplied** `$request->store_id`. That is CLAUDE.md's named hazard: a predicate built
+from caller-supplied input is not a tenant check, it only compares the caller's own two values. The
+carry added here takes its store from the stored checkout state and is unaffected, which is why this
+is a separate row's work rather than a widening of this one. Also unchanged, and stated rather than
+left to be found: the senangpay **storefront** branch verifies no return hash, where the plan branch
+above it aborts 403 on a mismatch. Adding that check would change which payments are accepted, which
+is a decision and not a persistence fix.

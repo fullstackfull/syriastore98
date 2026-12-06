@@ -1158,6 +1158,56 @@ public function city_list(Request $request, $slug)
         //     return redirect()->back()->with('error', __('kindly please login  and explore our website'));
         // }
     }
+
+    /**
+     * THE PAGE A SHOPPER CAN ACTUALLY REACH THEIR RETURNS AND EXCHANGES FROM.
+     *
+     * `P04-RET-03`. `order_return_list()` above and `reward_list()` before it were built, tenant-
+     * safe, customer-scoped and covered by tests -- and a shopper could not get to either.
+     * Measured across `resources/`, `themes/`, `public/` and `app/`: the route names
+     * `order.return.list` and `reward.list` were referenced by NOTHING, neither handler has a page
+     * route, both answer `response()->json(['html' => ...])` rather than a document, and
+     * `front_end/common/account-tab.blade.php` offered Orders, Address, Wishlist, My Account,
+     * Support Ticket, Communication preferences and Logout -- no Returns and no Rewards. The
+     * screens existed; the entrance did not. A backend alone is not a finished feature.
+     *
+     * DELIBERATELY THIN, AND THAT IS THE DESIGN RATHER THAN LAZINESS. Neither handler re-reads any
+     * order, refund or exchange. `order_return_list()` carries the `P1-ORD-07` customer predicate
+     * (the recorded defect where this store-scoped list had no customer predicate and one shopper
+     * read every other shopper's refund reasons), the `J41`/`RET-003` exchange reads and the
+     * `J330` settlement reads, all under predicates that took two security fixes to get right.
+     * Copying any of that into a page handler would create a second place for it to drift, which
+     * is the duplicated-decision hazard this project records repeatedly. So the page renders a
+     * container and the existing fragment route fills it -- exactly how `order_list()` and
+     * `order_page_filter()` already divide the order list.
+     *
+     * THE STORE, THE LOCALE, THE THEME SETTINGS AND THE UNKNOWN-SLUG 404 ALL COME FROM THE
+     * `front_end.pages.*` VIEW COMPOSER (`ViewServiceProvider`), which is why there is no store
+     * lookup here: a lookup in this method would be a SECOND resolution of the same question, and
+     * the composer's is the one that aborts 404 before any property is read on a null store.
+     *
+     * `{storeSlug}` IS REQUIRED ON BOTH ROUTES, NOT OPTIONAL, and that is a fix borrowed rather
+     * than a preference. Both sit behind `EnsureCustomerAuthenticated`; with an OPTIONAL slug the
+     * bare `/returns` is a valid URL and is the one `route()` generates with no argument, and for
+     * that shape the middleware has no slug to build the store's customer login from -- so it
+     * sends a signed-out shopper to `route('customer.login')` without a slug, i.e. `/login`, which
+     * `routes/auth.php` claims first and is the MERCHANT login. `marketing.preferences.show`
+     * records the same correction after the D8-3 tenant-authz review found it.
+     */
+    public function returns_page(Request $request, $storeSlug)
+    {
+        return view('front_end.pages.returns');
+    }
+
+    /**
+     * The same, for the reward-point history: see `returns_page()` above for why both page
+     * handlers read nothing. `reward_list()` holds this screen's store and customer predicates.
+     */
+    public function rewards_page(Request $request, $storeSlug)
+    {
+        return view('front_end.pages.rewards');
+    }
+
     
 
     /**
@@ -2361,12 +2411,30 @@ public function city_list(Request $request, $slug)
          * days from confirmed delivery, not from order creation. ... Do not use the setting to
          * remove mandatory rights relating to defective, incorrect or otherwise protected goods."*
          *
-         * THIS IS THE ONE PLACE IT IS ENFORCED, and the choice is deliberate. This is the shopper's
-         * own door -- the only one that creates an `order_refunds` row from a shopper's request --
-         * and the window is a bound on the SHOPPER's discretionary period. A merchant marking a late
-         * return through `Order::order_status_change()` is NOT gated: accepting one is a merchant's
-         * prerogative, and refusing it there would be a new restriction on the merchant dressed as a
-         * customer protection. Stated so the absence is not read as an oversight.
+         * ONE OF THE **TWO** SHOPPER DOORS, and this sentence used to say *"THIS IS THE ONE PLACE
+         * IT IS ENFORCED"* on the premise that this is *"the only one that creates an
+         * `order_refunds` row from a shopper's request"*. THE PREMISE IS TRUE AND THE CONCLUSION
+         * WAS NOT: `Api\ApiController::product_return()` (`POST api/{slug}/product-return`, the
+         * storefront and app return door) creates no refund row and does something LARGER --
+         * `Order::product_return()` credits `products.product_stock` and subtracts the line from
+         * `orders.return_price` and `orders.final_price` -- and it consulted no window at all.
+         * Measured before the fix: a shopper's own token, 60 days after delivery against a 14-day
+         * window, answered `status: 1` and took stock 5 -> 7 and `final_price` 50.00 -> 0.00
+         * (`P4-F154`, closed 2026-12-06; `ReturnWindowApiDoorTest`). So the merchant's configured
+         * window bounded the website and not the API that the storefront and the shipped app
+         * actually call. Corrected here rather than only there, because a reader checking whether a
+         * second door needs the gate would have stopped at the old sentence -- which is what makes
+         * a false survey worse than no survey.
+         *
+         * THE WINDOW IS A BOUND ON THE SHOPPER'S DISCRETIONARY PERIOD, and THAT is why it is on
+         * these two doors and no others. A merchant marking a late return -- through
+         * `Order::order_status_change()`, `OrderController::order_return()` (the admin AJAX door at
+         * `order.return`) or `LotteryOrderController::order_return()` -- is NOT gated: accepting one
+         * is a merchant's prerogative, and refusing it there would be a new restriction on the
+         * merchant dressed as a customer protection. Those are the only other callers of the
+         * line-level writer, censused 2026-12-06, and all three are panel doors. Stated so the
+         * absence is not read as an oversight -- and so that the next reader has the census rather
+         * than a claim about it.
          *
          * PLACED AFTER the delivery and duplicate rules above, so a window refusal is only ever
          * shown to a shopper whose request would otherwise have been accepted -- and so that the

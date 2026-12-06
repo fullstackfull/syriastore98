@@ -40,9 +40,9 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,430 Blade
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,433 Blade
  * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
- * 1,429, then 1,430 during the 2026-12-06 integration, which took SEVEN merges to settle -- and the other four
+ * 1,429, then 1,430, then 1,433 during the 2026-12-06 integration, which took EIGHT merges to settle -- and the other four
  * figures did not move for any of the last four, measured each time rather than inferred. The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -53,6 +53,8 @@ use Tests\TestCase;
  * spelling and so moved this figure alone; the
  * integrator note beside the `bladeFiles` assertion records why a branch's own total is not the
  * merged one, and the other four figures did NOT move -- measured, not inferred.) That is the same order as the two earlier partial
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,417 Blade
+ * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1363,7 +1365,18 @@ final class UnescapedOutputCensusTest extends TestCase
            assertion, so the three figures after it would go unevaluated and the failure would say
            nothing about whether a real raw print had appeared. This view's prose names no
            delimiter. */
-        $this->assertSame(1430, count(Census::bladeFiles($this->root())),
+        /* 2026-12-06, P04-RET-03: 1,414 -> 1,417. THREE new Blades, and the reason the other three
+           figures below did not move is worth one line because it was deliberate. The two account
+           PAGES (`front_end/pages/returns.blade.php`, `front_end/pages/rewards.blade.php`) and the
+           shared `front_end/pages/partials/account-pagination.blade.php` are the entrance to the
+           shopper's returns/exchanges and reward screens, which were reachable from nowhere. Every
+           value in all three is printed through `{{ }}`: the only interpolated things are route
+           URLs, two translated labels and a paginator's own integers, so there is nothing a raw
+           print would be for. `scannableFiles` standing still at 503 is this census's confirmation.
+           AND THE DOCBLOCKS WERE WRITTEN WITH THIS CENSUS IN MIND, per the ORD-008 note above: the
+           pre-filter reads RAW source, so none of the three spells the unescaped directive out in
+           prose -- the two ported fragments they replace the pagination of needed the same care. */
+        $this->assertSame(1433, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

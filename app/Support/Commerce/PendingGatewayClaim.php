@@ -67,6 +67,48 @@ final class PendingGatewayClaim
     }
 
     /**
+     * Add identities to the claim this request already took, without replacing it.
+     *
+     * `P04-PAY-01`. `remember()` REPLACES, which is right for the one call site it has -- the claim
+     * is taken once, at the top of a return handler, with every identity it has. But one rail parses
+     * the provider's reference AFTER that point: `AuthorizeNetPaymnetController::`
+     * `getOrderPaymentStatus()` builds and sends the authCaptureTransaction itself, so
+     * `$tresponse->getTransId()` does not exist until roughly a thousand lines below the claim.
+     * Until this method existed, recording it meant calling `remember()` again and DROPPING the
+     * nonce identity's binding -- a silent regression in the control, in the act of strengthening
+     * it.
+     *
+     * SAME STORE AND SAME GATEWAY ONLY. A claim for a different pair is not this payment, and
+     * merging across either would bind one capture's reference to another's order. With no claim
+     * waiting it starts one, which is the case where the durable layer recorded nothing (the three
+     * `UNPROTECTED_*` outcomes) and a later-parsed reference is the only identity there is.
+     *
+     * STILL ONLY IDENTITIES THAT REALLY EXIST, per `remember()`: call it with the references
+     * `GatewayReference::claimState()` answered `CLAIM_RECORDED` for and no others, or the observer
+     * binds a row that is not there.
+     */
+    public function alsoRemember(int $storeId, string $gateway, array $references): void
+    {
+        if ($references === []) {
+            return;
+        }
+
+        if ($this->claim === null) {
+            $this->remember($storeId, $gateway, $references);
+
+            return;
+        }
+
+        if ($this->claim['store_id'] !== $storeId || $this->claim['gateway'] !== $gateway) {
+            return;
+        }
+
+        $this->claim['references'] = array_values(array_unique(
+            array_merge($this->claim['references'], $references)
+        ));
+    }
+
+    /**
      * The claim, once, or null.
      *
      * SINGLE-USE BY CONSTRUCTION. A gateway return that wrote two orders — a basket split across
