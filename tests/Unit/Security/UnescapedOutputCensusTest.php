@@ -35,8 +35,8 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,411 Blade
- * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
+ * **2,003 of the 2,381 raw-print sites are safe by shape. 378 are named here**, out of 1,415 Blade
+ * files of which 504 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -371,6 +371,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'E',
         'resources/views/front_end/pages/terms-condition.blade.php :: $item->summernote ?? \'\'' => 'R',
         'resources/views/front_end/pages/track-order.blade.php :: $themeSettings[\'track_form_description\'] ?? \'\'' => 'T',
+        'resources/views/front_end/partials/complement-rail.blade.php :: \\App\\Models\\Product::getProductPrice($ssSuggestedProduct, $store)' => 'V',
         'resources/views/front_end/sections/order_detail.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
         'resources/views/front_end/sections/order_view.blade.php :: json_encode($order[\'product\'])' => 'J',
         'resources/views/front_end/theme_common_table.blade.php :: $product->detail' => 'R',
@@ -1206,13 +1207,26 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
-        $this->assertSame(1411, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,415 ON 2026-12-06 [`PRD-005` shopper bundles and complements]: FOUR new
+           views -- `front_end/pages/bundle-selector.blade.php`, `front_end/partials/`
+           `cart-line-bundle.blade.php`, `front_end/partials/cart-bundle-notice.blade.php` and
+           `front_end/partials/complement-rail.blade.php`. THREE HOLD ZERO RAW PRINTS AND THE
+           FOURTH HOLDS ONE, which is why four figures move here where the two slices above moved
+           none: `complement-rail` prints `Product::getProductPrice($ssSuggestedProduct, $store)`,
+           the same helper eleven other views already print and the one the three storefront
+           product cards use, so it is `V` -- a rendered Blade view -- and it is in the inventory
+           below rather than safe by shape. `scannableFiles` 503 -> 504, `sites` 2,380 -> 2,381,
+           `unsafe` 377 -> 378 and `V` 34 -> 35 all move by exactly that one site; safe by shape
+           and the `Form::`/`Html::` figure do NOT move, which is this census's own confirmation
+           that the other three views print nothing raw. Measured, not inferred: the first run of
+           this file on the branch named the site and the count in two separate failures. */
+        $this->assertSame(1415, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(503, count(Census::scannableFiles($this->root())),
+        $this->assertSame(504, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2380, count($sites),
+        $this->assertSame(2381, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(377, count($unsafe),
+        $this->assertSame(378, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
@@ -1289,7 +1303,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
+            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 35],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'

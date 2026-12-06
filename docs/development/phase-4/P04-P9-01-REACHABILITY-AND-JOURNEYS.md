@@ -404,6 +404,77 @@ permissive state.
 | `$settings['notification']` guarded with `?? '[]'` at `PaymentService` | CAUGHT by the 500 pin |
 | the packing-list link removed from `order/view.blade.php` | CAUGHT by journey 3 |
 
+### 4.6 A FOURTH JOURNEY, ADDED 2026-12-06: `PRD-005` FROM THE PRODUCT PAGE TO THE TWO ORDER SCREENS
+
+**Why a row that already had journeys needed another one.** The three suites above drive the plan's
+§2.1 purchase and the shopper and merchant exercises, and none of them knows that a basket line can
+be part of a bundle or that a basket can suggest what goes with it — both surfaces landed after
+them. Measured by grep: `BundleOrderLine`, `CartBundleSelection` and `ComplementSuggestions`
+appeared in **no** file under `tests/Feature/Journeys/`. So the newest commerce surface in the
+repository was the one with no journey, and what coverage existed stopped at the BASKET:
+`ShopperBundleSelectorTest::test_the_basket_slice_an_order_is_built_from_carries_the_bundle_on_each_line`
+asserts the slice a checkout copies, never an `orders` row.
+
+`tests/Feature/Journeys/BundleAndComplementPurchaseJourneyTest` — **4 cases, 125 assertions, ~2 s.**
+
+| case | what it drives | what it asserts |
+|---|---|---|
+| a guest buys a flexible bundle and a suggested complement | catalogue → product page (the selector is present) → `bundle.add` with 2 mugs and 1 tin → the basket's two rendered surfaces, where the rail offers the merchant's complement **because a bundle MEMBER is in the basket** → `complement.add` as a plain `POST` form → basket page → checkout → `process-order` | the landed path `{slug}/order-complete`; one `orders` row, this store, `is_guest=1`, `cod`, a reference; **the total equals the CATALOGUE price times the chosen quantities**; three order lines, two carrying the bundle group the basket wrote and one loose; the members and quantities as chosen; stock −2/−1/−1 read raw; the basket consumed; the guest's own order screen **refused 403**; the merchant's order screen naming the kind, both members and the quantity |
+| the exercise notices when the order stops recording the bundle | the same journey with the bundle document stripped from the basket rows (and `Cart` flushed, since a raw write leaves a `Cachable` model serving the pre-write row) | the order's lines are not bundle lines, the merchant screen prints **no** note, and the total does not move — which is what makes the case above non-vacuous |
+| a refused selection writes nothing, and the same fixture still buys | one member where the definition asks for two, then a valid selection | the refusal names `BELOW_SELECT_MINIMUM`'s own sentence, zero `carts` rows, zero orders — then the control completes a purchase and **exactly one** order row exists |
+| a signed-in shopper buys a bundle and the order is theirs | `customers` guard with the default guard put back, `bundle.add`, then `process-order` carrying `customer_id` naming somebody else | the lines are keyed on the shopper with no guest cookie; `is_guest=0`; `customer_id` is the PRINCIPAL's, not the body's; the shopper's own order screen marks both lines |
+
+**Two defects found, both fixed, neither visible to a handler test.**
+
+**(a) `Order::order_detail()` discarded the bundle key, so BOTH order screens printed nothing for
+every bundle ever bought.** The method rebuilds each `product_json` line into a fixed list of keys
+(`product_id`, `image`, `name`, `orignal_price`, `total_orignal_price`, `final_price`, `qty`,
+`variant_id`, `variant_name`, `return`) — and the two views ask that array for the key through
+`BundleOrderLine::sentence()`. Silent in both directions, because a line with no bundle is unmarked
+too, and invisible to every test that existed: the views had only ever been rendered from a slice
+that had not been through this method. Fixed by preserving the key **only when the line has one**,
+so an order written before the feature leaves `order_detail()` byte-identical — the Flutter admin
+app's `order-detail` payload included.
+
+**(b) The merchant screen marked its badge and not the sentence with it.** `data-ss-line-bundle` sat
+on the badge alone, while the shopper screen puts it on an element containing both, so one screen's
+reader found the label and not the members. The markup is harmonised; one reader now serves both.
+
+**One product rule was measured rather than changed.** A guest cannot open their own order screen
+at all: `OrderDocumentAccessGuard` refuses a guest order to an anonymous caller on `orders.is_guest`
+(P1-ORD-09, its own header's words). For a guest purchase the merchant's screen is therefore the
+only one that shows the members, and the journey asserts the **403** as a step rather than routing
+around it. If that rule ever changes, the case says so in its own message.
+
+#### Mutations — five against this journey, all caught
+
+| mutation | result |
+|---|---|
+| `Order::order_detail()` stops preserving the bundle key (the revert of fix (a)) | CAUGHT |
+| the merchant screen marks the badge alone (the revert of fix (b)) | CAUGHT |
+| `ComplementSuggestions::forBasket()` returns `[]` | CAUGHT at the rail step |
+| the add door writes the chosen quantity as 1 | CAUGHT by the money assertion |
+| a bundle line loses its group token between the basket and the order | CAUGHT |
+
+The roster is the shape of `tests/Support/bin/mutate.py` — anchor asserted to occur exactly once, a
+run with no summary line rejected rather than counted, mtime restored and `view:clear` after a Blade
+mutation — with one difference: it drives `vendor/bin/phpunit`, because in a worktree whose
+`vendor/` is a farm of per-package symlinks `php artisan test` fatals before PHPUnit starts and the
+harness's own runner would report every mutation as *"the filter matched NO TEST"*.
+
+#### Where the line against `P04-P9-02` was drawn
+
+`P04-P9-01` is a journey DRIVEN and asserting state; `P04-P9-02` is the consolidated gates and the
+Draft PR's CI. So this section carries the suite, its mutations and the two defects, and claims **no
+gate figure**: the suite was run alone, beside the three existing journey suites (9 / 11 / 12 / 4
+cases, all green on the same tree) and beside the order-detail payload contracts that the
+`order_detail()` change could have moved. Nothing was added to `.github/known-test-outcomes.json`.
+
+**The five unnamed letters are untouched by this section** and remain the owner's, exactly as §4.2
+and §4.5 record.
+
+---
+
 ---
 
 ## 5. What this change touches
@@ -412,6 +483,9 @@ permissive state.
 |---|---|
 | `tests/Feature/Ui/DeliveredScreenReachabilityTest.php` | new — the standing census |
 | `tests/Feature/Journeys/CommerceJourneyTest.php` | new — the journeys |
+| `tests/Feature/Journeys/BundleAndComplementPurchaseJourneyTest.php` | new 2026-12-06 — §4.6's `PRD-005` journey |
+| `app/Models/Order.php` | 2026-12-06 — `order_detail()` preserves a line's bundle key (§4.6 defect (a)) |
+| `resources/views/order/view.blade.php` | 2026-12-06 — the bundle marker wraps the badge and the sentence (§4.6 defect (b)) |
 | `resources/views/order/view.blade.php` | the packing-list link (ORD-008's missing half) |
 | `tests/Feature/Commerce/GuestCheckoutJourneyTest.php` | `asGuest()` corrected; the `CookieValuePrefix` finding recorded |
 | `tests/Support/Security/bin/probe-guest-checkout-journey.php` | rewritten: `GAP-345` resolved, both causes recorded |

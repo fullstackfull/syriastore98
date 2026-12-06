@@ -599,9 +599,13 @@
                                                          is left unmarked. --}}
                                                     @php $ssLineBundleSentence = \App\Support\Commerce\BundleOrderLine::sentence($item, $order['product']); @endphp
                                                     @if ($ssLineBundleSentence !== '')
-                                                        <br><span class="ss-badge ss-badge--info"
-                                                                  data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span>
-                                                        <br><span class="text-sm">{{ $ssLineBundleSentence }}</span>
+                                                        {{-- THE GROUP MARKER WRAPS THE BADGE AND THE SENTENCE TOGETHER, which is
+                                                             the shopper screen's shape too. It used to sit on the badge alone, and
+                                                             the two screens therefore needed two different readers: a harness that
+                                                             found the marker here read the label and NOT the members, which is what
+                                                             this screen exists to show. One marker per bought-as-a-bundle line, on
+                                                             an element containing everything that line says about it. --}}
+                                                        <br><span data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}"><span class="ss-badge ss-badge--info">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span><br><span class="text-sm">{{ $ssLineBundleSentence }}</span></span>
                                                     @endif
                                                 </td>
                                                 <td>

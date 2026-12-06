@@ -233,6 +233,39 @@ Three of those mutations found real defects in this work, which is why they exis
 verified figure moves — but the shopper journey is no longer the gap: clause (ii) is engineered end
 to end, from the product page to the order-detail screens.
 
+### 8.2 THE ORDER-DETAIL HALF OF THAT SENTENCE WAS FALSE UNTIL IT WAS DRIVEN (2026-12-06)
+
+The paragraph above says "from the product page to the order-detail screens", and every step of it
+was true except the last. Both screens render `BundleOrderLine::sentence($item, $order['product'])`
+— and `Order::order_detail()` **rebuilds every `product_json` line into a fixed list of keys**
+(`product_id`, `image`, `name`, `orignal_price`, `total_orignal_price`, `final_price`, `qty`,
+`variant_id`, `variant_name`, `return`), so the bundle key was discarded on the way to both of them.
+**Every bundle bought printed nothing on either screen**, and the failure was silent in both
+directions, because a line with no bundle is unmarked as well.
+
+Nothing in this document's §7 evidence could see it. Every case there renders the basket, or reads
+the SLICE a checkout copies; the two order views had never been rendered from an array that had been
+through `order_detail()`. What found it was a journey — `tests/Feature/Journeys/`
+`BundleAndComplementPurchaseJourneyTest` (4 cases / 125 assertions, five mutants killed), written
+for `P04-P9-01` and recorded in that row and in
+`docs/development/phase-4/P04-P9-01-REACHABILITY-AND-JOURNEYS.md` §4.6 — which drives a real
+purchase to a real `orders` row and then opens both screens. **The lesson is the one this project
+keeps paying for: a slice that ends at a surface it never rendered has not been measured at its
+end.**
+
+Fixed by preserving the key **only when the line carries one**, so an order written before this
+feature leaves `order_detail()` byte-identical, the Flutter admin app's `order-detail` payload
+included. The merchant screen's `data-ss-line-bundle` marker also now wraps the badge **and** the
+sentence, as the shopper's always did — one reader serves both screens, where before a harness that
+found the marker on the merchant screen read the label and not the members.
+
+**And one product rule was measured rather than changed:** a GUEST cannot open their own order
+screen at all. `OrderDocumentAccessGuard` refuses a guest order to an anonymous caller on
+`orders.is_guest` (P1-ORD-09), so for a guest purchase the merchant's screen is the only one that
+shows what was bought as a bundle. That is pre-existing, deliberate and outside this lane's remit;
+it is stated here because "the shopper sees the members on their order" is only true of a shopper
+who was signed in when they bought.
+
 ### 8.1 Decisions taken under lane authority, 2026-12-06
 
 Recorded here because the lane was instructed to decide rather than stop, and each one is a product

@@ -540,6 +540,35 @@ public function getFormattedSubTotalAttribute()
                             $products[$key]['sale_price'] = SetNumber($product["sale_price"] ?? 0);
                         }
                     }
+
+                    /*
+                     * `J62` / `PRD-005` clause (ii). WHAT THE LINE WAS BOUGHT AS SURVIVES THIS
+                     * REBUILD -- and it did not, which is the whole of the defect.
+                     *
+                     * Both branches above REPLACE the line with a fixed list of keys, so every
+                     * key `orders.product_json` carries and this list does not name is dropped
+                     * here. `BundleOrderLine::KEY` is written onto the basket line by the cart
+                     * readers and copied verbatim into `product_json` by the checkout block, and
+                     * the two order screens render it through
+                     * `BundleOrderLine::sentence($item, $order['product'])` -- which means they
+                     * were asking this array for a key it had just discarded, and both screens
+                     * printed NOTHING for every bundle ever bought. Silent in both directions: a
+                     * line with no bundle is also unmarked, so the screens looked correct.
+                     *
+                     * MEASURED by `BundleAndComplementPurchaseJourneyTest`, which drives a real
+                     * purchase to a real `orders` row and then opens both screens; no handler
+                     * test could see it, because the views were only ever rendered from a slice
+                     * that had not been through this method.
+                     *
+                     * SET ONLY WHEN THE LINE HAS ONE, so an order written before this feature --
+                     * every order on any live installation -- comes out of here byte-identical to
+                     * before, including the Flutter admin app's `order-detail` payload. An
+                     * unconditional `=> null` would add a key to every line of every order.
+                     */
+                    if (isset($product[\App\Support\Commerce\BundleOrderLine::KEY])) {
+                        $products[$key][\App\Support\Commerce\BundleOrderLine::KEY]
+                            = $product[\App\Support\Commerce\BundleOrderLine::KEY];
+                    }
                 }
             }
 
