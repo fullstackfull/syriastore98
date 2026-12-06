@@ -128,8 +128,11 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-p01d2-durable-claim.py` (mapped by `OrderObserver`)
 - **`P5-7`** — Platform/operator reporting — **COMPLETE (2026-11-20)**
   - `tests/Support/bin/mutate-catalogue-search-no-script.py` (mapped by `HomeController`)
+  - `tests/Support/bin/mutate-cust003-typeahead-and-price-band.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-cust005-storefront-review-list.py` (mapped by `HomeController`)
+  - `tests/Support/bin/mutate-d26-catalogue-search-redirect.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-gap356-category-listing.py` (mapped by `HomeController`)
+  - `tests/Support/bin/mutate-item11-catalogue-filter-panel.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-sec26-no-principal-bag.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-shopper-favourites-no-script.py` (mapped by `HomeController`)
