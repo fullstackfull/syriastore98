@@ -2198,3 +2198,105 @@ refutation is kept because a disposition that overstates an obstacle parks a bui
 
 **6 cases / 29 assertions.** Built with `SecurityTestCase` for `satisfyUpdaterGate()`, per the
 instruction.
+
+---
+
+### P4-F154 — the merchant's configured return window bounded the WEBSITE and not the API the storefront and the app call
+
+**CONFIRMED, FIXED and mutation-proven, 2026-12-06.** Owner Decision 10 (`P04-RET-02`).
+`ReturnWindowApiDoorTest` — **11 cases / 57 assertions**.
+
+**The shape is the third instance of this lane's signature class**, after `P4-F151`
+(`coupons.sale_items`) and `P4-F153` (`coupon_limit_x_item`): **a setting that is fully
+configurable, fully documented, and read by only one of its two readers.** Here the two readers are
+two SHOPPER DOORS.
+
+| | the web door | the API door |
+|---|---|---|
+| route | `POST /{slug}/order-refund-request/{id}` | `POST api/{slug}/product-return` |
+| handler | `AccountProfileController::order_refund_request()` | `Api\ApiController::product_return()` |
+| what it does | creates an `order_refunds` row (a *request*) | **performs the return**: credits `products.product_stock`, writes `orders.return_price`, reduces `orders.final_price` |
+| window consulted | yes, since Decision 10 | **no — zero occurrences on the whole path** |
+| who calls it | the storefront website | the storefront **and the shipped app** |
+
+**THE PREMISE WAS TRUE AND THE CONCLUSION DID NOT FOLLOW**, which is the part worth carrying. The
+web door's own docblock said
+
+> *"THIS IS THE ONE PLACE IT IS ENFORCED, and the choice is deliberate. This is the shopper's own
+> door — the only one that creates an `order_refunds` row from a shopper's request"*
+
+and that sentence is *accurate about refund rows*. The API door creates none; it does something
+**larger**, and a reader checking whether a second door needed the gate would have stopped at the
+word "ONE". **A false survey is worse than no survey**, so the sentence is corrected in
+`AccountProfileController::order_refund_request()` as part of this fix rather than only noted here,
+and it now carries the census (below) instead of a claim about it.
+
+**MEASURED BEFORE THE FIX**, a shopper's own Sanctum token, 60 days after delivery, the merchant's
+window at the default 14 days: `status: 1`, `products.product_stock` **5 → 7**, `orders.final_price`
+**50.00 → 0.00**. No permission failed, nothing was logged, and the shopper's own app showed success.
+
+**THE CENSUS OF THE LINE-LEVEL WRITER, which is what makes "two doors" a fact rather than a guess.**
+`Order::product_return()` has exactly **three** callers besides the one fixed here, and all three are
+PANEL doors: `OrderController::order_return()` (`order.return`, the admin AJAX door —
+`routes/web.php`'s own evidence block records that no shipped theme references it and every caller is
+an admin view), `LotteryOrderController::order_return()` (vendored, inside the admin group), and
+`Order::order_status_change()`'s `returned` word. **None of them is gated, and that is the decision,
+not an omission:** accepting a late return is a merchant's prerogative, and refusing it there would
+be a new restriction on the merchant dressed as a customer protection — the web door's reasoning,
+carried over verbatim. The exchange path was checked in the same pass: there is **no
+shopper-initiated exchange door at all** (`routes/web.php`'s `order-exchange` and
+`order-exchange-collection` are admin; the shopper's only exchange route is
+`exchange-payment-response`, *answering* a merchant's payment request), so the window — a bound on
+the shopper's discretionary period — has nothing to bind there.
+
+**THE THREE DECISIONS TAKEN UNDER LANE AUTONOMY**, each recorded in the handler beside the code:
+
+1. **The window binds the SHOPPER ARM of this door and not the panel arm**, and the arm is read from
+   the authenticated principal through the shared `resolveStoreCustomer()` predicate — never from
+   request input. `custom.auth` logs exactly one guard per tokenable class, so a merchant's token
+   leaves `auth('customers')` null and skips the gate: **the CLAUDE.md trap used in the intended
+   direction rather than tripped over.**
+2. **An unstated reason is DISCRETIONARY, so the window applies.** *"Every uncertainty favours the
+   shopper"* governs evidence about the **order** — no snapshot, no delivery date — and not a claim
+   the shopper never made: a statutory exemption attaches to a **stated** reason, and the web door
+   requires one. Reading silence as protected would have made the gate a no-op and left the setting
+   bypassable by posting to the other door, which is the one outcome that cannot be right.
+3. **`return_reason` is the field and the web door's `refund_reason` is honoured as an alias.** Two
+   spellings are normally a smell; this one is kept because it is **monotone in the shopper's
+   favour** — a reason is protected or it is not, a non-protected reason behaves exactly like none,
+   so the alias can only ever turn a refusal into a permission and never the reverse.
+
+**NULL-SAFE AND NON-RETROSPECTIVE BY CONSTRUCTION, asserted in four cases:** `refusalFor()` permits
+when the snapshot table does not exist (production until an owner runs the migration), when the
+order has no recorded policy (*"no retrospective denial of existing legitimate return rights"*), when
+the delivery date is not recorded (*"do not invent a delivery date for historical orders"*), and for
+the three statutory reasons. So the gate can only refuse an order whose terms were recorded, whose
+delivery is evidenced, and whose reason is discretionary. The transport is unchanged —
+`ApiResponser::error()`'s **HTTP 200 with `status: 0`**, never a 401, which the shipped app treats as
+a session loss.
+
+**EVERY REFUSAL ASSERTION IS KEYED ON THE SENTENCE, NOT THE STATUS, and that is forced rather than
+stylistic:** *five* different refusals on this path answer HTTP 200 with `status: 0` — `Order not
+found.`, `You do not have permission to perform this action.`, `The product has not been
+delivered...`, `The product has already been returned.`, and now the window's own
+`MESSAGE_CLOSED`. A status assertion cannot tell them apart, and `assertRefusedByTheWindow()` says so
+in its failure message so the next reader does not have to re-derive it. Every acceptance is keyed on
+the three WRITES, read raw because `Order` and `Product` are both `Cachable`.
+
+**MUTATION-PROVEN, AND ONE GUARD WAS DELETED FOR FAILING TO BE.** Three limbs of the fix were
+mutated individually: gating every caller instead of the shopper arm reddens exactly the merchant
+case; dropping the `refund_reason` alias reddens exactly the alias case; dropping the `is_string()`
+that keeps `trim()` off a non-string reddens exactly the posted-array case. **A fourth mutation
+survived:** `is_string($reason) ? $reason : null` on the call into the policy changed nothing,
+because `ReturnWindowPolicy::isStatutoryProtected()` opens with that same test. That is the
+standing rule — *a guard that cannot be mutated is not a guard* — so the duplicate was **deleted**
+rather than kept, the service's own guard is the one the test asserts end to end, and the deletion
+is recorded where it was, with the measurement.
+
+**One test-health note, pre-existing and not from this change:** at this branch tip
+`tests/Feature/Tenancy` carries **4 red** — `app/` raw `DB::` entry points read 405 against an
+asserted 404 (`orders` 17 → 18, its **no-`store_id` count unchanged at 2**, attributable to
+`df1bde86f`'s `DB::table('orders')->where('store_id', $store)` in the ORD-008 pick list) and
+`AnalyticsTenancyCensus::NOT_WATCHED` still exempts `ShippingMethod`, which the censused files no
+longer read. Verified pre-existing by stashing this slice and re-running: the identical four fail.
+Reported rather than resynced — the figures are the integrator's to set.

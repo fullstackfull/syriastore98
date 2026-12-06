@@ -175,6 +175,20 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
      * data, so the rows are created here and the cookie is set on the current request, which is
      * where `Cookie::get()` resolves from.
      *
+     * AND THE PREMISE ASSERTION BELOW IS THE FOURTH-WAY-OF-PASSING IN ITS MOST ORDINARY DRESS.
+     * ---------------------------------------------------------------------------------------------
+     * The first version of this helper read `product_list` off the TOP LEVEL of the return value.
+     * `cart_list_cookie()` does not return the basket: it returns the WRAPPED responder payload,
+     * `{status, message, data}`, with the basket under `data`. So both guest cases were reading a
+     * key that does not exist, and every figure they asserted would have been compared against a
+     * default. **The premise assertion FAILED instead of agreeing with the expectation** — it said
+     * *"actual size 0 matches expected size 2"* — and that is the only reason the mistake was
+     * found. There was no syntax error, no exception and no 500; an `?? []` and a tolerant
+     * comparison would have published two green cases over a path neither of them touched.
+     *
+     * Which is the whole argument for a premise assertion on a helper: the expensive failure is not
+     * the wrong figure, it is the right figure asserted against nothing.
+     *
      * @param  array<int, array{0: \App\Models\Product, 1: int}>  $lines  product and quantity
      */
     private function guestCharge(string $code, array $lines): array

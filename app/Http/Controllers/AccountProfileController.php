@@ -2195,12 +2195,30 @@ public function city_list(Request $request, $slug)
          * days from confirmed delivery, not from order creation. ... Do not use the setting to
          * remove mandatory rights relating to defective, incorrect or otherwise protected goods."*
          *
-         * THIS IS THE ONE PLACE IT IS ENFORCED, and the choice is deliberate. This is the shopper's
-         * own door -- the only one that creates an `order_refunds` row from a shopper's request --
-         * and the window is a bound on the SHOPPER's discretionary period. A merchant marking a late
-         * return through `Order::order_status_change()` is NOT gated: accepting one is a merchant's
-         * prerogative, and refusing it there would be a new restriction on the merchant dressed as a
-         * customer protection. Stated so the absence is not read as an oversight.
+         * ONE OF THE **TWO** SHOPPER DOORS, and this sentence used to say *"THIS IS THE ONE PLACE
+         * IT IS ENFORCED"* on the premise that this is *"the only one that creates an
+         * `order_refunds` row from a shopper's request"*. THE PREMISE IS TRUE AND THE CONCLUSION
+         * WAS NOT: `Api\ApiController::product_return()` (`POST api/{slug}/product-return`, the
+         * storefront and app return door) creates no refund row and does something LARGER --
+         * `Order::product_return()` credits `products.product_stock` and subtracts the line from
+         * `orders.return_price` and `orders.final_price` -- and it consulted no window at all.
+         * Measured before the fix: a shopper's own token, 60 days after delivery against a 14-day
+         * window, answered `status: 1` and took stock 5 -> 7 and `final_price` 50.00 -> 0.00
+         * (`P4-F154`, closed 2026-12-06; `ReturnWindowApiDoorTest`). So the merchant's configured
+         * window bounded the website and not the API that the storefront and the shipped app
+         * actually call. Corrected here rather than only there, because a reader checking whether a
+         * second door needs the gate would have stopped at the old sentence -- which is what makes
+         * a false survey worse than no survey.
+         *
+         * THE WINDOW IS A BOUND ON THE SHOPPER'S DISCRETIONARY PERIOD, and THAT is why it is on
+         * these two doors and no others. A merchant marking a late return -- through
+         * `Order::order_status_change()`, `OrderController::order_return()` (the admin AJAX door at
+         * `order.return`) or `LotteryOrderController::order_return()` -- is NOT gated: accepting one
+         * is a merchant's prerogative, and refusing it there would be a new restriction on the
+         * merchant dressed as a customer protection. Those are the only other callers of the
+         * line-level writer, censused 2026-12-06, and all three are panel doors. Stated so the
+         * absence is not read as an oversight -- and so that the next reader has the census rather
+         * than a claim about it.
          *
          * PLACED AFTER the delivery and duplicate rules above, so a window refusal is only ever
          * shown to a shopper whose request would otherwise have been accepted -- and so that the
